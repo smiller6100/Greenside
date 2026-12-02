@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v120";
+const BUILD = "v121";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -1355,7 +1355,7 @@ export default {
               if (!j.dryRun && map && map.available && hasGreens) {
                 const ck = `${ctr.lat.toFixed(4)},${ctr.lng.toFixed(4)}`;
                 map.osmId = ctr.osmId; map.acquired = new Date().toISOString().slice(0, 10); map.attribution = "© OpenStreetMap contributors (ODbL)";
-                const sv: any = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map, provenance: "osm", confidence: 0.6 }) }).then((r) => r.json()).catch(() => ({}));
+                const sv: any = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map, provenance: "osm", confidence: 0.6, ifAbsent: true }) }).then((r) => r.json()).catch(() => ({}));
                 if (sv.ok) j.counts.saved++; else j.counts.skipped++;
               }
               if (sample.length < 8) sample.push({ name: ctr.name || (map && map.name) || "", osmId: ctr.osmId, cls, holes: holes.length });

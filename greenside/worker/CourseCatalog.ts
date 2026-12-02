@@ -80,6 +80,8 @@ export class CourseCatalog implements DurableObject {
       // Never overwrite a verified or higher-confidence map with lower-confidence, unverified data.
       // (b.force bypasses, e.g. an explicit admin re-map.)
       const prev = sql.exec("SELECT confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      // Additive-only mode (bulk import): never touch a course that already has a saved map.
+      if (prev && b.ifAbsent) return Response.json({ ok: false, skipped: "exists" });
       if (prev && !b.force) {
         const prevConf = Number.isFinite(Number(prev.confidence)) ? Number(prev.confidence) : 0.6;
         const prevVerified = Number(prev.verified) ? 1 : 0;
