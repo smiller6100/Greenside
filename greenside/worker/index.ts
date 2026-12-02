@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v114";
+const BUILD = "v115";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -741,6 +741,50 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) 
   return { available: true, counts, holes };
 }
 
+// ---- Phase 0: normalized per-feature coverage metadata ----
+// Stamps provenance / confidence / status onto a hole map WITHOUT touching its geometry, so legacy
+// and new maps read uniformly and nothing about rendering changes. status: present (geometry exists),
+// unknown (missing — we don't claim it's absent), absent-confirmed (only ever set by validation later).
+const PROV_CONF: Record<string, number> = { verified: 0.95, crowd: 0.8, osm: 0.6, auto: 0.5 };
+function normalizeHoleMap(map: any, sourceProvenance?: string): any {
+  if (!map || typeof map !== "object") return map;
+  const prov = sourceProvenance || map.provenance || (map.source === "mapped" ? "crowd" : "osm");
+  const baseConf = PROV_CONF[prov] ?? 0.6;
+  if (!map.provenance) map.provenance = prov;
+  if (map.confidence == null) map.confidence = baseConf;
+  if (Array.isArray(map.holes)) {
+    for (const h of map.holes) {
+      if (!h || typeof h !== "object" || h.coverage) continue;
+      const has: Record<string, boolean> = {
+        green: !!(h.green && h.green.length) || Array.isArray(h.greenC),
+        fairway: Array.isArray(h.fairways) && h.fairways.length > 0,
+        tee: (Array.isArray(h.tees) && h.tees.length > 0) || Array.isArray(h.tee),
+        bunker: Array.isArray(h.hazards) && h.hazards.some((x: any) => x.kind === "bunker"),
+        water: Array.isArray(h.hazards) && h.hazards.some((x: any) => x.kind === "water"),
+      };
+      h.coverage = {};
+      for (const k of ["green", "fairway", "tee", "bunker", "water"]) {
+        h.coverage[k] = { status: has[k] ? "present" : "unknown", provenance: prov, confidence: has[k] ? baseConf : 0 };
+      }
+    }
+  }
+  return map;
+}
+// Per-feature coverage summary (present / absent-confirmed / unknown across holes).
+function coverageReport(map: any): any {
+  const holes = Array.isArray(map?.holes) ? map.holes : [];
+  const rep: any = { holes: holes.length, provenance: map?.provenance || null, confidence: map?.confidence ?? null, byFeature: {} };
+  for (const t of ["green", "fairway", "tee", "bunker", "water"]) {
+    let present = 0, absentConfirmed = 0, unknown = 0;
+    for (const h of holes) {
+      const s = h?.coverage?.[t]?.status || "unknown";
+      if (s === "present") present++; else if (s === "absent-confirmed") absentConfirmed++; else unknown++;
+    }
+    rep.byFeature[t] = { present, absentConfirmed, unknown };
+  }
+  return rep;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -1432,12 +1476,17 @@ export default {
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> =>
         Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
+      let map: any = null, prov = "osm";
       try {
         const sm: any = await withTimeout(catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`).then((r) => r.json()), 3000);
-        if (sm && sm.found && sm.map && sm.map.available) return Response.json(sm.map);
+        if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm"); }
       } catch { /* fall through to OSM */ }
       // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      return holeMapPersist(env, lat, lng, wantHoles);
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
+      if (!map) return Response.json({ available: false });
+      normalizeHoleMap(map, prov);
+      map.coverage = coverageReport(map);
+      return Response.json(map);
     }
 
     // Same as GET, but carries the course scorecard so unlabeled OSM holes can be numbered from it.
@@ -1462,6 +1511,7 @@ export default {
           if (!handMapped) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map }) }).catch(() => {});
         }
       }
+      if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); }
       return Response.json(map || { available: false });
     }
 

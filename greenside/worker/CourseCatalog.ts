@@ -43,6 +43,13 @@ export class CourseCatalog implements DurableObject {
       this.ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS holemaps (coordkey TEXT PRIMARY KEY, name TEXT, map TEXT, updated INTEGER)`
       );
+      // Phase 0 — map metadata: where the geometry came from (provenance), how trustworthy it is
+      // (confidence 0-1), a monotonic version, and whether a human has verified it. Verified is a
+      // VALIDATION state, kept separate from provenance (the original source). Ignored if present.
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN provenance TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN confidence REAL"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
       // Live field registry: every round that's created at a course registers here, keyed by the
       // course's rounded "lat,lng". The clubhouse board reads it to see the whole course at once.
       this.ctx.storage.sql.exec(
@@ -63,11 +70,28 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/savemap") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.coordkey || !b.map) return Response.json({ ok: false });
+      const coordkey = String(b.coordkey);
+      const name = String(b.name || "");
+      // Phase 0 metadata. Legacy callers send none → inferred from name, so their behavior is unchanged.
+      const provenance = String(b.provenance || (name && name !== "osm" ? "crowd" : "osm"));
+      const verified = b.verified ? 1 : 0;
+      const confidence = Number.isFinite(Number(b.confidence)) ? Number(b.confidence)
+        : verified ? 0.95 : provenance === "crowd" ? 0.8 : 0.6;
+      // Never overwrite a verified or higher-confidence map with lower-confidence, unverified data.
+      // (b.force bypasses, e.g. an explicit admin re-map.)
+      const prev = sql.exec("SELECT confidence, verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      if (prev && !b.force) {
+        const prevConf = Number.isFinite(Number(prev.confidence)) ? Number(prev.confidence) : 0.6;
+        const prevVerified = Number(prev.verified) ? 1 : 0;
+        if (!verified && (prevVerified || prevConf > confidence)) {
+          return Response.json({ ok: false, skipped: "lower-confidence", prevConfidence: prevConf, prevVerified: !!prevVerified });
+        }
+      }
       sql.exec(
-        "INSERT INTO holemaps (coordkey,name,map,updated) VALUES (?,?,?,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated",
-        String(b.coordkey), String(b.name || ""), JSON.stringify(b.map), Date.now()
+        "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1, verified=excluded.verified",
+        coordkey, name, JSON.stringify(b.map), Date.now(), provenance, confidence, verified
       );
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, provenance, confidence, verified: !!verified });
     }
     // Register a round at its course for the live field board.
     if (url.pathname.endsWith("/field/add") && request.method === "POST") {
@@ -89,10 +113,18 @@ export class CourseCatalog implements DurableObject {
     // Fetch a saved hole map by coord key, if one exists.
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
-      const rows = sql.exec("SELECT map,name FROM holemaps WHERE coordkey = ?", key).toArray();
+      const rows = sql.exec("SELECT map,name,provenance,confidence,version,verified FROM holemaps WHERE coordkey = ?", key).toArray();
       if (!rows.length) return Response.json({ found: false });
-      try { return Response.json({ found: true, name: (rows[0] as any).name || "", map: JSON.parse((rows[0] as any).map) }); }
-      catch { return Response.json({ found: false }); }
+      const r = rows[0] as any;
+      try {
+        return Response.json({
+          found: true, name: r.name || "", map: JSON.parse(r.map),
+          provenance: r.provenance || null,
+          confidence: Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : null,
+          version: Number(r.version) || 1,
+          verified: !!Number(r.verified),
+        });
+      } catch { return Response.json({ found: false }); }
     }
 
     if (url.pathname.endsWith("/bump") && request.method === "POST") {
