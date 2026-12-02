@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v122";
+const BUILD = "v123";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -1323,7 +1323,7 @@ export default {
         const getJob = async () => (await (await catalog(env).fetch("https://do/import-get")).json()) as any;
         const putJob = async (j: any) => catalog(env).fetch("https://do/import-put", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(j) });
         const action = url.searchParams.get("action") || "status";
-        if (action === "status") return Response.json(await getJob());
+        if (action === "status") return Response.json({ ...(await getJob()), build: BUILD });
         if (action === "cancel") { const j = await getJob(); if (j && j.status) { j.status = "cancelled"; j.updatedAt = Date.now(); await putJob(j); } return Response.json(j || { status: "idle" }); }
         if (action === "start" && request.method === "POST") {
           const b = await request.json<any>().catch(() => ({}));

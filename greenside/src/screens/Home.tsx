@@ -25,7 +25,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 
-const VERSION = "v150";
+const VERSION = "v151";
 
 
 
@@ -153,6 +153,7 @@ export default function Home() {
   const [adminMsg, setAdminMsg] = useState("");
   const [osmJob, setOsmJob] = useState<any>(null);
   const [osmDry, setOsmDry] = useState(true);
+  const [engineBuild, setEngineBuild] = useState("");
   const osmRun = useRef(false);
   const [coverage, setCoverage] = useState<any[] | null>(null);
   const [covRunning, setCovRunning] = useState(false);
@@ -406,7 +407,7 @@ export default function Home() {
 
   // OSM bulk import (admin). Starts a dry-run or real import, then paces through cells politely.
   const osmHdr = () => ({ "x-admin-key": adminKey });
-  const loadImport = async () => { try { const r = await fetch("/api/admin/osm-import", { headers: osmHdr() }); setOsmJob(await r.json()); } catch { /* */ } };
+  const loadImport = async () => { try { const r = await fetch("/api/admin/osm-import", { headers: osmHdr() }); const d = await r.json(); setOsmJob(d); if (d.build) setEngineBuild(d.build); } catch { /* */ } };
   const startImport = async () => {
     osmRun.current = true;
     try {
@@ -1173,6 +1174,7 @@ export default function Home() {
                 )}
                 <div className="usage" style={{ marginTop: 14 }}>
                   <div className="usage-h"><h3>OSM course import</h3>{osmJob && osmJob.status !== "running" && <button className="ghostbtn sm" onClick={loadImport}>Refresh</button>}</div>
+                  {engineBuild && <p className="hint left" style={{ marginTop: -4, opacity: 0.7 }}>Import engine: backend build {engineBuild}</p>}
                   <p className="hint left">Imports Wisconsin course maps from OpenStreetMap, saved for everyone. Start with a dry run to see what it would import without saving anything.</p>
                   <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
                     <input type="checkbox" checked={osmDry} onChange={(e) => setOsmDry(e.target.checked)} disabled={osmJob?.status === "running"} /> Dry run (don't save)
