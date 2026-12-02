@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v117";
+const BUILD = "v118";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -174,6 +174,58 @@ async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: num
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---- Bulk OSM import (admin) ----
+const OVERPASS_SERVERS = [
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+];
+// Named regions, bbox = [south, west, north, east]. Start with the owner's metro; expand later.
+const IMPORT_REGIONS: Record<string, [number, number, number, number]> = {
+  "wi-pilot": [42.80, -88.40, 43.35, -87.70], // Milwaukee / Waukesha metro
+  "wi": [42.49, -92.89, 47.08, -86.80],       // full state (post-pilot)
+};
+function tileCells(bbox: [number, number, number, number], deg = 0.25): number[][] {
+  const [s, w, n, e] = bbox; const cells: number[][] = [];
+  for (let la = s; la < n; la += deg) for (let lo = w; lo < e; lo += deg) cells.push([la, lo, Math.min(la + deg, n), Math.min(lo + deg, e)]);
+  return cells;
+}
+// One bounded Overpass query (golf + water in a bbox), with Retry-After + jittered backoff. Polite to
+// the free mirrors: this is called at most once per cell per step, never per course.
+async function overpassBbox(s: number, w: number, n: number, e: number): Promise<any> {
+  const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e});way["natural"="water"](${s},${w},${n},${e});relation["natural"="water"](${s},${w},${n},${e}););out geom;`;
+  let lastErr = "overpass-failed";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ep = OVERPASS_SERVERS[attempt % OVERPASS_SERVERS.length];
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 23000);
+      const r = await fetch(ep, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": GS_UA }, body: "data=" + encodeURIComponent(q) });
+      clearTimeout(timer);
+      if (r.status === 429 || r.status >= 500) { const ra = parseInt(r.headers.get("retry-after") || "0") || 0; lastErr = "overpass-" + r.status; await sleep((ra ? ra * 1000 : 0) + 1600 * (attempt + 1) + Math.random() * 600); continue; }
+      if (!r.ok) throw new Error("overpass-" + r.status);
+      return await r.json();
+    } catch (err: any) { lastErr = String((err && err.message) || err); await sleep(1300 * (attempt + 1) + Math.random() * 500); }
+  }
+  throw new Error(lastErr);
+}
+// Every golf_course in a bounded result, with a seed center (bbox-center is enough — parseHoleMap
+// re-derives the real geometry from the shared elements).
+function golfCourseCenters(data: any): { lat: number; lng: number; osmId: string; name: string }[] {
+  const els = (data && data.elements) || [];
+  const out: { lat: number; lng: number; osmId: string; name: string }[] = [];
+  for (const el of els) {
+    if (!el.tags || el.tags.leisure !== "golf_course") continue;
+    let lat: number | null = null, lng: number | null = null;
+    if (el.bounds) { lat = (el.bounds.minlat + el.bounds.maxlat) / 2; lng = (el.bounds.minlon + el.bounds.maxlon) / 2; }
+    else if (Array.isArray(el.geometry) && el.geometry.length) { let sl = 0, sn = 0, c = 0; for (const g of el.geometry) { if (g && isFinite(g.lat)) { sl += g.lat; sn += g.lon; c++; } } if (c) { lat = sl / c; lng = sn / c; } }
+    else if (isFinite(el.lat) && isFinite(el.lon)) { lat = el.lat; lng = el.lon; }
+    if (lat == null || lng == null) continue;
+    out.push({ lat, lng, osmId: `${el.type}/${el.id}`, name: (el.tags && el.tags.name) || "" });
+  }
+  return out;
+}
 
 // Resolve a course to coordinates, returning debug on failure so we can see what OSM returned.
 // Polite to Nominatim (~1 req/sec), keeps only golf_course results, and never caches a miss.
@@ -1256,6 +1308,62 @@ export default {
         const body = await request.text();
         const r = await catalog(env).fetch("https://do/rename", { method: "POST", headers: { "content-type": "application/json" }, body });
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+      }
+
+      // Bulk OSM import (regional-first pilot). One bounded cell per step; dry-run by default.
+      // Reuses parseHoleMap + savemap (Phase 0 guard protects verified/hand-mapped). Extract-compatible:
+      // the same parse/classify/bank path will later accept prefiltered Geofabrik data.
+      if (path === "/api/admin/osm-import") {
+        const getJob = async () => (await (await catalog(env).fetch("https://do/import-get")).json()) as any;
+        const putJob = async (j: any) => catalog(env).fetch("https://do/import-put", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(j) });
+        const action = url.searchParams.get("action") || "status";
+        if (action === "status") return Response.json(await getJob());
+        if (action === "cancel") { const j = await getJob(); if (j && j.status) { j.status = "cancelled"; j.updatedAt = Date.now(); await putJob(j); } return Response.json(j || { status: "idle" }); }
+        if (action === "start" && request.method === "POST") {
+          const b = await request.json<any>().catch(() => ({}));
+          const region = String(b.region || "wi-pilot");
+          const bbox = IMPORT_REGIONS[region];
+          if (!bbox) return Response.json({ ok: false, error: "unknown region" });
+          const job = { status: "running", region, dryRun: b.dryRun !== false, cells: tileCells(bbox, 0.25), cursor: 0,
+            counts: { discovered: 0, complete: 0, partial: 0, boundary: 0, saved: 0, failed: 0, skipped: 0 }, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" };
+          await putJob(job);
+          return Response.json(job);
+        }
+        if (action === "step" && request.method === "POST") {
+          const j = await getJob();
+          if (!j || j.status !== "running") return Response.json(j || { status: "idle" });
+          if (j.cursor >= j.cells.length) { j.status = "done"; j.updatedAt = Date.now(); await putJob(j); return Response.json(j); }
+          const cell = j.cells[j.cursor];
+          const sample: any[] = [];
+          try {
+            const data = await overpassBbox(cell[0], cell[1], cell[2], cell[3]);
+            const centers = golfCourseCenters(data).slice(0, 20); // bounded per invocation
+            j.counts.discovered += centers.length;
+            for (const ctr of centers) {
+              let map: any = null;
+              try { map = parseHoleMap(data, ctr.lat, ctr.lng, 0); } catch { /* one bad course never stops the sweep */ }
+              const holes = map && Array.isArray(map.holes) ? map.holes : [];
+              const hasGreens = holes.some((h: any) => Array.isArray(h.greenC));
+              const cc = (map && map.counts) || {};
+              let cls = "boundary";
+              if (map && map.available && hasGreens) cls = (holes.length >= 9 && (cc.bunkers > 0) && holes.every((h: any) => Array.isArray(h.greenC))) ? "complete" : "partial";
+              if (cls === "complete") j.counts.complete++; else if (cls === "partial") j.counts.partial++; else j.counts.boundary++;
+              if (!j.dryRun && map && map.available && hasGreens) {
+                const ck = `${ctr.lat.toFixed(4)},${ctr.lng.toFixed(4)}`;
+                map.osmId = ctr.osmId; map.acquired = new Date().toISOString().slice(0, 10); map.attribution = "© OpenStreetMap contributors (ODbL)";
+                const sv: any = await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map, provenance: "osm", confidence: 0.6 }) }).then((r) => r.json()).catch(() => ({}));
+                if (sv.ok) j.counts.saved++; else j.counts.skipped++;
+              }
+              if (sample.length < 8) sample.push({ name: ctr.name || (map && map.name) || "", osmId: ctr.osmId, cls, holes: holes.length });
+            }
+            j.lastMessage = `cell ${j.cursor + 1}/${j.cells.length}: ${centers.length} course(s)`;
+          } catch (e: any) { j.counts.failed++; j.lastMessage = `cell ${j.cursor + 1} failed: ${String((e && e.message) || e)}`; }
+          j.cursor++; j.updatedAt = Date.now();
+          if (j.cursor >= j.cells.length) j.status = "done";
+          await putJob(j);
+          return Response.json({ ...j, sample });
+        }
+        return Response.json({ ok: false, error: "unknown action" });
       }
 
       // Walk the catalog: fill missing coords (geocode + persist), then probe OSM for hole coverage.

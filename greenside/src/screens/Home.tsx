@@ -25,7 +25,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 
-const VERSION = "v148";
+const VERSION = "v149";
 
 
 
@@ -151,6 +151,9 @@ export default function Home() {
   const [adminAuthed, setAdminAuthed] = useState(false);
   const [adminCourses, setAdminCourses] = useState<{ id: string; name: string; where: string; plays: number }[]>([]);
   const [adminMsg, setAdminMsg] = useState("");
+  const [osmJob, setOsmJob] = useState<any>(null);
+  const [osmDry, setOsmDry] = useState(true);
+  const osmRun = useRef(false);
   const [coverage, setCoverage] = useState<any[] | null>(null);
   const [covRunning, setCovRunning] = useState(false);
   const [covTotal, setCovTotal] = useState(0);
@@ -377,7 +380,7 @@ export default function Home() {
     try {
       const r = await fetch("/api/admin/check", { method: "POST", headers: { "x-admin-key": adminKey } });
       const d: any = await r.json();
-      if (d.ok) { setAdminAuthed(true); loadAdminCourses(); loadStats(); }
+      if (d.ok) { setAdminAuthed(true); loadAdminCourses(); loadStats(); loadImport(); }
       else setAdminMsg(d.configured === false ? "Admin isn't set up yet — add the ADMIN_KEY secret in Cloudflare." : "Wrong password.");
     } catch { setAdminMsg("Couldn't reach the server."); }
   };
@@ -397,6 +400,24 @@ export default function Home() {
       setAdminCourses(d.courses || []);
     } catch { setAdminMsg("Couldn't load courses."); }
   };
+
+  // OSM bulk import (admin). Starts a dry-run or real import, then paces through cells politely.
+  const osmHdr = () => ({ "x-admin-key": adminKey });
+  const loadImport = async () => { try { const r = await fetch("/api/admin/osm-import", { headers: osmHdr() }); setOsmJob(await r.json()); } catch { /* */ } };
+  const startImport = async () => {
+    osmRun.current = true;
+    try {
+      const r = await fetch("/api/admin/osm-import?action=start", { method: "POST", headers: { ...osmHdr(), "content-type": "application/json" }, body: JSON.stringify({ region: "wi-pilot", dryRun: osmDry }) });
+      let j = await r.json(); setOsmJob(j);
+      while (osmRun.current && j && j.status === "running") {
+        await new Promise((res) => setTimeout(res, 2500)); // pace the public OSM servers
+        if (!osmRun.current) break;
+        try { const sr = await fetch("/api/admin/osm-import?action=step", { method: "POST", headers: osmHdr() }); j = await sr.json(); setOsmJob(j); } catch { break; }
+      }
+    } catch { /* */ }
+    osmRun.current = false;
+  };
+  const stopImport = async () => { osmRun.current = false; try { const r = await fetch("/api/admin/osm-import?action=cancel", { headers: osmHdr() }); setOsmJob(await r.json()); } catch { /* */ } };
   const deleteAdminCourse = async (id: string) => {
     try {
       const r = await fetch("/api/admin/courses/delete", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id }) });
@@ -1142,6 +1163,27 @@ export default function Home() {
                     )}
                   </div>
                 )}
+                <div className="usage" style={{ marginTop: 14 }}>
+                  <div className="usage-h"><h3>OSM course import</h3>{osmJob && osmJob.status !== "running" && <button className="ghostbtn sm" onClick={loadImport}>Refresh</button>}</div>
+                  <p className="hint left">Imports Wisconsin course maps from OpenStreetMap, saved for everyone. Start with a dry run to see what it would import without saving anything.</p>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
+                    <input type="checkbox" checked={osmDry} onChange={(e) => setOsmDry(e.target.checked)} disabled={osmJob?.status === "running"} /> Dry run (don't save)
+                  </label>
+                  {osmJob?.counts && (
+                    <div className="usage-grid">
+                      <div className="ustat"><b>{osmJob.counts.discovered || 0}</b><span>found</span></div>
+                      <div className="ustat"><b>{osmJob.counts.complete || 0}</b><span>complete</span></div>
+                      <div className="ustat"><b>{osmJob.counts.partial || 0}</b><span>partial</span></div>
+                      <div className="ustat"><b>{osmJob.counts.boundary || 0}</b><span>boundary only</span></div>
+                      <div className="ustat"><b>{osmJob.counts.saved || 0}</b><span>saved</span></div>
+                      <div className="ustat"><b>{(osmJob.counts.failed || 0) + (osmJob.counts.skipped || 0)}</b><span>failed/skipped</span></div>
+                    </div>
+                  )}
+                  {osmJob?.cells && <p className="hint left">{osmJob.status}{osmJob.dryRun ? " · DRY RUN" : ""} · cell {Math.min(osmJob.cursor || 0, osmJob.cells.length)}/{osmJob.cells.length}{osmJob.lastMessage ? ` · ${osmJob.lastMessage}` : ""}</p>}
+                  {osmJob?.status === "running"
+                    ? <button className="delbtn" onClick={stopImport}>Stop import</button>
+                    : <button className="primary" onClick={startImport}>{osmDry ? "Start dry run (Wisconsin)" : "Import Wisconsin — save for everyone"}</button>}
+                </div>
                 <h3>Manage courses</h3>
                 <p className="hint left">Tap Delete to remove a bad saved card. This can't be undone.</p>
                 {adminMsg && <p className="err">{adminMsg}</p>}

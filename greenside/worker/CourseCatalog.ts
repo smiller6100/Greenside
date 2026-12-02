@@ -260,6 +260,17 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ courses: withD.map(({ r, d }) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, distance: Math.round(d) })) });
     }
 
+    // Bulk-import job state (single object; admin-only, low concurrency).
+    if (url.pathname.endsWith("/import-get")) {
+      const j = await this.ctx.storage.get("osmimport");
+      return Response.json(j || { status: "idle" });
+    }
+    if (url.pathname.endsWith("/import-put") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (b) await this.ctx.storage.put("osmimport", b);
+      return Response.json({ ok: true });
+    }
+
     if (url.pathname.endsWith("/get")) {
       const id = url.searchParams.get("id") || "";
       const rows = sql.exec("SELECT * FROM courses WHERE id = ?", id).toArray();
