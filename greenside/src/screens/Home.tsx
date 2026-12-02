@@ -25,7 +25,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 
-const VERSION = "v147";
+const VERSION = "v148";
 
 
 
@@ -633,7 +633,16 @@ export default function Home() {
                       {c.saved && <span className="badge"><Bookmark size={10} /> Saved</span>}
                     </button>
                   ))}
-                  {msg && <div className="srow muted">{msg}</div>}
+                  {msg && (
+                    <div className="srow muted" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+                      <span>{msg}</span>
+                      {!scanning && !scanChoose && (
+                        <button onClick={() => setScanChoose(true)} style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#1f7a3d", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700 }}>
+                          <Camera size={14} /> Scan the scorecard now
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {searchOpen && !query.trim() && !results.length && (
                     <div className="nearby">
                       {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
@@ -647,6 +656,9 @@ export default function Home() {
                             </button>
                           ))}
                         </>
+                      )}
+                      {nearState === "ok" && nearby.length === 0 && (
+                        <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
                       )}
                       {nearState === "off" && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}
                     </div>
