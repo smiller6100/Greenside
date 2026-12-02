@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v119";
+const BUILD = "v120";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -194,7 +194,11 @@ function tileCells(bbox: [number, number, number, number], deg = 0.25): number[]
 // One bounded Overpass query (golf + water in a bbox), with Retry-After + jittered backoff. Polite to
 // the free mirrors: this is called at most once per cell per step, never per course.
 async function overpassBbox(s: number, w: number, n: number, e: number): Promise<any> {
-  const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e});way["natural"="water"](${s},${w},${n},${e});relation["natural"="water"](${s},${w},${n},${e}););out geom;`;
+  // Golf features only — no broad natural=water: a cell touching a large lake (e.g. Lake Michigan)
+  // would try to pull the whole lake and time out. Course water tagged golf=water_hazard still comes
+  // through golf=*; ponds tagged only natural=water are omitted on import (a minor visual gap; the
+  // greens/fairways/bunkers/tees that drive GPS yardage are unaffected).
+  const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e}););out geom;`;
   let lastErr = "overpass-failed";
   for (let attempt = 0; attempt < 3; attempt++) {
     const ep = OVERPASS_SERVERS[attempt % OVERPASS_SERVERS.length];
