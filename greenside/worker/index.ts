@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v118";
+const BUILD = "v119";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -440,7 +440,7 @@ function courseToHoles(course: any) {
 // stroke index from its own database, so SI is authoritative here — no OCR, no estimate. No geometry.
 function gcToHoles(gc: any) {
   const where = [gc.city, gc.region].filter(Boolean).join(", ");
-  const base = { name: gc.name || "Course", where, lat: gc.lat ?? null, lng: gc.lng ?? null, holes: [] as any[], tees: [] as any[], defaultTee: "", siEstimated: false, rating: null as number | null, slope: null as number | null, source: "golfcore" };
+  const base = { name: gc.name || "Course", where, lat: gc.lat ?? null, lng: gc.lng ?? null, holes: [] as any[], tees: [] as any[], defaultTee: "", siEstimated: false, rating: null as number | null, slope: null as number | null, source: "golfcore", sourceUrl: gc.url || gc.app_url || null };
   const layout = Array.isArray(gc.layouts) && gc.layouts.length ? gc.layouts[0] : null;
   if (!layout) return base;
   // Reference par + stroke index per hole position (tee-agnostic, from GolfCore's DB).

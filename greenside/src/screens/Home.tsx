@@ -25,7 +25,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 
-const VERSION = "v149";
+const VERSION = "v150";
 
 
 
@@ -174,6 +174,7 @@ export default function Home() {
   const [teeName, setTeeName] = useState("");
   const [courseName, setCourseName] = useState("");
   const [courseWhere, setCourseWhere] = useState("");
+  const [courseSrc, setCourseSrc] = useState<{ source: string; url: string | null } | null>(null);
   const [nines3, setNines3] = useState(false);
   const nines3Ref = useRef(false);
   const scanModeRef = useRef<"9" | "18" | "27">("18");
@@ -263,6 +264,7 @@ export default function Home() {
         setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
         setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
         setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
+        setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
         if (!nameTouched) setRoundName(data.name || hit.name);
         setSearching(false);
         return;
@@ -272,6 +274,7 @@ export default function Home() {
       const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
       setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
       setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
+      setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
       setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
       setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
       if (!nameTouched) setRoundName(data.name || hit.name);
@@ -328,7 +331,7 @@ export default function Home() {
   }
 
   function clearCourse() {
-    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere("");
+    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null);
     setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]);
     setLoc({ lat: null, lng: null }); setSiEstimated(false); setEditing(false); setMsg("");
   }
@@ -706,6 +709,11 @@ export default function Home() {
                     <div className="cc-info">
                       <input className="cc-nameinput" value={courseName} onChange={(e) => setCourseName(e.target.value)} placeholder="Course name" />
                       <div className="cc-meta">{course.length} holes · Par {parTotal}{teeName ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
+                      {!scanned && courseSrc?.source === "golfcore" && (
+                        <div className="cc-meta" style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+                          Scorecard from {courseSrc.url ? <a href={courseSrc.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>GolfCore</a> : "GolfCore"}
+                        </div>
+                      )}
                     </div>
                     <button className="rm" onClick={clearCourse} aria-label="clear course"><X size={15} /></button>
                   </div>
