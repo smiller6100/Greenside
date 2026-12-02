@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v121";
+const BUILD = "v122";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -200,11 +200,13 @@ async function overpassBbox(s: number, w: number, n: number, e: number): Promise
   // greens/fairways/bunkers/tees that drive GPS yardage are unaffected).
   const q = `[out:json][timeout:25];(way["leisure"="golf_course"](${s},${w},${n},${e});relation["leisure"="golf_course"](${s},${w},${n},${e});way["golf"](${s},${w},${n},${e});relation["golf"](${s},${w},${n},${e}););out geom;`;
   let lastErr = "overpass-failed";
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // Public mirrors are flaky (503/521/overload), so try each a few times across all of them with
+  // growing backoff before giving up on a cell.
+  for (let attempt = 0; attempt < 5; attempt++) {
     const ep = OVERPASS_SERVERS[attempt % OVERPASS_SERVERS.length];
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 23000);
+      const timer = setTimeout(() => ctrl.abort(), 28000);
       const r = await fetch(ep, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": GS_UA }, body: "data=" + encodeURIComponent(q) });
       clearTimeout(timer);
       if (r.status === 429 || r.status >= 500) { const ra = parseInt(r.headers.get("retry-after") || "0") || 0; lastErr = "overpass-" + r.status; await sleep((ra ? ra * 1000 : 0) + 1600 * (attempt + 1) + Math.random() * 600); continue; }
@@ -1328,7 +1330,7 @@ export default {
           const region = String(b.region || "wi-pilot");
           const bbox = IMPORT_REGIONS[region];
           if (!bbox) return Response.json({ ok: false, error: "unknown region" });
-          const job = { status: "running", region, dryRun: b.dryRun !== false, cells: tileCells(bbox, 0.25), cursor: 0,
+          const job = { status: "running", region, dryRun: b.dryRun !== false, cells: tileCells(bbox, 0.4), cursor: 0,
             counts: { discovered: 0, complete: 0, partial: 0, boundary: 0, saved: 0, failed: 0, skipped: 0 }, startedAt: Date.now(), updatedAt: Date.now(), lastMessage: "" };
           await putJob(job);
           return Response.json(job);
@@ -1341,7 +1343,7 @@ export default {
           const sample: any[] = [];
           try {
             const data = await overpassBbox(cell[0], cell[1], cell[2], cell[3]);
-            const centers = golfCourseCenters(data).slice(0, 20); // bounded per invocation
+            const centers = golfCourseCenters(data).slice(0, 30); // bounded per invocation
             j.counts.discovered += centers.length;
             for (const ctr of centers) {
               let map: any = null;
