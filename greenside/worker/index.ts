@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v116";
+const BUILD = "v117";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -900,9 +900,42 @@ export default {
 
     // ---- Nearby saved courses, sorted by distance (Start tab suggestions) ----
     if (path === "/api/courses/nearby" && request.method === "GET") {
-      const lat = url.searchParams.get("lat") || "", lng = url.searchParams.get("lng") || "", n = url.searchParams.get("n") || "6";
-      const r = await catalog(env).fetch(`https://do/nearby?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&n=${encodeURIComponent(n)}`);
-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      const latN = parseFloat(url.searchParams.get("lat") || ""), lngN = parseFloat(url.searchParams.get("lng") || "");
+      const nN = Math.min(Math.max(parseInt(url.searchParams.get("n") || "8") || 8, 1), 12);
+      if (!isFinite(latN) || !isFinite(lngN)) return Response.json({ courses: [] });
+      // Courses already in our catalog (instant, free).
+      let local: any[] = [];
+      try { local = (((await (await catalog(env).fetch(`https://do/nearby?lat=${latN}&lng=${lngN}&n=12`)).json()) as any).courses) || []; } catch { /* */ }
+      // GolfCore nearby discovery — so a course nobody has played still shows by GPS. Cached 7 days per
+      // ~17mi cell (query is centered on the cell, not the player) so it costs ~1 GolfCore call per region
+      // per week, far under the free 500/month quota. Errors/quota return 503 so they're never cached.
+      let gc: any[] = [];
+      if (env.GOLFCORE_KEY) {
+        try {
+          const cLat = (Math.round(latN / 0.25) * 0.25).toFixed(2), cLng = (Math.round(lngN / 0.25) * 0.25).toFixed(2);
+          const resp = await cachedJson(`https://cache/gcnear/${cLat},${cLng}`, 604800, async () => {
+            const res = await fetch(`${GOLFCORE}/courses?near=${cLat},${cLng}&radius=25&limit=50`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
+            if (!res.ok) return new Response(JSON.stringify({ courses: [] }), { status: 503, headers: { "content-type": "application/json" } });
+            const d: any = await res.json();
+            const list = (d.courses || []).map((c: any) => ({ id: "gc_" + c.slug, name: c.name, where: [c.city, c.region].filter(Boolean).join(", "), lat: c.lat ?? null, lng: c.lng ?? null }));
+            return Response.json({ courses: list });
+          });
+          gc = ((await resp.json()) as any).courses || [];
+        } catch { /* */ }
+      }
+      // Merge: catalog first (prefer a played/saved course), then GolfCore, deduped by name. Distance is
+      // recomputed from the golfer's actual position so sorting is exact regardless of source.
+      const norm = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const seen = new Set<string>(local.map((c: any) => norm(c.name)));
+      const merged: any[] = [...local];
+      for (const c of gc) {
+        const k = norm(c.name);
+        if (!k || seen.has(k) || c.lat == null || c.lng == null) continue;
+        seen.add(k);
+        merged.push({ ...c, saved: false, distance: Math.round(hmHav([latN, lngN], [c.lat, c.lng])) });
+      }
+      merged.sort((a, b) => (a.distance ?? 1e12) - (b.distance ?? 1e12));
+      return Response.json({ courses: merged.slice(0, nN) });
     }
 
     // ---- Course detail ----
