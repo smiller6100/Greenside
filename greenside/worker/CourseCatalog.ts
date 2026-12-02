@@ -111,6 +111,44 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ rounds: rows });
     }
     // Fetch a saved hole map by coord key, if one exists.
+    // Merge ONE hole's crowd contribution into the stored map (progressive assisted mapping).
+    // Per-hole confidence + corroboration; never downgrades a verified hole or verified map.
+    if (url.pathname.endsWith("/savehole") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.hole || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false });
+      const coordkey = String(b.coordkey);
+      const holeNum = Number(b.holeNum);
+      const conf = Number.isFinite(Number(b.confidence)) ? Number(b.confidence) : 0.7;
+      const incoming = b.hole; incoming.ref = holeNum; incoming._prov = "crowd"; incoming._conf = conf;
+      const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
+      let map: any = null; let mapName = String(b.courseName || "crowd");
+      if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
+      if (!map || typeof map !== "object") map = { available: true, holes: [], counts: { found: 0, greens: 0, bunkers: 0, water: 0 }, source: "crowd" };
+      if (!Array.isArray(map.holes)) map.holes = [];
+      const idx = map.holes.findIndex((h: any) => Number(h.ref) === holeNum);
+      if (idx < 0) {
+        map.holes.push(incoming);
+      } else {
+        const ex = map.holes[idx];
+        const exProv = String(ex._prov || (map.source === "mapped" ? "crowd" : map.source === "osm" ? "osm" : "crowd"));
+        const exConf = Number.isFinite(Number(ex._conf)) ? Number(ex._conf) : (exProv === "osm" ? 0.6 : 0.7);
+        const near = Array.isArray(ex.greenC) && Array.isArray(incoming.greenC) && haversineM(ex.greenC[0], ex.greenC[1], incoming.greenC[0], incoming.greenC[1]) < 12;
+        if (exProv === "verified") { /* never downgrade a verified hole */ }
+        else if (near) { ex._conf = Math.min(0.95, Math.max(exConf, conf) + 0.1); ex._corroborated = (Number(ex._corroborated) || 1) + 1; }
+        else if (conf >= exConf) { map.holes[idx] = incoming; }
+        // else: lower-confidence, non-agreeing contribution is ignored
+      }
+      map.available = map.holes.length > 0;
+      map.counts = { found: map.holes.length, greens: map.holes.filter((h: any) => Array.isArray(h.greenC)).length, bunkers: (map.counts && map.counts.bunkers) || 0, water: (map.counts && map.counts.water) || 0 };
+      const mapConf = Math.max(Number(row && row.confidence) || 0, conf);
+      const mapProv = row && row.provenance && row.provenance !== "osm" ? row.provenance : "crowd";
+      sql.exec(
+        "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,0) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1",
+        coordkey, mapName, JSON.stringify(map), Date.now(), mapProv, mapConf
+      );
+      return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length });
+    }
+
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
       const rows = sql.exec("SELECT map,name,provenance,confidence,version,verified FROM holemaps WHERE coordkey = ?", key).toArray();

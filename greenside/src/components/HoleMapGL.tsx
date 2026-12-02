@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Check, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import distance from "@turf/distance";
@@ -35,13 +35,14 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
+  capture?: boolean; center?: number[]; onPlaceGreen?: (p: { lat: number; lng: number }, src: "tap" | "gps") => void; saving?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -120,23 +121,35 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       map.addSource("aim", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "aim", type: "line", source: "aim", paint: { "line-color": "#ffd60a", "line-width": 2.5 } });
 
-      // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
-      // (plus the green itself) rather than the full fairway, so the hole fills the view.
-      const pts: LL[] = [teeLL, greenCLL];
-      if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
-      const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-      // Pad by the actual panel widths so the hole always centers in the clear gap between them.
-      const lw = panelRef.current?.offsetWidth ?? 150;
-      const rw = rightRef.current?.offsetWidth ?? 110;
-      map.fitBounds(bounds, { bearing: initialBearing(teeLL, greenCLL), padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
+      if (capture) {
+        // No geometry yet: center on the course (or the golfer) so they can drop the green.
+        const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL;
+        map.jumpTo({ center: cLL, zoom: 16.4 });
+        const t = new maplibregl.Marker({ draggable: true, color: "#2ecc71" }).setLngLat(cLL).addTo(map);
+        targetMk.current = t;
+        setTarget([cLL[0], cLL[1]]);
+        const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
+        t.on("drag", sync); t.on("dragend", sync);
+        map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
+      } else {
+        // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
+        // (plus the green itself) rather than the full fairway, so the hole fills the view.
+        const pts: LL[] = [teeLL, greenCLL];
+        if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
+        const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+        // Pad by the actual panel widths so the hole always centers in the clear gap between them.
+        const lw = panelRef.current?.offsetWidth ?? 150;
+        const rw = rightRef.current?.offsetWidth ?? 110;
+        map.fitBounds(bounds, { bearing: initialBearing(teeLL, greenCLL), padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
 
-      // Draggable target, starting at the green center. Tap anywhere to move it too.
-      const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
-      targetMk.current = t;
-      setTarget(greenCLL);
-      const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
-      t.on("drag", sync); t.on("dragend", sync);
-      map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
+        // Draggable target, starting at the green center. Tap anywhere to move it too.
+        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
+        targetMk.current = t;
+        setTarget(greenCLL);
+        const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
+        t.on("drag", sync); t.on("dragend", sync);
+        map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
+      }
 
       map.resize();
       setReady(true);
@@ -166,7 +179,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const targetToGreen = target ? yds(target, greenCLL) : null;
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
-  const showTarget = target != null && targetToGreen != null && targetToGreen > 12;
+  const showTarget = !capture && target != null && targetToGreen != null && targetToGreen > 12;
+  const capBtn = (bg: string) => ({ background: bg, color: "#fff", border: "none", borderRadius: 9, padding: "9px 14px", fontSize: 13.5, fontWeight: 700 as const, boxShadow: "0 2px 8px rgba(0,0,0,.3)", opacity: saving ? 0.6 : 1 });
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
@@ -188,7 +202,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       )}
 
       {/* LEFT: one caddie panel — distances, tracking, score, cleanly sectioned. */}
-      <div className="glmap-panel" ref={panelRef}>
+      <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
           <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
           <div className="dist-row hi"><span>Center</span><b>{gd.center}</b></div>
@@ -227,7 +241,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       </div>
 
       {/* RIGHT: running totals (to par), you first. */}
-      {players && players.length > 0 && (
+      {players && players.length > 0 && !capture && (
         <div className="glmap-right" ref={rightRef}>
           <div className="gm-ttl-hdr">Total</div>
           {players.map((p) => (
@@ -240,6 +254,18 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       )}
 
       {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
+
+      {capture && (
+        <div style={{ position: "absolute", left: "50%", bottom: 14, transform: "translateX(-50%)", display: "flex", flexDirection: "column", gap: 8, alignItems: "center", zIndex: 6, width: "max-content", maxWidth: "92%" }}>
+          <div style={{ background: "rgba(18,38,24,.85)", color: "#eafaef", padding: "6px 13px", borderRadius: 8, fontSize: 13, fontWeight: 600, textAlign: "center" }}>
+            Drag the pin onto the green{me ? ", or tap “I’m on the green”" : ""}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            {me && <button disabled={saving} onClick={() => onPlaceGreen?.({ lat: me.lat, lng: me.lng }, "gps")} style={capBtn("#2c6e49")}><MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />I’m on the green</button>}
+            <button disabled={saving || !target} onClick={() => target && onPlaceGreen?.({ lat: target[1], lng: target[0] }, "tap")} style={capBtn("#1f7a3d")}>{saving ? "Saving…" : "Save green"}</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

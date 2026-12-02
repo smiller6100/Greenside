@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v115";
+const BUILD = "v116";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -315,6 +315,18 @@ function mapperToHoleMap(exp: any): any {
     });
   }
   return { available: out.length > 0, holes: out, counts: { found: out.length, greens: out.length, bunkers: 0, water: 0 }, source: "mapped" };
+}
+
+// Build one hole in the standard map shape from a crowd-captured green center (+ optional tee).
+// Coordinates are [lat, lng], matching mapperToHoleMap.
+function buildCrowdHole(ref: number, par: number | null, greenC: number[], tee: number[] | null): any {
+  const c = greenC;
+  const mPerLat = 110540, mPerLng = 111320 * Math.cos((c[0] * Math.PI) / 180);
+  const off = (nm: number, em: number) => [c[0] + nm / mPerLat, c[1] + em / mPerLng];
+  const r = 11; const ring = [off(r, 0), off(0, r), off(-r, 0), off(0, -r)];
+  const teePt = tee || c;
+  const ydsOf = (a: number[], b: number[]) => { const n = (b[0] - a[0]) * mPerLat, e = (b[1] - a[1]) * mPerLng; return Math.round(Math.hypot(n, e) * 1.09361); };
+  return { ref, par, line: [teePt, c], tee: teePt, green: ring, greenC: c, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: tee ? ydsOf(teePt, c) : 0 };
 }
 
 // Club + course into one label. Collapses the common case where a course's club
@@ -1513,6 +1525,31 @@ export default {
       }
       if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); }
       return Response.json(map || { available: false });
+    }
+
+    // Progressive assisted mapping: a golfer contributes one hole's green center (and optional tee),
+    // by tapping the satellite image or capturing GPS. Banked crowd-sourced, saved for everyone.
+    if (path === "/api/savehole" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const lat = parseFloat(b.lat), lng = parseFloat(b.lng);
+      const holeNum = parseInt(b.holeNum);
+      const g = b.green || null;
+      if (!isFinite(lat) || !isFinite(lng) || !Number.isFinite(holeNum) || !g || !isFinite(+g.lat) || !isFinite(+g.lng))
+        return Response.json({ ok: false, reason: "bad-input" });
+      const src = String(g.src || "tap");
+      // GPS accuracy gate — a sloppy fix (worse than 15 m) is rejected rather than banked.
+      if (src === "gps" && Number(g.acc) > 15) return Response.json({ ok: false, reason: "low-accuracy", acc: Number(g.acc) });
+      const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      const greenC = [Number(g.lat), Number(g.lng)];
+      const tee = b.tee && isFinite(+b.tee.lat) && isFinite(+b.tee.lng) ? [Number(b.tee.lat), Number(b.tee.lng)] : null;
+      const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, greenC, tee);
+      // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
+      const conf = src === "gps" ? Math.max(0.6, 0.85 - (Number(g.acc) || 10) * 0.013) : 0.7;
+      const r = await catalog(env).fetch("https://do/savehole", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ coordkey: ck, holeNum, hole, confidence: conf, provenance: "crowd", courseName: b.courseName || "crowd" }),
+      });
+      return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }
 
     // Save a Course Mapper export as a course's permanent hole map (admin only).

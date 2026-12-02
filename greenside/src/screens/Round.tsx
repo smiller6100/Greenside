@@ -254,6 +254,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [hmLat, hmLng, hmN, hmReload]);
 
+  // Progressive assisted mapping: save one hole's green center (tap or GPS), banked for everyone.
+  const [savingHole, setSavingHole] = useState(false);
+  const saveGreen = async (holeNum: number, par: number | null, p: { lat: number; lng: number }, src: "tap" | "gps") => {
+    if (hmLat == null || hmLng == null) return;
+    setSavingHole(true);
+    try {
+      const body = { lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", green: { lat: p.lat, lng: p.lng, src, acc: src === "gps" ? gps?.acc : undefined } };
+      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (d && d.ok) setHmReload((n) => n + 1);
+      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the green, or tap it on the map instead.");
+    } catch { /* */ }
+    setSavingHole(false);
+  };
+
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
   const [weather, setWeather] = useState<any>(null);
   useEffect(() => {
@@ -1146,19 +1161,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
                 </div>
               );
-              if (!holeMap.available) {
-                const c = holeMap.counts;
+              let hm = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((h: any) => h.ref === hole.num) : null;
+              const canCapture = !hm && hmLat != null && hmLng != null && Number.isFinite(hmLat) && Number.isFinite(hmLng);
+              if (!hm && !canCapture) {
                 return (
                   <div className="holemap-empty">
-                    No hole map for this course yet.
-                    {c && (c.greens || c.bunkers || c.water) ? <span className="hm-diag"> (OpenStreetMap has greens and hazards here, but no hole lines to draw from.)</span> : null}
-                    <a className="hm-maplink" href="/mapper" target="_blank" rel="noreferrer"><MapPin size={13} /> Map this course once — it saves for everyone</a>
+                    No hole map for this course yet, and no course location to map from.
                     <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
                   </div>
                 );
               }
-              const hm = holeMap.holes.find((h: any) => h.ref === hole.num);
-              if (!hm) return <div className="holemap-empty">Hole map unavailable for this hole.</div>;
+              const capture = !hm;
+              if (capture) {
+                // Nothing mapped for this hole yet — let the golfer drop the green on the satellite image.
+                hm = { ref: hole.num, par: hole.par, line: [[hmLat, hmLng], [hmLat, hmLng]], tee: [hmLat, hmLng], green: null, greenC: [hmLat, hmLng], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0 };
+              }
               const fresh = Date.now() - 30000;
               const groupOthers = Object.entries(positions)
                 .filter(([id, p]) => id !== me && (p as any).ts >= fresh)
@@ -1182,11 +1199,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
               return (
                 <div className="holemap-wrap">
-                  {satView
-                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={hole.num} hole={hm} me={gps}
+                  {(satView || capture)
+                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
+                        capture={capture} center={capture ? [hmLat, hmLng] : undefined} saving={savingHole}
+                        onPlaceGreen={capture ? ((p, src) => saveGreen(hole.num, hole.par, p, src)) : undefined}
                         nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
-                        track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
-                        players={glPlayers}
+                        track={!capture && me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
+                        players={capture ? undefined : glPlayers}
                         onAdjust={(id, d) => adjust(id, d)}
                         onScorePar={(id) => setPar(id)} /></Suspense>
                     : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />}
