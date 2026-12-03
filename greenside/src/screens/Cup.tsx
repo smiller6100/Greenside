@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
-import { ChevronLeft, ChevronRight, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target } from "lucide-react";
 import { computeMatch, cupTotals, clinch, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
@@ -411,6 +411,7 @@ function CupBoard({ code }: { code: string }) {
         <button className="backbtn" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button>
         <h2>{state.name}</h2>
         <div className="cup-head-btns">
+          {canSetup && <button className={`backbtn ${view === "setup" ? "on" : ""}`} onClick={() => setView(view === "setup" ? (mePlayer ? "mine" : "board") : "setup")} aria-label={isAdmin ? "Setup" : "My team"}><Settings size={18} /></button>}
           <button className="backbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat"><MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}</button>
           <button className="backbtn" onClick={() => { navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }} aria-label="share">{copied ? <Check size={18} /> : <Share2 size={18} />}</button>
         </div>
@@ -481,7 +482,6 @@ function CupBoard({ code }: { code: string }) {
       <div className="cup-tabs">
         {mePlayer && <button className={view === "mine" ? "on" : ""} onClick={() => setView("mine")}><Trophy size={15} /> My Cup</button>}
         <button className={view === "board" ? "on" : ""} onClick={() => setView("board")}><Flag size={15} /> Matches</button>
-        {canSetup && <button className={view === "setup" ? "on" : ""} onClick={() => setView("setup")}><Settings size={15} /> {isAdmin ? "Setup" : "My team"}</button>}
       </div>
 
       {view === "mine" ? (
@@ -691,6 +691,20 @@ function CommissionerSetup({ state, send, meId }: any) {
         <div className="cup-methods">
           {METHODS.map((m) => <button key={m.id} className={`cup-method ${state.method === m.id ? "on" : ""}`} onClick={() => send({ type: "meta", method: m.id })}><b>{m.label}</b><em>{m.sub}</em></button>)}
         </div>
+        <div className="cup-sub" style={{ marginTop: 16 }}><Target size={14} /> Player stats</div>
+        <div className="cup-modeseg">
+          <button className={!state.statsOn ? "on" : ""} onClick={() => send({ type: "meta", statsOn: false })}>Off</button>
+          <button className={state.statsOn ? "on" : ""} onClick={() => send({ type: "meta", statsOn: true })}>Track putts &amp; fairways</button>
+        </div>
+        {state.statsOn && (
+          <>
+            <div className="cup-modeseg" style={{ marginTop: 8 }}>
+              <button className={(state.statEntryMode || "personal") === "personal" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "personal" })}>Each logs their own</button>
+              <button className={state.statEntryMode === "group" ? "on" : ""} onClick={() => send({ type: "meta", statEntryMode: "group" })}>Anyone in the match</button>
+            </div>
+            <p className="hint" style={{ margin: "6px 2px 0" }}>Optional per-hole putts &amp; fairways for Singles and Four-Ball — doesn't affect match results.</p>
+          </>
+        )}
       </>
     );
     if (key === "course") return (
@@ -1040,7 +1054,7 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       const { key } = p[lastAck.reqId]; const n = { ...p }; delete n[lastAck.reqId];
       if (!lastAck.ok) {
         setOptimistic((o) => { const m = { ...o }; delete m[key]; return m; });
-        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't score this match." : "That didn't save — try again.");
+        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't change that here." : lastAck.reason === "score-first" ? "Enter the hole's score first, then add stats." : "That didn't save — try again.");
       }
       return n;
     });
@@ -1057,6 +1071,21 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
   const saving = Object.keys(pend).length > 0;
   const holeRes = result.holeResults[h];
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
+
+  // Optional putts/fairway capture — Singles & Four-Ball only, and only for an authorized scorer.
+  const statFormat = mt.format === "singles" || mt.format === "fourball";
+  const statsEnabled = !!state.statsOn && statFormat && canEdit;
+  const matchPlayers = [...mt.sideA, ...mt.sideB];
+  const canPickSubject = state.statEntryMode === "group" || (isAdmin && !iAmIn);
+  const [statSubject, setStatSubject] = useState<string>(iAmIn ? meId : matchPlayers[0]);
+  const statSubj = canPickSubject ? statSubject : meId;
+  const sendStat = (playerId: string, key: "fir" | "putts", value: boolean | number | null) => {
+    if (!statsEnabled) return;
+    const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+    const ok = send({ type: "stat", matchId: mt.id, playerId, hole: h, key, value, expectedCourseId: expCourseId, reqId });
+    if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
+    setSaveErr(""); setPend((p) => ({ ...p, [reqId]: { key: "stat", val: null } }));
+  };
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
@@ -1258,6 +1287,37 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
           </div>
         </>
       )}
+
+      {statsEnabled && (() => {
+        const sc = mt.stats?.[statSubj]?.[h] || {};
+        const fir = sc.fir ?? null; const putts = sc.putts ?? null; const isPar3 = hole.par <= 3;
+        return (
+          <div className="mv-stat">
+            {canPickSubject ? (
+              <div className="mvst-head">Stats for <select className="cup-sel" value={statSubject} onChange={(e) => setStatSubject(e.target.value)}>{matchPlayers.map((id: string) => <option key={id} value={id}>{rosterById[id]?.name || "—"}</option>)}</select></div>
+            ) : <div className="mvst-head">Your stats · Hole {hole.num}</div>}
+            <div className="mvst-row">
+              <div className="mvst-cell">
+                <span className="mvst-lbl">Fairway</span>
+                {isPar3 ? <span className="mvst-na">n/a</span> : (
+                  <div className="mvst-fir">
+                    <button className={fir === true ? "hit" : ""} onClick={() => sendStat(statSubj, "fir", fir === true ? null : true)} aria-label="fairway hit"><Check size={14} strokeWidth={3} /></button>
+                    <button className={fir === false ? "miss" : ""} onClick={() => sendStat(statSubj, "fir", fir === false ? null : false)} aria-label="fairway miss"><X size={14} strokeWidth={3} /></button>
+                  </div>
+                )}
+              </div>
+              <div className="mvst-cell">
+                <span className="mvst-lbl">Putts</span>
+                <div className="mvst-putts">
+                  <button onClick={() => { if (putts == null) return; const nn = putts - 1; sendStat(statSubj, "putts", nn < 0 ? null : nn); }} aria-label="putts minus"><Minus size={14} /></button>
+                  <span className="mvst-num">{putts ?? "–"}</span>
+                  <button onClick={() => sendStat(statSubj, "putts", Math.min(10, (putts ?? 0) + 1))} aria-label="putts plus"><Plus size={14} /></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div></div>
   );
 }

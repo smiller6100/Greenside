@@ -36,6 +36,8 @@ type CupState = {
   course: any | null;                          // legacy mirror of the default course (old clients read this)
   courses?: Record<string, CupCourseSnapshot>; // per-Cup course registry (immutable snapshots)
   defaultCourseId?: string | null;             // the course a session uses unless it sets its own
+  statsOn?: boolean;                           // commissioner opt-in: track putts & fairways
+  statEntryMode?: "personal" | "group";        // who may record a player's stats (default personal)
   teams: { A: { name: string; color: string }; B: { name: string; color: string } };
   roster: { id: string; name: string; hcp: number; team: Side | null }[];
   captains: { A: string | null; B: string | null }; // roster ids
@@ -242,6 +244,8 @@ export class CupEvent implements DurableObject {
         if (typeof data.name === "string") state.name = data.name.slice(0, 60);
         if (["low", "full", "gross"].includes(data.method)) state.method = data.method;
         if (data.scoring === "match" || data.scoring === "nassau") state.scoring = data.scoring;
+        if (typeof data.statsOn === "boolean") state.statsOn = data.statsOn;
+        if (data.statEntryMode === "personal" || data.statEntryMode === "group") state.statEntryMode = data.statEntryMode;
         if (data.teams) {
           for (const side of ["A", "B"] as const) {
             if (data.teams[side]?.name != null) state.teams[side].name = String(data.teams[side].name).slice(0, 40);
@@ -476,6 +480,50 @@ export class CupEvent implements DurableObject {
           mt.lockedHcps = {};
           for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
         }
+        await this.save(state);
+        if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
+        return;
+      }
+      case "stat": {
+        // Optional putts/fairway capture — never affects match results or marks a hole complete.
+        const reqId = data.reqId;
+        const nack = (reason: string) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: false, reason })); } catch { /* */ } } };
+        if (!state.statsOn) return nack("stats-off");
+        const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return nack("no-match");
+        // Individual stats apply only to per-player formats.
+        if (mt.format !== "singles" && mt.format !== "fourball") return nack("format-na");
+        const playerId = String(data.playerId || "");
+        if (!(mt.sideA.includes(playerId) || mt.sideB.includes(playerId))) return nack("bad-player");
+        // Personal: only the subject may record their own stats. Group: any match participant may.
+        const group = state.statEntryMode === "group";
+        const allowed = isAdmin || (group ? (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId))) : actorId === playerId);
+        if (!allowed) return nack("not-authorized");
+        const sess = state.sessions.find((s) => s.id === mt.sessionId);
+        // Stats attach to a locked course only — a gross score must establish the hole first, so a
+        // pre-score course change can't strand stats on the wrong course.
+        if (!sess || !sess.courseLockedAt) return nack("score-first");
+        const n = holeCountForSession(state, mt.sessionId);
+        const hole = Number(data.hole);
+        if (!Number.isInteger(hole) || hole < 0 || hole >= n) return nack("bad-hole");
+        if (data.expectedCourseId != null) {
+          const effId = sess.courseId ? sess.courseId : state.defaultCourseId;
+          if (String(data.expectedCourseId) !== String(effId || "")) return nack("stale-course");
+        }
+        const snap = sessionCourse(state, mt.sessionId);
+        const par = snap?.holes?.[hole]?.par;
+        if (!mt.stats) mt.stats = {};
+        if (!mt.stats[playerId]) mt.stats[playerId] = {};
+        const cell = mt.stats[playerId][hole] || {};
+        if (data.key === "fir") {
+          if (par != null && par <= 3) return nack("par3-fir-na"); // fairway not applicable on a par 3
+          if (data.value === null) delete cell.fir;
+          else if (data.value === true || data.value === false) cell.fir = data.value;
+          else return nack("bad-value");
+        } else if (data.key === "putts") {
+          if (data.value === null) delete cell.putts;
+          else { const p = Number(data.value); if (!Number.isInteger(p) || p < 0 || p > 20) return nack("bad-value"); cell.putts = p; }
+        } else return nack("bad-key");
+        mt.stats[playerId][hole] = cell;
         await this.save(state);
         if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
         return;

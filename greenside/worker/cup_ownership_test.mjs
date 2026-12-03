@@ -99,5 +99,25 @@ const match = { id: "m1", sideA: ["p1"], sideB: ["p2"], format: "singles" }; // 
   ok(issueToken(e, ws, "p1") === true, "the freed seat can be re-bound cleanly on rejoin");
 }
 
+// --- stat-entry permissions (D3a) ---
+function canStat(state, isAdmin, actorId, mt, playerId) {
+  if (!state.statsOn) return false;
+  if (mt.format !== "singles" && mt.format !== "fourball") return false;
+  if (!(mt.sideA.includes(playerId) || mt.sideB.includes(playerId))) return false;
+  const group = state.statEntryMode === "group";
+  return isAdmin || (group ? (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId))) : actorId === playerId);
+}
+{
+  const sing = { id: "m1", sideA: ["p1"], sideB: ["p2"], format: "singles" };
+  const fours = { id: "m2", sideA: ["p1", "x"], sideB: ["p2", "y"], format: "foursomes" };
+  ok(canStat({ statsOn: false, statEntryMode: "personal" }, false, "p1", sing, "p1") === false, "stats off -> no stat writes");
+  ok(canStat({ statsOn: true, statEntryMode: "personal" }, false, "p1", sing, "p1") === true, "personal: a player logs their own stat");
+  ok(canStat({ statsOn: true, statEntryMode: "personal" }, false, "p2", sing, "p1") === false, "personal: can't log another player's stat");
+  ok(canStat({ statsOn: true, statEntryMode: "group" }, false, "p2", sing, "p1") === true, "group: a match participant can log a teammate/opponent's stat");
+  ok(canStat({ statsOn: true, statEntryMode: "group" }, false, "p3", sing, "p1") === false, "group: a non-participant still cannot");
+  ok(canStat({ statsOn: true, statEntryMode: "group" }, false, "p1", fours, "p1") === false, "team-ball format excluded from individual stats");
+  ok(canStat({ statsOn: true, statEntryMode: "personal" }, true, "", sing, "p1") === true, "commissioner can record/correct a stat");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

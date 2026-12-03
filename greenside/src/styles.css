@@ -1321,6 +1321,22 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mvs-sep { font-size: 10px; font-weight: 800; color: var(--mut); text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
 .mv-readonly { font-size: 12.5px; font-weight: 700; color: #8a6a1a; background: #f7edd6; border: 1px solid #e6d3a6; border-radius: 9px; padding: 7px 10px; margin: 0 0 10px; text-align: center; }
 
+/* Optional stat capture (putts & fairways) */
+.mv-stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 12px; background: var(--card); }
+.mvst-head { font-size: 12px; font-weight: 800; color: var(--mut); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.mvst-head .cup-sel { margin: 0; }
+.mvst-row { display: flex; gap: 10px; }
+.mvst-cell { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mvst-lbl { font-size: 11px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
+.mvst-na { font-size: 14px; color: var(--mut); font-weight: 700; padding: 6px 0; }
+.mvst-fir { display: flex; gap: 8px; }
+.mvst-fir button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--cream); color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.mvst-fir button.hit { background: var(--pine); border-color: var(--pine); color: #fff; }
+.mvst-fir button.miss { background: #9a2b2b; border-color: #9a2b2b; color: #fff; }
+.mvst-putts { display: flex; align-items: center; gap: 10px; }
+.mvst-putts button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--cream); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.mvst-num { min-width: 28px; text-align: center; font-size: 20px; font-weight: 800; color: var(--ink); }
+
 /* Final / clinched result banner */
 .cup-final { display: flex; align-items: center; gap: 11px; padding: 11px 13px; margin: 2px 0 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .cup-final.tie { border-color: var(--line); }
