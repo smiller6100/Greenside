@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import distance from "@turf/distance";
@@ -35,7 +35,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving, selectableScoreTarget }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving, selectableScoreTarget, cupLayout, gps }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -47,6 +47,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
   // score target, which the parent already authorizes via onAdjust/onScorePar.
   selectableScoreTarget?: boolean;
+  // Opt-in Cup facelift (Cup-only for now; rounds keep the default layout): compact caddie panel,
+  // one scoring surface (expandable right-rail chips, no left score stepper), on-demand stats sheet,
+  // and an in-map GPS icon. Reuses the same props/callbacks — purely a presentation gate.
+  cupLayout?: boolean;
+  gps?: { state: "off" | "locating" | "on" | "error" | "unavailable"; onToggle: () => void };
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -189,10 +194,17 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
   // The on-map stepper edits the "active" player — the viewer by default; when score-target selection
-  // is enabled, whichever rail chip is tapped. Resets to the viewer when the hole changes.
+  // is enabled, whichever rail chip is tapped. In the Cup facelift the viewer's own chip opens by
+  // default on a new hole; the plain selectable mode resets to no explicit selection (falls to viewer).
   const [selId, setSelId] = useState<string | null>(null);
-  useEffect(() => { setSelId(null); }, [nav?.num]);
-  const activeP = selectableScoreTarget ? (players?.find((p) => p.id === selId) || myP) : myP;
+  useEffect(() => { setSelId(cupLayout ? (myP?.id ?? null) : null); }, [nav?.num]);
+  const selectable = selectableScoreTarget || cupLayout;
+  const canScoreAny = !!(onAdjust || onScorePar); // a watcher/commissioner-not-in-match gets read-only chips
+  const activeP = selectable ? (players?.find((p) => p.id === selId) || myP) : myP;
+  // On-demand stats sheet (Cup facelift) + a subtle "already recorded" indicator on its trigger.
+  const [statsOpen, setStatsOpen] = useState(false);
+  useEffect(() => { setStatsOpen(false); }, [nav?.num]);
+  const hasStat = !!track && (track.fir != null || track.putts != null);
   const aRel = activeP && activeP.val != null && par != null ? activeP.val - par : null;
   const aRelCls = aRel == null ? "" : aRel < 0 ? "under" : aRel > 0 ? "over" : "even";
   const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
@@ -205,12 +217,36 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {nav && (
         <div className="glmap-top">
           <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {nav.yards} yds · SI {nav.si}</span></div>
+          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {nav.yards} yds · SI {nav.si}</span>{cupLayout && track?.on && track.strokes > 0 && <span className="gm-strokes">You get {track.strokes} stroke{track.strokes > 1 ? "s" : ""} here</span>}</div>
           <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
       )}
 
-      {/* LEFT: one caddie panel — distances, tracking, score, cleanly sectioned. */}
+      {/* LEFT (Cup facelift): slim panel — one distance row, a GPS icon, and an on-demand stats trigger.
+          No permanent score stepper (the chips are the one scoring surface) and no always-on stat rows. */}
+      {cupLayout ? (
+        <div className="glmap-panel compact" ref={panelRef} style={capture ? { display: "none" } : undefined}>
+          <div className="gpc-dist">
+            <b>{gd.center}</b>
+            <span className="gpc-cap">yds {me ? "you" : "tee"}</span>
+            <div className="gpc-bf"><span>B {gd.back}</span><span>F {gd.front}</span></div>
+          </div>
+          <div className="gpc-tools">
+            {gps && (
+              <button className={`gpc-icon gps ${gps.state}`} onClick={gps.onToggle} disabled={gps.state === "unavailable"}
+                aria-label="show my distance"
+                title={gps.state === "unavailable" ? "Location isn't available on this device" : gps.state === "error" ? "Couldn't get your location — tap to retry" : gps.state === "on" ? "Tracking your distance — tap to stop" : gps.state === "locating" ? "Locating…" : "Show my distance"}>
+                {gps.state === "locating" ? <span className="spin xs" /> : <MapPin size={16} strokeWidth={2.4} />}
+              </button>
+            )}
+            {track?.on && (
+              <button className={`gpc-icon stat ${statsOpen ? "on" : ""} ${hasStat ? "logged" : ""}`} onClick={() => setStatsOpen((o) => !o)} aria-label="putts and fairway">
+                <Activity size={16} strokeWidth={2.4} />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
           <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
@@ -248,13 +284,56 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           </div>
         )}
       </div>
+      )}
 
-      {/* RIGHT: running totals (to par), you first. */}
+      {/* On-demand stats sheet (Cup facelift) — anchored over the map, never reflows it. Personal to
+          the viewer; par-3-aware; zero putts stays distinct from unknown ("–"); everything clearable. */}
+      {cupLayout && statsOpen && track?.on && !capture && (
+        <div className="glmap-stats" role="dialog" aria-label="putts and fairway">
+          <div className="gst-hd"><span>Your stats{nav ? ` · Hole ${nav.num}` : ""}</span><button className="gst-x" onClick={() => setStatsOpen(false)} aria-label="close stats"><X size={15} /></button></div>
+          <div className="gst-row"><span className="gst-lbl">Fairway</span>
+            {par != null && par >= 4 ? (
+              <div className="gst-fir">
+                <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={15} strokeWidth={3} /></button>
+                <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={15} strokeWidth={3} /></button>
+              </div>
+            ) : <span className="gst-na">n/a on a par 3</span>}
+          </div>
+          <div className="gst-row"><span className="gst-lbl">Putts</span>
+            <div className="gst-putts">
+              <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={15} strokeWidth={2.6} /></button>
+              <span className="gst-num">{track.putts ?? "–"}</span>
+              <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={15} strokeWidth={2.6} /></button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RIGHT: running totals (to par), you first. In the Cup facelift each chip is the one scoring
+          surface — tap to select, and it expands inline to the current-hole gross stepper. */}
       {players && players.length > 0 && !capture && (
-        <div className="glmap-right" ref={rightRef}>
-          <div className="gm-ttl-hdr">{selectableScoreTarget ? "Tap to score" : "Total"}</div>
+        <div className={`glmap-right ${cupLayout ? "cup" : ""}`} ref={rightRef}>
+          <div className="gm-ttl-hdr">{selectable && canScoreAny ? "Tap to score" : "Total"}</div>
           {players.map((p) => {
-            const sel = selectableScoreTarget && activeP?.id === p.id;
+            const sel = selectable && canScoreAny && activeP?.id === p.id;
+            if (cupLayout) {
+              const name = <span className="gmc-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span>;
+              const parv = <span className={`gmc-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span>;
+              return (
+                <div key={p.id} className={`gm-chip ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${canScoreAny ? "" : "ro"}`}>
+                  {canScoreAny
+                    ? <button className="gmc-pick" onClick={() => setSelId(p.id)} aria-pressed={!!sel}>{name}{parv}</button>
+                    : <div className="gmc-pick">{name}{parv}</div>}
+                  {sel && (
+                    <div className="gmc-step">
+                      <button className="gmc-b" onClick={() => onAdjust?.(p.id, -1)} aria-label="score down"><Minus size={17} strokeWidth={2.6} /></button>
+                      <button className="gmc-num" onClick={() => onScorePar?.(p.id)} aria-label="set to par">{p.val != null ? <b>{p.val}</b> : <b className="ghost">–</b>}</button>
+                      <button className="gmc-b" onClick={() => onAdjust?.(p.id, 1)} aria-label="score up"><Plus size={17} strokeWidth={2.6} /></button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             const cls = `gm-total ${p.isMe ? "self" : ""}${selectableScoreTarget ? " tap" : ""}${sel ? " sel" : ""}`;
             const inner = <><span className="gmt-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span><span className={`gmt-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span></>;
             return selectableScoreTarget

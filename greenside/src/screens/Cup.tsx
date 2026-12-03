@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
-import { ChevronLeft, ChevronRight, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList } from "lucide-react";
 import { computeMatch, cupTotals, clinch, allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { scoreTone } from "../lib/golf";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
@@ -1268,6 +1268,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const [inspectId, setInspect] = useState<string | null>(null);
   const inspectMt = inspectId ? state.matches.find((m: any) => m.id === inspectId) : null;
   const inspectSess = inspectMt ? state.sessions.find((s: any) => s.id === inspectMt.sessionId) : null;
+  const [nassauOpen, setNassauOpen] = useState(false); // Nassau segments collapsed by default in the compact header
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
@@ -1388,14 +1389,19 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const statTrack = (statsEnabled && iAmIn)
     ? { on: true, strokes: myStrokesHole, fir: myHoleStat.fir ?? null, onFir: (v: boolean | null) => sendStat(meId, "fir", v), putts: myHoleStat.putts ?? null, onPutts: (v: number | null) => sendStat(meId, "putts", v) }
     : undefined;
+  // Personal stats now live in the map's on-demand sheet, so the subject-picker row only shows for
+  // group/commissioner entry (canPickSubject) or whenever the map panel isn't on screen (fallback).
   const mapPanelOn = tab === "map" && haveMap && !capture; // the satellite caddie panel is on screen
   const showStatRow = statsEnabled && (!mapPanelOn || canPickSubject);
+  // GPS control for the in-map icon (the facelift moves it off the full-width button below the map).
+  const gpsState: "off" | "locating" | "on" | "error" | "unavailable" =
+    gps ? "on" : gpsErr === "locating" ? "locating" : gpsErr ? "error"
+    : (typeof navigator !== "undefined" && navigator.geolocation ? "off" : "unavailable");
+  const gpsCtl = { state: gpsState, onToggle: toggleGps };
 
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" onClick={onBack}><ChevronLeft size={20} /></button><h2>{fmtLabel(mt.format)}</h2><span /></header>
-
-      <div className="mv-subhead">{sess ? sess.name + " · " : ""}{course.name} · {course.holes.length} holes</div>
 
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Your scores won't save until you're back on.</>}</div>
@@ -1404,17 +1410,31 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {saveErr && <div className="cup-saveerr">{saveErr}</div>}
       {saving && !saveErr && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
 
-      {/* Pinned live tracker: match status + Nassau segments + compact Cup standings */}
-      <div className="mv-track">
-        <div className="mv-status">
-          <div className="mv-matchup">
-            <b><span className="mv-dot" style={{ background: state.teams.A.color }} />{teamNames(mt.sideA, rosterById)}</b>
-            <span>vs</span>
-            <b><span className="mv-dot" style={{ background: state.teams.B.color }} />{teamNames(mt.sideB, rosterById)}</b>
+      {/* Compact sticky header: matchup + live status always visible, a small Cup-tally pill in team
+          colors, and (match-play only has none) Nassau segments collapsed behind a tap. */}
+      <div className="mv-head2">
+        <div className="mv-h2row">
+          <div className="mv-h2match">
+            <span className="mv-dot" style={{ background: state.teams.A.color }} /><b>{teamNames(mt.sideA, rosterById)}</b>
+            <span className="mv-h2vs">v</span>
+            <span className="mv-dot" style={{ background: state.teams.B.color }} /><b>{teamNames(mt.sideB, rosterById)}</b>
           </div>
-          <div className={`mv-banner ${result.final ? "fin" : ""}`}>{teamify(result.statusShort, state.teams)}</div>
+          {standings && (
+            <div className="mv-cuppill" aria-label="Cup score">
+              <span style={{ color: state.teams.A.color }}>{shortTeam(state.teams.A.name)} {fmtPts(standings.A)}</span>
+              <span className="mv-cupsep">·</span>
+              <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {shortTeam(state.teams.B.name)}</span>
+            </div>
+          )}
         </div>
-        {result.scoring === "nassau" && result.segments && (
+        <div className="mv-h2row2">
+          <span className={`mv-statusbadge ${result.final ? "fin" : ""}`}>{teamify(result.statusShort, state.teams)}</span>
+          <span className="mv-h2sub">{sess ? sess.name + " · " : ""}{course.name}</span>
+          {result.scoring === "nassau" && result.segments && (
+            <button className="mv-nassaubtn" onClick={() => setNassauOpen((o) => !o)} aria-expanded={nassauOpen}>Nassau {nassauOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
+          )}
+        </div>
+        {nassauOpen && result.scoring === "nassau" && result.segments && (
           <div className="mv-nassau">
             {result.segments.map((s: any) => {
               const r = s.result; const lead = r.winner;
@@ -1429,16 +1449,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
             })}
           </div>
         )}
-        {standings && (
-          <div className="mv-standings">
-            <span style={{ color: state.teams.A.color }}>{shortTeam(state.teams.A.name)} {fmtPts(standings.A)}</span>
-            <span className="mvs-sep">Cup</span>
-            <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {shortTeam(state.teams.B.name)}</span>
-          </div>
-        )}
       </div>
-
-      {!canEdit && <div className="mv-readonly">You're watching this match — only its players and the commissioner can enter scores.</div>}
 
       {/* One control: Map (satellite / progressive capture, with automatic scoring fallback) ·
           Matches (every group's live card, read-only) · Scorecard (this match, full card) */}
@@ -1485,15 +1496,14 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
               players={capture ? undefined : glPlayers}
               selectableScoreTarget={!capture && canEdit}
+              cupLayout={!capture}
+              gps={!capture ? gpsCtl : undefined}
               track={!capture ? statTrack : undefined}
               onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>
-          <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
-            <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
-          </button>
           {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-          {!capture && <p className="hint" style={{ marginTop: 8 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest. Everyone on the Cup sees it live." : "Watching live. Only this match's players and the commissioner can score."}</p>}
+          {!capture && !canEdit && <p className="hint" style={{ marginTop: 8 }}>Watching live. Only this match's players and the commissioner can score.</p>}
         </div>
       ) : (
         <>
