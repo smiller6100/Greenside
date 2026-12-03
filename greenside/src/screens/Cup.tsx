@@ -261,14 +261,29 @@ function CupBoard({ code }: { code: string }) {
   const token = useRef<string>("");
   try { token.current = localStorage.getItem("gs:cup:" + code + ":token") || ""; } catch { /* */ }
   const isAdmin = !!token.current;
+  // Private per-player token proving who I am to the server (so only my match can edit my scores).
+  const ptoken = useRef<string>("");
+  try { ptoken.current = localStorage.getItem("gs:cup:" + code + ":ptoken") || ""; } catch { /* */ }
+  const meIdRef = useRef<string>("");
 
   useEffect(() => {
     let alive = true; let ws: WebSocket;
     const connect = () => {
       setConn((c) => (c === "online" ? c : "connecting"));
       ws = new WebSocket(wsUrl(code)); wsRef.current = ws;
-      ws.onopen = () => { if (alive) setConn("online"); };
-      ws.onmessage = (e) => { try { const d = JSON.parse(e.data); if (d.type === "state") setState(d.state); } catch { /* */ } };
+      ws.onopen = () => {
+        if (!alive) return;
+        setConn("online");
+        // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
+        if (meIdRef.current && !ptoken.current) { try { ws.send(JSON.stringify({ type: "claim", id: meIdRef.current })); } catch { /* */ } }
+      };
+      ws.onmessage = (e) => {
+        try {
+          const d = JSON.parse(e.data);
+          if (d.type === "state") setState(d.state);
+          else if (d.type === "youare" && d.token) { ptoken.current = d.token; try { localStorage.setItem("gs:cup:" + code + ":ptoken", d.token); } catch { /* */ } }
+        } catch { /* */ }
+      };
       ws.onclose = () => { if (alive) { setConn("offline"); setTimeout(connect, 1500); } };
     };
     connect();
@@ -280,7 +295,7 @@ function CupBoard({ code }: { code: string }) {
   const send = (obj: any): boolean => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-    try { ws.send(JSON.stringify({ ...obj, token: token.current || undefined })); return true; } catch { return false; }
+    try { ws.send(JSON.stringify({ ...obj, token: token.current || undefined, ptoken: ptoken.current || undefined })); return true; } catch { return false; }
   };
 
   // Remember any Cup I open so it lists on the Ryder Cup home.
@@ -292,6 +307,7 @@ function CupBoard({ code }: { code: string }) {
   const acct = getAccount();
   const meId = useRef<string>("");
   try { meId.current = localStorage.getItem("gs:cup:" + code + ":me") || (acct ? "acct_" + acct.id : ""); } catch { /* */ }
+  meIdRef.current = meId.current; // mirror for the socket onopen claim
   const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
   const myCaptainTeam: "A" | "B" | null = state?.captains?.A === meId.current ? "A" : state?.captains?.B === meId.current ? "B" : null;
@@ -348,7 +364,8 @@ function CupBoard({ code }: { code: string }) {
   if (matchId) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
-    return <MatchView state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} />;
+    const standings = cupTotals(state.matches.map(resultFor)).banked;
+    return <MatchView state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} />;
   }
 
   const allResults = state.matches.map(resultFor);
@@ -967,40 +984,42 @@ function SessionEditor({ s, state, send }: any) {
   );
 }
 
-/* ------------------------------------------------------------------ Match scoring */
-function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn }: any) {
+/* ------------------------------------------------------------------ Match scoring (personal hole view) */
+function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
+  const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
+  const canEdit = iAmIn || isAdmin; // the foursome (plus the commissioner) can enter/edit; others watch
   const [h, setH] = useState(() => firstOpenHole(mt, course.holes.length));
   const [saveErr, setSaveErr] = useState("");
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
   const scoreOf = (slot: string) => (mt.scores[slot]?.[h] ?? null);
   const setScore = (slot: string, v: number | null) => {
+    if (!canEdit) return;
     const ok = send({ type: "score", matchId: mt.id, slot, hole: h, value: v, expectedCourseId: expCourseId });
     setSaveErr(ok ? "" : "Score not saved — you're offline. It'll go through once you reconnect.");
   };
   const holeRes = result.holeResults[h];
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
-  // Satellite hole view, fed by the resolved session course's banked geometry (same source as a round).
+  // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   const lat = course?.lat, lng = course?.lng;
   const [holeMap, setHoleMap] = useState<any>(null);
   const [satView, setSatView] = useState(true);
   const [reload, setReload] = useState(0);
+  const [savingHole, setSavingHole] = useState(false);
   useEffect(() => {
     if (lat == null || lng == null) { setHoleMap({ available: false }); return; }
     setHoleMap(null);
     const ctrl = new AbortController();
-    const card = course.holes.map((h: any) => ({ num: h.num, par: h.par, yards: h.yards }));
+    const card = course.holes.map((hh: any) => ({ num: hh.num, par: hh.par, yards: hh.yards }));
     fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: course.holes.length, card }) })
       .then((r) => r.json()).then(setHoleMap).catch(() => setHoleMap({ available: false, retry: true }));
     return () => ctrl.abort();
   }, [lat, lng, course.holes.length, reload]);
-  const hm = holeMap?.available ? holeMap.holes.find((x: any) => x.ref === hole.num) : null;
-  const mapReady = !!hm;
 
-  // GPS for "from you" distances (optional; distances fall back to the tee without it).
+  // GPS for personal distances (optional). Each phone tracks its own location independently.
   const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
   const [gpsErr, setGpsErr] = useState("");
   const watch = useRef<number | null>(null);
@@ -1014,6 +1033,27 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
   };
   useEffect(() => () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); }, []);
+
+  // Mapped hole = banked geometry for this hole; otherwise, if we have a course location, drop into
+  // progressive capture so the hole view is never a dead-end (and the course gets mapped in play).
+  const hmFound = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === hole.num) : null;
+  const canCapture = !hmFound && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+  const capture = !hmFound && canCapture;
+  const hm = hmFound || (capture ? { ref: hole.num, par: hole.par, line: [[lat, lng], [lat, lng]], tee: [lat, lng], green: null, greenC: [lat, lng], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0 } : null);
+  const haveMap = !!hm;
+
+  // Bank one hole's green center (tap or GPS) to the shared course catalog — same path as a round.
+  const saveGreen = async (holeNum: number, par: number | null, p: { lat: number; lng: number }, src: "tap" | "gps") => {
+    if (lat == null || lng == null) return;
+    setSavingHole(true);
+    try {
+      const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", green: { lat: p.lat, lng: p.lng, src, acc: src === "gps" ? gps?.acc : undefined } };
+      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d: any = await r.json();
+      if (d && d.ok) setReload((n) => n + 1);
+      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the green, or tap it on the map instead.");
+    } catch { /* */ } finally { setSavingHole(false); }
+  };
 
   const curVal = (slot: string) => mt.scores[slot]?.[h] ?? null;
   const adjust = (slot: string, d: number) => setScore(slot, Math.max(1, Math.min(20, (curVal(slot) ?? hole.par) + d)));
@@ -1029,9 +1069,9 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       <div className="mv-row" key={slot}>
         <span className="mv-name" style={{ color }}>{label}</span>
         <div className="mv-step">
-          <button onClick={() => setScore(slot, v == null ? null : Math.max(1, v - 1))}><Minus size={17} /></button>
-          <button className={`mv-num ${v == null ? "empty" : ""}`} onClick={() => setScore(slot, hole.par)}>{v == null ? "–" : v}{v == null && <em>tap</em>}</button>
-          <button onClick={() => setScore(slot, (v ?? hole.par) + 1)}><Plus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => setScore(slot, v == null ? null : Math.max(1, v - 1))}><Minus size={17} /></button>
+          <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => setScore(slot, hole.par)}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
+          <button disabled={!canEdit} onClick={() => setScore(slot, (v ?? hole.par) + 1)}><Plus size={17} /></button>
         </div>
       </div>
     );
@@ -1048,52 +1088,65 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       )}
       {saveErr && <div className="cup-saveerr">{saveErr}</div>}
 
-      <div className="mv-status">
-        <div className="mv-matchup">
-          <b><span className="mv-dot" style={{ background: state.teams.A.color }} />{teamNames(mt.sideA, rosterById)}</b>
-          <span>vs</span>
-          <b><span className="mv-dot" style={{ background: state.teams.B.color }} />{teamNames(mt.sideB, rosterById)}</b>
+      {/* Pinned live tracker: match status + Nassau segments + compact Cup standings */}
+      <div className="mv-track">
+        <div className="mv-status">
+          <div className="mv-matchup">
+            <b><span className="mv-dot" style={{ background: state.teams.A.color }} />{teamNames(mt.sideA, rosterById)}</b>
+            <span>vs</span>
+            <b><span className="mv-dot" style={{ background: state.teams.B.color }} />{teamNames(mt.sideB, rosterById)}</b>
+          </div>
+          <div className={`mv-banner ${result.final ? "fin" : ""}`}>{teamify(result.statusShort, state.teams)}</div>
         </div>
-        <div className={`mv-banner ${result.final ? "fin" : ""}`}>{teamify(result.statusShort, state.teams)}</div>
+        {result.scoring === "nassau" && result.segments && (
+          <div className="mv-nassau">
+            {result.segments.map((s: any) => {
+              const r = s.result; const lead = r.winner;
+              return (
+                <div key={s.key} className={`mvn-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
+                  <span className="mvn-lbl">{s.label}</span>
+                  <span className="mvn-val" style={{ color: lead ? state.teams[lead].color : undefined }}>
+                    {r.played === 0 ? "—" : lead ? state.teams[lead].name : "AS"}{r.tiedBySI && lead ? <em> ·SI</em> : null}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {standings && (
+          <div className="mv-standings">
+            <span style={{ color: state.teams.A.color }}>{state.teams.A.name.split(" ")[0]} {fmtPts(standings.A)}</span>
+            <span className="mvs-sep">Cup</span>
+            <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {state.teams.B.name.split(" ")[0]}</span>
+          </div>
+        )}
       </div>
 
-      {result.scoring === "nassau" && result.segments && (
-        <div className="mv-nassau">
-          {result.segments.map((s: any) => {
-            const r = s.result; const lead = r.winner;
-            return (
-              <div key={s.key} className={`mvn-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
-                <span className="mvn-lbl">{s.label}</span>
-                <span className="mvn-val" style={{ color: lead ? state.teams[lead].color : undefined }}>
-                  {r.played === 0 ? "—" : lead ? state.teams[lead].name : "AS"}{r.tiedBySI && lead ? <em> ·SI</em> : null}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {!canEdit && <div className="mv-readonly">You're watching this match — only its players and the commissioner can enter scores.</div>}
 
-      {mapReady && (
+      {haveMap && (
         <div className="mv-viewtoggle">
           <button className={satView ? "on" : ""} onClick={() => setSatView(true)}><MapIcon size={14} /> Map</button>
           <button className={!satView ? "on" : ""} onClick={() => setSatView(false)}><List size={14} /> Card</button>
         </div>
       )}
 
-      {mapReady && satView ? (
+      {haveMap && satView ? (
         <div className="holemap-wrap">
           <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
-            <HoleMapGL key={hole.num} hole={hm} me={gps}
+            <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
+              capture={capture} center={capture ? [lat, lng] : undefined} saving={savingHole}
+              onPlaceGreen={capture ? ((p, src) => saveGreen(hole.num, hole.par, p, src)) : undefined}
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
-              players={glPlayers}
-              onAdjust={(id, d) => adjust(id, d)}
-              onScorePar={(id) => setScore(id, hole.par)} />
+              players={capture ? undefined : glPlayers}
+              onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
+              onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>
           <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
             <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
           </button>
           {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-          <p className="hint" style={{ marginTop: 8 }}>You log your own score on the hole; your group keeps each other honest. Everyone sees it live.</p>
+          {!capture && <p className="hint" style={{ marginTop: 8 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest. Everyone on the Cup sees it live." : "Watching live. Only this match's players and the commissioner can score."}</p>}
         </div>
       ) : (
         <>
@@ -1108,8 +1161,8 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
             {teamBall ? stepper("A", teamNames(mt.sideA, rosterById) + " (team ball)") : mt.sideA.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
             <div className="mv-teamlbl" style={{ color: state.teams.B.color, marginTop: 10 }}>{state.teams.B.name}</div>
             {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)") : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
-            {holeMap && !holeMap.available && course?.lat != null && <button className="hm-maplink" onClick={() => setReload((n) => n + 1)} style={{ marginTop: 10 }}><RefreshCw size={13} /> Try the satellite view again</button>}
-            <p className="hint" style={{ marginTop: 12 }}>Each player logs their own score — your group keeps each other honest. Everyone on the Cup sees it live.</p>
+            {holeMap && !holeMap.available && course?.lat == null && <p className="hint" style={{ marginTop: 10 }}>No course location saved, so there's no hole view for this one — scoring still works.</p>}
+            <p className="hint" style={{ marginTop: 12 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest." : "Watching live. Only this match's players and the commissioner can score."}</p>
           </div>
         </>
       )}

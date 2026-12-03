@@ -191,11 +191,24 @@ export class CupEvent implements DurableObject {
     if (!raw) return;
     const state = normalize(raw);
 
-    // Commissioner = holds the admin token. Captain-of-a-team = the roster id the commissioner set.
+    // Identity. Commissioner holds the admin token. Each player is bound a private token on join
+    // (kept out of broadcast state); `actorId` is the roster id proven by that token — NOT a
+    // client-supplied id. Ownership checks derive from this, so a public roster id grants nothing.
     const adminToken = await this.ctx.storage.get("adminToken");
     const isAdmin = !adminToken || data.token === adminToken;
-    const me = String(data.me || "");
-    const captainOf = (side: Side) => !!me && state.captains[side] === me;
+    const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
+    let actorId = "";
+    if (data.ptoken) { for (const pid in tokens) { if (tokens[pid] === data.ptoken) { actorId = pid; break; } } }
+    const captainOf = (side: Side) => !!actorId && state.captains[side] === actorId;
+    // Whoever is in a given match (its players) may enter/edit any score in it — "the foursome keeps
+    // each other honest." The commissioner can correct any match. Everyone else is read-only.
+    const canScore = (mt: any) => isAdmin || (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId)));
+    const issueToken = (id: string, force: boolean) => {
+      const firstBind = !tokens[id];
+      if (firstBind) tokens[id] = (globalThis.crypto?.randomUUID?.() || (Math.random().toString(36).slice(2) + Date.now().toString(36)));
+      if (firstBind || force) { this.ctx.storage.put("playerTokens", tokens); try { ws.send(JSON.stringify({ type: "youare", id, token: tokens[id] })); } catch { /* */ } return true; }
+      return false;
+    };
 
     // Players still in the pool (no team yet), used by the draft.
     const pool = () => state.roster.filter((p) => !p.team);
@@ -359,15 +372,26 @@ export class CupEvent implements DurableObject {
       }
       case "matchRemove": { if (!isAdmin) return; const target = state.matches.find((x) => x.id === data.id); if (target && matchHasScore(target)) return; state.matches = state.matches.filter((mt) => mt.id !== data.id); return this.save(state); }
       case "join": {
-        // Open: a player joining with the code registers themselves (team unset). Idempotent on the
-        // client-supplied id, and lets them fix their own hcp/name.
+        // A player joining with the code registers themselves (team unset) and is bound a private
+        // token on first bind, delivered only to this socket. Account ids (acct_*) re-issue to any
+        // signed-in device; device-random ids are single-device (TOFU) after first bind.
         const id = String(data.id || "").slice(0, 24);
         const name = String(data.name || "").trim().slice(0, 40);
         if (!id || !name) return;
         const existing = state.roster.find((r) => r.id === id);
         if (existing) { existing.name = name; if (Number.isFinite(data.hcp)) existing.hcp = Math.round(data.hcp); }
         else state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, team: null });
+        issueToken(id, id.startsWith("acct_"));
         return this.save(state);
+      }
+      case "claim": {
+        // A returning device with a stored roster id reclaims its token (e.g. after a reconnect or
+        // the identity upgrade). First binder wins for device ids; account ids reclaim across devices.
+        const id = String(data.id || "");
+        if (!id || !state.roster.find((r) => r.id === id)) return;
+        const issued = issueToken(id, id.startsWith("acct_"));
+        if (!issued) { try { ws.send(JSON.stringify({ type: "claimdenied", id })); } catch { /* */ } }
+        return;
       }
       case "chat": {
         const text = String(data.text || "").trim().slice(0, 280);
@@ -377,8 +401,9 @@ export class CupEvent implements DurableObject {
         return this.save(state);
       }
       case "score": {
-        // Open to all — players enter their own scores and keep each other honest.
         const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return;
+        // Only a player in this match (or the commissioner) may enter/edit its scores.
+        if (!canScore(mt)) return;
         const slot = String(data.slot || "");
         if (!slot) return;
         // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
