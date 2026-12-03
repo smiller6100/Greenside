@@ -432,30 +432,34 @@ export class CupEvent implements DurableObject {
         return this.save(state);
       }
       case "score": {
-        const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return;
+        // Private accept/reject acknowledgment (separate from broadcast state) so the client can show
+        // a real pending/saved/failed state and retry safely by request id.
+        const reqId = data.reqId;
+        const nack = (reason: string) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: false, reason })); } catch { /* */ } } };
+        const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return nack("no-match");
         // Only a player in this match (or the commissioner) may enter/edit its scores.
-        if (!canScore(mt)) return;
+        if (!canScore(mt)) return nack("not-authorized");
         const slot = String(data.slot || "");
-        if (!slot) return;
+        if (!slot) return nack("bad-slot");
         // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
         // formats by a player id that actually plays in this match. Anything else is rejected.
         const teamBall = mt.format === "foursomes" || mt.format === "scramble";
         const legalSlot = teamBall ? (slot === "A" || slot === "B") : (mt.sideA.includes(slot) || mt.sideB.includes(slot));
-        if (!legalSlot) return;
+        if (!legalSlot) return nack("bad-slot");
         const sess = state.sessions.find((s) => s.id === mt.sessionId);
         const n = holeCountForSession(state, mt.sessionId);
         const hole = Number(data.hole);
-        if (!Number.isInteger(hole) || hole < 0 || hole >= n) return;
+        if (!Number.isInteger(hole) || hole < 0 || hole >= n) return nack("bad-hole");
         // Stale-scorecard guard: an updated client sends the course snapshot id it is scoring
         // against. If the commissioner swapped the course underneath them, reject the write.
         if (data.expectedCourseId != null) {
           const effId = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
-          if (String(data.expectedCourseId) !== String(effId || "")) return;
+          if (String(data.expectedCourseId) !== String(effId || "")) return nack("stale-course");
         }
         // A score is either an explicit clear (null) or a finite integer in range — reject anything
         // malformed rather than coercing it (which could store NaN or an unintended value).
         const v = data.value;
-        if (v != null && !Number.isFinite(v)) return;
+        if (v != null && !Number.isFinite(v)) return nack("bad-value");
         const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
         if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
         mt.scores[slot][hole] = val;
@@ -472,7 +476,9 @@ export class CupEvent implements DurableObject {
           mt.lockedHcps = {};
           for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
         }
-        return this.save(state);
+        await this.save(state);
+        if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
+        return;
       }
     }
   }

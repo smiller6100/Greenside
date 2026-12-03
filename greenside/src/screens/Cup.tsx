@@ -282,6 +282,7 @@ function CupBoard({ code }: { code: string }) {
   try { ptoken.current = localStorage.getItem("gs:cup:" + code + ":ptoken") || ""; } catch { /* */ }
   const meIdRef = useRef<string>("");
   const [idDenied, setIdDenied] = useState(false); // this device's roster id is already bound elsewhere
+  const [lastAck, setLastAck] = useState<{ reqId: string; ok: boolean; reason?: string; ts: number } | null>(null);
 
   useEffect(() => {
     let alive = true; let ws: WebSocket;
@@ -298,6 +299,7 @@ function CupBoard({ code }: { code: string }) {
         try {
           const d = JSON.parse(e.data);
           if (d.type === "state") setState(d.state);
+          else if (d.type === "ack") setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() });
           else if (d.type === "youare" && d.token) { ptoken.current = d.token; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", d.token); } catch { /* */ } }
           else if (d.type === "claimdenied") { if (!ptoken.current) setIdDenied(true); }
         } catch { /* */ }
@@ -384,7 +386,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} />;
+    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} />;
   }
 
   const allResults = state.matches.map(resultFor);
@@ -1004,40 +1006,55 @@ function SessionEditor({ s, state, send }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scoring (personal hole view) */
-function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied }: any) {
+function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
   const canEdit = iAmIn || isAdmin; // the foursome (plus the commissioner) can enter/edit; others watch
   const [h, setH] = useState(() => firstOpenHole(mt, course.holes.length));
   const [saveErr, setSaveErr] = useState("");
-  const [pending, setPending] = useState<Record<string, number | null>>({});
+  // Optimistic local values let rapid +/- taps accumulate from the last intended value instead of
+  // recomputing from a stale server echo; `pend` tracks in-flight writes by request id for the ack.
+  const [optimistic, setOptimistic] = useState<Record<string, number | null>>({});
+  const [pend, setPend] = useState<Record<string, { key: string; val: number | null }>>({});
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
-  const scoreOf = (slot: string) => (mt.scores[slot]?.[h] ?? null);
+  const dispVal = (slot: string): number | null => { const k = `${slot}:${h}`; return k in optimistic ? optimistic[k] : (mt.scores[slot]?.[h] ?? null); };
+  const scoreOf = (slot: string) => dispVal(slot);
   const setScore = (slot: string, v: number | null) => {
     if (!canEdit) return;
-    const ok = send({ type: "score", matchId: mt.id, slot, hole: h, value: v, expectedCourseId: expCourseId });
-    if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
-    setSaveErr("");
     const key = `${slot}:${h}`;
-    setPending((p) => ({ ...p, [key]: v }));
-    // A score isn't "saved" until the authoritative state echoes it back; if it doesn't, say so.
-    window.setTimeout(() => setPending((p) => {
-      if (!(key in p) || p[key] !== v) return p; // already confirmed by the echo
-      setSaveErr("A score didn't save — tap it again.");
-      const n = { ...p }; delete n[key]; return n;
-    }), 6000);
+    const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+    setOptimistic((o) => ({ ...o, [key]: v }));
+    const ok = send({ type: "score", matchId: mt.id, slot, hole: h, value: v, expectedCourseId: expCourseId, reqId });
+    if (!ok) { setOptimistic((o) => { const n = { ...o }; delete n[key]; return n; }); setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
+    setSaveErr("");
+    setPend((p) => ({ ...p, [reqId]: { key, val: v } }));
   };
+  // Server acknowledged a write: on success drop it from pending; on failure roll back the optimistic
+  // value and explain. A late ack for an already-cleared request is ignored.
   useEffect(() => {
-    setPending((p) => {
-      const keys = Object.keys(p); if (!keys.length) return p;
-      let changed = false; const n: Record<string, number | null> = { ...p };
-      for (const k of keys) { const i = k.indexOf(":"); const slot = k.slice(0, i); const hh = Number(k.slice(i + 1)); if ((mt.scores[slot]?.[hh] ?? null) === p[k]) { delete n[k]; changed = true; } }
-      return changed ? n : p;
+    if (!lastAck) return;
+    setPend((p) => {
+      if (!(lastAck.reqId in p)) return p;
+      const { key } = p[lastAck.reqId]; const n = { ...p }; delete n[lastAck.reqId];
+      if (!lastAck.ok) {
+        setOptimistic((o) => { const m = { ...o }; delete m[key]; return m; });
+        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't score this match." : "That didn't save — try again.");
+      }
+      return n;
+    });
+  }, [lastAck]);
+  // Clear optimistic values the authoritative state has caught up to.
+  useEffect(() => {
+    setOptimistic((o) => {
+      const keys = Object.keys(o); if (!keys.length) return o;
+      let changed = false; const n: Record<string, number | null> = { ...o };
+      for (const k of keys) { const i = k.indexOf(":"); const slot = k.slice(0, i); const hh = Number(k.slice(i + 1)); if ((mt.scores[slot]?.[hh] ?? null) === o[k]) { delete n[k]; changed = true; } }
+      return changed ? n : o;
     });
   }, [mt.scores]);
-  const saving = Object.keys(pending).length > 0;
+  const saving = Object.keys(pend).length > 0;
   const holeRes = result.holeResults[h];
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
@@ -1124,8 +1141,10 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
     } catch { /* */ } finally { setSavingHole(false); }
   };
 
-  const curVal = (slot: string) => mt.scores[slot]?.[h] ?? null;
-  const adjust = (slot: string, d: number) => setScore(slot, Math.max(1, Math.min(20, (curVal(slot) ?? hole.par) + d)));
+  const optRef = useRef(optimistic); optRef.current = optimistic;
+  const baseVal = (slot: string): number | null => { const k = `${slot}:${h}`; return k in optRef.current ? optRef.current[k] : (mt.scores[slot]?.[h] ?? null); };
+  const curVal = (slot: string) => dispVal(slot);
+  const adjust = (slot: string, d: number) => { const b = baseVal(slot); if (d < 0 && b == null) return; setScore(slot, Math.max(1, Math.min(20, (b ?? hole.par) + d))); };
   const slotToPar = (slot: string) => { const arr = mt.scores[slot] || []; let tp = 0, n = 0; course.holes.forEach((hh: any, i: number) => { const v = arr[i]; if (v != null) { tp += v - hh.par; n++; } }); return { txt: n ? fmtToPar(tp) : "", cls: toParClass(tp) }; };
   const glPlayers = (teamBall
     ? (["A", "B"] as const).map((side) => { const s = slotToPar(side); return { id: side, name: state.teams[side].name, isMe: mySide === side, val: curVal(side), toParTxt: s.txt, toParCls: s.cls }; })
@@ -1138,9 +1157,9 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       <div className="mv-row" key={slot}>
         <span className="mv-name" style={{ color }}>{label}</span>
         <div className="mv-step">
-          <button disabled={!canEdit} onClick={() => setScore(slot, v == null ? null : Math.max(1, v - 1))}><Minus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => adjust(slot, -1)}><Minus size={17} /></button>
           <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => setScore(slot, hole.par)}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
-          <button disabled={!canEdit} onClick={() => setScore(slot, (v ?? hole.par) + 1)}><Plus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => adjust(slot, 1)}><Plus size={17} /></button>
         </div>
       </div>
     );
