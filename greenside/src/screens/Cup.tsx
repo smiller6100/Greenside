@@ -67,10 +67,15 @@ function effCourseId(state: any, sessionId: string): string | null {
   const sess = (state.sessions || []).find((s: any) => s.id === sessionId);
   return (sess && sess.courseId ? sess.courseId : state.defaultCourseId) || null;
 }
+// A short, distinctive team label — "Team USA" -> "USA", "Europe" -> "Europe".
+function shortTeam(n: string): string {
+  const w = String(n || "").trim().split(/\s+/);
+  return w[0]?.toLowerCase() === "team" && w.length > 1 ? w.slice(1).join(" ") : (w[0] || "");
+}
 // Swap the engine's leading "A"/"B" token for the real team name (short form) in status text.
 function teamify(text: string, teams: any): string {
   if (!text) return text;
-  return text.replace(/^A\b/, teams.A.name.split(" ")[0]).replace(/^B\b/, teams.B.name.split(" ")[0]);
+  return text.replace(/^A\b/, shortTeam(teams.A.name)).replace(/^B\b/, shortTeam(teams.B.name));
 }
 // First hole still missing a score for any player/side in this match (so "continue" lands there,
 // not on a count-based index that breaks when holes are scored out of order).
@@ -1004,7 +1009,31 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
-  const lat = course?.lat, lng = course?.lng;
+  // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
+  // map-only and safe to resolve): look them up by catalog id or name so the hole view still works.
+  const [resolvedCoords, setResolvedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    if (course?.lat != null && course?.lng != null) { setResolvedCoords(null); return; }
+    let alive = true;
+    (async () => {
+      try {
+        let clat: number | null = null, clng: number | null = null;
+        if (course?.catalogCourseId) {
+          const r = await fetch(`/api/courses/${course.catalogCourseId}`); const d: any = await r.json();
+          clat = d?.lat ?? null; clng = d?.lng ?? null;
+        }
+        if ((clat == null || clng == null) && course?.name) {
+          const r = await fetch(`/api/courses/search?q=${encodeURIComponent(course.name)}`); const d: any = await r.json();
+          const hit = (d?.courses || []).find((c: any) => c.lat != null && c.lng != null);
+          if (hit) { clat = hit.lat; clng = hit.lng; }
+        }
+        if (alive && clat != null && clng != null) setResolvedCoords({ lat: clat, lng: clng });
+      } catch { /* */ }
+    })();
+    return () => { alive = false; };
+  }, [course?.lat, course?.lng, course?.catalogCourseId, course?.name]);
+  const lat = course?.lat ?? resolvedCoords?.lat ?? null;
+  const lng = course?.lng ?? resolvedCoords?.lng ?? null;
   const [holeMap, setHoleMap] = useState<any>(null);
   const [satView, setSatView] = useState(true);
   const [reload, setReload] = useState(0);
@@ -1115,9 +1144,9 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
         )}
         {standings && (
           <div className="mv-standings">
-            <span style={{ color: state.teams.A.color }}>{state.teams.A.name.split(" ")[0]} {fmtPts(standings.A)}</span>
+            <span style={{ color: state.teams.A.color }}>{shortTeam(state.teams.A.name)} {fmtPts(standings.A)}</span>
             <span className="mvs-sep">Cup</span>
-            <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {state.teams.B.name.split(" ")[0]}</span>
+            <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {shortTeam(state.teams.B.name)}</span>
           </div>
         )}
       </div>
@@ -1161,7 +1190,7 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
             {teamBall ? stepper("A", teamNames(mt.sideA, rosterById) + " (team ball)") : mt.sideA.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
             <div className="mv-teamlbl" style={{ color: state.teams.B.color, marginTop: 10 }}>{state.teams.B.name}</div>
             {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)") : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
-            {holeMap && !holeMap.available && course?.lat == null && <p className="hint" style={{ marginTop: 10 }}>No course location saved, so there's no hole view for this one — scoring still works.</p>}
+            {holeMap && !holeMap.available && lat == null && <p className="hint" style={{ marginTop: 10 }}>No satellite view for this one yet — scoring still works.</p>}
             <p className="hint" style={{ marginTop: 12 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest." : "Watching live. Only this match's players and the commissioner can score."}</p>
           </div>
         </>

@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v125";
+const BUILD = "v126";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -1011,6 +1011,11 @@ export default {
             if (r.ok) {
               const d: any = await r.json();
               const course = gcToHoles(d.course || d);
+              // Self-heal coords: GolfCore often lacks them, so geocode by name once (same as a round
+              // does on create) so Cups and rounds alike can show the satellite hole view.
+              if ((course.lat == null || course.lng == null) && course.name) {
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+              }
               // Bank it into the catalog so it's served from there forever after — no more API calls.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
@@ -1048,6 +1053,9 @@ export default {
             if (r.ok) {
               const d: any = await r.json();
               const course = courseToHoles(d.course);
+              if ((course.lat == null || course.lng == null) && course.name) {
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+              }
               // Bank it into the catalog so it's served from there forever after — no more API calls
               // for this course, for anyone. This is what keeps the daily API quota from blocking people.
               if (Array.isArray(course.holes) && course.holes.length) {
