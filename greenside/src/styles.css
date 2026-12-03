@@ -1337,6 +1337,36 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mvst-putts button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--cream); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .mvst-num { min-width: 28px; text-align: center; font-size: 20px; font-weight: 800; color: var(--ink); }
 
+/* My Hole / Scorecard pane toggle + scorecard */
+.mv-pane { display: flex; gap: 7px; margin: 0 0 10px; }
+.mv-pane button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--card); color: var(--mut); border-radius: 999px; padding: 8px 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.mv-pane button.on { background: var(--pine); border-color: var(--pine); color: #fff; }
+.sc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.sc-head b { font-size: 14px; color: var(--ink); }
+.sc-head span { display: block; font-size: 11.5px; color: var(--mut); font-weight: 700; margin-top: 1px; }
+.sc-modeseg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+.sc-modeseg button { border: none; background: var(--card); color: var(--mut); padding: 6px 12px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.sc-modeseg button.on { background: var(--pine); color: #fff; }
+.sc-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sc-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.sc-table th, .sc-table td { padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sc-table th { font-size: 11px; font-weight: 800; color: var(--mut); text-transform: uppercase; letter-spacing: .03em; }
+.sc-table td b { font-weight: 800; color: var(--ink); }
+.sc-table .sc-h { text-align: left; font-weight: 800; color: var(--ink); }
+.sc-table .sc-h em { display: block; font-style: normal; font-size: 9.5px; color: var(--mut); font-weight: 700; }
+.sc-net { font-style: normal; font-size: 10px; color: var(--pine); font-weight: 800; margin-left: 3px; vertical-align: super; }
+.sc-blank { color: var(--mut); }
+.sc-count { box-shadow: inset 0 -3px 0 var(--pine); }
+.sc-r { }
+.sc-win { display: inline-block; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; }
+.sc-tot td { font-weight: 800; color: var(--mut); background: var(--cream); }
+.sc-total td { color: var(--ink); }
+.sc-stats { margin-top: 12px; }
+.sc-statrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sc-statrow b { min-width: 70px; color: var(--ink); }
+.sc-statrow span { color: var(--mut); font-weight: 700; }
+.sc-statrow .dim { color: var(--mut); font-weight: 400; font-style: italic; }
+
 /* Final / clinched result banner */
 .cup-final { display: flex; align-items: center; gap: 11px; padding: 11px 13px; margin: 2px 0 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .cup-final.tie { border-color: var(--line); }
