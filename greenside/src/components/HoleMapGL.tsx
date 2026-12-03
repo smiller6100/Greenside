@@ -35,7 +35,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving, selectableScoreTarget }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -43,6 +43,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
   capture?: boolean; center?: number[]; onPlaceGreen?: (p: { lat: number; lng: number }, src: "tap" | "gps") => void; saving?: boolean;
+  // Opt-in (Cup group scoring): make the right-rail chips selectable so the on-map stepper edits the
+  // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
+  // score target, which the parent already authorizes via onAdjust/onScorePar.
+  selectableScoreTarget?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -184,9 +188,14 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
-  const myRel = myP && myP.val != null && par != null ? myP.val - par : null;
-  const myRelCls = myRel == null ? "" : myRel < 0 ? "under" : myRel > 0 ? "over" : "even";
-  const myRelTxt = myRel == null ? "" : myRel === 0 ? "E" : myRel > 0 ? `+${myRel}` : `${myRel}`;
+  // The on-map stepper edits the "active" player — the viewer by default; when score-target selection
+  // is enabled, whichever rail chip is tapped. Resets to the viewer when the hole changes.
+  const [selId, setSelId] = useState<string | null>(null);
+  useEffect(() => { setSelId(null); }, [nav?.num]);
+  const activeP = selectableScoreTarget ? (players?.find((p) => p.id === selId) || myP) : myP;
+  const aRel = activeP && activeP.val != null && par != null ? activeP.val - par : null;
+  const aRelCls = aRel == null ? "" : aRel < 0 ? "under" : aRel > 0 ? "over" : "even";
+  const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
 
   return (
     <div className="glmap">
@@ -229,12 +238,12 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             </div>
           </div>
         )}
-        {myP && (
-          <div className="gp-sec gp-row gp-scorerow"><span className="gp-lbl">Score</span>
+        {activeP && (
+          <div className="gp-sec gp-row gp-scorerow"><span className="gp-lbl">{selectableScoreTarget ? (activeP.isMe ? "Your score" : `${activeP.name.split(" ")[0]}'s score`) : "Score"}</span>
             <div className="gp-ctrl">
-              <button className="ghs-b" onClick={() => onAdjust?.(myP.id, -1)} aria-label="score down"><Minus size={16} strokeWidth={2.6} /></button>
-              <button className="ghs-num" onClick={() => onScorePar?.(myP.id)}><b className={myP.val == null ? "ghost" : ""}>{myP.val ?? par ?? "–"}</b>{myRel != null && <small className={myRelCls}>{myRelTxt}</small>}</button>
-              <button className="ghs-b" onClick={() => onAdjust?.(myP.id, 1)} aria-label="score up"><Plus size={16} strokeWidth={2.6} /></button>
+              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={16} strokeWidth={2.6} /></button>
+              <button className="ghs-num" onClick={() => onScorePar?.(activeP.id)}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
+              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={16} strokeWidth={2.6} /></button>
             </div>
           </div>
         )}
@@ -243,13 +252,15 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {/* RIGHT: running totals (to par), you first. */}
       {players && players.length > 0 && !capture && (
         <div className="glmap-right" ref={rightRef}>
-          <div className="gm-ttl-hdr">Total</div>
-          {players.map((p) => (
-            <div key={p.id} className={`gm-total ${p.isMe ? "self" : ""}`}>
-              <span className="gmt-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span>
-              <span className={`gmt-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span>
-            </div>
-          ))}
+          <div className="gm-ttl-hdr">{selectableScoreTarget ? "Tap to score" : "Total"}</div>
+          {players.map((p) => {
+            const sel = selectableScoreTarget && activeP?.id === p.id;
+            const cls = `gm-total ${p.isMe ? "self" : ""}${selectableScoreTarget ? " tap" : ""}${sel ? " sel" : ""}`;
+            const inner = <><span className="gmt-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span><span className={`gmt-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span></>;
+            return selectableScoreTarget
+              ? <button key={p.id} className={cls} onClick={() => setSelId(p.id)} aria-pressed={!!sel}>{inner}</button>
+              : <div key={p.id} className={cls}>{inner}</div>;
+          })}
         </div>
       )}
 

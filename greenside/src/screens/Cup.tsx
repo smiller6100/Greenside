@@ -1430,6 +1430,7 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
               onPlaceGreen={capture ? ((p, src) => saveGreen(hole.num, hole.par, p, src)) : undefined}
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
               players={capture ? undefined : glPlayers}
+              selectableScoreTarget={!capture && canEdit}
               onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>

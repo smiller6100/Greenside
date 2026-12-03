@@ -1122,6 +1122,10 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gm-ttl-hdr { font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,0.75); background: rgba(20,30,22,0.6); border-radius: 8px; padding: 2px 8px; }
 .gm-total { background: rgba(20,30,22,0.82); backdrop-filter: blur(4px); border-radius: 12px; padding: 6px 10px; display: flex; align-items: center; gap: 10px; }
 .gm-total.self { box-shadow: inset 0 0 0 1.5px var(--brass); }
+.gm-total.tap { cursor: pointer; border: none; font: inherit; min-height: 38px; }
+.gm-total.tap:not(.sel) { opacity: .82; }
+.gm-total.sel { box-shadow: 0 0 0 2px rgba(20,30,22,0.9), 0 0 0 4px #fff; opacity: 1; }
+.gm-total.self.sel { box-shadow: inset 0 0 0 1.5px var(--brass), 0 0 0 2px rgba(20,30,22,0.9), 0 0 0 4px #fff; }
 .gmt-name { color: #fff; font-size: 11px; font-weight: 700; max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gmt-par { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .ghs-num small.under, .gmt-par.under { color: #35d07f; }
