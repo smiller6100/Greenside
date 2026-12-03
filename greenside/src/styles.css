@@ -1357,6 +1357,8 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sc-net { font-style: normal; font-size: 10px; color: var(--pine); font-weight: 800; margin-left: 3px; vertical-align: super; }
 .sc-blank { color: var(--mut); }
 .sc-count { box-shadow: inset 0 -3px 0 var(--pine); }
+.nine .sc-resrow th.stik, .nine .sc-resrow td { background: var(--cream); color: var(--mut); font-weight: 700; }
+.nine .sc-resrow td { padding: 3px 4px; }
 .sc-r { }
 .sc-win { display: inline-block; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; }
 .sc-tot td { font-weight: 800; color: var(--mut); background: var(--cream); }
