@@ -41,8 +41,8 @@ type CupState = {
   captains: { A: string | null; B: string | null }; // roster ids
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
-  sessions: { id: string; name: string; format: string; order: number; courseId?: string | null; courseLockedAt?: number }[];
-  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]> }[];
+  sessions: { id: string; name: string; format: string; order: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
+  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
   chat?: { id: string; name: string; text: string; ts: number }[];
 };
 
@@ -114,6 +114,24 @@ function normalize(s: any): CupState {
     }
     s.schemaVersion = 2;
   }
+  // ---- Historical-input freeze migration (schemaVersion 3) ----
+  // Reconstruct frozen scoring inputs for sessions/matches that were played before freezing existed.
+  // The original handicaps were never stored, so this is the best-available snapshot — marked legacy.
+  if ((s.schemaVersion || 0) < 3) {
+    for (const sess of s.sessions || []) {
+      if (!sess.lockedMethod && sessionHasScore(s as CupState, sess.id)) {
+        sess.lockedMethod = s.method; sess.lockedScoring = s.scoring; sess.frozenLegacy = true;
+      }
+    }
+    for (const mt of s.matches || []) {
+      if (!mt.lockedHcps && matchHasScore(mt)) {
+        mt.lockedHcps = {};
+        for (const pid of [...mt.sideA, ...mt.sideB]) { const p = (s.roster || []).find((r: any) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
+        mt.frozenLegacy = true;
+      }
+    }
+    s.schemaVersion = 3;
+  }
   // Keep the legacy mirror pointed at the current default so old clients still read a course.
   if (s.defaultCourseId && s.courses[s.defaultCourseId]) s.course = snapshotToLegacy(s.courses[s.defaultCourseId]);
   return s as CupState;
@@ -138,7 +156,7 @@ export class CupEvent implements DurableObject {
           method: ["low", "full", "gross"].includes(cfg.method) ? cfg.method : "low",
           scoring: cfg.scoring === "nassau" ? "nassau" : "match",
           createdAt: Date.now(),
-          schemaVersion: 2,
+          schemaVersion: 3,
           course: cfg.course || null,
           courses: {},
           defaultCourseId: null,
@@ -441,11 +459,18 @@ export class CupEvent implements DurableObject {
         const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
         if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
         mt.scores[slot][hole] = val;
-        // The first accepted non-null score locks the session's course: materialize an inherited
-        // default to an explicit id and stamp a persistent lock (clearing scores won't unlock it).
+        // The first accepted non-null score freezes every result-affecting input so later edits can't
+        // rewrite history. Session-level: course + handicap method + scoring type. Match-level: the
+        // effective playing handicaps. All resolved from these frozen values thereafter.
         if (val != null && sess && !sess.courseLockedAt) {
           if (!sess.courseId) sess.courseId = state.defaultCourseId || null;
           sess.courseLockedAt = Date.now();
+          sess.lockedMethod = state.method;
+          sess.lockedScoring = state.scoring;
+        }
+        if (val != null && !mt.lockedHcps) {
+          mt.lockedHcps = {};
+          for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
         }
         return this.save(state);
       }

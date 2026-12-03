@@ -91,18 +91,29 @@ function matchPointCapacity(state: any, mt: any): number {
 }
 
 // Current team totals for a Cup state (banked), plus whether every match is final.
+// Resolve a match's effective (frozen-when-played) scoring inputs so finished matches never change
+// if the commissioner later edits a handicap or the scoring settings.
+function matchInputs(state: any, mt: any, byId: Record<string, any>) {
+  const sess = (state.sessions || []).find((s: any) => s.id === mt.sessionId);
+  const method = sess?.lockedMethod ?? state.method;
+  const scoring = sess?.lockedScoring ?? state.scoring ?? "match";
+  const hcpOf = (id: string) => (mt.lockedHcps && mt.lockedHcps[id] != null ? mt.lockedHcps[id] : (byId[id]?.hcp ?? 0));
+  return { method, scoring, hcpOf };
+}
+
 function scoreCup(state: any): { a: number; b: number; matches: number; allDone: boolean } {
   const byId: Record<string, any> = Object.fromEntries((state.roster || []).map((p: any) => [p.id, p]));
   const results = (state.matches || []).map((mt: any) => {
     const snap = courseForSession(state, mt.sessionId);
     const pars: number[] = snap.holes.map((h: any) => h.par);
     const sis: number[] = snap.holes.map((h: any) => h.si);
-    const sideA = mt.sideA.map((id: string) => ({ id, hcp: byId[id]?.hcp || 0 }));
-    const sideB = mt.sideB.map((id: string) => ({ id, hcp: byId[id]?.hcp || 0 }));
+    const { method, scoring, hcpOf } = matchInputs(state, mt, byId);
+    const sideA = mt.sideA.map((id: string) => ({ id, hcp: hcpOf(id) }));
+    const sideB = mt.sideB.map((id: string) => ({ id, hcp: hcpOf(id) }));
     const gross: Record<string, (number | null)[]> = {};
     if (isTeamBall(mt.format)) { gross["A"] = mt.scores["A"] || []; gross["B"] = mt.scores["B"] || []; }
     else for (const id of [...mt.sideA, ...mt.sideB]) gross[id] = mt.scores[id] || [];
-    return computeMatch({ format: mt.format, method: state.method, scoring: state.scoring || "match", sideA, sideB, gross, course: { pars, sis } });
+    return computeMatch({ format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis } });
   });
   const t = cupTotals(results);
   return { a: t.banked.A, b: t.banked.B, matches: results.length, allDone: results.length > 0 && results.every((r) => r.final) };
@@ -358,12 +369,13 @@ function CupBoard({ code }: { code: string }) {
     const snap = courseForSession(state, mt.sessionId);
     const pars: number[] = snap.holes.map((h: any) => h.par);
     const sis: number[] = snap.holes.map((h: any) => h.si);
-    const sideA = mt.sideA.map((id: string) => ({ id, hcp: rosterById[id]?.hcp || 0 }));
-    const sideB = mt.sideB.map((id: string) => ({ id, hcp: rosterById[id]?.hcp || 0 }));
+    const { method, scoring, hcpOf } = matchInputs(state, mt, rosterById);
+    const sideA = mt.sideA.map((id: string) => ({ id, hcp: hcpOf(id) }));
+    const sideB = mt.sideB.map((id: string) => ({ id, hcp: hcpOf(id) }));
     const gross: Record<string, (number | null)[]> = {};
     if (isTeamBall(mt.format)) { gross["A"] = mt.scores["A"] || []; gross["B"] = mt.scores["B"] || []; }
     else { for (const id of [...mt.sideA, ...mt.sideB]) gross[id] = mt.scores[id] || []; }
-    return computeMatch({ format: mt.format, method: state.method, scoring: state.scoring || "match", sideA, sideB, gross, course: { pars, sis } });
+    return computeMatch({ format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis } });
   };
 
   if (!state) return <div className="gs"><div className="frame home"><div className="cup-load"><span className="spin sm" /> Loading the Cup…</div></div></div>;

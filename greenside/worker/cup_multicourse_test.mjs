@@ -187,5 +187,34 @@ function legacyState() {
   ok(doScore(st, { matchId: "m9", slot: "a", hole: 8, value: 4 }) === true, "9-hole: hole 8 in bounds");
 }
 
+// ---------- historical-input freeze (D3a) ----------
+function matchInputs(state, mt, byId) {
+  const sess = (state.sessions || []).find((s) => s.id === mt.sessionId);
+  const method = sess?.lockedMethod ?? state.method;
+  const scoring = sess?.lockedScoring ?? state.scoring ?? "match";
+  const hcpOf = (id) => (mt.lockedHcps && mt.lockedHcps[id] != null ? mt.lockedHcps[id] : (byId[id]?.hcp ?? 0));
+  return { method, scoring, hcpOf };
+}
+function freezeOnScore(state, mt, sess) {
+  if (!sess.lockedMethod) { sess.lockedMethod = state.method; sess.lockedScoring = state.scoring; }
+  if (!mt.lockedHcps) { mt.lockedHcps = {}; for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; } }
+}
+{
+  const state = { method: "low", scoring: "match", roster: [{ id: "p1", hcp: 10 }, { id: "p2", hcp: 4 }], sessions: [{ id: "s1" }], matches: [{ id: "m1", sessionId: "s1", format: "singles", sideA: ["p1"], sideB: ["p2"], scores: {} }] };
+  const byId = Object.fromEntries(state.roster.map((p) => [p.id, p]));
+  const mt = state.matches[0], sess = state.sessions[0];
+  let inp = matchInputs(state, mt, byId);
+  ok(inp.hcpOf("p1") === 10 && inp.method === "low", "pre-play inputs are live");
+  freezeOnScore(state, mt, sess);
+  ok(sess.lockedMethod === "low" && mt.lockedHcps.p1 === 10, "first score freezes method + handicaps");
+  byId.p1.hcp = 20; state.method = "full"; // commissioner edits after play
+  inp = matchInputs(state, mt, byId);
+  ok(inp.hcpOf("p1") === 10 && inp.method === "low", "frozen match ignores later handicap/method edits");
+  const mt2 = { id: "m2", sessionId: "s2", format: "singles", sideA: ["p1"], sideB: ["p2"], scores: {} };
+  state.sessions.push({ id: "s2" }); state.matches.push(mt2);
+  const inp2 = matchInputs(state, mt2, byId);
+  ok(inp2.hcpOf("p1") === 20 && inp2.method === "full", "an unplayed match still uses current live inputs");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
