@@ -9,7 +9,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v126";
+const BUILD = "v127";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -1004,7 +1004,7 @@ export default {
         // GolfCore scorecard course. Slug is everything after the gc_ prefix.
         const slug = id.slice(3);
         if (!env.GOLFCORE_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/gc/v1/${slug}`, 31536000, async () => {
+        return cachedJson(`https://cache/gc/v2/${slug}`, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLFCORE}/courses/${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
@@ -1046,7 +1046,7 @@ export default {
       }
       if (/^\d+$/.test(id)) {
         if (!env.GOLF_API_KEY) return new Response("Not configured", { status: 503 });
-        return cachedJson(`https://cache/course/v3/${id}`, 31536000, async () => {
+        return cachedJson(`https://cache/course/v4/${id}`, 31536000, async () => {
           let status = 0;
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLF_API}/courses/${id}`, { headers: { Authorization: `Key ${env.GOLF_API_KEY}` } });

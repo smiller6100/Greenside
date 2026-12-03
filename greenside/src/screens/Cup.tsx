@@ -270,6 +270,7 @@ function CupBoard({ code }: { code: string }) {
   const ptoken = useRef<string>("");
   try { ptoken.current = localStorage.getItem("gs:cup:" + code + ":ptoken") || ""; } catch { /* */ }
   const meIdRef = useRef<string>("");
+  const [idDenied, setIdDenied] = useState(false); // this device's roster id is already bound elsewhere
 
   useEffect(() => {
     let alive = true; let ws: WebSocket;
@@ -286,7 +287,8 @@ function CupBoard({ code }: { code: string }) {
         try {
           const d = JSON.parse(e.data);
           if (d.type === "state") setState(d.state);
-          else if (d.type === "youare" && d.token) { ptoken.current = d.token; try { localStorage.setItem("gs:cup:" + code + ":ptoken", d.token); } catch { /* */ } }
+          else if (d.type === "youare" && d.token) { ptoken.current = d.token; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", d.token); } catch { /* */ } }
+          else if (d.type === "claimdenied") { if (!ptoken.current) setIdDenied(true); }
         } catch { /* */ }
       };
       ws.onclose = () => { if (alive) { setConn("offline"); setTimeout(connect, 1500); } };
@@ -370,7 +372,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} />;
+    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} />;
   }
 
   const allResults = state.matches.map(resultFor);
@@ -990,50 +992,73 @@ function SessionEditor({ s, state, send }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scoring (personal hole view) */
-function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings }: any) {
+function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
   const canEdit = iAmIn || isAdmin; // the foursome (plus the commissioner) can enter/edit; others watch
   const [h, setH] = useState(() => firstOpenHole(mt, course.holes.length));
   const [saveErr, setSaveErr] = useState("");
+  const [pending, setPending] = useState<Record<string, number | null>>({});
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
   const scoreOf = (slot: string) => (mt.scores[slot]?.[h] ?? null);
   const setScore = (slot: string, v: number | null) => {
     if (!canEdit) return;
     const ok = send({ type: "score", matchId: mt.id, slot, hole: h, value: v, expectedCourseId: expCourseId });
-    setSaveErr(ok ? "" : "Score not saved — you're offline. It'll go through once you reconnect.");
+    if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
+    setSaveErr("");
+    const key = `${slot}:${h}`;
+    setPending((p) => ({ ...p, [key]: v }));
+    // A score isn't "saved" until the authoritative state echoes it back; if it doesn't, say so.
+    window.setTimeout(() => setPending((p) => {
+      if (!(key in p) || p[key] !== v) return p; // already confirmed by the echo
+      setSaveErr("A score didn't save — tap it again.");
+      const n = { ...p }; delete n[key]; return n;
+    }), 6000);
   };
+  useEffect(() => {
+    setPending((p) => {
+      const keys = Object.keys(p); if (!keys.length) return p;
+      let changed = false; const n: Record<string, number | null> = { ...p };
+      for (const k of keys) { const i = k.indexOf(":"); const slot = k.slice(0, i); const hh = Number(k.slice(i + 1)); if ((mt.scores[slot]?.[hh] ?? null) === p[k]) { delete n[k]; changed = true; } }
+      return changed ? n : p;
+    });
+  }, [mt.scores]);
+  const saving = Object.keys(pending).length > 0;
   const holeRes = result.holeResults[h];
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
   // map-only and safe to resolve): look them up by catalog id or name so the hole view still works.
-  const [resolvedCoords, setResolvedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [resolvedCoords, setResolvedCoords] = useState<{ lat: number; lng: number; trusted: boolean } | null>(null);
   useEffect(() => {
     if (course?.lat != null && course?.lng != null) { setResolvedCoords(null); return; }
     let alive = true;
+    const norm = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
     (async () => {
       try {
-        let clat: number | null = null, clng: number | null = null;
+        let clat: number | null = null, clng: number | null = null, trusted = false;
         if (course?.catalogCourseId) {
           const r = await fetch(`/api/courses/${course.catalogCourseId}`); const d: any = await r.json();
-          clat = d?.lat ?? null; clng = d?.lng ?? null;
+          if (Number.isFinite(d?.lat) && Number.isFinite(d?.lng)) { clat = d.lat; clng = d.lng; trusted = true; }
         }
         if ((clat == null || clng == null) && course?.name) {
           const r = await fetch(`/api/courses/search?q=${encodeURIComponent(course.name)}`); const d: any = await r.json();
-          const hit = (d?.courses || []).find((c: any) => c.lat != null && c.lng != null);
-          if (hit) { clat = hit.lat; clng = hit.lng; }
+          // Only an exact normalized-name match positions the map — and even then it isn't id-verified,
+          // so it shows the image read-only (no geometry capture to the wrong course).
+          const hit = (d?.courses || []).find((c: any) => Number.isFinite(c.lat) && Number.isFinite(c.lng) && norm(c.name) === norm(course.name));
+          if (hit) { clat = hit.lat; clng = hit.lng; trusted = false; }
         }
-        if (alive && clat != null && clng != null) setResolvedCoords({ lat: clat, lng: clng });
+        if (alive && Number.isFinite(clat) && Number.isFinite(clng)) setResolvedCoords({ lat: clat as number, lng: clng as number, trusted });
       } catch { /* */ }
     })();
     return () => { alive = false; };
   }, [course?.lat, course?.lng, course?.catalogCourseId, course?.name]);
   const lat = course?.lat ?? resolvedCoords?.lat ?? null;
   const lng = course?.lng ?? resolvedCoords?.lng ?? null;
+  const coordsTrusted = (course?.lat != null && course?.lng != null) || (resolvedCoords?.trusted ?? false);
   const [holeMap, setHoleMap] = useState<any>(null);
   const [satView, setSatView] = useState(true);
   const [reload, setReload] = useState(0);
@@ -1066,10 +1091,13 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
   // Mapped hole = banked geometry for this hole; otherwise, if we have a course location, drop into
   // progressive capture so the hole view is never a dead-end (and the course gets mapped in play).
   const hmFound = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === hole.num) : null;
-  const canCapture = !hmFound && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
-  const capture = !hmFound && canCapture;
+  const mapResolved = holeMap != null; // the holemap fetch has returned — don't offer capture mid-load
+  // Capture banks geometry to the SHARED course record, so it's only offered with TRUSTED coordinates;
+  // an ambiguous course match can show nothing to bank wrongly.
+  const capture = mapResolved && !hmFound && coordsTrusted && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
   const hm = hmFound || (capture ? { ref: hole.num, par: hole.par, line: [[lat, lng], [lat, lng]], tee: [lat, lng], green: null, greenC: [lat, lng], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0 } : null);
   const haveMap = !!hm;
+  const mapLoading = lat != null && !mapResolved; // still fetching this hole's geometry
 
   // Bank one hole's green center (tap or GPS) to the shared course catalog — same path as a round.
   const saveGreen = async (holeNum: number, par: number | null, p: { lat: number; lng: number }, src: "tap" | "gps") => {
@@ -1115,7 +1143,9 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Your scores won't save until you're back on.</>}</div>
       )}
+      {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here — ask the commissioner to re-add you to score.</div>}
       {saveErr && <div className="cup-saveerr">{saveErr}</div>}
+      {saving && !saveErr && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
 
       {/* Pinned live tracker: match status + Nassau segments + compact Cup standings */}
       <div className="mv-track">
@@ -1160,7 +1190,9 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
         </div>
       )}
 
-      {haveMap && satView ? (
+      {mapLoading ? (
+        <div className="holemap-empty"><span className="spin sm" /> Loading the hole…</div>
+      ) : haveMap && satView ? (
         <div className="holemap-wrap">
           <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
             <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}

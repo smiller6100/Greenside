@@ -195,7 +195,8 @@ export class CupEvent implements DurableObject {
     // (kept out of broadcast state); `actorId` is the roster id proven by that token — NOT a
     // client-supplied id. Ownership checks derive from this, so a public roster id grants nothing.
     const adminToken = await this.ctx.storage.get("adminToken");
-    const isAdmin = !adminToken || data.token === adminToken;
+    // Fail closed: a missing admin token must not make every sender a commissioner.
+    const isAdmin = !!adminToken && data.token === adminToken;
     const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
     let actorId = "";
     if (data.ptoken) { for (const pid in tokens) { if (tokens[pid] === data.ptoken) { actorId = pid; break; } } }
@@ -203,11 +204,15 @@ export class CupEvent implements DurableObject {
     // Whoever is in a given match (its players) may enter/edit any score in it — "the foursome keeps
     // each other honest." The commissioner can correct any match. Everyone else is read-only.
     const canScore = (mt: any) => isAdmin || (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId)));
-    const issueToken = (id: string, force: boolean) => {
-      const firstBind = !tokens[id];
-      if (firstBind) tokens[id] = (globalThis.crypto?.randomUUID?.() || (Math.random().toString(36).slice(2) + Date.now().toString(36)));
-      if (firstBind || force) { this.ctx.storage.put("playerTokens", tokens); try { ws.send(JSON.stringify({ type: "youare", id, token: tokens[id] })); } catch { /* */ } return true; }
-      return false;
+    // Trust-on-first-use: bind a private token the first time a roster id is seen, and NEVER re-issue
+    // an existing one to anyone (a public roster id — account ids included — is not proof of identity).
+    // Lost-token recovery is commissioner-driven (remove + rejoin). Persist before confirming.
+    const issueToken = async (id: string): Promise<boolean> => {
+      if (tokens[id]) return false;
+      tokens[id] = crypto.randomUUID();
+      await this.ctx.storage.put("playerTokens", tokens);
+      try { ws.send(JSON.stringify({ type: "youare", id, token: tokens[id] })); } catch { /* */ }
+      return true;
     };
 
     // Players still in the pool (no team yet), used by the draft.
@@ -291,6 +296,9 @@ export class CupEvent implements DurableObject {
         state.roster = state.roster.filter((r) => r.id !== data.id);
         if (state.captains.A === data.id) state.captains.A = null;
         if (state.captains.B === data.id) state.captains.B = null;
+        // Revoke the removed player's credential so that identity can't keep scoring, and so the seat
+        // can be re-bound cleanly if they rejoin (the lost-token recovery path).
+        if (tokens[String(data.id)]) { delete tokens[String(data.id)]; await this.ctx.storage.put("playerTokens", tokens); }
         return this.save(state);
       }
       case "setCaptain": {
@@ -379,17 +387,22 @@ export class CupEvent implements DurableObject {
         const name = String(data.name || "").trim().slice(0, 40);
         if (!id || !name) return;
         const existing = state.roster.find((r) => r.id === id);
-        if (existing) { existing.name = name; if (Number.isFinite(data.hcp)) existing.hcp = Math.round(data.hcp); }
-        else state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, team: null });
-        issueToken(id, id.startsWith("acct_"));
+        if (existing) {
+          // An existing player's name/handicap may only be changed by that verified player or the
+          // commissioner — a handicap edit alters match results, so a spoofed join must not apply it.
+          if (actorId === id || isAdmin) { existing.name = name; if (Number.isFinite(data.hcp)) existing.hcp = Math.round(data.hcp); }
+        } else {
+          state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, team: null });
+        }
+        await issueToken(id);
         return this.save(state);
       }
       case "claim": {
-        // A returning device with a stored roster id reclaims its token (e.g. after a reconnect or
-        // the identity upgrade). First binder wins for device ids; account ids reclaim across devices.
+        // A returning device reclaims its token. First binder wins (TOFU); if already bound, it's
+        // denied and the client surfaces a recovery notice (commissioner can remove + re-add).
         const id = String(data.id || "");
         if (!id || !state.roster.find((r) => r.id === id)) return;
-        const issued = issueToken(id, id.startsWith("acct_"));
+        const issued = await issueToken(id);
         if (!issued) { try { ws.send(JSON.stringify({ type: "claimdenied", id })); } catch { /* */ } }
         return;
       }
@@ -421,7 +434,10 @@ export class CupEvent implements DurableObject {
           const effId = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
           if (String(data.expectedCourseId) !== String(effId || "")) return;
         }
+        // A score is either an explicit clear (null) or a finite integer in range — reject anything
+        // malformed rather than coercing it (which could store NaN or an unintended value).
         const v = data.value;
+        if (v != null && !Number.isFinite(v)) return;
         const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
         if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
         mt.scores[slot][hole] = val;
