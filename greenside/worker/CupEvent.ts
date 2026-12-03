@@ -157,6 +157,7 @@ export class CupEvent implements DurableObject {
           name: String(cfg.name || "Ryder Cup").slice(0, 60),
           method: ["low", "full", "gross"].includes(cfg.method) ? cfg.method : "low",
           scoring: cfg.scoring === "nassau" ? "nassau" : "match",
+          statsOn: cfg.statsOn === true, // commissioner's setup choice; existing Cups keep their own value
           createdAt: Date.now(),
           schemaVersion: 3,
           course: cfg.course || null,

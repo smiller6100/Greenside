@@ -204,6 +204,7 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
   const [colorB, setColorB] = useState(COLORS[1]);
   const [method, setMethod] = useState<HcpMethod>("low");
   const [scoring, setScoring] = useState<"match" | "nassau">("match");
+  const [trackStats, setTrackStats] = useState(true); // putts & fairways on by default; commissioner can switch off
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -212,7 +213,7 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
     try {
       const r = await fetch("/api/cup/create", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: name.trim() || "Ryder Cup", method, scoring, teams: { A: { name: teamA.trim() || "Team A", color: colorA }, B: { name: teamB.trim() || "Team B", color: colorB } }, course: DEMO_COURSE }),
+        body: JSON.stringify({ name: name.trim() || "Ryder Cup", method, scoring, statsOn: trackStats, teams: { A: { name: teamA.trim() || "Team A", color: colorA }, B: { name: teamB.trim() || "Team B", color: colorB } }, course: DEMO_COURSE }),
       });
       const d = await r.json();
       if (d.code) { try { localStorage.setItem("gs:cup:" + d.code + ":token", d.adminToken); } catch { /* */ } addMyCup(d.code, name.trim() || "Ryder Cup"); location.hash = "#/cup/" + d.code; }
@@ -258,8 +259,19 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
           </div>
         </div>
 
+        <div className="field"><span>Player statistics</span>
+          <div className="cup-methods">
+            <button className={`cup-method ${trackStats ? "on" : ""}`} onClick={() => setTrackStats(true)}>
+              <b>Track player stats</b><em>Putts &amp; fairways in Singles and Four-Ball</em>
+            </button>
+            <button className={`cup-method ${!trackStats ? "on" : ""}`} onClick={() => setTrackStats(false)}>
+              <b>Scores only</b><em>Just match results, no putts or fairways</em>
+            </button>
+          </div>
+        </div>
+
         <button className="primary" disabled={busy} onClick={create}>{busy ? "Creating…" : "Create the Cup"}</button>
-        <p className="hint">Runs on a demo course to start — you can set the real course in setup. You'll get a code to share with everyone.</p>
+        <p className="hint">Runs on a demo course to start — you can set the real course in setup. You can change stats tracking any time from the setup gear. You'll get a code to share with everyone.</p>
 
         <div className="field" style={{ marginTop: 18 }}><span>Join an existing Cup</span>
           <div className="pf-coderow">
@@ -397,7 +409,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} initialTab={openTab} />;
+    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} initialTab={openTab} />;
   }
 
   const allResults = state.matches.map(resultFor);
@@ -568,12 +580,12 @@ function teamNames(ids: string[], rosterById: Record<string, any>) {
   return ids.map((id) => rosterById[id]?.name?.split(" ")[0] || "—").join(" / ") || "—";
 }
 
-function MatchRow({ mt, state, result, rosterById, onOpen }: any) {
+function MatchRow({ mt, state, result, rosterById, onOpen, mine }: any) {
   const a = teamNames(mt.sideA, rosterById), b = teamNames(mt.sideB, rosterById);
   const lead = result.leader;
   const statusCls = result.final ? "fin" : result.holesPlayed ? "live" : "idle";
   return (
-    <button className={`cup-match ${statusCls}`} onClick={onOpen}>
+    <button className={`cup-match ${statusCls} ${mine ? "mine" : ""}`} onClick={onOpen}>
       <span className="cm-accent" style={{ background: lead ? state.teams[lead].color : "var(--line)" }} />
       <div className="cm-sides">
         <span className={`cm-side ${lead === "A" ? "win" : result.final && lead !== "A" ? "lose" : ""}`} style={{ color: lead === "A" ? state.teams.A.color : undefined }}>{a}</span>
@@ -1185,7 +1197,7 @@ function SessionEditor({ s, state, send }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scoring (personal hole view) */
-function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck, initialTab }: any) {
+function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck, initialTab }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
@@ -1251,7 +1263,11 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
     if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
     setSaveErr(""); setPend((p) => ({ ...p, [reqId]: { key: "stat", val: null } }));
   };
-  const [tab, setTab] = useState<"map" | "list" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
+  const [tab, setTab] = useState<"map" | "matches" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
+  // Matches tab opens a read-only peek at any group's card without disturbing your own live match.
+  const [inspectId, setInspect] = useState<string | null>(null);
+  const inspectMt = inspectId ? state.matches.find((m: any) => m.id === inspectId) : null;
+  const inspectSess = inspectMt ? state.sessions.find((s: any) => s.id === inspectMt.sessionId) : null;
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
@@ -1359,6 +1375,22 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
     );
   };
 
+  // Personal putts/fairways live in the map's caddie panel — the viewer's own, just like a regular
+  // round (the map handles par-3 fairway suppression). Group/commissioner entry for other players uses
+  // the picker row, which also carries the viewer's own stats whenever the map panel isn't on screen.
+  const { method: siMethod, hcpOf: siHcpOf } = matchInputs(state, mt, rosterById);
+  const siSis = course.holes.map((hh: any) => hh.si);
+  const siAll = [...mt.sideA, ...mt.sideB];
+  const siMinH = siAll.length ? Math.min(...siAll.map(siHcpOf)) : 0;
+  const myStrokesHole = (statsEnabled && iAmIn && !teamBall)
+    ? (allocateStrokes(siMethod === "gross" ? 0 : siMethod === "low" ? siHcpOf(meId) - siMinH : siHcpOf(meId), siSis)[h] || 0) : 0;
+  const myHoleStat = (mt.stats && mt.stats[meId] && mt.stats[meId][h]) || {};
+  const statTrack = (statsEnabled && iAmIn)
+    ? { on: true, strokes: myStrokesHole, fir: myHoleStat.fir ?? null, onFir: (v: boolean | null) => sendStat(meId, "fir", v), putts: myHoleStat.putts ?? null, onPutts: (v: number | null) => sendStat(meId, "putts", v) }
+    : undefined;
+  const mapPanelOn = tab === "map" && haveMap && !capture; // the satellite caddie panel is on screen
+  const showStatRow = statsEnabled && (!mapPanelOn || canPickSubject);
+
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" onClick={onBack}><ChevronLeft size={20} /></button><h2>{fmtLabel(mt.format)}</h2><span /></header>
@@ -1408,21 +1440,43 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
 
       {!canEdit && <div className="mv-readonly">You're watching this match — only its players and the commissioner can enter scores.</div>}
 
-      {/* One control: Map (satellite / progressive capture) · List (this hole) · Scorecard (full card) */}
-      {(() => { const effTab = tab === "scorecard" ? "scorecard" : tab === "list" ? "list" : (haveMap ? "map" : mapLoading ? "loading" : "list"); return (
-        <div className="mv-pane">
-          {lat != null && <button className={effTab === "map" || effTab === "loading" ? "on" : ""} onClick={() => setTab("map")}><MapIcon size={14} /> Map</button>}
-          <button className={effTab === "list" ? "on" : ""} onClick={() => setTab("list")}><List size={14} /> List</button>
-          <button className={effTab === "scorecard" ? "on" : ""} onClick={() => setTab("scorecard")}><ClipboardList size={14} /> Scorecard</button>
-        </div>
-      ); })()}
+      {/* One control: Map (satellite / progressive capture, with automatic scoring fallback) ·
+          Matches (every group's live card, read-only) · Scorecard (this match, full card) */}
+      <div className="mv-pane">
+        <button className={tab === "map" ? "on" : ""} onClick={() => { setTab("map"); setInspect(null); }}><MapIcon size={14} /> Map</button>
+        <button className={tab === "matches" ? "on" : ""} onClick={() => setTab("matches")}><List size={14} /> Matches</button>
+        <button className={tab === "scorecard" ? "on" : ""} onClick={() => { setTab("scorecard"); setInspect(null); }}><ClipboardList size={14} /> Scorecard</button>
+      </div>
 
       {tab === "scorecard" ? (
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId} />
+      ) : tab === "matches" ? (
+        (inspectId && inspectMt) ? (
+          <>
+            <button className="mv-backcard" onClick={() => setInspect(null)}><ChevronLeft size={16} /> All matches</button>
+            <div className="mv-inspecthd">{inspectSess ? inspectSess.name + " · " : ""}{courseForSession(state, inspectMt.sessionId).name} · watching live, read-only</div>
+            <MatchScorecard state={state} mt={inspectMt} result={resultFor(inspectMt)} rosterById={rosterById} meId={meId} />
+          </>
+        ) : (
+          <div className="mv-matches">
+            {state.sessions.map((s: any) => {
+              const ms = state.matches.filter((m: any) => m.sessionId === s.id);
+              if (!ms.length) return null;
+              return (
+                <div key={s.id} className="mvm-sess">
+                  <div className="mvm-sesshd">{s.name}</div>
+                  {ms.map((m: any) => <MatchRow key={m.id} mt={m} state={state} result={resultFor(m)} rosterById={rosterById} mine={m.id === mt.id} onOpen={() => setInspect(m.id)} />)}
+                </div>
+              );
+            })}
+            {state.matches.length === 0 && <p className="hint" style={{ margin: "6px 2px" }}>No matches yet.</p>}
+            <p className="hint" style={{ margin: "10px 2px 0" }}>Tap any match to see its live scorecard. You can only enter scores for your own match.</p>
+          </div>
+        )
       ) : (<>
-      {(tab === "map" && mapLoading && !haveMap) ? (
+      {(mapLoading && !haveMap) ? (
         <div className="holemap-empty"><span className="spin sm" /> Loading the hole…</div>
-      ) : (tab === "map" && haveMap) ? (
+      ) : haveMap ? (
         <div className="holemap-wrap">
           <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
             <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
@@ -1431,6 +1485,7 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
               players={capture ? undefined : glPlayers}
               selectableScoreTarget={!capture && canEdit}
+              track={!capture ? statTrack : undefined}
               onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>
@@ -1459,13 +1514,13 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
         </>
       )}
 
-      {statsEnabled && (() => {
+      {showStatRow && (() => {
         const sc = mt.stats?.[statSubj]?.[h] || {};
         const fir = sc.fir ?? null; const putts = sc.putts ?? null; const isPar3 = hole.par <= 3;
         return (
           <div className="mv-stat">
             {canPickSubject ? (
-              <div className="mvst-head">Stats for <select className="cup-sel" value={statSubject} onChange={(e) => setStatSubject(e.target.value)}>{matchPlayers.map((id: string) => <option key={id} value={id}>{rosterById[id]?.name || "—"}</option>)}</select></div>
+              <div className="mvst-head">Stats for <select className="cup-sel" value={statSubject} onChange={(e) => setStatSubject(e.target.value)}>{matchPlayers.map((id: string) => <option key={id} value={id}>{rosterById[id]?.name || "—"}</option>)}</select> · Hole {hole.num}</div>
             ) : <div className="mvst-head">Your stats · Hole {hole.num}</div>}
             <div className="mvst-row">
               <div className="mvst-cell">
@@ -1489,6 +1544,10 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
           </div>
         );
       })()}
+
+      {statFormat && !state.statsOn && canEdit && (
+        <p className="hint mv-statoff">Putts &amp; fairways aren't tracked for this Cup{isAdmin ? " — turn them on in setup." : "."}</p>
+      )}
       </>)}
     </div></div>
   );

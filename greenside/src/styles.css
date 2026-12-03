@@ -1345,6 +1345,14 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mv-pane { display: flex; gap: 7px; margin: 0 0 10px; }
 .mv-pane button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--card); color: var(--mut); border-radius: 999px; padding: 8px 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .mv-pane button.on { background: var(--pine); border-color: var(--pine); color: #fff; }
+/* Matches tab: every group's live card, read-only, plus a back link into a peeked scorecard. */
+.mv-matches { margin-top: 2px; }
+.mvm-sess { margin-bottom: 12px; }
+.mvm-sesshd { font-size: 11.5px; font-weight: 800; color: var(--mut); text-transform: uppercase; letter-spacing: .03em; margin: 2px 2px 6px; }
+.cup-match.mine { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+.mv-backcard { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; color: var(--pine); font: inherit; font-size: 13px; font-weight: 800; padding: 2px 0; margin: 0 0 8px; cursor: pointer; }
+.mv-inspecthd { font-size: 12px; font-weight: 700; color: var(--mut); margin: 0 0 10px; }
+.mv-statoff { margin-top: 12px; }
 .sc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .sc-head b { font-size: 14px; color: var(--ink); }
 .sc-head span { display: block; font-size: 11.5px; color: var(--mut); font-weight: 700; margin-top: 1px; }
