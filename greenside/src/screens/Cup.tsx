@@ -1303,6 +1303,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const [holeMap, setHoleMap] = useState<any>(null);
   const [reload, setReload] = useState(0);
   const [savingHole, setSavingHole] = useState(false);
+  const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set()); // holes the group skipped mapping
   useEffect(() => {
     if (lat == null || lng == null) { setHoleMap({ available: false }); return; }
     setHoleMap(null);
@@ -1331,24 +1332,29 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // Mapped hole = banked geometry for this hole; otherwise, if we have a course location, drop into
   // progressive capture so the hole view is never a dead-end (and the course gets mapped in play).
   const hmFound = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === hole.num) : null;
+  const hmPlayable = hmFound && Array.isArray(hmFound.greenC) ? hmFound : null; // playable once it has a green
   const mapResolved = holeMap != null; // the holemap fetch has returned — don't offer capture mid-load
   // Capture banks geometry to the SHARED course record, so it's only offered with TRUSTED coordinates;
-  // an ambiguous course match can show nothing to bank wrongly.
-  const capture = mapResolved && !hmFound && coordsTrusted && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
-  const hm = hmFound || (capture ? { ref: hole.num, par: hole.par, line: [[lat, lng], [lat, lng]], tee: [lat, lng], green: null, greenC: [lat, lng], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0 } : null);
+  // an ambiguous course match can show nothing to bank wrongly. Two-point mapping seeds the tee pin from
+  // any stored tee; Skip dismisses it for this hole so scoring falls back to the stepper.
+  const capture = mapResolved && !hmPlayable && coordsTrusted && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !skipMap.has(hole.num);
+  const seedTee = hmFound && Array.isArray(hmFound.tee) ? hmFound.tee : null;
+  const hm = hmPlayable || (capture ? { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } } : null);
   const haveMap = !!hm;
   const mapLoading = lat != null && !mapResolved; // still fetching this hole's geometry
 
-  // Bank one hole's green center (tap or GPS) to the shared course catalog — same path as a round.
-  const saveGreen = async (holeNum: number, par: number | null, p: { lat: number; lng: number }, src: "tap" | "gps") => {
+  // Bank one hole's tee and/or green (tap or GPS) to the shared course catalog — same path as a round.
+  const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (lat == null || lng == null) return;
+    if (!ends.tee && !ends.green) return;
     setSavingHole(true);
     try {
-      const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", green: { lat: p.lat, lng: p.lng, src, acc: src === "gps" ? gps?.acc : undefined } };
+      const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d: any = await r.json();
       if (d && d.ok) setReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the green, or tap it on the map instead.");
+      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
+      else if (d && d.reason === "bad-separation") setGpsErr("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ } finally { setSavingHole(false); }
   };
 
@@ -1492,7 +1498,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
           <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
             <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
               capture={capture} center={capture ? [lat, lng] : undefined} saving={savingHole}
-              onPlaceGreen={capture ? ((p, src) => saveGreen(hole.num, hole.par, p, src)) : undefined}
+              onSaveHole={capture ? ((ends) => saveHole(hole.num, hole.par, ends)) : undefined}
+              onSkip={capture ? (() => setSkipMap((s) => new Set(s).add(hole.num))) : undefined}
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
               players={capture ? undefined : glPlayers}
               selectableScoreTarget={!capture && canEdit}

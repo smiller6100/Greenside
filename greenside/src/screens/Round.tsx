@@ -256,15 +256,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   // Progressive assisted mapping: save one hole's green center (tap or GPS), banked for everyone.
   const [savingHole, setSavingHole] = useState(false);
-  const saveGreen = async (holeNum: number, par: number | null, p: { lat: number; lng: number }, src: "tap" | "gps") => {
+  // Holes the golfer chose to skip mapping on (per hole number) — scoring is never blocked by mapping.
+  const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set());
+  // Save one or both confirmed endpoints for a hole (two-point mapping). Each endpoint already carries
+  // its lat/lng, how it was placed (tap/gps) and GPS accuracy; the worker gates accuracy and separation.
+  const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (hmLat == null || hmLng == null) return;
+    if (!ends.tee && !ends.green) return;
     setSavingHole(true);
     try {
-      const body = { lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", green: { lat: p.lat, lng: p.lng, src, acc: src === "gps" ? gps?.acc : undefined } };
+      const body = { lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (d && d.ok) setHmReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the green, or tap it on the map instead.");
+      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
+      else if (d && d.reason === "bad-separation") setGpsErr("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ }
     setSavingHole(false);
   };
@@ -1171,11 +1177,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   </div>
                 );
               }
-              const capture = !hm;
-              if (capture) {
-                // Nothing mapped for this hole yet — let the golfer drop the green on the satellite image.
-                hm = { ref: hole.num, par: hole.par, line: [[hmLat, hmLng], [hmLat, hmLng]], tee: [hmLat, hmLng], green: null, greenC: [hmLat, hmLng], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0 };
+              // A hole is "playable" once it has a green; until then we offer two-point mapping (seeding
+              // the tee pin from any stored tee). Skip dismisses mapping for this hole without blocking play.
+              const needsGreen = !hm || !Array.isArray(hm.greenC);
+              const capture = needsGreen && !skipMap.has(hole.num);
+              if (!hm) {
+                hm = { ref: hole.num, par: hole.par, line: [], tee: null, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: false, green: false } };
               }
+              const hasHole = hm && Array.isArray(hm.greenC);
               const fresh = Date.now() - 30000;
               const groupOthers = Object.entries(positions)
                 .filter(([id, p]) => id !== me && (p as any).ts >= fresh)
@@ -1199,16 +1208,23 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
               return (
                 <div className="holemap-wrap">
-                  {(satView || capture)
-                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
-                        capture={capture} center={capture ? [hmLat, hmLng] : undefined} saving={savingHole}
-                        onPlaceGreen={capture ? ((p, src) => saveGreen(hole.num, hole.par, p, src)) : undefined}
-                        nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
-                        track={!capture && me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
-                        players={capture ? undefined : glPlayers}
-                        onAdjust={(id, d) => adjust(id, d)}
-                        onScorePar={(id) => setPar(id)} /></Suspense>
-                    : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />}
+                  {capture
+                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-c`} hole={hm} me={gps}
+                        capture center={[hmLat, hmLng]} saving={savingHole}
+                        onSaveHole={(ends) => saveHole(hole.num, hole.par, ends)}
+                        onSkip={() => setSkipMap((s) => new Set(s).add(hole.num))}
+                        nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }} /></Suspense>
+                    : hasHole
+                      ? (satView
+                          ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-m`} hole={hm} me={gps} saving={savingHole}
+                              nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
+                              track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
+                              players={glPlayers}
+                              onAdjust={(id, d) => adjust(id, d)}
+                              onScorePar={(id) => setPar(id)} /></Suspense>
+                          : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
+                      : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
+                  {hasHole && !capture && (<>
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
@@ -1249,7 +1265,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       )}
                     </div>
                   )}
-                  <div className="hm-note">{satView ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>
+                  </>)}
+                  {(capture || hasHole) && <div className="hm-note">{(satView || capture) ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
                 </div>
               );
             })()}

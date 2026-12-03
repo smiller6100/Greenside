@@ -35,14 +35,18 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onPlaceGreen, saving, selectableScoreTarget, cupLayout, gps }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
-  capture?: boolean; center?: number[]; onPlaceGreen?: (p: { lat: number; lng: number }, src: "tap" | "gps") => void; saving?: boolean;
+  capture?: boolean; center?: number[]; saving?: boolean;
+  // Two-point "Map this hole": the golfer confirms a tee and/or a green; only confirmed endpoints are
+  // sent. onSkip dismisses mapping for this hole so scoring is never blocked.
+  onSaveHole?: (ends: { tee?: { lat: number; lng: number; src: "tap" | "gps" }; green?: { lat: number; lng: number; src: "tap" | "gps" } }) => void;
+  onSkip?: () => void;
   // Opt-in (Cup group scoring): make the right-rail chips selectable so the on-map stepper edits the
   // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
   // score target, which the parent already authorizes via onAdjust/onScorePar.
@@ -61,17 +65,33 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const rightRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [target, setTarget] = useState<LL | null>(null);
+  // Two-point capture: each endpoint carries its position, how it was placed, and whether the golfer
+  // has actually confirmed it (a placeholder pin the golfer never touched is never saved). Which pin a
+  // map tap moves is the "active" endpoint.
+  type Endpt = { ll: LL; src: "tap" | "gps"; set: boolean; acc?: number };
+  const teeMk = useRef<maplibregl.Marker | null>(null);
+  const greenMk = useRef<maplibregl.Marker | null>(null);
+  const [capTee, setCapTee] = useState<Endpt | null>(null);
+  const [capGreen, setCapGreen] = useState<Endpt | null>(null);
+  const [capActive, setCapActive] = useState<"tee" | "green">("tee");
+  const capActiveRef = useRef<"tee" | "green">("tee");
+  capActiveRef.current = capActive;
 
-  const teeLL = toLL(hole.tee);
-  const greenCLL = toLL(hole.greenC);
-  // Distances are measured from the golfer when we have GPS, otherwise from the tee.
-  const originLL: LL = me ? [me.lng, me.lat] : teeLL;
+  // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe.
+  const teeLL: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
+  const greenCLL: LL | null = Array.isArray(hole.greenC) ? toLL(hole.greenC) : null;
+  // Distances are measured from the golfer when we have GPS, otherwise from the tee (or the green
+  // center if the hole has no tee yet). originLL is always a valid point for the readouts below.
+  const originLL: LL = me ? [me.lng, me.lat] : (teeLL || greenCLL || [0, 0]);
 
-  // Front / center / back of the green, relative to the current origin.
+  // Front / center / back of the green, relative to the current origin. Null until a green exists.
   const gd = useMemo(() => {
+    if (!greenCLL) return { front: null as number | null, center: null as number | null, back: null as number | null };
     const center = yds(originLL, greenCLL);
     let front = center, back = center;
-    if (hole.green && hole.green.length) {
+    // Endpoint-derived holes only know the green CENTER — don't present the synthetic patch as a
+    // measured front/back. Detailed (OSM/surveyed) greens keep their real front/center/back spread.
+    if (hole.green && hole.green.length && !hole.derived) {
       let mn = Infinity, mx = -Infinity;
       for (const v of hole.green) { const d = yds(originLL, toLL(v)); if (d < mn) mn = d; if (d > mx) mx = d; }
       front = mn; back = mx;
@@ -131,30 +151,57 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       map.addLayer({ id: "aim", type: "line", source: "aim", paint: { "line-color": "#ffd60a", "line-width": 2.5 } });
 
       if (capture) {
-        // No geometry yet: center on the course (or the golfer) so they can drop the green.
-        const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL;
-        map.jumpTo({ center: cLL, zoom: 16.4 });
-        const t = new maplibregl.Marker({ draggable: true, color: "#2ecc71" }).setLngLat(cLL).addTo(map);
-        targetMk.current = t;
-        setTarget([cLL[0], cLL[1]]);
-        const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
-        t.on("drag", sync); t.on("dragend", sync);
-        map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
+        // "Map this hole" — a Tee pin and a Green pin the golfer drags into place. Seed the tee from a
+        // trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED placeholders
+        // that are never saved until the golfer moves or GPS-confirms them. Course/GPS only frame the camera.
+        const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL || teeLL || [0, 0];
+        map.jumpTo({ center: cLL, zoom: 16.2 });
+
+        map.addSource("caplink", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        map.addLayer({ id: "caplink", type: "line", source: "caplink", paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 } });
+
+        const tSet = !!teeLL;
+        const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
+        const teeStart: LL = teeLL || [cLL[0] - 0.0012, cLL[1]];
+        setCapGreen({ ll: greenStart, src: "tap", set: false });
+        setCapTee({ ll: teeStart, src: "tap", set: tSet });
+        setCapActive("green");
+        capActiveRef.current = "green";
+
+        const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
+        const gEl = mkEl("green"), tEl = mkEl("tee");
+        if (tSet) tEl.classList.add("set");
+        const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
+        const tm = new maplibregl.Marker({ element: tEl, draggable: true, anchor: "bottom" }).setLngLat(teeStart).addTo(map);
+        greenMk.current = gm; teeMk.current = tm;
+
+        const syncG = () => { const l = gm.getLngLat(); gEl.classList.add("set"); setCapGreen({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("green"); };
+        const syncT = () => { const l = tm.getLngLat(); tEl.classList.add("set"); setCapTee({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("tee"); };
+        gm.on("drag", syncG); gm.on("dragend", syncG); gEl.addEventListener("pointerdown", () => setCapActive("green"));
+        tm.on("drag", syncT); tm.on("dragend", syncT); tEl.addEventListener("pointerdown", () => setCapActive("tee"));
+
+        // A tap on the imagery moves whichever pin is active and confirms it.
+        map.on("click", (e) => {
+          const ll: LL = [e.lngLat.lng, e.lngLat.lat];
+          if (capActiveRef.current === "tee") { tm.setLngLat(e.lngLat); tEl.classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
+          else { gm.setLngLat(e.lngLat); gEl.classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
+        });
       } else {
         // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
         // (plus the green itself) rather than the full fairway, so the hole fills the view.
-        const pts: LL[] = [teeLL, greenCLL];
+        const pts: LL[] = [greenCLL!];
+        if (teeLL) pts.unshift(teeLL);
         if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
         const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
         // Pad by the actual panel widths so the hole always centers in the clear gap between them.
         const lw = panelRef.current?.offsetWidth ?? 150;
         const rw = rightRef.current?.offsetWidth ?? 110;
-        map.fitBounds(bounds, { bearing: initialBearing(teeLL, greenCLL), padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
+        map.fitBounds(bounds, { bearing: teeLL ? initialBearing(teeLL, greenCLL!) : 0, padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
 
         // Draggable target, starting at the green center. Tap anywhere to move it too.
-        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
+        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL!).addTo(map);
         targetMk.current = t;
-        setTarget(greenCLL);
+        setTarget(greenCLL!);
         const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
         t.on("drag", sync); t.on("dragend", sync);
         map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
@@ -164,7 +211,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       setReady(true);
     });
 
-    return () => { map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; };
+    return () => { map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hole.ref]);
 
@@ -184,12 +231,45 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [originLL[0], originLL[1], target, ready, me]);
 
+  // Capture: draw a faint dashed reference line only once BOTH endpoints are confirmed, and mark the
+  // active pin so a map tap is unambiguous. Never a verified line of play — just a visual reference.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !capture) return;
+    const src = map.getSource("caplink") as maplibregl.GeoJSONSource | undefined;
+    if (src) {
+      const both = capTee?.set && capGreen?.set;
+      src.setData({ type: "FeatureCollection", features: both ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [capTee!.ll, capGreen!.ll] } }] : [] });
+    }
+    const te = teeMk.current?.getElement(), ge = greenMk.current?.getElement();
+    if (te) te.classList.toggle("active", capActive === "tee");
+    if (ge) ge.classList.toggle("active", capActive === "green");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capTee, capGreen, capActive, ready, capture]);
+
+  // GPS-confirm an endpoint: drop its pin at a fresh fix. The map tap/placement stays the primary path;
+  // the backend still enforces the 15 m accuracy gate on save, so a rough fix is caught there too.
+  const gpsSet = (which: "tee" | "green") => {
+    if (!me) return;
+    const ll: LL = [me.lng, me.lat];
+    const mk = which === "tee" ? teeMk.current : greenMk.current;
+    mk?.setLngLat(ll); mk?.getElement().classList.add("set");
+    const e: Endpt = { ll, src: "gps", set: true, acc: me.acc };
+    if (which === "tee") setCapTee(e); else setCapGreen(e);
+    setCapActive(which);
+  };
+  const saveHole = () => {
+    const ends: any = {};
+    if (capTee?.set) ends.tee = { lat: capTee.ll[1], lng: capTee.ll[0], src: capTee.src, acc: capTee.acc };
+    if (capGreen?.set) ends.green = { lat: capGreen.ll[1], lng: capGreen.ll[0], src: capGreen.src, acc: capGreen.acc };
+    if (ends.tee || ends.green) onSaveHole?.(ends);
+  };
+
   const toTarget = target ? yds(originLL, target) : null;
-  const targetToGreen = target ? yds(target, greenCLL) : null;
+  const targetToGreen = target && greenCLL ? yds(target, greenCLL) : null;
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = !capture && target != null && targetToGreen != null && targetToGreen > 12;
-  const capBtn = (bg: string) => ({ background: bg, color: "#fff", border: "none", borderRadius: 9, padding: "9px 14px", fontSize: 13.5, fontWeight: 700 as const, boxShadow: "0 2px 8px rgba(0,0,0,.3)", opacity: saving ? 0.6 : 1 });
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
@@ -346,13 +426,20 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
 
       {capture && (
-        <div style={{ position: "absolute", left: "50%", bottom: 14, transform: "translateX(-50%)", display: "flex", flexDirection: "column", gap: 8, alignItems: "center", zIndex: 6, width: "max-content", maxWidth: "92%" }}>
-          <div style={{ background: "rgba(18,38,24,.85)", color: "#eafaef", padding: "6px 13px", borderRadius: 8, fontSize: 13, fontWeight: 600, textAlign: "center" }}>
-            Drag the pin onto the green{me ? ", or tap “I’m on the green”" : ""}
+        <div className="cap-ui">
+          <div className="cap-instr">
+            {capTee?.set && capGreen?.set ? "Nudge either pin if needed, then Save hole"
+              : capActive === "tee" ? "Place the Tee — drag the pin, tap the map, or use GPS"
+              : "Place the Green — drag the pin, tap the map, or use GPS"}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            {me && <button disabled={saving} onClick={() => onPlaceGreen?.({ lat: me.lat, lng: me.lng }, "gps")} style={capBtn("#2c6e49")}><MapPin size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />I’m on the green</button>}
-            <button disabled={saving || !target} onClick={() => target && onPlaceGreen?.({ lat: target[1], lng: target[0] }, "tap")} style={capBtn("#1f7a3d")}>{saving ? "Saving…" : "Save green"}</button>
+          <div className="cap-seg">
+            <button className={capActive === "tee" ? "on" : ""} onClick={() => setCapActive("tee")}><span className="cap-sw tee" />Tee{capTee?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>
+            <button className={capActive === "green" ? "on" : ""} onClick={() => setCapActive("green")}><span className="cap-sw green" />Green{capGreen?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>
+          </div>
+          <div className="cap-row">
+            {me && <button className="cap-gps" disabled={saving} onClick={() => gpsSet(capActive)}><MapPin size={14} /> I'm on the {capActive}{me.acc != null ? ` (±${Math.round(me.acc)}m)` : ""}</button>}
+            <button className="cap-skip" disabled={saving} onClick={() => onSkip?.()}>Skip</button>
+            <button className="cap-save" disabled={saving || !(capTee?.set || capGreen?.set)} onClick={saveHole}>{saving ? "Saving…" : "Save hole"}</button>
           </div>
         </div>
       )}

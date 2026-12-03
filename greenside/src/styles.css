@@ -1210,6 +1210,29 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mv-h2sub { font-size: 11.5px; color: var(--mut); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
 .mv-nassaubtn { display: inline-flex; align-items: center; gap: 2px; background: none; border: none; color: var(--pine); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; flex: 0 0 auto; padding: 2px 0; }
 .mv-head2 .mv-nassau { margin-top: 9px; }
+
+/* ---------- Two-point "Map this hole" capture: Tee + Green pins and controls ---------- */
+.cap-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: grab; }
+.cap-pin .cap-lbl { font-size: 10px; font-weight: 800; color: #fff; padding: 1px 6px; border-radius: 6px; white-space: nowrap; letter-spacing: .02em; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.cap-pin .cap-dot { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.45); }
+.cap-pin.tee .cap-dot { background: #2d9cff; } .cap-pin.tee .cap-lbl { background: #1b6fbf; }
+.cap-pin.green .cap-dot { background: #2ecc71; } .cap-pin.green .cap-lbl { background: #1f8a4c; }
+.cap-pin:not(.set) { opacity: .72; } .cap-pin:not(.set) .cap-dot { border-style: dashed; }
+.cap-pin.active .cap-dot { box-shadow: 0 0 0 4px rgba(255,255,255,.55), 0 2px 6px rgba(0,0,0,.45); }
+
+.cap-ui { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: 8px; align-items: center; width: max-content; max-width: 94%; }
+.cap-instr { background: rgba(16,24,18,.86); color: #eafaef; padding: 6px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600; text-align: center; backdrop-filter: blur(4px); }
+.cap-seg { display: flex; background: rgba(16,24,18,.86); border-radius: 10px; padding: 3px; backdrop-filter: blur(4px); }
+.cap-seg button { display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; color: rgba(255,255,255,.8); font: inherit; font-size: 12.5px; font-weight: 800; padding: 5px 12px; border-radius: 8px; cursor: pointer; }
+.cap-seg button.on { background: rgba(255,255,255,.16); color: #fff; }
+.cap-seg .cap-sw { width: 9px; height: 9px; border-radius: 50%; }
+.cap-seg .cap-sw.tee { background: #2d9cff; } .cap-seg .cap-sw.green { background: #2ecc71; }
+.cap-row { display: flex; gap: 8px; align-items: center; }
+.cap-row button { border: none; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 700; padding: 9px 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.3); display: inline-flex; align-items: center; gap: 5px; }
+.cap-gps { background: #2c6e49; color: #fff; }
+.cap-skip { background: rgba(255,255,255,.92); color: #333; }
+.cap-save { background: #1f7a3d; color: #fff; }
+.cap-row button:disabled { opacity: .55; cursor: default; }
 .hm-toggle-float {
   position: absolute; top: 10px; right: 10px; z-index: 3;
   font-size: 12px; font-weight: 700; color: #fff; letter-spacing: 0.01em;

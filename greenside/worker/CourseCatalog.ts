@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { mergeHole } from "./holeMerge";
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -120,29 +121,24 @@ export class CourseCatalog implements DurableObject {
       if (!b || !b.coordkey || !b.hole || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false });
       const coordkey = String(b.coordkey);
       const holeNum = Number(b.holeNum);
-      const conf = Number.isFinite(Number(b.confidence)) ? Number(b.confidence) : 0.7;
-      const incoming = b.hole; incoming.ref = holeNum; incoming._prov = "crowd"; incoming._conf = conf;
+      // Endpoint-aware merge: a contribution may confirm the tee, the green, or both. Applying one
+      // endpoint must never erase the other already stored. Verified endpoints are never downgraded;
+      // nearby placements corroborate; a stronger non-agreeing placement replaces; a weaker is ignored.
+      const hasTee = !!b.hasTee, hasGreen = !!b.hasGreen;
+      const teeConf = Number.isFinite(Number(b.teeConf)) ? Number(b.teeConf) : 0.7;
+      const greenConf = Number.isFinite(Number(b.greenConf)) ? Number(b.greenConf) : 0.7;
+      const incoming = b.hole; incoming.ref = holeNum;
       const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let map: any = null; let mapName = String(b.courseName || "crowd");
       if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
       if (!map || typeof map !== "object") map = { available: true, holes: [], counts: { found: 0, greens: 0, bunkers: 0, water: 0 }, source: "crowd" };
       if (!Array.isArray(map.holes)) map.holes = [];
       const idx = map.holes.findIndex((h: any) => Number(h.ref) === holeNum);
-      if (idx < 0) {
-        map.holes.push(incoming);
-      } else {
-        const ex = map.holes[idx];
-        const exProv = String(ex._prov || (map.source === "mapped" ? "crowd" : map.source === "osm" ? "osm" : "crowd"));
-        const exConf = Number.isFinite(Number(ex._conf)) ? Number(ex._conf) : (exProv === "osm" ? 0.6 : 0.7);
-        const near = Array.isArray(ex.greenC) && Array.isArray(incoming.greenC) && haversineM(ex.greenC[0], ex.greenC[1], incoming.greenC[0], incoming.greenC[1]) < 12;
-        if (exProv === "verified") { /* never downgrade a verified hole */ }
-        else if (near) { ex._conf = Math.min(0.95, Math.max(exConf, conf) + 0.1); ex._corroborated = (Number(ex._corroborated) || 1) + 1; }
-        else if (conf >= exConf) { map.holes[idx] = incoming; }
-        // else: lower-confidence, non-agreeing contribution is ignored
-      }
+      const { hole: merged } = mergeHole(idx < 0 ? null : map.holes[idx], incoming, { hasTee, hasGreen, teeConf, greenConf, now: Date.now() });
+      if (idx < 0) map.holes.push(merged); else map.holes[idx] = merged;
       map.available = map.holes.length > 0;
       map.counts = { found: map.holes.length, greens: map.holes.filter((h: any) => Array.isArray(h.greenC)).length, bunkers: (map.counts && map.counts.bunkers) || 0, water: (map.counts && map.counts.water) || 0 };
-      const mapConf = Math.max(Number(row && row.confidence) || 0, conf);
+      const mapConf = Math.max(Number(row && row.confidence) || 0, teeConf, greenConf);
       const mapProv = row && row.provenance && row.provenance !== "osm" ? row.provenance : "crowd";
       sql.exec(
         "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,0) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1",

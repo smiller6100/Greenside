@@ -5,11 +5,12 @@ import { UserProfile } from "./UserProfile";
 import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
+import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v131";
+const BUILD = "v132";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -377,14 +378,10 @@ function mapperToHoleMap(exp: any): any {
 
 // Build one hole in the standard map shape from a crowd-captured green center (+ optional tee).
 // Coordinates are [lat, lng], matching mapperToHoleMap.
-function buildCrowdHole(ref: number, par: number | null, greenC: number[], tee: number[] | null): any {
-  const c = greenC;
-  const mPerLat = 110540, mPerLng = 111320 * Math.cos((c[0] * Math.PI) / 180);
-  const off = (nm: number, em: number) => [c[0] + nm / mPerLat, c[1] + em / mPerLng];
-  const r = 11; const ring = [off(r, 0), off(0, r), off(-r, 0), off(0, -r)];
-  const teePt = tee || c;
-  const ydsOf = (a: number[], b: number[]) => { const n = (b[0] - a[0]) * mPerLat, e = (b[1] - a[1]) * mPerLng; return Math.round(Math.hypot(n, e) * 1.09361); };
-  return { ref, par, line: [teePt, c], tee: teePt, green: ring, greenC: c, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: tee ? ydsOf(teePt, c) : 0 };
+// Build a crowd hole from whichever endpoints were confirmed (tee, green, or both). The derived layout
+// (reference line, synthetic green patch, straight-line yardage) comes from the shared geometry helper.
+function buildCrowdHole(ref: number, par: number | null, greenC: number[] | null, tee: number[] | null): any {
+  return deriveGeom({ ref, par, tee: tee || null, greenC: greenC || null, fairways: [], rough: [], tees: [], hazards: [] });
 }
 
 // Club + course into one label. Collapses the common case where a course's club
@@ -1688,21 +1685,31 @@ export default {
       const b = await request.json<any>().catch(() => ({}));
       const lat = parseFloat(b.lat), lng = parseFloat(b.lng);
       const holeNum = parseInt(b.holeNum);
-      const g = b.green || null;
-      if (!isFinite(lat) || !isFinite(lng) || !Number.isFinite(holeNum) || !g || !isFinite(+g.lat) || !isFinite(+g.lng))
+      if (!isFinite(lat) || !isFinite(lng) || !Number.isFinite(holeNum) || holeNum < 1 || holeNum > 36)
         return Response.json({ ok: false, reason: "bad-input" });
-      const src = String(g.src || "tap");
-      // GPS accuracy gate — a sloppy fix (worse than 15 m) is rejected rather than banked.
-      if (src === "gps" && Number(g.acc) > 15) return Response.json({ ok: false, reason: "low-accuracy", acc: Number(g.acc) });
+      // Each endpoint is optional and independent; at least one confirmed endpoint is required. Only
+      // confirmed endpoints are ever sent here — placeholder pins the golfer never touched are not.
+      const parseEnd = (e: any) => (e && isFinite(+e.lat) && isFinite(+e.lng))
+        ? { coord: [Number(e.lat), Number(e.lng)], src: String(e.src || "tap"), acc: Number(e.acc) } : null;
+      const green = parseEnd(b.green), tee = parseEnd(b.tee);
+      if (!green && !tee) return Response.json({ ok: false, reason: "bad-input" });
+      // GPS accuracy gate — a sloppy fix (worse than 15 m) is rejected per endpoint rather than banked.
+      for (const e of [green, tee]) if (e && e.src === "gps" && Number(e.acc) > 15)
+        return Response.json({ ok: false, reason: "low-accuracy", acc: Number(e.acc) });
+      // When both endpoints are given, the straight-line separation must be plausible for a golf hole
+      // (~22–1090 yds). This rejects a mis-tap without rejecting legitimate short or long holes.
+      if (green && tee) {
+        const mPerLat = 110540, mPerLng = 111320 * Math.cos((green.coord[0] * Math.PI) / 180);
+        const sepM = Math.hypot((tee.coord[0] - green.coord[0]) * mPerLat, (tee.coord[1] - green.coord[1]) * mPerLng);
+        if (sepM < 20 || sepM > 1000) return Response.json({ ok: false, reason: "bad-separation" });
+      }
       const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-      const greenC = [Number(g.lat), Number(g.lng)];
-      const tee = b.tee && isFinite(+b.tee.lat) && isFinite(+b.tee.lng) ? [Number(b.tee.lat), Number(b.tee.lng)] : null;
-      const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, greenC, tee);
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
-      const conf = src === "gps" ? Math.max(0.6, 0.85 - (Number(g.acc) || 10) * 0.013) : 0.7;
+      const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
+      const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
       const r = await catalog(env).fetch("https://do/savehole", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ coordkey: ck, holeNum, hole, confidence: conf, provenance: "crowd", courseName: b.courseName || "crowd" }),
+        body: JSON.stringify({ coordkey: ck, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
       });
       return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }
