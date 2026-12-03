@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
 import { ChevronLeft, ChevronRight, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList } from "lucide-react";
 import { computeMatch, cupTotals, clinch, allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { scoreTone } from "../lib/golf";
+import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
@@ -102,23 +103,11 @@ function matchInputs(state: any, mt: any, byId: Record<string, any>) {
   return { method, scoring, hcpOf };
 }
 
-// Per-player stat summary from recorded data only — same formulas as the regular-round stats, so a
-// later shared-helper extraction keeps one engine. Unknown is never counted; missing gross is never
-// fabricated (GIR needs a real gross + putts; fairways exclude par 3s and unknown FIR).
-function matchStatSummary(mt: any, playerId: string, holes: any[]) {
-  const st = (mt.stats && mt.stats[playerId]) || {};
-  const sc = (mt.scores && mt.scores[playerId]) || [];
-  let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
-  holes.forEach((h: any, i: number) => {
-    const cell = st[i] || {};
-    const gross = sc[i];
-    if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
-    if (gross != null && cell.putts != null) { girElig++; if (gross - cell.putts <= h.par - 2) girC++; }
-    if (cell.putts != null) { putts += cell.putts; puttsN++; }
-  });
-  return { fwHit, fwAtt, girC, girElig, putts, puttsN };
+// One match's per-player stat summary, via the shared pure helper (so the single-match scorecard and
+// the aggregated My Cup Stats compute identically).
+function matchStatSummary(mt: any, playerId: string, holes: any[]): StatTally {
+  return holeStats(holes, (mt.scores && mt.scores[playerId]) || [], (mt.stats && mt.stats[playerId]) || {});
 }
-const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}% (${n}/${d})` : "—");
 
 function scoreCup(state: any): { a: number; b: number; matches: number; allDone: boolean } {
   const byId: Record<string, any> = Object.fromEntries((state.roster || []).map((p: any) => [p.id, p]));
@@ -302,6 +291,9 @@ function CupBoard({ code }: { code: string }) {
   const meIdRef = useRef<string>("");
   const [idDenied, setIdDenied] = useState(false); // this device's roster id is already bound elsewhere
   const [lastAck, setLastAck] = useState<{ reqId: string; ok: boolean; reason?: string; ts: number } | null>(null);
+  const [openTab, setOpenTab] = useState<"map" | "scorecard" | null>(null);
+  const openMatch = (id: string) => { setOpenTab(null); setMatchId(id); };
+  const openCard = (id: string) => { setOpenTab("scorecard"); setMatchId(id); };
 
   useEffect(() => {
     let alive = true; let ws: WebSocket;
@@ -405,7 +397,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} />;
+    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} initialTab={openTab} />;
   }
 
   const allResults = state.matches.map(resultFor);
@@ -504,7 +496,7 @@ function CupBoard({ code }: { code: string }) {
       </div>
 
       {view === "mine" ? (
-        <MyCupView state={state} myMatches={myMatches} mePlayer={mePlayer} meId={myId} rosterById={rosterById} resultFor={resultFor} totals={totals} onOpen={(id: string) => setMatchId(id)} onBoard={() => setView("board")} />
+        <MyCupView state={state} myMatches={myMatches} mePlayer={mePlayer} meId={myId} rosterById={rosterById} resultFor={resultFor} totals={totals} complete={complete} onOpen={openMatch} onCard={openCard} onBoard={() => setView("board")} />
       ) : view === "board" ? (
         <div className="panel cup-panel">
           {state.matches.length > 0 && (
@@ -527,7 +519,7 @@ function CupBoard({ code }: { code: string }) {
               return (
                 <div key={s.id} className="cup-sess">
                   <div className="cup-sess-h"><b>{s.name}</b><span>{fmtLabel(s.format)} · {snap.name} · {snap.holes.length} holes</span></div>
-                  {ms.length === 0 ? <p className="hint" style={{ margin: "4px 0 10px" }}>No matches yet.</p> : ms.map((mt: any) => <MatchRow key={mt.id} mt={mt} state={state} result={resultFor(mt)} rosterById={rosterById} onOpen={() => setMatchId(mt.id)} />)}
+                  {ms.length === 0 ? <p className="hint" style={{ margin: "4px 0 10px" }}>No matches yet.</p> : ms.map((mt: any) => <MatchRow key={mt.id} mt={mt} state={state} result={resultFor(mt)} rosterById={rosterById} onOpen={() => openMatch(mt.id)} />)}
                 </div>
               );
             });
@@ -711,16 +703,12 @@ function MatchScorecard({ state, mt, result, rosterById, meId }: any) {
 }
 
 /* ------------------------------------------------------------------ Player "My Cup" landing */
-function MyCupView({ state, myMatches, mePlayer, meId, rosterById, resultFor, totals, onOpen, onBoard }: any) {
+function MyCupView({ state, myMatches, mePlayer, meId, rosterById, resultFor, totals, complete, onOpen, onCard, onBoard }: any) {
   const myTeam: "A" | "B" | null = mePlayer?.team || null;
   const withRes = myMatches.map((mt: any) => ({ mt, r: resultFor(mt) }));
   const live = withRes.filter((x: any) => x.r.holesPlayed > 0 && !x.r.final);
   const notStarted = withRes.filter((x: any) => x.r.holesPlayed === 0 && !x.r.final);
   const current = live[0] || notStarted[0] || null;
-  const rank = (r: any) => (r.holesPlayed > 0 && !r.final ? 0 : !r.final ? 1 : 2);
-  const others = withRes
-    .filter((x: any) => !current || x.mt.id !== current.mt.id)
-    .sort((a: any, b: any) => rank(a.r) - rank(b.r));
   const sessOf = (mt: any) => state.sessions.find((s: any) => s.id === mt.sessionId);
   const oppIds = (mt: any) => (mt.sideA.includes(meId) ? mt.sideB : mt.sideA);
   const partnerIds = (mt: any) => (mt.sideA.includes(meId) ? mt.sideA : mt.sideB).filter((id: string) => id !== meId);
@@ -755,10 +743,51 @@ function MyCupView({ state, myMatches, mePlayer, meId, rosterById, resultFor, to
         <div style={{ color: state.teams.B.color }}><b>{fmtPts(totals.banked.B)}</b><span>{state.teams.B.name}</span></div>
       </div>
 
-      {others.length > 0 && (
+      {myTeam && withRes.length > 0 && (() => {
+        const other = myTeam === "A" ? "B" : "A";
+        let W = 0, L = 0, H = 0, pts = 0, inProg = 0; let agg: StatTally = emptyTally();
+        for (const { mt, r } of withRes) {
+          pts += (r.points?.[myTeam]) || 0;
+          if (r.final) { const mp = r.points[myTeam] ?? 0, op = r.points[other] ?? 0; if (mp > op) W++; else if (op > mp) L++; else H++; }
+          else if (r.holesPlayed > 0) inProg++;
+          if (mt.format === "singles" || mt.format === "fourball") agg = addTally(agg, holeStats(courseForSession(state, mt.sessionId).holes, mt.scores[meId] || [], (mt.stats && mt.stats[meId]) || {}));
+        }
+        const hasStats = agg.fwAtt > 0 || agg.girElig > 0 || agg.puttsN > 0;
+        return (
+          <>
+            <div className="cup-sub" style={{ marginTop: 16 }}><Trophy size={14} /> Your record{!complete && " · live"}</div>
+            <div className="mycup-record">
+              <div><b>{W}–{L}–{H}</b><span>Win–Loss–Halve{inProg ? ` · ${inProg} in play` : ""}</span></div>
+              <div><b>{fmtPts(pts)}</b><span>points your matches earned</span></div>
+            </div>
+            {hasStats && (
+              <>
+                <div className="cup-sub" style={{ marginTop: 16 }}><Target size={14} /> Your stats{!complete && " · live"}</div>
+                <div className="mycup-stats">
+                  <div className="mcst"><b>{agg.fwAtt ? `${Math.round(agg.fwHit / agg.fwAtt * 100)}%` : "—"}</b><span>Fairways{agg.fwAtt ? ` ${agg.fwHit}/${agg.fwAtt}` : ""}</span></div>
+                  <div className="mcst"><b>{agg.girElig ? `${Math.round(agg.girC / agg.girElig * 100)}%` : "—"}</b><span>GIR{agg.girElig ? ` ${agg.girC}/${agg.girElig}` : ""}</span></div>
+                  <div className="mcst"><b>{agg.puttsN ? agg.putts : "—"}</b><span>Putts{agg.puttsN ? ` · ${agg.puttsN} holes` : ""}</span></div>
+                </div>
+                <p className="hint" style={{ margin: "6px 2px 0" }}>Singles &amp; Four-Ball only. Team-ball matches count toward your record, not these stats.</p>
+              </>
+            )}
+          </>
+        );
+      })()}
+
+      {withRes.length > 0 && (
         <>
-          <div className="cup-sub" style={{ marginTop: 16 }}><Flag size={14} /> Your other matches</div>
-          {others.map((x: any) => <MatchRow key={x.mt.id} mt={x.mt} state={state} result={x.r} rosterById={rosterById} onOpen={() => onOpen(x.mt.id)} />)}
+          <div className="cup-sub" style={{ marginTop: 16 }}><List size={14} /> Match history</div>
+          {withRes.map(({ mt, r }: any) => {
+            const s = sessOf(mt); const snap = courseForSession(state, mt.sessionId);
+            const opp = teamNames(oppIds(mt), rosterById); const pIds = partnerIds(mt); const partner = pIds.length ? teamNames(pIds, rosterById) : null;
+            return (
+              <button key={mt.id} className="mycup-hrow" onClick={() => onCard(mt.id)}>
+                <div className="mch-main"><b>{s ? s.name + " · " : ""}{fmtLabel(mt.format)}</b><span>{partner ? `with ${partner} · ` : ""}vs {opp} · {snap.name}</span></div>
+                <div className="mch-res">{r.label === "—" ? "—" : teamify(r.label, state.teams)}<ClipboardList size={14} /></div>
+              </button>
+            );
+          })}
         </>
       )}
 
@@ -1156,7 +1185,7 @@ function SessionEditor({ s, state, send }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scoring (personal hole view) */
-function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck }: any) {
+function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck, initialTab }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
@@ -1222,7 +1251,7 @@ function MatchView({ state, mt, course, rosterById, result, onBack, send, meId, 
     if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
     setSaveErr(""); setPend((p) => ({ ...p, [reqId]: { key: "stat", val: null } }));
   };
-  const [tab, setTab] = useState<"map" | "list" | "scorecard">("map");
+  const [tab, setTab] = useState<"map" | "list" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
