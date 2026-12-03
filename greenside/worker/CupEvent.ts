@@ -13,24 +13,70 @@
 interface Env { CUP_EVENT: DurableObjectNamespace; }
 
 type Side = "A" | "B";
+// An immutable scorecard snapshot. A Cup keeps a small registry of these so different sessions can
+// be played on different courses (a resort weekend), and so a later catalog edit can never change
+// the pars / stroke index / hole count a finished match was scored against.
+type CupCourseSnapshot = {
+  id: string;                       // stable, unique within this Cup
+  catalogCourseId?: string | null;  // the GSS catalog id this came from, when known
+  name: string;
+  where?: string;
+  lat?: number | null;
+  lng?: number | null;
+  holes: { num: number; par: number; si: number; yards?: number }[];
+  addedAt: number;
+};
 type CupState = {
   code: string;
   name: string;
   method: "low" | "full" | "gross";
   scoring: "match" | "nassau"; // 1 point per match, or 3 (front 9 / back 9 / total 18)
   createdAt: number;
-  course: any | null; // { name, where, holes: [{num,par,si,yards}] }
+  schemaVersion?: number;
+  course: any | null;                          // legacy mirror of the default course (old clients read this)
+  courses?: Record<string, CupCourseSnapshot>; // per-Cup course registry (immutable snapshots)
+  defaultCourseId?: string | null;             // the course a session uses unless it sets its own
   teams: { A: { name: string; color: string }; B: { name: string; color: string } };
   roster: { id: string; name: string; hcp: number; team: Side | null }[];
   captains: { A: string | null; B: string | null }; // roster ids
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
-  sessions: { id: string; name: string; format: string; order: number }[];
+  sessions: { id: string; name: string; format: string; order: number; courseId?: string | null; courseLockedAt?: number }[];
   matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]> }[];
   chat?: { id: string; name: string; text: string; ts: number }[];
 };
 
 const rid = () => Math.random().toString(36).slice(2, 9);
+
+// ---- Course-registry helpers (multi-course support) --------------------------------------------
+const holesSig = (holes: any[]) => (holes || []).map((h) => `${h.num}:${h.par}:${h.si}:${h.yards ?? ""}`).join("|");
+function snapshotToLegacy(s: CupCourseSnapshot) { return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes }; }
+function newCourseId(state: CupState): string { let id = ""; do { id = "cs_" + Math.random().toString(36).slice(2, 9); } while (state.courses && state.courses[id]); return id; }
+// Build (or reuse) an immutable snapshot for a course. Never deduped by name or coordinates alone —
+// only an exact scorecard match (with the same catalog id when one is present) reuses an entry.
+function makeSnapshot(state: CupState, c: any): CupCourseSnapshot {
+  const holes = (c.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards }));
+  const sig = holesSig(holes);
+  const cat = c.catalogCourseId != null ? String(c.catalogCourseId) : null;
+  for (const k in (state.courses || {})) {
+    const e = state.courses![k];
+    if (cat && e.catalogCourseId === cat && holesSig(e.holes) === sig) return e;
+    if (!cat && !e.catalogCourseId && holesSig(e.holes) === sig && e.name === c.name) return e;
+  }
+  return { id: newCourseId(state), catalogCourseId: cat, name: String(c.name || "Course").slice(0, 80), where: c.where ? String(c.where).slice(0, 80) : "", lat: c.lat ?? null, lng: c.lng ?? null, holes, addedAt: Date.now() };
+}
+function matchHasScore(mt: any): boolean { return Object.values(mt.scores || {}).some((arr: any) => Array.isArray(arr) && arr.some((v) => v != null)); }
+function sessionHasScore(state: CupState, sessionId: string): boolean { return (state.matches || []).some((mt) => mt.sessionId === sessionId && matchHasScore(mt)); }
+function sessionCourse(state: CupState, sessionId: string): CupCourseSnapshot | null {
+  const sess = (state.sessions || []).find((s) => s.id === sessionId);
+  const id = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
+  if (id && state.courses && state.courses[id]) return state.courses[id];
+  return null;
+}
+function holeCountForSession(state: CupState, sessionId: string): number {
+  const snap = sessionCourse(state, sessionId);
+  return snap?.holes?.length || state.course?.holes?.length || 18;
+}
 
 // Fill in fields that predate a given version so older saved Cups keep working.
 function normalize(s: any): CupState {
@@ -40,6 +86,36 @@ function normalize(s: any): CupState {
   if (!s.draft) s.draft = { first: "A", turn: null, started: false };
   if (s.draft.first !== "A" && s.draft.first !== "B") s.draft.first = "A";
   if (typeof s.draft.started !== "boolean") s.draft.started = false;
+
+  // ---- Multi-course migration (schemaVersion 2) ----
+  if (!s.courses || typeof s.courses !== "object") s.courses = {};
+  if ((s.schemaVersion || 0) < 2) {
+    // Mint a deterministic snapshot of the single course every existing session was played on.
+    if (s.course && !s.courses["legacy"]) {
+      s.courses["legacy"] = {
+        id: "legacy",
+        catalogCourseId: s.course.catalogCourseId ?? null,
+        name: String(s.course.name || "Course").slice(0, 80),
+        where: s.course.where ? String(s.course.where).slice(0, 80) : "",
+        lat: s.course.lat ?? null, lng: s.course.lng ?? null,
+        holes: (s.course.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards })),
+        addedAt: s.createdAt || Date.now(),
+      };
+    }
+    if (!s.defaultCourseId) s.defaultCourseId = s.course ? "legacy" : null;
+    for (const sess of s.sessions || []) {
+      if (sess.courseId === undefined) sess.courseId = null;
+      // A session that already has scores is pinned + locked to the course it was played on, so a
+      // later default change can never move its scoring inputs.
+      if (!sess.courseLockedAt && s.defaultCourseId && sessionHasScore(s as CupState, sess.id)) {
+        if (!sess.courseId) sess.courseId = s.defaultCourseId;
+        sess.courseLockedAt = s.createdAt || Date.now();
+      }
+    }
+    s.schemaVersion = 2;
+  }
+  // Keep the legacy mirror pointed at the current default so old clients still read a course.
+  if (s.defaultCourseId && s.courses[s.defaultCourseId]) s.course = snapshotToLegacy(s.courses[s.defaultCourseId]);
   return s as CupState;
 }
 
@@ -62,7 +138,10 @@ export class CupEvent implements DurableObject {
           method: ["low", "full", "gross"].includes(cfg.method) ? cfg.method : "low",
           scoring: cfg.scoring === "nassau" ? "nassau" : "match",
           createdAt: Date.now(),
+          schemaVersion: 2,
           course: cfg.course || null,
+          courses: {},
+          defaultCourseId: null,
           teams: {
             A: { name: String(cfg.teams?.A?.name || "Team A").slice(0, 40), color: cfg.teams?.A?.color || "#15392a" },
             B: { name: String(cfg.teams?.B?.name || "Team B").slice(0, 40), color: cfg.teams?.B?.color || "#9a2b2b" },
@@ -74,6 +153,13 @@ export class CupEvent implements DurableObject {
           sessions: [],
           matches: [],
         };
+        // Seed the course registry with the starting course as the Cup default.
+        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
+          const snap = makeSnapshot(state, cfg.course);
+          state.courses![snap.id] = snap;
+          state.defaultCourseId = snap.id;
+          state.course = snapshotToLegacy(snap);
+        }
         await this.ctx.storage.put("state", state);
       }
       return Response.json({ ok: true });
@@ -128,7 +214,56 @@ export class CupEvent implements DurableObject {
         }
         return this.save(state);
       }
-      case "course": { if (!isAdmin) return; state.course = data.course || null; return this.save(state); }
+      case "course": {
+        // Legacy single-course message (older clients): set the Cup default from the given course.
+        if (!isAdmin) return;
+        if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
+        const snap = makeSnapshot(state, data.course);
+        state.courses![snap.id] = snap;
+        state.defaultCourseId = snap.id;
+        state.course = snapshotToLegacy(snap);
+        return this.save(state);
+      }
+      case "addCourse": {
+        // Add a snapshot to the registry; optionally make it the Cup default and/or assign it to a
+        // session. A session that is already locked by scores cannot be reassigned.
+        if (!isAdmin) return;
+        const c = data.course;
+        if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
+        const snap = makeSnapshot(state, c);
+        state.courses![snap.id] = snap;
+        if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }
+        if (data.sessionId) {
+          const sess = state.sessions.find((s) => s.id === data.sessionId);
+          if (sess && !sess.courseLockedAt) sess.courseId = snap.id;
+        }
+        return this.save(state);
+      }
+      case "setDefaultCourse": {
+        if (!isAdmin) return;
+        const id = String(data.courseId || "");
+        if (!state.courses![id]) return;
+        // Before switching the default, pin any already-scored session that was still inheriting, so
+        // it stays on the course it was actually played on.
+        for (const sess of state.sessions) {
+          if (!sess.courseLockedAt && sessionHasScore(state, sess.id)) {
+            if (!sess.courseId) sess.courseId = state.defaultCourseId || null;
+            sess.courseLockedAt = Date.now();
+          }
+        }
+        state.defaultCourseId = id;
+        state.course = snapshotToLegacy(state.courses![id]);
+        return this.save(state);
+      }
+      case "setSessionCourse": {
+        if (!isAdmin) return;
+        const sess = state.sessions.find((s) => s.id === data.sessionId);
+        if (!sess || sess.courseLockedAt) return; // a locked (scored) session can't change course
+        const id = data.courseId == null ? null : String(data.courseId);
+        if (id != null && !state.courses![id]) return;
+        sess.courseId = id; // null = inherit the Cup default
+        return this.save(state);
+      }
       case "rosterUpdate": {
         // Commissioner edit (name/hcp/team). The manual team assignment path.
         if (!isAdmin) return;
@@ -211,6 +346,7 @@ export class CupEvent implements DurableObject {
       }
       case "sessionRemove": {
         if (!isAdmin) return;
+        if (sessionHasScore(state, data.id)) return; // don't delete a session that's been played
         state.sessions = state.sessions.filter((s) => s.id !== data.id);
         state.matches = state.matches.filter((mt) => mt.sessionId !== data.id);
         return this.save(state);
@@ -221,7 +357,7 @@ export class CupEvent implements DurableObject {
         state.matches.push({ id: rid(), sessionId: data.sessionId, format: sess.format, sideA: Array.isArray(data.sideA) ? data.sideA.slice(0, 2) : [], sideB: Array.isArray(data.sideB) ? data.sideB.slice(0, 2) : [], scores: {} });
         return this.save(state);
       }
-      case "matchRemove": { if (!isAdmin) return; state.matches = state.matches.filter((mt) => mt.id !== data.id); return this.save(state); }
+      case "matchRemove": { if (!isAdmin) return; const target = state.matches.find((x) => x.id === data.id); if (target && matchHasScore(target)) return; state.matches = state.matches.filter((mt) => mt.id !== data.id); return this.save(state); }
       case "join": {
         // Open: a player joining with the code registers themselves (team unset). Idempotent on the
         // client-supplied id, and lets them fix their own hcp/name.
@@ -244,12 +380,32 @@ export class CupEvent implements DurableObject {
         // Open to all — players enter their own scores and keep each other honest.
         const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return;
         const slot = String(data.slot || "");
+        if (!slot) return;
+        // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
+        // formats by a player id that actually plays in this match. Anything else is rejected.
+        const teamBall = mt.format === "foursomes" || mt.format === "scramble";
+        const legalSlot = teamBall ? (slot === "A" || slot === "B") : (mt.sideA.includes(slot) || mt.sideB.includes(slot));
+        if (!legalSlot) return;
+        const sess = state.sessions.find((s) => s.id === mt.sessionId);
+        const n = holeCountForSession(state, mt.sessionId);
         const hole = Number(data.hole);
-        if (!slot || !Number.isInteger(hole) || hole < 0 || hole > 26) return;
-        const n = state.course?.holes?.length || 18;
-        if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
+        if (!Number.isInteger(hole) || hole < 0 || hole >= n) return;
+        // Stale-scorecard guard: an updated client sends the course snapshot id it is scoring
+        // against. If the commissioner swapped the course underneath them, reject the write.
+        if (data.expectedCourseId != null) {
+          const effId = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
+          if (String(data.expectedCourseId) !== String(effId || "")) return;
+        }
         const v = data.value;
-        mt.scores[slot][hole] = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
+        const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
+        if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
+        mt.scores[slot][hole] = val;
+        // The first accepted non-null score locks the session's course: materialize an inherited
+        // default to an explicit id and stamp a persistent lock (clearing scores won't unlock it).
+        if (val != null && sess && !sess.courseLockedAt) {
+          if (!sess.courseId) sess.courseId = state.defaultCourseId || null;
+          sess.courseLockedAt = Date.now();
+        }
         return this.save(state);
       }
     }

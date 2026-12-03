@@ -172,7 +172,9 @@ export function computeMatch(m: MatchInput): MatchResult {
   else if (dormie) statusShort = `${leader} dormie · thru ${holesPlayed}`;
   else statusShort = up === 0 ? `All square · thru ${holesPlayed}` : `${leader} ${curLead} UP · thru ${holesPlayed}`;
 
-  const scoring: Scoring = m.scoring === "nassau" ? "nassau" : "match";
+  // Nassau needs a front-9 / back-9 / total split, so it only applies to a full 18-hole set. On a
+  // 9-hole course it falls back to standard one-point match play (avoids overlapping segments).
+  const scoring: Scoring = m.scoring === "nassau" && n > 9 ? "nassau" : "match";
 
   if (scoring === "nassau") {
     const sis = m.course.sis;
@@ -188,12 +190,16 @@ export function computeMatch(m: MatchInput): MatchResult {
       if (r.complete) { if (r.winner === "A") pts.A += 1; else if (r.winner === "B") pts.B += 1; else { pts.A += 0.5; pts.B += 0.5; } }
       if (r.played > 0) { if (r.winner === "A") proj.A += 1; else if (r.winner === "B") proj.B += 1; else { proj.A += 0.5; proj.B += 0.5; } }
     }
+    // A Nassau match is final only when every segment is settled — not when match-play happens to
+    // be mathematically clinched. A segment (e.g. the back 9 or total) can still be live after the
+    // overall holes-up lead can no longer be caught, so those points are not yet banked.
+    const nassauFinal = segments.every((s) => s.result.complete);
     const nf = (x: number) => (Number.isInteger(x) ? `${x}` : `${Math.floor(x)}½`);
-    const nLabel = !holesPlayed ? "—" : final ? `${nf(pts.A)}–${nf(pts.B)}` : `${nf(proj.A)}–${nf(proj.B)}`;
+    const nLabel = !holesPlayed ? "—" : nassauFinal ? `${nf(pts.A)}–${nf(pts.B)}` : `${nf(proj.A)}–${nf(proj.B)}`;
     const nStatus = !holesPlayed ? "Not started"
-      : final ? `Final · ${nf(pts.A)}–${nf(pts.B)} pts`
+      : nassauFinal ? `Final · ${nf(pts.A)}–${nf(pts.B)} pts`
       : `${nf(proj.A)}–${nf(proj.B)} pts · thru ${holesPlayed}`;
-    return { holesPlayed, holesTotal: n, up, leader, decided, final, dormie, label: nLabel, statusShort: nStatus, points: pts, projected: proj, holeResults, scoring, segments };
+    return { holesPlayed, holesTotal: n, up, leader, decided: nassauFinal, final: nassauFinal, dormie, label: nLabel, statusShort: nStatus, points: pts, projected: proj, holeResults, scoring, segments };
   }
 
   const points = final ? (winner === "A" ? { A: 1, B: 0 } : winner === "B" ? { A: 0, B: 1 } : { A: 0.5, B: 0.5 }) : { A: 0, B: 0 };
@@ -218,5 +224,7 @@ export function cupTotals(results: MatchResult[]): { banked: { A: number; B: num
 
 // Points needed to clinch (win) and to retain, given the total matches/points in play.
 export function clinch(totalPoints: number): { toWin: number; toRetain: number } {
-  return { toWin: Math.floor(totalPoints / 2) + 1, toRetain: totalPoints / 2 };
+  // Winning the Cup outright means strictly more than half the points in play. With half-points
+  // possible, that threshold is total/2 + 0.5 (e.g. 6½ of 12 wins — not 7). Retaining needs a tie.
+  return { toWin: totalPoints / 2 + 0.5, toRetain: totalPoints / 2 };
 }

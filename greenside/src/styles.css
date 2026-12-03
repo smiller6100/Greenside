@@ -1295,6 +1295,23 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cc-hit { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 12px; margin-top: 7px; cursor: pointer; }
 .cc-hit b { font-size: 14.5px; color: var(--ink); }
 .cc-hit em { display: block; font-style: normal; font-size: 12px; color: var(--mut); margin-top: 1px; }
+.cc-holes { display: inline-block; font-size: 11px; color: var(--mut); font-weight: 700; margin-top: 2px; }
+
+/* Per-session course row */
+.cup-sesscourse { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 2px 0 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--cream); }
+.csc-info { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink); min-width: 0; }
+.csc-info b { font-weight: 700; }
+.csc-info span { color: var(--mut); }
+.csc-tag { font-style: normal; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; padding: 2px 6px; border-radius: 999px; background: var(--line); color: var(--mut); }
+.csc-tag.override { background: #e3effa; color: #1e5fa8; }
+.csc-tag.locked { background: #f1e3c8; color: #8a6a1a; }
+.csc-btns { display: flex; align-items: center; gap: 10px; }
+
+/* Connection / save feedback */
+.cup-conn { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #8a6a1a; background: #f7edd6; border: 1px solid #e6d3a6; border-radius: 9px; padding: 7px 10px; margin: 0 0 10px; }
+.cup-saveerr { font-size: 12.5px; font-weight: 700; color: #9a2b2b; background: #f7e0e0; border: 1px solid #e6b3b3; border-radius: 9px; padding: 7px 10px; margin: 0 0 10px; text-align: center; }
+.mv-subhead { text-align: center; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .03em; margin: 2px 0 8px; }
+.mv-step .mv-num.empty { color: var(--mut); }
 
 /* Captain picker */
 .cup-caps { display: flex; flex-direction: column; gap: 8px; }
