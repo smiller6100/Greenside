@@ -251,8 +251,10 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
 /* ------------------------------------------------------------------ Board + management */
 function CupBoard({ code }: { code: string }) {
   const [state, setState] = useState<any>(null);
-  const [view, setView] = useState<"board" | "setup">("board");
+  const [view, setView] = useState<"mine" | "board" | "setup">("board");
+  const viewInit = useRef(false);
   const [matchId, setMatchId] = useState<string | null>(null);
+  const [boardFilter, setBoardFilter] = useState<"all" | "live" | "mine">("all");
   const [copied, setCopied] = useState(false);
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   const wsRef = useRef<WebSocket | null>(null);
@@ -294,6 +296,12 @@ function CupBoard({ code }: { code: string }) {
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
   const myCaptainTeam: "A" | "B" | null = state?.captains?.A === meId.current ? "A" : state?.captains?.B === meId.current ? "B" : null;
   const canSetup = isAdmin || !!myCaptainTeam;
+  // A player with matches lands on their own "My Cup" view by default; everyone else on the board.
+  useEffect(() => {
+    if (viewInit.current || !state) return;
+    viewInit.current = true;
+    if (mePlayer && state.matches.length) setView("mine");
+  }, [state, mePlayer]);
   const [joinName, setJoinName] = useState(acct?.name || ""); const [joinHcp, setJoinHcp] = useState("");
   const doJoin = () => {
     const n = joinName.trim(); if (!n) return;
@@ -348,6 +356,16 @@ function CupBoard({ code }: { code: string }) {
   // Points in play = sum of each match's capacity (a Nassau match on a 9-hole session is worth 1).
   const totalPts = state.matches.reduce((sum: number, mt: any) => sum + matchPointCapacity(state, mt), 0);
   const need = clinch(totalPts);
+
+  const myId = meId.current;
+  const myMatches = mePlayer ? state.matches.filter((mt: any) => mt.sideA.includes(myId) || mt.sideB.includes(myId)) : [];
+  // The Cup is "clinched" once a side has the points to win even if matches are still out; it's
+  // "complete" when every match is final. Both show the result header; the wording differs.
+  const complete = allResults.length > 0 && allResults.every((r: MatchResult) => r.final);
+  const clinched = totalPts > 0 && (totals.banked.A >= need.toWin || totals.banked.B >= need.toWin);
+  const cupWinner: "A" | "B" | null = (clinched || complete)
+    ? (totals.banked.A > totals.banked.B ? "A" : totals.banked.B > totals.banked.A ? "B" : null)
+    : null;
 
   return (
     <div className="gs"><div className="frame home">
@@ -412,24 +430,52 @@ function CupBoard({ code }: { code: string }) {
         );
       })()}
 
+      {(clinched || complete) && (
+        <div className={`cup-final ${cupWinner ? (cupWinner === "A" ? "a" : "b") : "tie"}`} style={cupWinner ? { borderColor: state.teams[cupWinner].color } : undefined}>
+          <Trophy size={18} />
+          <div className="cf-txt">
+            <b>{cupWinner ? `${state.teams[cupWinner].name} ${complete ? "win the Cup" : "have clinched"}` : "Cup tied"}</b>
+            <span>{fmtPts(totals.banked.A)}–{fmtPts(totals.banked.B)}{complete ? " · final" : ` · ${fmtPts(need.toWin)} to win`}</span>
+          </div>
+        </div>
+      )}
+
       <div className="cup-tabs">
+        {mePlayer && <button className={view === "mine" ? "on" : ""} onClick={() => setView("mine")}><Trophy size={15} /> My Cup</button>}
         <button className={view === "board" ? "on" : ""} onClick={() => setView("board")}><Flag size={15} /> Matches</button>
         {canSetup && <button className={view === "setup" ? "on" : ""} onClick={() => setView("setup")}><Settings size={15} /> {isAdmin ? "Setup" : "My team"}</button>}
       </div>
 
-      {view === "board" ? (
+      {view === "mine" ? (
+        <MyCupView state={state} myMatches={myMatches} mePlayer={mePlayer} meId={myId} rosterById={rosterById} resultFor={resultFor} totals={totals} onOpen={(id: string) => setMatchId(id)} onBoard={() => setView("board")} />
+      ) : view === "board" ? (
         <div className="panel cup-panel">
+          {state.matches.length > 0 && (
+            <div className="cup-filter">
+              {(["all", "live", "mine"] as const).map((f) => (
+                (f !== "mine" || mePlayer) && <button key={f} className={boardFilter === f ? "on" : ""} onClick={() => setBoardFilter(f)}>{f === "all" ? "All" : f === "live" ? "Live" : "My matches"}</button>
+              ))}
+            </div>
+          )}
           {state.sessions.length === 0 && <p className="hint" style={{ textAlign: "center" }}>{isAdmin ? "No sessions yet — open Setup to build the weekend and set pairings." : "The commissioner hasn't set up any sessions yet."}</p>}
-          {state.sessions.map((s: any) => {
-            const ms = state.matches.filter((m: any) => m.sessionId === s.id);
-            const snap = courseForSession(state, s.id);
-            return (
-              <div key={s.id} className="cup-sess">
-                <div className="cup-sess-h"><b>{s.name}</b><span>{fmtLabel(s.format)} · {snap.name} · {snap.holes.length} holes</span></div>
-                {ms.length === 0 ? <p className="hint" style={{ margin: "4px 0 10px" }}>No matches yet.</p> : ms.map((mt: any) => <MatchRow key={mt.id} mt={mt} state={state} result={resultFor(mt)} rosterById={rosterById} onOpen={() => setMatchId(mt.id)} />)}
-              </div>
-            );
-          })}
+          {(() => {
+            let shown = 0;
+            const blocks = state.sessions.map((s: any) => {
+              const snap = courseForSession(state, s.id);
+              let ms = state.matches.filter((m: any) => m.sessionId === s.id);
+              if (boardFilter === "mine") ms = ms.filter((m: any) => m.sideA.includes(myId) || m.sideB.includes(myId));
+              else if (boardFilter === "live") ms = ms.filter((m: any) => { const r = resultFor(m); return r.holesPlayed > 0 && !r.final; });
+              if (boardFilter !== "all" && ms.length === 0) return null;
+              shown += ms.length;
+              return (
+                <div key={s.id} className="cup-sess">
+                  <div className="cup-sess-h"><b>{s.name}</b><span>{fmtLabel(s.format)} · {snap.name} · {snap.holes.length} holes</span></div>
+                  {ms.length === 0 ? <p className="hint" style={{ margin: "4px 0 10px" }}>No matches yet.</p> : ms.map((mt: any) => <MatchRow key={mt.id} mt={mt} state={state} result={resultFor(mt)} rosterById={rosterById} onOpen={() => setMatchId(mt.id)} />)}
+                </div>
+              );
+            });
+            return <>{blocks}{state.matches.length > 0 && boardFilter !== "all" && shown === 0 && <p className="hint" style={{ textAlign: "center" }}>{boardFilter === "live" ? "No matches are live right now." : "You're not in any matches yet."}</p>}</>;
+          })()}
         </div>
       ) : (
         <CupSetup state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} />
@@ -490,6 +536,63 @@ function MatchRow({ mt, state, result, rosterById, onOpen }: any) {
   );
 }
 
+/* ------------------------------------------------------------------ Player "My Cup" landing */
+function MyCupView({ state, myMatches, mePlayer, meId, rosterById, resultFor, totals, onOpen, onBoard }: any) {
+  const myTeam: "A" | "B" | null = mePlayer?.team || null;
+  const withRes = myMatches.map((mt: any) => ({ mt, r: resultFor(mt) }));
+  const live = withRes.filter((x: any) => x.r.holesPlayed > 0 && !x.r.final);
+  const notStarted = withRes.filter((x: any) => x.r.holesPlayed === 0 && !x.r.final);
+  const current = live[0] || notStarted[0] || null;
+  const rank = (r: any) => (r.holesPlayed > 0 && !r.final ? 0 : !r.final ? 1 : 2);
+  const others = withRes
+    .filter((x: any) => !current || x.mt.id !== current.mt.id)
+    .sort((a: any, b: any) => rank(a.r) - rank(b.r));
+  const sessOf = (mt: any) => state.sessions.find((s: any) => s.id === mt.sessionId);
+  const oppIds = (mt: any) => (mt.sideA.includes(meId) ? mt.sideB : mt.sideA);
+  const partnerIds = (mt: any) => (mt.sideA.includes(meId) ? mt.sideA : mt.sideB).filter((id: string) => id !== meId);
+
+  return (
+    <div className="panel cup-panel">
+      {myTeam ? (
+        <div className="mycup-team"><span className="mct-dot" style={{ background: state.teams[myTeam].color }} />You're on <b style={{ color: state.teams[myTeam].color, marginLeft: 4 }}>{state.teams[myTeam].name}</b></div>
+      ) : (
+        <div className="cup-waiting">You're in as <b>{mePlayer.name}</b> — waiting to be assigned a team.</div>
+      )}
+
+      {current ? (() => {
+        const { mt, r } = current; const s = sessOf(mt); const snap = courseForSession(state, mt.sessionId);
+        const opp = teamNames(oppIds(mt), rosterById); const pIds = partnerIds(mt); const partner = pIds.length ? teamNames(pIds, rosterById) : null;
+        return (
+          <button className="mycup-cur" onClick={() => onOpen(mt.id)}>
+            <div className="mcc-top"><span className="mcc-tag">{r.holesPlayed > 0 ? "Your match · live" : "Your match · up next"}</span><ChevronRight size={18} /></div>
+            <div className="mcc-sess">{s ? s.name + " · " : ""}{fmtLabel(mt.format)} · {snap.name} · {snap.holes.length} holes</div>
+            <div className="mcc-vs">{partner ? <>with <b>{partner}</b> · </> : null}vs <b>{opp}</b></div>
+            <div className="mcc-status">{teamify(r.statusShort, state.teams)}</div>
+            <div className="mcc-btn">{r.holesPlayed > 0 ? "Continue match" : "Start match"}</div>
+          </button>
+        );
+      })() : (
+        <p className="hint" style={{ textAlign: "center" }}>{myMatches.length ? "All your matches are done — nice work." : "No matches set for you yet. The commissioner sets the pairings."}</p>
+      )}
+
+      <div className="mycup-score">
+        <div style={{ color: state.teams.A.color }}><b>{fmtPts(totals.banked.A)}</b><span>{state.teams.A.name}</span></div>
+        <span className="mcs-v">–</span>
+        <div style={{ color: state.teams.B.color }}><b>{fmtPts(totals.banked.B)}</b><span>{state.teams.B.name}</span></div>
+      </div>
+
+      {others.length > 0 && (
+        <>
+          <div className="cup-sub" style={{ marginTop: 16 }}><Flag size={14} /> Your other matches</div>
+          {others.map((x: any) => <MatchRow key={x.mt.id} mt={x.mt} state={state} result={x.r} rosterById={rosterById} onOpen={() => onOpen(x.mt.id)} />)}
+        </>
+      )}
+
+      <button className="linkbtn" style={{ marginTop: 14 }} onClick={onBoard}>See the full scoreboard</button>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ Setup (role-aware) */
 function CupSetup(props: any) {
   // Commissioner gets the full console; a captain gets only their draft/team view; nobody else
@@ -514,7 +617,8 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
   );
 }
 
-// What the commissioner sees: everything.
+// What the commissioner sees: a readiness checklist — each item shows done / still-to-do and opens
+// its editor inline. Starts expanded on the first incomplete step.
 function CommissionerSetup({ state, send, meId }: any) {
   const unassigned = state.roster.filter((p: any) => !p.team);
   const draftMode = state.teamMode === "draft";
@@ -522,67 +626,100 @@ function CommissionerSetup({ state, send, meId }: any) {
   // commissioner can still place a late joiner before the draft starts or after it finishes.
   const canManualAssign = !draftMode || !state.draft.turn;
 
+  const defCourse = state.defaultCourseId && state.courses?.[state.defaultCourseId] ? state.courses[state.defaultCourseId] : state.course;
+  const courseDone = !!defCourse && defCourse.name !== "Demo Course";
+  const rosterCount = state.roster.length;
+  const teamsDone = rosterCount >= 2 && unassigned.length === 0 && (!draftMode || (!!state.captains?.A && !!state.captains?.B));
+  const sessWithMatch = state.sessions.filter((s: any) => state.matches.some((m: any) => m.sessionId === s.id));
+  const scheduleDone = state.sessions.length > 0 && sessWithMatch.length === state.sessions.length;
+
+  const items = [
+    { key: "event", icon: <Trophy size={14} />, label: "Event settings", done: true, status: `${SCORINGS.find((s) => s.id === (state.scoring || "match"))!.label} · ${METHODS.find((m) => m.id === state.method)?.label || "handicaps"}` },
+    { key: "course", icon: <MapPin size={14} />, label: "Default course", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.holes.length} holes` : "Set the real course" },
+    { key: "teams", icon: <Users size={14} />, label: "Players & teams", done: teamsDone, status: rosterCount === 0 ? "Share the code so players join" : teamsDone ? `${rosterCount} players · all on teams` : `${rosterCount} in · ${unassigned.length} to assign` },
+    { key: "schedule", icon: <Flag size={14} />, label: "Schedule & pairings", done: scheduleDone, status: state.sessions.length === 0 ? "Add sessions" : scheduleDone ? `${state.sessions.length} sessions · ${state.matches.length} matches` : `${state.sessions.length} sessions · add pairings` },
+  ];
+  const [open, setOpen] = useState<string>(items.find((i) => !i.done)?.key || "event");
+
+  const section = (key: string) => {
+    if (key === "event") return (
+      <>
+        <div className="cup-sub"><Trophy size={14} /> Scoring</div>
+        <div className="cup-modeseg">
+          {SCORINGS.map((s) => <button key={s.id} className={(state.scoring || "match") === s.id ? "on" : ""} onClick={() => send({ type: "meta", scoring: s.id })}>{s.label}</button>)}
+        </div>
+        <p className="hint" style={{ margin: "6px 2px 0" }}>{SCORINGS.find((s) => s.id === (state.scoring || "match"))!.sub}.</p>
+        <div className="cup-sub" style={{ marginTop: 16 }}><Users size={14} /> Handicaps</div>
+        <div className="cup-methods">
+          {METHODS.map((m) => <button key={m.id} className={`cup-method ${state.method === m.id ? "on" : ""}`} onClick={() => send({ type: "meta", method: m.id })}><b>{m.label}</b><em>{m.sub}</em></button>)}
+        </div>
+      </>
+    );
+    if (key === "course") return (
+      <>
+        <CoursePicker state={state} send={send} />
+        <p className="hint" style={{ margin: "6px 2px 0" }}>Each session uses this unless you set a different course on the session (for a resort weekend across more than one course). A session locks to its course once scores are entered.</p>
+      </>
+    );
+    if (key === "teams") return (
+      <>
+        <div className="cup-sub"><Crown size={14} /> Captains</div>
+        <CaptainPicker state={state} send={send} />
+        <div className="cup-sub" style={{ marginTop: 16 }}><Users size={14} /> How teams are picked</div>
+        <div className="cup-modeseg">
+          <button className={!draftMode ? "on" : ""} onClick={() => send({ type: "teamMode", mode: "assign" })}>I assign teams</button>
+          <button className={draftMode ? "on" : ""} onClick={() => send({ type: "teamMode", mode: "draft" })}>Captains draft</button>
+        </div>
+        {draftMode && <DraftPanel state={state} send={send} isAdmin={true} captainTeam={null} meId={meId} />}
+        <div className="cup-sub" style={{ marginTop: 16 }}><Flag size={14} /> Players &amp; teams</div>
+        <TeamColumns state={state} send={send} />
+        {unassigned.length > 0 && (
+          <div className="cup-unassigned">
+            {draftMode && state.draft.turn ? (
+              <span className="cu-lbl">Still in the draft pool — captains are picking above.</span>
+            ) : draftMode && state.draft.started ? (
+              <span className="cu-lbl">Joined after the draft — drop them on a team:</span>
+            ) : draftMode ? (
+              <span className="cu-lbl">Waiting in the pool — start the draft above, or drop them on a team:</span>
+            ) : (
+              <span className="cu-lbl">Tap to assign a team:</span>
+            )}
+            {unassigned.map((p: any) => (
+              <div key={p.id} className="cu-p">
+                <span>{p.name} <em>{p.hcp}</em></span>
+                <div className="cu-btns">
+                  {canManualAssign && <button style={{ background: state.teams.A.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{state.teams.A.name.split(" ")[0]}</button>}
+                  {canManualAssign && <button style={{ background: state.teams.B.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{state.teams.B.name.split(" ")[0]}</button>}
+                  <button className="cu-x" onClick={() => send({ type: "rosterRemove", id: p.id })}><X size={13} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Share the Cup code (below) — everyone joins on their own phone and their names appear here automatically, each set to their own handicap.</p>}
+      </>
+    );
+    return (
+      <>
+        {state.sessions.map((s: any) => <SessionEditor key={s.id} s={s} state={state} send={send} />)}
+        <AddSession send={send} />
+      </>
+    );
+  };
+
   return (
     <div className="panel cup-panel">
-      {/* Course */}
-      <div className="cup-sub"><MapPin size={14} /> Default course</div>
-      <CoursePicker state={state} send={send} />
-      <p className="hint" style={{ margin: "6px 2px 0" }}>Each session uses this unless you set a different course on the session (for a resort weekend across more than one course). A session locks to its course once scores are entered.</p>
-
-      {/* Scoring */}
-      <div className="cup-sub" style={{ marginTop: 20 }}><Trophy size={14} /> Scoring</div>
-      <div className="cup-modeseg">
-        {SCORINGS.map((s) => (
-          <button key={s.id} className={(state.scoring || "match") === s.id ? "on" : ""} onClick={() => send({ type: "meta", scoring: s.id })}>{s.label}</button>
-        ))}
-      </div>
-      <p className="hint" style={{ margin: "6px 2px 0" }}>{SCORINGS.find((s) => s.id === (state.scoring || "match"))!.sub}.</p>
-
-      {/* Captains */}
-      <div className="cup-sub" style={{ marginTop: 20 }}><Crown size={14} /> Captains</div>
-      <CaptainPicker state={state} send={send} />
-
-      {/* How teams are picked */}
-      <div className="cup-sub" style={{ marginTop: 20 }}><Users size={14} /> How teams are picked</div>
-      <div className="cup-modeseg">
-        <button className={!draftMode ? "on" : ""} onClick={() => send({ type: "teamMode", mode: "assign" })}>I assign teams</button>
-        <button className={draftMode ? "on" : ""} onClick={() => send({ type: "teamMode", mode: "draft" })}>Captains draft</button>
-      </div>
-
-      {draftMode && <DraftPanel state={state} send={send} isAdmin={true} captainTeam={null} meId={meId} />}
-
-      {/* Roster */}
-      <div className="cup-sub" style={{ marginTop: 20 }}><Flag size={14} /> Players &amp; teams</div>
-      <TeamColumns state={state} send={send} />
-      {unassigned.length > 0 && (
-        <div className="cup-unassigned">
-          {draftMode && state.draft.turn ? (
-            <span className="cu-lbl">Still in the draft pool — captains are picking above.</span>
-          ) : draftMode && state.draft.started ? (
-            <span className="cu-lbl">Joined after the draft — drop them on a team:</span>
-          ) : draftMode ? (
-            <span className="cu-lbl">Waiting in the pool — start the draft above, or drop them on a team:</span>
-          ) : (
-            <span className="cu-lbl">Tap to assign a team:</span>
-          )}
-          {unassigned.map((p: any) => (
-            <div key={p.id} className="cu-p">
-              <span>{p.name} <em>{p.hcp}</em></span>
-              <div className="cu-btns">
-                {canManualAssign && <button style={{ background: state.teams.A.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "A" })}>{state.teams.A.name.split(" ")[0]}</button>}
-                {canManualAssign && <button style={{ background: state.teams.B.color }} onClick={() => send({ type: "rosterUpdate", id: p.id, team: "B" })}>{state.teams.B.name.split(" ")[0]}</button>}
-                <button className="cu-x" onClick={() => send({ type: "rosterRemove", id: p.id })}><X size={13} /></button>
-              </div>
-            </div>
-          ))}
+      {items.map((it) => (
+        <div key={it.key} className={`cup-check ${open === it.key ? "open" : ""}`}>
+          <button className="cuc-head" onClick={() => setOpen(open === it.key ? "" : it.key)}>
+            <span className={`cuc-mark ${it.done ? "done" : "todo"}`}>{it.done ? <Check size={13} /> : null}</span>
+            <span className="cuc-label">{it.icon} {it.label}</span>
+            <span className="cuc-status">{it.status}</span>
+            <ChevronRight size={16} className="cuc-chev" />
+          </button>
+          {open === it.key && <div className="cuc-body">{section(it.key)}</div>}
         </div>
-      )}
-      {state.roster.length === 0 && <p className="hint" style={{ marginTop: 8 }}>Share the Cup code (below) — everyone joins on their own phone and their names appear here automatically, each set to their own handicap.</p>}
-
-      {/* Sessions */}
-      <div className="cup-sub" style={{ marginTop: 20 }}><Flag size={14} /> Sessions</div>
-      {state.sessions.map((s: any) => <SessionEditor key={s.id} s={s} state={state} send={send} />)}
-      <AddSession send={send} />
+      ))}
     </div>
   );
 }

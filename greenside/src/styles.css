@@ -1313,6 +1313,49 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mv-subhead { text-align: center; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .03em; margin: 2px 0 8px; }
 .mv-step .mv-num.empty { color: var(--mut); }
 
+/* Final / clinched result banner */
+.cup-final { display: flex; align-items: center; gap: 11px; padding: 11px 13px; margin: 2px 0 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+.cup-final.tie { border-color: var(--line); }
+.cup-final > svg { color: var(--brass); flex: none; }
+.cf-txt { display: flex; flex-direction: column; min-width: 0; }
+.cf-txt b { font-size: 15px; font-weight: 800; }
+.cf-txt span { font-size: 12.5px; color: var(--mut); font-weight: 700; margin-top: 1px; }
+
+/* Board filter chips */
+.cup-filter { display: flex; gap: 7px; margin-bottom: 10px; }
+.cup-filter button { flex: 1; border: 1px solid var(--line); background: var(--card); color: var(--mut); border-radius: 999px; padding: 7px 0; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.cup-filter button.on { background: var(--pine); border-color: var(--pine); color: #fff; }
+
+/* Player "My Cup" landing */
+.mycup-team { display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); margin-bottom: 10px; }
+.mct-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.mycup-cur { display: block; width: 100%; text-align: left; border: 1px solid var(--pine); background: var(--cream); border-radius: 13px; padding: 13px; cursor: pointer; }
+.mcc-top { display: flex; align-items: center; justify-content: space-between; color: var(--pine); }
+.mcc-tag { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+.mcc-sess { font-size: 12.5px; color: var(--mut); font-weight: 700; margin-top: 7px; }
+.mcc-vs { font-size: 15px; color: var(--ink); margin-top: 3px; }
+.mcc-vs b { font-weight: 800; }
+.mcc-status { font-size: 14px; font-weight: 800; color: var(--pine); margin-top: 6px; }
+.mcc-btn { margin-top: 11px; background: var(--pine); color: #fff; border-radius: 9px; text-align: center; padding: 10px 0; font-weight: 800; font-size: 14.5px; }
+.mycup-score { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 14px 0 2px; }
+.mycup-score > div { display: flex; flex-direction: column; align-items: center; }
+.mycup-score b { font-size: 26px; font-weight: 800; line-height: 1; }
+.mycup-score span { font-size: 11px; font-weight: 700; color: var(--mut); margin-top: 3px; }
+.mcs-v { font-size: 20px; color: var(--mut); font-weight: 700; }
+
+/* Commissioner readiness checklist */
+.cup-check { border: 1px solid var(--line); border-radius: 11px; margin-bottom: 9px; overflow: hidden; }
+.cup-check.open { border-color: var(--pine); }
+.cuc-head { display: flex; align-items: center; gap: 9px; width: 100%; background: var(--card); border: none; padding: 12px 12px; font: inherit; cursor: pointer; text-align: left; }
+.cuc-mark { width: 20px; height: 20px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; }
+.cuc-mark.done { background: var(--pine); }
+.cuc-mark.todo { background: transparent; border: 2px dashed var(--brass); }
+.cuc-label { display: flex; align-items: center; gap: 6px; font-size: 14.5px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.cuc-status { flex: 1; text-align: right; font-size: 11.5px; color: var(--mut); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cuc-chev { flex: none; color: var(--mut); transition: transform .15s; }
+.cup-check.open .cuc-chev { transform: rotate(90deg); }
+.cuc-body { padding: 4px 12px 14px; border-top: 1px solid var(--line); }
+
 /* Captain picker */
 .cup-caps { display: flex; flex-direction: column; gap: 8px; }
 .cap-row { display: flex; align-items: center; gap: 10px; }
