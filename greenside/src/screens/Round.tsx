@@ -1231,7 +1231,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <div className="holemap-wrap">
                   {capture
                     ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-c`} hole={hm} me={gps}
-                        capture center={[hmLat, hmLng]} saving={savingHole}
+                        capture center={[hmLat, hmLng]} saving={savingHole} expectedYards={hole.yards}
                         onSaveHole={(ends) => saveHole(hole.num, hole.par, ends)}
                         onSkip={() => setSkipMap((s) => new Set(s).add(hole.num))}
                         nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }} /></Suspense>

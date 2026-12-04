@@ -35,7 +35,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -47,6 +47,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // sent. onSkip dismisses mapping for this hole so scoring is never blocked.
   onSaveHole?: (ends: { tee?: { lat: number; lng: number; src: "tap" | "gps" }; green?: { lat: number; lng: number; src: "tap" | "gps" } }) => void;
   onSkip?: () => void;
+  expectedYards?: number | null; // the hole's scorecard yardage (selected tee), for a warn-only capture check
   // Opt-in (Cup group scoring): make the right-rail chips selectable so the on-map stepper edits the
   // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
   // score target, which the parent already authorizes via onAdjust/onScorePar.
@@ -432,6 +433,14 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               : capActive === "tee" ? "Place the Tee — drag the pin, tap the map, or use GPS"
               : "Place the Green — drag the pin, tap the map, or use GPS"}
           </div>
+          {/* Warn-only yardage sanity check: straight-line tee->green vs the card (doglegs run shorter,
+              so only flag a big mismatch). Never blocks saving — the card may be stale or a different tee. */}
+          {(() => {
+            if (!(capTee?.set && capGreen?.set) || !expectedYards || expectedYards < 50) return null;
+            const d = yds(capTee.ll, capGreen.ll);
+            if (d <= expectedYards * 1.15 && d >= expectedYards * 0.55) return null;
+            return <div className="cap-warn">Measured ~{d} yds, but the card lists {expectedYards}. Double-check the right tee and green — you can still save.</div>;
+          })()}
           <div className="cap-seg">
             <button className={capActive === "tee" ? "on" : ""} onClick={() => setCapActive("tee")}><span className="cap-sw tee" />Tee{capTee?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>
             <button className={capActive === "green" ? "on" : ""} onClick={() => setCapActive("green")}><span className="cap-sw green" />Green{capGreen?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>

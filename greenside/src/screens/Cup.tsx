@@ -1497,7 +1497,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         <div className="holemap-wrap">
           <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
             <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
-              capture={capture} center={capture ? [lat, lng] : undefined} saving={savingHole}
+              capture={capture} center={capture ? [lat, lng] : undefined} saving={savingHole} expectedYards={hole.yards}
               onSaveHole={capture ? ((ends) => saveHole(hole.num, hole.par, ends)) : undefined}
               onSkip={capture ? (() => setSkipMap((s) => new Set(s).add(hole.num))) : undefined}
               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}

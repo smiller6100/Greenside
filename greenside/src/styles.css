@@ -1233,6 +1233,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cap-skip { background: rgba(255,255,255,.92); color: #333; }
 .cap-save { background: #1f7a3d; color: #fff; }
 .cap-row button:disabled { opacity: .55; cursor: default; }
+.cap-warn { background: rgba(232,164,24,.94); color: #231a05; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 9px; text-align: center; max-width: 330px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .hm-toggle-float {
   position: absolute; top: 10px; right: 10px; z-index: 3;
   font-size: 12px; font-weight: 700; color: #fff; letter-spacing: 0.01em;
