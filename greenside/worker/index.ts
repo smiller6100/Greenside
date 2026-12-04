@@ -10,7 +10,7 @@ import type { Env } from "./GolfRound";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
 
-const BUILD = "v132";
+const BUILD = "v133";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genCode(len = 4): string {
@@ -946,6 +946,17 @@ export default {
       return Response.json({ courses: ranked.slice(0, 12), unconfigured: !env.GOLF_API_KEY && !env.GOLFCORE_KEY && saved.length === 0 });
     }
 
+    // ---- Resolve a course location from its name (+ optional town) ----
+    // Lets a round that knows the course only by name still get a satellite hole map. Cached inside
+    // geocodeCourse, so repeated calls for the same course are cheap and return identical coordinates.
+    if (path === "/api/geocode" && request.method === "GET") {
+      const name = (url.searchParams.get("name") || "").trim();
+      const where = (url.searchParams.get("where") || "").trim();
+      if (!name) return Response.json({ lat: null, lng: null });
+      try { const g = await geocodeCourse(env, name, where); return Response.json({ lat: g?.lat ?? null, lng: g?.lng ?? null }); }
+      catch { return Response.json({ lat: null, lng: null }); }
+    }
+
     // ---- Nearest saved course to a GPS fix (Quick round) ----
     if (path === "/api/courses/near" && request.method === "GET") {
       const lat = url.searchParams.get("lat") || "", lng = url.searchParams.get("lng") || "";
@@ -1420,10 +1431,10 @@ export default {
       const code = genCode();
       const adminToken = genCode(20);
       let lat = cfg.lat, lng = cfg.lng;
-      // A freshly scanned course has no coordinates. If the creator gave a city/state, geocode it
-      // now so the round (and the saved course) gets a hole map automatically — no admin step.
-      if ((lat == null || lng == null) && cfg.courseName && cfg.courseWhere) {
-        try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
+      // A freshly scanned or name-only course has no coordinates. Geocode from the name (town helps but
+      // isn't required) so the round — and the saved course — gets a hole map automatically, no admin step.
+      if ((lat == null || lng == null) && cfg.courseName) {
+        try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
       }
       const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
       await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, lat, lng }) });

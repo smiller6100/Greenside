@@ -235,7 +235,27 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // Capped at 24s with an abort so the client can never sit on "Loading…" forever;
   // "Try again" bumps hmReload to retry on demand.
   const [hmReload, setHmReload] = useState(0);
-  const hmLat = (state as any)?.lat, hmLng = (state as any)?.lng;
+  const rawLat = (state as any)?.lat, rawLng = (state as any)?.lng;
+  const courseName = (state as any)?.courseName || (state as any)?.course_name || "";
+  const courseWhere = (state as any)?.courseWhere || (state as any)?.course_where || (state as any)?.where || "";
+  // Self-heal a missing course location: a round can know the course by NAME (picked from search or
+  // scanned) without coordinates. Geocode from the name/town so the satellite hole map still works —
+  // this also rescues rounds that were created before any location was resolved.
+  const [geoLoc, setGeoLoc] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoLoading, setGeoLoading] = useState(false);
+  useEffect(() => {
+    if (!state) return;
+    if (rawLat != null && rawLng != null) { setGeoLoc(null); setGeoLoading(false); return; }
+    if (!courseName) { setGeoLoading(false); return; }
+    let alive = true; setGeoLoading(true);
+    fetch(`/api/geocode?name=${encodeURIComponent(courseName)}&where=${encodeURIComponent(courseWhere)}`)
+      .then((r) => r.json())
+      .then((d) => { if (!alive) return; if (d && d.lat != null && d.lng != null) setGeoLoc({ lat: d.lat, lng: d.lng }); setGeoLoading(false); })
+      .catch(() => { if (alive) setGeoLoading(false); });
+    return () => { alive = false; };
+  }, [rawLat, rawLng, courseName, courseWhere, hmReload]);
+  const hmLat = rawLat ?? geoLoc?.lat ?? null;
+  const hmLng = rawLng ?? geoLoc?.lng ?? null;
   const hmN = Array.isArray((state as any)?.course) ? (state as any).course.length : 0;
   useEffect(() => {
     if (!state) return;
@@ -1160,6 +1180,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             )}
             <ContestCard />
             {(() => {
+              if (geoLoading && (hmLat == null || hmLng == null)) return <div className="holemap-empty"><span className="spin sm" /> Finding {courseName || "this course"} on the map…</div>;
               if (holeMap == null) return <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>;
               if (holeMap.retry) return (
                 <div className="holemap-empty">
@@ -1172,7 +1193,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               if (!hm && !canCapture) {
                 return (
                   <div className="holemap-empty">
-                    No hole map for this course yet, and no course location to map from.
+                    {courseName ? `Couldn't find ${courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Full Card.
                     <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
                   </div>
                 );

@@ -25,7 +25,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 
-const VERSION = "v166";
+const VERSION = "v167";
 
 
 
@@ -244,6 +244,10 @@ export default function Home() {
         if (status === 429) setMsg(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
         else if (status === 404) setMsg(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
         else setMsg("Couldn't load that course. Try again in a moment, or scan it.");
+        // Keep the course identity + location even without a scorecard, so a scan (or starting anyway)
+        // still gets a satellite hole map instead of a dead end.
+        setCourseName(hit.name); setCourseWhere(hit.where || "");
+        if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
         setSearching(false); return;
       }
       const data = await r.json();
