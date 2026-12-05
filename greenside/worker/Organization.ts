@@ -1,0 +1,199 @@
+/// <reference types="@cloudflare/workers-types" />
+
+import {
+  can, canChangeRole, wouldRemoveLastOwner, canApplyOwnershipTransfer, normEnv,
+  type OrgRole, type OrgMembership, type EnvClass,
+} from "./org";
+
+// One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
+// source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
+// the "x-actor" header — set by the Worker only after it has proven that account's id+secret — and the
+// DO looks the actor's role up here and enforces the action. There is no cached role anywhere, so a
+// revoked staffer loses access on the very next request. UserProfile keeps only a convenience copy of
+// "which orgs am I in" and never authorizes.
+//
+// Carries an immutable env classification (test|prod) for the permanent sandbox, and a `plan`
+// entitlement field as a payment-ready seam — no payment logic, money movement, or financial data.
+
+type OrgMeta = {
+  orgId: string;
+  name: string;
+  createdAt: number;
+  env: EnvClass;            // immutable after creation; sandbox data never mixes with real data
+  plan: string;             // entitlement seam (default "free"); NOT billing — no payments wired
+  branding: { displayName?: string; logoRef?: string; colors?: string[] };
+};
+type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number };
+type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
+
+export class Organization implements DurableObject {
+  ctx: DurableObjectState;
+  env: any;
+  constructor(ctx: DurableObjectState, env: any) { this.ctx = ctx; this.env = env; }
+
+  private async meta() { return this.ctx.storage.get<OrgMeta>("meta"); }
+  private async members(): Promise<Record<string, OrgRole>> { return (await this.ctx.storage.get<Record<string, OrgRole>>("members")) || {}; }
+  private asList(m: Record<string, OrgRole>): OrgMembership[] { return Object.entries(m).map(([accountId, role]) => ({ accountId, role })); }
+  private actor(request: Request): string { return request.headers.get("x-actor") || ""; }
+  private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const meta = await this.meta();
+
+    // Create once. The creating account becomes the sole owner. env + plan fixed here.
+    if (path.endsWith("/init") && request.method === "POST") {
+      if (meta) return Response.json({ ok: true, already: true });
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.orgId || !b.ownerAccountId) return this.bad("missing fields");
+      const next: OrgMeta = {
+        orgId: String(b.orgId), name: String(b.name || "Organization").slice(0, 80),
+        createdAt: Date.now(), env: normEnv(b.env), plan: String(b.plan || "free"),
+        branding: {},
+      };
+      await this.ctx.storage.put("meta", next);
+      await this.ctx.storage.put("members", { [String(b.ownerAccountId)]: "owner" as OrgRole });
+      return Response.json({ ok: true, orgId: next.orgId });
+    }
+
+    if (!meta) return Response.json({ ok: false, error: "no-org" }, { status: 404 });
+    const members = await this.members();
+
+    // Worker-internal role lookup (no secret needed; DO is worker-only). Never a cache — read live.
+    if (path.endsWith("/member")) {
+      const id = url.searchParams.get("accountId") || "";
+      return Response.json({ ok: true, role: members[id] || null });
+    }
+
+    // Read the dashboard view — any member may view.
+    if (path.endsWith("/get")) {
+      const role = members[this.actor(request)];
+      if (!can(role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, org: meta, members, events, role });
+    }
+
+    // Accept an invitation: the code carries the role; validity is enforced here atomically.
+    if (path.endsWith("/accept") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.code || !b.accountId) return this.bad("missing");
+      const invites = (await this.ctx.storage.get<Record<string, { role: OrgRole; expiresAt: number; used: boolean }>>("invites")) || {};
+      const inv = invites[String(b.code)];
+      if (!inv || inv.used || inv.expiresAt < Date.now()) return this.bad("invalid-or-expired");
+      members[String(b.accountId)] = inv.role;
+      inv.used = true;
+      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.put("invites", invites);
+      return Response.json({ ok: true, role: inv.role, orgId: meta.orgId, name: meta.name });
+    }
+
+    // Accept a pending ownership transfer (the target accepts). Two-step; never leaves zero owners.
+    if (path.endsWith("/transfer-accept") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const t = await this.ctx.storage.get<Transfer>("transfer");
+      if (!t || !b || String(b.accountId) !== t.toAccountId) return this.bad("no-transfer");
+      t.accepted = true;
+      await this.ctx.storage.put("transfer", t);
+      return Response.json({ ok: true });
+    }
+
+    // ---- Everything below is an actor-gated management action ----
+    const actor = this.actor(request);
+    const actorRole = members[actor];
+    if (!actorRole) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+
+    if (path.endsWith("/branding") && request.method === "POST") {
+      if (!can(actorRole, "editBranding")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      meta.branding = { displayName: b.displayName ? String(b.displayName).slice(0, 80) : undefined, logoRef: b.logoRef ? String(b.logoRef).slice(0, 200) : undefined, colors: Array.isArray(b.colors) ? b.colors.slice(0, 6).map((c: any) => String(c).slice(0, 16)) : undefined };
+      await this.ctx.storage.put("meta", meta);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/invite") && request.method === "POST") {
+      if (!can(actorRole, "manageStaff")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const role = b.role as OrgRole;
+      if (!["admin", "manager", "proshop", "viewer"].includes(role)) return this.bad("bad-role"); // never invite straight to owner
+      const invites = (await this.ctx.storage.get<Record<string, any>>("invites")) || {};
+      const code = String(b.code || "");
+      if (!code) return this.bad("no-code");
+      invites[code] = { role, expiresAt: Number(b.expiresAt) || (Date.now() + 7 * 86400000), used: false };
+      await this.ctx.storage.put("invites", invites);
+      return Response.json({ ok: true, code });
+    }
+
+    if (path.endsWith("/revoke") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const target = String(b.accountId || "");
+      const targetRole = members[target];
+      if (!targetRole) return this.bad("not-member");
+      // Only an owner may remove an owner; the last owner can never be removed.
+      if (!canChangeRole(actorRole, targetRole, "viewer") && targetRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+      delete members[target];
+      await this.ctx.storage.put("members", members);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/setrole") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const target = String(b.accountId || "");
+      const newRole = b.newRole as OrgRole;
+      const currentRole = members[target];
+      if (!currentRole || !["owner", "admin", "manager", "proshop", "viewer"].includes(newRole)) return this.bad("bad");
+      if (!canChangeRole(actorRole, currentRole, newRole)) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // Demoting an owner must not drop the last one.
+      if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
+      members[target] = newRole;
+      await this.ctx.storage.put("members", members);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/transfer-initiate") && request.method === "POST") {
+      if (!can(actorRole, "transferOwnership")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const to = String(b.toAccountId || "");
+      if (!members[to]) return this.bad("target-not-member");
+      await this.ctx.storage.put("transfer", { toAccountId: to, accepted: false, initiatedAt: Date.now() } as Transfer);
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/transfer-apply") && request.method === "POST") {
+      const t = await this.ctx.storage.get<Transfer>("transfer");
+      if (!t) return this.bad("no-transfer");
+      if (!canApplyOwnershipTransfer(actorRole, t.accepted)) return Response.json({ ok: false, error: "forbidden-or-unaccepted" }, { status: 403 });
+      // The current owner becomes admin; the target becomes owner. Never leaves zero owners.
+      members[t.toAccountId] = "owner";
+      members[actor] = "admin";
+      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.delete("transfer");
+      return Response.json({ ok: true });
+    }
+
+    if (path.endsWith("/event-add") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (!b || !b.code || !b.type) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      if (!events.some((e) => e.code === String(b.code))) {
+        // Child events inherit the org's env classification — a test org can only own test events.
+        events.unshift({ type: b.type, code: String(b.code), name: String(b.name || "").slice(0, 80), env: meta.env, createdAt: Date.now() });
+        await this.ctx.storage.put("events", events.slice(0, 2000));
+      }
+      return Response.json({ ok: true, env: meta.env });
+    }
+
+    // Reset is restricted to a TEST org and to its OWN (test) events only — never real data.
+    if (path.endsWith("/reset") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      await this.ctx.storage.put("events", []);
+      return Response.json({ ok: true });
+    }
+
+    return new Response("Not found", { status: 404 });
+  }
+}

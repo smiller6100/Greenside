@@ -99,6 +99,21 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // Convenience index of orgs this account belongs to — for "which orgs am I in" UI only. This is
+    // NEVER an authorization source; the Organization DO is authoritative for membership and roles.
+    if (path.endsWith("/orgs") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const list = (await this.ctx.storage.get<any[]>("orgs")) || [];
+      if (b.add && b.add.orgId) {
+        const next = list.filter((o) => o.orgId !== b.add.orgId);
+        next.unshift({ orgId: String(b.add.orgId), name: String(b.add.name || "").slice(0, 80), role: String(b.add.role || "") });
+        await this.ctx.storage.put("orgs", next.slice(0, 100));
+      } else if (b.removeId) {
+        await this.ctx.storage.put("orgs", list.filter((o) => o.orgId !== b.removeId));
+      }
+      return Response.json({ ok: true, orgs: (await this.ctx.storage.get<any[]>("orgs")) || [] });
+    }
+
     if (path.endsWith("/round") && request.method === "PUT") {
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });

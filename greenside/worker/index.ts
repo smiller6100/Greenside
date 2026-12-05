@@ -6,14 +6,16 @@ import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
 import { RateLimit, rateLimited } from "./ratelimit";
+import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
 import {
   genCode, hashPassword, verifyPassword, needsRehash,
   genRecoveryCodeSet, hashRecoveryCode,
 } from "./security";
+import { normEnv } from "./org";
 
-export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit };
+export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
 const BUILD = "v133";
 
@@ -1297,6 +1299,17 @@ export default {
         const d: any = await r.json();
         return Response.json(d.ok ? { ok: true } : { ok: false, error: "Reset failed." });
       }
+      // Ensure the permanent sandbox org "GSS Test Golf Club" (env=test), owned by the given account.
+      // Uses the SAME Organization infrastructure as real customers; platform-admin gated.
+      if (path === "/api/admin/test-org" && request.method === "POST") {
+        if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+        const b = await request.json<any>().catch(() => ({}));
+        const owner = String(b.ownerAccountId || "");
+        if (!owner) return Response.json({ ok: false, error: "ownerAccountId required" });
+        const orgId = "gss-test-club";
+        const r: any = await (await env.ORG.get(env.ORG.idFromName(orgId)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: "GSS Test Golf Club", ownerAccountId: owner, env: normEnv("test"), plan: "free" }) })).json();
+        return Response.json({ ok: true, orgId, created: !r.already });
+      }
       if (path === "/api/admin/stats" && request.method === "GET") {
         const r = await catalog(env).fetch("https://do/stats");
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
@@ -1715,6 +1728,53 @@ export default {
       try { await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) }); } catch { /* login self-heals */ }
       try { await catalog(env).fetch("https://do/linkpurge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: red.accountId }) }); } catch { /* residual link maps to the dead old secret */ }
       return Response.json({ ok: true, accountId: red.accountId, secret: newSecret });
+    }
+
+    // ---- Organizations (course accounts; authoritative membership in the Organization DO) ----
+    // Every management call authenticates the account, then delegates to the Org DO with the PROVEN
+    // actor id in x-actor. The DO reads the role live and enforces the action — no cached roles here.
+    const orgStub = (orgId: string) => env.ORG!.get(env.ORG!.idFromName(orgId));
+    const orgFwd = (orgId: string, sub: string, actorId: string, bodyObj?: any) =>
+      orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
+
+    if (path === "/api/org/create" && request.method === "POST") {
+      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = "o_" + genCode(12);
+      const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: String(b.name || "Organization").slice(0, 80), ownerAccountId: a.id, env: "prod", plan: "free" }) })).json();
+      if (!r.ok) return Response.json({ ok: false, error: "create failed" });
+      await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: String(b.name || "Organization").slice(0, 80), role: "owner" } }) });
+      return Response.json({ ok: true, orgId, role: "owner" });
+    }
+
+    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|event-add|reset)$/);
+    if (om) {
+      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = om[1], action = om[2];
+      if (action === "get" && request.method === "GET") {
+        const r = await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } });
+        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (action === "invite") {
+        const r = await orgFwd(orgId, "/invite", a.id, { role: b.role, code: genCode(8), expiresAt: Date.now() + 7 * 86400000 });
+        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      if (action === "accept") {
+        const r: any = await (await orgStub(orgId).fetch("https://do/accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: b.code, accountId: a.id }) })).json();
+        if (r.ok) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: r.name, role: r.role } }) });
+        return Response.json(r);
+      }
+      if (action === "transfer-accept") {
+        const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id }) });
+        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset
+      const r = await orgFwd(orgId, "/" + action, a.id, b);
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
 
     // ---- Leagues (standing competitions, season standings) ----
