@@ -102,8 +102,8 @@ payments/tee-sheets/websites/TV, app-based scoring). GSS ratings reflect the cur
 
 | Capability | GSS now (self) | Target | Gap / acceptance criteria | Benchmark (verified 2026-12-05) |
 |---|---|---|---|---|
-| Course/organization accounts | 0 | 3 | Not built (foundations only in `org.ts`); Phase 1. Needs org identity, roles, isolation | Golf Genius (facility accounts); Squabbit (organizer/clubs) |
-| Staff management | 0 | 3 | Not built; action-based roles + invite/revoke/transfer designed, Phase 1 | Golf Genius (staff) [UNVERIFIED detail] |
+| Course/organization accounts | 2 | 3 | Built + server-tested (Organization DO, create, membership, isolation); pending real-course pilot + UX validation to reach 3. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (facility accounts); Squabbit (organizer/clubs) |
+| Staff management | 2 | 3 | Built + server-tested (5 roles, invite/accept/revoke, two-step ownership transfer, last-owner + self-escalation guards, all enforced server-side); pending UX validation. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (staff) [UNVERIFIED detail] |
 | Outings | 1 | 4 | Thin layer over GolfRound (OutingDash); no guided setup/formats surfaced; Phase 2. Target: setup <5 min | Squabbit (free, fast), Golf Genius (rich) |
 | Registration | 0 | 3 | Not built; Phase 2. Criteria: online sign-up, no required golfer app download | Squabbit (online reg + Stripe), Golf Genius (reg + payments) |
 | QR check-in | 2 | 4 | Join via QR → `#/r/CODE` exists; target guest QR-to-scoring <15s, browser-only (no app) | Squabbit (browser join) — GSS/Squabbit advantage vs Golf Genius app scoring |
@@ -189,3 +189,5 @@ defined and recorded with each result; revise upward when evidence establishes a
   [UNVERIFIED] pending validation. GSS ratings self-assessed from the codebase.
 - 2026-12-05 — Recorded owner decision: payments/financials deferred; architecture to remain
   payment-ready (clean seam) with no processor, money movement, or financial data for now.
+- 2026-12-05 — Phase 1 (local): course/organization accounts and staff management built + server-
+  tested (rating 0→2 each; pending pilot/UX validation). Org-scoped clubhouse rewiring still pending.
