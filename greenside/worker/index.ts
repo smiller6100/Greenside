@@ -5,20 +5,19 @@ import { UserProfile } from "./UserProfile";
 import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
+import { RateLimit, rateLimited } from "./ratelimit";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
+import {
+  genCode, hashPassword, verifyPassword, needsRehash,
+  genRecoveryCodeSet, hashRecoveryCode,
+} from "./security";
 
-export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred };
+export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit };
 
 const BUILD = "v133";
 
-const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-function genCode(len = 4): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(len));
-  let out = "";
-  for (let i = 0; i < len; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
-  return out;
-}
+// genCode now lives in security.ts (unbiased, rejection-sampled) and is imported above.
 
 const GOLF_API = "https://api.golfcourseapi.com/v1";
 const GOLFCORE = "https://api.golfcore.org/v1"; // scorecards + accurate stroke index (no geometry)
@@ -28,23 +27,8 @@ const catalog = (env: Env) => env.COURSE_CATALOG.get(env.COURSE_CATALOG.idFromNa
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const normUser = (u: any) => String(u || "").trim().toLowerCase();
 const credStub = (env: Env, uname: string) => env.ACCOUNT_CRED.get(env.ACCOUNT_CRED.idFromName("cred:" + uname));
-function toHex(buf: ArrayBuffer): string { return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
-function fromHex(hex: string): Uint8Array { const a = new Uint8Array(hex.length / 2); for (let i = 0; i < a.length; i++) a[i] = parseInt(hex.substr(i * 2, 2), 16); return a; }
-async function pbkdf2(password: string, salt: Uint8Array): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "PBKDF2" }, false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
-  return toHex(bits);
-}
-async function hashPassword(password: string): Promise<{ hash: string; salt: string }> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  return { hash: await pbkdf2(password, salt), salt: toHex(salt) };
-}
-async function verifyPassword(password: string, hash: string, saltHex: string): Promise<boolean> {
-  const h = await pbkdf2(password, fromHex(saltHex));
-  if (h.length !== hash.length) return false;
-  let diff = 0; for (let i = 0; i < h.length; i++) diff |= h.charCodeAt(i) ^ hash.charCodeAt(i);
-  return diff === 0; // constant-time-ish compare
-}
+const clientIp = (request: Request): string => request.headers.get("cf-connecting-ip") || "unknown";
+// Password hashing (versioned PBKDF2) + recovery-code helpers now live in security.ts, imported above.
 
 // Validate an account by its id + secret headers; returns the DO stub or null.
 async function accountAuth(env: Env, request: Request): Promise<{ id: string; secret: string; stub: DurableObjectStub } | null> {
@@ -1303,8 +1287,8 @@ export default {
         if (!USERNAME_RE.test(uname) || password.length < 6) return Response.json({ ok: false, error: "Need a valid username and a 6+ character password." });
         const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json();
         if (!rec.exists) return Response.json({ ok: false, error: "No account with that username." });
-        const { hash, salt } = await hashPassword(password);
-        const r = await credStub(env, uname).fetch("https://do/setpw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, pwHash: hash, pwSalt: salt }) });
+        const { hash, salt, pwVer } = await hashPassword(password);
+        const r = await credStub(env, uname).fetch("https://do/setpw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, pwHash: hash, pwSalt: salt, pwVer }) });
         const d: any = await r.json();
         return Response.json(d.ok ? { ok: true } : { ok: false, error: "Reset failed." });
       }
@@ -1511,15 +1495,18 @@ export default {
       const b = await request.json<any>().catch(() => ({}));
       const uname = normUser(b.username);
       const password = String(b.password || "");
+      // Throttle account creation per IP (no trusted identity yet) before any expensive work.
+      const rl = await rateLimited(env, [{ key: "signup:ip:" + clientIp(request), windowMs: 3600000, max: 20 }]);
+      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again shortly." }, { status: 429 });
       if (!USERNAME_RE.test(uname)) return Response.json({ ok: false, error: "Usernames are 3–20 characters: letters, numbers, or underscores." });
       if (password.length < 6) return Response.json({ ok: false, error: "Password must be at least 6 characters." });
       const existing: any = await (await credStub(env, uname).fetch("https://do/record")).json();
       if (existing.exists) return Response.json({ ok: false, error: "That username is taken." });
       const id = "a_" + genCode(14), secret = genCode(24);
       const name = String(b.name || b.username || "").slice(0, 40);
-      await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, name }) });
-      const { hash, salt } = await hashPassword(password);
-      const cr: any = await (await credStub(env, uname).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: String(b.username).slice(0, 20), accountId: id, secret, pwHash: hash, pwSalt: salt }) })).json();
+      await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(id)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret, name, username: uname }) });
+      const { hash, salt, pwVer } = await hashPassword(password);
+      const cr: any = await (await credStub(env, uname).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: String(b.username).slice(0, 20), accountId: id, secret, pwHash: hash, pwSalt: salt, pwVer }) })).json();
       if (!cr.ok) return Response.json({ ok: false, error: "That username was just taken — try another." });
       return Response.json({ ok: true, accountId: id, secret, name, username: uname });
     }
@@ -1530,8 +1517,21 @@ export default {
       const uname = normUser(b.username);
       const password = String(b.password || "");
       if (!uname || !password) return Response.json({ ok: false });
+      // Rate-limit BEFORE the expensive PBKDF2. Check both username and IP buckets so neither rotating
+      // the username nor distributing across IPs bypasses the limit. Rolling window ⇒ no permanent lockout.
+      const rl = await rateLimited(env, [
+        { key: "login:user:" + uname, windowMs: 900000, max: 20 },
+        { key: "login:ip:" + clientIp(request), windowMs: 900000, max: 50 },
+      ]);
+      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again shortly." }, { status: 429 });
       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json();
-      if (!rec.exists || !(await verifyPassword(password, rec.pwHash, rec.pwSalt))) return Response.json({ ok: false, error: "Wrong username or password." });
+      if (!rec.exists || !(await verifyPassword(password, rec.pwHash, rec.pwSalt, rec.pwVer))) return Response.json({ ok: false, error: "Wrong username or password." });
+      // Migrate-on-login: if the stored hash predates the current version, transparently re-hash at the
+      // new params. One atomic write in the AccountCred DO (serialized ⇒ concurrent-login safe).
+      if (needsRehash(rec.pwVer)) {
+        const up = await hashPassword(password);
+        await credStub(env, uname).fetch("https://do/setpw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, pwHash: up.hash, pwSalt: up.salt, pwVer: up.pwVer }) });
+      }
       return Response.json({ ok: true, accountId: rec.accountId, secret: rec.secret, username: rec.username });
     }
 
@@ -1545,9 +1545,11 @@ export default {
       if (password.length < 6) return Response.json({ ok: false, error: "Password must be at least 6 characters." });
       const existing: any = await (await credStub(env, uname).fetch("https://do/record")).json();
       if (existing.exists) return Response.json({ ok: false, error: "That username is taken." });
-      const { hash, salt } = await hashPassword(password);
-      const cr: any = await (await credStub(env, uname).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: String(b.username).slice(0, 20), accountId: a.id, secret: a.secret, pwHash: hash, pwSalt: salt }) })).json();
+      const { hash, salt, pwVer } = await hashPassword(password);
+      const cr: any = await (await credStub(env, uname).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: String(b.username).slice(0, 20), accountId: a.id, secret: a.secret, pwHash: hash, pwSalt: salt, pwVer }) })).json();
       if (!cr.ok) return Response.json({ ok: false, error: "That username was just taken — try another." });
+      // Record the username on the profile so credential rotation can refresh this credential copy.
+      await a.stub.fetch("https://do/setusername", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ username: uname }) });
       return Response.json({ ok: true, username: uname });
     }
     if (path === "/api/account/me" && request.method === "GET") {
@@ -1599,6 +1601,66 @@ export default {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const r = await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(fcm[1])).fetch("https://do/card");
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    }
+
+    // Rotate the account secret — a GLOBAL sign-out (every device on the old secret is signed out; this
+    // is NOT individual-device revocation). Recoverable + idempotent: the Worker drives both writes with
+    // one new secret; UserProfile (authoritative) first, then the AccountCred copy. On a partial failure
+    // the rotating device still holds a working secret and a retry converges — the account is never
+    // permanently inaccessible.
+    if (path === "/api/account/rotate-secret" && request.method === "POST") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const newSecret = genCode(24);
+      const rr: any = await (await a.stub.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ newSecret }) })).json();
+      if (!rr.ok) return Response.json({ ok: false, error: "Rotation failed — nothing changed; please retry." });
+      let credSynced = true;
+      if (rr.username) {
+        const cs: any = await (await credStub(env, rr.username).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) })).json();
+        credSynced = !!cs.ok;
+      }
+      // credSynced=false ⇒ login would briefly return a stale secret until a retry re-syncs; the new
+      // secret below already works on this device, so access is retained.
+      return Response.json({ ok: true, accountId: a.id, secret: newSecret, credSynced });
+    }
+
+    // Generate (or regenerate) one-time recovery codes for this account. Shown ONCE; only hashes are
+    // stored, and regenerating invalidates all previous unused codes. Requires an existing username.
+    if (path === "/api/account/recovery/generate" && request.method === "POST") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const me: any = await (await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } })).json().catch(() => ({}));
+      const uname = me && me.username ? normUser(me.username) : "";
+      if (!uname) return Response.json({ ok: false, error: "Set a username and password first so recovery codes have an account to bind to." });
+      const { codes, hashes } = await genRecoveryCodeSet(10);
+      const r: any = await (await credStub(env, uname).fetch("https://do/setrecovery", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id, hashes }) })).json();
+      if (!r.ok) return Response.json({ ok: false, error: "Could not store recovery codes." });
+      // Caller shows these to the user ONCE and tells them to store them offline; they are not retrievable later.
+      return Response.json({ ok: true, codes });
+    }
+
+    // Redeem a recovery code (lost password/device): username + code. Rate-limited and enumeration-safe
+    // (identical response whether or not the username exists / code matches). On success the account
+    // secret is rotated so any old sessions are invalidated, and the fresh secret is returned.
+    if (path === "/api/account/recovery/redeem" && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const uname = normUser(b.username);
+      const code = String(b.code || "");
+      const rl = await rateLimited(env, [
+        { key: "recover:user:" + uname, windowMs: 3600000, max: 10 },
+        { key: "recover:ip:" + clientIp(request), windowMs: 3600000, max: 30 },
+      ]);
+      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again later." }, { status: 429 });
+      const fail = () => Response.json({ ok: false, error: "That username and recovery code didn't match." });
+      if (!uname || !code) return fail();
+      const providedHash = await hashRecoveryCode(code);
+      const red: any = await (await credStub(env, uname).fetch("https://do/redeemrecovery", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ providedHash }) })).json().catch(() => ({ ok: false }));
+      if (!red.ok || !red.accountId) return fail();
+      // Invalidate old sessions: rotate the secret using the just-recovered current secret as proof.
+      const newSecret = genCode(24);
+      const prof = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(red.accountId));
+      const rr: any = await (await prof.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": red.secret, "content-type": "application/json" }, body: JSON.stringify({ newSecret }) })).json().catch(() => ({ ok: false }));
+      const finalSecret = rr.ok ? newSecret : red.secret;
+      if (rr.ok) await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) });
+      return Response.json({ ok: true, accountId: red.accountId, secret: finalSecret });
     }
 
     // ---- Leagues (standing competitions, season standings) ----

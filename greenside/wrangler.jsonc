@@ -16,7 +16,8 @@
       { "name": "USER_PROFILE", "class_name": "UserProfile" },
       { "name": "LEAGUE", "class_name": "League" },
       { "name": "CUP_EVENT", "class_name": "CupEvent" },
-      { "name": "ACCOUNT_CRED", "class_name": "AccountCred" }
+      { "name": "ACCOUNT_CRED", "class_name": "AccountCred" },
+      { "name": "RATE_LIMIT", "class_name": "RateLimit" }
     ]
   },
   "migrations": [
@@ -25,7 +26,8 @@
     { "tag": "v3", "new_sqlite_classes": ["UserProfile"] },
     { "tag": "v4", "new_sqlite_classes": ["League"] },
     { "tag": "v5", "new_sqlite_classes": ["CupEvent"] },
-    { "tag": "v6", "new_sqlite_classes": ["AccountCred"] }
+    { "tag": "v6", "new_sqlite_classes": ["AccountCred"] },
+    { "tag": "v7", "new_sqlite_classes": ["RateLimit"] }
   ],
   "ai": { "binding": "AI" },
   "observability": { "enabled": true }

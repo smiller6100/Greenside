@@ -10,22 +10,20 @@
 //     their OWN team, and only when it's their turn. Cannot touch settings or the other team.
 //   • Player — anyone who joined with the code. Enters their own name/handicap, scores their own
 //     matches, and chats. Can never assign teams or change settings.
+import {
+  isCommissioner, resolveActor, canScoreMatch, shouldIssueToken, mintToken,
+  holesSig, snapshotToLegacy, newCourseId, makeSnapshot,
+  type CourseSnapshot,
+} from "./competition";
+
 interface Env { CUP_EVENT: DurableObjectNamespace; }
 
 type Side = "A" | "B";
 // An immutable scorecard snapshot. A Cup keeps a small registry of these so different sessions can
 // be played on different courses (a resort weekend), and so a later catalog edit can never change
-// the pars / stroke index / hole count a finished match was scored against.
-type CupCourseSnapshot = {
-  id: string;                       // stable, unique within this Cup
-  catalogCourseId?: string | null;  // the GSS catalog id this came from, when known
-  name: string;
-  where?: string;
-  lat?: number | null;
-  lng?: number | null;
-  holes: { num: number; par: number; si: number; yards?: number }[];
-  addedAt: number;
-};
+// the pars / stroke index / hole count a finished match was scored against. (Type + snapshot helpers
+// now live in competition.ts, shared with other competition types; aliased here for readability.)
+type CupCourseSnapshot = CourseSnapshot;
 type CupState = {
   code: string;
   name: string;
@@ -51,22 +49,9 @@ type CupState = {
 const rid = () => Math.random().toString(36).slice(2, 9);
 
 // ---- Course-registry helpers (multi-course support) --------------------------------------------
-const holesSig = (holes: any[]) => (holes || []).map((h) => `${h.num}:${h.par}:${h.si}:${h.yards ?? ""}`).join("|");
-function snapshotToLegacy(s: CupCourseSnapshot) { return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes }; }
-function newCourseId(state: CupState): string { let id = ""; do { id = "cs_" + Math.random().toString(36).slice(2, 9); } while (state.courses && state.courses[id]); return id; }
-// Build (or reuse) an immutable snapshot for a course. Never deduped by name or coordinates alone —
-// only an exact scorecard match (with the same catalog id when one is present) reuses an entry.
-function makeSnapshot(state: CupState, c: any): CupCourseSnapshot {
-  const holes = (c.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards }));
-  const sig = holesSig(holes);
-  const cat = c.catalogCourseId != null ? String(c.catalogCourseId) : null;
-  for (const k in (state.courses || {})) {
-    const e = state.courses![k];
-    if (cat && e.catalogCourseId === cat && holesSig(e.holes) === sig) return e;
-    if (!cat && !e.catalogCourseId && holesSig(e.holes) === sig && e.name === c.name) return e;
-  }
-  return { id: newCourseId(state), catalogCourseId: cat, name: String(c.name || "Course").slice(0, 80), where: c.where ? String(c.where).slice(0, 80) : "", lat: c.lat ?? null, lng: c.lng ?? null, holes, addedAt: Date.now() };
-}
+// holesSig / snapshotToLegacy / newCourseId / makeSnapshot now live in competition.ts (shared,
+// unit-tested). makeSnapshot/newCourseId take the courses map rather than full state; call sites
+// pass state.courses. The remaining helpers below read CupState directly and stay here.
 function matchHasScore(mt: any): boolean { return Object.values(mt.scores || {}).some((arr: any) => Array.isArray(arr) && arr.some((v) => v != null)); }
 function sessionHasScore(state: CupState, sessionId: string): boolean { return (state.matches || []).some((mt) => mt.sessionId === sessionId && matchHasScore(mt)); }
 function sessionCourse(state: CupState, sessionId: string): CupCourseSnapshot | null {
@@ -176,7 +161,7 @@ export class CupEvent implements DurableObject {
         };
         // Seed the course registry with the starting course as the Cup default.
         if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
-          const snap = makeSnapshot(state, cfg.course);
+          const snap = makeSnapshot(state.courses,cfg.course);
           state.courses![snap.id] = snap;
           state.defaultCourseId = snap.id;
           state.course = snapshotToLegacy(snap);
@@ -217,20 +202,19 @@ export class CupEvent implements DurableObject {
     // client-supplied id. Ownership checks derive from this, so a public roster id grants nothing.
     const adminToken = await this.ctx.storage.get("adminToken");
     // Fail closed: a missing admin token must not make every sender a commissioner.
-    const isAdmin = !!adminToken && data.token === adminToken;
+    const isAdmin = isCommissioner(adminToken, data.token);
     const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
-    let actorId = "";
-    if (data.ptoken) { for (const pid in tokens) { if (tokens[pid] === data.ptoken) { actorId = pid; break; } } }
+    const actorId = resolveActor(tokens, data.ptoken);
     const captainOf = (side: Side) => !!actorId && state.captains[side] === actorId;
     // Whoever is in a given match (its players) may enter/edit any score in it — "the foursome keeps
     // each other honest." The commissioner can correct any match. Everyone else is read-only.
-    const canScore = (mt: any) => isAdmin || (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId)));
+    const canScore = (mt: any) => canScoreMatch(isAdmin, actorId, mt);
     // Trust-on-first-use: bind a private token the first time a roster id is seen, and NEVER re-issue
     // an existing one to anyone (a public roster id — account ids included — is not proof of identity).
     // Lost-token recovery is commissioner-driven (remove + rejoin). Persist before confirming.
     const issueToken = async (id: string): Promise<boolean> => {
-      if (tokens[id]) return false;
-      tokens[id] = crypto.randomUUID();
+      if (!shouldIssueToken(tokens, id)) return false;
+      tokens[id] = mintToken();
       await this.ctx.storage.put("playerTokens", tokens);
       try { ws.send(JSON.stringify({ type: "youare", id, token: tokens[id] })); } catch { /* */ }
       return true;
@@ -259,7 +243,7 @@ export class CupEvent implements DurableObject {
         // Legacy single-course message (older clients): set the Cup default from the given course.
         if (!isAdmin) return;
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
-        const snap = makeSnapshot(state, data.course);
+        const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
         state.course = snapshotToLegacy(snap);
@@ -271,7 +255,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         const c = data.course;
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
-        const snap = makeSnapshot(state, c);
+        const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }
         if (data.sessionId) {

@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import { matchRecoveryCode } from "./security";
+
 // One Durable Object per username (addressed by idFromName("cred:" + username-lowercased)). It holds
 // the login record that maps a username + password to an existing passwordless account (its id +
 // secret). Username uniqueness is guaranteed by the addressing: there is exactly one DO per name, and
@@ -7,12 +9,21 @@
 // verification happen in the Worker (WebCrypto PBKDF2); this object only stores and returns the record.
 // Nothing here is publicly reachable — only the Worker can address a DO — so returning the secret to
 // the Worker on lookup is safe; the Worker only forwards it to the client after the password checks out.
+//
+// Phase 0 additions (all additive/backward-compatible):
+//   • pwVer — the password-hash version, so hashes upgrade lazily on login (absent = legacy 100k).
+//   • /setsecret — update the stored session-secret copy (used by credential rotation / recovery).
+//   • recovery — per-account one-time recovery-code HASHES (never the codes); single-use, atomic
+//     redemption here in the DO so it can't race; regenerating replaces the whole set.
+type RecoveryEntry = { hash: string; used: boolean };
 type CredRecord = {
   username: string;   // original-case, for display
   accountId: string;  // the passwordless account this logs into
   secret: string;     // that account's secret (the real session credential)
   pwHash: string;     // PBKDF2 hex
   pwSalt: string;     // hex
+  pwVer?: string;     // hash version (absent ⇒ legacy "pbkdf2-sha256-100k")
+  recovery?: RecoveryEntry[]; // one-time recovery-code hashes (personal-account recovery)
   createdAt: number;
 };
 
@@ -42,22 +53,63 @@ export class AccountCred implements DurableObject {
         secret: String(b.secret),
         pwHash: String(b.pwHash),
         pwSalt: String(b.pwSalt),
+        pwVer: b.pwVer ? String(b.pwVer) : undefined,
         createdAt: Date.now(),
       };
       await this.ctx.storage.put("rec", next);
       return Response.json({ ok: true });
     }
 
-    // Change password (reset / user-initiated). Only valid for an existing record, and only for the
-    // same account that owns it (the Worker checks ownership, or passes admin: true for an admin reset).
+    // Change password (reset / user-initiated / lazy upgrade). Only valid for an existing record, and
+    // only for the same account that owns it (the Worker checks ownership, or passes admin: true for
+    // an admin reset or a post-login hash upgrade). Writes the whole record in one put — atomic under
+    // the DO's serialized execution, so concurrent logins can't tear it.
     if (path.endsWith("/setpw") && request.method === "POST") {
       if (!rec) return Response.json({ ok: false });
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.pwHash || !b.pwSalt) return Response.json({ ok: false });
       if (!b.admin && b.accountId !== rec.accountId) return Response.json({ ok: false });
       rec.pwHash = String(b.pwHash); rec.pwSalt = String(b.pwSalt);
+      if (b.pwVer) rec.pwVer = String(b.pwVer);
       await this.ctx.storage.put("rec", rec);
       return Response.json({ ok: true });
+    }
+
+    // Update the stored session-secret copy (credential rotation / recovery). Worker-driven and
+    // idempotent: setting the same secret twice is harmless. Only the owning account (or admin) may.
+    if (path.endsWith("/setsecret") && request.method === "POST") {
+      if (!rec) return Response.json({ ok: false });
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.secret) return Response.json({ ok: false });
+      if (!b.admin && b.accountId !== rec.accountId) return Response.json({ ok: false });
+      rec.secret = String(b.secret);
+      await this.ctx.storage.put("rec", rec);
+      return Response.json({ ok: true });
+    }
+
+    // Replace the recovery-code set (generate / regenerate). Regenerating invalidates all previous
+    // unused codes by overwriting the array. Stores HASHES only.
+    if (path.endsWith("/setrecovery") && request.method === "POST") {
+      if (!rec) return Response.json({ ok: false });
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !Array.isArray(b.hashes)) return Response.json({ ok: false });
+      if (!b.admin && b.accountId !== rec.accountId) return Response.json({ ok: false });
+      rec.recovery = b.hashes.map((h: any) => ({ hash: String(h), used: false }));
+      await this.ctx.storage.put("rec", rec);
+      return Response.json({ ok: true });
+    }
+
+    // Redeem a recovery code (atomic single-use). The code IS the authorization, so no secret header;
+    // the Worker rate-limits and keeps responses enumeration-safe. Matching + mark-used happen here in
+    // one put so two concurrent redemptions of the same code can't both win.
+    if (path.endsWith("/redeemrecovery") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!rec || !b || !b.providedHash || !Array.isArray(rec.recovery)) return Response.json({ ok: false });
+      const idx = matchRecoveryCode(String(b.providedHash), rec.recovery);
+      if (idx < 0) return Response.json({ ok: false });
+      rec.recovery[idx].used = true;
+      await this.ctx.storage.put("rec", rec);
+      return Response.json({ ok: true, accountId: rec.accountId, secret: rec.secret });
     }
 
     return new Response("Not found", { status: 404 });

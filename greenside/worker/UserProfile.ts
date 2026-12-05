@@ -20,6 +20,7 @@ export class UserProfile implements DurableObject {
       if (!existing) {
         await this.ctx.storage.put("secret", String(b.secret || ""));
         await this.ctx.storage.put("name", String(b.name || "").slice(0, 40));
+        if (b.username) await this.ctx.storage.put("username", String(b.username).toLowerCase().slice(0, 20));
         await this.ctx.storage.put("created", Date.now());
       }
       return Response.json({ ok: true });
@@ -42,13 +43,36 @@ export class UserProfile implements DurableObject {
 
     if (path.endsWith("/auth")) return Response.json({ ok: true });
 
+    // Record the username this account logs in under, so credential rotation can also refresh the
+    // AccountCred secret copy. Idempotent.
+    if (path.endsWith("/setusername") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (b.username) await this.ctx.storage.put("username", String(b.username).toLowerCase().slice(0, 20));
+      return Response.json({ ok: true });
+    }
+
+    // Rotate the account secret (authoritative "global sign-out": every device holding the OLD secret
+    // is immediately signed out — this is NOT per-device revocation). Atomic single-DO put. The Worker
+    // supplies the new secret so the same value can be re-applied idempotently on a retry, and so it
+    // can also push the copy to AccountCred. Returns the username (if any) so the Worker can refresh
+    // the credential copy.
+    if (path.endsWith("/rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const next = String(b.newSecret || "");
+      if (!next) return Response.json({ ok: false });
+      await this.ctx.storage.put("secret", next);
+      const username = (await this.ctx.storage.get<string>("username")) || null;
+      return Response.json({ ok: true, username });
+    }
+
     if (path.endsWith("/me")) {
       const name = (await this.ctx.storage.get<string>("name")) || "";
       const friends = (await this.ctx.storage.get<any[]>("friends")) || [];
       const map = await this.ctx.storage.list<any>({ prefix: "round:" });
       const rounds: any[] = []; for (const [, v] of map) rounds.push(v);
       const cups = (await this.ctx.storage.get<any[]>("cups")) || [];
-      return Response.json({ ok: true, name, friends, rounds, cups });
+      const username = (await this.ctx.storage.get<string>("username")) || null;
+      return Response.json({ ok: true, name, friends, rounds, cups, username });
     }
 
     if (path.endsWith("/cup") && request.method === "PUT") {
