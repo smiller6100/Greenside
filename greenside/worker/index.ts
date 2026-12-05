@@ -1601,7 +1601,16 @@ export default {
     }
     if (path === "/api/account/round" && request.method === "PUT") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+      const snap = await request.json<any>().catch(() => null);
+      if (!snap || !snap.code) return Response.json({ ok: false });
+      // Authoritatively resolve the round's environment server-side — NEVER trust a client-supplied
+      // value. A sandbox round goes to a separate account-history namespace that real statistics and
+      // handicaps never read; a code that doesn't resolve (offline/legacy) is treated as prod so
+      // legitimate offline round-saving is preserved.
+      let roundEnv = "prod";
+      try { const rs: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/")).json(); if (rs && rs.env === "test") roundEnv = "test"; } catch { /* unresolved ⇒ prod/legacy */ }
+      snap.env = roundEnv;
+      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
       return new Response(r.body, { status: r.status });
     }
     if (path === "/api/account/round" && request.method === "DELETE") {
@@ -1793,10 +1802,13 @@ export default {
       if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
       if (!can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const cfg = await request.json<any>().catch(() => ({}));
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
+      // The coordinator token is minted + stored but deliberately NOT returned for an org-owned outing:
+      // staff never hold a static coordinator credential that could survive org revocation. Management
+      // stays on the authoritative org-permission layer; GolfRound coordinator actions fail closed.
+      const { code } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
       // Idempotent index — re-adding the same code is a no-op, so a retry can't duplicate or orphan it.
       await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code, name: cfg.name || cfg.courseName || "Outing" }) }).catch(() => {});
-      return Response.json({ ok: true, code, adminToken, env: meta.env });
+      return Response.json({ ok: true, code, env: meta.env });
     }
 
     // Org-scoped live board: ONLY this org's own events, never every private round at the geographic
@@ -1839,7 +1851,10 @@ export default {
       return Response.json({ ok: true, state: st });
     }
 
-    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|event-add|reset)$/);
+    // NOTE: there is deliberately no public "event-add" route. An org's event index is written only by
+    // the server-side outing-create flow (which sets the round's authoritative orgId first), so a client
+    // can never inject a false ownership association. Board/outing reads also re-check state.orgId.
+    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|reset)$/);
     if (om) {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

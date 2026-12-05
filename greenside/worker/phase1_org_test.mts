@@ -23,6 +23,7 @@ class FakeState { constructor(public storage: FakeStorage, public id: any) {} ac
 function makeNamespace(DOClass: any, env: any) {
   const storages = new Map<string, FakeStorage>(); const locks = new Map<string, Promise<any>>();
   return {
+    __storages: storages,
     idFromName(n: string) { const s = String(n); return { name: s, toString() { return s; } }; },
     get(id: any) {
       const key = id.toString(); if (!storages.has(key)) storages.set(key, new FakeStorage()); const storage = storages.get(key)!;
@@ -75,7 +76,7 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   const acc: any = await (await post(env, "/api/org/" + org + "/accept", { code: inv.code }, H(staff))).json();
   eq(acc.role, "manager", "invitee joins as manager");
   // Manager CAN add events, CANNOT edit branding or invite staff.
-  ok((await (await post(env, "/api/org/" + org + "/event-add", { type: "outing", code: "EVT1", name: "Spring Scramble" }, H(staff))).json()).ok, "manager can add events");
+  ok((await (await post(env, "/api/org/" + org + "/outing", { name: "Spring Scramble" }, H(staff))).json()).ok, "manager can create events (manageEvents)");
   eq((await post(env, "/api/org/" + org + "/branding", { displayName: "x" }, H(staff))).status, 403, "manager cannot edit branding");
   eq((await post(env, "/api/org/" + org + "/invite", { role: "viewer" }, H(staff))).status, 403, "manager cannot invite staff");
   // A used invite code cannot be redeemed again.
@@ -124,7 +125,7 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   await (await post(env, "/api/org/create", { name: "B" }, H(b))).json();
   // b is not a member of orgA → cannot view or manage it.
   eq((await call(env, "/api/org/" + orgA.orgId + "/get", { headers: H(b) })).status, 403, "non-member cannot view another org");
-  eq((await post(env, "/api/org/" + orgA.orgId + "/event-add", { type: "outing", code: "X", name: "x" }, H(b))).status, 403, "non-member cannot manage another org");
+  eq((await post(env, "/api/org/" + orgA.orgId + "/outing", { name: "x" }, H(b))).status, 403, "non-member cannot manage another org");
 }
 
 // =============================================================== permanent test org + isolation/reset
@@ -135,8 +136,8 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   ok(ensure.ok && ensure.orgId === "gss-test-club", "platform admin ensures the permanent test club");
   const get: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(sam) })).json();
   eq(get.org?.env, "test", "test club is classified test (immutable sandbox)");
-  // An event created under a test org inherits env=test.
-  await post(env, "/api/org/gss-test-club/event-add", { type: "outing", code: "T1", name: "Sandbox Outing" }, H(sam));
+  // An outing created under a test org inherits env=test in its index entry.
+  await post(env, "/api/org/gss-test-club/outing", { name: "Sandbox Outing" }, H(sam));
   const get2: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(sam) })).json();
   eq(get2.events?.[0]?.env, "test", "test-org events inherit the test classification");
   // Reset is allowed on a TEST org…
@@ -156,7 +157,7 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   const orgB: any = await (await post(env, "/api/org/create", { name: "B Club" }, H(b))).json();
   // Owner (manageEvents) can create an org outing; it's stamped + indexed.
   const out: any = await (await post(env, `/api/org/${orgA.orgId}/outing`, { name: "Member-Guest" }, H(a))).json();
-  ok(out.ok && out.code && out.adminToken, "org outing created with a per-outing organizer token");
+  ok(out.ok && out.code && !out.adminToken, "org outing created WITHOUT distributing a coordinator token (org-owned management stays on the org layer)");
   const boardA: any = await (await call(env, `/api/org/${orgA.orgId}/board`, { headers: H(a) })).json();
   ok(boardA.ok && boardA.rounds.some((r: any) => r.code === out.code), "org board shows the org's own outing");
   // Cross-org isolation: B cannot see or open A's outing/board.
@@ -280,8 +281,11 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   await post(env, "/api/org/test-club", {}, H(owner));
   // A real, independent prod round exists and must survive a sandbox reset untouched.
   const prod: any = await (await post(env, "/api/round", { name: "Real Round" })).json();
-  // Inject a MALFORMED test-org index entry that references the prod round's code.
-  await post(env, "/api/org/gss-test-club/event-add", { type: "outing", code: prod.code, name: "malicious ref" }, H(owner));
+  // Inject a MALFORMED test-org index entry that references the prod round's code — directly into the
+  // test org's storage (there is no public event-add route to abuse). Reset must still never touch it.
+  const tstg: any = (env.ORG as any).__storages.get("gss-test-club");
+  const evs: any[] = tstg.m.get("events") || [];
+  tstg.m.set("events", [...evs, { type: "outing", code: prod.code, name: "malicious ref", env: "test", createdAt: Date.now() }]);
   // Reset the sandbox.
   ok((await (await post(env, "/api/org/gss-test-club/reset", {}, H(owner))).json()).ok, "sandbox reset succeeds");
   const g: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(owner) })).json();
@@ -304,6 +308,69 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   eq((await call(env, `/api/org/${org.orgId}/board`, { headers: H(staff) })).status, 200, "staff can poll the board before revocation");
   await post(env, `/api/org/${org.orgId}/revoke`, { accountId: staff.accountId }, H(owner));
   eq((await call(env, `/api/org/${org.orgId}/board`, { headers: H(staff) })).status, 403, "the very next board poll after revocation is denied (board is request/poll-based, re-authorized each call)");
+}
+
+// =============================================================== account history: sandbox isolation (finding 1)
+{
+  const env = makeEnv();
+  const owner = await newAccount(env); env.PLATFORM_OWNERS = owner.accountId;
+  await post(env, "/api/org/test-club", {}, H(owner));
+  // A REAL account (the owner) plays a sandbox outing and a real independent round.
+  const testOut: any = await (await post(env, "/api/org/gss-test-club/outing", { name: "Sandbox" }, H(owner))).json();
+  const prod: any = await (await post(env, "/api/round", { name: "Real Round" })).json();
+  // Save both to the real account. The server resolves env authoritatively — the client value is ignored.
+  await call(env, "/api/account/round", { method: "PUT", headers: { ...H(owner), "content-type": "application/json" }, body: JSON.stringify({ code: testOut.code, endedAt: 1, env: "prod" /* client lies */ }) });
+  await call(env, "/api/account/round", { method: "PUT", headers: { ...H(owner), "content-type": "application/json" }, body: JSON.stringify({ code: prod.code, endedAt: 2 }) });
+  const me: any = await (await call(env, "/api/account/me", { headers: H(owner) })).json();
+  ok(me.rounds?.some((r: any) => r.code === prod.code), "real round appears in production account history");
+  ok(!me.rounds?.some((r: any) => r.code === testOut.code), "sandbox round is EXCLUDED from production history/stats (even though the client claimed env=prod)");
+  ok(me.testRounds?.some((r: any) => r.code === testOut.code), "sandbox round is kept in a separate testRounds namespace");
+}
+
+// =============================================================== GolfRound coordinator fail-closed (findings 2/5)
+{
+  const env = makeEnv();
+  const mkRound = async (code: string, body: any) => { const s = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)); await s.fetch("https://do/init", { method: "POST", body: JSON.stringify(body) }); return s; };
+  const ws = () => ({ sent: [] as any[], send() {}, serializeAttachment() {}, deserializeAttachment() { return null; } });
+  const read = async (s: any) => await (await s.fetch("https://do/", { method: "GET" })).json();
+  // Org-owned round with a coordinator token that NO client holds: coordinator action with no/old token fails closed.
+  const sOrg = await mkRound("ORGRND", { code: "ORGRND", adminToken: "SECRET", orgId: "o1", players: [], formats: { net: true } });
+  const orgObj = new GolfRound(new FakeState((env.GOLF_ROUND as any).__storages.get("ORGRND"), { toString: () => "ORGRND" }) as any, env);
+  await orgObj.webSocketMessage(ws() as any, JSON.stringify({ type: "setRules", handicapMode: "gross" })); // no token
+  eq((await read(sOrg)).handicapMode, undefined, "org-owned coordinator action WITHOUT the token is refused (fail closed)");
+  // Independent round with NO admin token: legacy fail-open preserved (casual open editing still works).
+  const sInd = await mkRound("INDRND", { code: "INDRND", players: [], formats: { net: true } }); // no adminToken, no orgId
+  const indObj = new GolfRound(new FakeState((env.GOLF_ROUND as any).__storages.get("INDRND"), { toString: () => "INDRND" }) as any, env);
+  await indObj.webSocketMessage(ws() as any, JSON.stringify({ type: "setRules", handicapMode: "gross" }));
+  eq((await read(sInd)).handicapMode, "gross", "independent/casual round WITHOUT a stored token keeps legacy behavior (allowed)");
+}
+
+// =============================================================== event-index integrity at consumption (finding 6)
+{
+  const env = makeEnv();
+  const owner = await newAccount(env);
+  const org: any = await (await post(env, "/api/org/create", { name: "Idx Co" }, H(owner))).json();
+  // Directly inject FALSE index entries: a nonexistent code, and a foreign prod round owned by nobody/other.
+  const foreign: any = await (await post(env, "/api/round", { name: "Foreign" })).json(); // prod, orgId=null
+  const stg: any = (env.ORG as any).__storages.get(org.orgId);
+  stg.m.set("events", [
+    { type: "outing", code: "NOPE99", name: "ghost", env: "prod", createdAt: Date.now() },
+    { type: "outing", code: foreign.code, name: "not ours", env: "prod", createdAt: Date.now() },
+  ]);
+  const board: any = await (await call(env, `/api/org/${org.orgId}/board`, { headers: H(owner) })).json();
+  eq(board.rounds.length, 0, "board drops a nonexistent ref AND a foreign round the org doesn't actually own (ownership is NOT inferred from the index)");
+  eq((await call(env, `/api/org/${org.orgId}/outing/${foreign.code}`, { headers: H(owner) })).status, 403, "viewing a falsely-indexed foreign outing is refused (resource orgId check)");
+}
+
+// =============================================================== rate-limiter alarm reclaims idle buckets (finding 7)
+{
+  const stg = new FakeStorage();
+  const rl = new RateLimit(new FakeState(stg, { toString: () => "bucket1" }) as any, {} as any);
+  await rl.fetch(new Request("https://do/hit", { method: "POST", body: JSON.stringify({ windowMs: 50, max: 5 }) }));
+  ok(stg.m.has("rl"), "a hit stores bounded bucket state");
+  await new Promise((r) => setTimeout(r, 70)); // let the (accelerated 50ms) window elapse
+  await (rl as any).alarm();
+  ok(!stg.m.has("rl"), "the alarm reclaims the idle bucket once its window has elapsed (storage stays bounded)");
 }
 
 // =============================================================== feature flag defaults closed

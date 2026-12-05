@@ -79,10 +79,14 @@ export class UserProfile implements DurableObject {
       const friends = (await this.ctx.storage.get<any[]>("friends")) || [];
       const map = await this.ctx.storage.list<any>({ prefix: "round:" });
       const rounds: any[] = []; for (const [, v] of map) rounds.push(v);
+      // Sandbox rounds are returned SEPARATELY so real history/stats/handicaps (which read `rounds`)
+      // never include them. A sandbox history view can opt into `testRounds`.
+      const tmap = await this.ctx.storage.list<any>({ prefix: "troom:" });
+      const testRounds: any[] = []; for (const [, v] of tmap) testRounds.push(v);
       const cups = (await this.ctx.storage.get<any[]>("cups")) || [];
       const username = (await this.ctx.storage.get<string>("username")) || null;
       const orgs = (await this.ctx.storage.get<any[]>("orgs")) || [];
-      return Response.json({ ok: true, name, friends, rounds, cups, username, orgs });
+      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs });
     }
 
     if (path.endsWith("/cup") && request.method === "PUT") {
@@ -118,13 +122,19 @@ export class UserProfile implements DurableObject {
     if (path.endsWith("/round") && request.method === "PUT") {
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });
-      await this.ctx.storage.put("round:" + String(snap.code), snap);
+      // Sandbox rounds (env=test, set authoritatively by the Worker) live in a separate "troom:"
+      // namespace that real history/stats/handicaps never read. Keep the two namespaces mutually
+      // exclusive so a code can't sit in both.
+      const code = String(snap.code);
+      const isTest = snap.env === "test";
+      await this.ctx.storage.delete((isTest ? "round:" : "troom:") + code);
+      await this.ctx.storage.put((isTest ? "troom:" : "round:") + code, snap);
       return Response.json({ ok: true });
     }
 
     if (path.endsWith("/round") && request.method === "DELETE") {
       const b = await request.json<any>().catch(() => ({}));
-      if (b && b.code) await this.ctx.storage.delete("round:" + String(b.code));
+      if (b && b.code) { await this.ctx.storage.delete("round:" + String(b.code)); await this.ctx.storage.delete("troom:" + String(b.code)); }
       return Response.json({ ok: true });
     }
 

@@ -83,7 +83,11 @@ export class GolfRound implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       if (!b) return Response.json({ ok: false });
       const stored = await this.ctx.storage.get("adminToken");
-      if (stored && b.token !== stored) return new Response("Unauthorized", { status: 401 });
+      const st0 = await this.ctx.storage.get<any>("state");
+      // Org-owned rounds fail CLOSED (a valid coordinator token is required); independent/casual keep
+      // legacy behavior (the token gates only when one exists).
+      const okCoord = st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored);
+      if (!okCoord) return new Response("Unauthorized", { status: 401 });
       await this.ctx.storage.put("sponsors", b.sponsors || { banner: null, holes: {} });
       return Response.json({ ok: true });
     }
@@ -146,6 +150,12 @@ export class GolfRound implements DurableObject {
 
     const state = await this.ctx.storage.get<any>("state");
     if (!state) return;
+    // Coordinator authorization, resolved once. Org-owned rounds fail CLOSED — a valid coordinator
+    // token is REQUIRED (and org outings never distribute one to staff, so client coordinator actions
+    // on an org outing are refused; management stays on the org-permission layer). Independent/casual
+    // rounds keep legacy behavior (the token gates only when one exists).
+    const adminStored = await this.ctx.storage.get<string>("adminToken");
+    const coordOK = state.orgId ? (!!adminStored && data.token === adminStored) : (!adminStored || data.token === adminStored);
 
     if (data.type === "chat") {
       const text = String(data.text || "").trim().slice(0, 280);
@@ -277,16 +287,14 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "setTeamMode") {
-      const stored = await this.ctx.storage.get("adminToken");
-      if (stored && data.token !== stored) return; // admin only when a token exists
+      if (!coordOK) return; // org-owned: fail closed; independent/casual: legacy
       if (data.mode === "bestball" || data.mode === "best2" || data.mode === "scramble") {
         state.teamMode = data.mode;
         await this.ctx.storage.put("state", state);
         this.broadcast({ type: "state", state });
       }
     } else if (data.type === "setRules") {
-      const stored = await this.ctx.storage.get("adminToken");
-      if (stored && data.token !== stored) return;
+      if (!coordOK) return;
       if (data.handicapMode === "perHole" || data.handicapMode === "course" || data.handicapMode === "gross") state.handicapMode = data.handicapMode;
       if (data.formats && typeof data.formats === "object") {
         const f: any = {}; for (const k of ["net", "gross", "stableford", "chicago", "skins"]) f[k] = !!data.formats[k];
@@ -308,8 +316,7 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "deleteGroup") {
-      const stored = await this.ctx.storage.get("adminToken");
-      if (stored && data.token !== stored) return;
+      if (!coordOK) return;
       const g = String(data.group || "");
       if (!g) return;
       const removed = state.players.filter((p: any) => (p.group || "1") === g).map((p: any) => p.id);
@@ -319,8 +326,7 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "removePlayer") {
-      const stored = await this.ctx.storage.get("adminToken");
-      if (stored && data.token !== stored) return;
+      if (!coordOK) return;
       const id = String(data.id || "");
       if (!id) return;
       state.players = state.players.filter((p: any) => p.id !== id);
