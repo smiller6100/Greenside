@@ -161,6 +161,25 @@ export async function mintLinkCode(): Promise<string | null> {
   try { const r = await fetch("/api/account/link", { method: "POST", headers: authHeaders() }); const d = await r.json(); return d.ok ? d.code : null; } catch { return null; }
 }
 
+// Generate one-time recovery codes for this account (shown once; only hashes are stored server-side).
+export async function generateRecoveryCodes(): Promise<{ ok: boolean; codes?: string[]; error?: string }> {
+  try { const r = await fetch("/api/account/recovery/generate", { method: "POST", headers: authHeaders() }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
+// Global sign-out: rotate the account secret so every OTHER device is signed out. This device keeps
+// working because we store the freshly issued secret locally.
+export async function rotateSecret(): Promise<{ ok: boolean; error?: string }> {
+  const a = getAccount(); if (!a) return { ok: false, error: "Not signed in." };
+  try {
+    const r = await fetch("/api/account/rotate-secret", { method: "POST", headers: authHeaders() });
+    const d = await r.json();
+    if (!d.ok || !d.secret) return { ok: false, error: d.error || "Couldn't sign out other devices." };
+    setAccount({ ...a, secret: d.secret });
+    return { ok: true };
+  } catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
 export async function setAccountName(name: string) {
   const a = getAccount(); if (!a) return;
   setAccount({ ...a, name });

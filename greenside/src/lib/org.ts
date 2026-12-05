@@ -1,0 +1,60 @@
+// Organization (course-account) client. Every call carries the account id+secret headers; the server
+// delegates to the authoritative Organization DO, which enforces the acting account's role. There is
+// no client-side authority here — the UI only hides controls the server would refuse anyway.
+
+import { authHeaders } from "./account";
+
+const hj = () => ({ ...authHeaders(), "content-type": "application/json" });
+
+export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
+export type OrgView = {
+  org: { orgId: string; name: string; env: "test" | "prod"; plan: string; branding: any };
+  members: Record<string, OrgRole>;
+  events: { type: string; code: string; name: string; env: string; createdAt: number }[];
+  role: OrgRole;
+};
+
+export async function createOrg(name: string): Promise<{ ok: boolean; orgId?: string; error?: string }> {
+  try { const r = await fetch("/api/org/create", { method: "POST", headers: hj(), body: JSON.stringify({ name }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function getOrg(orgId: string): Promise<OrgView | null> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); return d.ok ? d : null; }
+  catch { return null; }
+}
+export async function inviteStaff(orgId: string, role: OrgRole): Promise<{ ok: boolean; code?: string; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/invite`, { method: "POST", headers: hj(), body: JSON.stringify({ role }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function acceptInvite(orgId: string, code: string): Promise<{ ok: boolean; role?: OrgRole; name?: string; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/accept`, { method: "POST", headers: hj(), body: JSON.stringify({ code }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function setRole(orgId: string, accountId: string, newRole: OrgRole): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/setrole`, { method: "POST", headers: hj(), body: JSON.stringify({ accountId, newRole }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function revokeStaff(orgId: string, accountId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/revoke`, { method: "POST", headers: hj(), body: JSON.stringify({ accountId }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function setBranding(orgId: string, branding: { displayName?: string; colors?: string[] }): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/branding`, { method: "POST", headers: hj(), body: JSON.stringify(branding) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferInitiate(orgId: string, toAccountId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-initiate`, { method: "POST", headers: hj(), body: JSON.stringify({ toAccountId }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferAccept(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-accept`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferApply(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-apply`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function resetTestOrg(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/reset`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}

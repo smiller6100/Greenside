@@ -81,7 +81,8 @@ export class UserProfile implements DurableObject {
       const rounds: any[] = []; for (const [, v] of map) rounds.push(v);
       const cups = (await this.ctx.storage.get<any[]>("cups")) || [];
       const username = (await this.ctx.storage.get<string>("username")) || null;
-      return Response.json({ ok: true, name, friends, rounds, cups, username });
+      const orgs = (await this.ctx.storage.get<any[]>("orgs")) || [];
+      return Response.json({ ok: true, name, friends, rounds, cups, username, orgs });
     }
 
     if (path.endsWith("/cup") && request.method === "PUT") {
