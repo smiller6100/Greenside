@@ -863,7 +863,9 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
     ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "round" }) }).catch(() => {}));
     if (players) ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "players", n: players }) }).catch(() => {}));
   }
-  if (cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+  // A test/sandbox round never writes to the SHARED course catalog — it selects existing layouts only,
+  // so sandbox play can't create or overwrite real course geometry (or feed AutoMapper datasets).
+  if (!isTest && cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
     try {
       const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
       const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
@@ -1343,7 +1345,7 @@ export default {
       // Ensure the permanent sandbox org "GSS Test Golf Club" (env=test), owned by the given account.
       // Uses the SAME Organization infrastructure as real customers; platform-admin gated.
       if (path === "/api/admin/test-org" && request.method === "POST") {
-        if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+        if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
         const b = await request.json<any>().catch(() => ({}));
         const owner = String(b.ownerAccountId || "");
         if (!owner) return Response.json({ ok: false, error: "ownerAccountId required" });
@@ -1749,8 +1751,12 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     if (path === "/api/org/create" && request.method === "POST") {
-      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      // In limited pilot, ordinary customers cannot create production organizations — only the
+      // owner-provisioned test club (and whoever is invited to it) operates. General availability
+      // opens creation.
+      if (env.COURSE_MGMT !== "ga") return Response.json({ ok: false, error: "Course management is in limited pilot — creating new organizations isn't open yet." }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
       const orgId = "o_" + genCode(12);
       const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: String(b.name || "Organization").slice(0, 80), ownerAccountId: a.id, env: "prod", plan: "free" }) })).json();
@@ -1759,13 +1765,28 @@ export default {
       return Response.json({ ok: true, orgId, role: "owner" });
     }
 
+    // Owner-facing test-club provisioning — account-authenticated, no ADMIN_KEY in any URL. Only an
+    // account on the PLATFORM_OWNERS allowlist may ensure the permanent "GSS Test Golf Club" (env=test),
+    // owned by themselves. Idempotent and owner-preserving: re-running never replaces the existing owner
+    // (Organization /init is create-once). This opens the sandbox WITHOUT opening the commercial platform.
+    if (path === "/api/org/test-club" && request.method === "POST") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const owners = String(env.PLATFORM_OWNERS || "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (!owners.includes(a.id)) return Response.json({ ok: false, error: "Only a platform owner can set up the test club." }, { status: 403 });
+      const orgId = "gss-test-club";
+      const r: any = await (await orgStub(orgId).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, name: "GSS Test Golf Club", ownerAccountId: a.id, env: normEnv("test"), plan: "free" }) })).json();
+      if (r.ok && !r.already) await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: "GSS Test Golf Club", role: "owner" } }) });
+      return Response.json({ ok: true, orgId, created: !r.already });
+    }
+
     // Create an outing OWNED by an organization. The Org DO reports the actor's live role + the org's
     // env; the Worker applies the pure manageEvents policy, creates the outing stamped with the org id
     // + env, then idempotently adds it to the org's event index. A test org only ever makes test
     // outings. (Minimum integration — not the full Phase 2 wizard.)
     const ocreate = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing$/);
     if (ocreate && request.method === "POST") {
-      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = ocreate[1];
       const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
@@ -1782,7 +1803,7 @@ export default {
     // course. Read-only; resource-level check that each round actually belongs to this org.
     const oboard = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/board$/);
     if (oboard && request.method === "GET") {
-      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = oboard[1];
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
@@ -1806,7 +1827,7 @@ export default {
     // View one org-owned outing (read-only), with a resource-level ownership check.
     const oview = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)$/);
     if (oview && request.method === "GET") {
-      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = oview[1], code = oview[2].toUpperCase();
       const mem: any = await (await orgStub(orgId).fetch(`https://do/member?accountId=${encodeURIComponent(a.id)}`)).json();
@@ -1820,7 +1841,7 @@ export default {
 
     const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|event-add|reset)$/);
     if (om) {
-      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = om[1], action = om[2];
       if (action === "get" && request.method === "GET") {
@@ -1944,6 +1965,15 @@ export default {
       const holeNum = parseInt(b.holeNum);
       if (!isFinite(lat) || !isFinite(lng) || !Number.isFinite(holeNum) || holeNum < 1 || holeNum > 36)
         return Response.json({ ok: false, reason: "bad-input" });
+      // Sandbox isolation: if this capture comes from a round, never let a TEST round contribute to the
+      // SHARED crowd-mapped geometry (which also feeds AutoMapper). The env is read from the round's
+      // authoritative state, not trusted from the client.
+      if (b.code) {
+        try {
+          const rs: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(b.code).toUpperCase())).fetch("https://do/")).json();
+          if (rs && rs.env === "test") return Response.json({ ok: false, reason: "sandbox" });
+        } catch { /* if the round can't be read, fall through — a bare coordinate capture is prod */ }
+      }
       // Each endpoint is optional and independent; at least one confirmed endpoint is required. Only
       // confirmed endpoints are ever sent here — placeholder pins the golfer never touched are not.
       const parseEnd = (e: any) => (e && isFinite(+e.lat) && isFinite(+e.lng))

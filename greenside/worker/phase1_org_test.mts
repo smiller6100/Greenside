@@ -35,7 +35,7 @@ function makeNamespace(DOClass: any, env: any) {
   };
 }
 function makeEnv() {
-  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "1" };
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "ga" };
   env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
   env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
   env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
@@ -223,6 +223,87 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   const g2: any = await (await call(env, `/api/org/${o2.orgId}/get`, { headers: H(u) })).json();
   eq(g1.org.name, "One", "member sees org One correctly"); eq(g2.org.name, "Two", "member sees org Two correctly");
   eq(g1.role, "owner", "role is per-org (One)"); eq(g2.role, "owner", "role is per-org (Two)");
+}
+
+// =============================================================== pilot mode restricts to the test club
+{
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "pilot" };
+  env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
+  env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
+  env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
+  env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
+  const owner = await newAccount(env);
+  env.PLATFORM_OWNERS = owner.accountId; // this account is the platform owner
+  // In pilot, an ordinary customer cannot create a production org…
+  eq((await post(env, "/api/org/create", { name: "Nope" }, H(owner))).status, 403, "pilot mode blocks production org creation");
+  // …but the platform owner can provision the test club, with no ADMIN_KEY, and operate it.
+  const tc: any = await (await post(env, "/api/org/test-club", {}, H(owner))).json();
+  ok(tc.ok && tc.orgId === "gss-test-club" && tc.created, "platform owner provisions the test club in pilot (account-authenticated, no ADMIN_KEY)");
+  const g: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(owner) })).json();
+  eq(g.org?.env, "test", "provisioned test club is env=test");
+  // An invited test staffer gets their real permissions inside the pilot org.
+  const staff = await newAccount(env);
+  const inv: any = await (await post(env, "/api/org/gss-test-club/invite", { role: "manager" }, H(owner))).json();
+  const acc: any = await (await post(env, "/api/org/gss-test-club/accept", { code: inv.code }, H(staff))).json();
+  eq(acc.role, "manager", "invited pilot staff joins with real permissions");
+  ok((await (await post(env, "/api/org/gss-test-club/outing", { name: "Sandbox" }, H(staff))).json()).ok, "pilot staff exercises real manageEvents permission");
+  // A non-owner cannot provision/takeover the test club.
+  eq((await post(env, "/api/org/test-club", {}, H(staff))).status, 403, "non-owner cannot provision the test club");
+}
+
+// =============================================================== owner-init is idempotent + owner-preserving
+{
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "ga" };
+  env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
+  env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
+  env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
+  env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
+  const owner1 = await newAccount(env); const owner2 = await newAccount(env);
+  env.PLATFORM_OWNERS = `${owner1.accountId},${owner2.accountId}`;
+  const first: any = await (await post(env, "/api/org/test-club", {}, H(owner1))).json();
+  ok(first.created, "first provisioning creates the test club");
+  const second: any = await (await post(env, "/api/org/test-club", {}, H(owner2))).json();
+  ok(second.ok && !second.created, "re-provisioning by a different owner is idempotent (already exists)");
+  const g: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(owner1) })).json();
+  eq(g.members?.[owner1.accountId], "owner", "original owner is preserved");
+  ok(!g.members?.[owner2.accountId], "re-provisioning did NOT silently add/replace the owner");
+}
+
+// =============================================================== reset clears references only, never prod resources
+{
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "ga" };
+  env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
+  env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
+  env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
+  env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
+  const owner = await newAccount(env); env.PLATFORM_OWNERS = owner.accountId;
+  await post(env, "/api/org/test-club", {}, H(owner));
+  // A real, independent prod round exists and must survive a sandbox reset untouched.
+  const prod: any = await (await post(env, "/api/round", { name: "Real Round" })).json();
+  // Inject a MALFORMED test-org index entry that references the prod round's code.
+  await post(env, "/api/org/gss-test-club/event-add", { type: "outing", code: prod.code, name: "malicious ref" }, H(owner));
+  // Reset the sandbox.
+  ok((await (await post(env, "/api/org/gss-test-club/reset", {}, H(owner))).json()).ok, "sandbox reset succeeds");
+  const g: any = await (await call(env, "/api/org/gss-test-club/get", { headers: H(owner) })).json();
+  eq(g.events?.length, 0, "reset clears the test org's event index (references only)");
+  const stillThere = await call(env, `/api/round/${prod.code}`);
+  eq(stillThere.status, 200, "the referenced PROD round is untouched by reset (reset deletes no child resources)");
+}
+
+// =============================================================== revocation denies the next board poll (polling transport)
+{
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "ga" };
+  env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
+  env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
+  env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
+  env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
+  const owner = await newAccount(env); const staff = await newAccount(env);
+  const org: any = await (await post(env, "/api/org/create", { name: "Board Co" }, H(owner))).json();
+  const inv: any = await (await post(env, `/api/org/${org.orgId}/invite`, { role: "manager" }, H(owner))).json();
+  await post(env, `/api/org/${org.orgId}/accept`, { code: inv.code }, H(staff));
+  eq((await call(env, `/api/org/${org.orgId}/board`, { headers: H(staff) })).status, 200, "staff can poll the board before revocation");
+  await post(env, `/api/org/${org.orgId}/revoke`, { accountId: staff.accountId }, H(owner));
+  eq((await call(env, `/api/org/${org.orgId}/board`, { headers: H(staff) })).status, 403, "the very next board poll after revocation is denied (board is request/poll-based, re-authorized each call)");
 }
 
 // =============================================================== feature flag defaults closed

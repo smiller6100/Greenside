@@ -285,7 +285,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (!ends.tee && !ends.green) return;
     setSavingHole(true);
     try {
-      const body = { lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
+      const body = { code: (state as any)?.code, lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (d && d.ok) setHmReload((n) => n + 1);

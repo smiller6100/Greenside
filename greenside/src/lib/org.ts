@@ -14,6 +14,12 @@ export type OrgView = {
   role: OrgRole;
 };
 
+// Platform-owner only (server-enforced): provision/open the permanent GSS Test Golf Club sandbox.
+export async function ensureTestClub(): Promise<{ ok: boolean; orgId?: string; created?: boolean; error?: string }> {
+  try { return await (await fetch("/api/org/test-club", { method: "POST", headers: hj() })).json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
 export async function createOrg(name: string): Promise<{ ok: boolean; orgId?: string; error?: string }> {
   try { const r = await fetch("/api/org/create", { method: "POST", headers: hj(), body: JSON.stringify({ name }) }); return await r.json(); }
   catch { return { ok: false, error: "Couldn't reach the server." }; }

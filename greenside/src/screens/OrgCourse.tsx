@@ -3,7 +3,7 @@ import { ChevronLeft, Copy, Check, Shield, Users, RotateCcw, KeyRound, LogOut } 
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, type OrgView, type OrgRole,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, type OrgView, type OrgRole,
 } from "../lib/org";
 
 const ROLES: OrgRole[] = ["admin", "manager", "proshop", "viewer"];
@@ -78,6 +78,7 @@ export default function OrgCourse() {
   const startTransfer = async (accountId: string) => { if (!selected) return; await transferInitiate(selected, accountId); setMsg("Transfer offered — it applies once they accept and you confirm."); };
   const applyTransfer = async () => { if (!selected) return; const r = await transferApply(selected); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); open(selected); };
   const doReset = async () => { if (!selected) return; const r = await resetTestOrg(selected); setMsg(r.ok ? "Sandbox reset." : "Reset is only available on the test club."); open(selected); };
+  const setupTestClub = async () => { const r = await ensureTestClub(); if (r.ok && r.orgId) { await loadMine(); open(r.orgId); } else setMsg(r.error || "Only a platform owner can set up the test club."); };
   const genCodes = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password first (in your profile) to use recovery codes."); };
   const signOutOthers = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
@@ -116,6 +117,11 @@ export default function OrgCourse() {
             <div className="field"><span>Join with an invite</span>
               <input className="dash-pw" style={{ margin: 0 }} value={joinStr} onChange={(e) => setJoinStr(e.target.value)} placeholder="Paste the invite (organization~code)" onKeyDown={(e) => e.key === "Enter" && doJoin()} />
               <button className="ghostbtn" onClick={doJoin} style={{ marginTop: 8 }}>Join</button>
+            </div>
+
+            <div className="field"><span>Platform owner</span>
+              <p className="hint" style={{ margin: "0 0 8px" }}>Set up or open the permanent GSS Test Golf Club — a sandbox that uses the real system but never touches live data.</p>
+              <button className="ghostbtn" onClick={setupTestClub}><Shield size={15} style={{ marginRight: 6 }} />Set up / open the test club</button>
             </div>
 
             {/* -------- Account security (recovery codes + global sign-out) -------- */}

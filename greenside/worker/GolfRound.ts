@@ -9,7 +9,8 @@ export interface Env {
   ACCOUNT_CRED: DurableObjectNamespace;
   RATE_LIMIT?: DurableObjectNamespace;
   ORG?: DurableObjectNamespace;
-  COURSE_MGMT?: string; // feature flag: "1" enables course-management (org) routes; otherwise dark
+  COURSE_MGMT?: string;      // access mode: "pilot" | "ga" enables org routes; anything else = dark
+  PLATFORM_OWNERS?: string;  // comma-separated account ids allowed to provision the test club
   GOLFCORE_KEY?: string;
   ASSETS: Fetcher;
   GOLF_API_KEY?: string;
