@@ -174,6 +174,12 @@ defined and recorded with each result; revise upward when evidence establishes a
 - **Competitive gaps to remediate:** the ≥3 shortfalls above in committed areas.
 - **Future opportunities (not committed):** advanced multi-round tournaments, payments, pace-of-play depth, AutoMapper as a product.
 - **Deliberately excluded for now:** anything requiring new recurring cost, paid competitor subscriptions, or a new phase without owner authorization.
+- **Payments / financials — owner-deferred (2026-12-05).** No payment processing, billing, financial
+  handling, or pricing enforcement is built or wired now. The architecture must stay **payment-ready**:
+  keep a clean seam (e.g. an org-level entitlement/plan flag and event registration that could later
+  carry a fee) so payments can be added without reworking accounts, outings, or leagues — but build no
+  processor integration, no money movement, and no financial data storage until the owner decides to.
+  Online registration ships as free sign-up; Stripe-style paid registration is a later, separate step.
 - Do not auto-add every competitor feature; do not quietly downgrade a committed capability to declare a phase complete.
 
 ## Changelog
@@ -181,3 +187,5 @@ defined and recorded with each result; revise upward when evidence establishes a
 - 2026-12-05 — Initial version. Standard, rating scale, dimensions, and three product-area scorecards
   established. Squabbit and Golf Genius verified from current sources; all other competitors marked
   [UNVERIFIED] pending validation. GSS ratings self-assessed from the codebase.
+- 2026-12-05 — Recorded owner decision: payments/financials deferred; architecture to remain
+  payment-ready (clean seam) with no processor, money movement, or financial data for now.
