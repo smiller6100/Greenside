@@ -1790,11 +1790,14 @@ export default {
       const outings = (view.events || []).filter((e: any) => e.type === "outing");
       const rounds = await Promise.all(outings.map(async (e: any) => {
         try {
-          const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code))).fetch("https://do/");
+          const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
+          const rr = await stub.fetch("https://do/");
           if (!rr.ok) return null;
           const st: any = await rr.json();
           if (String(st.orgId || "") !== orgId) return null; // resource-level ownership check
-          return { code: e.code, name: e.name, outing: true, env: e.env, state: st };
+          let positions: Record<string, any> = {};
+          try { positions = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {}; } catch { /* */ }
+          return { code: e.code, name: e.name, outing: true, env: e.env, state: st, positions };
         } catch { return null; }
       }));
       return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) });

@@ -1,27 +1,26 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
-import { ChevronLeft, RotateCcw, Lock, Search } from "lucide-react";
+import { ChevronLeft, RotateCcw, Shield } from "lucide-react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import type { Green, GroupDot } from "../components/CourseMap";
+import { getAccount, authHeaders } from "../lib/account";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 // Stable palette for group dots on the map (cycled). Chosen to read against the fairway-green board.
 const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
 const FRESH_MS = 15 * 60 * 1000; // a fix older than this is "stale" (group may have left or lost signal)
 
-// Pro-shop live field board. Password-gated. Pick a course and watch every group out on it right
-// now — casual walk-ons and outings alike — with scores, the hole each group is on, a pace flag,
-// and a live course map with a dot per group (from opt-in GPS shares, saved hole map as basemap).
+// Pro-shop live field board — ORGANIZATION-scoped. A signed-in staff member picks one of their
+// organizations and watches that org's OWN outings live (scores, pace, GPS dots). It never shows
+// other organizations' events or unrelated private rounds that merely share the geographic course.
 export default function Clubhouse() {
-  const [authed, setAuthed] = useState(false);
-  const [pw, setPw] = useState("");
-  const [authMsg, setAuthMsg] = useState("");
-  const keyRef = useRef(""); // validated admin key, sent on each poll
+  const acct = getAccount();
+  const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [orgId, setOrgId] = useState("");
+  const orgRef = useRef("");
+  const [orgName, setOrgName] = useState("");
 
-  const [cQuery, setCQuery] = useState("");
-  const [cResults, setCResults] = useState<any[]>([]);
-  const [course, setCourse] = useState<{ name: string; where: string; lat: number; lng: number } | null>(null);
-  const courseRef = useRef<{ lat: number; lng: number } | null>(null);
-  const [cMsg, setCMsg] = useState("");
+  const [course, setCourse] = useState<{ lat: number; lng: number } | null>(null); // derived map center
+  const greensFor = useRef("");
 
   const [rounds, setRounds] = useState<any[]>([]);
   const [greens, setGreens] = useState<Green[]>([]);
@@ -32,33 +31,34 @@ export default function Clubhouse() {
 
   const goHome = () => { location.hash = ""; };
 
-  const checkPw = async () => {
-    setAuthMsg("");
-    try {
-      const r = await fetch("/api/admin/check", { method: "POST", headers: { "x-admin-key": pw } });
-      const d = await r.json();
-      if (d.ok) { keyRef.current = pw; setAuthed(true); }
-      else setAuthMsg(d.configured === false ? "Admin password isn't set up yet." : "Wrong password.");
-    } catch { setAuthMsg("Couldn't reach the server."); }
-  };
-
   useEffect(() => {
-    if (course || cQuery.trim().length < 2) { setCResults([]); return; }
-    const t = setTimeout(async () => {
-      try { const r = await fetch(`/api/courses/search?q=${encodeURIComponent(cQuery.trim())}`); const d = await r.json(); setCResults(d.courses || []); } catch { /* */ }
-    }, 250);
-    return () => clearTimeout(t);
-  }, [cQuery, course]);
+    if (!acct) return;
+    (async () => { try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); } catch { /* */ } })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const poll = async () => {
-    const c = courseRef.current; if (!c) return;
+    const id = orgRef.current; if (!id) return;
     setLoading(true);
     try {
-      const r = await fetch(`/api/clubhouse?lat=${c.lat}&lng=${c.lng}`, { headers: { "x-admin-key": keyRef.current } });
-      if (r.ok) { const d = await r.json(); setRounds(d.rounds || []); setUpdated(Date.now()); }
+      const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
+      if (r.ok) {
+        const d: any = await r.json();
+        setRounds(d.rounds || []); setUpdated(Date.now());
+        // Derive a map center from the first event that carries coordinates; load its hole map once.
+        const withCoord = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
+        if (withCoord) {
+          const lat = withCoord.state.lat, lng = withCoord.state.lng;
+          setCourse({ lat, lng });
+          const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+          if (greensFor.current !== key) { greensFor.current = key; fetchGreens(lat, lng); }
+        } else { setCourse(null); }
+      }
     } catch { /* */ }
     setLoading(false);
   };
+
+  const pickOrg = (o: any) => { setOrgId(o.orgId); orgRef.current = o.orgId; setOrgName(o.name || o.orgId); setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); greensFor.current = ""; poll(); };
 
   // The saved hole map gives us each hole's tee and green — greens draw as markers, and tees let us
   // place a group at the hole it's on even when no one is sharing GPS (inferred from the scorecard).
@@ -78,24 +78,12 @@ export default function Clubhouse() {
     } catch { setGreens([]); setHolePos({}); setHolesGeo([]); }
   };
 
-  const pickCourse = async (hit: any) => {
-    setCMsg("");
-    try {
-      const r = await fetch(`/api/courses/${hit.id}`); const d = await r.json();
-      const lat = d.lat ?? hit.lat, lng = d.lng ?? hit.lng;
-      if (lat == null || lng == null) { setCMsg("That course has no location yet — start a round there once so it gets placed on the map."); return; }
-      const c = { name: d.name || hit.name, where: d.where || hit.where || "", lat, lng };
-      setCourse(c); courseRef.current = { lat, lng }; setCResults([]); setCQuery("");
-      fetchGreens(lat, lng);
-      poll();
-    } catch { setCMsg("Couldn't load that course."); }
-  };
-
   useEffect(() => {
-    if (!authed || !course) return;
+    if (!acct || !orgId) return;
     const id = setInterval(poll, 20000);
     return () => clearInterval(id);
-  }, [authed, course]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId]);
 
   const paceOf = (expected: number, thru: number) => {
     const b = expected - thru;
@@ -104,17 +92,15 @@ export default function Clubhouse() {
     return { label: "On pace", cls: "onpace" };
   };
 
-  // ---------- Gate ----------
-  if (!authed) {
+  // ---------- Gate: a signed-in Greenside account (no shared password) ----------
+  if (!acct) {
     return (
       <div className="gs"><div className="frame home">
         <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Clubhouse board</h2><span /></header>
         <div className="panel">
-          <div className="dash-lock"><Lock size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Enter the clubhouse password to continue.</p>
-          <input className="dash-pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" onKeyDown={(e) => e.key === "Enter" && checkPw()} />
-          {authMsg && <p className="err">{authMsg}</p>}
-          <button className="primary" onClick={checkPw}>Unlock</button>
+          <div className="dash-lock"><Shield size={22} /></div>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in with your Greenside account to open your organization's board. Set up a course organization under Course management first.</p>
+          <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>
     );
@@ -178,29 +164,29 @@ export default function Clubhouse() {
       <header className="dash-head">
         <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
         <h2>Clubhouse board</h2>
-        {course ? <button className="backbtn" onClick={poll} aria-label="refresh"><RotateCcw size={17} className={loading ? "spin" : ""} /></button> : <span />}
+        {orgId ? <button className="backbtn" onClick={poll} aria-label="refresh"><RotateCcw size={17} className={loading ? "spin" : ""} /></button> : <span />}
       </header>
 
       <div className="panel">
-        {!course ? (
+        {!orgId ? (
           <>
-            <div className="field"><span>Your course</span>
-              <div className="searchbox"><Search size={16} className="si" /><input value={cQuery} onChange={(e) => setCQuery(e.target.value)} placeholder="Search for your course" /></div>
-              {cResults.length > 0 && (
-                <div className="hitlist">{cResults.slice(0, 6).map((h) => (
-                  <button key={h.id} className="hit" onClick={() => pickCourse(h)}><b>{h.name}</b>{h.where ? <em>{h.where}</em> : null}</button>
+            <div className="field"><span>Your organization</span>
+              {myOrgs.length === 0 ? (
+                <p className="hint">You're not a member of any organization yet. Create or join one under Course management, then your board appears here.</p>
+              ) : (
+                <div className="cards">{myOrgs.map((o) => (
+                  <button key={o.orgId} className="ghostbtn" style={{ display: "flex", justifyContent: "space-between", width: "100%" }} onClick={() => pickOrg(o)}><span>{o.name || o.orgId}</span><span className="badge">{o.role}</span></button>
                 ))}</div>
               )}
-              {cMsg && <p className="err">{cMsg}</p>}
-              <p className="hint" style={{ marginTop: 12 }}>Pick your course once. From then on this board shows every group out there — walk-ons, leagues, and outings — live.</p>
+              <p className="hint" style={{ marginTop: 12 }}>This board shows only your organization's own outings — live scores, pace, and GPS dots.</p>
             </div>
           </>
         ) : (
           <>
             <div className="dash-meta">
-              <div className="dm-title">{course.name}</div>
-              <div className="dm-sub">{course.where}{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
-              <button className="linkbtn" style={{ marginTop: 6 }} onClick={() => { setCourse(null); courseRef.current = null; setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCQuery(""); }}>← Change course</button>
+              <div className="dm-title">{orgName}</div>
+              <div className="dm-sub">Live field board{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
+              <button className="linkbtn" style={{ marginTop: 6 }} onClick={() => { setOrgId(""); orgRef.current = ""; setOrgName(""); setCourse(null); setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); greensFor.current = ""; }}>← Change organization</button>
             </div>
 
             <div className="ch-tiles">
@@ -209,12 +195,14 @@ export default function Clubhouse() {
               <div className="ch-tile"><b>{liveCount}</b><span>live on GPS</span></div>
             </div>
 
-            <div className="ch-map">
-              <Suspense fallback={<div className="cm-gl-load"><span className="spin sm" /> Loading course map…</div>}>
-                <CourseMapGL center={{ lat: course.lat, lng: course.lng }} greens={greens} groups={dots} holes={holesGeo} />
-              </Suspense>
-              {dots.length === 0 && <p className="hint" style={{ textAlign: "center", marginTop: 6 }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed on it. Open a round here once to build it." : "No groups out on the course right now."}</p>}
-            </div>
+            {course && (
+              <div className="ch-map">
+                <Suspense fallback={<div className="cm-gl-load"><span className="spin sm" /> Loading course map…</div>}>
+                  <CourseMapGL center={{ lat: course.lat, lng: course.lng }} greens={greens} groups={dots} holes={holesGeo} />
+                </Suspense>
+                {dots.length === 0 && <p className="hint" style={{ textAlign: "center", marginTop: 6 }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed on it. Open a round here once to build it." : "No groups out on the course right now."}</p>}
+              </div>
+            )}
 
             {views.length === 0 ? (
               <p className="hint" style={{ textAlign: "center", marginTop: 20 }}>No groups are out on this course right now. Rounds show up here the moment someone starts one.</p>

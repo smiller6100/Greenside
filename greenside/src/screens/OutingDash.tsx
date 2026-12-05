@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, RotateCcw, Lock, Search, Copy, Check } from "lucide-react";
+import { ChevronLeft, RotateCcw, Shield, Search, Copy, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { computeStandings, fmtToPar } from "../lib/golf";
+import { getAccount, authHeaders } from "../lib/account";
 
 type Hole = { num: number; par: number; yards: number; si: number };
 type Tee = { name: string; total: number; holes: Hole[] };
@@ -11,10 +12,10 @@ type PickedCourse = { name: string; where: string; lat: number | null; lng: numb
 // play. Attendees join their own foursome by QR/code (built below). v1 pace is a thru-vs-elapsed
 // estimate; live GPS comes later.
 export default function OutingDash() {
-  const [authed, setAuthed] = useState(false);
-  const [pw, setPw] = useState("");
-  const [authMsg, setAuthMsg] = useState("");
+  const acct = getAccount();
   const [mode, setMode] = useState<"new" | "watch">("new");
+  const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [orgId, setOrgId] = useState(""); // "" = independent / one-off outing (no organization)
 
   // Watch / load existing
   const [code, setCode] = useState("");
@@ -39,16 +40,6 @@ export default function OutingDash() {
 
   const goHome = () => { location.hash = ""; };
 
-  const checkPw = async () => {
-    setAuthMsg("");
-    try {
-      const r = await fetch("/api/admin/check", { method: "POST", headers: { "x-admin-key": pw } });
-      const d = await r.json();
-      if (d.ok) setAuthed(true);
-      else setAuthMsg(d.configured === false ? "Admin password isn't set up yet." : "Wrong password.");
-    } catch { setAuthMsg("Couldn't reach the server."); }
-  };
-
   const load = async (c: string) => {
     const cc = c.trim().toUpperCase();
     if (!cc) return;
@@ -63,10 +54,12 @@ export default function OutingDash() {
   const start = () => { codeRef.current = code.trim().toUpperCase(); load(codeRef.current); };
 
   useEffect(() => {
-    if (!authed) return;
+    if (!acct) return;
+    (async () => { try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); } catch { /* */ } })();
     const id = setInterval(() => { if (codeRef.current) load(codeRef.current); }, 15000);
     return () => clearInterval(id);
-  }, [authed]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Course search for the builder (mirrors Home).
   useEffect(() => {
@@ -106,10 +99,12 @@ export default function OutingDash() {
       catalogHoles: cCourse.holes, catalogTees: cCourse.tees, players: [],
     };
     try {
-      const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const url = orgId ? `/api/org/${orgId}/outing` : "/api/round";
+      const headers = orgId ? { ...authHeaders(), "content-type": "application/json" } : { "content-type": "application/json" };
+      const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
+      const d: any = await r.json();
       if (d.code) { codeRef.current = d.code; await load(d.code); setMode("watch"); }
-      else setCMsg("Couldn't create the outing.");
+      else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : "Couldn't create the outing.");
     } catch { setCMsg("Couldn't create the outing."); }
     setCreating(false);
   };
@@ -118,17 +113,15 @@ export default function OutingDash() {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(""), 1400); } catch { /* */ }
   };
 
-  // ---------- Gate ----------
-  if (!authed) {
+  // ---------- Gate: a signed-in Greenside account (no shared password) ----------
+  if (!acct) {
     return (
       <div className="gs"><div className="frame home">
         <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
         <div className="panel">
-          <div className="dash-lock"><Lock size={22} /></div>
-          <p className="hint" style={{ textAlign: "center" }}>Enter the organizer password to continue.</p>
-          <input className="dash-pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" onKeyDown={(e) => e.key === "Enter" && checkPw()} />
-          {authMsg && <p className="err">{authMsg}</p>}
-          <button className="primary" onClick={checkPw}>Unlock</button>
+          <div className="dash-lock"><Shield size={22} /></div>
+          <p className="hint" style={{ textAlign: "center" }}>Sign in with your Greenside account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
+          <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button>
         </div>
       </div></div>
     );
@@ -182,6 +175,14 @@ export default function OutingDash() {
               <>
                 <div className="field"><span>Outing name</span>
                   <input className="dash-pw" style={{ margin: 0 }} value={cTitle} onChange={(e) => setCTitle(e.target.value)} placeholder="e.g. Riverside Charity Scramble" />
+                </div>
+
+                <div className="field"><span>Organizer</span>
+                  <select className="dash-pw" style={{ margin: 0 }} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+                    <option value="">Just me (one-off outing)</option>
+                    {myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}
+                  </select>
+                  <p className="hint" style={{ margin: "6px 0 0" }}>{orgId ? "This outing is owned by the organization and appears on its board." : "A one-off outing you run yourself — no organization needed."}</p>
                 </div>
 
                 <div className="field"><span>Course</span>
