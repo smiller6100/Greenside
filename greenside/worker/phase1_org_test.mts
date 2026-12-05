@@ -35,7 +35,7 @@ function makeNamespace(DOClass: any, env: any) {
   };
 }
 function makeEnv() {
-  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null };
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null, COURSE_MGMT: "1" };
   env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
   env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
   env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
@@ -223,6 +223,17 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   const g2: any = await (await call(env, `/api/org/${o2.orgId}/get`, { headers: H(u) })).json();
   eq(g1.org.name, "One", "member sees org One correctly"); eq(g2.org.name, "Two", "member sees org Two correctly");
   eq(g1.role, "owner", "role is per-org (One)"); eq(g2.role, "owner", "role is per-org (Two)");
+}
+
+// =============================================================== feature flag defaults closed
+{
+  const env: any = { ADMIN_KEY: "ADMINKEY", AI: null, ASSETS: null }; // no COURSE_MGMT
+  env.USER_PROFILE = makeNamespace(UserProfile, env); env.ACCOUNT_CRED = makeNamespace(AccountCred, env);
+  env.COURSE_CATALOG = makeNamespace(CourseCatalog, env); env.GOLF_ROUND = makeNamespace(GolfRound, env);
+  env.LEAGUE = makeNamespace(League, env); env.CUP_EVENT = makeNamespace(CupEvent, env);
+  env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
+  const u = await newAccount(env);
+  eq((await post(env, "/api/org/create", { name: "x" }, H(u))).status, 503, "org routes are dark when COURSE_MGMT flag is off (controlled rollout)");
 }
 
 // =============================================================== existing Ryder Cup regression (unchanged)

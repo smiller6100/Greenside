@@ -1343,7 +1343,7 @@ export default {
       // Ensure the permanent sandbox org "GSS Test Golf Club" (env=test), owned by the given account.
       // Uses the SAME Organization infrastructure as real customers; platform-admin gated.
       if (path === "/api/admin/test-org" && request.method === "POST") {
-        if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+        if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
         const b = await request.json<any>().catch(() => ({}));
         const owner = String(b.ownerAccountId || "");
         if (!owner) return Response.json({ ok: false, error: "ownerAccountId required" });
@@ -1749,7 +1749,7 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     if (path === "/api/org/create" && request.method === "POST") {
-      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const b = await request.json<any>().catch(() => ({}));
       const orgId = "o_" + genCode(12);
@@ -1765,7 +1765,7 @@ export default {
     // outings. (Minimum integration — not the full Phase 2 wizard.)
     const ocreate = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing$/);
     if (ocreate && request.method === "POST") {
-      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = ocreate[1];
       const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
@@ -1782,7 +1782,7 @@ export default {
     // course. Read-only; resource-level check that each round actually belongs to this org.
     const oboard = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/board$/);
     if (oboard && request.method === "GET") {
-      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = oboard[1];
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
@@ -1806,7 +1806,7 @@ export default {
     // View one org-owned outing (read-only), with a resource-level ownership check.
     const oview = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)$/);
     if (oview && request.method === "GET") {
-      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = oview[1], code = oview[2].toUpperCase();
       const mem: any = await (await orgStub(orgId).fetch(`https://do/member?accountId=${encodeURIComponent(a.id)}`)).json();
@@ -1820,7 +1820,7 @@ export default {
 
     const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|event-add|reset)$/);
     if (om) {
-      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      if (!env.ORG || env.COURSE_MGMT !== "1") return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = om[1], action = om[2];
       if (action === "get" && request.method === "GET") {
