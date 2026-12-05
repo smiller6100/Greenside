@@ -66,6 +66,13 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, role: members[id] || null });
     }
 
+    // Worker-internal meta + the actor's live role, so a route can both authorize an action and read
+    // the org's env (to stamp child resources) in one call. Authoritative; no cache.
+    if (path.endsWith("/meta")) {
+      const id = url.searchParams.get("accountId") || "";
+      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null });
+    }
+
     // Read the dashboard view — any member may view.
     if (path.endsWith("/get")) {
       const role = members[this.actor(request)];

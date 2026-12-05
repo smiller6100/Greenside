@@ -13,7 +13,7 @@ import {
   genCode, hashPassword, verifyPassword, needsRehash,
   genRecoveryCodeSet, hashRecoveryCode,
 } from "./security";
-import { normEnv } from "./org";
+import { normEnv, can } from "./org";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -843,6 +843,47 @@ function coverageReport(map: any): any {
   return rep;
 }
 
+// Create a round/outing GolfRound and wire up its catalog registrations. Shared by the public
+// /api/round route and the org-scoped outing route. An outing stamped env="test" is kept OUT of the
+// public near-course field index and the usage analytics, so sandbox activity never contaminates
+// real data — isolation enforced here in the actual creation path, not only via helpers.
+async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{ code: string; adminToken: string }> {
+  const code = genCode();
+  const adminToken = genCode(20);
+  const isTest = normEnv(cfg.env) === "test";
+  let lat = cfg.lat, lng = cfg.lng;
+  if ((lat == null || lng == null) && cfg.courseName) {
+    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
+  }
+  const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+  await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null }) });
+  // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
+  if (!isTest) {
+    const players = Array.isArray(cfg.players) ? cfg.players.length : 0;
+    ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "round" }) }).catch(() => {}));
+    if (players) ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "players", n: players }) }).catch(() => {}));
+  }
+  if (cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
+    try {
+      const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
+      const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
+      await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null }) });
+    } catch { /* non-fatal */ }
+  }
+  // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never
+  // added, so they can't surface on the public/admin field view.
+  if (!isTest && lat != null && lng != null) {
+    const ck = `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
+    ctx.waitUntil(catalog(env).fetch("https://do/field/add", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, coordkey: ck, name: cfg.name || cfg.courseName || "", outing: !!cfg.outing }) }).catch(() => {}));
+  }
+  if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
+    ctx.waitUntil(holeMapPersist(env, lat, lng, cfg.course.length).catch(() => {}));
+  }
+  return { code, adminToken };
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -1430,39 +1471,8 @@ export default {
     // ---- Create a round (and save its course to the catalog) ----
     if (path === "/api/round" && request.method === "POST") {
       const cfg = await request.json<any>();
-      const code = genCode();
-      const adminToken = genCode(20);
-      let lat = cfg.lat, lng = cfg.lng;
-      // A freshly scanned or name-only course has no coordinates. Geocode from the name (town helps but
-      // isn't required) so the round — and the saved course — gets a hole map automatically, no admin step.
-      if ((lat == null || lng == null) && cfg.courseName) {
-        try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
-      }
-      const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
-      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, lat, lng }) });
-      // Usage counters (fire-and-forget).
-      const players = Array.isArray(cfg.players) ? cfg.players.length : 0;
-      ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "round" }) }).catch(() => {}));
-      if (players) ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "players", n: players }) }).catch(() => {}));
-      if (cfg.courseName && Array.isArray(cfg.course) && cfg.course.length) {
-        try {
-          const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
-          const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
-          await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null }) });
-        } catch { /* non-fatal */ }
-      }
-      // Register the round at its course so the clubhouse board can see it among the whole field.
-      if (lat != null && lng != null) {
-        const ck = `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
-        ctx.waitUntil(catalog(env).fetch("https://do/field/add", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code, coordkey: ck, name: cfg.name || cfg.courseName || "", outing: !!cfg.outing }) }).catch(() => {}));
-      }
-      // Pre-warm the hole map so it's cached before the group reaches the first tee. Fire-and-forget
-      // with the same coords/hole-count the round screen will request, so it lands on the same cache key.
-      if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
-        ctx.waitUntil(holeMapPersist(env, lat, lng, cfg.course.length).catch(() => {}));
-      }
+      // Public/independent path: never org-owned and never test — those only come via org routes.
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod" });
       return Response.json({ code, adminToken });
     }
 
@@ -1482,7 +1492,8 @@ export default {
           const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(r.code)));
           const rr = await stub.fetch("https://do/");
           if (!rr.ok) return null;
-          const st = await rr.json();
+          const st: any = await rr.json();
+          if (st && st.env === "test") return null; // defense-in-depth: sandbox rounds never surface here
           let positions: Record<string, any> = {};
           try { positions = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {}; } catch { /* */ }
           return { code: r.code, name: r.name, outing: !!r.outing, state: st, positions };
@@ -1746,6 +1757,62 @@ export default {
       if (!r.ok) return Response.json({ ok: false, error: "create failed" });
       await a.stub.fetch("https://do/orgs", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ add: { orgId, name: String(b.name || "Organization").slice(0, 80), role: "owner" } }) });
       return Response.json({ ok: true, orgId, role: "owner" });
+    }
+
+    // Create an outing OWNED by an organization. The Org DO reports the actor's live role + the org's
+    // env; the Worker applies the pure manageEvents policy, creates the outing stamped with the org id
+    // + env, then idempotently adds it to the org's event index. A test org only ever makes test
+    // outings. (Minimum integration — not the full Phase 2 wizard.)
+    const ocreate = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing$/);
+    if (ocreate && request.method === "POST") {
+      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = ocreate[1];
+      const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+      if (!can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const cfg = await request.json<any>().catch(() => ({}));
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
+      // Idempotent index — re-adding the same code is a no-op, so a retry can't duplicate or orphan it.
+      await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code, name: cfg.name || cfg.courseName || "Outing" }) }).catch(() => {});
+      return Response.json({ ok: true, code, adminToken, env: meta.env });
+    }
+
+    // Org-scoped live board: ONLY this org's own events, never every private round at the geographic
+    // course. Read-only; resource-level check that each round actually belongs to this org.
+    const oboard = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/board$/);
+    if (oboard && request.method === "GET") {
+      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = oboard[1];
+      const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
+      if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const outings = (view.events || []).filter((e: any) => e.type === "outing");
+      const rounds = await Promise.all(outings.map(async (e: any) => {
+        try {
+          const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code))).fetch("https://do/");
+          if (!rr.ok) return null;
+          const st: any = await rr.json();
+          if (String(st.orgId || "") !== orgId) return null; // resource-level ownership check
+          return { code: e.code, name: e.name, outing: true, env: e.env, state: st };
+        } catch { return null; }
+      }));
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) });
+    }
+
+    // View one org-owned outing (read-only), with a resource-level ownership check.
+    const oview = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)$/);
+    if (oview && request.method === "GET") {
+      if (!env.ORG) return Response.json({ ok: false, error: "org service unavailable" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = oview[1], code = oview[2].toUpperCase();
+      const mem: any = await (await orgStub(orgId).fetch(`https://do/member?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!can(mem.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/");
+      if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const st: any = await rr.json();
+      if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      return Response.json({ ok: true, state: st });
     }
 
     const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|event-add|reset)$/);

@@ -42,7 +42,9 @@ function makeEnv() {
   env.RATE_LIMIT = makeNamespace(RateLimit, env); env.ORG = makeNamespace(Organization, env);
   return env;
 }
-const ctx = { waitUntil() {}, passThroughOnException() {} };
+const pending: Promise<any>[] = [];
+const ctx = { waitUntil(p: any) { pending.push(Promise.resolve(p).catch(() => {})); }, passThroughOnException() {} };
+const drain = async () => { while (pending.length) { await Promise.allSettled(pending.splice(0)); } };
 const call = (env: any, path: string, init?: any) => worker.fetch(new Request("https://gss.local" + path, init), env, ctx);
 const post = (env: any, path: string, body: any, headers: any = {}) => call(env, path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 const H = (a: any) => ({ "x-account-id": a.accountId, "x-account-secret": a.secret });
@@ -144,6 +146,83 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   eq((await post(env, "/api/org/" + real.orgId + "/reset", {}, H(sam))).status, 403, "reset refused on a prod org (server-enforced)");
   // Non-admin cannot ensure/own the test org via the admin route.
   eq((await post(env, "/api/admin/test-org", { ownerAccountId: sam.accountId }, {})).status, 401, "test-org ensure requires platform admin key");
+}
+
+// =============================================================== org-owned outings + board scoping
+{
+  const env = makeEnv();
+  const a = await newAccount(env); const b = await newAccount(env);
+  const orgA: any = await (await post(env, "/api/org/create", { name: "A Club" }, H(a))).json();
+  const orgB: any = await (await post(env, "/api/org/create", { name: "B Club" }, H(b))).json();
+  // Owner (manageEvents) can create an org outing; it's stamped + indexed.
+  const out: any = await (await post(env, `/api/org/${orgA.orgId}/outing`, { name: "Member-Guest" }, H(a))).json();
+  ok(out.ok && out.code && out.adminToken, "org outing created with a per-outing organizer token");
+  const boardA: any = await (await call(env, `/api/org/${orgA.orgId}/board`, { headers: H(a) })).json();
+  ok(boardA.ok && boardA.rounds.some((r: any) => r.code === out.code), "org board shows the org's own outing");
+  // Cross-org isolation: B cannot see or open A's outing/board.
+  eq((await call(env, `/api/org/${orgA.orgId}/board`, { headers: H(b) })).status, 403, "org A board is not visible to org B owner");
+  eq((await call(env, `/api/org/${orgA.orgId}/outing/${out.code}`, { headers: H(b) })).status, 403, "org A outing is not viewable by org B owner");
+  ok((await (await call(env, `/api/org/${orgA.orgId}/outing/${out.code}`, { headers: H(a) })).json()).ok, "org A owner can view its own outing");
+  // B's board doesn't contain A's outing.
+  const boardB: any = await (await call(env, `/api/org/${orgB.orgId}/board`, { headers: H(b) })).json();
+  ok(boardB.ok && !boardB.rounds.some((r: any) => r.code === out.code), "org B board excludes org A's outing");
+}
+
+// =============================================================== manageEvents enforced at the resource
+{
+  const env = makeEnv();
+  const owner = await newAccount(env); const viewer = await newAccount(env);
+  const org: any = await (await post(env, "/api/org/create", { name: "Perm" }, H(owner))).json();
+  const inv: any = await (await post(env, `/api/org/${org.orgId}/invite`, { role: "viewer" }, H(owner))).json();
+  await post(env, `/api/org/${org.orgId}/accept`, { code: inv.code }, H(viewer));
+  eq((await post(env, `/api/org/${org.orgId}/outing`, { name: "x" }, H(viewer))).status, 403, "viewer cannot create an org outing (enforced at the resource route)");
+  // Revoke a manager and confirm the next privileged request is refused immediately.
+  const mgr = await newAccount(env);
+  const inv2: any = await (await post(env, `/api/org/${org.orgId}/invite`, { role: "manager" }, H(owner))).json();
+  await post(env, `/api/org/${org.orgId}/accept`, { code: inv2.code }, H(mgr));
+  ok((await (await post(env, `/api/org/${org.orgId}/outing`, { name: "ok" }, H(mgr))).json()).ok, "manager can create before revocation");
+  await post(env, `/api/org/${org.orgId}/revoke`, { accountId: mgr.accountId }, H(owner));
+  eq((await post(env, `/api/org/${org.orgId}/outing`, { name: "no" }, H(mgr))).status, 403, "revoked manager is refused on the very next request (no cached role)");
+}
+
+// =============================================================== test classification propagates to child resources
+// (The near-course field board itself is backed by CourseCatalog's SQLite, which the in-memory harness
+// doesn't model; its env filter + the skip-field-add-for-test path are verified on-runtime. Here we
+// verify the enforceable property this harness CAN check: the env tag propagates to the actual outing
+// state, which is what both isolation mechanisms key off.)
+{
+  const env = makeEnv();
+  const sam = await newAccount(env);
+  await post(env, "/api/admin/test-org", { ownerAccountId: sam.accountId }, { "x-admin-key": "ADMINKEY" });
+  const testOut: any = await (await post(env, "/api/org/gss-test-club/outing", { name: "Sandbox" }, H(sam))).json();
+  const tv: any = await (await call(env, `/api/org/gss-test-club/outing/${testOut.code}`, { headers: H(sam) })).json();
+  eq(tv.state?.env, "test", "a test-org outing's state is stamped env=test (what the public-board filter and skip-index path key off)");
+  // A real org's outing is stamped prod.
+  const realOrg: any = await (await post(env, "/api/org/create", { name: "Real Club" }, H(sam))).json();
+  const realOut: any = await (await post(env, `/api/org/${realOrg.orgId}/outing`, { name: "Real Outing" }, H(sam))).json();
+  const rv: any = await (await call(env, `/api/org/${realOrg.orgId}/outing/${realOut.code}`, { headers: H(sam) })).json();
+  eq(rv.state?.env, "prod", "a real org outing's state is stamped env=prod");
+}
+
+// =============================================================== legacy / independent outing still works
+{
+  const env = makeEnv();
+  const r: any = await (await post(env, "/api/round", { name: "Buddies Trip" })).json();
+  ok(r.code && r.adminToken, "independent /api/round still returns a code + per-outing organizer token (no org required)");
+  const read = await call(env, `/api/round/${r.code}`);
+  eq(read.status, 200, "an independent outing is readable by its code (public leaderboard)");
+}
+
+// =============================================================== multi-org account switches safely
+{
+  const env = makeEnv();
+  const u = await newAccount(env);
+  const o1: any = await (await post(env, "/api/org/create", { name: "One" }, H(u))).json();
+  const o2: any = await (await post(env, "/api/org/create", { name: "Two" }, H(u))).json();
+  const g1: any = await (await call(env, `/api/org/${o1.orgId}/get`, { headers: H(u) })).json();
+  const g2: any = await (await call(env, `/api/org/${o2.orgId}/get`, { headers: H(u) })).json();
+  eq(g1.org.name, "One", "member sees org One correctly"); eq(g2.org.name, "Two", "member sees org Two correctly");
+  eq(g1.role, "owner", "role is per-org (One)"); eq(g2.role, "owner", "role is per-org (Two)");
 }
 
 // =============================================================== existing Ryder Cup regression (unchanged)
