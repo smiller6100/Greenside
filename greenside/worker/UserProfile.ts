@@ -37,6 +37,15 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true, name, rounds: rounds.slice(0, 10) });
     }
 
+    // Worker-internal: return the authoritative secret. Used by the Worker to (a) reconcile a stale
+    // AccountCred secret cache on login so a half-finished rotation never hands out a dead secret, and
+    // (b) drive a recovery rotation. Reachable only by the Worker (DOs are not publicly addressable) —
+    // the same trust basis on which AccountCred already returns the secret to the Worker.
+    if (path.endsWith("/currentsecret")) {
+      const secret = (await this.ctx.storage.get<string>("secret")) || "";
+      return Response.json({ ok: true, secret });
+    }
+
     // Everything below requires the right secret.
     const secret = await this.ctx.storage.get<string>("secret");
     if (!secret || request.headers.get("x-secret") !== secret) return new Response("Unauthorized", { status: 401 });

@@ -15,7 +15,7 @@ import { matchRecoveryCode } from "./security";
 //   • /setsecret — update the stored session-secret copy (used by credential rotation / recovery).
 //   • recovery — per-account one-time recovery-code HASHES (never the codes); single-use, atomic
 //     redemption here in the DO so it can't race; regenerating replaces the whole set.
-type RecoveryEntry = { hash: string; used: boolean };
+type RecoveryEntry = { hash: string; used: boolean; usedOp?: string };
 type CredRecord = {
   username: string;   // original-case, for display
   accountId: string;  // the passwordless account this logs into
@@ -100,16 +100,26 @@ export class AccountCred implements DurableObject {
     }
 
     // Redeem a recovery code (atomic single-use). The code IS the authorization, so no secret header;
-    // the Worker rate-limits and keeps responses enumeration-safe. Matching + mark-used happen here in
-    // one put so two concurrent redemptions of the same code can't both win.
+    // the Worker rate-limits and keeps responses enumeration-safe. Matching + mark-used + password
+    // replacement happen here in ONE put so two concurrent redemptions of the same code can't both win.
+    //
+    // Recoverable + idempotent by opId: if a lost response causes a retry, the SAME opId is recognized
+    // and acknowledged without consuming a second code — so a legitimate owner can never be locked out
+    // by a half-finished redemption, and a code is never irreversibly wasted. The new password is set
+    // in the same write, so a compromised OLD password dies with the recovery (the Worker also rotates
+    // the secret afterward, killing any old secret/sessions).
     if (path.endsWith("/redeemrecovery") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
-      if (!rec || !b || !b.providedHash || !Array.isArray(rec.recovery)) return Response.json({ ok: false });
+      if (!rec || !b || !b.providedHash || !b.opId || !Array.isArray(rec.recovery)) return Response.json({ ok: false });
+      const opId = String(b.opId);
+      if (rec.recovery.some((e) => e.usedOp === opId)) return Response.json({ ok: true, accountId: rec.accountId, resumed: true });
       const idx = matchRecoveryCode(String(b.providedHash), rec.recovery);
       if (idx < 0) return Response.json({ ok: false });
       rec.recovery[idx].used = true;
+      rec.recovery[idx].usedOp = opId;
+      if (b.pwHash && b.pwSalt) { rec.pwHash = String(b.pwHash); rec.pwSalt = String(b.pwSalt); if (b.pwVer) rec.pwVer = String(b.pwVer); }
       await this.ctx.storage.put("rec", rec);
-      return Response.json({ ok: true, accountId: rec.accountId, secret: rec.secret });
+      return Response.json({ ok: true, accountId: rec.accountId });
     }
 
     return new Response("Not found", { status: 404 });

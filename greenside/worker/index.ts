@@ -28,6 +28,11 @@ const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const normUser = (u: any) => String(u || "").trim().toLowerCase();
 const credStub = (env: Env, uname: string) => env.ACCOUNT_CRED.get(env.ACCOUNT_CRED.idFromName("cred:" + uname));
 const clientIp = (request: Request): string => request.headers.get("cf-connecting-ip") || "unknown";
+// Shared rate-limit rejection: 503 when the required limiter is unavailable (fail closed), else 429.
+const rlReject = (rl: { unavailable: boolean }) =>
+  rl.unavailable
+    ? Response.json({ ok: false, error: "Sign-in protection is temporarily unavailable. Please try again shortly." }, { status: 503 })
+    : Response.json({ ok: false, error: "Too many attempts — try again shortly." }, { status: 429 });
 // Password hashing (versioned PBKDF2) + recovery-code helpers now live in security.ts, imported above.
 
 // Validate an account by its id + secret headers; returns the DO stub or null.
@@ -1496,8 +1501,8 @@ export default {
       const uname = normUser(b.username);
       const password = String(b.password || "");
       // Throttle account creation per IP (no trusted identity yet) before any expensive work.
-      const rl = await rateLimited(env, [{ key: "signup:ip:" + clientIp(request), windowMs: 3600000, max: 20 }]);
-      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again shortly." }, { status: 429 });
+      const rl = await rateLimited(env, [{ key: "signup:ip:" + clientIp(request), windowMs: 3600000, max: 20 }], { required: true });
+      if (rl.limited) return rlReject(rl);
       if (!USERNAME_RE.test(uname)) return Response.json({ ok: false, error: "Usernames are 3–20 characters: letters, numbers, or underscores." });
       if (password.length < 6) return Response.json({ ok: false, error: "Password must be at least 6 characters." });
       const existing: any = await (await credStub(env, uname).fetch("https://do/record")).json();
@@ -1522,8 +1527,8 @@ export default {
       const rl = await rateLimited(env, [
         { key: "login:user:" + uname, windowMs: 900000, max: 20 },
         { key: "login:ip:" + clientIp(request), windowMs: 900000, max: 50 },
-      ]);
-      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again shortly." }, { status: 429 });
+      ], { required: true });
+      if (rl.limited) return rlReject(rl);
       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json();
       if (!rec.exists || !(await verifyPassword(password, rec.pwHash, rec.pwSalt, rec.pwVer))) return Response.json({ ok: false, error: "Wrong username or password." });
       // Migrate-on-login: if the stored hash predates the current version, transparently re-hash at the
@@ -1532,7 +1537,18 @@ export default {
         const up = await hashPassword(password);
         await credStub(env, uname).fetch("https://do/setpw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, pwHash: up.hash, pwSalt: up.salt, pwVer: up.pwVer }) });
       }
-      return Response.json({ ok: true, accountId: rec.accountId, secret: rec.secret, username: rec.username });
+      // Verify the cached secret is still AUTHORITATIVE before returning it — never hand out a stale
+      // secret left by a half-finished rotation. If it no longer authorizes, reconcile from the
+      // authoritative store (UserProfile) and refresh the cache. This makes login self-healing.
+      let secret = String(rec.secret || "");
+      const prof = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId));
+      const authed = await prof.fetch("https://do/auth", { headers: { "x-secret": secret } });
+      if (!authed.ok) {
+        const cur: any = await (await prof.fetch("https://do/currentsecret")).json().catch(() => ({}));
+        secret = String(cur.secret || "");
+        if (secret) await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret }) });
+      }
+      return Response.json({ ok: true, accountId: rec.accountId, secret, username: rec.username });
     }
 
     // Attach a username + password to an existing (passwordless) account, so it can sign in elsewhere.
@@ -1584,11 +1600,21 @@ export default {
     }
     if (path === "/api/account/link" && request.method === "POST") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      // Throttle device-link minting per account + IP.
+      const rl = await rateLimited(env, [
+        { key: "link:acct:" + a.id, windowMs: 3600000, max: 30 },
+        { key: "link:ip:" + clientIp(request), windowMs: 3600000, max: 60 },
+      ], { required: true });
+      if (rl.limited) return rlReject(rl);
       const code = genCode(6);
       await catalog(env).fetch("https://do/linkmint", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, account: a.id, secret: a.secret }) });
       return Response.json({ ok: true, code });
     }
     if (path === "/api/account/claim" && request.method === "POST") {
+      // Throttle device-link CLAIM hard, per IP — the short code is the only secret, so this is the
+      // brute-force surface. Fail closed when the limiter is unavailable.
+      const rlc = await rateLimited(env, [{ key: "claim:ip:" + clientIp(request), windowMs: 900000, max: 30 }], { required: true });
+      if (rlc.limited) return rlReject(rlc);
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       const r = await catalog(env).fetch(`https://do/linkclaim?code=${encodeURIComponent(code)}`);
@@ -1611,12 +1637,19 @@ export default {
     if (path === "/api/account/rotate-secret" && request.method === "POST") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const newSecret = genCode(24);
-      const rr: any = await (await a.stub.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ newSecret }) })).json();
+      // A stale proof (e.g. a concurrent rotation already won) returns a non-OK response, and a DO
+      // failure throws — treat both as "nothing committed, retry" rather than crashing on .json().
+      let rr: any = { ok: false };
+      try { const rres = await a.stub.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ newSecret }) }); rr = rres.ok ? await rres.json().catch(() => ({ ok: false })) : { ok: false }; } catch { rr = { ok: false }; }
       if (!rr.ok) return Response.json({ ok: false, error: "Rotation failed — nothing changed; please retry." });
+      // Best-effort cache sync. If it fails, login self-heals from the authoritative store, so it must
+      // never fail the rotation the device just completed.
       let credSynced = true;
       if (rr.username) {
-        const cs: any = await (await credStub(env, rr.username).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) })).json();
-        credSynced = !!cs.ok;
+        try {
+          const cs: any = await (await credStub(env, rr.username).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) })).json();
+          credSynced = !!cs.ok;
+        } catch { credSynced = false; }
       }
       // credSynced=false ⇒ login would briefly return a stale secret until a retry re-syncs; the new
       // secret below already works on this device, so access is retained.
@@ -1640,27 +1673,48 @@ export default {
     // Redeem a recovery code (lost password/device): username + code. Rate-limited and enumeration-safe
     // (identical response whether or not the username exists / code matches). On success the account
     // secret is rotated so any old sessions are invalidated, and the fresh secret is returned.
+    // Redeem a recovery code: username + code + a NEW password. This is compromised-account recovery,
+    // distinct from global sign-out: it (1) replaces the password (killing a compromised old password),
+    // (2) rotates the account secret (killing old secrets/sessions), and (3) purges outstanding
+    // device-link codes — so neither an old password nor an old secret regains access once complete.
+    // Idempotent + recoverable via opId: a lost response is safe to retry without wasting a code.
     if (path === "/api/account/recovery/redeem" && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const uname = normUser(b.username);
       const code = String(b.code || "");
+      const newPassword = String(b.newPassword || "");
+      const opId = String(b.opId || "") || genCode(18);
       const rl = await rateLimited(env, [
         { key: "recover:user:" + uname, windowMs: 3600000, max: 10 },
         { key: "recover:ip:" + clientIp(request), windowMs: 3600000, max: 30 },
-      ]);
-      if (rl.limited) return Response.json({ ok: false, error: "Too many attempts — try again later." }, { status: 429 });
+      ], { required: true });
+      if (rl.limited) return rlReject(rl);
       const fail = () => Response.json({ ok: false, error: "That username and recovery code didn't match." });
       if (!uname || !code) return fail();
+      if (newPassword.length < 6) return Response.json({ ok: false, error: "Choose a new password of at least 6 characters." });
       const providedHash = await hashRecoveryCode(code);
-      const red: any = await (await credStub(env, uname).fetch("https://do/redeemrecovery", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ providedHash }) })).json().catch(() => ({ ok: false }));
+      const np = await hashPassword(newPassword);
+      // Consume the code + set the new password atomically in the credential DO (idempotent by opId).
+      const red: any = await (await credStub(env, uname).fetch("https://do/redeemrecovery", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ providedHash, opId, pwHash: np.hash, pwSalt: np.salt, pwVer: np.pwVer }) })).json().catch(() => ({ ok: false }));
       if (!red.ok || !red.accountId) return fail();
-      // Invalidate old sessions: rotate the secret using the just-recovered current secret as proof.
-      const newSecret = genCode(24);
+      // Rotate the account secret (proof = the current authoritative secret) so old secrets die, then
+      // refresh the credential cache and purge device-link codes. All idempotent on a retry.
       const prof = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(red.accountId));
-      const rr: any = await (await prof.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": red.secret, "content-type": "application/json" }, body: JSON.stringify({ newSecret }) })).json().catch(() => ({ ok: false }));
-      const finalSecret = rr.ok ? newSecret : red.secret;
-      if (rr.ok) await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) });
-      return Response.json({ ok: true, accountId: red.accountId, secret: finalSecret });
+      const cur: any = await (await prof.fetch("https://do/currentsecret")).json().catch(() => ({}));
+      const newSecret = genCode(24);
+      // Treat a thrown or non-OK rotate as "not committed" so recovery reports a clean retryable status
+      // rather than crashing or falsely succeeding.
+      let rr: any = { ok: false };
+      try { const rres = await prof.fetch("https://do/rotate", { method: "POST", headers: { "x-secret": String(cur.secret || ""), "content-type": "application/json" }, body: JSON.stringify({ newSecret }) }); rr = rres.ok ? await rres.json().catch(() => ({ ok: false })) : { ok: false }; } catch { rr = { ok: false }; }
+      // If rotation didn't commit, recovery is NOT complete — the old secret would still work. Report a
+      // retryable status (the password is already changed and the code is bound to this opId, so a retry
+      // with the same opId resumes without consuming another code and completes the rotation).
+      if (!rr.ok) return Response.json({ ok: false, retry: true, opId, error: "Recovery interrupted — retry with the same code and opId." });
+      // Best-effort after the authoritative rotation. A residual link code is harmless (it maps to the
+      // now-rotated old secret), and the cache self-heals on login — so neither may fail the recovery.
+      try { await credStub(env, uname).fetch("https://do/setsecret", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ admin: true, secret: newSecret }) }); } catch { /* login self-heals */ }
+      try { await catalog(env).fetch("https://do/linkpurge", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: red.accountId }) }); } catch { /* residual link maps to the dead old secret */ }
+      return Response.json({ ok: true, accountId: red.accountId, secret: newSecret });
     }
 
     // ---- Leagues (standing competitions, season standings) ----

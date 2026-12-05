@@ -228,6 +228,13 @@ export class CourseCatalog implements DurableObject {
       sql.exec("DELETE FROM linkcodes WHERE code = ?", code);
       return Response.json({ ok: true, account: row.account, secret: row.secret });
     }
+    // Invalidate every outstanding device-link code for an account (used on account recovery, so a
+    // link code minted by an attacker before recovery can't be redeemed afterward).
+    if (url.pathname.endsWith("/linkpurge") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (b && b.account) sql.exec("DELETE FROM linkcodes WHERE account = ?", String(b.account));
+      return Response.json({ ok: true });
+    }
 
     // Nearest saved course to a lat/lng (for Quick round — "the course you're standing on").
     // Returns the closest course within ~2.5 miles, with its holes and tees ready to start.
