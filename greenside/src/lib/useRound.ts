@@ -46,6 +46,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           else if (d.type === "shareAck" && d.id) { genRef.current = Number(d.gen) || 0; }
           else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Number(d.ts) || Date.now() } }));
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
+          else if (d.type === "posClearAll") setPositions({});
           else if (d.type === "chatMsg") setState((s) => s ? { ...s, chat: [...((s.chat as any) || []), d.msg].slice(-80) } : s);
         } catch { /* ignore */ }
       };

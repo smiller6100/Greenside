@@ -219,6 +219,21 @@ export class GolfRound implements DurableObject {
       return;
     }
 
+    // F2 — round completion / clear-the-board: a coordinator purges every stored fix and marks all
+    // sharing OFF, so no position lingers past the end of play. Complements disconnect cleanup,
+    // consent withdrawal and the stale-sweep alarm.
+    if (data.type === "endPositions") {
+      const who = this.ident(ws);
+      if (!who.coord) return;
+      const pm = await this.ctx.storage.list<any>({ prefix: "pos:" });
+      for (const k of pm.keys()) await this.ctx.storage.delete(k);
+      const sm = await this.ctx.storage.list<any>({ prefix: "share:" });
+      for (const [k, v] of sm) await this.ctx.storage.put(k, { gen: (v && v.gen) || 0, on: false });
+      this.lastStore = {};
+      this.broadcast({ type: "posClearAll" });
+      return;
+    }
+
     const state = await this.ctx.storage.get<any>("state");
     if (!state) return;
     // Coordinator authorization, resolved once. Org-owned rounds fail CLOSED — a valid coordinator

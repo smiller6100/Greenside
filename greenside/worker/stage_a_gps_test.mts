@@ -150,6 +150,37 @@ async function run() {
     ok((await storage.get("pos:A")) != null, "a fix on the new generation is accepted");
   }
 
+  // ---- Item 1: legacy fallback cannot bypass a persistent consent withdrawal ----
+  {
+    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
+    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
+    await msg(ro, a, { type: "shareStart", id: "A" });
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
+    await msg(ro, a, { type: "posClear", id: "A" }); // consent withdrawn (share:A persisted OFF)
+    ro.clearedAt = {}; // the 5s in-memory guard is gone
+    // a legacy-style message (no generation field) must NOT restore after withdrawal
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1 });
+    ok((await storage.get("pos:A")) == null, "a legacy (no-generation) fix cannot bypass a persistent consent withdrawal");
+  }
+
+  // ---- Item 3: round-completion clears the board (coordinator) ----
+  {
+    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }], scores: {}, orgId: "", adminToken: "TOK" });
+    await storage._m.set("adminToken", "TOK");
+    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
+    await msg(ro, a, { type: "shareStart", id: "A" });
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
+    const coord = add(makeSocket("COORD")); await msg(ro, coord, { type: "identify", pid: "", token: "TOK" });
+    ok((await storage.get("pos:A")) != null, "fix present before round completion");
+    // a non-coordinator cannot clear the board
+    await msg(ro, a, { type: "endPositions" });
+    ok((await storage.get("pos:A")) != null, "a non-coordinator cannot clear the whole board");
+    // coordinator completion purges all fixes and marks sharing off
+    await msg(ro, coord, { type: "endPositions" });
+    ok((await storage.get("pos:A")) == null, "round completion (coordinator) purges stored fixes");
+    ok((await storage.get("share:A"))?.on === false, "round completion marks sharing OFF");
+  }
+
   // ---- F2 cleanup — disconnect drops the stored fix when no other device remains ----
   {
     const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
