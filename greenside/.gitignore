@@ -5,3 +5,5 @@ dist/
 *.log
 .DS_Store
 rt_bundle.mjs
+worker_bundle.mjs
+uc_bundle.mjs

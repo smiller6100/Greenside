@@ -171,13 +171,20 @@ export class GolfRound implements DurableObject {
       const gen = ((prev && prev.gen) || 0) + 1;
       await this.ctx.storage.put("share:" + id, { gen, on: true });
       delete this.clearedAt[id];
-      try { ws.send(JSON.stringify({ type: "shareAck", id, gen })); } catch { /* */ }
+      // Echo the client's operation id so the client can bind this ack to the exact enable it issued for
+      // the current player (a stale shareAck for a superseded enable is ignored).
+      const op = data.op != null ? String(data.op) : undefined;
+      try { ws.send(JSON.stringify({ type: "shareAck", id, gen, op })); } catch { /* */ }
       return;
     }
 
     // Live group positions — relayed live, never stored. Opt-in per player. In an outing a position
     // reaches only the player's own group (and coordinators); a casual round relays to everyone.
     if (data.type === "pos") {
+      // Terminal event completion: once a coordinator has ended the event, reject EVERY position
+      // submission — including legacy messages that carry no generation and any player credentialed
+      // after completion. shareStart is already refused, so this closes the remaining pos path too.
+      if (await this.ctx.storage.get<boolean>("posEnded")) return;
       const lat = Number(data.lat), lng = Number(data.lng), id = String(data.id || "");
       if (!id || !isFinite(lat) || !isFinite(lng)) return;
       // F1 — validate coordinate ranges; reject impossible fixes.
@@ -231,9 +238,12 @@ export class GolfRound implements DurableObject {
       // turn sharing off. A withdrawal with no (or non-positive) generation is treated as current and
       // always wins (privacy-first), so reconnect-delivered withdrawals still clear. Either way we ack
       // so the client stops retrying.
+      const op = data.op != null ? String(data.op) : undefined;
       const reqGen = Number(data.gen);
       if (isFinite(reqGen) && reqGen > 0 && prevSh && prevSh.on && (prevSh.gen || 0) > reqGen) {
-        try { ws.send(JSON.stringify({ type: "clearAck", id, gen: prevSh.gen })); } catch { /* */ }
+        // Superseded: a newer enable replaced this withdrawal. Ack with applied:false (echoing the op) so
+        // the client stops retrying this specific operation without treating sharing as turned off.
+        try { ws.send(JSON.stringify({ type: "clearAck", id, op, applied: false, gen: prevSh.gen })); } catch { /* */ }
         return;
       }
       // F2 — consent withdrawal: persist sharing OFF (survives restart), delete the stored latest fix,
@@ -248,9 +258,10 @@ export class GolfRound implements DurableObject {
       if (st && st.outing) this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
       else this.relayVerified(ws, { type: "posClear", id }, st);
       // Consent acknowledgment: confirm to the withdrawing socket that the server has durably recorded
-      // the withdrawal and deleted the stored fix. Bound to the player id and the generation that was
-      // turned off, so the client can retry until acknowledged and ignore any stale/mismatched ack.
-      try { ws.send(JSON.stringify({ type: "clearAck", id, gen: clearedGen })); } catch { /* */ }
+      // the withdrawal and deleted the stored fix. Bound to the player id AND the client's operation id
+      // (applied:true), so the client can retry until acknowledged, match the exact withdrawal it issued,
+      // and never let a delayed ack from an earlier withdrawal clear a newer pending one.
+      try { ws.send(JSON.stringify({ type: "clearAck", id, op, applied: true, gen: clearedGen })); } catch { /* */ }
       return;
     }
 

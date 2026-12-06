@@ -221,6 +221,14 @@ async function run() {
     ok(!a.s._sent.some((m: any) => m.type === "shareAck"), "shareStart is refused after the coordinator ends the event");
     await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
     ok((await ctx.storage.get("pos:A")) == null, "GPS cannot be reactivated after authoritative completion");
+    // the pos handler itself rejects every fix after completion — including a LEGACY message with no
+    // generation, and a player CREDENTIALED after completion
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88 }); // legacy (no gen)
+    ok((await ctx.storage.get("pos:A")) == null, "a legacy (no-generation) fix is rejected after completion");
+    const late = await join(ctx, "LATE", "1"); // addPlayer still mints a credential
+    ok(late.sk, "a player can still be credentialed after completion");
+    await msg(ctx.ro, late.s, { type: "pos", id: "LATE", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:LATE")) == null, "a newly-credentialed player cannot post after completion");
   }
 
   // ---- F2: a golfer's personal withdrawal is NOT terminal (can re-share while event is live) ----
