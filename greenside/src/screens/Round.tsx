@@ -36,7 +36,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendPos, sendPosClear, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -179,7 +179,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const toggleShare = () => {
     if (share) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); return; }
     shareRef.current = true; setShare(true); lastSent.current = 0;
-    if (gps && me) { lastSent.current = Date.now(); sendPos(me, gps.lat, gps.lng, gps.acc, holeNumRef.current); }
+    if (me) sendShareStart(me); // authorize sharing — server bumps the generation; positions flow once acked
   };
   useEffect(() => () => { stopWatch(); if (shareRef.current && me) sendPosClear(me); }, []);
 

@@ -144,6 +144,22 @@ export class GolfRound implements DurableObject {
       return;
     }
 
+    // F2 (hardened) — explicit, authorized "start sharing". Only the verified owner may enable, and
+    // each enable bumps a persisted generation. Positions are accepted only while on the CURRENT
+    // generation (see pos), so a delayed message from a previous sharing session can never restore a
+    // location, even after sharing is re-enabled or the DO storage restarts.
+    if (data.type === "shareStart") {
+      const who = this.ident(ws);
+      const id = String(data.id || "");
+      if (!id || id !== who.pid || !who.verified) return;
+      const prev = await this.ctx.storage.get<any>("share:" + id);
+      const gen = ((prev && prev.gen) || 0) + 1;
+      await this.ctx.storage.put("share:" + id, { gen, on: true });
+      delete this.clearedAt[id];
+      try { ws.send(JSON.stringify({ type: "shareAck", id, gen })); } catch { /* */ }
+      return;
+    }
+
     // Live group positions — relayed live, never stored. Opt-in per player. In an outing a position
     // reaches only the player's own group (and coordinators); a casual round relays to everyone.
     if (data.type === "pos") {
@@ -153,10 +169,17 @@ export class GolfRound implements DurableObject {
       // never submit coordinates under another player's id, and an unverified claimant is dropped.
       const who = this.ident(ws);
       if (id !== who.pid || !who.verified) return;
-      // F2 — after a consent withdrawal, ignore any delayed/replayed fix for a short guard window
-      // so a stale in-flight message can't resurrect the marker.
       const now = Date.now();
-      if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
+      // F2 (hardened) — a position is accepted only while sharing is ON and stamped with the CURRENT
+      // generation. This rejects delayed/replayed messages from a previous session (or after a
+      // disable) and survives a storage restart because the generation is persisted. Older clients
+      // that send no generation fall back to the short in-memory replay guard.
+      const sh = await this.ctx.storage.get<any>("share:" + id);
+      if (data.gen !== undefined || sh) {
+        if (!sh || !sh.on || Number(data.gen) !== sh.gen) return;
+      } else {
+        if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
+      }
       const acc = isFinite(Number(data.acc)) ? Number(data.acc) : undefined;
       const hole = Number.isInteger(data.hole) && data.hole >= 1 && data.hole <= 27 ? Number(data.hole) : undefined;
       // Persist the latest fix with a SERVER receipt timestamp (never a client-supplied time), so
@@ -169,8 +192,10 @@ export class GolfRound implements DurableObject {
       }
       const st = await this.ctx.storage.get<any>("state");
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
+      // F3 — precise GPS reaches authorized participants only: an outing's own group (+coordinator),
+      // or, in a casual round, the verified players — never a spectator or unauthorized socket.
       if (st && st.outing) this.relayScoped(ws, msg, groupOf(st, id), st);
-      else this.relayExcept(ws, msg);
+      else this.relayVerified(ws, msg, st);
       return;
     }
     if (data.type === "posClear") {
@@ -180,14 +205,17 @@ export class GolfRound implements DurableObject {
       // unauthorized clear for someone else's id is rejected.
       const who = this.ident(ws);
       if (!(who.coord || (id === who.pid && who.verified))) return;
-      // F2 — consent withdrawal: delete the stored latest fix AND set a guard so a delayed/replayed
-      // position can't restore it. This removes the precise marker, not merely recolors it.
+      // F2 — consent withdrawal: persist sharing OFF (survives restart), delete the stored latest fix,
+      // and set a short guard. Re-enabling requires an explicit shareStart (new generation), so no
+      // delayed message can restore the marker. This removes precise GPS, not merely recolors it.
       this.clearedAt[id] = Date.now();
+      const prevSh = await this.ctx.storage.get<any>("share:" + id);
+      await this.ctx.storage.put("share:" + id, { gen: (prevSh && prevSh.gen) || 0, on: false });
       this.ctx.storage.delete("pos:" + id).catch(() => {});
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
       if (st && st.outing) this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
-      else this.relayExcept(ws, { type: "posClear", id });
+      else this.relayVerified(ws, { type: "posClear", id }, st);
       return;
     }
 
@@ -387,6 +415,16 @@ export class GolfRound implements DurableObject {
   }
 
   async webSocketClose(ws: WebSocket) {
+    // F2 cleanup — on disconnect, drop this player's stored fix promptly (unless another of their
+    // own devices is still connected), so a dropped golfer disappears from the board without waiting
+    // for the stale sweep. The alarm still covers abrupt losses where close never fires.
+    try {
+      const who = this.ident(ws);
+      if (who.pid && who.verified) {
+        const others = this.ctx.getWebSockets().some((s) => s !== ws && this.ident(s).pid === who.pid && this.ident(s).verified);
+        if (!others) await this.ctx.storage.delete("pos:" + who.pid);
+      }
+    } catch { /* */ }
     try { ws.close(); } catch { /* already closing */ }
   }
 
@@ -424,6 +462,21 @@ export class GolfRound implements DurableObject {
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === sender) continue;
+      try { ws.send(msg); } catch { /* dropped socket */ }
+    }
+  }
+
+  // F3 — relay to authorized participants only (casual rounds): a coordinator, or a VERIFIED socket
+  // whose identity is an actual player in this round. A spectator or unauthorized socket — even one
+  // that verified a made-up id — is not a round player and is excluded, so precise GPS stays with the
+  // round's real participants.
+  relayVerified(sender: WebSocket, obj: any, state: any) {
+    const msg = JSON.stringify(obj);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === sender) continue;
+      const who = this.ident(ws);
+      if (!who.verified) continue;
+      if (!(who.coord || (state && Array.isArray(state.players) && state.players.some((p: any) => p.id === who.pid)))) continue;
       try { ws.send(msg); } catch { /* dropped socket */ }
     }
   }

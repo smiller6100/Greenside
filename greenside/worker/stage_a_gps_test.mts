@@ -110,19 +110,55 @@ async function run() {
     ok((await storage.get("sk:A")) != null, "session key is unaffected by the stale sweep");
   }
 
-  // ---- Backward-compat: casual (non-outing) round still relays to everyone, writes still owner-bound ----
+  // ---- F3 casual privacy: only real verified players receive; spectators excluded ----
   {
     const { ro, add } = makeRound({ outing: false, players: [{ id: "A" }, { id: "B" }], scores: {} });
     const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
     const b = add(makeSocket("B")); await msg(ro, b, { type: "identify", pid: "B" });
-    b._clear();
+    const spec = add(makeSocket("SPEC")); await msg(ro, spec, { type: "identify", pid: "ghost" }); // spectator verifies a non-player id
+    b._clear(); spec._clear();
     await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88 });
-    ok(received(b, "pos", "A"), "casual round: position relays to everyone connected (unchanged)");
-    // cross-player still blocked
+    ok(received(b, "pos", "A"), "casual round: a real verified player receives the position");
+    ok(!received(spec, "pos", "A"), "casual round: a spectator (verified a non-player id) does NOT receive precise GPS");
     a._clear();
-    const c = add(makeSocket("C")); await msg(ro, c, { type: "identify", pid: "ghost" });
-    await msg(ro, c, { type: "pos", id: "A", lat: 9, lng: 9 });
+    await msg(ro, spec, { type: "pos", id: "A", lat: 9, lng: 9 });
     ok(!a._sent.some((m: any) => m.type === "pos" && m.lat === 9), "casual round: cannot post under another player's id");
+  }
+
+  // ---- F2 hardened — server-authoritative sharing generation ----
+  {
+    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }], scores: {}, orgId: "" });
+    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
+    add(makeSocket("B"));
+    await msg(ro, a, { type: "shareStart", id: "A" });
+    ok(a._sent.find((x: any) => x.type === "shareAck")?.gen === 1, "shareStart issues generation 1");
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
+    ok((await storage.get("pos:A")) != null, "position accepted on the current generation");
+    await storage.delete("pos:A");
+    await msg(ro, a, { type: "pos", id: "A", lat: 1, lng: 1, hole: 1, gen: 99 });
+    ok((await storage.get("pos:A")) == null, "a position stamped with a wrong generation is rejected");
+    await msg(ro, a, { type: "posClear", id: "A" });
+    ok((await storage.get("share:A"))?.on === false, "disable persists sharing OFF (server-authoritative, survives restart)");
+    ro.clearedAt = {}; // simulate the 5s guard elapsed / an in-memory restart
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
+    ok((await storage.get("pos:A")) == null, "a delayed fix from the old session cannot restore after disable (beyond 5s / restart)");
+    await msg(ro, a, { type: "shareStart", id: "A" });
+    ok(a._sent.filter((x: any) => x.type === "shareAck").pop()?.gen === 2, "re-enable bumps the generation");
+    await msg(ro, a, { type: "pos", id: "A", lat: 5, lng: 5, hole: 1, gen: 1 });
+    ok((await storage.get("pos:A")) == null, "a delayed OLD-generation fix is rejected even after re-enable");
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 2 });
+    ok((await storage.get("pos:A")) != null, "a fix on the new generation is accepted");
+  }
+
+  // ---- F2 cleanup — disconnect drops the stored fix when no other device remains ----
+  {
+    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
+    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
+    await msg(ro, a, { type: "shareStart", id: "A" });
+    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
+    ok((await storage.get("pos:A")) != null, "fix stored while connected");
+    await ro.webSocketClose(a);
+    ok((await storage.get("pos:A")) == null, "disconnect removes the stored fix when no other device is connected");
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

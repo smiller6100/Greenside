@@ -14,6 +14,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // device stays the verified owner of its own position. Stored per round; never shared.
   const skRef = useRef<string>("");
   try { if (!skRef.current) skRef.current = localStorage.getItem(`gs:sk:${code}`) || ""; } catch { /* */ }
+  // F2 — current sharing generation (0 = not sharing). Set by the server's shareAck and stamped on
+  // every position, so the server can reject stale/replayed fixes from an earlier sharing session.
+  const genRef = useRef<number>(0);
   const identify = (sock: WebSocket) => {
     try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
   };
@@ -40,6 +43,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           const d = JSON.parse(e.data);
           if (d.type === "state") setState(d.state);
           else if (d.type === "session" && d.sk) { skRef.current = d.sk; try { localStorage.setItem(`gs:sk:${code}`, d.sk); } catch { /* */ } }
+          else if (d.type === "shareAck" && d.id) { genRef.current = Number(d.gen) || 0; }
           else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Number(d.ts) || Date.now() } }));
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
           else if (d.type === "chatMsg") setState((s) => s ? { ...s, chat: [...((s.chat as any) || []), d.msg].slice(-80) } : s);
@@ -151,10 +155,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     setState((s) => (s && rules.handicapMode ? { ...s, handicapMode: rules.handicapMode as any } : s));
   }, []);
 
+  const sendShareStart = useCallback((id: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "shareStart", id }));
+  }, []);
   const sendPos = useCallback((id: string, lat: number, lng: number, acc?: number, hole?: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole }));
+    wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole, gen: genRef.current }));
   }, []);
   const sendPosClear = useCallback((id: string) => {
+    genRef.current = 0; // stop sending until an explicit re-enable (shareStart) is acknowledged
     wsRef.current?.send(JSON.stringify({ type: "posClear", id }));
   }, []);
   const sendChat = useCallback((name: string, text: string) => {
@@ -167,5 +175,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);
 
-  return { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendPos, sendPosClear, sendChat, sendStat, sendContest };
+  return { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendChat, sendStat, sendContest };
 }
