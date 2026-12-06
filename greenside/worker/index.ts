@@ -1501,7 +1501,7 @@ export default {
           return { code: r.code, name: r.name, outing: !!r.outing, state: st, positions };
         } catch { return null; }
       }));
-      return Response.json({ rounds: rounds.filter(Boolean) });
+      return Response.json({ rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
     }
 
     // ---- Accounts: optional cross-device profile (passwordless id + secret) ----
@@ -1820,6 +1820,9 @@ export default {
       const orgId = oboard[1];
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const orgEnv = String(view.org?.env || "prod");
+      const now = Date.now();
+      const STALE_MS = 120000, FRESH_MS = 45000; // F2 freshness: >STALE dropped; ≤FRESH shown "live"
       const outings = (view.events || []).filter((e: any) => e.type === "outing");
       const rounds = await Promise.all(outings.map(async (e: any) => {
         try {
@@ -1828,12 +1831,22 @@ export default {
           if (!rr.ok) return null;
           const st: any = await rr.json();
           if (String(st.orgId || "") !== orgId) return null; // resource-level ownership check
-          let positions: Record<string, any> = {};
-          try { positions = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {}; } catch { /* */ }
+          if (String(st.env || "prod") !== orgEnv) return null; // F3: environment must match the org (sandbox isolation)
+          const positions: Record<string, any> = {};
+          try {
+            const raw = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {};
+            // F2 — server-authoritative freshness: drop fixes past the stale window and annotate age,
+            // so a precise coordinate never surfaces as "live" after updates stop.
+            for (const [pid, p] of Object.entries<any>(raw)) {
+              const ageMs = now - (Number(p?.ts) || 0);
+              if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
+            }
+          } catch { /* */ }
           return { code: e.code, name: e.name, outing: true, env: e.env, state: st, positions };
         } catch { return null; }
       }));
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) });
+      // F3 — never cache or retain a GPS board response across org/account changes.
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.

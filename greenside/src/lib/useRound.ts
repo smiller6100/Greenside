@@ -10,8 +10,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // Latest identity, read inside onopen so a reconnect re-identifies with current values.
   const meRef = useRef(me); meRef.current = me;
   const tokRef = useRef(adminToken); tokRef.current = adminToken;
+  // F1 — server-issued per-player session key (trust-on-first-use), replayed on reconnect so this
+  // device stays the verified owner of its own position. Stored per round; never shared.
+  const skRef = useRef<string>("");
+  try { if (!skRef.current) skRef.current = localStorage.getItem(`gs:sk:${code}`) || ""; } catch { /* */ }
   const identify = (sock: WebSocket) => {
-    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "" })); } catch { /* */ }
+    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
   };
 
   useEffect(() => {
@@ -35,7 +39,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         try {
           const d = JSON.parse(e.data);
           if (d.type === "state") setState(d.state);
-          else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Date.now() } }));
+          else if (d.type === "session" && d.sk) { skRef.current = d.sk; try { localStorage.setItem(`gs:sk:${code}`, d.sk); } catch { /* */ } }
+          else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Number(d.ts) || Date.now() } }));
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
           else if (d.type === "chatMsg") setState((s) => s ? { ...s, chat: [...((s.chat as any) || []), d.msg].slice(-80) } : s);
         } catch { /* ignore */ }
@@ -64,7 +69,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // Re-announce identity when the claimed player or admin token changes mid-session.
   useEffect(() => {
     const s = wsRef.current;
-    if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "" })); } catch { /* */ } }
+    if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "", sk: skRef.current || "" })); } catch { /* */ } }
   }, [me, adminToken]);
 
   const sendScore = useCallback((playerId: string, hole: number, strokes: number) => {

@@ -25,12 +25,19 @@ function groupOf(state: any, pid: string): string | null {
   return p ? (p.group != null ? String(p.group) : null) : null;
 }
 
+// Live-position freshness (server-authoritative). A fix with no update within POS_STALE_MS is
+// treated as stale and purged by the DO alarm, so it expires even when no dashboard is open.
+const POS_STALE_MS = 120000;     // 2 min: a stored fix older than this is stale and removed
+const POS_SWEEP_MS = 60000;      // alarm cadence while any fix is stored
+const POS_CLEAR_GUARD_MS = 5000; // after a clear, drop delayed/replayed fixes for this long
+
 // One instance of this object exists per round code. Every phone in the
 // round connects to it over a WebSocket; it is the single source of truth.
 export class GolfRound implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
   lastStore: Record<string, number> = {}; // in-memory throttle for persisting positions
+  clearedAt: Record<string, number> = {}; // F2: short guard so a delayed/replayed fix can't restore a position after a clear
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -113,7 +120,27 @@ export class GolfRound implements DurableObject {
       const pid = String(data.pid || "");
       let coord = false;
       if (data.token) { const stored = await this.ctx.storage.get("adminToken"); coord = !!(stored && data.token === stored); }
-      try { ws.serializeAttachment({ pid, coord }); } catch { /* */ }
+      // F1 — verified GPS identity. A player id is bound to a server-issued session key on first
+      // claim (trust-on-first-use, same model as the Cup coordinator tokens). Only a socket that
+      // presents the matching key is "verified"; verification gates both position WRITES (below)
+      // and who may RECEIVE a group's precise GPS (relayScoped). A connection that merely claims
+      // someone else's id without the key is never verified, so it can neither post nor see
+      // precise coordinates. First-claim returns the key to that client (older clients ignore it
+      // but are still verified for their own session).
+      let verified = false;
+      let sk = String(data.sk || "");
+      if (pid) {
+        const stored = await this.ctx.storage.get<string>("sk:" + pid);
+        if (!stored) {
+          sk = crypto.randomUUID().replace(/-/g, "");
+          await this.ctx.storage.put("sk:" + pid, sk);
+          verified = true;
+          try { ws.send(JSON.stringify({ type: "session", pid, sk })); } catch { /* */ }
+        } else {
+          verified = sk !== "" && sk === stored;
+        }
+      }
+      try { ws.serializeAttachment({ pid, coord, verified }); } catch { /* */ }
       return;
     }
 
@@ -122,17 +149,26 @@ export class GolfRound implements DurableObject {
     if (data.type === "pos") {
       const lat = Number(data.lat), lng = Number(data.lng), id = String(data.id || "");
       if (!id || !isFinite(lat) || !isFinite(lng)) return;
+      // F1 — a position may only be posted for the socket's OWN verified identity. A client can
+      // never submit coordinates under another player's id, and an unverified claimant is dropped.
+      const who = this.ident(ws);
+      if (id !== who.pid || !who.verified) return;
+      // F2 — after a consent withdrawal, ignore any delayed/replayed fix for a short guard window
+      // so a stale in-flight message can't resurrect the marker.
+      const now = Date.now();
+      if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
       const acc = isFinite(Number(data.acc)) ? Number(data.acc) : undefined;
       const hole = Number.isInteger(data.hole) && data.hole >= 1 && data.hole <= 27 ? Number(data.hole) : undefined;
-      // Persist the latest fix (throttled, in-memory gate) so the clubhouse board can read it over
-      // HTTP. Kept OUT of the broadcast state so the spine's per-group scoping still holds.
-      const now = Date.now();
+      // Persist the latest fix with a SERVER receipt timestamp (never a client-supplied time), so
+      // freshness is server-authoritative. Throttled, and kept OUT of the broadcast state so the
+      // per-group scoping still holds. A DO alarm expires it if updates stop (see alarm()).
       if (now - (this.lastStore[id] || 0) > 9000) {
         this.lastStore[id] = now;
         this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole }).catch(() => {});
+        this.ensurePosAlarm().catch(() => {});
       }
       const st = await this.ctx.storage.get<any>("state");
-      const msg = { type: "pos", id, lat, lng, acc, hole };
+      const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
       if (st && st.outing) this.relayScoped(ws, msg, groupOf(st, id), st);
       else this.relayExcept(ws, msg);
       return;
@@ -140,6 +176,13 @@ export class GolfRound implements DurableObject {
     if (data.type === "posClear") {
       const id = String(data.id || "");
       if (!id) return;
+      // F1 — only the owner (own verified identity) or a coordinator may clear a position. An
+      // unauthorized clear for someone else's id is rejected.
+      const who = this.ident(ws);
+      if (!(who.coord || (id === who.pid && who.verified))) return;
+      // F2 — consent withdrawal: delete the stored latest fix AND set a guard so a delayed/replayed
+      // position can't restore it. This removes the precise marker, not merely recolors it.
+      this.clearedAt[id] = Date.now();
       this.ctx.storage.delete("pos:" + id).catch(() => {});
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
@@ -351,6 +394,25 @@ export class GolfRound implements DurableObject {
     try { ws.close(); } catch { /* */ }
   }
 
+  // F2 — server-side stale-fix expiry. Scheduled whenever a fix is stored, so a position that
+  // stops updating is purged even if no staff dashboard is ever opened. Reschedules while any
+  // fix remains, then stops.
+  async ensurePosAlarm() {
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur == null) await this.ctx.storage.setAlarm(Date.now() + POS_SWEEP_MS);
+  }
+
+  async alarm() {
+    const now = Date.now();
+    const map = await this.ctx.storage.list<any>({ prefix: "pos:" });
+    let remaining = 0;
+    for (const [k, v] of map) {
+      if (!v || now - (Number(v.ts) || 0) > POS_STALE_MS) await this.ctx.storage.delete(k);
+      else remaining++;
+    }
+    if (remaining > 0) await this.ctx.storage.setAlarm(now + POS_SWEEP_MS);
+  }
+
   broadcast(obj: any) {
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
@@ -372,15 +434,18 @@ export class GolfRound implements DurableObject {
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === sender) continue;
       const who = this.ident(ws);
-      if (!(who.coord || (targetGroup != null && groupOf(state, who.pid) === targetGroup))) continue;
+      // F1 — precise GPS reaches only a coordinator or a VERIFIED member of the target group.
+      // A socket that merely claimed an id without the session key is never verified, so it is
+      // excluded even if it named a group member's id.
+      if (!(who.coord || (who.verified && targetGroup != null && groupOf(state, who.pid) === targetGroup))) continue;
       try { ws.send(msg); } catch { /* dropped socket */ }
     }
   }
 
   // A connection's declared identity, read from its hibernation-safe attachment.
-  ident(ws: WebSocket): { pid: string; coord: boolean } {
-    try { const a: any = ws.deserializeAttachment(); if (a && typeof a === "object") return { pid: String(a.pid || ""), coord: !!a.coord }; } catch { /* */ }
-    return { pid: "", coord: false };
+  ident(ws: WebSocket): { pid: string; coord: boolean; verified: boolean } {
+    try { const a: any = ws.deserializeAttachment(); if (a && typeof a === "object") return { pid: String(a.pid || ""), coord: !!a.coord, verified: !!a.verified }; } catch { /* */ }
+    return { pid: "", coord: false, verified: false };
   }
 
   // Outings only: a non-coordinator may edit a score only within their own group. Casual rounds

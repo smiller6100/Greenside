@@ -2,7 +2,7 @@
 
 **Status:** Living document — the permanent competitive-quality standard for Green Side Strokes.
 **Owner directive:** Every committed GSS product area must meet or exceed its relevant established competitors. A working feature is not sufficient; see the completion standard below.
-**Last updated:** 2026-12-05.
+**Last updated:** 2026-12-06.
 
 This file is maintained under version control and updated as capabilities ship and as competitor
 capabilities are validated. It does **not** authorize any deployment, development phase, paid service,
@@ -48,7 +48,7 @@ customization/branding, infrastructure efficiency, pricing/value.
 | Golf GameBook | Social golf, live scoring | [UNVERIFIED] |
 | VPAR | Organized events, live leaderboard presentation | [UNVERIFIED] |
 | Golf League Tracker | Recurring league administration | [UNVERIFIED] |
-| Tagmarshal | Pace-of-play / course operations | [UNVERIFIED] |
+| Tagmarshal | Live GPS monitoring + pace-of-play / course operations | **Verified** 2026-12-06 (industry press + vendor) |
 | Commercial golf mapping providers | AutoMapper (geometry, coverage, licensing, API) | [UNVERIFIED] |
 
 ### Verified competitor notes (2026-12-05)
@@ -69,7 +69,20 @@ library of formats (single/multi-round, bracket, Ryder Cup, round robin), divisi
 season-long competitions, custom event websites, live mobile scoring (players use the Golf Genius
 app), TV leaderboards, custom sponsor content, text messaging, club-system integration, cloud-based;
 "TM Club" tier lists a $200 one-time onboarding fee; MFA listed as "available soon."
-Sources: golfgenius.com/tm; marketing.golfgenius.com/tms-evaluation-chart; massgolf.org; cpg.golf/partners/golf-genius (obs. 2026-12-05).
+Its management landing is an **Event/League Dashboard** — overview tiles plus a left-nav panel,
+built to "manage tasks sequentially with fewer clicks"; **Event Dashboard+** (Oct 2024) consolidates
+setup into one place, and **Quick Event Setup** streamlines single-round creation (obs. 2026-12-06).
+Sources: golfgenius.com/tm; marketing.golfgenius.com/tms-evaluation-chart; intercom.help/tournament-management (Event/League Dashboard, Quick Event Setup); cpg.golf; golfbusinessnews.com (obs. 2026-12-05/06).
+
+**Tagmarshal** — market leader in on-course optimization and pace-of-play management via GPS tracking.
+Small GPS tags are clipped to golfers' bags or installed in carts (or given to caddies) and track **all
+groups, including walkers** — not just carted groups. Data flows to a cloud dashboard / Analytics Hub
+giving operators real-time oversight, bottleneck and geofence-breach detection, player-movement
+insights, ranger dispatch ("on-course assistance sent as and when needed"), historical reporting, and
+role-based dashboards. The model is hardware-based and effectively mandatory per group — the deliberate
+contrast with GSS's **voluntary, phone-based, consent-driven** sharing (privacy-friendly, but coverage
+depends on golfers opting in).
+Sources: golfwrx.com/132437; ngcoa.org/info-centers/tech/tagmarshal; fitgap.com/products/tagmarshal; thegolfwire.com (GPS accuracy enhancements); golf.com/travel/tagmarshal (obs. 2026-12-06).
 
 ---
 
@@ -100,10 +113,21 @@ The commercial focus. Most capabilities are **not yet built** (Phase 1–3). Dir
 **Squabbit** (free, organizer-friendly, browser-join) and **Golf Genius** (professional, registration/
 payments/tee-sheets/websites/TV, app-based scoring). GSS ratings reflect the current codebase.
 
+**Acceptance log — 2026-12-06.** The first controlled Phase 0/1 deployment shipped the organization
+dashboard (`OrgCourse`). On first owner use it **failed UX acceptance** — owner's words: *"This doesn't
+look easy to use… no clue what's going on here."* Root cause: every administrative control (staff,
+branding, ownership transfer, sandbox reset) was presented as a flat vertical stack inside the narrow
+personal-golfer layout, with no dashboard, no task priority, no use of desktop width, and no first-use
+guidance. **Infrastructure acceptance** (security, org isolation, migrations, sandbox) **passed**;
+**UX acceptance did not.** A full UI/UX redesign — a dedicated responsive course-management app shell
+with a dashboard-first Overview — is under review before further course-management feature work. This
+log entry modifies no code from the frozen deployment commit.
+
 | Capability | GSS now (self) | Target | Gap / acceptance criteria | Benchmark (verified 2026-12-05) |
 |---|---|---|---|---|
 | Course/organization accounts | 2 | 3 | Built + server-tested (Organization DO, create, membership, isolation); pending real-course pilot + UX validation to reach 3. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (facility accounts); Squabbit (organizer/clubs) |
 | Staff management | 2 | 3 | Built + server-tested (5 roles, invite/accept/revoke, two-step ownership transfer, last-owner + self-escalation guards, all enforced server-side); pending UX validation. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (staff) [UNVERIFIED detail] |
+| Management dashboard & app shell (UX) | 1 | 4 | **Failed owner UX acceptance 2026-12-06** (see acceptance log) — initial org screen read as an internal settings page. Redesign in review: dedicated responsive shell, dashboard-first Overview (club identity, active outings/leagues, golfers playing, upcoming, live activity, quick actions, first-use guidance), 8-section nav, prominent Create Outing, honest available-vs-planned labeling, unobtrusive sandbox identity. Acceptance: a first-time owner can find and start the top tasks unaided; desktop uses full width; mobile usable on-course. | Golf Genius Event Dashboard+ (overview tiles + left nav, "fewer clicks"); Squabbit (simple, browser-first) [verified 2026-12-06] |
 | Outings | 1 | 4 | Thin layer over GolfRound (OutingDash); no guided setup/formats surfaced; Phase 2. Target: setup <5 min | Squabbit (free, fast), Golf Genius (rich) |
 | Registration | 0 | 3 | Not built; Phase 2. Criteria: online sign-up, no required golfer app download | Squabbit (online reg + Stripe), Golf Genius (reg + payments) |
 | QR check-in | 2 | 4 | Join via QR → `#/r/CODE` exists; target guest QR-to-scoring <15s, browser-only (no app) | Squabbit (browser join) — GSS/Squabbit advantage vs Golf Genius app scoring |
@@ -117,7 +141,8 @@ payments/tee-sheets/websites/TV, app-based scoring). GSS ratings reflect the cur
 | Season standings | 1 | 3 | Placing-points only; no FedEx/elimination/composite; Phase 3 | Squabbit (FedEx/sum/elimination) [verified] |
 | Tournament management | 0 | 3 | Deferred (post-launch); multi-round/bracket | Golf Genius (multi-round, bracket) |
 | Clubhouse displays | 2 | 4 | Live field board (Clubhouse.tsx + map); target TV leaderboard <2s updates | Golf Genius (TV leaderboards), VPAR [UNVERIFIED] |
-| Pace-of-play monitoring | 1 | 3 | Basic pace flag on the board; Tagmarshal is the category bar | Tagmarshal [UNVERIFIED] |
+| Live course GPS monitoring | 2 | 4 | **Operational:** voluntary opt-in live GPS sharing (lat/lng/accuracy/hole/timestamp) relayed over WebSocket, never stored beyond a throttled latest fix; positions are staff/admin-gated (not public); `posClear` when a golfer stops; map components exist (`CourseMap`, `HoleMapGL`); org board already returns per-outing positions. **Needs integration:** assemble a course-wide, multi-event staff map + filters + stale/estimate states + selectable group/golfer detail. **Future:** casual non-event golfers (explicit consent only). Opt-in, phone-based, staff-only-precise model is a deliberate privacy advantage over mandatory hardware trackers. | Tagmarshal (hardware tags, tracks all groups incl. walkers) [verified 2026-12-06]; VPAR [UNVERIFIED] |
+| Pace-of-play management | 1 | 4 | **Future development** — no pace engine today (only a basic board flag). Must be computed from real measured data and never fabricated; estimated positions stay labeled as estimates. Planned: groups-behind flags, bottlenecks, hole congestion, ranger-attention indicators, round-progress/field-flow. | Tagmarshal (proactive pace, bottleneck + geofence detection, ranger dispatch, Analytics Hub) [verified 2026-12-06] |
 | Results & exports | 1 | 3 | Minimal; need standings/exports (PDF/CSV) | Squabbit (printable PDFs), Golf Genius (reports) |
 | Branding | 0 | 3 | Not built; Phase 1/4 | Golf Genius (custom websites/sponsor content) |
 | Customer administration | 1 | 3 | Single shared admin key today (platform-only after Phase 1); replace with org-scoped auth | Golf Genius (facility admin) |
