@@ -162,6 +162,11 @@ export class GolfRound implements DurableObject {
       const who = this.ident(ws);
       const id = String(data.id || "");
       if (!id || id !== who.pid || !who.verified) return;
+      // Authoritative completion: once a coordinator has ended the event (endPositions), sharing cannot
+      // be reactivated by anyone. A golfer's personal withdrawal (posClear) does NOT set this, so an
+      // individual who stopped may still re-share while the event is live — only the coordinator's
+      // event-end is terminal.
+      if (await this.ctx.storage.get<boolean>("posEnded")) return;
       const prev = await this.ctx.storage.get<any>("share:" + id);
       const gen = ((prev && prev.gen) || 0) + 1;
       await this.ctx.storage.put("share:" + id, { gen, on: true });
@@ -220,17 +225,32 @@ export class GolfRound implements DurableObject {
       // unauthorized clear for someone else's id is rejected.
       const who = this.ident(ws);
       if (!(who.coord || (id === who.pid && who.verified))) return;
+      const prevSh = await this.ctx.storage.get<any>("share:" + id);
+      // Rapid stop/start: if a NEWER shareStart (higher generation) has already re-enabled sharing after
+      // this withdrawal was issued, the withdrawal is stale — honor the latest user intent and do not
+      // turn sharing off. A withdrawal with no (or non-positive) generation is treated as current and
+      // always wins (privacy-first), so reconnect-delivered withdrawals still clear. Either way we ack
+      // so the client stops retrying.
+      const reqGen = Number(data.gen);
+      if (isFinite(reqGen) && reqGen > 0 && prevSh && prevSh.on && (prevSh.gen || 0) > reqGen) {
+        try { ws.send(JSON.stringify({ type: "clearAck", id, gen: prevSh.gen })); } catch { /* */ }
+        return;
+      }
       // F2 — consent withdrawal: persist sharing OFF (survives restart), delete the stored latest fix,
       // and set a short guard. Re-enabling requires an explicit shareStart (new generation), so no
       // delayed message can restore the marker. This removes precise GPS, not merely recolors it.
       this.clearedAt[id] = Date.now();
-      const prevSh = await this.ctx.storage.get<any>("share:" + id);
-      await this.ctx.storage.put("share:" + id, { gen: (prevSh && prevSh.gen) || 0, on: false });
-      this.ctx.storage.delete("pos:" + id).catch(() => {});
+      const clearedGen = (prevSh && prevSh.gen) || 0;
+      await this.ctx.storage.put("share:" + id, { gen: clearedGen, on: false });
+      await this.ctx.storage.delete("pos:" + id);
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
       if (st && st.outing) this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
       else this.relayVerified(ws, { type: "posClear", id }, st);
+      // Consent acknowledgment: confirm to the withdrawing socket that the server has durably recorded
+      // the withdrawal and deleted the stored fix. Bound to the player id and the generation that was
+      // turned off, so the client can retry until acknowledged and ignore any stale/mismatched ack.
+      try { ws.send(JSON.stringify({ type: "clearAck", id, gen: clearedGen })); } catch { /* */ }
       return;
     }
 
@@ -245,6 +265,9 @@ export class GolfRound implements DurableObject {
       const sm = await this.ctx.storage.list<any>({ prefix: "share:" });
       for (const [k, v] of sm) await this.ctx.storage.put(k, { gen: (v && v.gen) || 0, on: false });
       this.lastStore = {};
+      // Authoritative, terminal completion: mark the event ended so no shareStart can reactivate GPS
+      // afterwards. This is the coordinator ending the whole event, distinct from a golfer's own clear.
+      await this.ctx.storage.put("posEnded", true);
       this.broadcast({ type: "posClearAll" });
       return;
     }
@@ -502,6 +525,18 @@ export class GolfRound implements DurableObject {
     await this.ctx.storage.delete("share:" + id);
     delete this.lastStore[id];
     delete this.clearedAt[id];
+    // Revocation must take effect on ALREADY-OPEN sockets too: ident() reads the verified flag from the
+    // socket attachment set at identify time, so a revoked credential could otherwise stay effective on
+    // a live connection (or be inherited if the id is re-created). Clear the verified flag on every open
+    // socket bound to this id. The pos handler's roster + generation checks are the other backstops.
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const a: any = ws.deserializeAttachment();
+        if (a && typeof a === "object" && String(a.pid || "") === id && a.verified) {
+          ws.serializeAttachment({ ...a, verified: false });
+        }
+      } catch { /* */ }
+    }
   }
 
   broadcast(obj: any) {

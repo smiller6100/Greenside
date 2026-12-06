@@ -109,6 +109,24 @@ async function run() {
   ok(Object.keys(await positions("R1")).length > 0, "runtime: a non-coordinator cannot clear the board");
   send(coord, { type: "endPositions" }); await sleep(90);
   ok(Object.keys(await positions("R1")).length === 0, "runtime: round-completion (coordinator) purges all fixes");
+  // authoritative completion: sharing cannot be reactivated after the coordinator ends the event
+  c2.buf.length = 0;
+  send(c2, { type: "shareStart", id: "u2" }); await sleep(60);
+  ok(!c2.got("shareAck"), "runtime: shareStart is refused after authoritative completion");
+  send(c2, { type: "pos", id: "u2", lat: 43.2, lng: -88.2, gen: 1 }); await sleep(60);
+  ok((await positions("R1")).u2 == null, "runtime: GPS cannot be reactivated after the event is ended");
+
+  // 8b) Consent withdrawal is acknowledged (clearAck) after durable deletion
+  await initRound("R6", { outing: true, adminToken: "T6", players: [] });
+  const cw = await join("R6", "w", "1");
+  send(cw, { type: "shareStart", id: "w" }); await sleep(50);
+  const wgen = cw.buf.find((m) => m.type === "shareAck")?.gen;
+  send(cw, { type: "pos", id: "w", lat: 43, lng: -88, gen: wgen }); await sleep(70);
+  ok((await positions("R6")).w != null, "runtime: fix stored before withdrawal");
+  cw.buf.length = 0;
+  send(cw, { type: "posClear", id: "w", gen: wgen }); await sleep(80);
+  ok(cw.got("clearAck", "w"), "runtime: withdrawal is acknowledged (clearAck) after durable deletion");
+  ok((await positions("R6")).w == null, "runtime: the stored fix is deleted on withdrawal");
 
   // ===== SEEDED creator + first-claim attack =====
   await initRound("R4", { outing: true, adminToken: "T4", players: [{ id: "p1", name: "You", group: "1" }] });

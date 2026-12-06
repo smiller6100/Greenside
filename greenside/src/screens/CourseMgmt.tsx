@@ -24,7 +24,7 @@ const NAV: { id: Section; label: string; icon: any; planned?: boolean; admin?: b
   { id: "outings", label: "Outings", icon: Flag },
   { id: "leagues", label: "Leagues", icon: Trophy, planned: true },
   { id: "live", label: "Live Course", icon: Activity },
-  { id: "clubhouse", label: "Clubhouse", icon: Building2 },
+  { id: "clubhouse", label: "Clubhouse", icon: Building2, planned: true },
   { id: "reports", label: "Reports", icon: BarChart3, planned: true },
   { id: "staff", label: "Staff", icon: Users, admin: true },
   { id: "settings", label: "Settings", icon: SettingsIcon, admin: true },
@@ -34,7 +34,7 @@ const titleOf: Record<Section, [string, string]> = {
   outings: ["Outings", "Create and manage events"],
   leagues: ["Leagues", "Season-long play"],
   live: ["Live Course", "Live GPS, groups & pace across the course"],
-  clubhouse: ["Clubhouse", "Your organization's live field board"],
+  clubhouse: ["Clubhouse", "Branded field-board page (planned)"],
   reports: ["Reports", "Results & paperwork"],
   staff: ["Staff", "Who can run this club"],
   settings: ["Settings", "Branding, ownership & security"],
@@ -123,6 +123,8 @@ export default function CourseMgmt() {
   const [updated, setUpdated] = useState(0);
   const [connErr, setConnErr] = useState<"" | "network" | "denied">("");
   const lastOkRef = useRef(0);
+  const reqSeqRef = useRef(0);      // monotonic poll sequence
+  const appliedSeqRef = useRef(0);  // highest sequence whose result has been applied (ordering guard)
   const [, setTick] = useState(0); // forces re-render so client-side freshness/age advances between polls
 
   // live-course UI
@@ -164,17 +166,25 @@ export default function CourseMgmt() {
   };
   const poll = async () => {
     const forOrg = orgRef.current; if (!forOrg) return;
+    // Request ordering: each poll takes a monotonic sequence number. A result is applied only if no
+    // newer-STARTED poll has already applied (seq >= appliedSeq). This guarantees an older successful
+    // response can NEVER restore sensitive state after a newer authorization failure or org change —
+    // last-started-wins — complementing the org-identity guard below.
+    const seq = ++reqSeqRef.current;
+    const fresh = () => orgRef.current === forOrg && seq >= appliedSeqRef.current;
     try {
       const r = await fetch(`/api/org/${forOrg}/board`, { headers: authHeaders() });
-      if (orgRef.current !== forOrg) return; // late response from a now-obsolete org — discard
+      if (!fresh()) return; // superseded by a newer poll or an org change — discard
       if (r.status === 401 || r.status === 403) {
         // revoked / permission change: drop sensitive state immediately and revalidate membership
+        appliedSeqRef.current = seq;
         clearSensitive(); setConnErr("denied");
         const v = await getOrg(forOrg).catch(() => null); if (orgRef.current === forOrg) setView(v);
         return;
       }
       if (!r.ok) { setConnErr("network"); return; }
-      const d: any = await r.json(); if (orgRef.current !== forOrg) return;
+      const d: any = await r.json(); if (!fresh()) return;
+      appliedSeqRef.current = seq;
       setRounds(d.rounds || []); setUpdated(Date.now()); lastOkRef.current = Date.now(); setConnErr("");
       // Geometry is loaded per SELECTED course by the effect below — not from the first round — so one
       // course's layout is never used for another.
@@ -308,13 +318,12 @@ export default function CourseMgmt() {
               <div className="cm-tags"><span className="cm-tag role">{role ? roleLabel[role] : ""}</span>{isTest && <span className="cm-tag env">Sandbox (test)</span>}</div></div>
             <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
               {canStaff && <button className="cm-btn ghost sm" onClick={() => go("staff")}>Invite staff</button>}
-              <button className="cm-btn ghost sm" onClick={() => go("clubhouse")}>Open clubhouse</button></div>
+              <button className="cm-btn ghost sm" onClick={() => go("live")}>View Live Course</button></div>
           </div>
           <div className="cm-qa">
             {canEvents && <button className="cm-qacard feature" onClick={() => go("outings")}><div className="ic"><Plus size={20} /></div><div className="t" style={{ color: "#fff" }}>Create an outing</div><div className="d">Set up a live-scored event.</div></button>}
             <button className="cm-qacard accent" onClick={() => go("live")}><div className="ic"><MapPin size={19} /></div><div className="t">View Live Course</div><div className="d">Golfers' live GPS, groups &amp; pace.</div></button>
             {canStaff && <button className="cm-qacard" onClick={() => go("staff")}><div className="ic"><Users size={19} /></div><div className="t">Invite staff</div><div className="d">Add pro-shop &amp; managers.</div></button>}
-            <button className="cm-qacard" onClick={() => go("clubhouse")}><div className="ic"><Building2 size={19} /></div><div className="t">Open the field board</div><div className="d">Your org's live scores &amp; pace.</div></button>
           </div>
           <div className="cm-stats">
             <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{groupsOut}</div><div className="h">On the course now</div></div>
@@ -353,7 +362,7 @@ export default function CourseMgmt() {
           : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
             const liveN = b.filter((g) => g.live && !g.done).length;
-            return <div className="cm-roster" key={e.code}><span className="av"><Flag size={15} /></span><div style={{ flex: 1 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><a className="cm-btn ghost sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Board</a></div>;
+            return <div className="cm-roster" key={e.code}><span className="av"><Flag size={15} /></span><div style={{ flex: 1 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={() => go("live")}>Live Course</button></div>;
           })}
       </div>
     </>
@@ -525,17 +534,6 @@ export default function CourseMgmt() {
     </>
   );
 
-  const Clubhouse = () => (
-    <>
-      <div className="cm-panel" style={{ background: "linear-gradient(180deg,#0f5a37,#0a3d26)", border: 0, color: "#fff", textAlign: "center" }}>
-        <div style={{ fontSize: 10.5, letterSpacing: ".2em", textTransform: "uppercase", color: "var(--gold)", fontWeight: 700 }}>Clubhouse</div>
-        <div style={{ fontFamily: "'Fraunces',Georgia,serif", fontSize: 22, fontWeight: 600, margin: "4px 0" }}>{view?.org.branding?.displayName || view?.org.name || orgId}</div>
-        <div style={{ fontSize: 12, color: "#bcd9c7", marginBottom: 14 }}>Your organization's live field board — standings and pace. Staff sign-in required; it does not expose precise GPS coordinates.</div>
-        <a className="cm-btn gold sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Open the field board</a>
-      </div>
-      <p className="cm-help">Clubhouse is your organization-scoped field board (staff sign-in). It shows only this org's own events and excludes precise GPS; a login-free public spectator view is not implemented yet.</p>
-    </>
-  );
 
   return (
     <div className={"cm" + (drawer ? " drawer" : "")}>
@@ -568,7 +566,7 @@ export default function CourseMgmt() {
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {section === "leagues" && <Planned icon={Trophy} title="Leagues" lines="Season-long play with recurring events, standings, flights and substitutes. The shell already holds it; this is a preview of what's coming." />}
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Live />)}
-            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : <Clubhouse />)}
+            {section === "clubhouse" && <Planned icon={Building2} title="Clubhouse" lines="A branded, sharable field-board page for your organization. The live board you use today is Live Course (staff sign-in); a separate Clubhouse surface is not wired up for the pilot yet, so this marks where it will live." />}
             {section === "reports" && <Planned icon={BarChart3} title="Reports" lines="Printable results, prize sheets, tee sheets and participation summaries. Not built yet; this marks where it will live." />}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : <SettingsSec />)}

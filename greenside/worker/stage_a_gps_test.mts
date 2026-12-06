@@ -204,7 +204,7 @@ async function run() {
     ok(!received(spec, "pos", "A"), "casual: a spectator does not receive precise GPS");
   }
 
-  // ---- F2: round completion (coordinator) + alarm stale sweep ----
+  // ---- F2: round completion (coordinator) is authoritative + terminal ----
   {
     const ctx = makeRound({ adminToken: "TOK" });
     const coord = ctx.add(makeSocket("coord")); await msg(ctx.ro, coord, { type: "identify", pid: "", token: "TOK" });
@@ -214,8 +214,64 @@ async function run() {
     ok((await ctx.storage.get("pos:A")) != null, "a non-coordinator cannot clear the board");
     await msg(ctx.ro, coord, { type: "endPositions" });
     ok((await ctx.storage.get("pos:A")) == null, "round completion (coordinator) purges fixes");
-    // alarm sweep
-    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
+    ok((await ctx.storage.get("posEnded")) === true, "round completion marks the event ended");
+    // authoritative completion: sharing cannot be reactivated afterwards
+    a.s._clear();
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    ok(!a.s._sent.some((m: any) => m.type === "shareAck"), "shareStart is refused after the coordinator ends the event");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
+    ok((await ctx.storage.get("pos:A")) == null, "GPS cannot be reactivated after authoritative completion");
+  }
+
+  // ---- F2: a golfer's personal withdrawal is NOT terminal (can re-share while event is live) ----
+  {
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    await msg(ctx.ro, a.s, { type: "posClear", id: "A", gen: 1 });
+    ok(a.s._sent.some((m: any) => m.type === "clearAck" && m.id === "A"), "withdrawal is acknowledged (clearAck)");
+    a.s._clear();
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    ok(a.s._sent.find((m: any) => m.type === "shareAck")?.gen === 2, "a golfer who personally withdrew can re-share (new generation)");
+  }
+
+  // ---- F2: rapid stop/start — a stale withdrawal cannot turn off a newer share ----
+  {
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); // gen 1
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); // gen 2 (rapid re-enable)
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
+    ok((await ctx.storage.get("pos:A")) != null, "a fix on the current generation is stored");
+    await msg(ctx.ro, a.s, { type: "posClear", id: "A", gen: 1 }); // stale withdrawal referencing gen 1
+    ok((await ctx.storage.get("share:A"))?.on === true, "a stale (older-generation) withdrawal does not turn off a newer share");
+    // a current-generation withdrawal still clears
+    await msg(ctx.ro, a.s, { type: "posClear", id: "A", gen: 2 });
+    ok((await ctx.storage.get("share:A"))?.on === false, "a current-generation withdrawal clears");
+    // a withdrawal with no generation always wins (reconnect-delivered)
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); // gen 3
+    await msg(ctx.ro, a.s, { type: "posClear", id: "A" });
+    ok((await ctx.storage.get("share:A"))?.on === false, "a no-generation withdrawal always clears (privacy-first)");
+  }
+
+  // ---- F1: revocation takes effect on an ALREADY-OPEN verified socket ----
+  {
+    const ctx = makeRound({ adminToken: "TOK" });
+    const coord = ctx.add(makeSocket("coord")); await msg(ctx.ro, coord, { type: "identify", pid: "", token: "TOK" });
+    const a = await join(ctx, "A", "1");
+    ok(a.s._att()?.verified === true, "player verified on an open socket");
+    await msg(ctx.ro, coord, { type: "removePlayer", token: "TOK", id: "A" });
+    ok(a.s._att()?.verified === false, "removePlayer clears the verified flag on the already-open socket");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) == null, "the revoked open socket can no longer share GPS");
+  }
+
+  // ---- F2: alarm stale sweep (fresh round) ----
+  {
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
     const p = await ctx.storage.get("pos:A"); p.ts = Date.now() - 200000; await ctx.storage.put("pos:A", p);
     await ctx.ro.alarm();
     ok((await ctx.storage.get("pos:A")) == null, "the alarm purges a fix past the stale window");

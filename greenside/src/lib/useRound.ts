@@ -21,6 +21,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const genRef = useRef<number>(0);
   const wantRef = useRef<boolean>(false);
   const pendingStopRef = useRef<boolean>(false);
+  // Durable withdrawal intent: the pid whose consent withdrawal has been requested but NOT yet
+  // acknowledged by the server. Persisted per round+player so a reload or dropped connection cannot
+  // lose it, and retried until a matching clearAck arrives. stopGenRef binds the clear to the
+  // generation being withdrawn so a rapid re-enable supersedes a stale clear.
+  const stopPidRef = useRef<string>("");
+  const stopGenRef = useRef<number>(0);
+  const stopTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const persistStop = (pid: string, on: boolean) => { try { if (on) localStorage.setItem(`gs:stop:${code}:${pid}`, "1"); else localStorage.removeItem(`gs:stop:${code}:${pid}`); } catch { /* */ } };
+  // Restore an unacknowledged withdrawal across reloads (privacy-first: never resume sharing on reload).
+  try { const mp = me || null; if (mp && localStorage.getItem(`gs:stop:${code}:${mp}`)) { stopPidRef.current = mp; pendingStopRef.current = true; wantRef.current = false; } } catch { /* */ }
   const [shareStatus, setShareStatus] = useState<"off" | "pending" | "active" | "error">("off");
   const identify = (sock: WebSocket) => {
     try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
@@ -32,8 +42,17 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // withdrawal that happened while offline. Never auto-enable if the user has not asked to share.
     try {
       if (wantRef.current && meRef.current) sock.send(JSON.stringify({ type: "shareStart", id: meRef.current }));
-      else if (pendingStopRef.current && meRef.current) { sock.send(JSON.stringify({ type: "posClear", id: meRef.current })); pendingStopRef.current = false; }
+      else if (stopPidRef.current) { sock.send(JSON.stringify({ type: "posClear", id: stopPidRef.current, gen: stopGenRef.current })); scheduleStopRetry(); }
     } catch { /* */ }
+  };
+  // Retry an outstanding withdrawal until the server acknowledges it (clearAck). Cleared by the ack
+  // handler and by a re-enable. Runs only while a stop is pending.
+  const scheduleStopRetry = () => {
+    if (stopTimerRef.current) return;
+    stopTimerRef.current = setInterval(() => {
+      if (!stopPidRef.current) { if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } return; }
+      const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "posClear", id: stopPidRef.current, gen: stopGenRef.current })); } catch { /* */ } }
+    }, 3000);
   };
 
   useEffect(() => {
@@ -59,6 +78,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           if (d.type === "state") setState(d.state);
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) { genRef.current = Number(d.gen) || 0; if (wantRef.current) setShareStatus("active"); }
+          else if (d.type === "clearAck" && d.id) {
+            // Durable withdrawal confirmed. Bind to the player we actually withdrew — a stale/mismatched
+            // ack never changes current sharing state. Stop retrying and clear the persisted intent.
+            if (d.id === stopPidRef.current) {
+              pendingStopRef.current = false; persistStop(d.id, false); stopPidRef.current = ""; stopGenRef.current = 0;
+              if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; }
+            }
+          }
           else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Number(d.ts) || Date.now() } }));
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
           else if (d.type === "posClearAll") setPositions({});
@@ -84,7 +111,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       connect();
     }).catch(() => { if (alive) connect(); });
 
-    return () => { alive = false; clearTimeout(retry); wsRef.current?.close(); };
+    return () => { alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
   }, [code]);
 
   // Re-announce identity when the claimed player or admin token changes mid-session; reload this
@@ -182,18 +209,25 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // the identify() reconcile on reconnect sends shareStart.
   const sendShareStart = useCallback((id: string) => {
     wantRef.current = true; pendingStopRef.current = false; setShareStatus("pending");
+    // Rapid stop/start: cancel any outstanding withdrawal so the latest intent (share) wins. The new
+    // shareStart requests a higher generation; a stale in-flight posClear is superseded server-side.
+    if (stopPidRef.current) { persistStop(stopPidRef.current, false); stopPidRef.current = ""; stopGenRef.current = 0; }
+    if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; }
     const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "shareStart", id })); } catch { /* */ } }
   }, []);
   const sendPos = useCallback((id: string, lat: number, lng: number, acc?: number, hole?: number) => {
     if (!wantRef.current) return; // never transmit after withdrawal / before an explicit enable
     wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole, gen: genRef.current }));
   }, []);
-  // Consent withdrawal: stop transmitting immediately; deliver the clear now, or queue it reliably for
-  // reconnect. Never silently re-enables.
+  // Consent withdrawal: stop transmitting immediately (wantRef false), record a DURABLE withdrawal intent
+  // (persisted + bound to the generation being withdrawn), send the clear, and retry until the server
+  // acknowledges it. A reload or reconnect re-delivers it; it never silently re-enables.
   const sendPosClear = useCallback((id: string) => {
-    wantRef.current = false; genRef.current = 0; setShareStatus("off");
-    const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "posClear", id })); } catch { pendingStopRef.current = true; } }
-    else pendingStopRef.current = true;
+    wantRef.current = false;
+    stopPidRef.current = id; stopGenRef.current = genRef.current; pendingStopRef.current = true; persistStop(id, true);
+    genRef.current = 0; setShareStatus("off");
+    const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "posClear", id, gen: stopGenRef.current })); } catch { /* */ } }
+    scheduleStopRetry();
   }, []);
   const sendEndPositions = useCallback(() => {
     wsRef.current?.send(JSON.stringify({ type: "endPositions" }));
