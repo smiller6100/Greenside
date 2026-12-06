@@ -36,7 +36,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -1256,7 +1256,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   </button>
                   {gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
-                      <Users size={14} />{share ? "Sharing my spot — tap to stop" : "Share my spot with the group"}
+                      <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}
                     </button>
                   )}
                   {gps && !me && <div className="loc-err" style={{ color: "#6a7c6d" }}>Claim your name on the scorecard to share your spot with the group.</div>}
@@ -1518,7 +1518,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             )}
             <p>Leaving keeps this round on your phone so you can jump back in. Ending it removes it from your Resume when you’re done for the day.</p>
             <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
-            <button className="dangerbtn" onClick={() => { try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
+            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
             <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
           </div></div>
         )}

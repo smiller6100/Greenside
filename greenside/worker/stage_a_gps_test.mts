@@ -1,6 +1,7 @@
-// Stage A — F1/F2 GPS identity & freshness tests, run against the real GolfRound DO logic.
+// Stage A — F1/F2/F3 GPS identity, consent & freshness tests, against the real GolfRound DO logic.
 //   node worker/stage_a_gps_test.mts
-// Mocks DurableObjectState storage + hibernatable sockets, then drives webSocketMessage().
+// Model: a GPS credential is minted ONLY at player creation (addPlayer) and returned to the creating
+// connection; identify only verifies. So identify can never first-claim an existing/roster id.
 import { GolfRound } from "./GolfRound.ts";
 
 let pass = 0, fail = 0;
@@ -16,180 +17,218 @@ function makeStorage() {
     async list({ prefix }: any = {}) { const out = new Map(); for (const [k, v] of m) if (!prefix || k.startsWith(prefix)) out.set(k, v); return out; },
     async getAlarm() { return alarm; },
     async setAlarm(t: number) { alarm = t; },
-    _m: m, _alarm: () => alarm,
+    _m: m,
   };
 }
-function makeSocket(label: string) {
+function makeSocket(label = "") {
   let att: any = null; const sent: any[] = [];
   return { label, serializeAttachment(a: any) { att = a; }, deserializeAttachment() { return att; }, send(s: any) { sent.push(typeof s === "string" ? JSON.parse(s) : s); }, close() {}, _att: () => att, _sent: sent, _clear() { sent.length = 0; } };
 }
-function makeRound(state: any) {
+function makeRound(opts: any = {}) {
   const sockets: any[] = [];
   const storage = makeStorage();
-  storage._m.set("state", state); // seed the round state the DO reads from storage
+  storage._m.set("state", { outing: opts.outing !== false, orgId: opts.orgId || "", players: opts.players || [], scores: {} });
+  if (opts.adminToken) storage._m.set("adminToken", opts.adminToken);
   const ctx: any = { storage, getWebSockets: () => sockets, acceptWebSocket: () => {} };
   const ro: any = new (GolfRound as any)(ctx, {});
   return { ro, storage, sockets, add: (s: any) => { sockets.push(s); return s; } };
 }
 const msg = (ro: any, ws: any, o: any) => ro.webSocketMessage(ws, JSON.stringify(o));
 const received = (ws: any, type: string, id?: string) => ws._sent.some((x: any) => x.type === type && (id === undefined || x.id === id));
+// A device self-joins: creates its player (minting the credential) then identifies with it.
+async function join(ctx: any, id: string, group?: string) {
+  const s = ctx.add(makeSocket(id));
+  await msg(ctx.ro, s, { type: "addPlayer", id, name: id, hcp: 0, group });
+  const sess = s._sent.find((m: any) => m.type === "session" && m.pid === id);
+  if (sess) await msg(ctx.ro, s, { type: "identify", pid: id, sk: sess.sk });
+  s._clear();
+  return { s, sk: sess ? sess.sk : "" };
+}
 
 async function run() {
-  console.log("Stage A — F1/F2 GPS identity & freshness");
+  console.log("Stage A — GPS identity / consent / freshness (new credential-at-creation model)");
 
-  // ---- F1: first-claim verification + session issuance ----
+  // ---- F1: credential issued at creation; identify verifies; authorized pos stored ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }, { id: "C", group: "2" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A"));
-    await msg(ro, a, { type: "identify", pid: "A" });
-    ok(a._att()?.verified === true, "first claim of a pid is verified");
-    ok(received(a, "session"), "server returns a session key to the first claimant");
-    ok((await storage.get("sk:A")) != null, "session key stored server-side");
-    const skA = a._sent.find((x: any) => x.type === "session").sk;
-
-    // ---- F1: owner posts; same-group verified member receives; stored with server ts ----
-    const b = add(makeSocket("B"));
-    await msg(ro, b, { type: "identify", pid: "B" });
-    a._clear(); b._clear();
-    const t0 = Date.now();
-    await msg(ro, a, { type: "pos", id: "A", lat: 43.1, lng: -88.1, acc: 4, hole: 7 });
-    ok(received(b, "pos", "A"), "a same-group verified member receives the position");
-    const storedA = await storage.get("pos:A");
-    ok(storedA && storedA.lat === 43.1, "position persisted for the board");
-    ok(storedA && storedA.ts >= t0, "stored with a SERVER receipt timestamp (F2)");
-
-    // ---- F1: spoofer claims A without the key → unverified, cannot post, cannot receive ----
-    const x = add(makeSocket("X"));
-    await msg(ro, x, { type: "identify", pid: "A" }); // session exists, no sk → not verified
-    ok(x._att()?.verified === false, "claiming an existing pid without the key is NOT verified");
-    x._clear(); b._clear();
-    await msg(ro, x, { type: "pos", id: "A", lat: 0, lng: 0 }); // spoofed position
-    ok(!received(b, "pos", "A") || b._sent.every((m: any) => m.lat !== 0), "spoofed position is not relayed");
-    ok((await storage.get("pos:A")).lat === 43.1, "spoofed position did NOT overwrite the real fix");
-    // spoofer does not receive the group's precise GPS
-    a._clear(); x._clear();
-    await msg(ro, b, { type: "pos", id: "B", lat: 43.2, lng: -88.2, hole: 7 });
-    ok(received(a, "pos", "B"), "verified group member A receives B's position");
-    ok(!received(x, "pos", "B"), "unverified claimant does NOT receive the group's precise GPS");
-
-    // ---- F1: cross-player post rejected (B posting under A's id) ----
-    b._clear();
-    const beforeA = await storage.get("pos:A");
-    await msg(ro, b, { type: "pos", id: "A", lat: 1, lng: 1 });
-    ok((await storage.get("pos:A")).lat === beforeA.lat, "a verified socket cannot post under another player's id");
+    const ctx = makeRound({ orgId: "o1" });
+    const a = await join(ctx, "A", "1");
+    ok(a.sk && a.s._att()?.verified === true, "self-join mints a credential at creation and verifies");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43.1, lng: -88.1, acc: 4, hole: 7, gen: 1 });
+    ok((await ctx.storage.get("pos:A"))?.lat === 43.1, "an authorized position is stored");
   }
 
-  // ---- F1: posClear authorization ----
+  // ---- F1: identify NEVER issues a credential (no addPlayer => never verified) ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    const b = add(makeSocket("B")); await msg(ro, b, { type: "identify", pid: "B" });
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 3 });
-    // non-owner clear rejected
-    await msg(ro, b, { type: "posClear", id: "A" });
-    ok((await storage.get("pos:A")) != null, "an unauthorized posClear for another player's id is rejected");
-    // owner clear works + relays
-    b._clear();
-    await msg(ro, a, { type: "posClear", id: "A" });
-    ok((await storage.get("pos:A")) == null, "owner clear removes the stored latest fix (consent withdrawal)");
-    ok(received(b, "posClear", "A"), "clear is relayed to the group");
-    // ---- F2: replayed/delayed pos right after clear does NOT restore ----
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 3 });
-    ok((await storage.get("pos:A")) == null, "a delayed/replayed fix right after a clear cannot restore the marker (F2 guard)");
+    const ctx = makeRound();
+    const x = ctx.add(makeSocket("x"));
+    await msg(ctx.ro, x, { type: "identify", pid: "A" }); // claim without ever creating/joining
+    ok(x._att()?.verified === false, "identify alone never issues a credential (no first-claim)");
+    ok((await ctx.storage.get("sk:A")) == null, "no session key is created by identify");
   }
 
-  // ---- F2: alarm expires stale fixes server-side ----
+  // ---- F1 (P0): FIRST-CLAIM ATTACK on a coordinator-pre-created roster player ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1 });
-    // backdate the stored fix beyond the stale window, then run the alarm
-    const p = await storage.get("pos:A"); p.ts = Date.now() - 200000; await storage.put("pos:A", p);
-    await ro.alarm();
-    ok((await storage.get("pos:A")) == null, "alarm purges a fix past the stale window (works with no dashboard open)");
-    ok((await storage.get("sk:A")) != null, "session key is unaffected by the stale sweep");
+    const ctx = makeRound({ adminToken: "TOK" });
+    // coordinator connects and pre-creates a roster player; the credential goes to the coordinator.
+    const coord = ctx.add(makeSocket("coord"));
+    await msg(ctx.ro, coord, { type: "identify", pid: "", token: "TOK" });
+    await msg(ctx.ro, coord, { type: "addPlayer", id: "vip", name: "VIP", hcp: 0, group: "1" });
+    ok((await ctx.storage.get("sk:vip")) != null, "pre-created roster player has a server-held credential");
+    // attacker tries to first-claim the existing unclaimed roster id
+    const atk = ctx.add(makeSocket("atk"));
+    await msg(ctx.ro, atk, { type: "identify", pid: "vip" }); // no sk
+    ok(atk._att()?.verified === false, "first-claim attack on an existing roster id is NOT verified");
+    await msg(ctx.ro, atk, { type: "shareStart", id: "vip" });
+    await msg(ctx.ro, atk, { type: "pos", id: "vip", lat: 1, lng: 1, gen: 1 });
+    ok((await ctx.storage.get("pos:vip")) == null, "attacker cannot post GPS for a roster id it does not own (fails closed)");
+    // attacker cannot re-create to grab a credential either
+    atk._clear();
+    await msg(ctx.ro, atk, { type: "addPlayer", id: "vip", name: "x", hcp: 0 });
+    ok(!atk._sent.some((m: any) => m.type === "session"), "re-adding an existing id mints no new credential for the attacker");
   }
 
-  // ---- F3 casual privacy: only real verified players receive; spectators excluded ----
+  // ---- F1 (P0 completion): coordinator-gated first-claim for a SEEDED roster player ----
   {
-    const { ro, add } = makeRound({ outing: false, players: [{ id: "A" }, { id: "B" }], scores: {} });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    const b = add(makeSocket("B")); await msg(ro, b, { type: "identify", pid: "B" });
-    const spec = add(makeSocket("SPEC")); await msg(ro, spec, { type: "identify", pid: "ghost" }); // spectator verifies a non-player id
-    b._clear(); spec._clear();
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88 });
-    ok(received(b, "pos", "A"), "casual round: a real verified player receives the position");
-    ok(!received(spec, "pos", "A"), "casual round: a spectator (verified a non-player id) does NOT receive precise GPS");
-    a._clear();
-    await msg(ro, spec, { type: "pos", id: "A", lat: 9, lng: 9 });
-    ok(!a._sent.some((m: any) => m.type === "pos" && m.lat === 9), "casual round: cannot post under another player's id");
+    // The round creator is seeded as "p1" at round creation (no credential) and holds the admin token.
+    const ctx = makeRound({ adminToken: "TOK", players: [{ id: "p1", name: "You", group: "1" }] });
+    const creator = ctx.add(makeSocket("creator"));
+    await msg(ctx.ro, creator, { type: "identify", pid: "p1", token: "TOK" });
+    ok(creator._att()?.verified === false, "a seeded roster player starts unverified (no credential yet)");
+    await msg(ctx.ro, creator, { type: "claim", id: "p1", token: "TOK" });
+    const sess = creator._sent.find((m: any) => m.type === "session" && m.pid === "p1");
+    ok(!!sess, "the token-holding creator can claim a credential for its seeded identity");
+    await msg(ctx.ro, creator, { type: "identify", pid: "p1", token: "TOK", sk: sess.sk });
+    ok(creator._att()?.verified === true, "the creator is verified after claiming");
+    await msg(ctx.ro, creator, { type: "shareStart", id: "p1" });
+    await msg(ctx.ro, creator, { type: "pos", id: "p1", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:p1")) != null, "the creator can share GPS after a legitimate claim");
+    // mint-once: a second claim issues no new credential
+    creator._clear();
+    await msg(ctx.ro, creator, { type: "claim", id: "p1", token: "TOK" });
+    ok(!creator._sent.some((m: any) => m.type === "session"), "a claim for an already-claimed id is never re-issued");
+    // attacker WITHOUT the token cannot claim the same seeded id
+    const atk = ctx.add(makeSocket("atk"));
+    await msg(ctx.ro, atk, { type: "claim", id: "p1" });
+    await msg(ctx.ro, atk, { type: "claim", id: "p1", token: "WRONG" });
+    ok(!atk._sent.some((m: any) => m.type === "session"), "a tokenless/wrong-token claim is rejected (attack stays closed)");
+    // and a tokenless claim for an as-yet-unclaimed seeded id also fails
+    const ctx2 = makeRound({ adminToken: "TOK", players: [{ id: "p2", name: "Bud", group: "1" }] });
+    const atk2 = ctx2.add(makeSocket("atk2"));
+    await msg(ctx2.ro, atk2, { type: "claim", id: "p2", token: "WRONG" });
+    ok((await ctx2.storage.get("sk:p2")) == null, "no credential is minted for a seeded id without the admin token");
   }
 
-  // ---- F2 hardened — server-authoritative sharing generation ----
+  // ---- F1: roster membership + range validation + cross-player rejection ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    add(makeSocket("B"));
-    await msg(ro, a, { type: "shareStart", id: "A" });
-    ok(a._sent.find((x: any) => x.type === "shareAck")?.gen === 1, "shareStart issues generation 1");
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
-    ok((await storage.get("pos:A")) != null, "position accepted on the current generation");
-    await storage.delete("pos:A");
-    await msg(ro, a, { type: "pos", id: "A", lat: 1, lng: 1, hole: 1, gen: 99 });
-    ok((await storage.get("pos:A")) == null, "a position stamped with a wrong generation is rejected");
-    await msg(ro, a, { type: "posClear", id: "A" });
-    ok((await storage.get("share:A"))?.on === false, "disable persists sharing OFF (server-authoritative, survives restart)");
-    ro.clearedAt = {}; // simulate the 5s guard elapsed / an in-memory restart
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
-    ok((await storage.get("pos:A")) == null, "a delayed fix from the old session cannot restore after disable (beyond 5s / restart)");
-    await msg(ro, a, { type: "shareStart", id: "A" });
-    ok(a._sent.filter((x: any) => x.type === "shareAck").pop()?.gen === 2, "re-enable bumps the generation");
-    await msg(ro, a, { type: "pos", id: "A", lat: 5, lng: 5, hole: 1, gen: 1 });
-    ok((await storage.get("pos:A")) == null, "a delayed OLD-generation fix is rejected even after re-enable");
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 2 });
-    ok((await storage.get("pos:A")) != null, "a fix on the new generation is accepted");
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    // out-of-range coordinates rejected
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 999, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) == null, "an out-of-range latitude is rejected");
+    // valid stored
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) != null, "a valid position is stored");
+    // cross-player: A's socket posting for B rejected
+    const b = await join(ctx, "B", "1");
+    await msg(ctx.ro, a.s, { type: "pos", id: "B", lat: 44, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:B")) == null, "a socket cannot post under another player's id");
+    // roster requirement: remove A, then A can no longer post
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 }); // refresh
+    ok((await ctx.storage.get("pos:A")) != null, "A posting while on the roster works");
+    // coordinator removePlayer requires token; use an admin round
   }
 
-  // ---- Item 1: legacy fallback cannot bypass a persistent consent withdrawal ----
+  // ---- F1: removePlayer revokes credential + purges location ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    await msg(ro, a, { type: "shareStart", id: "A" });
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
-    await msg(ro, a, { type: "posClear", id: "A" }); // consent withdrawn (share:A persisted OFF)
-    ro.clearedAt = {}; // the 5s in-memory guard is gone
-    // a legacy-style message (no generation field) must NOT restore after withdrawal
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1 });
-    ok((await storage.get("pos:A")) == null, "a legacy (no-generation) fix cannot bypass a persistent consent withdrawal");
+    const ctx = makeRound({ adminToken: "TOK" });
+    const coord = ctx.add(makeSocket("coord")); await msg(ctx.ro, coord, { type: "identify", pid: "", token: "TOK" });
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) != null, "A has a stored fix before removal");
+    await msg(ctx.ro, coord, { type: "removePlayer", token: "TOK", id: "A" });
+    ok((await ctx.storage.get("sk:A")) == null && (await ctx.storage.get("pos:A")) == null, "removePlayer revokes the credential and purges the position");
+    // a now-removed A cannot post (not on roster, and credential gone)
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) == null, "a removed player can no longer post GPS");
   }
 
-  // ---- Item 3: round-completion clears the board (coordinator) ----
+  // ---- F1: group relay reaches verified members only; spoofer excluded ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }, { id: "B", group: "1" }], scores: {}, orgId: "", adminToken: "TOK" });
-    await storage._m.set("adminToken", "TOK");
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    await msg(ro, a, { type: "shareStart", id: "A" });
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
-    const coord = add(makeSocket("COORD")); await msg(ro, coord, { type: "identify", pid: "", token: "TOK" });
-    ok((await storage.get("pos:A")) != null, "fix present before round completion");
-    // a non-coordinator cannot clear the board
-    await msg(ro, a, { type: "endPositions" });
-    ok((await storage.get("pos:A")) != null, "a non-coordinator cannot clear the whole board");
-    // coordinator completion purges all fixes and marks sharing off
-    await msg(ro, coord, { type: "endPositions" });
-    ok((await storage.get("pos:A")) == null, "round completion (coordinator) purges stored fixes");
-    ok((await storage.get("share:A"))?.on === false, "round completion marks sharing OFF");
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1"); const b = await join(ctx, "B", "1");
+    await msg(ctx.ro, b.s, { type: "shareStart", id: "B" });
+    const spoof = ctx.add(makeSocket("spoof")); await msg(ctx.ro, spoof, { type: "identify", pid: "A" }); // claim A w/o key
+    a.s._clear(); spoof._clear();
+    await msg(ctx.ro, b.s, { type: "pos", id: "B", lat: 43.2, lng: -88.2, hole: 7, gen: 1 });
+    ok(received(a.s, "pos", "B"), "a verified same-group member receives precise GPS");
+    ok(!received(spoof, "pos", "B"), "an unverified claimant does not receive precise GPS");
+  }
+
+  // ---- F2: sharing generation (accept/reject, withdrawal, legacy bypass, re-enable) ----
+  {
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    ok(a.s._sent.find((m: any) => m.type === "shareAck")?.gen === 1, "shareStart issues generation 1");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 99 });
+    ok((await ctx.storage.get("pos:A")) == null, "a wrong-generation fix is rejected");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) != null, "a current-generation fix is accepted");
+    await msg(ctx.ro, a.s, { type: "posClear", id: "A" });
+    ok((await ctx.storage.get("share:A"))?.on === false, "withdrawal persists sharing OFF");
+    ctx.ro.clearedAt = {}; // simulate the 5s guard elapsed / storage restart
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) == null, "a delayed fix after withdrawal cannot restore (generation)");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88 }); // legacy, no gen
+    ok((await ctx.storage.get("pos:A")) == null, "a legacy (no-gen) fix cannot bypass a withdrawal");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    ok(a.s._sent.filter((m: any) => m.type === "shareAck").pop()?.gen === 2, "re-enable bumps the generation");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 5, lng: 5, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) == null, "an old-generation fix is rejected after re-enable");
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
+    ok((await ctx.storage.get("pos:A")) != null, "a new-generation fix is accepted");
+  }
+
+  // ---- F3: casual privacy — only real verified players receive; spectators excluded ----
+  {
+    const ctx = makeRound({ outing: false });
+    const a = await join(ctx, "A"); const b = await join(ctx, "B");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    const spec = ctx.add(makeSocket("spec")); await msg(ctx.ro, spec, { type: "identify", pid: "ghost" });
+    b.s._clear(); spec._clear();
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok(received(b.s, "pos", "A"), "casual: a real verified player receives the position");
+    ok(!received(spec, "pos", "A"), "casual: a spectator does not receive precise GPS");
+  }
+
+  // ---- F2: round completion (coordinator) + alarm stale sweep ----
+  {
+    const ctx = makeRound({ adminToken: "TOK" });
+    const coord = ctx.add(makeSocket("coord")); await msg(ctx.ro, coord, { type: "identify", pid: "", token: "TOK" });
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    await msg(ctx.ro, a.s, { type: "endPositions" }); // non-coordinator
+    ok((await ctx.storage.get("pos:A")) != null, "a non-coordinator cannot clear the board");
+    await msg(ctx.ro, coord, { type: "endPositions" });
+    ok((await ctx.storage.get("pos:A")) == null, "round completion (coordinator) purges fixes");
+    // alarm sweep
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 2 });
+    const p = await ctx.storage.get("pos:A"); p.ts = Date.now() - 200000; await ctx.storage.put("pos:A", p);
+    await ctx.ro.alarm();
+    ok((await ctx.storage.get("pos:A")) == null, "the alarm purges a fix past the stale window");
   }
 
   // ---- F2 cleanup — disconnect drops the stored fix when no other device remains ----
   {
-    const { ro, storage, add } = makeRound({ outing: true, players: [{ id: "A", group: "1" }], scores: {}, orgId: "" });
-    const a = add(makeSocket("A")); await msg(ro, a, { type: "identify", pid: "A" });
-    await msg(ro, a, { type: "shareStart", id: "A" });
-    await msg(ro, a, { type: "pos", id: "A", lat: 43, lng: -88, hole: 1, gen: 1 });
-    ok((await storage.get("pos:A")) != null, "fix stored while connected");
-    await ro.webSocketClose(a);
-    ok((await storage.get("pos:A")) == null, "disconnect removes the stored fix when no other device is connected");
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" }); await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43, lng: -88, gen: 1 });
+    ok((await ctx.storage.get("pos:A")) != null, "fix stored while connected");
+    await ctx.ro.webSocketClose(a.s);
+    ok((await ctx.storage.get("pos:A")) == null, "disconnect removes the stored fix when no other device is connected");
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

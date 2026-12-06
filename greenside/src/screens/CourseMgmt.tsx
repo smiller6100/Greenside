@@ -13,6 +13,8 @@ import type { Green, GroupDot } from "../components/CourseMap";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
+const FRESH_MS = 45000;   // a fix older than this reads as stale (derived client-side from the timestamp)
+const DROP_MS = 120000;   // after this long with no successful poll, sensitive precise state is cleared
 const ROLES: OrgRole[] = ["admin", "manager", "proshop", "viewer"];
 const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro-shop", viewer: "Viewer" };
 
@@ -32,7 +34,7 @@ const titleOf: Record<Section, [string, string]> = {
   outings: ["Outings", "Create and manage events"],
   leagues: ["Leagues", "Season-long play"],
   live: ["Live Course", "Live GPS, groups & pace across the course"],
-  clubhouse: ["Clubhouse", "The public spectator board"],
+  clubhouse: ["Clubhouse", "Your organization's live field board"],
   reports: ["Reports", "Results & paperwork"],
   staff: ["Staff", "Who can run this club"],
   settings: ["Settings", "Branding, ownership & security"],
@@ -67,9 +69,12 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
       const thru = Math.max(0, ...mem.map((p: any) => byId[p.id]?.thru || 0));
       const done = thru >= holes && thru > 0;
       // latest fix across the group; prefer a fresh one
+      const nowT = Date.now();
       let fix: any = null;
       for (const p of mem) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
-      const live = !!fix && !!fix.fresh;
+      // Freshness derived from the server timestamp client-side, so a marker ages (and greys out) even
+      // when polling stalls — never shown as "live" past the window.
+      const live = !!fix && (nowT - (fix.ts || 0)) <= FRESH_MS;
       const gpsHole = live && fix.hole ? Number(fix.hole) : 0;
       const curHole = gpsHole || (thru > 0 ? Math.min(holes, thru + 1) : 0);
       let pos: { lat: number; lng: number } | null = null;
@@ -78,18 +83,19 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
       else if (curHole > 0 && holePos[curHole]?.tee) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
       const color = DOT_COLORS[colorI % DOT_COLORS.length];
       if (pos && !done) { dots.push({ key: rnd.code + g, label: g === "—" ? "•" : g, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: live, estimated }); colorI++; }
-      const sharingCount = mem.filter((p: any) => posById[p.id] && posById[p.id].fresh).length;
+      const freshFix = (f: any) => f && (nowT - (f.ts || 0)) <= FRESH_MS;
+      const sharingCount = mem.filter((p: any) => freshFix(posById[p.id])).length;
       const roster = mem.map((p: any) => {
         const s = byId[p.id]; const f = posById[p.id];
-        const share = f && f.fresh ? "sharing" : f ? "stale" : "off";
+        const share = freshFix(f) ? "sharing" : f ? "stale" : "off";
         return { name: p.name, share, score: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
       });
       const source = live ? "Measured GPS" : fix ? "Stale (last GPS fix)" : (pos ? "Estimated from scoring hole" : "No location");
       groups.push({
         key: rnd.code + g, eventCode: rnd.code, eventName: rnd.name || st?.courseName || rnd.code,
         label: g === "—" ? "Group" : `Group ${g}`, groupId: g, color: pos && !done ? color : null,
-        thru, holes, done, curHole, live, estimated, source,
-        ageMs: fix ? fix.ageMs : null, acc: fix && isFinite(fix.acc) ? fix.acc : null,
+        thru, holes, done, curHole, gpsHole, live, estimated, source,
+        ageMs: fix ? (nowT - (fix.ts || 0)) : null, acc: fix && isFinite(fix.acc) ? fix.acc : null,
         lat: pos?.lat, lng: pos?.lng, sharingCount, total: mem.length, roster,
       });
     });
@@ -115,6 +121,9 @@ export default function CourseMgmt() {
   const [course, setCourse] = useState<{ lat: number; lng: number } | null>(null);
   const greensFor = useRef("");
   const [updated, setUpdated] = useState(0);
+  const [connErr, setConnErr] = useState<"" | "network" | "denied">("");
+  const lastOkRef = useRef(0);
+  const [, setTick] = useState(0); // forces re-render so client-side freshness/age advances between polls
 
   // live-course UI
   const [lcTab, setLcTab] = useState<"map" | "pace" | "lb">("map");
@@ -124,6 +133,8 @@ export default function CourseMgmt() {
   const [sel, setSel] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lng: number; key?: string } | null>(null);
   const [fs, setFs] = useState(false);
+  const [selCourse, setSelCourse] = useState<string>(""); // selected physical course (when events span several)
+  const [markerMode, setMarkerMode] = useState<"group" | "individual">("group");
 
   // forms
   const [newName, setNewName] = useState("");
@@ -140,35 +151,69 @@ export default function CourseMgmt() {
   const loadOrgs = async () => {
     try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); if (!orgRef.current && (d.orgs || []).length) openOrg(d.orgs[0].orgId); } catch { /* */ }
   };
+  // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
+  const clearSensitive = () => {
+    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null);
+    setSel(null); setFocus(null); greensFor.current = ""; lastOkRef.current = 0;
+  };
   const openOrg = async (id: string) => {
-    setOrgId(id); orgRef.current = id; setRounds([]); setGreens([]); setHolePos({}); setCourse(null); greensFor.current = "";
-    const v = await getOrg(id); setView(v); if (v) setBrandName(v.org.branding?.displayName || "");
+    setOrgId(id); orgRef.current = id; clearSensitive(); setConnErr("");
+    const v = await getOrg(id); if (orgRef.current !== id) return; // discard if the org changed meanwhile
+    setView(v); if (v) setBrandName(v.org.branding?.displayName || "");
     poll();
   };
   const poll = async () => {
-    const id = orgRef.current; if (!id) return;
+    const forOrg = orgRef.current; if (!forOrg) return;
     try {
-      const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
-      if (r.ok) {
-        const d: any = await r.json(); setRounds(d.rounds || []); setUpdated(Date.now());
-        const wc = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
-        if (wc) { const lat = wc.state.lat, lng = wc.state.lng; setCourse({ lat, lng }); const key = `${lat.toFixed(4)},${lng.toFixed(4)}`; if (greensFor.current !== key) { greensFor.current = key; fetchGreens(lat, lng); } }
+      const r = await fetch(`/api/org/${forOrg}/board`, { headers: authHeaders() });
+      if (orgRef.current !== forOrg) return; // late response from a now-obsolete org — discard
+      if (r.status === 401 || r.status === 403) {
+        // revoked / permission change: drop sensitive state immediately and revalidate membership
+        clearSensitive(); setConnErr("denied");
+        const v = await getOrg(forOrg).catch(() => null); if (orgRef.current === forOrg) setView(v);
+        return;
       }
-    } catch { /* */ }
+      if (!r.ok) { setConnErr("network"); return; }
+      const d: any = await r.json(); if (orgRef.current !== forOrg) return;
+      setRounds(d.rounds || []); setUpdated(Date.now()); lastOkRef.current = Date.now(); setConnErr("");
+      // Geometry is loaded per SELECTED course by the effect below — not from the first round — so one
+      // course's layout is never used for another.
+    } catch {
+      if (orgRef.current !== forOrg) return;
+      setConnErr("network");
+      // after a prolonged outage, don't keep showing precise coordinates that may be stale
+      if (lastOkRef.current && Date.now() - lastOkRef.current > DROP_MS) clearSensitive();
+    }
   };
-  const fetchGreens = async (lat: number, lng: number) => {
+  const fetchGreens = async (lat: number, lng: number, forOrg: string) => {
+    const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     try {
       const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}`); const d: any = await r.json();
+      // P1 — discard a late geometry response if the org or the selected course changed meanwhile, so
+      // one course's geometry is never applied to another.
+      if (orgRef.current !== forOrg || greensFor.current !== key) return;
       const holes = (d?.available && Array.isArray(d.holes) ? d.holes : []);
       setGreens(holes.filter((h: any) => h.greenC && isFinite(h.greenC[0])).map((h: any) => ({ num: h.ref || 0, lat: h.greenC[0], lng: h.greenC[1] })));
       const pos: Record<number, { tee: number[]; green: number[] }> = {};
       holes.forEach((h: any) => { if (h.ref && Array.isArray(h.tee) && Array.isArray(h.greenC)) pos[h.ref] = { tee: h.tee, green: h.greenC }; });
       setHolePos(pos); setHolesGeo(holes);
-    } catch { setGreens([]); setHolePos({}); setHolesGeo([]); }
+    } catch { if (orgRef.current === forOrg && greensFor.current === key) { setGreens([]); setHolePos({}); setHolesGeo([]); } }
   };
 
   useEffect(() => { if (acct) loadOrgs(); /* eslint-disable-next-line */ }, []);
   useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
+  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 10000); return () => clearInterval(t); }, []); // advance client-side freshness between polls
+  // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
+  // the course set or selection changes; late responses are discarded by fetchGreens.
+  useEffect(() => {
+    const cs = Array.from(new Map(rounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => { const k = `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}`; return [k, { lat: r.state.lat, lng: r.state.lng }]; })).entries());
+    const eff = cs.find(([k]) => k === selCourse) || cs[0];
+    if (!eff) { if (greensFor.current) { setCourse(null); setGreens([]); setHolePos({}); setHolesGeo([]); greensFor.current = ""; } return; }
+    const [key, c] = eff;
+    setCourse({ lat: c.lat, lng: c.lng });
+    if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selCourse, rounds]);
 
   if (!acct) {
     return (
@@ -184,7 +229,12 @@ export default function CourseMgmt() {
   const isTest = view?.org.env === "test";
   const canStaff = role === "owner" || role === "admin";
   const canEvents = role === "owner" || role === "admin" || role === "manager";
-  const board = buildBoard(rounds, holePos);
+  // P1 — physical courses present on the board; everything below is scoped to the selected one so a
+  // group is never estimated or drawn using another course's geometry.
+  const courses = Array.from(new Map(rounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => { const k = `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}`; return [k, { key: k, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }]; })).values());
+  const effCourseKey = (courses.find((c) => c.key === selCourse) || courses[0])?.key || "";
+  const courseRounds = effCourseKey ? rounds.filter((r: any) => r.state && isFinite(r.state.lat) && `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}` === effCourseKey) : rounds;
+  const board = buildBoard(courseRounds, holePos);
   // apply filters
   const fGroups = board.groups.filter((g) =>
     (fEvent === "all" || g.eventCode === fEvent) &&
@@ -192,7 +242,21 @@ export default function CourseMgmt() {
     (fShare === "all" || (fShare === "sharing" ? g.sharingCount > 0 : g.sharingCount === 0))
   );
   const fKeys = new Set(fGroups.map((g) => g.key));
-  const fDots = board.dots.filter((d) => fKeys.has(d.key));
+  const groupDots = board.dots.filter((d) => fKeys.has(d.key));
+  // P1 — individual mode: a measured marker per consenting golfer (fresh fixes only; never estimates,
+  // so a non-sharing golfer is never implied to be at a measured spot).
+  const nowI = Date.now(); const indivDots: GroupDot[] = []; let ci = 0;
+  courseRounds.forEach((rnd: any) => {
+    if (fEvent !== "all" && rnd.code !== fEvent) return;
+    const posById = rnd.positions || {};
+    (rnd.state?.players || []).forEach((p: any) => {
+      if (fGroup !== "all" && (p.group || "—") !== fGroup) return;
+      if (fShare === "off") return;
+      const f = posById[p.id];
+      if (f && isFinite(f.lat) && (nowI - (f.ts || 0)) <= FRESH_MS) indivDots.push({ key: rnd.code + ":" + p.id, label: (p.name || "?").slice(0, 1).toUpperCase(), lat: f.lat, lng: f.lng, hole: f.hole, color: DOT_COLORS[ci++ % DOT_COLORS.length], fresh: true, estimated: false });
+    });
+  });
+  const fDots = markerMode === "individual" ? indivDots : groupDots;
   const groupsOut = board.groups.filter((g) => !g.done).length;
   const liveOnGps = board.groups.filter((g) => g.live && !g.done).length;
   const sharingGroups = board.groups.filter((g) => g.sharingCount > 0).length;
@@ -250,7 +314,7 @@ export default function CourseMgmt() {
             {canEvents && <button className="cm-qacard feature" onClick={() => go("outings")}><div className="ic"><Plus size={20} /></div><div className="t" style={{ color: "#fff" }}>Create an outing</div><div className="d">Set up a live-scored event.</div></button>}
             <button className="cm-qacard accent" onClick={() => go("live")}><div className="ic"><MapPin size={19} /></div><div className="t">View Live Course</div><div className="d">Golfers' live GPS, groups &amp; pace.</div></button>
             {canStaff && <button className="cm-qacard" onClick={() => go("staff")}><div className="ic"><Users size={19} /></div><div className="t">Invite staff</div><div className="d">Add pro-shop &amp; managers.</div></button>}
-            <button className="cm-qacard" onClick={() => go("clubhouse")}><div className="ic"><Building2 size={19} /></div><div className="t">Open the clubhouse</div><div className="d">Public board, no login needed.</div></button>
+            <button className="cm-qacard" onClick={() => go("clubhouse")}><div className="ic"><Building2 size={19} /></div><div className="t">Open the field board</div><div className="d">Your org's live scores &amp; pace.</div></button>
           </div>
           <div className="cm-stats">
             <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{groupsOut}</div><div className="h">On the course now</div></div>
@@ -304,7 +368,8 @@ export default function CourseMgmt() {
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
         <div className="cm-help" style={{ marginTop: 0 }}>Where every group is and who's leading — across your events{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
-        <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={poll}><RotateCcw size={14} /> Refresh</button>
+        {connErr && <span className="cm-chip off" style={{ color: connErr === "denied" ? "var(--over)" : "var(--brass)" }}>{connErr === "denied" ? "Access revoked — cleared" : "Disconnected — not updating"}</span>}
+        <button className="cm-btn ghost sm" style={{ marginLeft: connErr ? 0 : "auto" }} onClick={poll}><RotateCcw size={14} /> Refresh</button>
       </div>
       <div className="cm-lctabs">
         <button className={lcTab === "map" ? "on" : ""} onClick={() => setLcTab("map")}><MapPin size={14} /> Course map</button>
@@ -312,9 +377,11 @@ export default function CourseMgmt() {
         <button className={lcTab === "lb" ? "on" : ""} onClick={() => setLcTab("lb")}><BarChart3 size={14} /> Live leaderboard</button>
       </div>
       <div className="cm-filters">
+        {courses.length > 1 && <div className="fl"><label>Course</label><select value={effCourseKey} onChange={(e) => { setSelCourse(e.target.value); setSel(null); setFocus(null); }}>{courses.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></div>}
         <div className="fl"><label>Event</label><select value={fEvent} onChange={(e) => setFEvent(e.target.value)}><option value="all">All events</option>{board.events.map((e) => <option key={e.code} value={e.code}>{e.name}</option>)}</select></div>
         <div className="fl"><label>Group</label><select value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
         <div className="fl"><label>Location sharing</label><select value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
+        <div className="fl"><label>Markers</label><select value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
         <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{board.groups.length} groups sharing GPS</div>
       </div>
 
@@ -345,8 +412,8 @@ export default function CourseMgmt() {
                 <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.eventName}</div></div></div>
                 <div className="cm-dl"><span className="k">Position source</span><span className={"v " + (selG.live ? "meas" : selG.estimated ? "est" : "stale")}>{selG.source}</span></div>
                 <div className="cm-dl"><span className="k">Sharing</span><span className="v">{selG.sharingCount} of {selG.total} golfers</span></div>
-                <div className="cm-dl"><span className="k">Current scoring hole</span><span className="v">{selG.curHole || "—"}</span></div>
-                <div className="cm-dl"><span className="k">Holes completed</span><span className="v">{selG.thru} of {selG.holes}</span></div>
+                <div className="cm-dl"><span className="k">Scoring progress</span><span className="v">{selG.thru} of {selG.holes} holes</span></div>
+                <div className="cm-dl"><span className="k">On hole</span><span className="v">{selG.live && selG.gpsHole ? `~${selG.gpsHole} (from GPS)` : selG.thru > 0 ? `${Math.min(selG.holes, selG.thru + 1)} (from scorecard)` : "—"}</span></div>
                 <div className="cm-dl"><span className="k">GPS freshness</span><span className="v">{selG.live ? `Fresh · ${fmtAge(selG.ageMs)}` : selG.ageMs != null ? `Stale · ${fmtAge(selG.ageMs)}` : "No live fix"}</span></div>
                 <div className="cm-dl"><span className="k">Accuracy</span><span className="v">{selG.acc != null ? `±${Math.round(selG.acc)} m` : "—"}</span></div>
                 <div className="cm-dl"><span className="k">Pace <span className="cm-chip off">Planned</span></span><span className="v">Not available yet</span></div>
@@ -395,7 +462,7 @@ export default function CourseMgmt() {
                   <div className="cm-roster" key={s.id} style={{ padding: "8px 11px" }}><span style={{ width: 20, fontWeight: 700, color: "var(--pine)" }}>{i + 1}</span><div style={{ flex: 1 }}><div className="nm">{s.name}</div></div><b style={{ color: "var(--under)" }}>{fmtToPar(useNet ? s.toParNet : s.toParGross)}</b><span className="sub" style={{ marginLeft: 8 }}>thru {s.thru}</span></div>
                 ))}</div>;
             })}
-          <p className="cm-help"><KeyRound size={12} style={{ verticalAlign: -2 }} /> The public spectator board shows standings only — never live coordinates. Precise GPS stays in Live Course for staff.</p>
+          <p className="cm-help"><KeyRound size={12} style={{ verticalAlign: -2 }} /> The field board shows standings and scoring hole — never precise coordinates. Precise GPS stays in Live Course for authorized staff.</p>
         </div>
       )}
     </>
@@ -463,10 +530,10 @@ export default function CourseMgmt() {
       <div className="cm-panel" style={{ background: "linear-gradient(180deg,#0f5a37,#0a3d26)", border: 0, color: "#fff", textAlign: "center" }}>
         <div style={{ fontSize: 10.5, letterSpacing: ".2em", textTransform: "uppercase", color: "var(--gold)", fontWeight: 700 }}>Clubhouse</div>
         <div style={{ fontFamily: "'Fraunces',Georgia,serif", fontSize: 22, fontWeight: 600, margin: "4px 0" }}>{view?.org.branding?.displayName || view?.org.name || orgId}</div>
-        <div style={{ fontSize: 12, color: "#bcd9c7", marginBottom: 14 }}>The public spectator board — standings only, no live coordinates. Anyone can watch, no login.</div>
-        <a className="cm-btn gold sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Open the public board</a>
+        <div style={{ fontSize: 12, color: "#bcd9c7", marginBottom: 14 }}>Your organization's live field board — standings and pace. Staff sign-in required; it does not expose precise GPS coordinates.</div>
+        <a className="cm-btn gold sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Open the field board</a>
       </div>
-      <p className="cm-help">Clubhouse is the public presentation surface (TV leaderboards, results, branding). Precise GPS stays in Live Course for authorized staff.</p>
+      <p className="cm-help">Clubhouse is your organization-scoped field board (staff sign-in). It shows only this org's own events and excludes precise GPS; a login-free public spectator view is not implemented yet.</p>
     </>
   );
 

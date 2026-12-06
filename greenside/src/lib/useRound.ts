@@ -10,15 +10,30 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // Latest identity, read inside onopen so a reconnect re-identifies with current values.
   const meRef = useRef(me); meRef.current = me;
   const tokRef = useRef(adminToken); tokRef.current = adminToken;
-  // F1 — server-issued per-player session key (trust-on-first-use), replayed on reconnect so this
-  // device stays the verified owner of its own position. Stored per round; never shared.
+  // F1 — GPS session key, issued at player creation and scoped by round AND player. Reloaded when the
+  // claimed player changes; replayed on reconnect so this device stays the verified owner.
   const skRef = useRef<string>("");
-  try { if (!skRef.current) skRef.current = localStorage.getItem(`gs:sk:${code}`) || ""; } catch { /* */ }
-  // F2 — current sharing generation (0 = not sharing). Set by the server's shareAck and stamped on
-  // every position, so the server can reject stale/replayed fixes from an earlier sharing session.
+  const loadSk = (pid?: string | null) => { try { skRef.current = pid ? (localStorage.getItem(`gs:sk:${code}:${pid}`) || "") : ""; } catch { skRef.current = ""; } };
+  loadSk(meRef.current);
+  // F2 / consent lifecycle. genRef: current server generation (0 = not sharing). wantRef: the user's
+  // intent — so a reconnect reconciles and NEVER silently re-enables after a withdrawal. pendingStopRef:
+  // a withdrawal that must be delivered once connectivity returns.
   const genRef = useRef<number>(0);
+  const wantRef = useRef<boolean>(false);
+  const pendingStopRef = useRef<boolean>(false);
+  const [shareStatus, setShareStatus] = useState<"off" | "pending" | "active" | "error">("off");
   const identify = (sock: WebSocket) => {
     try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
+    // Coordinator-gated first-claim: if this device created/owns the round (holds the admin token) and
+    // has a claimed identity but no GPS credential yet (its seeded roster id was never minted), ask the
+    // server to issue one. The server verifies the token and mints once; a tokenless device can't.
+    try { if (tokRef.current && meRef.current && !skRef.current) sock.send(JSON.stringify({ type: "claim", id: meRef.current, token: tokRef.current })); } catch { /* */ }
+    // Reconcile sharing on (re)connect: resume an active session with a fresh generation, or deliver a
+    // withdrawal that happened while offline. Never auto-enable if the user has not asked to share.
+    try {
+      if (wantRef.current && meRef.current) sock.send(JSON.stringify({ type: "shareStart", id: meRef.current }));
+      else if (pendingStopRef.current && meRef.current) { sock.send(JSON.stringify({ type: "posClear", id: meRef.current })); pendingStopRef.current = false; }
+    } catch { /* */ }
   };
 
   useEffect(() => {
@@ -42,8 +57,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         try {
           const d = JSON.parse(e.data);
           if (d.type === "state") setState(d.state);
-          else if (d.type === "session" && d.sk) { skRef.current = d.sk; try { localStorage.setItem(`gs:sk:${code}`, d.sk); } catch { /* */ } }
-          else if (d.type === "shareAck" && d.id) { genRef.current = Number(d.gen) || 0; }
+          else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
+          else if (d.type === "shareAck" && d.id) { genRef.current = Number(d.gen) || 0; if (wantRef.current) setShareStatus("active"); }
           else if (d.type === "pos") setPositions((p) => ({ ...p, [d.id]: { lat: d.lat, lng: d.lng, acc: d.acc, ts: Number(d.ts) || Date.now() } }));
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
           else if (d.type === "posClearAll") setPositions({});
@@ -53,6 +68,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       sock.onclose = (e) => {
         if (!alive) return;
         setConnected(false);
+        if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
         fails++;
         if (fails >= 3 && hosts.length > 1) { hostIdx = (hostIdx + 1) % hosts.length; fails = 0; } // switch hosts
@@ -71,10 +87,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     return () => { alive = false; clearTimeout(retry); wsRef.current?.close(); };
   }, [code]);
 
-  // Re-announce identity when the claimed player or admin token changes mid-session.
+  // Re-announce identity when the claimed player or admin token changes mid-session; reload this
+  // player's scoped credential first.
   useEffect(() => {
+    loadSk(me);
     const s = wsRef.current;
-    if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "", sk: skRef.current || "" })); } catch { /* */ } }
+    if (s && s.readyState === 1) {
+      try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "", sk: skRef.current || "" })); } catch { /* */ }
+      try { if (adminToken && me && !skRef.current) s.send(JSON.stringify({ type: "claim", id: me, token: adminToken })); } catch { /* */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, adminToken]);
 
   const sendScore = useCallback((playerId: string, hole: number, strokes: number) => {
@@ -156,15 +178,25 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     setState((s) => (s && rules.handicapMode ? { ...s, handicapMode: rules.handicapMode as any } : s));
   }, []);
 
+  // Consent enable: record intent, request a generation; shows "pending" until shareAck. If offline,
+  // the identify() reconcile on reconnect sends shareStart.
   const sendShareStart = useCallback((id: string) => {
-    wsRef.current?.send(JSON.stringify({ type: "shareStart", id }));
+    wantRef.current = true; pendingStopRef.current = false; setShareStatus("pending");
+    const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "shareStart", id })); } catch { /* */ } }
   }, []);
   const sendPos = useCallback((id: string, lat: number, lng: number, acc?: number, hole?: number) => {
+    if (!wantRef.current) return; // never transmit after withdrawal / before an explicit enable
     wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole, gen: genRef.current }));
   }, []);
+  // Consent withdrawal: stop transmitting immediately; deliver the clear now, or queue it reliably for
+  // reconnect. Never silently re-enables.
   const sendPosClear = useCallback((id: string) => {
-    genRef.current = 0; // stop sending until an explicit re-enable (shareStart) is acknowledged
-    wsRef.current?.send(JSON.stringify({ type: "posClear", id }));
+    wantRef.current = false; genRef.current = 0; setShareStatus("off");
+    const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "posClear", id })); } catch { pendingStopRef.current = true; } }
+    else pendingStopRef.current = true;
+  }, []);
+  const sendEndPositions = useCallback(() => {
+    wsRef.current?.send(JSON.stringify({ type: "endPositions" }));
   }, []);
   const sendChat = useCallback((name: string, text: string) => {
     wsRef.current?.send(JSON.stringify({ type: "chat", name, text }));
@@ -176,5 +208,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);
 
-  return { state, connected, missing, positions, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendChat, sendStat, sendContest };
+  return { state, connected, missing, positions, shareStatus, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest };
 }

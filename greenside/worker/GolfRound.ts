@@ -120,27 +120,37 @@ export class GolfRound implements DurableObject {
       const pid = String(data.pid || "");
       let coord = false;
       if (data.token) { const stored = await this.ctx.storage.get("adminToken"); coord = !!(stored && data.token === stored); }
-      // F1 — verified GPS identity. A player id is bound to a server-issued session key on first
-      // claim (trust-on-first-use, same model as the Cup coordinator tokens). Only a socket that
-      // presents the matching key is "verified"; verification gates both position WRITES (below)
-      // and who may RECEIVE a group's precise GPS (relayScoped). A connection that merely claims
-      // someone else's id without the key is never verified, so it can neither post nor see
-      // precise coordinates. First-claim returns the key to that client (older clients ignore it
-      // but are still verified for their own session).
+      // F1 — verified GPS identity. identify NEVER issues a credential; it only VERIFIES against the
+      // session key that was minted when this player was created (see addPlayer). So a connection can
+      // never first-claim an existing or roster id here, and GPS fails closed for any identity whose
+      // ownership cannot be proven with the key. Scoring identity (pid for canEdit scope) is still set,
+      // so ordinary scoring and lightweight QR joining keep working without accounts.
       let verified = false;
-      let sk = String(data.sk || "");
       if (pid) {
         const stored = await this.ctx.storage.get<string>("sk:" + pid);
-        if (!stored) {
-          sk = crypto.randomUUID().replace(/-/g, "");
-          await this.ctx.storage.put("sk:" + pid, sk);
-          verified = true;
-          try { ws.send(JSON.stringify({ type: "session", pid, sk })); } catch { /* */ }
-        } else {
-          verified = sk !== "" && sk === stored;
-        }
+        const sk = String(data.sk || "");
+        verified = stored != null && sk !== "" && sk === stored;
       }
       try { ws.serializeAttachment({ pid, coord, verified }); } catch { /* */ }
+      return;
+    }
+
+    // F1 — coordinator-gated first-claim for a PRE-CREATED roster player that has no GPS credential
+    // yet (the round creator's own seeded identity, or a player the coordinator set up). This is the
+    // only way a seeded roster id gets a key, and it requires a valid admin token: a tokenless socket
+    // can NEVER claim a roster id, so the first-claim attack stays closed. identify remains strictly
+    // verify-only. Mint-once: an id that already holds a key is never re-issued (no silent re-claim).
+    if (data.type === "claim") {
+      const id = String(data.id || "");
+      const stored = await this.ctx.storage.get("adminToken");
+      const isCoord = !!(stored && data.token && data.token === stored);
+      if (!id || !isCoord) return;
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || !Array.isArray(st.players) || !st.players.some((p: any) => p.id === id)) return;
+      if (await this.ctx.storage.get<string>("sk:" + id)) return; // already claimed — never re-issue
+      const sk = crypto.randomUUID().replace(/-/g, "");
+      await this.ctx.storage.put("sk:" + id, sk);
+      try { ws.send(JSON.stringify({ type: "session", pid: id, sk })); } catch { /* */ }
       return;
     }
 
@@ -165,10 +175,15 @@ export class GolfRound implements DurableObject {
     if (data.type === "pos") {
       const lat = Number(data.lat), lng = Number(data.lng), id = String(data.id || "");
       if (!id || !isFinite(lat) || !isFinite(lng)) return;
-      // F1 — a position may only be posted for the socket's OWN verified identity. A client can
-      // never submit coordinates under another player's id, and an unverified claimant is dropped.
+      // F1 — validate coordinate ranges; reject impossible fixes.
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+      // F1 — fail closed: a position may be posted only for the socket's OWN verified identity, and
+      // only for a CURRENT roster player. A client can never submit coordinates under another id, an
+      // unverified claimant is dropped, and a removed player can no longer post.
       const who = this.ident(ws);
       if (id !== who.pid || !who.verified) return;
+      const stRoster = await this.ctx.storage.get<any>("state");
+      if (!stRoster || !Array.isArray(stRoster.players) || !stRoster.players.some((p: any) => p.id === id)) return;
       const now = Date.now();
       // F2 (hardened) — a position is accepted only while sharing is ON and stamped with the CURRENT
       // generation. This rejects delayed/replayed messages from a previous session (or after a
@@ -180,7 +195,8 @@ export class GolfRound implements DurableObject {
       } else {
         if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
       }
-      const acc = isFinite(Number(data.acc)) ? Number(data.acc) : undefined;
+      const accN = Number(data.acc);
+      const acc = isFinite(accN) && accN >= 0 && accN <= 10000 ? accN : undefined; // F1 — accuracy range
       const hole = Number.isInteger(data.hole) && data.hole >= 1 && data.hole <= 27 ? Number(data.hole) : undefined;
       // Persist the latest fix with a SERVER receipt timestamp (never a client-supplied time), so
       // freshness is server-authoritative. Throttled, and kept OUT of the broadcast state so the
@@ -190,12 +206,11 @@ export class GolfRound implements DurableObject {
         this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole, acc }).catch(() => {});
         this.ensurePosAlarm().catch(() => {});
       }
-      const st = await this.ctx.storage.get<any>("state");
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
       // F3 — precise GPS reaches authorized participants only: an outing's own group (+coordinator),
       // or, in a casual round, the verified players — never a spectator or unauthorized socket.
-      if (st && st.outing) this.relayScoped(ws, msg, groupOf(st, id), st);
-      else this.relayVerified(ws, msg, st);
+      if (stRoster.outing) this.relayScoped(ws, msg, groupOf(stRoster, id), stRoster);
+      else this.relayVerified(ws, msg, stRoster);
       return;
     }
     if (data.type === "posClear") {
@@ -264,6 +279,15 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === id)) {
         state.players.push({ id, name, hcp, ...(grp ? { group: grp } : {}) });
         await this.ctx.storage.put("state", state);
+        // F1 — atomic credential issuance bound to player CREATION: mint this player's GPS session key
+        // once, here, and hand it ONLY to the connection that created them (self-join device, or the
+        // coordinator for a pre-created roster player). identify never issues one, so this is the sole,
+        // securely-bound claim; an already-existing id mints nothing (no silent re-claim).
+        if (!(await this.ctx.storage.get<string>("sk:" + id))) {
+          const sk = crypto.randomUUID().replace(/-/g, "");
+          await this.ctx.storage.put("sk:" + id, sk);
+          try { ws.send(JSON.stringify({ type: "session", pid: id, sk })); } catch { /* */ }
+        }
         this.broadcast({ type: "state", state });
       }
     } else if (data.type === "score") {
@@ -410,6 +434,8 @@ export class GolfRound implements DurableObject {
       removed.forEach((id: string) => { if (state.scores) delete state.scores[id]; if (state.stats) delete state.stats[id]; });
       if (state.teamScores) delete state.teamScores[g];
       await this.ctx.storage.put("state", state);
+      // F1 — revoke credentials and purge locations for every removed player; drop their markers.
+      for (const id of removed) { await this.purgePlayer(id); this.broadcast({ type: "posClear", id }); }
       this.broadcast({ type: "state", state });
     } else if (data.type === "removePlayer") {
       if (!coordOK) return;
@@ -419,7 +445,10 @@ export class GolfRound implements DurableObject {
       if (state.scores) delete state.scores[id];
       if (state.stats) delete state.stats[id];
       await this.ctx.storage.put("state", state);
+      // F1 — revoke credential + purge location on removal so a removed player cannot keep sharing.
+      await this.purgePlayer(id);
       this.broadcast({ type: "state", state });
+      this.broadcast({ type: "posClear", id });
     } else if (data.type === "setMode") {
       if (data.game === "sixes" && (data.mode === "points" || data.mode === "skins")) {
         state.sixesMode = data.mode;
@@ -464,6 +493,15 @@ export class GolfRound implements DurableObject {
       else remaining++;
     }
     if (remaining > 0) await this.ctx.storage.setAlarm(now + POS_SWEEP_MS);
+  }
+
+  // F1 — revoke a player's GPS credential and clear all of their location state (on removal).
+  async purgePlayer(id: string) {
+    await this.ctx.storage.delete("sk:" + id);
+    await this.ctx.storage.delete("pos:" + id);
+    await this.ctx.storage.delete("share:" + id);
+    delete this.lastStore[id];
+    delete this.clearedAt[id];
   }
 
   broadcast(obj: any) {

@@ -2,6 +2,8 @@
 // Build + run from the project root:
 //   npx esbuild worker/_rt_entry.ts --bundle --format=esm --outfile=rt_bundle.mjs
 //   node worker/stage_a_runtime_test.mjs
+// Identity model: a GPS credential is minted only at player creation (addPlayer, for a NEW id) or by
+// a coordinator-gated claim (for a seeded roster id, admin token required). identify only verifies.
 import mfpkg from "miniflare";
 const { Miniflare } = mfpkg;
 
@@ -28,36 +30,47 @@ async function connect(code) {
   return { ws, buf, got: (type, id) => buf.some((m) => m.type === type && (id === undefined || m.id === id)) };
 }
 const send = (c, o) => c.ws.send(JSON.stringify(o));
+// A real device self-joins: creates its own (new) player, which mints and returns the credential, then
+// identifies with it. Mirrors the production QR/self-join path.
+async function join(code, id, group) {
+  const c = await connect(code);
+  send(c, { type: "addPlayer", id, name: id, hcp: 0, group }); await sleep(70);
+  const sk = c.buf.find((m) => m.type === "session" && m.pid === id)?.sk;
+  if (sk) { send(c, { type: "identify", pid: id, sk }); await sleep(40); }
+  c.buf.length = 0;
+  return { ...c, sk };
+}
 
 async function run() {
   console.log("Stage A — Durable Object runtime tests (workerd)");
 
-  // ===== OUTING round =====
-  await initRound("R1", { outing: true, adminToken: "TOK", players: [{ id: "u1", group: "1" }, { id: "u2", group: "1" }, { id: "u3", group: "2" }] });
+  // ===== OUTING round (self-join path) =====
+  await initRound("R1", { outing: true, adminToken: "TOK", players: [] });
 
-  // 1) Legit QR join → GPS credential issuance
-  const c1 = await connect("R1");
-  send(c1, { type: "identify", pid: "u1" }); await sleep(60);
-  ok(c1.got("session"), "runtime: first claim issues a session key (credential)");
-  const sk1 = c1.buf.find((m) => m.type === "session")?.sk;
+  // 1) Self-join mints a credential at creation; authorized position stored
+  const c1 = await join("R1", "u1", "1");
+  ok(!!c1.sk, "runtime: self-join mints a session key (credential) at creation");
   send(c1, { type: "shareStart", id: "u1" }); await sleep(60);
   const gen1 = c1.buf.find((m) => m.type === "shareAck")?.gen;
   ok(gen1 === 1, "runtime: shareStart issues generation 1");
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, acc: 4, hole: 7, gen: gen1 }); await sleep(80);
-  ok((await positions("R1")).u1?.lat === 43.1, "runtime: authorized position is stored");
+  ok((await positions("R1")).u1?.lat === 43.1, "runtime: an authorized position is stored");
 
-  // 2) Concurrent / second identity claim is NOT verified
+  // 2) identify alone never verifies; a spoof socket cannot post or clear
   const cx = await connect("R1");
   send(cx, { type: "identify", pid: "u1" }); await sleep(60);
-  ok(!cx.got("session"), "runtime: a second claim of an existing id gets no session key");
-  // 3) Unauthorized submission + clear rejected
+  ok(!cx.got("session"), "runtime: identify alone never issues a credential");
   send(cx, { type: "pos", id: "u1", lat: 0, lng: 0, gen: 1 }); await sleep(60);
-  ok((await positions("R1")).u1?.lat === 43.1, "runtime: unauthorized (spoofed) position is rejected");
+  ok((await positions("R1")).u1?.lat === 43.1, "runtime: an unauthorized (spoofed) position is rejected");
   send(cx, { type: "posClear", id: "u1" }); await sleep(60);
-  ok((await positions("R1")).u1 != null, "runtime: unauthorized clear is rejected");
+  ok((await positions("R1")).u1 != null, "runtime: an unauthorized clear is rejected");
 
-  // 8) Spectator / unauthorized socket excluded from precise GPS relay
-  const c2 = await connect("R1"); send(c2, { type: "identify", pid: "u2" }); await sleep(40);
+  // 3) Out-of-range coordinates rejected
+  send(c1, { type: "pos", id: "u1", lat: 999, lng: -88, gen: gen1 }); await sleep(60);
+  ok((await positions("R1")).u1?.lat === 43.1, "runtime: an out-of-range coordinate is rejected");
+
+  // 4) Group relay: verified same-group member receives; spectator excluded
+  const c2 = await join("R1", "u2", "1");
   send(c2, { type: "shareStart", id: "u2" }); await sleep(40);
   const spec = await connect("R1"); send(spec, { type: "identify", pid: "ghost" }); await sleep(40);
   c1.buf.length = 0; spec.buf.length = 0;
@@ -65,15 +78,15 @@ async function run() {
   ok(c1.got("pos", "u2"), "runtime: a verified same-group member receives precise GPS");
   ok(!spec.got("pos", "u2"), "runtime: a spectator/unauthorized socket does NOT receive precise GPS");
 
-  // 4/5) Persistent consent withdrawal + replay rejection
+  // 5) Persistent consent withdrawal + replay/legacy rejection
   send(c1, { type: "posClear", id: "u1" }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: consent withdrawal removes the stored fix");
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, hole: 7, gen: gen1 }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: a replayed fix after withdrawal cannot restore (generation)");
-  // 5b) legacy (no-generation) fix cannot bypass withdrawal
   send(c1, { type: "pos", id: "u1", lat: 43.1, lng: -88.1, hole: 7 }); await sleep(80);
   ok((await positions("R1")).u1 == null, "runtime: a legacy (no-generation) fix cannot bypass withdrawal");
-  // 6) generation enforcement: re-enable bumps gen, old-gen rejected
+
+  // 6) Generation enforcement on re-enable
   send(c1, { type: "shareStart", id: "u1" }); await sleep(60);
   const gen2 = c1.buf.filter((m) => m.type === "shareAck").pop()?.gen;
   ok(gen2 === 2, "runtime: re-enable bumps the generation");
@@ -82,30 +95,58 @@ async function run() {
   send(c1, { type: "pos", id: "u1", lat: 43.5, lng: -88.5, hole: 7, gen: gen2 }); await sleep(80);
   ok((await positions("R1")).u1?.lat === 43.5, "runtime: a current-generation fix is accepted");
 
-  // 10) Round-completion cleanup (coordinator)
+  // 7) Staff revocation: coordinator removePlayer purges the credential + position; device locked out
   const coord = await connect("R1"); send(coord, { type: "identify", pid: "", token: "TOK" }); await sleep(60);
+  send(coord, { type: "removePlayer", token: "TOK", id: "u1" }); await sleep(90);
+  ok((await positions("R1")).u1 == null, "runtime: removePlayer purges the removed player's position");
+  send(c1, { type: "pos", id: "u1", lat: 43.5, lng: -88.5, hole: 7, gen: gen2 }); await sleep(80);
+  ok((await positions("R1")).u1 == null, "runtime: a removed player can no longer post GPS (credential revoked)");
+
+  // 8) Round-completion cleanup (coordinator-only)
   send(c2, { type: "pos", id: "u2", lat: 43.2, lng: -88.2, hole: 7, gen: 1 }); await sleep(80);
-  const before = await positions("R1");
-  ok(Object.keys(before).length > 0, "runtime: positions present before completion");
-  send(c1, { type: "endPositions" }); await sleep(60); // non-coordinator
+  ok(Object.keys(await positions("R1")).length > 0, "runtime: positions present before completion");
+  send(c2, { type: "endPositions" }); await sleep(60);
   ok(Object.keys(await positions("R1")).length > 0, "runtime: a non-coordinator cannot clear the board");
-  send(coord, { type: "endPositions" }); await sleep(90); // coordinator
+  send(coord, { type: "endPositions" }); await sleep(90);
   ok(Object.keys(await positions("R1")).length === 0, "runtime: round-completion (coordinator) purges all fixes");
 
-  // ===== CASUAL round: relay to players only, writes owner-bound =====
-  await initRound("R2", { outing: false, players: [{ id: "a" }, { id: "b" }] });
-  const ca = await connect("R2"); send(ca, { type: "identify", pid: "a" }); await sleep(40); send(ca, { type: "shareStart", id: "a" }); await sleep(40);
-  const cb = await connect("R2"); send(cb, { type: "identify", pid: "b" }); await sleep(40);
+  // ===== SEEDED creator + first-claim attack =====
+  await initRound("R4", { outing: true, adminToken: "T4", players: [{ id: "p1", name: "You", group: "1" }] });
+  // the creator holds the admin token and claims its seeded identity
+  const creator = await connect("R4");
+  send(creator, { type: "identify", pid: "p1", token: "T4" }); await sleep(50);
+  send(creator, { type: "claim", id: "p1", token: "T4" }); await sleep(60);
+  const pk = creator.buf.find((m) => m.type === "session" && m.pid === "p1")?.sk;
+  ok(!!pk, "runtime: the token-holding creator can claim its seeded roster identity");
+  send(creator, { type: "identify", pid: "p1", token: "T4", sk: pk }); await sleep(40);
+  send(creator, { type: "shareStart", id: "p1" }); await sleep(40);
+  send(creator, { type: "pos", id: "p1", lat: 44, lng: -89, hole: 1, gen: 1 }); await sleep(80);
+  ok((await positions("R4")).p1?.lat === 44, "runtime: the creator can share GPS after a legitimate claim");
+  // first-claim ATTACK: a tokenless socket cannot claim the seeded id
+  await initRound("R5", { outing: true, adminToken: "T5", players: [{ id: "p1", name: "You", group: "1" }] });
+  const atk = await connect("R5");
+  send(atk, { type: "identify", pid: "p1" }); await sleep(40);
+  ok(!atk.got("session"), "runtime: a tokenless first-claim on a seeded roster id gets no credential");
+  send(atk, { type: "claim", id: "p1" }); await sleep(40);
+  send(atk, { type: "claim", id: "p1", token: "WRONG" }); await sleep(40);
+  ok(!atk.got("session"), "runtime: a tokenless/wrong-token claim is rejected (attack stays closed)");
+  send(atk, { type: "shareStart", id: "p1" }); await sleep(40);
+  send(atk, { type: "pos", id: "p1", lat: 1, lng: 1, gen: 1 }); await sleep(60);
+  ok((await positions("R5")).p1 == null, "runtime: the attacker cannot post GPS for the seeded id (fails closed)");
+
+  // ===== CASUAL round: relay to real players only =====
+  await initRound("R2", { outing: false, adminToken: "T2", players: [] });
+  const ca = await join("R2", "a"); send(ca, { type: "shareStart", id: "a" }); await sleep(40);
+  const cb = await join("R2", "b");
   const cspec = await connect("R2"); send(cspec, { type: "identify", pid: "ghost2" }); await sleep(40);
   cb.buf.length = 0; cspec.buf.length = 0;
   send(ca, { type: "pos", id: "a", lat: 10, lng: 10, gen: 1 }); await sleep(90);
-  ok(cb.got("pos", "a"), "runtime (casual): a real player receives the position");
+  ok(cb.got("pos", "a"), "runtime (casual): a real verified player receives the position");
   ok(!cspec.got("pos", "a"), "runtime (casual): a spectator does NOT receive precise GPS");
 
-  // 11) Stale expiration through actual alarm execution (short real wait is impractical; verify the
-  // alarm was SCHEDULED when a fix was stored — the sweep logic itself is covered by the unit test).
-  await initRound("R3", { outing: true, adminToken: "T3", players: [{ id: "z", group: "1" }] });
-  const cz = await connect("R3"); send(cz, { type: "identify", pid: "z" }); await sleep(40); send(cz, { type: "shareStart", id: "z" }); await sleep(40);
+  // ===== Alarm scheduled when a fix is stored =====
+  await initRound("R3", { outing: true, adminToken: "T3", players: [] });
+  const cz = await join("R3", "z", "1"); send(cz, { type: "shareStart", id: "z" }); await sleep(40);
   send(cz, { type: "pos", id: "z", lat: 1, lng: 1, hole: 1, gen: 1 }); await sleep(80);
   ok((await positions("R3")).z != null, "runtime: fix stored (alarm scheduled for stale sweep)");
 
