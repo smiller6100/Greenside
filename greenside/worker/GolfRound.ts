@@ -187,7 +187,7 @@ export class GolfRound implements DurableObject {
       // per-group scoping still holds. A DO alarm expires it if updates stop (see alarm()).
       if (now - (this.lastStore[id] || 0) > 9000) {
         this.lastStore[id] = now;
-        this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole }).catch(() => {});
+        this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole, acc }).catch(() => {});
         this.ensurePosAlarm().catch(() => {});
       }
       const st = await this.ctx.storage.get<any>("state");

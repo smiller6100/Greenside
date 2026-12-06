@@ -1839,7 +1839,7 @@ export default {
             // so a precise coordinate never surfaces as "live" after updates stop.
             for (const [pid, p] of Object.entries<any>(raw)) {
               const ageMs = now - (Number(p?.ts) || 0);
-              if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
+              if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
             }
           } catch { /* */ }
           return { code: e.code, name: e.name, outing: true, env: e.env, state: st, positions };

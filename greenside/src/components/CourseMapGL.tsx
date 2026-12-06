@@ -13,11 +13,12 @@ const ring = (poly: number[][]): [number, number][] => {
   return r;
 };
 
-export default function CourseMapGL({ center, greens, groups, holes }: {
+export default function CourseMapGL({ center, greens, groups, holes, focus }: {
   center: { lat: number; lng: number };
   greens: Green[];
   groups: GroupDot[];
   holes?: any[];
+  focus?: { lat: number; lng: number; key?: string } | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -128,6 +129,12 @@ export default function CourseMapGL({ center, greens, groups, holes }: {
     };
     if (map.loaded()) sync(); else map.once("load", sync);
   }, [groups]);
+
+  // Center-on-group: fly to a selected group's fix (staff action in Live Course).
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !focus || !isFinite(focus.lat) || !isFinite(focus.lng)) return;
+    try { map.flyTo({ center: [focus.lng, focus.lat], zoom: Math.max(map.getZoom(), 17), duration: 700 }); } catch { /* */ }
+  }, [focus]);
 
   return <div ref={wrapRef} className="cm-gl" />;
 }

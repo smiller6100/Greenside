@@ -1,0 +1,520 @@
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import {
+  LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
+  ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
+} from "lucide-react";
+import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
+import {
+  createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, type OrgView, type OrgRole,
+} from "../lib/org";
+import { computeStandings, fmtToPar } from "../lib/golf";
+import type { Green, GroupDot } from "../components/CourseMap";
+const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
+
+const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
+const ROLES: OrgRole[] = ["admin", "manager", "proshop", "viewer"];
+const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro-shop", viewer: "Viewer" };
+
+type Section = "overview" | "outings" | "leagues" | "live" | "clubhouse" | "reports" | "staff" | "settings";
+const NAV: { id: Section; label: string; icon: any; planned?: boolean; admin?: boolean }[] = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "outings", label: "Outings", icon: Flag },
+  { id: "leagues", label: "Leagues", icon: Trophy, planned: true },
+  { id: "live", label: "Live Course", icon: Activity },
+  { id: "clubhouse", label: "Clubhouse", icon: Building2 },
+  { id: "reports", label: "Reports", icon: BarChart3, planned: true },
+  { id: "staff", label: "Staff", icon: Users, admin: true },
+  { id: "settings", label: "Settings", icon: SettingsIcon, admin: true },
+];
+const titleOf: Record<Section, [string, string]> = {
+  overview: ["Overview", "Your club at a glance"],
+  outings: ["Outings", "Create and manage events"],
+  leagues: ["Leagues", "Season-long play"],
+  live: ["Live Course", "Live GPS, groups & pace across the course"],
+  clubhouse: ["Clubhouse", "The public spectator board"],
+  reports: ["Reports", "Results & paperwork"],
+  staff: ["Staff", "Who can run this club"],
+  settings: ["Settings", "Branding, ownership & security"],
+};
+const fmtAge = (ms?: number) => {
+  if (ms == null || !isFinite(ms)) return "—";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60); return `${m} min ago`;
+};
+
+// Build the operational Live Course view from the real org board + saved hole map. Freshness comes
+// from the server (position.fresh / ageMs); nothing here is fabricated.
+function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; green: number[] }>) {
+  const dots: GroupDot[] = [];
+  let colorI = 0;
+  const groups: any[] = [];
+  const events: { code: string; name: string }[] = [];
+  rounds.forEach((rnd: any) => {
+    const st = rnd.state || {};
+    const posById: Record<string, any> = rnd.positions || {};
+    const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
+    const useNet = st?.handicapMode !== "gross" && fmt === "net";
+    const standings = computeStandings(st, fmt);
+    const byId: Record<string, any> = Object.fromEntries(standings.map((s: any) => [s.id, s]));
+    const holes = st?.course?.length || 18;
+    const byGroup: Record<string, any[]> = {};
+    (st?.players || []).forEach((p: any) => { const g = p.group || "—"; (byGroup[g] ||= []).push(p); });
+    events.push({ code: rnd.code, name: rnd.name || st?.courseName || rnd.code });
+    Object.keys(byGroup).sort().forEach((g) => {
+      const mem = byGroup[g];
+      const thru = Math.max(0, ...mem.map((p: any) => byId[p.id]?.thru || 0));
+      const done = thru >= holes && thru > 0;
+      // latest fix across the group; prefer a fresh one
+      let fix: any = null;
+      for (const p of mem) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
+      const live = !!fix && !!fix.fresh;
+      const gpsHole = live && fix.hole ? Number(fix.hole) : 0;
+      const curHole = gpsHole || (thru > 0 ? Math.min(holes, thru + 1) : 0);
+      let pos: { lat: number; lng: number } | null = null;
+      let estimated = false;
+      if (fix) { pos = { lat: fix.lat, lng: fix.lng }; estimated = !live; }
+      else if (curHole > 0 && holePos[curHole]?.tee) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
+      const color = DOT_COLORS[colorI % DOT_COLORS.length];
+      if (pos && !done) { dots.push({ key: rnd.code + g, label: g === "—" ? "•" : g, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: live, estimated }); colorI++; }
+      const sharingCount = mem.filter((p: any) => posById[p.id] && posById[p.id].fresh).length;
+      const roster = mem.map((p: any) => {
+        const s = byId[p.id]; const f = posById[p.id];
+        const share = f && f.fresh ? "sharing" : f ? "stale" : "off";
+        return { name: p.name, share, score: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
+      });
+      const source = live ? "Measured GPS" : fix ? "Stale (last GPS fix)" : (pos ? "Estimated from scoring hole" : "No location");
+      groups.push({
+        key: rnd.code + g, eventCode: rnd.code, eventName: rnd.name || st?.courseName || rnd.code,
+        label: g === "—" ? "Group" : `Group ${g}`, groupId: g, color: pos && !done ? color : null,
+        thru, holes, done, curHole, live, estimated, source,
+        ageMs: fix ? fix.ageMs : null, acc: fix && isFinite(fix.acc) ? fix.acc : null,
+        lat: pos?.lat, lng: pos?.lng, sharingCount, total: mem.length, roster,
+      });
+    });
+  });
+  return { dots, groups, events };
+}
+
+export default function CourseMgmt() {
+  const acct = getAccount();
+  const [section, setSection] = useState<Section>("overview");
+  const [drawer, setDrawer] = useState(false);
+  const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [orgId, setOrgId] = useState<string>("");
+  const orgRef = useRef("");
+  const [view, setView] = useState<OrgView | null>(null);
+  const [msg, setMsg] = useState("");
+
+  // board / live-course state
+  const [rounds, setRounds] = useState<any[]>([]);
+  const [greens, setGreens] = useState<Green[]>([]);
+  const [holesGeo, setHolesGeo] = useState<any[]>([]);
+  const [holePos, setHolePos] = useState<Record<number, { tee: number[]; green: number[] }>>({});
+  const [course, setCourse] = useState<{ lat: number; lng: number } | null>(null);
+  const greensFor = useRef("");
+  const [updated, setUpdated] = useState(0);
+
+  // live-course UI
+  const [lcTab, setLcTab] = useState<"map" | "pace" | "lb">("map");
+  const [fEvent, setFEvent] = useState("all");
+  const [fGroup, setFGroup] = useState("all");
+  const [fShare, setFShare] = useState("all");
+  const [sel, setSel] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number; key?: string } | null>(null);
+  const [fs, setFs] = useState(false);
+
+  // forms
+  const [newName, setNewName] = useState("");
+  const [joinStr, setJoinStr] = useState("");
+  const [inviteRole, setInviteRole] = useState<OrgRole>("manager");
+  const [inviteOut, setInviteOut] = useState("");
+  const [brandName, setBrandName] = useState("");
+  const [recovery, setRecovery] = useState<string[] | null>(null);
+  const [copied, setCopied] = useState("");
+
+  const goGolf = () => { location.hash = ""; };
+  const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
+
+  const loadOrgs = async () => {
+    try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); if (!orgRef.current && (d.orgs || []).length) openOrg(d.orgs[0].orgId); } catch { /* */ }
+  };
+  const openOrg = async (id: string) => {
+    setOrgId(id); orgRef.current = id; setRounds([]); setGreens([]); setHolePos({}); setCourse(null); greensFor.current = "";
+    const v = await getOrg(id); setView(v); if (v) setBrandName(v.org.branding?.displayName || "");
+    poll();
+  };
+  const poll = async () => {
+    const id = orgRef.current; if (!id) return;
+    try {
+      const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
+      if (r.ok) {
+        const d: any = await r.json(); setRounds(d.rounds || []); setUpdated(Date.now());
+        const wc = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
+        if (wc) { const lat = wc.state.lat, lng = wc.state.lng; setCourse({ lat, lng }); const key = `${lat.toFixed(4)},${lng.toFixed(4)}`; if (greensFor.current !== key) { greensFor.current = key; fetchGreens(lat, lng); } }
+      }
+    } catch { /* */ }
+  };
+  const fetchGreens = async (lat: number, lng: number) => {
+    try {
+      const r = await fetch(`/api/holemap?lat=${lat}&lng=${lng}`); const d: any = await r.json();
+      const holes = (d?.available && Array.isArray(d.holes) ? d.holes : []);
+      setGreens(holes.filter((h: any) => h.greenC && isFinite(h.greenC[0])).map((h: any) => ({ num: h.ref || 0, lat: h.greenC[0], lng: h.greenC[1] })));
+      const pos: Record<number, { tee: number[]; green: number[] }> = {};
+      holes.forEach((h: any) => { if (h.ref && Array.isArray(h.tee) && Array.isArray(h.greenC)) pos[h.ref] = { tee: h.tee, green: h.greenC }; });
+      setHolePos(pos); setHolesGeo(holes);
+    } catch { setGreens([]); setHolePos({}); setHolesGeo([]); }
+  };
+
+  useEffect(() => { if (acct) loadOrgs(); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
+
+  if (!acct) {
+    return (
+      <div className="gs"><div className="frame home">
+        <header className="dash-head"><button className="backbtn" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first.</p>
+          <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button></div>
+      </div></div>
+    );
+  }
+
+  const role = view?.role;
+  const isTest = view?.org.env === "test";
+  const canStaff = role === "owner" || role === "admin";
+  const canEvents = role === "owner" || role === "admin" || role === "manager";
+  const board = buildBoard(rounds, holePos);
+  // apply filters
+  const fGroups = board.groups.filter((g) =>
+    (fEvent === "all" || g.eventCode === fEvent) &&
+    (fGroup === "all" || g.groupId === fGroup) &&
+    (fShare === "all" || (fShare === "sharing" ? g.sharingCount > 0 : g.sharingCount === 0))
+  );
+  const fKeys = new Set(fGroups.map((g) => g.key));
+  const fDots = board.dots.filter((d) => fKeys.has(d.key));
+  const groupsOut = board.groups.filter((g) => !g.done).length;
+  const liveOnGps = board.groups.filter((g) => g.live && !g.done).length;
+  const sharingGroups = board.groups.filter((g) => g.sharingCount > 0).length;
+  const selG = fGroups.find((g) => g.key === sel) || board.groups.find((g) => g.key === sel) || null;
+
+  const doCreate = async () => { setMsg(""); if (!newName.trim()) return; const r = await createOrg(newName.trim()); if (r.ok && r.orgId) { setNewName(""); await loadOrgs(); openOrg(r.orgId); } else setMsg(r.error || "Couldn't create that organization."); };
+  const doJoin = async () => { setMsg(""); const [id, code] = joinStr.split("~"); if (!id || !code) { setMsg("Paste the full invite (organization~code)."); return; } const r = await acceptInvite(id.trim(), code.trim()); if (r.ok) { setJoinStr(""); await loadOrgs(); openOrg(id.trim()); } else setMsg(r.error || "That invite didn't work."); };
+  const doTestClub = async () => { const r = await ensureTestClub(); if (r.ok && r.orgId) { await loadOrgs(); openOrg(r.orgId); } else setMsg(r.error || "Only a platform owner can set up the test club."); };
+  const doInvite = async () => { if (!orgId) return; const r = await inviteStaff(orgId, inviteRole); if (r.ok && r.code) setInviteOut(`${orgId}~${r.code}`); else setMsg(r.error || "Couldn't create an invite."); };
+  const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; await setRole(orgId, id, r); openOrg(orgId); };
+  const doRevoke = async (id: string) => { if (!orgId) return; await revokeStaff(orgId, id); openOrg(orgId); };
+  const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
+  const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
+  const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
+  const doReset = async () => { if (!orgId) return; const r = await resetTestOrg(orgId); setMsg(r.ok ? "Event list cleared (join codes still work)." : "Reset is only available on the test club."); openOrg(orgId); };
+  const doRecovery = async () => { const r = await generateRecoveryCodes(); if (r.ok && r.codes) setRecovery(r.codes); else setMsg(r.error || "Set a username + password in your profile first."); };
+  const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
+
+  const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); };
+  const [t, sub] = titleOf[section];
+
+  // ---------- section renderers ----------
+  const Empty = ({ icon: Ic, title, sub2 }: any) => (
+    <div className="cm-empty"><div className="eic"><Ic size={22} /></div><p>{title}</p><p className="s">{sub2}</p></div>
+  );
+
+  const noOrg = !orgId;
+
+  const Overview = () => (
+    <>
+      {noOrg ? (
+        <>
+          <Empty icon={Building2} title="You're not in a course organization yet." sub2="Create one, join with an invite, or (platform owner) open the test club." />
+          <div className="cm-panel"><h3>Create an organization</h3>
+            <input className="cm-input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Riverside Golf Club" onKeyDown={(e) => e.key === "Enter" && doCreate()} />
+            <button className="cm-btn primary sm" style={{ marginTop: 9 }} onClick={doCreate}>Create</button></div>
+          <div className="cm-panel"><h3>Join with an invite</h3>
+            <input className="cm-input" value={joinStr} onChange={(e) => setJoinStr(e.target.value)} placeholder="Paste the invite (organization~code)" onKeyDown={(e) => e.key === "Enter" && doJoin()} />
+            <button className="cm-btn ghost sm" style={{ marginTop: 9 }} onClick={doJoin}>Join</button></div>
+          <div className="cm-panel"><h3>Platform owner</h3>
+            <p className="cm-help" style={{ marginTop: 0, marginBottom: 9 }}>Open the permanent GSS Test Golf Club — a sandbox that uses the real system but never live data.</p>
+            <button className="cm-btn ghost sm" onClick={doTestClub}>Set up / open the test club</button></div>
+        </>
+      ) : (
+        <>
+          <div className="cm-hero">
+            <div className="crest"><Flag size={24} /></div>
+            <div><h2>{view?.org.name || orgId}</h2>
+              <div className="cm-tags"><span className="cm-tag role">{role ? roleLabel[role] : ""}</span>{isTest && <span className="cm-tag env">Sandbox (test)</span>}</div></div>
+            <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {canStaff && <button className="cm-btn ghost sm" onClick={() => go("staff")}>Invite staff</button>}
+              <button className="cm-btn ghost sm" onClick={() => go("clubhouse")}>Open clubhouse</button></div>
+          </div>
+          <div className="cm-qa">
+            {canEvents && <button className="cm-qacard feature" onClick={() => go("outings")}><div className="ic"><Plus size={20} /></div><div className="t" style={{ color: "#fff" }}>Create an outing</div><div className="d">Set up a live-scored event.</div></button>}
+            <button className="cm-qacard accent" onClick={() => go("live")}><div className="ic"><MapPin size={19} /></div><div className="t">View Live Course</div><div className="d">Golfers' live GPS, groups &amp; pace.</div></button>
+            {canStaff && <button className="cm-qacard" onClick={() => go("staff")}><div className="ic"><Users size={19} /></div><div className="t">Invite staff</div><div className="d">Add pro-shop &amp; managers.</div></button>}
+            <button className="cm-qacard" onClick={() => go("clubhouse")}><div className="ic"><Building2 size={19} /></div><div className="t">Open the clubhouse</div><div className="d">Public board, no login needed.</div></button>
+          </div>
+          <div className="cm-stats">
+            <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{groupsOut}</div><div className="h">On the course now</div></div>
+            <div className="cm-stat"><div className="lab">Live on GPS</div><div className="num">{liveOnGps}</div><div className="h">{sharingGroups} of {board.groups.length || 0} groups sharing</div></div>
+            <div className="cm-stat"><div className="lab">Events</div><div className="num">{(view?.events || []).length}</div><div className="h">In this club</div></div>
+            <div className="cm-stat planned"><div className="lab">Active leagues</div><div className="num">—</div><div className="h">Season play (planned)</div></div>
+          </div>
+          <div className="cm-grid2">
+            <div className="cm-panel"><h3><Activity size={15} className="ph-ic" style={{ color: "var(--brass)" }} /> Live activity <button className="r" onClick={() => go("live")}>Open Live Course →</button></h3>
+              {liveOnGps === 0 ? <Empty icon={Activity} title="No groups are live on GPS right now." sub2="When a group shares location during an outing, you'll see it here and on the Live Course map." />
+                : board.groups.filter((g) => g.live && !g.done).slice(0, 6).map((g) => (
+                  <div className="cm-roster" key={g.key}><span style={{ width: 10, height: 10, borderRadius: 3, background: g.color || "#999" }} /><div style={{ flex: 1 }}><div className="nm">{g.label} · {g.eventName}</div><div className="sub">Hole {g.curHole || "—"} · updated {fmtAge(g.ageMs)}</div></div><span className="cm-chip ok">{g.sharingCount}/{g.total} sharing</span></div>
+                ))}
+            </div>
+            <div className="cm-panel"><h3>Get started</h3>
+              <div className="cm-roster"><span className="av" style={{ background: "var(--under)", color: "#fff" }}><Check size={15} /></span><div style={{ flex: 1 }}><div className="nm">Open your club</div><div className="sub">Done</div></div></div>
+              <div className="cm-roster"><span className="av">2</span><div style={{ flex: 1 }}><div className="nm">Create your first outing</div><div className="sub">Pick a course &amp; format</div></div><button className="cm-btn ghost sm" onClick={() => go("outings")}>Go</button></div>
+              {canStaff && <div className="cm-roster"><span className="av">3</span><div style={{ flex: 1 }}><div className="nm">Invite your staff</div><div className="sub">Pro-shop &amp; managers</div></div><button className="cm-btn ghost sm" onClick={() => go("staff")}>Go</button></div>}
+              {canStaff && <div className="cm-roster"><span className="av">4</span><div style={{ flex: 1 }}><div className="nm">Set club branding</div><div className="sub">Name golfers see</div></div><button className="cm-btn ghost sm" onClick={() => go("settings")}>Go</button></div>}
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  const Outings = () => (
+    <>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
+        <div className="cm-help" style={{ marginTop: 0 }}>Events owned by this club</div>
+        {canEvents && <a className="cm-btn primary sm" href="#/outing" style={{ marginLeft: "auto", textDecoration: "none" }}><Plus size={15} /> Create outing</a>}
+      </div>
+      <div className="cm-panel"><h3>Outings</h3>
+        {(view?.events || []).filter((e) => e.type === "outing").length === 0
+          ? <Empty icon={Flag} title="No outings yet." sub2="Create one to generate a live scorecard and a public leaderboard your golfers can follow." />
+          : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
+            const b = board.groups.filter((g) => g.eventCode === e.code);
+            const liveN = b.filter((g) => g.live && !g.done).length;
+            return <div className="cm-roster" key={e.code}><span className="av"><Flag size={15} /></span><div style={{ flex: 1 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><a className="cm-btn ghost sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Board</a></div>;
+          })}
+      </div>
+    </>
+  );
+
+  const Planned = ({ icon: Ic, title, lines }: any) => (
+    <div className="cm-planned"><div className="pic"><Ic size={28} /></div><h2>{title}</h2><div className="tg">Planned — later phase</div>
+      <p>{lines}</p></div>
+  );
+
+  const Live = () => (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+        <div className="cm-help" style={{ marginTop: 0 }}>Where every group is and who's leading — across your events{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
+        <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={poll}><RotateCcw size={14} /> Refresh</button>
+      </div>
+      <div className="cm-lctabs">
+        <button className={lcTab === "map" ? "on" : ""} onClick={() => setLcTab("map")}><MapPin size={14} /> Course map</button>
+        <button className={lcTab === "pace" ? "on" : ""} onClick={() => setLcTab("pace")}><Users size={14} /> Groups &amp; pace</button>
+        <button className={lcTab === "lb" ? "on" : ""} onClick={() => setLcTab("lb")}><BarChart3 size={14} /> Live leaderboard</button>
+      </div>
+      <div className="cm-filters">
+        <div className="fl"><label>Event</label><select value={fEvent} onChange={(e) => setFEvent(e.target.value)}><option value="all">All events</option>{board.events.map((e) => <option key={e.code} value={e.code}>{e.name}</option>)}</select></div>
+        <div className="fl"><label>Group</label><select value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
+        <div className="fl"><label>Location sharing</label><select value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
+        <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{board.groups.length} groups sharing GPS</div>
+      </div>
+
+      {lcTab === "map" && (
+        <div className="cm-lcgrid">
+          <div>
+            <div className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
+              <div className="cm-maptools">
+                <button title="Full screen" onClick={() => setFs(!fs)}><Maximize2 size={16} /></button>
+                {selG && selG.lat != null && <button title="Center on selected group" onClick={() => setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key })}><Crosshair size={16} /></button>}
+              </div>
+              {course ? (
+                <Suspense fallback={<div className="cm-gl-load"><span className="spin sm" /> Loading course map…</div>}>
+                  <CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} />
+                </Suspense>
+              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dceae1", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
+            </div>
+            <div className="cm-legend">
+              <span><span className="cm-lg1" /> Measured GPS (sharing)</span>
+              <span><span className="cm-lg2" /> Estimated from scoring hole</span>
+              <span><span className="cm-lg3" /> Stale / stopped sharing</span>
+            </div>
+            {course && fDots.length === 0 && <p className="cm-help" style={{ textAlign: "center" }}>{greens.length === 0 ? "This course has no saved hole map yet, so groups can't be placed. Open a round here once to build it." : "No groups match the current filters."}</p>}
+          </div>
+          <div className="cm-detail">
+            {selG ? (
+              <>
+                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.eventName}</div></div></div>
+                <div className="cm-dl"><span className="k">Position source</span><span className={"v " + (selG.live ? "meas" : selG.estimated ? "est" : "stale")}>{selG.source}</span></div>
+                <div className="cm-dl"><span className="k">Sharing</span><span className="v">{selG.sharingCount} of {selG.total} golfers</span></div>
+                <div className="cm-dl"><span className="k">Current scoring hole</span><span className="v">{selG.curHole || "—"}</span></div>
+                <div className="cm-dl"><span className="k">Holes completed</span><span className="v">{selG.thru} of {selG.holes}</span></div>
+                <div className="cm-dl"><span className="k">GPS freshness</span><span className="v">{selG.live ? `Fresh · ${fmtAge(selG.ageMs)}` : selG.ageMs != null ? `Stale · ${fmtAge(selG.ageMs)}` : "No live fix"}</span></div>
+                <div className="cm-dl"><span className="k">Accuracy</span><span className="v">{selG.acc != null ? `±${Math.round(selG.acc)} m` : "—"}</span></div>
+                <div className="cm-dl"><span className="k">Pace <span className="cm-chip off">Planned</span></span><span className="v">Not available yet</span></div>
+                <div className="cm-dl" style={{ gap: 8 }}><span className="k" /><span className="v">
+                  {selG.lat != null && <button className="cm-btn ghost sm" onClick={() => { setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key }); setLcTab("map"); }}><Crosshair size={13} /> Center on map</button>}
+                </span></div>
+                <div style={{ marginTop: 12 }}>
+                  {selG.roster.map((m: any, i: number) => (
+                    <div className="cm-roster" key={i} style={{ padding: "8px 11px" }}><div style={{ flex: 1 }}><div className="nm" style={{ fontSize: 12.5 }}>{m.name}</div><div className="sub">{m.score}</div></div><span className={"cm-chip " + (m.share === "sharing" ? "ok" : "off")}>{m.share === "sharing" ? "GPS" : m.share === "stale" ? "stale" : "no GPS"}</span></div>
+                  ))}
+                </div>
+              </>
+            ) : <div className="cm-empty" style={{ padding: "20px 8px" }}><div className="eic"><Users size={20} /></div><p>Select a group</p><p className="s">Pick a group from the map markers' list in Groups &amp; pace to see its details. Precise coordinates are staff-only.</p></div>}
+          </div>
+        </div>
+      )}
+
+      {lcTab === "pace" && (
+        <div className="cm-panel" style={{ padding: 0 }}>
+          {fGroups.length === 0 ? <div style={{ padding: 20 }}><Empty icon={Users} title="No groups out right now." sub2="Groups appear here the moment someone starts a round in one of your events." /></div> : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="cm-gtable"><thead><tr><th>Group</th><th>Event</th><th>Hole</th><th>Progress</th><th>Location</th><th>Pace</th></tr></thead>
+                <tbody>{fGroups.map((g) => (
+                  <tr key={g.key} style={{ cursor: "pointer", background: sel === g.key ? "rgba(15,90,55,.05)" : "" }} onClick={() => setSel(g.key)}>
+                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} />{g.label}</td>
+                    <td>{g.eventName}</td><td>{g.done ? "Done" : g.curHole || "—"}</td><td>{g.thru} of {g.holes}</td>
+                    <td className={g.live ? "share-on" : "share-off"} style={{ color: g.live ? "var(--under)" : "var(--mut)" }}>{g.live ? `Sharing · ${g.acc != null ? "±" + Math.round(g.acc) + " m" : fmtAge(g.ageMs)}` : g.ageMs != null ? `Stale · ${fmtAge(g.ageMs)}` : "Estimated"}</td>
+                    <td><span className="cm-chip off">Planned</span></td>
+                  </tr>
+                ))}</tbody></table>
+            </div>
+          )}
+          <p className="cm-help" style={{ padding: "0 14px 14px" }}>Tap a group to inspect it on the map. Pace calculations arrive in a later phase and are not shown as live until they can be computed reliably.</p>
+        </div>
+      )}
+
+      {lcTab === "lb" && (
+        <div className="cm-panel"><h3>Live leaderboard</h3>
+          {rounds.length === 0 ? <Empty icon={BarChart3} title="No live events right now." sub2="A leaderboard appears here as scores come in from your outings." />
+            : rounds.map((rnd: any) => {
+              const st = rnd.state || {}; const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
+              const useNet = st?.handicapMode !== "gross" && fmt === "net";
+              const standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0).slice(0, 8);
+              return <div key={rnd.code} style={{ marginBottom: 14 }}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>{rnd.name || rnd.code}</div>
+                {standings.length === 0 ? <p className="cm-help" style={{ marginTop: 0 }}>No scores posted yet.</p> : standings.map((s: any, i: number) => (
+                  <div className="cm-roster" key={s.id} style={{ padding: "8px 11px" }}><span style={{ width: 20, fontWeight: 700, color: "var(--pine)" }}>{i + 1}</span><div style={{ flex: 1 }}><div className="nm">{s.name}</div></div><b style={{ color: "var(--under)" }}>{fmtToPar(useNet ? s.toParNet : s.toParGross)}</b><span className="sub" style={{ marginLeft: 8 }}>thru {s.thru}</span></div>
+                ))}</div>;
+            })}
+          <p className="cm-help"><KeyRound size={12} style={{ verticalAlign: -2 }} /> The public spectator board shows standings only — never live coordinates. Precise GPS stays in Live Course for staff.</p>
+        </div>
+      )}
+    </>
+  );
+
+  const Staff = () => (
+    <>
+      {!canStaff ? <Empty icon={Users} title="Staff management is limited to owners and admins." sub2="Your current role can view events but not change staff." /> : (
+        <>
+          <div className="cm-panel"><h3><Users size={15} /> Staff roster</h3>
+            {Object.entries(view?.members || {}).map(([id, r]) => (
+              <div className="cm-roster" key={id}><span className="av">{id === acct.id ? "You"[0] : (id[0] || "?").toUpperCase()}</span>
+                <div style={{ flex: 1 }}><div className="nm">{id === acct.id ? "You" : id.slice(0, 10) + "…"}</div><div className="sub">{roleLabel[r]}</div></div>
+                {canStaff && id !== acct.id && r !== "owner" && (<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <select className="cm-input" style={{ width: "auto", padding: "6px 8px" }} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
+                  <button className="cm-btn ghost sm" onClick={() => doRevoke(id)}>Remove</button>
+                  {role === "owner" && <button className="cm-btn ghost sm" onClick={() => doTransferStart(id)}>Make owner…</button>}
+                </div>)}
+              </div>
+            ))}
+            {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={doTransferApply}>Apply a pending ownership transfer</button>}
+          </div>
+          <div className="cm-panel"><h3>Invite a staff member</h3>
+            <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <div style={{ flex: 1, minWidth: 150 }}><label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>Role</label>
+                <select className="cm-input" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
+              <button className="cm-btn primary" onClick={doInvite}>Create invite link</button></div>
+            {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite (expires in 7 days).</p>
+              <code style={{ wordBreak: "break-all", fontSize: 12 }}>{inviteOut}</code>
+              <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(inviteOut, "inv")}>{copied === "inv" ? <Check size={13} /> : <Copy size={13} />} Copy invite</button></div>}
+            <p className="cm-help">Revoking a member instantly removes their access.</p>
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  const SettingsSec = () => (
+    <>
+      {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
+        <div className="cm-field"><label>Display name shown to golfers</label>
+          <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
+          <p className="cm-help">This is the name on your clubhouse page and leaderboards.</p></div>
+        <button className="cm-btn primary sm" onClick={doBrand}>Save branding</button></div>}
+      {role === "owner" && <div className="cm-sec"><div className="sh">Ownership</div>
+        <p className="cm-help" style={{ marginTop: 0 }}>Transfer ownership from the Staff section — it only applies after the other person accepts and you confirm (a two-step handoff).</p></div>}
+      <div className="cm-sec"><div className="sh">Account security</div>
+        <div className="cm-roster"><span className="av"><KeyRound size={15} /></span><div style={{ flex: 1 }}><div className="nm">Recovery codes</div><div className="sub">One-time codes to recover your account</div></div><button className="cm-btn ghost sm" onClick={doRecovery}>Generate</button></div>
+        {recovery && <div style={{ margin: "8px 0" }}><p className="cm-help" style={{ marginTop: 0 }}>Save these — shown once. Each works a single time; generating a new set replaces them.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>{recovery.map((c) => <code key={c} style={{ fontSize: 12 }}>{c}</code>)}</div>
+          <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={() => copy(recovery.join("\n"), "rec")}>{copied === "rec" ? <Check size={13} /> : <Copy size={13} />} Copy all</button></div>}
+        <div className="cm-roster"><span className="av"><LogOut size={15} /></span><div style={{ flex: 1 }}><div className="nm">Sign out other devices</div><div className="sub">Keeps this device signed in</div></div><button className="cm-btn ghost sm" onClick={doSignout}>Sign out others</button></div>
+      </div>
+      {isTest && canEvents && <div className="cm-sec"><div className="sh">Sandbox</div>
+        <div style={{ border: "1px solid rgba(216,63,47,.3)", background: "rgba(216,63,47,.04)", borderRadius: 12, padding: 14 }}>
+          <div style={{ fontWeight: 700, color: "var(--over)", fontSize: 13, marginBottom: 5 }}>Clear event list</div>
+          <p className="cm-help" style={{ marginTop: 0 }}>Removes this club's outings from its <strong>event list</strong>. It does <strong>not</strong> delete the outings or invalidate their join codes — existing outings keep working and keep their codes; they're just no longer listed here. Test club only.</p>
+          <button className="cm-btn ghost sm" style={{ marginTop: 10, color: "var(--over)", borderColor: "rgba(216,63,47,.35)" }} onClick={doReset}>Clear event list</button>
+        </div></div>}
+    </>
+  );
+
+  const Clubhouse = () => (
+    <>
+      <div className="cm-panel" style={{ background: "linear-gradient(180deg,#0f5a37,#0a3d26)", border: 0, color: "#fff", textAlign: "center" }}>
+        <div style={{ fontSize: 10.5, letterSpacing: ".2em", textTransform: "uppercase", color: "var(--gold)", fontWeight: 700 }}>Clubhouse</div>
+        <div style={{ fontFamily: "'Fraunces',Georgia,serif", fontSize: 22, fontWeight: 600, margin: "4px 0" }}>{view?.org.branding?.displayName || view?.org.name || orgId}</div>
+        <div style={{ fontSize: 12, color: "#bcd9c7", marginBottom: 14 }}>The public spectator board — standings only, no live coordinates. Anyone can watch, no login.</div>
+        <a className="cm-btn gold sm" href="#/clubhouse" style={{ textDecoration: "none" }}>Open the public board</a>
+      </div>
+      <p className="cm-help">Clubhouse is the public presentation surface (TV leaderboards, results, branding). Precise GPS stays in Live Course for authorized staff.</p>
+    </>
+  );
+
+  return (
+    <div className={"cm" + (drawer ? " drawer" : "")}>
+      <div className="cm-drawer-back" onClick={() => setDrawer(false)} />
+      <div className="cm-shell">
+        <aside className="cm-side">
+          <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
+            <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
+          <div className="cm-nav">
+            {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
+              <button key={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.planned && <span className="pl">Planned</span>}</button>
+            ))}
+          </div>
+          <div className="cm-side-foot">
+            <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
+            <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GSS Golf</button>
+          </div>
+        </aside>
+
+        <div className="cm-main">
+          <div className="cm-top">
+            <button className="cm-hamb" onClick={() => setDrawer(true)}><Menu size={22} /></button>
+            <div><h1>{t}</h1><div className="sub">{sub}</div></div>
+            <div className="right">{myOrgs.length > 1 && <select className="cm-input" style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}</div>
+          </div>
+          {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
+          <div className="cm-content">
+            {msg && <div className="cm-msg">{msg}</div>}
+            {section === "overview" && <Overview />}
+            {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
+            {section === "leagues" && <Planned icon={Trophy} title="Leagues" lines="Season-long play with recurring events, standings, flights and substitutes. The shell already holds it; this is a preview of what's coming." />}
+            {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Live />)}
+            {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : <Clubhouse />)}
+            {section === "reports" && <Planned icon={BarChart3} title="Reports" lines="Printable results, prize sheets, tee sheets and participation summaries. Not built yet; this marks where it will live." />}
+            {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
+            {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : <SettingsSec />)}
+          </div>
+          <nav className="cm-botnav">
+            <button className={section === "overview" ? "on" : ""} onClick={() => go("overview")}><LayoutGrid size={19} />Overview</button>
+            <button className={section === "outings" ? "on" : ""} onClick={() => go("outings")}><Flag size={19} />Outings</button>
+            <button className={section === "live" ? "on" : ""} onClick={() => go("live")}><Activity size={19} />Live</button>
+            <button className={section === "staff" ? "on" : ""} onClick={() => go("staff")}><Users size={19} />Staff</button>
+            <button className={section === "settings" ? "on" : ""} onClick={() => go("settings")}><SettingsIcon size={19} />Settings</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  );
+}
