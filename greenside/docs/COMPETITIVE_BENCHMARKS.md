@@ -123,6 +123,16 @@ guidance. **Infrastructure acceptance** (security, org isolation, migrations, sa
 with a dashboard-first Overview — is under review before further course-management feature work. This
 log entry modifies no code from the frozen deployment commit.
 
+**Acceptance log — 2026-12-06 (Stage A build).** On branch `stage-a-live-course` (off the deployed
+commit, not deployed): a responsive Course Management shell + dashboard-first Overview, and an
+operational Live Course (real satellite map, live GPS markers, filters, group detail) built on the
+existing org board. GPS security hardened (F1 verified identity, F2 persistent sharing-generation
+consent + server freshness + round-completion/disconnect cleanup, F3 org/environment isolation),
+with 36 logic-level automated tests plus unchanged regression (phase0 85, phase0-integration 40,
+phase1-org 71). Pace is shown only as "Planned"; no fabricated pace or sample golfers. Still pending:
+Durable Object runtime tests, real-device/browser testing, and independent source review before any
+deployment. No competitive parity is claimed until those pass.
+
 | Capability | GSS now (self) | Target | Gap / acceptance criteria | Benchmark (verified 2026-12-05) |
 |---|---|---|---|---|
 | Course/organization accounts | 2 | 3 | Built + server-tested (Organization DO, create, membership, isolation); pending real-course pilot + UX validation to reach 3. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (facility accounts); Squabbit (organizer/clubs) |
@@ -141,7 +151,7 @@ log entry modifies no code from the frozen deployment commit.
 | Season standings | 1 | 3 | Placing-points only; no FedEx/elimination/composite; Phase 3 | Squabbit (FedEx/sum/elimination) [verified] |
 | Tournament management | 0 | 3 | Deferred (post-launch); multi-round/bracket | Golf Genius (multi-round, bracket) |
 | Clubhouse displays | 2 | 4 | Live field board (Clubhouse.tsx + map); target TV leaderboard <2s updates | Golf Genius (TV leaderboards), VPAR [UNVERIFIED] |
-| Live course GPS monitoring | 2 | 4 | **Operational:** voluntary opt-in live GPS sharing (lat/lng/accuracy/hole/timestamp) relayed over WebSocket, never stored beyond a throttled latest fix; positions are staff/admin-gated (not public); `posClear` when a golfer stops; map components exist (`CourseMap`, `HoleMapGL`); org board already returns per-outing positions. **Needs integration:** assemble a course-wide, multi-event staff map + filters + stale/estimate states + selectable group/golfer detail. **Future:** casual non-event golfers (explicit consent only). Opt-in, phone-based, staff-only-precise model is a deliberate privacy advantage over mandatory hardware trackers. | Tagmarshal (hardware tags, tracks all groups incl. walkers) [verified 2026-12-06]; VPAR [UNVERIFIED] |
+| Live course GPS monitoring | 2 | 4 | **Operational:** voluntary opt-in live GPS sharing (lat/lng/accuracy/hole/timestamp) relayed over WebSocket, never stored beyond a throttled latest fix; positions are staff/admin-gated (not public); `posClear` when a golfer stops; map components exist (`CourseMap`, `HoleMapGL`); org board already returns per-outing positions. **Built (Stage A, branch `stage-a-live-course`, NOT deployed):** course-wide multi-event staff Live Course map reusing `CourseMapGL` (full-course framing, zoom/pan, numbered holes, center-on-group, full-screen) + event/group/sharing filters + measured/estimated/stale marker states + group detail (roster, sharing N/total, scoring hole, completed holes, server freshness + age, accuracy); plus GPS security hardening (verified identity F1, persistent sharing-generation consent F2, org/env isolation F3). **Future:** casual non-event golfers (explicit consent only — Stage B). Opt-in, phone-based, staff-only-precise model is a deliberate privacy advantage over mandatory hardware trackers. **Pending runtime + real-device validation and the owner pilot — no competitive parity claimed yet.** | Tagmarshal (hardware tags, tracks all groups incl. walkers) [verified 2026-12-06]; VPAR [UNVERIFIED] |
 | Pace-of-play management | 1 | 4 | **Future development** — no pace engine today (only a basic board flag). Must be computed from real measured data and never fabricated; estimated positions stay labeled as estimates. Planned: groups-behind flags, bottlenecks, hole congestion, ranger-attention indicators, round-progress/field-flow. | Tagmarshal (proactive pace, bottleneck + geofence detection, ranger dispatch, Analytics Hub) [verified 2026-12-06] |
 | Results & exports | 1 | 3 | Minimal; need standings/exports (PDF/CSV) | Squabbit (printable PDFs), Golf Genius (reports) |
 | Branding | 0 | 3 | Not built; Phase 1/4 | Golf Genius (custom websites/sponsor content) |
