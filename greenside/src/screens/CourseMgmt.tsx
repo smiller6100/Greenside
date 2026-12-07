@@ -511,6 +511,8 @@ export default function CourseMgmt() {
 
   const SettingsSec = () => (
     <>
+      <div className="cm-sec"><div className="sh">GSS Golf</div>
+        <div className="cm-roster"><span className="av"><ChevronLeft size={15} /></span><div style={{ flex: 1 }}><div className="nm">Back to GSS Golf</div><div className="sub">Return to the main app and your rounds</div></div><button className="cm-btn primary sm" onClick={goGolf}>Go</button></div></div>
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
           <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
