@@ -1,0 +1,40 @@
+name: Deploy Greenside
+
+# Auto-deploys the Worker whenever code is pushed to the live branch. Mirrors the manual
+# Codespaces flow: install -> build -> wrangler deploy, using the CLOUDFLARE_API_TOKEN
+# repository secret. Also runnable on demand from the Actions tab (workflow_dispatch).
+on:
+  push:
+    branches: [stage-a-live-course]
+  workflow_dispatch: {}
+
+# One deploy at a time; a newer push cancels an in-flight run so we never race two deploys.
+concurrency:
+  group: deploy-greenside
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: greenside
+
+      - name: Build
+        run: npm run build
+        working-directory: greenside
+
+      - name: Deploy to Cloudflare Workers
+        run: npx wrangler deploy
+        working-directory: greenside
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
