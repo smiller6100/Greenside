@@ -3,7 +3,8 @@ import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Buildi
 import { QRCodeSVG } from "qrcode.react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
-import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, deviceTz } from "../lib/tz";
+import { getAccount } from "../lib/account";
+import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
 
 // Stable, top-level outing-detail component (A.1). It is NOT nested in CourseMgmt, so periodic parent
 // polling cannot remount it, interrupt editing, or reset its loading state. All requests are bound to the
@@ -24,23 +25,32 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
   const editingRef = useRef(false);
+  const acctRef = useRef<string>(getAccount()?.id || ""); // bind lifecycle to account identity too
   useEffect(() => { editingRef.current = editing; }, [editing]);
 
+  // One fetch, bound to this orgId/code/account. Authorization is ALWAYS revalidated — even while the
+  // schedule editor is open — but a successful refresh never overwrites an unsaved form.
   const load = async () => {
     const my = ++seqRef.current;
     const res = await getOutingDetail(orgId, code);
-    if (!mountedRef.current || my !== seqRef.current) return;   // superseded by navigation/unmount/newer load
-    if (res.status === 401 || res.status === 403) { setD(null); setStatus("denied"); return; }
-    if (res.status === 404) { setD(null); setStatus("notfound"); return; }
-    if (!res.ok) { setStatus(d ? "ok" : "error"); return; }     // keep showing data on a transient refresh miss
+    // Invalidate on navigation, unmount, a newer request, or an account change.
+    if (!mountedRef.current || my !== seqRef.current || (getAccount()?.id || "") !== acctRef.current) return;
+    if (res.status === 401 || res.status === 403) { setD(null); setStatus("denied"); setEditing(false); return; } // revoked: drop sensitive data + close editor
+    if (res.status === 404) { setD(null); setStatus("notfound"); setEditing(false); return; }
+    if (!res.ok) { // transient refresh failure — keep data but EXPIRE GPS to unavailable
+      if (d) setD((prev: any) => (prev ? { ...prev, gps: { available: false } } : prev)); else setStatus("error");
+      return;
+    }
+    if (editingRef.current) return; // authorization revalidated above; don't clobber the open editor
     setD(res); setStatus("ok");
   };
 
-  // Mount/param change: bind to this exact orgId+code. Invalidate any in-flight request on change/unmount.
+  // Mount/param change: bind to this exact orgId+code+account. Invalidate in-flight requests on change.
   useEffect(() => {
-    mountedRef.current = true; seqRef.current++; setStatus("loading"); setD(null); setEditing(false); setSaveErr("");
+    mountedRef.current = true; seqRef.current++; acctRef.current = getAccount()?.id || "";
+    setStatus("loading"); setD(null); setEditing(false); setSaveErr("");
     load();
-    const t = setInterval(() => { if (!editingRef.current) load(); }, 20000); // never clobber an unsaved edit
+    const t = setInterval(load, 20000); // keeps authorization revalidating, editor or not
     return () => { mountedRef.current = false; seqRef.current++; clearInterval(t); };
     /* eslint-disable-next-line */
   }, [orgId, code]);
@@ -70,8 +80,9 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     if (!obj || typeof obj !== "object") return 0;
     let n = 0;
     for (const k of Object.keys(obj)) {
-      const hn = Number(k);
-      if (Number.isInteger(hn) && hn >= 1 && (holeCount === 0 || hn <= holeCount) && Number.isFinite(Number(obj[k]))) n++;
+      const hn = Number(k); const v = obj[k];
+      // a valid entry is an in-range hole number with a positive NUMERIC score — null/""/NaN don't count
+      if (Number.isInteger(hn) && hn >= 1 && (holeCount === 0 || hn <= holeCount) && typeof v === "number" && Number.isFinite(v) && v > 0) n++;
     }
     return n;
   };
@@ -110,35 +121,42 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
   const standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0);
   const valOf = (s: any) => fmt === "stableford" ? s.points : fmt === "chicago" ? s.chicago : fmt === "gross" ? s.toParGross : s.toParNet;
   const dispOf = (s: any) => fmt === "stableford" ? `${s.points} pts` : fmt === "chicago" ? `${s.chicago} pts` : fmtToPar(valOf(s));
-  // tie-aware ranks (T1, T1, 3…)
-  const ranks: string[] = []; let lastVal: any = null; let lastRank = 0;
-  standings.forEach((s: any, i: number) => { const v = valOf(s); if (i > 0 && v === lastVal) ranks.push(ranks[i - 1].replace(/^T?/, "T")); else { lastRank = i + 1; ranks.push(String(lastRank)); } lastVal = v; });
-  // mark a rank "T" if it is shared
-  const rankCount: Record<string, number> = {};
-  ranks.forEach((r) => { rankCount[r] = (rankCount[r] || 0) + 1; });
-  const rankLabel = ranks.map((r) => (rankCount[r] > 1 && !r.startsWith("T") ? "T" + r : r));
+  // Standard competition ranking with ties: equal scores share the same numeric position; then every
+  // member of a tie (the FIRST one included) is labelled "T<pos>".
+  const posNum: number[] = [];
+  standings.forEach((s: any, i: number) => { posNum.push(i > 0 && valOf(s) === valOf(standings[i - 1]) ? posNum[i - 1] : i + 1); });
+  const posCount: Record<number, number> = {};
+  posNum.forEach((r) => { posCount[r] = (posCount[r] || 0) + 1; });
+  const rankLabel = posNum.map((r) => (posCount[r] > 1 ? "T" + r : String(r)));
 
   const joinLink = `${location.origin}${location.pathname}#/r/${o.code}`;
   const fmtNames = enabledFormats.map((k) => k[0].toUpperCase() + k.slice(1)).join(" · ") || "Net";
   const schedText = o.schedule?.startsAt && o.schedule?.tz ? formatInTz(o.schedule.startsAt, o.schedule.tz) + ` (${o.schedule.tz})`
     : o.schedule?.startsAt ? formatInTz(o.schedule.startsAt, deviceTz()) : "Not scheduled";
 
-  return <OutingDetailBody {...{ o, d, back, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: async (clear?: boolean) => {
-    setSaveErr(""); setSaving(true);
-    let startsAt: number | null = null; let tz = schedTz.trim();
-    if (!clear) {
-      if (!validTz(tz)) { setSaving(false); setSaveErr("Enter a valid time zone, e.g. America/Chicago."); return; }
-      if (schedLocal) { const ms = datetimeLocalToUtc(schedLocal, tz); if (ms == null) { setSaving(false); setSaveErr("Enter a valid date and time."); return; } startsAt = ms; }
-    }
-    const r = await setOutingSchedule(orgId, o.code, clear ? null : startsAt, clear ? "" : tz);
+  const handleSaveResult = (r: any) => {
+    if (r && r.ok) { setEditing(false); load(); return; }
+    if (r && (r.status === 401 || r.status === 403)) { setD(null); setStatus("denied"); setEditing(false); return; } // revoked: invalidate displayed data
+    const msgs: Record<string, string> = { "invalid-tz": "That time zone isn't valid.", "missing-tz": "A scheduled time needs a valid time zone.", "invalid-startsAt": "That date/time isn't valid.", "missing-startsAt": "Enter a date and time.", "invalid-body": "Couldn't save — please try again." };
+    setSaveErr((r && msgs[r.error]) || "Couldn't save the schedule — try again.");
+  };
+  const doSave = async (clear?: boolean) => {
+    setSaveErr("");
+    if (clear) { setSaving(true); const r = await setOutingSchedule(orgId, o.code, null, ""); if (!mountedRef.current) return; setSaving(false); handleSaveResult(r); return; }
+    const tz = schedTz.trim();
+    if (!validTz(tz)) { setSaveErr("Enter a valid time zone, e.g. America/Chicago."); return; }
+    if (!schedLocal) { setSaveErr("Enter a date and time."); return; }
+    if (!wallClockExists(schedLocal, tz)) { setSaveErr("That time doesn't exist on the daylight-saving change day — pick another time."); return; }
+    const ms = datetimeLocalToUtc(schedLocal, tz);
+    if (ms == null) { setSaveErr("Enter a valid date and time."); return; }
+    setSaving(true);
+    const r = await setOutingSchedule(orgId, o.code, ms, tz);
     if (!mountedRef.current) return;
     setSaving(false);
-    if (r && r.ok) { setEditing(false); load(); return; }
-    if (r && (r.status === 401 || r.status === 403)) { setSaveErr("You no longer have permission to edit this outing."); return; }
-    if (r && r.error === "invalid-tz") { setSaveErr("That time zone isn't valid."); return; }
-    if (r && r.error === "invalid-startsAt") { setSaveErr("That date/time isn't valid."); return; }
-    setSaveErr("Couldn't save the schedule — try again.");
-  } }} />;
+    handleSaveResult(r);
+  };
+
+  return <OutingDetailBody {...{ o, d, back, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: doSave }} />;
 }
 
 // Presentational body (keeps the data component above focused on lifecycle/compute).

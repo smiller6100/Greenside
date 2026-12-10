@@ -1895,16 +1895,23 @@ export default {
       const now = Date.now(); const FRESH_MS = 45000;
       const roster: any[] = Array.isArray(st.players) ? st.players : [];
       const rosterById = new Map(roster.map((p) => [p.id, p]));
-      let gpsAvailable = true; let gpsGolfers = 0; const gpsGroups = new Set<string>();
+      // GPS is only "available" when the positions read actually succeeds AND the payload is well-formed.
+      let gpsAvailable = false; let gpsGolfers = 0; const gpsGroups = new Set<string>();
       try {
-        const raw = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {};
-        for (const [pid, p] of Object.entries<any>(raw)) {
-          const pl = rosterById.get(pid);
-          if (!pl) continue; // only current roster members
-          if (now - (Number(p?.ts) || 0) <= FRESH_MS) {
-            gpsGolfers++;
-            const g = pl.group;
-            if (g != null && g !== "") gpsGroups.add(String(g));
+        const rp = await stub.fetch("https://do/positions");
+        if (rp.ok) {
+          const pbody: any = await rp.json();
+          if (pbody && typeof pbody.positions === "object" && pbody.positions !== null) {
+            gpsAvailable = true;
+            for (const [pid, p] of Object.entries<any>(pbody.positions)) {
+              const pl = rosterById.get(pid);
+              if (!pl) continue; // only current roster members
+              if (now - (Number(p?.ts) || 0) <= FRESH_MS) {
+                gpsGolfers++;
+                const g = pl.group;
+                if (g != null && g !== "") gpsGroups.add(String(g));
+              }
+            }
           }
         }
       } catch { gpsAvailable = false; }
@@ -1943,16 +1950,22 @@ export default {
       if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (String(st.env || "prod") !== meta.env) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 });
-      const body = await request.json<any>().catch(() => ({}));
-      // Validate server-side: startsAt is null (clear) or a finite epoch-ms within a sane range; tz (if
-      // given) is a real IANA zone. Reject malformed input rather than silently accepting or clearing it.
-      const saRaw = body?.startsAt;
-      let startsAt: number | null;
-      if (saRaw === null || saRaw === undefined || saRaw === "") startsAt = null;
-      else { const n = Number(saRaw); if (!Number.isFinite(n) || n < 0 || n > 4102444800000) return Response.json({ ok: false, error: "invalid-startsAt" }, { status: 400, headers: { "cache-control": "no-store" } }); startsAt = n; }
-      let tz: string = "";
-      if (typeof body?.tz === "string" && body.tz !== "") {
-        try { new Intl.DateTimeFormat("en-US", { timeZone: body.tz }); } catch { return Response.json({ ok: false, error: "invalid-tz" }, { status: 400, headers: { "cache-control": "no-store" } }); }
+      // STRICT validation. Clearing requires an explicit null; a malformed body, wrong types, a missing
+      // startsAt, or a scheduled instant without a valid IANA zone are all rejected (400) — never treated
+      // as a silent clear.
+      const nope = (error: string) => Response.json({ ok: false, error }, { status: 400, headers: { "cache-control": "no-store" } });
+      let body: any;
+      try { body = await request.json(); } catch { return nope("invalid-body"); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return nope("invalid-body");
+      if (!("startsAt" in body)) return nope("missing-startsAt");
+      const sa = body.startsAt;
+      let startsAt: number | null; let tz = "";
+      if (sa === null) { startsAt = null; } // explicit clear
+      else {
+        if (typeof sa !== "number" || !Number.isFinite(sa) || sa < 0 || sa > 4102444800000) return nope("invalid-startsAt");
+        startsAt = sa;
+        if (typeof body.tz !== "string" || body.tz === "") return nope("missing-tz");
+        try { new Intl.DateTimeFormat("en-US", { timeZone: body.tz }); } catch { return nope("invalid-tz"); }
         tz = body.tz;
       }
       const r = await orgStub(orgId).fetch("https://do/event-schedule", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ code, startsAt, tz }) });

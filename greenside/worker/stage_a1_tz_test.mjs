@@ -1,7 +1,7 @@
 // Stage A.1 — event time-zone correctness (DST + device-independence).
 //   npx esbuild src/lib/tz.ts --bundle --format=esm --outfile=tz_bundle.mjs
 //   TZ=Asia/Tokyo node worker/stage_a1_tz_test.mjs     (device zone must not affect results)
-import { zonedWallClockToUtc, toDatetimeLocalInTz, formatInTz, validTz, datetimeLocalToUtc } from "../tz_bundle.mjs";
+import { zonedWallClockToUtc, toDatetimeLocalInTz, formatInTz, validTz, datetimeLocalToUtc, wallClockExists } from "../tz_bundle.mjs";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -31,6 +31,15 @@ ok(datetimeLocalToUtc("2027-07-01T09:00", "America/Chicago") === utc, "datetime-
 // tz validation
 ok(validTz("America/Chicago") === true, "valid IANA zone accepted");
 ok(validTz("Not/AZone") === false && validTz("") === false, "invalid/empty zone rejected");
+
+// DST wall-clock existence: the spring-forward GAP time does not exist; a normal time does; the
+// fall-back AMBIGUOUS time exists and resolves deterministically.
+ok(wallClockExists("2027-07-01T09:00", "America/Chicago") === true, "a normal wall-clock exists");
+ok(wallClockExists("2027-03-14T02:30", "America/Chicago") === false, "the spring-forward gap time (02:30) is rejected as nonexistent");
+ok(wallClockExists("2027-11-07T01:30", "America/Chicago") === true, "the fall-back ambiguous time is accepted (deterministic)");
+// deterministic: the ambiguous time round-trips to a single instant
+const amb = datetimeLocalToUtc("2027-11-07T01:30", "America/Chicago");
+ok(toDatetimeLocalInTz(amb, "America/Chicago") === "2027-11-07T01:30", "ambiguous fall-back time maps to one deterministic instant");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

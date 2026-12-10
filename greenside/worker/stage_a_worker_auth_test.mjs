@@ -133,10 +133,15 @@ async function run() {
   ok((await postSchedule(org1, RC, B, { startsAt: when })).status === 403, "cross-org schedule write is forbidden");
   ok((await J(await postSchedule(org1, MISM, A, { startsAt: when }))).error === "forbidden", "schedule write on an env-mismatched round is forbidden");
 
-  // Server-side schedule validation: malformed timestamp / invalid IANA zone are REJECTED (not clamped)
+  // STRICT schedule validation
   ok((await postSchedule(org1, RC, A, { startsAt: "not-a-number" })).status === 400, "a malformed startsAt is rejected (400)");
   ok((await postSchedule(org1, RC, A, { startsAt: when, tz: "Not/AZone" })).status === 400, "an invalid IANA time zone is rejected (400)");
   ok((await J(await postSchedule(org1, RC, A, { startsAt: when, tz: "America/Chicago" }))).ok, "a valid timestamp + IANA zone is accepted");
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: null }))).ok, "explicit null clears the schedule");
+  ok((await J(await postSchedule(org1, RC, A, {}))).error === "missing-startsAt", "a missing startsAt is rejected (not a silent clear)");
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: "" }))).error === "invalid-startsAt", "an empty-string startsAt is rejected (not a clear)");
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: when }))).error === "missing-tz", "a scheduled instant without a time zone is rejected");
+  ok((await mf.dispatchFetch(`${base}/api/org/${org1}/outing/${RC}/schedule`, { method: "POST", headers: { ...auth(A), "content-type": "application/json" }, body: "{not json" })).status === 400, "a malformed JSON body is rejected (400)");
 
   // GPS counts: authoritative ZERO (available:true, golfers:0) is distinct from unavailable
   const dg = await J(await getDetail(org1, RC, A));

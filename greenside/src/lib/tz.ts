@@ -50,6 +50,17 @@ export function validTz(tz: string): boolean {
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
 }
 
+// Does the entered wall-clock actually EXIST in `tz`? A nonexistent time (the spring-forward gap, e.g.
+// 02:30 on the US "spring forward" day) round-trips to a DIFFERENT wall clock, so we reject it. An
+// ambiguous fall-back time (01:30 on the "fall back" day, which occurs twice) round-trips to itself and
+// is accepted — zonedWallClockToUtc resolves it deterministically to a single instant.
+export function wallClockExists(s: string, tz: string): boolean {
+  if (!validTz(tz)) return false;
+  const utc = datetimeLocalToUtc(s, tz);
+  if (utc == null) return false;
+  return toDatetimeLocalInTz(utc, tz) === s.slice(0, 16);
+}
+
 export function deviceTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
 }
