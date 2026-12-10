@@ -7,3 +7,4 @@ dist/
 rt_bundle.mjs
 worker_bundle.mjs
 uc_bundle.mjs
+tz_bundle.mjs

@@ -1719,3 +1719,5 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .od-lb td.sc { text-align: right; font-variant-numeric: tabular-nums; }
 .od-lb td.th { text-align: right; color: #647a6e; font-size: 11px; width: 54px; }
 @media (max-width: 720px) { .od-grid { grid-template-columns: 1fr; } .od-top { flex-wrap: wrap; } }
+.od-lbhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.od-lbhead .sh { margin-bottom: 0; }

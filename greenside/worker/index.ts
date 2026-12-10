@@ -1855,13 +1855,16 @@ export default {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const orgId = oview[1], code = oview[2].toUpperCase();
-      const mem: any = await (await orgStub(orgId).fetch(`https://do/member?accountId=${encodeURIComponent(a.id)}`)).json();
-      if (!can(mem.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // Use /meta so we get the org's env alongside the actor's live role (one authoritative call).
+      const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!meta.ok || !can(meta.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/");
       if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const st: any = await rr.json();
-      if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-      return Response.json({ ok: true, state: st });
+      if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // ownership
+      if (String(st.env || "prod") !== String(meta.env || "prod")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // env isolation (gap closed)
+      if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 }); // outing-type
+      return Response.json({ ok: true, state: st }, { headers: { "cache-control": "no-store" } });
     }
 
     // Stage A.1 — ONE scoped, authorized outing-detail response. Returns only explicitly selected
@@ -1886,20 +1889,25 @@ export default {
       if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // ownership
       if (String(st.env || "prod") !== orgEnv) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // env isolation
       if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 });
-      // Aggregate, fresh GPS counts only — no coordinates leave the server here.
+      // Aggregate, fresh GPS counts only — no coordinates leave the server here. Count fresh fixes for
+      // CURRENT roster members only (a removed/foreign id never inflates the count). If the positions
+      // read fails, report GPS as UNAVAILABLE rather than an authoritative zero.
       const now = Date.now(); const FRESH_MS = 45000;
       const roster: any[] = Array.isArray(st.players) ? st.players : [];
-      let gpsGolfers = 0; const gpsGroups = new Set<string>();
+      const rosterById = new Map(roster.map((p) => [p.id, p]));
+      let gpsAvailable = true; let gpsGolfers = 0; const gpsGroups = new Set<string>();
       try {
         const raw = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {};
         for (const [pid, p] of Object.entries<any>(raw)) {
+          const pl = rosterById.get(pid);
+          if (!pl) continue; // only current roster members
           if (now - (Number(p?.ts) || 0) <= FRESH_MS) {
             gpsGolfers++;
-            const pl = roster.find((x) => x.id === pid); const g = pl?.group;
+            const g = pl.group;
             if (g != null && g !== "") gpsGroups.add(String(g));
           }
         }
-      } catch { /* */ }
+      } catch { gpsAvailable = false; }
       const holes = Array.isArray(st.course) ? st.course.map((h: any) => ({ num: h.num, par: h.par, si: h.si })) : [];
       const outing = {
         code, name: ev.name || st.name || code, orgId, env: orgEnv, outing: true,
@@ -1914,7 +1922,8 @@ export default {
         createdAt: st.createdAt || null,
         schedule: { startsAt: ev.startsAt ?? null, tz: ev.tz ?? null },
       };
-      return Response.json({ ok: true, outing, gps: { golfers: gpsGolfers, groups: gpsGroups.size }, role: view.role, canManageEvents: can(view.role, "manageEvents") }, { headers: { "cache-control": "no-store" } });
+      const gps = gpsAvailable ? { available: true, golfers: gpsGolfers, groups: gpsGroups.size } : { available: false };
+      return Response.json({ ok: true, outing, gps, role: view.role, canManageEvents: can(view.role, "manageEvents") }, { headers: { "cache-control": "no-store" } });
     }
 
     // Stage A.1 — set / edit an outing's schedule (authorized: manageEvents). Verifies the outing belongs
@@ -1935,7 +1944,18 @@ export default {
       if (String(st.env || "prod") !== meta.env) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 });
       const body = await request.json<any>().catch(() => ({}));
-      const r = await orgStub(orgId).fetch("https://do/event-schedule", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ code, startsAt: body?.startsAt, tz: body?.tz }) });
+      // Validate server-side: startsAt is null (clear) or a finite epoch-ms within a sane range; tz (if
+      // given) is a real IANA zone. Reject malformed input rather than silently accepting or clearing it.
+      const saRaw = body?.startsAt;
+      let startsAt: number | null;
+      if (saRaw === null || saRaw === undefined || saRaw === "") startsAt = null;
+      else { const n = Number(saRaw); if (!Number.isFinite(n) || n < 0 || n > 4102444800000) return Response.json({ ok: false, error: "invalid-startsAt" }, { status: 400, headers: { "cache-control": "no-store" } }); startsAt = n; }
+      let tz: string = "";
+      if (typeof body?.tz === "string" && body.tz !== "") {
+        try { new Intl.DateTimeFormat("en-US", { timeZone: body.tz }); } catch { return Response.json({ ok: false, error: "invalid-tz" }, { status: 400, headers: { "cache-control": "no-store" } }); }
+        tz = body.tz;
+      }
+      const r = await orgStub(orgId).fetch("https://do/event-schedule", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ code, startsAt, tz }) });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
 

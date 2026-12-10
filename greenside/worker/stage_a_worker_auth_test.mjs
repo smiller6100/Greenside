@@ -133,6 +133,21 @@ async function run() {
   ok((await postSchedule(org1, RC, B, { startsAt: when })).status === 403, "cross-org schedule write is forbidden");
   ok((await J(await postSchedule(org1, MISM, A, { startsAt: when }))).error === "forbidden", "schedule write on an env-mismatched round is forbidden");
 
+  // Server-side schedule validation: malformed timestamp / invalid IANA zone are REJECTED (not clamped)
+  ok((await postSchedule(org1, RC, A, { startsAt: "not-a-number" })).status === 400, "a malformed startsAt is rejected (400)");
+  ok((await postSchedule(org1, RC, A, { startsAt: when, tz: "Not/AZone" })).status === 400, "an invalid IANA time zone is rejected (400)");
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: when, tz: "America/Chicago" }))).ok, "a valid timestamp + IANA zone is accepted");
+
+  // GPS counts: authoritative ZERO (available:true, golfers:0) is distinct from unavailable
+  const dg = await J(await getDetail(org1, RC, A));
+  ok(dg.gps && dg.gps.available === true && dg.gps.golfers === 0, "GPS reports an authoritative zero (available, 0 sharing), not 'unavailable'");
+
+  // The ORIGINAL (bare) outing endpoint now enforces env + outing-type + no-store, like the detail one
+  ok((await mf.dispatchFetch(`${base}/api/org/${org1}/outing/${RC}`, { headers: auth(A) })).status === 200, "bare outing endpoint: owner 200");
+  ok((await mf.dispatchFetch(`${base}/api/org/${org1}/outing/${RC}`, { headers: auth(A) })).headers.get("cache-control") === "no-store", "bare outing endpoint: no-store");
+  ok((await mf.dispatchFetch(`${base}/api/org/${org1}/outing/${RC}`, { headers: auth(B) })).status === 403, "bare outing endpoint: cross-org 403");
+  ok((await mf.dispatchFetch(`${base}/api/org/${org1}/outing/${MISM}`, { headers: auth(A) })).status === 403, "bare outing endpoint: env-mismatch 403 (gap closed)");
+
   console.log(`\n${pass} passed, ${fail} failed`);
   await mf.dispose();
   if (fail) process.exit(1);
