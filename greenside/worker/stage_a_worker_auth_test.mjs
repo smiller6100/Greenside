@@ -82,6 +82,57 @@ async function run() {
   // ---- No-store: the board response must not be cacheable (defense against stale sensitive state) ----
   ok((await getBoard(org1, A)).headers.get("cache-control") === "no-store", "board responses are marked no-store");
 
+  // ============ Stage A.1 — scoped outing-detail + scheduling ============
+  const getDetail = (orgId, code, acct) => mf.dispatchFetch(`${base}/api/org/${orgId}/outing/${code}/detail`, { headers: acct ? auth(acct) : {} });
+  const postSchedule = (orgId, code, acct, body) => mf.dispatchFetch(`${base}/api/org/${orgId}/outing/${code}/schedule`, { method: "POST", headers: { ...(acct ? auth(acct) : {}), "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+
+  // Create a richer outing (roster, groups, partial scores) to verify truthful counts + scoring reuse.
+  const course18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 }));
+  const rich = await J(await post(`/api/org/${org1}/outing`, A, {
+    name: "Member-Guest", lat: 43.0, lng: -88.0, formats: { net: true }, course: course18,
+    players: [{ id: "a", name: "Al", hcp: 5, group: "1" }, { id: "b", name: "Bo", hcp: 10, group: "1" }, { id: "c", name: "Cy", hcp: 3, group: "2" }],
+    scores: { a: { 1: 4, 2: 5 }, b: { 1: 5 } },
+  }));
+  ok(rich.ok && rich.code, "owner can create a rich outing");
+  const RC = rich.code;
+
+  // Authorization + env on the detail endpoint
+  const dOwner = await J(await getDetail(org1, RC, A));
+  ok(dOwner.ok && dOwner.outing.code === RC, "owner gets a scoped detail response");
+  ok(dOwner.outing.players.length === 3 && dOwner.gps.golfers === 0, "truthful counts: roster 3, no GPS sharing");
+  ok(dOwner.outing.schedule.startsAt === null, "an outing with no schedule reports Not scheduled (null), never createdAt");
+  ok(dOwner.outing.scores && !("adminToken" in dOwner.outing) && dOwner.outing.lat != null, "detail carries scoring data + course location, not credentials");
+  ok((await getDetail(org1, RC, A)).headers.get("cache-control") === "no-store", "detail responses are no-store");
+  ok((await getDetail(org1, RC)).status === 401, "unauthenticated detail request is 401");
+  ok((await getDetail(org1, RC, Outsider)).status === 403, "a non-member cannot read outing detail");
+  ok((await getDetail(org1, RC, B)).status === 403, "cross-org: another org's owner cannot read this outing's detail");
+  ok((await getDetail(org1, RC, M)).status === 403, "a REVOKED staff member cannot read outing detail");
+
+  // Foreign / non-outing codes
+  ok((await getDetail(org1, "NOPE1234", A)).status === 404, "a code not in this org's event index returns not-found (no leak)");
+  ok((await getDetail(org1, MISM, A)).status === 403, "a test-env round claiming a prod org is rejected on detail (env isolation)");
+
+  // Viewer can read but cannot edit the schedule (action-specific permission)
+  const V = await newAccount("Viewer V");
+  const vinv = await J(await post(`/api/org/${org1}/invite`, A, { role: "viewer" }));
+  await post(`/api/org/${org1}/accept`, V, { code: vinv.code });
+  ok((await getDetail(org1, RC, V)).status === 200, "a viewer (view permission) can read outing detail");
+  ok((await J(await postSchedule(org1, RC, V, { startsAt: Date.now() }))).error === "forbidden", "a viewer CANNOT edit the schedule (manageEvents required)");
+  ok((await J(await postSchedule(org1, RC, Outsider, { startsAt: Date.now() }))).error !== undefined, "a non-member cannot edit the schedule");
+
+  // Authorized schedule create → edit → clear
+  const when = Date.UTC(2027, 5, 1, 14, 30);
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: when, tz: "America/Chicago" }))).ok, "owner (manageEvents) can set a schedule");
+  let d2 = await J(await getDetail(org1, RC, A));
+  ok(d2.outing.schedule.startsAt === when && d2.outing.schedule.tz === "America/Chicago", "the schedule is persisted and returned");
+  ok((await J(await postSchedule(org1, RC, A, { startsAt: null }))).ok, "owner can clear the schedule");
+  d2 = await J(await getDetail(org1, RC, A));
+  ok(d2.outing.schedule.startsAt === null, "cleared schedule reverts to Not scheduled");
+
+  // Schedule write is rejected cross-org and for env mismatch
+  ok((await postSchedule(org1, RC, B, { startsAt: when })).status === 403, "cross-org schedule write is forbidden");
+  ok((await J(await postSchedule(org1, MISM, A, { startsAt: when }))).error === "forbidden", "schedule write on an env-mismatched round is forbidden");
+
   console.log(`\n${pass} passed, ${fail} failed`);
   await mf.dispose();
   if (fail) process.exit(1);

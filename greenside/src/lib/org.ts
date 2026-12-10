@@ -64,3 +64,14 @@ export async function resetTestOrg(orgId: string): Promise<any> {
   try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/reset`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
   catch { return { ok: false }; }
 }
+
+// Stage A.1 — scoped outing detail (staff-visible fields + aggregate GPS counts; never coordinates).
+export async function getOutingDetail(orgId: string, code: string): Promise<any> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/outing/${encodeURIComponent(code)}/detail`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  catch { return { ok: false, status: 0 }; }
+}
+// Stage A.1 — set/edit an outing's schedule (authorized: manageEvents). Pass startsAt=null to clear.
+export async function setOutingSchedule(orgId: string, code: string, startsAt: number | null, tz: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/outing/${encodeURIComponent(code)}/schedule`, { method: "POST", headers: hj(), body: JSON.stringify({ startsAt, tz }) })).json(); }
+  catch { return { ok: false }; }
+}

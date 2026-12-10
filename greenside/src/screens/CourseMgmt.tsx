@@ -2,13 +2,23 @@ import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
+  Calendar, QrCode,
 } from "lucide-react";
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, type OrgView, type OrgRole,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, getOutingDetail, setOutingSchedule,
+  type OrgView, type OrgRole,
 } from "../lib/org";
 import { computeStandings, fmtToPar } from "../lib/golf";
+import { QRCodeSVG } from "qrcode.react";
+
+// Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
+// so a refresh or a shared link reopens exactly this outing (re-authorized server-side on every load).
+function parseDetailHash(): { orgId: string; code: string } | null {
+  const m = location.hash.match(/^#\/org\/outing\/([A-Za-z0-9_-]+)\/([A-Za-z0-9]+)/);
+  return m ? { orgId: m[1], code: m[2].toUpperCase() } : null;
+}
 import type { Green, GroupDot } from "../components/CourseMap";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
@@ -147,11 +157,32 @@ export default function CourseMgmt() {
   const [recovery, setRecovery] = useState<string[] | null>(null);
   const [copied, setCopied] = useState("");
 
+  // Outing detail deep-link (A.1): which outing code (if any) is open as a detail page.
+  const [detailCode, setDetailCode] = useState<string>(() => parseDetailHash()?.code || "");
+
   const goGolf = () => { location.hash = ""; };
+  const openOutingDetail = (code: string) => { location.hash = `#/org/outing/${orgRef.current}/${code}`; };
+  const backToOutings = () => { location.hash = "#/org"; setDetailCode(""); setSection("outings"); };
+  // Event-specific Live Course: pre-select this outing's event + physical course, then show Live Course.
+  const openOutingLive = (code: string, courseKey?: string | null) => {
+    let ck = courseKey || null;
+    if (!ck) { const rnd = rounds.find((r: any) => r.code === code); const st = rnd?.state; if (st && isFinite(st.lat) && isFinite(st.lng)) ck = `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}`; }
+    if (ck) setSelCourse(ck);
+    setFEvent(code); setSel(null); setFocus(null); setDetailCode(""); setSection("live");
+    if (parseDetailHash()) location.hash = "#/org";
+  };
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
 
   const loadOrgs = async () => {
-    try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); if (!orgRef.current && (d.orgs || []).length) openOrg(d.orgs[0].orgId); } catch { /* */ }
+    try {
+      const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []);
+      // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
+      const want = parseDetailHash()?.orgId;
+      if (!orgRef.current) {
+        if (want && (d.orgs || []).some((o: any) => o.orgId === want)) openOrg(want);
+        else if ((d.orgs || []).length) openOrg(d.orgs[0].orgId);
+      }
+    } catch { /* */ }
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
@@ -212,6 +243,17 @@ export default function CourseMgmt() {
 
   useEffect(() => { if (acct) loadOrgs(); /* eslint-disable-next-line */ }, []);
   useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
+  // Keep the outing-detail deep link in sync with the URL (navigation, back/forward, refresh).
+  useEffect(() => {
+    const sync = () => {
+      const d = parseDetailHash();
+      setDetailCode(d?.code || "");
+      if (d && orgRef.current && orgRef.current !== d.orgId) openOrg(d.orgId);
+    };
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+    /* eslint-disable-next-line */
+  }, []);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 10000); return () => clearInterval(t); }, []); // advance client-side freshness between polls
   // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
   // the course set or selection changes; late responses are discarded by fetchGreens.
@@ -286,7 +328,7 @@ export default function CourseMgmt() {
   const doSignout = async () => { const r = await rotateSecret(); setMsg(r.ok ? "Signed out of all other devices." : (r.error || "Couldn't sign out other devices.")); };
 
   const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); };
-  const [t, sub] = titleOf[section];
+  const [t, sub] = detailCode ? ["Outing", "Event detail & management"] : titleOf[section];
 
   // ---------- section renderers ----------
   const Empty = ({ icon: Ic, title, sub2 }: any) => (
@@ -362,7 +404,7 @@ export default function CourseMgmt() {
           : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
             const liveN = b.filter((g) => g.live && !g.done).length;
-            return <div className="cm-roster" key={e.code}><span className="av"><Flag size={15} /></span><div style={{ flex: 1 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={() => go("live")}>Live Course</button></div>;
+            return <div className="cm-roster od-row" key={e.code} role="button" tabIndex={0} onClick={() => openOutingDetail(e.code)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openOutingDetail(e.code); } }}><span className="av"><Flag size={15} /></span><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={(ev) => { ev.stopPropagation(); openOutingLive(e.code); }}>Live Course</button><ChevronLeft size={16} style={{ transform: "rotate(180deg)", opacity: 0.4, flexShrink: 0 }} /></div>;
           })}
       </div>
     </>
@@ -372,6 +414,163 @@ export default function CourseMgmt() {
     <div className="cm-planned"><div className="pic"><Ic size={28} /></div><h2>{title}</h2><div className="tg">Planned — later phase</div>
       <p>{lines}</p></div>
   );
+
+  // Stage A.1 — deep-linkable outing detail page. Reads ONE scoped, re-authorized response; reuses the
+  // authoritative scoring engine; shows only truthful, data-backed figures; surfaces only real actions.
+  const OutingDetail = ({ code }: { code: string }) => {
+    const [d, setD] = useState<any>(null);
+    const [status, setStatus] = useState<"loading" | "ok" | "denied" | "notfound" | "error">("loading");
+    const [editing, setEditing] = useState(false);
+    const [schedLocal, setSchedLocal] = useState("");
+    const [schedTz, setSchedTz] = useState("");
+    const [saving, setSaving] = useState(false);
+    const seqRef = useRef(0);
+
+    const load = async () => {
+      const my = ++seqRef.current;
+      const res = await getOutingDetail(orgRef.current, code);
+      if (my !== seqRef.current) return;               // late-response guard
+      if (res.status === 401 || res.status === 403) { setD(null); setStatus("denied"); return; }
+      if (res.status === 404) { setD(null); setStatus("notfound"); return; }
+      if (!res.ok) { setStatus("error"); return; }
+      setD(res); setStatus("ok");
+    };
+    useEffect(() => {
+      setStatus("loading"); setD(null); load();
+      const t = setInterval(load, 20000);
+      return () => clearInterval(t);
+      /* eslint-disable-next-line */
+    }, [code, orgId]);
+
+    const o = d?.outing;
+    useEffect(() => {
+      if (!o) return;
+      setSchedTz(o.schedule?.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+      if (o.schedule?.startsAt) {
+        const dt = new Date(o.schedule.startsAt); const pad = (n: number) => String(n).padStart(2, "0");
+        setSchedLocal(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
+      } else setSchedLocal("");
+      /* eslint-disable-next-line */
+    }, [o?.code, o?.schedule?.startsAt, o?.schedule?.tz]);
+
+    const back = <button className="cm-btn ghost sm" onClick={backToOutings}><ChevronLeft size={15} /> Outings</button>;
+    if (status === "loading") return <div className="cm-panel">{back}<p className="cm-help" style={{ marginTop: 10 }}>Loading outing…</p></div>;
+    if (status === "denied") return <div className="cm-panel">{back}<Empty icon={Flag} title="You don't have access to this outing." sub2="It may belong to another club, or your access changed." /></div>;
+    if (status === "notfound") return <div className="cm-panel">{back}<Empty icon={Flag} title="Outing not found." sub2="It may have been removed, or the link is for a different club." /></div>;
+    if (status === "error" || !o) return <div className="cm-panel">{back}<p className="cm-help" style={{ marginTop: 10 }}>Couldn't load this outing. <button className="cm-btn ghost sm" onClick={load}>Retry</button></p></div>;
+
+    // authoritative scoring via the existing engine
+    const st: any = { players: o.players, scores: o.scores, course: (o.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si })), handicapMode: o.handicapMode, formats: o.formats, teamMode: o.teamMode, teamScores: o.teamScores, teams: o.teams, sixesMode: o.sixesMode, wolf: o.wolf };
+    const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => o.formats?.[f]) || "net") as string;
+    const useNet = o.handicapMode !== "gross" && fmt === "net";
+    const standings = computeStandings(st, fmt);
+    const byId: Record<string, any> = Object.fromEntries(standings.map((s: any) => [s.id, s]));
+    const holeCount = o.holeCount || 18;
+    const byGroup: Record<string, any[]> = {};
+    (o.players || []).forEach((p: any) => { const g = (p.group == null || p.group === "") ? "—" : String(p.group); (byGroup[g] ||= []).push(p); });
+    const groupKeys = Object.keys(byGroup).sort();
+    // per-group "thru": team-ball formats use the team's entered holes (NOT a per-golfer score), so a
+    // team event is never implied to need an individual score for every golfer. Denominator = holeCount.
+    const groupThru = (g: string) => {
+      if (o.teamMode && o.teamScores && o.teamScores[g]) return Math.min(holeCount, Object.keys(o.teamScores[g]).length);
+      return Math.min(holeCount, Math.max(0, ...byGroup[g].map((p: any) => byId[p.id]?.thru || 0)));
+    };
+    const rosterSize = (o.players || []).length;
+    const scoringGroups = groupKeys.filter((g) => groupThru(g) > 0).length;
+    const anyScores = groupKeys.some((g) => groupThru(g) > 0);
+    const allEntered = groupKeys.length > 0 && groupKeys.every((g) => groupThru(g) >= holeCount);
+    const scoringLabel = !anyScores ? "No scores entered yet" : allEntered ? "All holes entered" : "Scoring in progress";
+    const gpsLabel = d.gps.golfers > 0 ? `${d.gps.golfers} sharing GPS now${d.gps.groups ? ` · ${d.gps.groups} group${d.gps.groups > 1 ? "s" : ""}` : ""}` : "No one sharing GPS now";
+    const joinLink = `${location.origin}${location.pathname}#/r/${o.code}`;
+    const fmtNames = Object.entries(o.formats || {}).filter(([, v]) => v).map(([k]) => k[0].toUpperCase() + k.slice(1)).join(" · ") || "Net";
+    const schedText = o.schedule?.startsAt
+      ? new Date(o.schedule.startsAt).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + (o.schedule.tz ? ` (${o.schedule.tz})` : "")
+      : "Not scheduled";
+
+    const saveSchedule = async (clear?: boolean) => {
+      setSaving(true);
+      let startsAt: number | null = null;
+      if (!clear && schedLocal) { const t = new Date(schedLocal).getTime(); if (isFinite(t)) startsAt = t; }
+      const r = await setOutingSchedule(orgRef.current, o.code, startsAt, clear ? "" : schedTz);
+      setSaving(false);
+      if (r && r.ok) { setEditing(false); load(); }
+    };
+
+    return (
+      <>
+        <div className="od-head">{back}{o.env === "test" && <span className="cm-chip">Sandbox · test</span>}
+          <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={() => copy(joinLink, "join")}>{copied === "join" ? <Check size={14} /> : <Copy size={14} />} Join link</button></div>
+
+        <div className="cm-panel"><div className="od-top">
+          <div className="od-flag"><Flag size={22} /></div>
+          <div style={{ minWidth: 0, flex: 1 }}><h2 style={{ margin: 0 }}>{o.name}</h2>
+            <div className="cm-help" style={{ marginTop: 2 }}>{o.courseName || "Course not set"} · {fmtNames} · Code {o.code}</div></div>
+          <div className="od-qr"><QRCodeSVG value={joinLink} size={84} bgColor="#ffffff" fgColor="#0f5a37" level="M" /><div className="cm-help" style={{ textAlign: "center", marginTop: 4, fontSize: 11 }}><QrCode size={11} /> Scan to join</div></div>
+        </div></div>
+
+        <div className="od-grid">
+          <div className="cm-panel"><div className="sh">Schedule</div>
+            {!editing ? (
+              <div className="cm-roster"><span className="av"><Calendar size={15} /></span><div style={{ flex: 1 }}><div className="nm">{schedText}</div><div className="sub">{o.schedule?.startsAt ? "Event start time" : "No start time set"}</div></div>
+                {d.canManageEvents && <button className="cm-btn ghost sm" onClick={() => setEditing(true)}>{o.schedule?.startsAt ? "Edit" : "Set"}</button>}</div>
+            ) : (
+              <div className="cm-field"><label>Start date &amp; time</label>
+                <input className="cm-input" type="datetime-local" value={schedLocal} onChange={(e) => setSchedLocal(e.target.value)} />
+                <label style={{ marginTop: 8 }}>Time zone</label>
+                <input className="cm-input" value={schedTz} onChange={(e) => setSchedTz(e.target.value)} placeholder="e.g. America/Chicago" />
+                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  <button className="cm-btn primary sm" disabled={saving} onClick={() => saveSchedule(false)}>{saving ? "Saving…" : "Save schedule"}</button>
+                  <button className="cm-btn ghost sm" onClick={() => setEditing(false)}>Cancel</button>
+                  {o.schedule?.startsAt && <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={() => saveSchedule(true)}>Clear</button>}
+                </div></div>
+            )}
+          </div>
+
+          <div className="cm-panel"><div className="sh">At a glance</div>
+            <div className="od-stats">
+              <div className="od-stat"><div className="n">{rosterSize}</div><div className="l">Roster</div></div>
+              <div className="od-stat"><div className="n">{scoringGroups}</div><div className="l">Scoring groups</div></div>
+              <div className="od-stat"><div className="n">{d.gps.golfers}</div><div className="l">Sharing GPS</div></div>
+              <div className="od-stat plan"><div className="n">—</div><div className="l">Registered <span className="pl">Planned</span></div></div>
+              <div className="od-stat plan"><div className="n">—</div><div className="l">Checked-in <span className="pl">Planned</span></div></div>
+            </div>
+            <div className="od-status"><span className="cm-chip">{scoringLabel}</span> <span className="cm-chip">{gpsLabel}</span></div>
+            <button className="cm-btn primary sm" style={{ marginTop: 12 }} onClick={() => openOutingLive(o.code, o.courseKey)}><MapPin size={14} /> Open Live Course for this outing</button>
+          </div>
+        </div>
+
+        <div className="od-grid">
+          <div className="cm-panel"><div className="sh">Roster &amp; groups</div>
+            {groupKeys.length === 0 ? <p className="cm-help">No players on the roster yet.</p> : groupKeys.map((g) => (
+              <div key={g} style={{ marginBottom: 10 }}>
+                <div className="nm" style={{ fontSize: 13 }}>{g === "—" ? "Ungrouped" : `Group ${g}`} <span className="cm-help" style={{ fontSize: 11, fontWeight: 400 }}>· thru {groupThru(g)} of {holeCount}</span></div>
+                {byGroup[g].map((p: any) => <div className="cm-help" key={p.id} style={{ marginTop: 2 }}>{p.name}{isFinite(p.hcp) ? ` · ${p.hcp} hcp` : ""}</div>)}
+              </div>
+            ))}
+          </div>
+
+          <div className="cm-panel"><div className="sh">Leaderboard · {fmtNames.split(" · ")[0]}</div>
+            {standings.filter((s: any) => s.thru > 0).length === 0 ? <p className="cm-help">No scores yet — the leaderboard fills in as groups score.</p> : (
+              <table className="od-lb"><tbody>
+                {standings.filter((s: any) => s.thru > 0).map((s: any, i: number) => (
+                  <tr key={s.id}><td className="pos">{i + 1}</td><td className="nm">{s.name}</td><td className="sc">{useNet ? fmtToPar(s.toParNet) : fmt === "stableford" ? `${s.points} pts` : fmtToPar(s.toParGross)}</td><td className="th">thru {s.thru}</td></tr>
+                ))}
+              </tbody></table>
+            )}
+          </div>
+        </div>
+
+        <div className="od-grid">
+          <Planned icon={Users} title="Registration" lines="Public signup links, team registration, capacity, waitlist and check-in. Designed and approved; not built in this phase." />
+          <Planned icon={Building2} title="Sponsors" lines="An organization sponsor library with per-outing title, presenting and hole-sponsor assignments. Designed and approved; not built in this phase." />
+        </div>
+
+        <div className="cm-panel"><div className="sh">Management</div>
+          <p className="cm-help" style={{ marginTop: 0 }}>Editing the schedule is available above. Editing other event details, cancelling, and ending an outing aren't yet wired to a server action, so they're marked <strong>Planned</strong> rather than shown as buttons that don't work.</p>
+        </div>
+      </>
+    );
+  };
 
   const Live = () => (
     <>
@@ -565,6 +764,7 @@ export default function CourseMgmt() {
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
+            {detailCode ? (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview." /> : <OutingDetail code={detailCode} />) : <>
             {section === "overview" && <Overview />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {section === "leagues" && <Planned icon={Trophy} title="Leagues" lines="Season-long play with recurring events, standings, flights and substitutes. The shell already holds it; this is a preview of what's coming." />}
@@ -573,6 +773,7 @@ export default function CourseMgmt() {
             {section === "reports" && <Planned icon={BarChart3} title="Reports" lines="Printable results, prize sheets, tee sheets and participation summaries. Not built yet; this marks where it will live." />}
             {section === "staff" && (noOrg ? <Empty icon={Users} title="Select or create a club first." sub2="Head to Overview." /> : <Staff />)}
             {section === "settings" && (noOrg ? <Empty icon={SettingsIcon} title="Select or create a club first." sub2="Head to Overview." /> : <SettingsSec />)}
+            </>}
           </div>
           <nav className="cm-botnav">
             <button className={section === "overview" ? "on" : ""} onClick={() => go("overview")}><LayoutGrid size={19} />Overview</button>

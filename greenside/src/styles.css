@@ -1697,3 +1697,25 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   .cm-qa{grid-template-columns:1fr 1fr} .cm-stats{grid-template-columns:1fr 1fr} .cm-lctabs{width:100%} .cm-lctabs button{flex:1;justify-content:center;padding:8px 4px} .cm-share{margin-left:0;width:100%;justify-content:center;margin-top:4px}
   .cm-top h1{font-size:16px} .cm-mapwrap{min-height:260px}
 }
+
+/* ---- Stage A.1 — Outing detail page ---- */
+.od-row { cursor: pointer; transition: background .12s, border-color .12s; }
+.od-row:hover, .od-row:focus-visible { background: rgba(15,90,55,.05); border-color: rgba(15,90,55,.25); outline: none; }
+.od-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.od-top { display: flex; align-items: center; gap: 14px; }
+.od-flag { width: 46px; height: 46px; border-radius: 12px; background: #0f5a37; color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.od-qr { flex-shrink: 0; }
+.od-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+.od-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+.od-stat { flex: 1 1 72px; background: var(--cm-sunk, #f3f6f4); border-radius: 10px; padding: 10px 8px; text-align: center; }
+.od-stat .n { font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #0f5a37; }
+.od-stat.plan .n { color: #9aa8a0; }
+.od-stat .l { font-size: 10.5px; color: #647a6e; margin-top: 2px; text-transform: uppercase; letter-spacing: .04em; }
+.od-status { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.od-lb { width: 100%; border-collapse: collapse; }
+.od-lb td { padding: 6px 4px; border-bottom: 1px solid rgba(0,0,0,.06); font-size: 13px; }
+.od-lb td.pos { color: #9aa8a0; width: 22px; }
+.od-lb td.nm { font-weight: 600; }
+.od-lb td.sc { text-align: right; font-variant-numeric: tabular-nums; }
+.od-lb td.th { text-align: right; color: #647a6e; font-size: 11px; width: 54px; }
+@media (max-width: 720px) { .od-grid { grid-template-columns: 1fr; } .od-top { flex-wrap: wrap; } }

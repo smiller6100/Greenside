@@ -1864,6 +1864,81 @@ export default {
       return Response.json({ ok: true, state: st });
     }
 
+    // Stage A.1 — ONE scoped, authorized outing-detail response. Returns only explicitly selected
+    // staff-visible fields + aggregate GPS counts (never precise coordinates). Full authorization on
+    // every request: account auth, live org membership + "view", orgId ownership, env isolation,
+    // outing-type validation; no-store so no sensitive state is retained across org/account changes.
+    const odetail = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/detail$/);
+    if (odetail && request.method === "GET") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = odetail[1], code = odetail[2].toUpperCase();
+      const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
+      if (!view.ok || !can(view.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const orgEnv = String(view.org?.env || "prod");
+      // Outing-type validation: the code must be an OUTING indexed to THIS org (not a league/cup/foreign code).
+      const ev: any = (view.events || []).find((e: any) => e.code === code && e.type === "outing");
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+      const rr = await stub.fetch("https://do/");
+      if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const st: any = await rr.json();
+      if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // ownership
+      if (String(st.env || "prod") !== orgEnv) return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); // env isolation
+      if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 });
+      // Aggregate, fresh GPS counts only — no coordinates leave the server here.
+      const now = Date.now(); const FRESH_MS = 45000;
+      const roster: any[] = Array.isArray(st.players) ? st.players : [];
+      let gpsGolfers = 0; const gpsGroups = new Set<string>();
+      try {
+        const raw = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {};
+        for (const [pid, p] of Object.entries<any>(raw)) {
+          if (now - (Number(p?.ts) || 0) <= FRESH_MS) {
+            gpsGolfers++;
+            const pl = roster.find((x) => x.id === pid); const g = pl?.group;
+            if (g != null && g !== "") gpsGroups.add(String(g));
+          }
+        }
+      } catch { /* */ }
+      const holes = Array.isArray(st.course) ? st.course.map((h: any) => ({ num: h.num, par: h.par, si: h.si })) : [];
+      const outing = {
+        code, name: ev.name || st.name || code, orgId, env: orgEnv, outing: true,
+        courseName: st.courseName || null, courseWhere: st.courseWhere || null,
+        lat: isFinite(st.lat) ? st.lat : null, lng: isFinite(st.lng) ? st.lng : null,
+        courseKey: (isFinite(st.lat) && isFinite(st.lng)) ? `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}` : null,
+        teeName: st.teeName || st.defaultTee || null,
+        formats: st.formats || {}, handicapMode: st.handicapMode || "perHole",
+        teamMode: st.teamMode || null, teamScores: st.teamScores || {}, teams: st.teams || [], sixesMode: st.sixesMode || null, wolf: st.wolf || {},
+        players: roster.map((p: any) => ({ id: p.id, name: p.name, hcp: p.hcp, group: p.group })),
+        scores: st.scores || {}, holes, holeCount: holes.length || (Array.isArray(st.course) ? st.course.length : 0),
+        createdAt: st.createdAt || null,
+        schedule: { startsAt: ev.startsAt ?? null, tz: ev.tz ?? null },
+      };
+      return Response.json({ ok: true, outing, gps: { golfers: gpsGolfers, groups: gpsGroups.size }, role: view.role, canManageEvents: can(view.role, "manageEvents") }, { headers: { "cache-control": "no-store" } });
+    }
+
+    // Stage A.1 — set / edit an outing's schedule (authorized: manageEvents). Verifies the outing belongs
+    // to this org + env + is an outing, then records the schedule in the org event index (never on the
+    // GolfRound object, so no GPS/scoring/credential path is touched).
+    const oschedule = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/schedule$/);
+    if (oschedule && request.method === "POST") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = oschedule[1], code = oschedule[2].toUpperCase();
+      const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+      if (!can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/");
+      if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const st: any = await rr.json();
+      if (String(st.orgId || "") !== orgId) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (String(st.env || "prod") !== meta.env) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (!st.outing) return Response.json({ ok: false, error: "not-an-outing" }, { status: 403 });
+      const body = await request.json<any>().catch(() => ({}));
+      const r = await orgStub(orgId).fetch("https://do/event-schedule", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ code, startsAt: body?.startsAt, tz: body?.tz }) });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+
     // NOTE: there is deliberately no public "event-add" route. An org's event index is written only by
     // the server-side outing-create flow (which sets the round's authoritative orgId first), so a client
     // can never inject a false ownership association. Board/outing reads also re-check state.orgId.

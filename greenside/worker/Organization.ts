@@ -23,7 +23,9 @@ type OrgMeta = {
   plan: string;             // entitlement seam (default "free"); NOT billing — no payments wired
   branding: { displayName?: string; logoRef?: string; colors?: string[] };
 };
-type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number };
+// startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
+// createdAt is never substituted for a schedule. tz is an IANA zone name for display.
+type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 
 export class Organization implements DurableObject {
@@ -191,6 +193,24 @@ export class Organization implements DurableObject {
         await this.ctx.storage.put("events", events.slice(0, 2000));
       }
       return Response.json({ ok: true, env: meta.env });
+    }
+
+    // Set / edit an event's optional schedule (A.1). Authorized editing: requires manageEvents. Clears
+    // when startsAt is null/empty. Never touches the GolfRound round object or any GPS/scoring data.
+    if (path.endsWith("/event-schedule") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "");
+      if (!code) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code);
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const sa = b?.startsAt;
+      if (sa === null || sa === undefined || sa === "") ev.startsAt = undefined;
+      else if (Number.isFinite(Number(sa))) ev.startsAt = Number(sa);
+      if (typeof b?.tz === "string") ev.tz = b.tz.slice(0, 64) || undefined;
+      await this.ctx.storage.put("events", events);
+      return Response.json({ ok: true, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null });
     }
 
     // Reset is restricted to a TEST org and to its OWN (test) events only — never real data.
