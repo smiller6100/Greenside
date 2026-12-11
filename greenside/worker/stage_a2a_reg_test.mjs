@@ -206,6 +206,44 @@ async function run() {
   ok((await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued2.secret })).reason === "revoked", "F4: cancelling a registration revokes its golfers' claims");
   ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" })).error === "not_eligible", "F4: a cancelled registration's golfer cannot be re-issued a claim (no resurrection)");
 
+  // ===== A.2d review F3: strict FIFO, no-queue-bypass, promoteNext no-skip, audit =====
+  const sF = await openEvent("FIFO", { capacity: 2, waitlist: true });
+  await call("FIFO", "create", { idemKey: "a", mgmtSecret: "ma", golfers: [golfer("A1"), golfer("A2")], signupSecret: sF }); // 2/2
+  const fw1 = await call("FIFO", "create", { idemKey: "w1", mgmtSecret: "mw1", golfers: [golfer("W1")], signupSecret: sF, now: 1 }); // waitlist head
+  // no-queue-bypass: cancel a registered golfer frees a spot, but a NEW signup must NOT jump the queue
+  const fifoRegs = (await call("FIFO", "list", {})).registrations;
+  await call("FIFO", "cancel", { regId: fifoRegs.find((r) => r.status === "registered").id });
+  const jumper = await call("FIFO", "create", { idemKey: "j", mgmtSecret: "mj", golfers: [golfer("Jumper")], signupSecret: sF, now: 2 });
+  ok(jumper.status === "waitlisted", "F3: a new signup cannot take a freed spot ahead of the waitlist (no bypass)");
+  // strict FIFO: the newer waitlisted entry can't be promoted before the head without override
+  ok((await call("FIFO", "promote", { regId: jumper.regId })).error === "fifo", "F3: promoting a later entry before the head needs override");
+  const ov = await call("FIFO", "promote", { regId: jumper.regId, override: true, actor: "staff1" });
+  ok(ov.ok && ov.overridden, "F3: explicit override promotes a later entry");
+  ok((await call("FIFO", "audit", {})).rows.some((r) => r.action === "promote_override" && r.actor === "staff1" && r.reg_id === jumper.regId), "F3: override is audited (action+actor+reg)");
+  // promoteNext no-skip: head (W1, still waitlisted) now fits the remaining spot → promoted; it is NOT skipped
+  const pn = await call("FIFO", "promoteNext", {});
+  ok(pn.promoted === fw1.regId, "F3: promoteNext fills the FIFO head, never skipping it");
+  // promoteNext blocked when head can't fit
+  const sB = await openEvent("BLK", { capacity: 1, waitlist: true });
+  await call("BLK", "create", { idemKey: "s", mgmtSecret: "m", golfers: [golfer("Seed")], signupSecret: sB }); // 1/1
+  const bigHead = await call("BLK", "create", { idemKey: "bh", mgmtSecret: "mbh", kind: "team", teamName: "Big", golfers: [golfer("B1"), golfer("B2")], signupSecret: sB, now: 1 }); // waitlist head needs 2
+  await call("BLK", "create", { idemKey: "sm", mgmtSecret: "msm", golfers: [golfer("Small")], signupSecret: sB, now: 2 }); // waitlist, needs 1
+  await call("BLK", "cancel", { regId: (await call("BLK", "list", {})).registrations.find((r) => r.status === "registered").id }); // free 1 spot
+  const pnb = await call("BLK", "promoteNext", {});
+  ok(pnb.promoted === null && pnb.blocked === bigHead.regId, "F3: promoteNext does NOT skip a non-fitting head to a smaller later entry");
+
+  // ===== A.2d review F6: deterministic derivation + redisplay without rotation =====
+  const admin = "test-admin-key-123";
+  const r1 = await call("D1", "signup.rotate", { adminKey: admin, orgId: "o_1", code: "CODE1" });
+  ok(r1.deterministic && r1.secret, "F6: rotate with an env key derives deterministically");
+  const d1 = await call("D1", "signup.derive", { adminKey: admin, orgId: "o_1", code: "CODE1" });
+  ok(d1.ok && d1.secret === r1.secret, "F6: the current link can be REDISPLAYED without rotation (same secret)");
+  const r2 = await call("D1", "signup.rotate", { adminKey: admin, orgId: "o_1", code: "CODE1" });
+  ok(r2.secret !== r1.secret && r2.nonce === r1.nonce + 1, "F6: rotation yields a NEW secret + bumped generation");
+  ok((await call("D1", "signup.derive", { adminKey: admin, orgId: "o_1", code: "CODE1" })).secret === r2.secret, "F6: redisplay now returns the rotated secret");
+  await call("D1", "signup.disable");
+  ok((await call("D1", "signup.derive", { adminKey: admin, orgId: "o_1", code: "CODE1" })).enabled === false, "F6: redisplay returns nothing once signup is disabled");
+
   // ===== rotation + pagination + purge + coexistence (retained) =====
   const sRot = await openEvent("RO", {});
   ok((await call("RO", "signup.verify", { secret: sRot })).ok, "signup secret verifies");

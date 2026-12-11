@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ArrowUpCircle, UserCheck } from "lucide-react";
-import { authHeaders } from "../lib/account";
+import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
+import { authHeaders, getAccount } from "../lib/account";
 
-// Stage A.2c — staff registration management panel. Rendered inside the outing detail; bound to the
-// deep-link orgId/code. Responsive for phone/tablet/desktop so a 144-golfer outing is manageable
-// anywhere. All writes go through the authorized Worker endpoints; PII and actions are gated by role
-// (the server is authoritative — the UI only hides controls the role can't use).
+// Stage A.2c/A.2d — staff registration management panel (A.2d-review hardening F4/F5/F6). Rendered in
+// the outing detail, bound to the deep-link orgId/code. Responsive for phone/tablet/desktop.
+// F4 reliability: every request is sequenced (stale responses ignored); on an authorization denial or
+// an account/org/event change the panel CLEARS roster, contact PII, private links, editors and
+// privileged actions; authorization is revalidated while the panel stays open; busy state uses
+// try/finally; a response that is not explicitly ok is treated as a failure.
 
 type Policy = "off" | "optional" | "required";
 interface Cfg { enabled: boolean; mode: "individual" | "team" | "both"; teamSize: number; capacity: number | null; waitlist: boolean; deadline: number | null; collectEmail: Policy; collectPhone: Policy; counts?: { registered: number; waitlisted: number }; spotsRemaining: number | null; }
@@ -14,8 +16,8 @@ interface Golfer { id: string; name: string; email: string | null; phone: string
 interface Reg { id: string; status: string; kind: string; teamName: string | null; golfers: Golfer[]; }
 const PAGE = 25;
 
-const api = (orgId: string, code: string, path = "") => `/api/org/${orgId}/outing/${code}/registrations${path}`;
-async function jpost(url: string, body: any) { const r = await fetch(url, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) }); return { s: r.status, d: await r.json().catch(() => ({})) }; }
+const regBase = (o: string, c: string) => `/api/org/${o}/outing/${c}/registration`;
+const rosBase = (o: string, c: string, p = "") => `/api/org/${o}/outing/${c}/registrations${p}`;
 
 export default function RegistrationManager({ orgId, code }: { orgId: string; code: string }) {
   const [cfg, setCfg] = useState<Cfg | null>(null);
@@ -31,84 +33,143 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
   const [pageN, setPageN] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<"loading" | "ok" | "denied" | "error">("loading");
   const [showSettings, setShowSettings] = useState(false);
   const [showWalkin, setShowWalkin] = useState(false);
   const [importPreview, setImportPreview] = useState<any>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [editG, setEditG] = useState<{ regId: string; g: Golfer } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const seqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const acctRef = useRef<string>(getAccount()?.id || "");
   const searchTimer = useRef<any>(null);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; seqRef.current++; }; }, []);
 
-  const loadConfig = useCallback(async () => {
-    const r = await fetch(api(orgId, code).replace("/registrations", "/registration"), { headers: authHeaders() });
-    const d = await r.json(); if (d.ok) { setCfg(d.config); setCanManage(!!d.canManage); }
-  }, [orgId, code]);
+  const flash = (m: string) => { setMsg(m); setTimeout(() => { if (mountedRef.current) setMsg(null); }, 2400); };
+  // F4 — clear everything sensitive on an authorization loss or identity change.
+  const clearPrivileged = useCallback(() => { setRoster([]); setCounts({ registered: 0, waitlisted: 0, cancelled: 0, checkedIn: 0, total: 0 }); setTotal(0); setRegLink(null); setEditG(null); setShowWalkin(false); setImportPreview(null); setShowSettings(false); setCanManage(false); setCanContact(false); setCanBoard(false); }, []);
+  const stale = (my: number) => !mountedRef.current || my !== seqRef.current || (getAccount()?.id || "") !== acctRef.current;
 
-  const loadRoster = useCallback(async () => {
-    const q = new URLSearchParams({ q: search, status: statusF, limit: String(PAGE), offset: String(pageN * PAGE) });
-    const r = await fetch(api(orgId, code) + "?" + q.toString(), { headers: authHeaders() });
-    const d = await r.json();
-    if (d.ok) { setRoster(d.registrations || []); setTotal(d.total || 0); setCounts(d.counts || {}); setCanManage(!!d.canManage); setCanContact(!!d.canContact); setCanBoard(!!d.canBoard); }
-  }, [orgId, code, search, statusF, pageN]);
+  const load = useCallback(async () => {
+    const my = ++seqRef.current;
+    try {
+      const q = new URLSearchParams({ q: search, status: statusF, limit: String(PAGE), offset: String(pageN * PAGE) });
+      const [rr, cr] = await Promise.all([
+        fetch(rosBase(orgId, code) + "?" + q.toString(), { headers: authHeaders() }),
+        fetch(regBase(orgId, code), { headers: authHeaders() }),
+      ]);
+      if (stale(my)) return;
+      if (rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
+      const d = await rr.json().catch(() => null);
+      const cd = await cr.json().catch(() => null);
+      if (stale(my)) return;
+      if (!d || d.ok !== true) { setLoadState("error"); return; }
+      setRoster(d.registrations || []); setTotal(d.total || 0); setCounts(d.counts || {});
+      setCanManage(!!d.canManage); setCanContact(!!d.canContact); setCanBoard(!!d.canBoard);
+      if (cd && cd.ok) setCfg(cd.config);
+      setLoadState("ok");
+    } catch { if (!stale(my)) setLoadState("error"); }
+  }, [orgId, code, search, statusF, pageN, clearPrivileged]);
 
-  useEffect(() => { loadConfig(); }, [loadConfig]);
-  useEffect(() => { loadRoster(); }, [loadRoster]);
-  useEffect(() => { if (searchTimer.current) clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => { setPageN(0); loadRoster(); }, 300); return () => clearTimeout(searchTimer.current); }, [search]); // eslint-disable-line
+  useEffect(() => { load(); }, [load]);
+  // F4 — revalidate authorization periodically while the panel stays open.
+  useEffect(() => { const t = setInterval(() => { if (mountedRef.current) load(); }, 20000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { if (searchTimer.current) clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => { setPageN(0); }, 300); return () => clearTimeout(searchTimer.current); }, [search]);
 
-  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 2200); };
-  const act = async (body: any, after?: () => void) => { setBusy(true); const { d } = await jpost(api(orgId, code), body); setBusy(false); if (!d.ok && (d.error || d.reason)) flash(labelErr(d.error || d.reason)); else { await loadRoster(); await loadConfig(); after?.(); } return d; };
+  // A mutation. try/finally for busy; explicit ok handling; clears privileged state on denial.
+  const act = useCallback(async (body: any): Promise<any> => {
+    setBusy(true);
+    try {
+      const r = await fetch(rosBase(orgId, code), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); flash("Your access changed — refresh to continue."); return { ok: false, error: "forbidden" }; }
+      const d = await r.json().catch(() => ({ ok: false }));
+      if (d.ok !== true && (d.error || d.reason)) flash(labelErr(d.error || d.reason));
+      else await load();
+      return d;
+    } catch { flash("Network error — please try again."); return { ok: false, error: "network" }; }
+    finally { if (mountedRef.current) setBusy(false); }
+  }, [orgId, code, load, clearPrivileged]);
 
-  // ---- config / link ----
-  const openReg = async () => { setBusy(true); const { d } = await jpost(api(orgId, code).replace("/registrations", "/registration"), { rotate: true, patch: cfg ? {} : { mode: "both", teamSize: 4, collectEmail: "optional" } }); setBusy(false); if (d.ok) { setCfg(d.config); setRegLink(d.regLinkId); flash("Registration is open — share the link below."); } else flash(labelErr(d.error)); };
-  const rotate = async () => { setBusy(true); const { d } = await jpost(api(orgId, code).replace("/registrations", "/registration"), { rotate: true }); setBusy(false); if (d.ok) { setCfg(d.config); setRegLink(d.regLinkId); flash("New link generated — the old one no longer works."); } };
-  const disable = async () => { setBusy(true); const { d } = await jpost(api(orgId, code).replace("/registrations", "/registration"), { disable: true }); setBusy(false); if (d.ok) { setCfg(d.config); setRegLink(null); flash("Registration closed."); } };
-  const patchCfg = async (patch: any) => { const { d } = await jpost(api(orgId, code).replace("/registrations", "/registration"), { patch }); if (d.ok) setCfg(d.config); else flash(labelErr(d.detail || d.error)); };
+  const regPost = useCallback(async (body: any): Promise<any> => {
+    setBusy(true);
+    try {
+      const r = await fetch(regBase(orgId, code), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); return { ok: false }; }
+      return await r.json().catch(() => ({ ok: false }));
+    } catch { flash("Network error — please try again."); return { ok: false }; }
+    finally { if (mountedRef.current) setBusy(false); }
+  }, [orgId, code, clearPrivileged]);
+
+  const openReg = async () => { const d = await regPost({ rotate: true, patch: cfg ? {} : { mode: "both", teamSize: 4, collectEmail: "optional" } }); if (d.ok) { setCfg(d.config); setRegLink(d.regLinkId); flash("Registration is open — share the link below."); } else flash(labelErr(d.error)); };
+  const showLink = async () => { const d = await regPost({ show: true }); if (d.ok && d.regLinkId) { setRegLink(d.regLinkId); } else if (d.ok) { flash(d.recoverable === false ? "This link can't be redisplayed on this setup — generate a new one." : "Registration is closed."); } };
+  const doRotate = async () => { setConfirmRotate(false); const d = await regPost({ rotate: true }); if (d.ok) { setCfg(d.config); setRegLink(d.regLinkId); flash("New link generated — the previous link no longer works."); } else flash(labelErr(d.error)); };
+  const disable = async () => { const d = await regPost({ disable: true }); if (d.ok) { setCfg(d.config); setRegLink(null); flash("Registration closed. You can still manage existing registrations."); } };
+  const patchCfg = async (patch: any) => { const d = await regPost({ patch }); if (d.ok) setCfg(d.config); else flash(labelErr(d.detail || d.error)); };
 
   const signupUrl = regLink ? `${location.origin}${location.pathname}#/signup/${regLink}` : null;
 
-  // ---- CSV import ----
+  // ---- CSV ----
   const onFile = async (file: File) => {
-    const text = await file.text();
-    const rows = parseCsv(text);
-    if (!rows.length) { flash("No rows found in that file."); return; }
-    const { d } = await jpost(api(orgId, code, "/import"), { rows });
-    if (d.ok) setImportPreview({ rows, ...d }); else flash(labelErr(d.error));
+    if (file.size > 1_000_000) { flash("That file is too large (max 1 MB)."); return; }
+    const rows = parseCsv(await file.text());
+    if (!rows.length) { flash("No rows found — check the file has a name column."); return; }
+    const r = await fetch(rosBase(orgId, code, "/import"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ rows }) });
+    const dd = await r.json().catch(() => ({ ok: false }));
+    if (dd.ok) setImportPreview({ rows, importId: "imp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8), ...dd });
+    else flash(labelErr(dd.error));
   };
-  const commitImport = async () => { setBusy(true); const { d } = await jpost(api(orgId, code, "/import"), { rows: importPreview.rows, commit: true, skip: importPreview.preview.map((p: any, i: number) => p.duplicate || !p.ok ? i : -1).filter((i: number) => i >= 0) }); setBusy(false); setImportPreview(null); if (d.ok) { flash(`Imported ${d.created} golfer${d.created === 1 ? "" : "s"}${d.waitlisted ? ` (${d.waitlisted} waitlisted)` : ""}.`); loadRoster(); } };
-  const exportCsv = () => { window.open(api(orgId, code, "/export") + "?t=" + Date.now(), "_blank"); };
-  // export is a POST; open via a form submit to carry auth? Simpler: fetch + download blob.
-  const doExport = async () => { const r = await fetch(api(orgId, code, "/export"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: "{}" }); if (!r.ok) { flash("Export not permitted."); return; } const blob = await r.blob(); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = `registrations-${code}.csv`; a.click(); URL.revokeObjectURL(u); };
+  const commitImport = async (includeGroups: string[]) => {
+    setBusy(true);
+    try {
+      const r = await fetch(rosBase(orgId, code, "/import"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ rows: importPreview.rows, commit: true, importId: importPreview.importId, includeGroups }) });
+      const d = await r.json().catch(() => ({ ok: false }));
+      setImportPreview(null);
+      if (d.ok) { flash(`Imported ${d.created}${d.waitlisted ? ` (${d.waitlisted} waitlisted)` : ""}${d.failed ? `, ${d.failed} failed` : ""}.`); await load(); }
+      else flash(labelErr(d.error));
+    } finally { if (mountedRef.current) setBusy(false); }
+  };
+  const doExport = async () => { const r = await fetch(rosBase(orgId, code, "/export"), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: "{}" }); if (!r.ok) { flash("Export not permitted."); return; } const blob = await r.blob(); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = `registrations-${code}.csv`; a.click(); URL.revokeObjectURL(u); };
+  const downloadTemplate = () => { const csv = 'Name,Email,Phone,Team\r\nAlex Morgan,alex@example.com,555-0100,Fairway Four\r\nJordan Lee,jordan@example.com,,Fairway Four\r\nSam Rivera,sam@example.com,,\r\n'; const blob = new Blob([csv], { type: "text/csv" }); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = "registration-template.csv"; a.click(); URL.revokeObjectURL(u); };
 
-  if (!cfg) return <div className="rm-wrap"><div className="rm-loading">Loading registration…</div></div>;
+  if (loadState === "loading") return <div className="rm-wrap"><div className="rm-loading">Loading registration…</div></div>;
+  if (loadState === "denied") return <div className="rm-wrap"><div className="rm-denied"><AlertTriangle size={20} /> Your access to this outing changed. Reopen it from your outings list.</div></div>;
+  if (loadState === "error") return <div className="rm-wrap"><div className="rm-denied">Couldn't load registration. <button className="rm-link" onClick={() => load()}>Retry</button></div></div>;
+  if (!cfg) return <div className="rm-wrap"><div className="rm-loading">Loading…</div></div>;
 
   const pages = Math.max(1, Math.ceil(total / PAGE));
+  const remaining = cfg.capacity != null ? Math.max(0, cfg.capacity - counts.registered) : null;
+  const notArrived = Math.max(0, counts.registered - counts.checkedIn);
 
   return (
     <div className="rm-wrap">
       {msg && <div className="rm-toast">{msg}</div>}
 
-      {/* ===== link + settings ===== */}
       {!cfg.enabled ? (
         <div className="rm-cta">
           <div className="rm-cta-ic"><Users size={26} /></div>
           <h3>Public registration</h3>
-          <p>Open a no-login signup page golfers can use on their phone. You'll get a shareable link and QR code.</p>
+          <p>Open a no-login signup page golfers use on their phone. You'll get a shareable link and QR code.</p>
           {canManage ? <button className="rm-primary" onClick={openReg} disabled={busy}>Open registration</button> : <p className="rm-muted">Ask an organizer to open registration.</p>}
+          {canManage && counts.total > 0 && <p className="rm-muted" style={{ marginTop: 10 }}>Signup is closed, but you can still manage {counts.total} existing registration{counts.total === 1 ? "" : "s"} below.</p>}
         </div>
       ) : (
         <div className="rm-linkcard">
           <div className="rm-linkrow">
-            <div className="rm-qr">{signupUrl ? <QRCodeSVG value={signupUrl} size={92} level="M" /> : <div className="rm-qr-ph"><Link2 size={22} /></div>}</div>
+            <div className="rm-qr">{signupUrl ? <QRCodeSVG value={signupUrl} size={92} level="M" /> : <button className="rm-qr-ph" onClick={showLink} title="Show signup link"><Eye size={22} /></button>}</div>
             <div className="rm-linkmeta">
-              <div className="rm-badge-open"><span className="dot" /> Registration open</div>
+              <div className="rm-badge-open"><span className="dot" /> Signup QR — registration open</div>
               {signupUrl ? (
                 <><div className="rm-link" title={signupUrl}>{signupUrl}</div>
-                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); flash("Link copied."); }}><Link2 size={13} /> Copy link</button></>
-              ) : <div className="rm-muted">Link hidden — generate a new one to display &amp; share it.</div>}
+                <button className="rm-ghost sm" onClick={() => { navigator.clipboard?.writeText(signupUrl); setCopied(true); setTimeout(() => setCopied(false), 1600); }}><Link2 size={13} /> {copied ? "Copied" : "Copy link"}</button></>
+              ) : canManage ? <button className="rm-ghost sm" onClick={showLink}><Eye size={13} /> Show signup link &amp; QR</button> : <div className="rm-muted">Registration is open.</div>}
             </div>
           </div>
           {canManage && (
             <div className="rm-linkactions">
-              <button className="rm-ghost sm" onClick={rotate} disabled={busy}><RotateCw size={13} /> New link</button>
+              {!confirmRotate ? <button className="rm-ghost sm" onClick={() => setConfirmRotate(true)}><RotateCw size={13} /> New link</button>
+                : <span className="rm-rotwarn"><AlertTriangle size={12} /> Replaces the current link. <button className="rm-ghost sm danger" onClick={doRotate}>Confirm</button> <button className="rm-ghost sm" onClick={() => setConfirmRotate(false)}>Cancel</button></span>}
               <button className="rm-ghost sm" onClick={() => setShowSettings((s) => !s)}><Pencil size={13} /> Settings</button>
               <button className="rm-ghost sm danger" onClick={disable} disabled={busy}><Power size={13} /> Close</button>
             </div>
@@ -117,26 +178,24 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
         </div>
       )}
 
-      {/* ===== counts ===== */}
       <div className="rm-counts">
         <div className="rm-count"><b>{counts.registered}</b><span>Registered{cfg.capacity != null ? ` / ${cfg.capacity}` : ""}</span></div>
         <div className="rm-count"><b>{counts.checkedIn}</b><span>Checked in</span></div>
+        <div className="rm-count"><b>{notArrived}</b><span>Not arrived</span></div>
         <div className="rm-count"><b>{counts.waitlisted}</b><span>Waitlisted</span></div>
-        <div className="rm-count"><b>{counts.cancelled}</b><span>Cancelled</span></div>
+        {remaining != null && <div className="rm-count"><b>{remaining}</b><span>Spots left</span></div>}
       </div>
 
-      {/* ===== toolbar ===== */}
       <div className="rm-toolbar">
-        <div className="rm-searchbox"><Search size={15} /><input placeholder="Search golfers or teams" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        <select className="rm-select" value={statusF} onChange={(e) => { setStatusF(e.target.value); setPageN(0); }}>
+        <div className="rm-searchbox"><Search size={15} /><input placeholder="Search golfers or teams" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search registrations" /></div>
+        <select className="rm-select" value={statusF} onChange={(e) => { setStatusF(e.target.value); setPageN(0); }} aria-label="Filter by status">
           <option value="">All</option><option value="registered">Registered</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option>
         </select>
         {canManage && <button className="rm-ghost" onClick={() => setShowWalkin(true)}><Plus size={14} /> Walk-in</button>}
-        {canManage && <label className="rm-ghost rm-file"><Upload size={14} /> Import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} /></label>}
+        {canManage && <label className="rm-ghost rm-file"><Upload size={14} /> Import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.currentTarget.value = ""; }} /></label>}
         {canManage && <button className="rm-ghost" onClick={doExport}><Download size={14} /> Export</button>}
       </div>
 
-      {/* ===== roster ===== */}
       <div className="rm-list">
         {roster.length === 0 && <div className="rm-empty">{search || statusF ? "No matching registrations." : "No registrations yet."}</div>}
         {roster.map((r) => (
@@ -148,19 +207,19 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
               </div>
               {canManage && (
                 <div className="rm-regactions">
-                  {r.status === "waitlisted" && <button className="rm-ic" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && confirm("An earlier waitlisted entry is ahead. Promote this one anyway (override order)?")) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
-                  {r.status !== "cancelled" && <button className="rm-ic" title="Cancel" onClick={() => act({ action: "cancel", regId: r.id })}><X size={16} /></button>}
-                  <button className={"rm-ic danger" + (confirmId === r.id ? " on" : "")} title="Delete" onClick={() => { if (confirmId === r.id) { act({ action: "delete", regId: r.id }); setConfirmId(null); } else { setConfirmId(r.id); setTimeout(() => setConfirmId((c) => c === r.id ? null : c), 3000); } }}><Trash2 size={16} />{confirmId === r.id && <span className="rm-confirm">Confirm</span>}</button>
+                  {r.status === "waitlisted" && <button className="rm-ic" aria-label="Promote from waitlist" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && confirm("An earlier waitlisted entry is ahead in line. Promote this one anyway? This override is recorded.")) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
+                  {r.status !== "cancelled" && <button className="rm-ic" aria-label="Cancel registration" title="Cancel" onClick={() => act({ action: "cancel", regId: r.id })}><X size={16} /></button>}
+                  <button className={"rm-ic danger" + (confirmId === r.id ? " on" : "")} aria-label={confirmId === r.id ? "Confirm delete" : "Delete registration"} title="Delete" onClick={() => { if (confirmId === r.id) { act({ action: "delete", regId: r.id }); setConfirmId(null); } else { setConfirmId(r.id); setTimeout(() => { if (mountedRef.current) setConfirmId((c) => c === r.id ? null : c); }, 3000); } }}><Trash2 size={16} />{confirmId === r.id && <span className="rm-confirm">Confirm</span>}</button>
                 </div>
               )}
             </div>
             <div className="rm-golfers">
               {r.golfers.map((g) => (
                 <div className="rm-golfer" key={g.id}>
-                  {canBoard && r.status === "registered" && <button className={"rm-check" + (g.checkin === "checkedin" ? " on" : "")} title={g.checkin === "checkedin" ? "Checked in" : "Check in"} onClick={() => act({ action: "checkin", golferId: g.id, checkedIn: g.checkin !== "checkedin" })}><UserCheck size={15} /></button>}
+                  {canBoard && r.status === "registered" && <button className={"rm-check" + (g.checkin === "checkedin" ? " on" : "")} aria-label={g.checkin === "checkedin" ? `${g.name} checked in` : `Check in ${g.name}`} title={g.checkin === "checkedin" ? "Checked in" : "Check in"} onClick={() => act({ action: "checkin", golferId: g.id, checkedIn: g.checkin !== "checkedin" })}><UserCheck size={15} /></button>}
                   <div className="rm-gname">{g.name}{canContact && (g.email || g.phone) && <em>{[g.email, g.phone].filter(Boolean).join(" · ")}</em>}</div>
-                  {canManage && <button className="rm-ic sm" title="Edit" onClick={() => setEditG({ regId: r.id, g })}><Pencil size={13} /></button>}
-                  {canManage && r.kind === "team" && r.golfers.length > 1 && <button className="rm-ic sm" title="Remove golfer" onClick={() => act({ action: "removeGolfer", golferId: g.id })}><X size={13} /></button>}
+                  {canManage && <button className="rm-ic sm" aria-label={`Edit ${g.name}`} title="Edit" onClick={() => setEditG({ regId: r.id, g })}><Pencil size={13} /></button>}
+                  {canManage && r.kind === "team" && r.golfers.length > 1 && <button className="rm-ic sm" aria-label={`Remove ${g.name}`} title="Remove golfer" onClick={() => act({ action: "removeGolfer", golferId: g.id })}><X size={13} /></button>}
                 </div>
               ))}
               {canManage && r.kind === "team" && r.golfers.length < cfg.teamSize && r.status !== "cancelled" && <button className="rm-addg" onClick={() => setEditG({ regId: r.id, g: { id: "", name: "", email: "", phone: "", checkin: "none" } })}><Plus size={13} /> Add golfer</button>}
@@ -171,23 +230,23 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
 
       {pages > 1 && (
         <div className="rm-pager">
-          <button className="rm-ghost sm" disabled={pageN === 0} onClick={() => setPageN((p) => Math.max(0, p - 1))}><ChevronLeft size={15} /></button>
+          <button className="rm-ghost sm" disabled={pageN === 0} aria-label="Previous page" onClick={() => setPageN((p) => Math.max(0, p - 1))}><ChevronLeft size={15} /></button>
           <span>Page {pageN + 1} of {pages} · {total}</span>
-          <button className="rm-ghost sm" disabled={pageN + 1 >= pages} onClick={() => setPageN((p) => p + 1)}><ChevronRight size={15} /></button>
+          <button className="rm-ghost sm" disabled={pageN + 1 >= pages} aria-label="Next page" onClick={() => setPageN((p) => p + 1)}><ChevronRight size={15} /></button>
         </div>
       )}
 
-      {canManage && cfg.enabled && <button className="rm-purge" onClick={async () => { if (confirm("Remove all stored email/phone for this outing? Names and history stay.")) { await act({ action: "purgeContact" }); flash("Contact data purged."); } }}>Purge contact data</button>}
+      {canManage && counts.total > 0 && <button className="rm-purge" onClick={async () => { if (confirm("Remove all stored email/phone for this outing? Names and history stay.")) { const d = await act({ action: "purgeContact" }); if (d.ok) flash("Contact data purged."); } }}>Purge contact data</button>}
 
-      {showWalkin && <WalkinModal cfg={cfg} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act(body); if (d.ok) { setShowWalkin(false); flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); } }} />}
-      {editG && <GolferModal entry={editG} onClose={() => setEditG(null)} onSave={async (body) => { const d = await act(body); if (d.ok || d.changed) { setEditG(null); } else if (d.error) flash(labelErr(d.error)); }} />}
-      {importPreview && <ImportModal data={importPreview} onClose={() => setImportPreview(null)} onCommit={commitImport} busy={busy} />}
+      {showWalkin && <WalkinModal cfg={cfg} busy={busy} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act({ ...body, opId: "walk_" + Date.now() }); if (d.ok) { setShowWalkin(false); flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); } }} />}
+      {editG && <GolferModal entry={editG} busy={busy} onClose={() => setEditG(null)} onSave={async (body) => { const d = await act(body); if (d.ok || d.changed) setEditG(null); }} />}
+      {importPreview && <ImportModal data={importPreview} busy={busy} onClose={() => setImportPreview(null)} onCommit={commitImport} onTemplate={downloadTemplate} />}
     </div>
   );
 }
 
 function labelErr(e: string): string {
-  const m: Record<string, string> = { capacity: "The event is full — raise capacity to add more.", team_full: "That team is already full.", last_golfer: "Cancel the registration instead of removing its last golfer.", fifo: "An earlier waitlisted entry is ahead.", forbidden: "You don't have permission for that.", ownership: "That outing isn't available.", not_team: "Only team entries can have golfers added." };
+  const m: Record<string, string> = { capacity: "The event is full — raise capacity to add more.", team_full: "That team is already full.", last_golfer: "Cancel the registration instead of removing its last golfer.", fifo: "An earlier waitlisted entry is ahead in line.", forbidden: "You don't have permission for that.", ownership: "That outing isn't available.", "not-a-member": "Your access changed — refresh to continue.", not_team: "Only team entries can have golfers added.", "stale-rotation": "Someone else just changed the link — reload and try again.", network: "Network error — please try again." };
   return m[e] || "Couldn't complete that action.";
 }
 
@@ -204,76 +263,84 @@ function SettingsPanel({ cfg, onPatch }: { cfg: Cfg; onPatch: (p: any) => void }
   );
 }
 
-function WalkinModal({ cfg, onClose, onSave }: { cfg: Cfg; onClose: () => void; onSave: (b: any) => void }) {
+function WalkinModal({ cfg, busy, onClose, onSave }: { cfg: Cfg; busy: boolean; onClose: () => void; onSave: (b: any) => void }) {
   const [kind, setKind] = useState<"individual" | "team">(cfg.mode === "team" ? "team" : "individual");
   const [teamName, setTeamName] = useState("");
   const [golfers, setGolfers] = useState([{ name: "", email: "", phone: "" }]);
   const max = kind === "individual" ? 1 : cfg.teamSize;
   return (
     <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>Add a walk-in</h3><button onClick={onClose}><X size={18} /></button></div>
+      <div className="rm-modal-head"><h3>Add a walk-in</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
       {cfg.mode === "both" && <div className="rm-kind2"><button className={kind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Individual</button><button className={kind === "team" ? "on" : ""} onClick={() => setKind("team")}>Team</button></div>}
-      {kind === "team" && <input className="rm-in" placeholder="Team name (optional)" value={teamName} onChange={(e) => setTeamName(e.target.value)} />}
+      {kind === "team" && <input className="rm-in" placeholder="Team name (optional)" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} />}
       {golfers.slice(0, max).map((g, i) => (
         <div className="rm-wg" key={i}>
-          <input className="rm-in" placeholder={`Name${kind === "team" ? " " + (i + 1) : ""}`} value={g.name} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
-          {cfg.collectEmail !== "off" && <input className="rm-in" placeholder="Email" value={g.email} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />}
-          {cfg.collectPhone !== "off" && <input className="rm-in" placeholder="Phone" value={g.phone} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} />}
+          <input className="rm-in" placeholder={`Name${kind === "team" ? " " + (i + 1) : ""}`} value={g.name} maxLength={60} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
+          {cfg.collectEmail !== "off" && <input className="rm-in" placeholder="Email" value={g.email} maxLength={120} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />}
+          {cfg.collectPhone !== "off" && <input className="rm-in" placeholder="Phone" value={g.phone} maxLength={24} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} />}
         </div>
       ))}
       {kind === "team" && golfers.length < max && <button className="rm-ghost sm" onClick={() => setGolfers([...golfers, { name: "", email: "", phone: "" }])}><Plus size={13} /> Add golfer</button>}
-      <button className="rm-primary" onClick={() => { const gs = (kind === "individual" ? golfers.slice(0, 1) : golfers).map((g) => ({ name: g.name.trim(), email: g.email.trim() || undefined, phone: g.phone.trim() || undefined })).filter((g) => g.name); if (gs.length) onSave({ action: "create", kind, teamName: teamName.trim() || null, golfers: gs }); }}>Add</button>
+      <button className="rm-primary" disabled={busy} onClick={() => { const gs = (kind === "individual" ? golfers.slice(0, 1) : golfers).map((g) => ({ name: g.name.trim(), email: g.email.trim() || undefined, phone: g.phone.trim() || undefined })).filter((g) => g.name); if (gs.length) onSave({ action: "create", kind, teamName: teamName.trim() || null, golfers: gs }); }}>Add</button>
     </div></div>
   );
 }
 
-function GolferModal({ entry, onClose, onSave }: { entry: { regId: string; g: Golfer }; onClose: () => void; onSave: (b: any) => void }) {
+function GolferModal({ entry, busy, onClose, onSave }: { entry: { regId: string; g: Golfer }; busy: boolean; onClose: () => void; onSave: (b: any) => void }) {
   const isNew = !entry.g.id;
   const [name, setName] = useState(entry.g.name);
   const [email, setEmail] = useState(entry.g.email || "");
   const [phone, setPhone] = useState(entry.g.phone || "");
   return (
     <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>{isNew ? "Add golfer" : "Edit golfer"}</h3><button onClick={onClose}><X size={18} /></button></div>
-      <input className="rm-in" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="rm-in" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <input className="rm-in" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <button className="rm-primary" onClick={() => { if (!name.trim()) return; if (isNew) onSave({ action: "addGolfer", regId: entry.regId, name: name.trim(), email: email.trim() || null, phone: phone.trim() || null }); else onSave({ action: "updateGolfer", golferId: entry.g.id, patch: { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null } }); }}>Save</button>
+      <div className="rm-modal-head"><h3>{isNew ? "Add golfer" : "Edit golfer"}</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
+      <input className="rm-in" placeholder="Name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+      <input className="rm-in" placeholder="Email" value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} />
+      <input className="rm-in" placeholder="Phone" value={phone} maxLength={24} onChange={(e) => setPhone(e.target.value)} />
+      <button className="rm-primary" disabled={busy} onClick={() => { if (!name.trim()) return; if (isNew) onSave({ action: "addGolfer", regId: entry.regId, name: name.trim(), email: email.trim() || null, phone: phone.trim() || null }); else onSave({ action: "updateGolfer", golferId: entry.g.id, patch: { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null } }); }}>Save</button>
     </div></div>
   );
 }
 
-function ImportModal({ data, onClose, onCommit, busy }: { data: any; onClose: () => void; onCommit: () => void; busy: boolean }) {
-  const importable = data.preview.filter((p: any) => p.ok && !p.duplicate).length;
+// Import preview: duplicates are WARNINGS (toggleable); invalid rows can't be included. Staff choose
+// which groups to import; the commit sends the selected group keys + a stable importId (retry-safe).
+function ImportModal({ data, busy, onClose, onCommit, onTemplate }: { data: any; busy: boolean; onClose: () => void; onCommit: (groups: string[]) => void; onTemplate: () => void }) {
+  const groups: string[] = Array.from(new Set(data.preview.filter((p: any) => p.ok).map((p: any) => p.group)));
+  const dupGroups = new Set(data.preview.filter((p: any) => p.duplicate).map((p: any) => p.group));
+  const [included, setIncluded] = useState<Set<string>>(() => new Set(groups.filter((g) => !dupGroups.has(g)))); // duplicates unchecked by default
+  const toggle = (g: string) => setIncluded((s) => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; });
+  const n = included.size;
   return (
     <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal rm-modal-wide" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>Import preview</h3><button onClick={onClose}><X size={18} /></button></div>
-      <p className="rm-muted">{importable} to import · {data.duplicates} duplicate{data.duplicates === 1 ? "" : "s"} skipped · {data.preview.length - data.valid} invalid</p>
+      <div className="rm-modal-head"><h3>Import preview</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
+      <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Duplicate names are warnings — tick to include them anyway.</p>
       <div className="rm-preview">
         {data.preview.map((p: any) => (
-          <div className={"rm-prow" + (!p.ok ? " bad" : p.duplicate ? " dup" : "")} key={p.row}>
-            <span className="rm-pname">{p.name || <em>(no name)</em>}</span>
-            <span className="rm-ptag">{!p.ok ? (p.error || "invalid") : p.duplicate ? `duplicate (${p.duplicateOf})` : <><Check size={13} /> ok</>}</span>
-          </div>
+          <label className={"rm-prow" + (!p.ok ? " bad" : p.duplicate ? " dup" : "")} key={p.row}>
+            {p.ok ? <input type="checkbox" checked={included.has(p.group)} onChange={() => toggle(p.group)} /> : <span className="rm-prow-x"><X size={12} /></span>}
+            <span className="rm-pname">{p.name || <em>(no name)</em>}{p.team && <span className="rm-pteam"> · {p.team}</span>}</span>
+            <span className="rm-ptag">{!p.ok ? (p.error || "invalid") : p.duplicate ? "duplicate name" : <><Check size={13} /> new</>}</span>
+          </label>
         ))}
       </div>
-      <button className="rm-primary" disabled={busy || importable === 0} onClick={onCommit}>{importable === 0 ? "Nothing to import" : `Import ${importable} golfer${importable === 1 ? "" : "s"}`}</button>
+      <div className="rm-modal-actions">
+        <button className="rm-ghost sm" onClick={onTemplate}><Download size={13} /> Template</button>
+        <button className="rm-primary" disabled={busy || n === 0} onClick={() => onCommit(Array.from(included))}>{n === 0 ? "Select rows to import" : `Import ${n} entr${n === 1 ? "y" : "ies"}`}</button>
+      </div>
     </div></div>
   );
 }
 
-// Minimal CSV parser: header row maps name/email/phone/team columns (case-insensitive). Quoted fields
-// with embedded commas/quotes supported.
+// CSV parser: header maps name/email/phone/team columns (case-insensitive); quoted fields supported.
 function parseCsv(text: string): any[] {
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").filter((l) => l.trim());
   if (!lines.length) return [];
   const parseLine = (line: string) => { const out: string[] = []; let cur = "", q = false; for (let i = 0; i < line.length; i++) { const c = line[i]; if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; } else { if (c === '"') q = true; else if (c === ",") { out.push(cur); cur = ""; } else cur += c; } } out.push(cur); return out; };
   const header = parseLine(lines[0]).map((h) => h.trim().toLowerCase());
-  const col = (names: string[]) => { for (const n of names) { const i = header.indexOf(n); if (i >= 0) return i; } return -1; };
+  const col = (names: string[]) => { for (const nm of names) { const i = header.indexOf(nm); if (i >= 0) return i; } return -1; };
   const ni = col(["name", "golfer", "full name"]), ei = col(["email", "e-mail"]), pi = col(["phone", "mobile", "cell"]), ti = col(["team", "team name"]);
-  // If there is no recognizable header, treat the first column as the name and include row 0.
   const hasHeader = ni >= 0 || ei >= 0 || pi >= 0 || ti >= 0;
   const body = hasHeader ? lines.slice(1) : lines;
   const nameIdx = ni >= 0 ? ni : 0;
-  return body.map((l) => { const f = parseLine(l); return { name: (f[nameIdx] || "").trim(), email: ei >= 0 ? (f[ei] || "").trim() : undefined, phone: pi >= 0 ? (f[pi] || "").trim() : undefined, teamName: ti >= 0 ? (f[ti] || "").trim() || undefined : undefined }; }).filter((r) => r.name);
+  return body.map((l) => { const f = parseLine(l); return { name: (f[nameIdx] || "").trim(), email: ei >= 0 ? (f[ei] || "").trim() : undefined, phone: pi >= 0 ? (f[pi] || "").trim() : undefined, teamName: ti >= 0 ? (f[ti] || "").trim() || undefined : undefined }; }).filter((r) => r.name).slice(0, 500);
 }

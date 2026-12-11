@@ -19,8 +19,10 @@ export class RegTestDO implements DurableObject {
     switch (op) {
       case "config.get": return Response.json(this.store.getConfig());
       case "config.set": return Response.json(this.store.setConfig(a.patch || {}));
-      case "signup.rotate": return Response.json(await this.store.rotateSignupSecret());
+      case "signup.rotate": return Response.json(await this.store.rotateSignupSecret(a.adminKey, a.orgId, a.code));
+      case "signup.derive": return Response.json(await this.store.deriveCurrentSecret(a.adminKey, a.orgId, a.code));
       case "signup.disable": return Response.json(this.store.disableSignup());
+      case "audit": return Response.json({ rows: this.store.auditLog(a.limit || 20) });
       case "signup.verify": return Response.json({ ok: await this.store.verifySignupSecret(String(a.secret || "")) });
       case "recover": { const regId = this.store.findByMgmt(await sha256Hex(String(a.mgmtSecret || ""))); return Response.json({ ok: !!regId, regId, registration: regId ? this.store.getRegistration(regId) : null }); }
       case "create": {
@@ -30,7 +32,7 @@ export class RegTestDO implements DurableObject {
         const presentedSignupHash = a.signupSecret != null ? await sha256Hex(String(a.signupSecret)) : undefined;
         return Response.json(this.store.createRegistration({
           idemKeyHash, payloadHash, mgmtHash, teamName: a.teamName ?? null, golfers: a.golfers, kind: a.kind, now,
-          isStaff: !!a.isStaff, presentedSignupHash, forceWaitlist: !!a.forceWaitlist, overrideCapacity: !!a.overrideCapacity,
+          isStaff: !!a.isStaff, presentedSignupHash, forceWaitlist: !!a.forceWaitlist,
         }));
       }
       case "count": return Response.json({ n: this.store.countGolfers(a.status) });
@@ -45,8 +47,8 @@ export class RegTestDO implements DurableObject {
       case "exportRows": return Response.json({ csv: this.store.exportRows(a.includeContact !== false) });
       case "auth": return Response.json({ ok: this.store.authRegistration(a.regId, await sha256Hex(String(a.mgmtSecret))) });
       case "cancel": return Response.json({ changed: this.store.cancelRegistration(a.regId) });
-      case "promote": return Response.json(this.store.promoteRegistration(a.regId, { override: !!a.override }));
-      case "promoteNext": return Response.json(this.store.promoteNextFitting());
+      case "promote": return Response.json(this.store.promoteRegistration(a.regId, { override: !!a.override, actor: a.actor, now }));
+      case "promoteNext": return Response.json(this.store.promoteNext());
       case "claim.issue": return Response.json(await this.store.issueClaim(a.golferId, a.pid ?? null, now));
       case "claim.revoke": this.store.revokeClaim(a.golferId); return Response.json({ ok: true });
       case "claim.redeem": return Response.json(await this.store.redeemClaim(a.golferId, String(a.secret || ""), now));

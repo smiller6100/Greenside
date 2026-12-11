@@ -97,6 +97,17 @@ export function hashEq(a: string | null | undefined, b: string | null | undefine
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+// F6 — deterministic signup-secret derivation. HMAC-SHA256(envKey, orgId:code:generation) → URL-safe.
+// Same inputs always yield the same secret (so it can be redisplayed and concurrent rotations agree),
+// and the env key never leaves the server. Only the secret's hash + the generation are stored.
+async function hmacSha256(key: string, msg: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
+}
+export async function deriveSignupSecret(adminKey: string, orgId: string, code: string, nonce: number): Promise<string> {
+  return b64url(await hmacSha256(adminKey, `${orgId}:${code}:${nonce}`));
+}
+
 export function normalizePayload(obj: unknown): string {
   const seen = new WeakSet();
   const norm = (v: any): any => {
@@ -245,6 +256,10 @@ export class RegStore {
         key_hash TEXT PRIMARY KEY, payload_hash TEXT NOT NULL, secret_hash TEXT NOT NULL,
         reg_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS reg_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, actor TEXT, reg_id TEXT,
+        detail TEXT, created_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -280,20 +295,32 @@ export class RegStore {
     return result;
   }
 
-  // INTERNAL enable + rotation (never reachable from a staff config patch; F3). Mints a fresh secret,
-  // ENABLES signup, and bumps the generation so every older link dies. Returns the new secret AND the
-  // new nonce so the Worker can register a generation-aware routing entry and detect stale/concurrent
-  // rotations. Enabling happens ONLY here, so an ordinary config change can never re-open registration.
-  async rotateSignupSecret(): Promise<{ secret: string; nonce: number }> {
-    const secret = genToken();
+  // INTERNAL enable + rotation (never reachable from a staff config patch; F3). ENABLES signup and
+  // bumps the generation so every older link dies. The secret is DETERMINISTICALLY DERIVED from an env
+  // key + orgId + code + the new generation when a key is available (F6: redisplayable later without
+  // rotation; two concurrent rotates compute the SAME secret, so this is race-safe) — otherwise a random
+  // secret (not redisplayable). Only the hash + generation are stored; the secret is never at rest.
+  async rotateSignupSecret(adminKey?: string, orgId?: string, code?: string): Promise<{ secret: string; nonce: number; deterministic: boolean }> {
+    const nonce = this.getConfig().signupNonce + 1;
+    const deterministic = !!(adminKey && orgId && code);
+    const secret = deterministic ? await deriveSignupSecret(adminKey!, orgId!, code!, nonce) : genToken();
     const hash = await sha256Hex(secret);
-    let nonce = 0;
     this.storage.transactionSync(() => {
       const cur = this.getConfig();
-      nonce = cur.signupNonce + 1;
       this.writeConfig({ ...cur, enabled: true, signupSecretHash: hash, signupNonce: nonce });
     });
-    return { secret, nonce };
+    return { secret, nonce, deterministic };
+  }
+  // F6 — re-derive the CURRENT signup secret for an authorized redisplay, without rotating. Returns
+  // nothing usable if signup is closed, no env key is available, or the stored link predates derivation.
+  async deriveCurrentSecret(adminKey?: string, orgId?: string, code?: string):
+    Promise<{ ok: boolean; enabled: boolean; secret?: string; nonce?: number; recoverable?: boolean }> {
+    const cfg = this.getConfig();
+    if (!cfg.enabled || !cfg.signupSecretHash) return { ok: false, enabled: false };
+    if (!adminKey || !orgId || !code) return { ok: false, enabled: true, recoverable: false };
+    const secret = await deriveSignupSecret(adminKey, orgId, code, cfg.signupNonce);
+    if (!hashEq(await sha256Hex(secret), cfg.signupSecretHash)) return { ok: false, enabled: true, recoverable: false };
+    return { ok: true, enabled: true, secret, nonce: cfg.signupNonce };
   }
   // INTERNAL disable (F3): close signup AND clear the authoritative hash + bump the generation, so a
   // later config change (or a re-enable) can never revive the old link — a fresh rotate is required.
@@ -348,7 +375,6 @@ export class RegStore {
     isStaff?: boolean;              // staff create: bypass public-open/rotation/deadline gate
     presentedSignupHash?: string;   // public: sha256(presented signup secret), compared to current hash in-txn
     forceWaitlist?: boolean;        // caller forces waitlist (e.g. staff)
-    overrideCapacity?: boolean;     // staff explicit over-capacity placement → registered
   }):
     | { ok: true; regId: RowId; golferIds: RowId[]; status: RegStatus; replay: boolean }
     | { ok: false; error: "idem_conflict" | "capacity" | "closed" | "rotated" | "deadline" | "config"; field?: SubmitField; reason?: string } {
@@ -388,14 +414,20 @@ export class RegStore {
       const v = validateSubmission(cfg, input.teamName, input.golfers, input.kind);
       if (!v.ok) { result = { ok: false, error: "config", field: v.field, reason: v.reason }; return; }
 
-      // capacity in OCCUPIED (registered) golfers only (F1).
+      // Capacity in OCCUPIED (registered) golfers only (F1), with STRICT no-queue-bypass (F3): a new
+      // entry registers ONLY if there is room AND no one is already waiting. If the event is full OR a
+      // waitlist already exists, the new entry joins the waitlist (never jumps ahead of golfers already
+      // in line); if the waitlist is off and it won't fit, it is refused. Capacity is never exceeded,
+      // and there is no silent override here — staff move people up only via audited promotion.
       let status: RegStatus = "registered";
       if (input.forceWaitlist) {
         status = "waitlisted";
-      } else if (cfg.capacity != null && !input.overrideCapacity) {
+      } else {
         const occupied = this.countGolfers("registered");
-        if (occupied + v.golfers.length > cfg.capacity) {
-          if (cfg.waitlist) status = "waitlisted";
+        const overCap = cfg.capacity != null && occupied + v.golfers.length > cfg.capacity;
+        const queueExists = this.countGolfers("waitlisted") > 0;
+        if (overCap || queueExists) {
+          if (cfg.waitlist || queueExists) status = "waitlisted";
           else { result = { ok: false, error: "capacity" }; return; }
         }
       }
@@ -461,54 +493,54 @@ export class RegStore {
     return changed;
   }
 
-  // ---- waitlist promotion (F1 — FIFO + explicit override) ----------------------------------
-  // Promote a specific waitlisted registration to registered. Must FIT occupied capacity. FIFO is
-  // enforced: if an OLDER waitlisted registration also fits, promotion is refused unless `override`
-  // (an explicit staff decision to skip the queue head). Capacity is never exceeded.
-  promoteRegistration(regId: RowId, opts: { override?: boolean } = {}):
-    { ok: true } | { ok: false; error: "not_waitlisted" | "capacity" | "fifo" } {
-    let result!: { ok: true } | { ok: false; error: "not_waitlisted" | "capacity" | "fifo" };
+  // ---- waitlist promotion (F3 — STRICT FIFO + audited explicit override) -------------------
+  // Promote a specific waitlisted registration to registered. Must FIT occupied capacity (never
+  // exceeded). STRICT FIFO: the oldest waitlisted entry has priority even when IT cannot fit — so
+  // without `override`, promoting any entry that is not the current FIFO head is refused. An override
+  // is an explicit staff decision and is AUDITED (actor + timestamp + affected reg). `actor` is the
+  // authenticated staff id, carried from the Worker.
+  promoteRegistration(regId: RowId, opts: { override?: boolean; actor?: string; now?: number } = {}):
+    { ok: true; overridden: boolean } | { ok: false; error: "not_waitlisted" | "capacity" | "fifo" } {
+    let result!: { ok: true; overridden: boolean } | { ok: false; error: "not_waitlisted" | "capacity" | "fifo" };
     this.storage.transactionSync(() => {
       const reg = this.sql.exec("SELECT status, created_at FROM registration WHERE id=?1", regId).toArray()[0] as any;
       if (!reg || reg.status !== "waitlisted") { result = { ok: false, error: "not_waitlisted" }; return; }
       const n = Number((this.sql.exec("SELECT COUNT(*) AS n FROM golfer WHERE reg_id=?1", regId).toArray()[0] as any)?.n || 0);
       const cfg = this.getConfig();
-      if (cfg.capacity != null) {
-        const occupied = this.countGolfers("registered");
-        if (occupied + n > cfg.capacity) { result = { ok: false, error: "capacity" }; return; }
-      }
-      if (!opts.override) {
-        // Is there an older waitlisted registration that ALSO fits? If so, FIFO says promote it first.
-        const olders = this.sql.exec(
-          "SELECT r.id, r.created_at, COUNT(g.id) AS n FROM registration r JOIN golfer g ON g.reg_id=r.id " +
-          "WHERE r.status='waitlisted' AND (r.created_at < ?1 OR (r.created_at = ?1 AND r.id < ?2)) GROUP BY r.id",
-          reg.created_at, regId).toArray() as any[];
-        if (cfg.capacity != null) {
-          const occupied = this.countGolfers("registered");
-          const remaining = cfg.capacity - occupied;
-          if (olders.some((o) => Number(o.n) <= remaining)) { result = { ok: false, error: "fifo" }; return; }
-        } else if (olders.length) {
-          result = { ok: false, error: "fifo" }; return; // uncapped: still promote oldest first
-        }
-      }
+      if (cfg.capacity != null && this.countGolfers("registered") + n > cfg.capacity) { result = { ok: false, error: "capacity" }; return; }
+      // Strict FIFO: is this the OLDEST waitlisted entry? If not, an override is required — regardless of
+      // whether the older entries could fit. The oldest keeps its place in line.
+      const head = this.sql.exec("SELECT id FROM registration WHERE status='waitlisted' ORDER BY created_at,id LIMIT 1").toArray()[0] as any;
+      const isHead = head && head.id === regId;
+      if (!isHead && !opts.override) { result = { ok: false, error: "fifo" }; return; }
       this.sql.exec("UPDATE registration SET status='registered' WHERE id=?1", regId);
-      result = { ok: true };
+      const overridden = !isHead; // promoting a non-head entry is an override
+      if (overridden) this.sql.exec("INSERT INTO reg_audit (action,actor,reg_id,detail,created_at) VALUES ('promote_override',?1,?2,?3,?4)",
+        opts.actor || null, regId, JSON.stringify({ skippedHead: head?.id || null }), opts.now || Date.now());
+      result = { ok: true, overridden };
     });
     return result;
   }
 
-  // Convenience: promote the OLDEST waitlisted registration that fits remaining capacity (FIFO head).
-  promoteNextFitting(): { promoted: RowId | null } {
-    let promoted: RowId | null = null;
+  // Fill freed capacity in STRICT FIFO order: promote the oldest waitlisted entry IF it fits. If the
+  // oldest does NOT fit, STOP — never skip ahead to a smaller later entry (that needs an explicit
+  // override). Returns the promoted id, or the blocked head id when the queue head can't fit.
+  promoteNext(opts: { actor?: string; now?: number } = {}): { promoted: RowId | null; blocked: RowId | null } {
+    let out: { promoted: RowId | null; blocked: RowId | null } = { promoted: null, blocked: null };
     this.storage.transactionSync(() => {
       const cfg = this.getConfig();
       const remaining = cfg.capacity == null ? Infinity : cfg.capacity - this.countGolfers("registered");
-      const rows = this.sql.exec(
-        "SELECT r.id, COUNT(g.id) AS n FROM registration r JOIN golfer g ON g.reg_id=r.id " +
-        "WHERE r.status='waitlisted' GROUP BY r.id ORDER BY r.created_at, r.id").toArray() as any[];
-      for (const r of rows) { if (Number(r.n) <= remaining) { this.sql.exec("UPDATE registration SET status='registered' WHERE id=?1", r.id); promoted = r.id; break; } }
+      const head = this.sql.exec(
+        "SELECT r.id, COUNT(g.id) AS n FROM registration r JOIN golfer g ON g.reg_id=r.id WHERE r.status='waitlisted' GROUP BY r.id ORDER BY r.created_at,r.id LIMIT 1").toArray()[0] as any;
+      if (!head) return;
+      if (Number(head.n) <= remaining) { this.sql.exec("UPDATE registration SET status='registered' WHERE id=?1", head.id); out = { promoted: head.id, blocked: null }; }
+      else out = { promoted: null, blocked: head.id };
     });
-    return { promoted };
+    return out;
+  }
+
+  auditLog(limit = 50): any[] {
+    return this.sql.exec("SELECT action,actor,reg_id,detail,created_at FROM reg_audit ORDER BY id DESC LIMIT ?1", Math.min(200, limit)).toArray() as any[];
   }
 
   // Staff roster: searchable (team name or any golfer name), status-filtered, offset-paginated with a
