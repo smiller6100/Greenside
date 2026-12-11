@@ -1905,7 +1905,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sa-grp { width: 48px; text-align: center; font: inherit; font-size: 13px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; }
 .sa-group { margin-bottom: 12px; }
 .sa-grouphd { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--pine); margin: 4px 0; }
-.sa-grouphd span { margin-left: auto; color: var(--mut); font-weight: 600; font-size: 12px; }
+.sa-grouphd > span:last-child { margin-left: auto; color: var(--mut); font-weight: 600; font-size: 12px; }
+.sa-gname { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sa-gname-num { font-style: normal; font-weight: 500; font-size: 11px; color: var(--mut); }
+.sa-gname-edit { display: inline-flex; align-items: center; gap: 4px; }
+.sa-gname-in { font: inherit; font-size: 13px; font-weight: 600; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 170px; }
 .rm-ic.danger { color: var(--over); }
 /* print-pass overlay */
 .sa-print-overlay { position: fixed; inset: 0; background: #fff; z-index: 1000; overflow: auto; }

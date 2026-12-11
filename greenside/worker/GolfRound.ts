@@ -520,6 +520,24 @@ export class GolfRound implements DurableObject {
         return Response.json(out, { headers: nos });
       }
 
+      // A.2g — name (or rename) a playing group. The name is a display label on the group number; an empty
+      // name clears it (the group falls back to "Group N"). manageEvents-gated.
+      if (seg === "set-group-name" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        if (b.group == null || !/^\d{1,3}$/.test(String(b.group))) return Response.json({ ok: false, error: "bad-group" }, { status: 400, headers: nos });
+        const g = String(parseInt(String(b.group)));
+        const name = typeof b.name === "string" ? b.name.trim().slice(0, 40) : "";
+        const res = await this.mutateState((state) => {
+          if (!state.groupNames) state.groupNames = {};
+          if (name) state.groupNames[g] = name; else delete state.groupNames[g];
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, group: g, name }, { headers: nos });
+      }
+
       // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
       // playing groups of `size` (default 4) — competition/registration teams are NOT groups; grouping here
       // is purely the scoring walking order. Idempotent-ish: already-assigned golfers keep their pid/group;
@@ -544,12 +562,13 @@ export class GolfRound implements DurableObject {
           // room, opening a new group only when none do — so loose golfers pack densely (no half-empty
           // groups) without disturbing registered groups. Re-runs are idempotent: already-placed golfers
           // are skipped and the per-group fill count is seeded from the current roster.
-          const teamUnits: { golferId: string; name: string }[][] = [];
+          if (!state.groupNames) state.groupNames = {};            // playing-group display names (by group number)
+          const teamUnits: { members: { golferId: string; name: string }[]; teamName: string | null }[] = [];
           const singles: { golferId: string; name: string }[] = [];
           for (const reg of page.registrations) {
             const members = reg.golfers.filter((gg: any) => !fully.has(gg.id)).map((gg: any) => ({ golferId: gg.id, name: String(gg.name) }));
             if (!members.length) continue;
-            if (reg.kind === "team") teamUnits.push(members); else for (const m of members) singles.push(m);
+            if (reg.kind === "team") teamUnits.push({ members, teamName: reg.teamName ? String(reg.teamName) : null }); else for (const m of members) singles.push(m);
           }
           const fill: Record<number, number> = {};
           for (const pl of state.players) { const n = parseInt(pl.group) || 0; if (n) fill[n] = (fill[n] || 0) + 1; }
@@ -567,7 +586,8 @@ export class GolfRound implements DurableObject {
           for (const unit of teamUnits) {                 // Pass 1 — each registered group, kept intact
             if (topGroup >= MAX_GROUPS || state.players.length >= MAX_PLAYERS) { capped = true; break; }
             const g = ++topGroup;
-            for (const t of unit) { if (state.players.length >= MAX_PLAYERS) { capped = true; break; } await placeInto(t, g); }
+            if (unit.teamName && !state.groupNames[g]) state.groupNames[g] = unit.teamName.slice(0, 40); // carry the registered group's name
+            for (const t of unit.members) { if (state.players.length >= MAX_PLAYERS) { capped = true; break; } await placeInto(t, g); }
             if (capped) break;
           }
           if (!capped) for (const t of singles) {         // Pass 2 — individuals, gap-filling
@@ -625,7 +645,7 @@ export class GolfRound implements DurableObject {
         const linked = new Set(rows.map((r) => r.pid));
         const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
         const groupSize = Math.max(1, Math.min(8, parseInt(state?.groupSize) || 4)); // R2-F6 — event group-size setting
-        return Response.json({ ok: true, assignments: rows, unlinked, groupSize }, { headers: nos });
+        return Response.json({ ok: true, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {} }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device

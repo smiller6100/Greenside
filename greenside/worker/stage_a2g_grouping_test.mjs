@@ -90,6 +90,32 @@ async function run() {
     ok(Object.keys(by).length === 1 && Object.values(by)[0].length === 4, "3: the registered group stays together in one (oversized) group, not split");
   }
 
+  // ---- 3b) a registered group's NAME carries into its playing group; staff can rename/clear ----
+  {
+    const code = await setupOuting(owner, org, { size: 4 });
+    await J(await addTeam(owner, org, code, "The Sandbaggers", ["N1", "N2", "N3", "N4"]));
+    await J(await addIndiv(owner, org, code, "Solo"));
+    await autofill(owner, org, code, 4);
+    let sc = await scoring(owner, org, code);
+    const named = Object.entries(sc.groupNames || {}).find(([, v]) => v === "The Sandbaggers");
+    ok(named, "3b: the registered group's name carries into its playing group");
+    const indivGroupNum = Object.keys(groupsOf(sc.assignments)).find((g) => g !== named[0]);
+    ok(!(sc.groupNames || {})[indivGroupNum], "3b: the individual-filled group has no auto name (stays 'Group N')");
+    // rename the individual group
+    const rn = await J(await post(`/api/org/${org}/outing/${code}/scoring/set-group-name`, owner, { group: indivGroupNum, name: "Singles" }));
+    ok(rn.ok, "3b: staff can name a group");
+    sc = await scoring(owner, org, code);
+    ok(sc.groupNames[indivGroupNum] === "Singles", "3b: the new name is persisted and returned");
+    // clearing the name removes it
+    await J(await post(`/api/org/${org}/outing/${code}/scoring/set-group-name`, owner, { group: named[0], name: "" }));
+    sc = await scoring(owner, org, code);
+    ok(!sc.groupNames[named[0]], "3b: clearing a name removes it (falls back to 'Group N')");
+    // a non-manager cannot rename
+    const viewer = await J(await mf.dispatchFetch("http://localhost/api/account/create", { method: "POST", body: JSON.stringify({ name: "V" }) }));
+    const nm = await J(await post(`/api/org/${org}/outing/${code}/scoring/set-group-name`, { id: viewer.accountId, secret: viewer.secret }, { group: indivGroupNum, name: "Hack" }));
+    ok(nm.s === 403 || nm.ok === false, "3b: a non-member/non-manager cannot rename a group");
+  }
+
   // ---- 4) idempotent: a second auto-fill places nobody new and doesn't duplicate ----
   {
     const code = await setupOuting(owner, org);

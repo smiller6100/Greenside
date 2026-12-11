@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, UserPlus, UserMinus, Shuffle, Printer, AlertTriangle, Flag, RefreshCw, Check } from "lucide-react";
+import { Users, UserPlus, UserMinus, Shuffle, Printer, AlertTriangle, Flag, RefreshCw, Check, Pencil } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
 // Stage A.2d — staff SCORING ASSIGNMENT + printable claim cards. Assign registered golfers to playing
@@ -19,6 +19,9 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [groupInput, setGroupInput] = useState<Record<string, string>>({});
+  const [groupNames, setGroupNames] = useState<Record<string, string>>({});
+  const [nameEdit, setNameEdit] = useState<Record<string, string>>({});
+  const [editingName, setEditingName] = useState<string | null>(null);
   const [hcpInput, setHcpInput] = useState<Record<string, string>>({});
   const [confirmFill, setConfirmFill] = useState(false);
   const [cards, setCards] = useState<{ cards: any[]; pub: string | null; outingName: string | null; courseName: string | null } | null>(null);
@@ -35,6 +38,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const clearPrivileged = useCallback(() => {
     setAssignments([]); setRegistered([]); setCanManage(false);
     setCards(null); setHcpInput({}); setGroupInput({}); setConfirmFill(false);
+    setGroupNames({}); setNameEdit({}); setEditingName(null);
   }, []);
   // A stable key for the (account, org, event) a response belongs to. A response whose key no longer
   // matches the current one is discarded — a delayed claim-card response can never restore secrets after
@@ -57,6 +61,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       if (!sd.ok) { setLoadState("error"); return; }
       setAssignments(sd.assignments || []);
       setCanManage(!!sd.canManage);
+      setGroupNames(sd.groupNames || {});
       if (sd.groupSize) setGroupSize(sd.groupSize);
       // R2-F4 — a permission DOWNGRADE (lost manageEvents) closes the secrets view immediately.
       if (!sd.canManage) setCards(null);
@@ -147,6 +152,13 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     const d = await op("reissue", { golferId: a.golferId });
     if (d) { flash(d.rotated ? "Pass reissued — the old device is locked out." : "New pass issued."); load(); }
   };
+  const groupLabel = (grp: string) => grp === "—" ? "Ungrouped" : (groupNames[grp] || `Group ${grp}`);
+  const startRename = (grp: string) => { setNameEdit((s) => ({ ...s, [grp]: groupNames[grp] || "" })); setEditingName(grp); };
+  const saveGroupName = async (grp: string) => {
+    const name = (nameEdit[grp] ?? "").trim();
+    const d = await op("set-group-name", { group: grp, name });
+    if (d) { flash(name ? `Renamed to "${name}".` : "Name cleared."); setEditingName(null); load(); }
+  };
 
   if (loadState === "loading") return <div className="rm-loading">Loading groups…</div>;
   if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
@@ -205,7 +217,19 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           <div className="sa-colhead"><Users size={14} /> Groups <span>{assigned.length}</span></div>
           {groups.length === 0 ? <p className="cm-help">No one assigned yet.</p> : groups.map((grp) => (
             <div className="sa-group" key={grp}>
-              <div className="sa-grouphd"><Flag size={13} /> {grp === "—" ? "Ungrouped" : `Group ${grp}`} <span>{assigned.filter((a) => (a.group || "—") === grp).length}</span></div>
+              <div className="sa-grouphd"><Flag size={13} />
+                {editingName === grp ? (
+                  <span className="sa-gname-edit">
+                    <input className="sa-gname-in" autoFocus maxLength={40} placeholder={`Group ${grp}`} aria-label={`Name for group ${grp}`} value={nameEdit[grp] ?? ""} onChange={(e) => setNameEdit((s) => ({ ...s, [grp]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") saveGroupName(grp); if (e.key === "Escape") setEditingName(null); }} />
+                    <button className="rm-ic" disabled={busy} title="Save name" aria-label="Save group name" onClick={() => saveGroupName(grp)}><Check size={15} /></button>
+                  </span>
+                ) : (
+                  <span className="sa-gname">{groupLabel(grp)}
+                    {grp !== "—" && groupNames[grp] && <em className="sa-gname-num">Group {grp}</em>}
+                    {canManage && grp !== "—" && <button className="rm-ic sm" disabled={busy} title="Rename group" aria-label={`Rename group ${grp}`} onClick={() => startRename(grp)}><Pencil size={13} /></button>}
+                  </span>
+                )}
+                <span>{assigned.filter((a) => (a.group || "—") === grp).length}</span></div>
               {assigned.filter((a) => (a.group || "—") === grp).map((a) => (
                 <div className="sa-row" key={a.golferId}>
                   <span className="sa-name">{a.name}
@@ -226,7 +250,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         </div>
       </div>
 
-      {cards && <ClaimCards data={cards} orgId={orgId} code={code} onClose={() => setCards(null)} />}
+      {cards && <ClaimCards data={cards} groupNames={groupNames} orgId={orgId} code={code} onClose={() => setCards(null)} />}
     </div>
   );
 }
@@ -243,7 +267,8 @@ function labelErr(e: string): string {
 
 // Printable scoring-pass cards. Each carries an opaque claim link (never the scoring code); print CSS
 // isolates the sheet so the whole roster prints as cards, cut-apart style.
-function ClaimCards({ data, orgId, code, onClose }: { data: { cards: any[]; pub: string | null; outingName: string | null; courseName: string | null }; orgId: string; code: string; onClose: () => void }) {
+function ClaimCards({ data, groupNames, orgId, code, onClose }: { data: { cards: any[]; pub: string | null; outingName: string | null; courseName: string | null }; groupNames: Record<string, string>; orgId: string; code: string; onClose: () => void }) {
+  const gLabel = (g: string) => g === "—" ? "Ungrouped" : (groupNames[g] || `Group ${g}`);
   // R2-F4 — an OPEN print view must stop exposing secrets once access is lost. Re-check authorization on a
   // short interval; if the account changed, or access/manage permission was revoked, close immediately.
   useEffect(() => {
@@ -280,13 +305,13 @@ function ClaimCards({ data, orgId, code, onClose }: { data: { cards: any[]; pub:
       <div className="sa-print-sheet">
         {groups.map((g) => (
           <div className="sa-print-group" key={g}>
-            <div className="sa-print-grouphd">{g === "—" ? "Ungrouped" : `Group ${g}`}</div>
+            <div className="sa-print-grouphd">{gLabel(g)}</div>
             <div className="sa-print-cards">
               {byGroup[g].map((c) => (
                 <div className="sa-card" key={c.golferId}>
                   <div className="sa-card-qr">{url(c) ? <QRCodeSVG value={url(c)} size={118} level="M" /> : <div className="sa-card-noqr">—</div>}</div>
                   <div className="sa-card-name">{c.name}</div>
-                  <div className="sa-card-sub">{data.outingName || ""}{c.group ? ` · Group ${c.group}` : ""}</div>
+                  <div className="sa-card-sub">{data.outingName || ""}{c.group ? ` · ${gLabel(String(c.group))}` : ""}</div>
                   <div className="sa-card-hint">Scan to open your scorecard</div>
                 </div>
               ))}

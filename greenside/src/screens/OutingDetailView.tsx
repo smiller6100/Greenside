@@ -194,7 +194,7 @@ function OutingDetailBody(p: any) {
       <div className="od-nav">
         <button className="od-navbtn" onClick={() => goTo("od-overview")}>Overview</button>
         <button className="od-navbtn" onClick={() => goTo("od-registration")}>Registration</button>
-        <button className="od-navbtn" onClick={() => goTo("od-groups")}>Groups &amp; passes</button>
+        <button className="od-navbtn" onClick={() => goTo("od-groups")}>Groups</button>
         <button className="od-navbtn" onClick={() => p.onOpenLive(o.code, o.courseKey)}>Live course</button>
       </div>
       <div id="od-overview" />
@@ -232,7 +232,6 @@ function OutingDetailBody(p: any) {
             <div className="od-stat"><div className="n">{regCounts ? (rc.registered || 0) : "—"}</div><div className="l">Registered</div></div>
             <div className="od-stat"><div className="n">{regCounts ? (rc.checkedIn || 0) : "—"}</div><div className="l">Checked-in</div></div>
             <div className="od-stat"><div className="n">{p.rosterSize}</div><div className="l">In groups</div></div>
-            <div className="od-stat"><div className="n">{p.scoringGroups}</div><div className="l">Groups</div></div>
             <div className="od-stat"><div className="n">{p.gpsUnavail ? "—" : p.gpsGolfers}</div><div className="l">Sharing GPS</div></div>
           </div>
           {regCounts && (rc.registered || 0) > 0 && p.rosterSize === 0 && (
@@ -249,19 +248,6 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="od-grid">
-        <div className="cm-panel"><div className="sh">Groups</div>
-          {p.groupKeys.length === 0 ? (
-            regCounts && (rc.registered || 0) > 0
-              ? <div className="od-nudge"><span>{rc.registered} registered, not in a group yet.</span><button className="cm-btn primary sm" onClick={() => goTo("od-groups")}>Put them in groups</button></div>
-              : <p className="cm-help">No one's in a group yet. Share the sign-up link to fill the field.</p>
-          ) : p.groupKeys.map((g: string) => (
-            <div key={g} style={{ marginBottom: 10 }}>
-              <div className="nm" style={{ fontSize: 13 }}>{g === "—" ? "Ungrouped" : `Group ${g}`} <span className="cm-help" style={{ fontSize: 11, fontWeight: 400 }}>· {prog(g)}{p.groupComplete(g) ? " · complete" : ""}</span></div>
-              {p.byGroup[g].map((pl: any) => <div className="cm-help" key={pl.id} style={{ marginTop: 2 }}>{pl.name}{Number.isFinite(pl.hcp) ? ` · ${pl.hcp} hcp` : ""}</div>)}
-            </div>
-          ))}
-        </div>
-
         <div className="cm-panel"><div className="od-lbhead"><div className="sh">Leaderboard</div>
           {p.enabledFormats.length > 1 && <select className="cm-input" style={{ width: "auto", padding: "5px 8px", fontSize: 12 }} value={p.fmt} onChange={(e) => p.setFmtSel(e.target.value)}>{p.enabledFormats.map((f: string) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}</select>}</div>
           {p.standings.length === 0 ? <p className="cm-help">No scores yet — the leaderboard fills in as groups score.</p> : (
@@ -278,8 +264,8 @@ function OutingDetailBody(p: any) {
         <RegistrationManager orgId={p.orgId} code={p.code} />
       </div>
 
-      <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups &amp; scoring passes</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Put registered golfers into groups — the foursomes they walk and score in — and print their scoring passes. Golfers who sign up together as a group are kept together. A golfer gets a scoring credential only by opening their own pass; checking someone in doesn't.</p>
+      <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
+        <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: auto-fill them, name or rename a group, move people, and print scoring passes. Golfers who sign up together are kept in one group. A golfer gets a scoring credential only by opening their own pass; checking someone in doesn't.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
 
