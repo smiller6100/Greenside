@@ -1,0 +1,18 @@
+{
+  "captured": [
+    "01_overview_desktop",
+    "01_overview_mobile",
+    "13_livecourse_desktop",
+    "13_livecourse_mobile",
+    "03_outingdetail_desktop",
+    "03_outingdetail_mobile",
+    "09_printpasses_desktop",
+    "05_signup_desktop",
+    "05_signup_mobile",
+    "06_selfmanage_mobile",
+    "10_redeem_mobile",
+    "11_livescoring_mobile",
+    "11_livescoring_desktop"
+  ],
+  "overflowReport": []
+}
