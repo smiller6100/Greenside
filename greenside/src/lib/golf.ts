@@ -90,10 +90,15 @@ function chicagoPts(toPar: number): number {
 
 export function computeStandings(state: RoundState, format: string): Standing[] {
   const useHcp = state.handicapMode !== "gross";
-  const course = state.course;
+  // Defensive: a fresh outing has no course/scores yet (and sometimes no players). Treat missing
+  // collections as empty so the leaderboard renders "no scores" instead of throwing and blanking the
+  // whole dashboard that embeds it.
+  const course = state.course || [];
+  const players = state.players || [];
+  const scores = state.scores || {};
 
-  const rows: Standing[] = state.players.map((p) => {
-    const sc = state.scores[p.id] || {};
+  const rows: Standing[] = players.map((p) => {
+    const sc = scores[p.id] || {};
     const played = course.filter((h) => sc[h.num] != null);
     let gross = 0, net = 0, par = 0, points = 0, chi = 0;
     played.forEach((h) => {
@@ -113,13 +118,13 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
 
   // skins (net, no-carry simplification): unique lowest net wins the hole
   course.forEach((h) => {
-    const entries = state.players
-      .filter((p) => (state.scores[p.id] || {})[h.num] != null)
+    const entries = players
+      .filter((p) => (scores[p.id] || {})[h.num] != null)
       .map((p) => ({
         id: p.id,
-        net: (state.scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si) : 0),
+        net: (scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si) : 0),
       }));
-    if (entries.length !== state.players.length || entries.length === 0) return;
+    if (entries.length !== players.length || entries.length === 0) return;
     const min = Math.min(...entries.map((e) => e.net));
     const low = entries.filter((e) => e.net === min);
     if (low.length === 1) {

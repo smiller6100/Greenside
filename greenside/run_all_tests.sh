@@ -55,6 +55,7 @@ run "stage_a2f F3 containment"     "node" worker/stage_a2f_containment_test.mjs
 run "stage_a2f F5 pilot (prod org)" "node" worker/stage_a2f_pilot_security_test.mjs
 run "stage_a2f preflight (#1,#2,#4)" "node" worker/stage_a2f_preflight_test.mjs
 run "stage_a2g team-aware grouping" "node" worker/stage_a2g_grouping_test.mjs
+run "ux standings (fresh outing)"   "node" worker/stage_ux_standings_test.mjs
 run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
 run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
 run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
