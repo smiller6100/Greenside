@@ -287,13 +287,14 @@ export default function PublicSignup() {
             {cfg.mode === "both" && (
               <div className="ps-kind" role="group" aria-label="Registration type">
                 <button type="button" aria-pressed={effKind === "individual"} className={effKind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Just me</button>
-                <button type="button" aria-pressed={effKind === "team"} className={effKind === "team" ? "on" : ""} onClick={() => setKind("team")}>A team</button>
+                <button type="button" aria-pressed={effKind === "team"} className={effKind === "team" ? "on" : ""} onClick={() => setKind("team")}>A group</button>
               </div>
             )}
             {effKind === "team" && (
-              <label className="ps-field"><span>Team name <em>(optional)</em></span>
+              <label className="ps-field"><span>Group name <em>(optional)</em></span>
                 <input value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} placeholder="e.g. The Sandbaggers" /></label>
             )}
+            {effKind === "team" && <p className="ps-fine" style={{ marginTop: 0 }}>Everyone you add here plays in the same group.</p>}
             {golfers.slice(0, maxGolfers).map((g, i) => (
               <div className="ps-golfer" key={i}>
                 <div className="ps-golfer-head"><span>{effKind === "individual" ? "Your details" : `Golfer ${i + 1}`}</span>

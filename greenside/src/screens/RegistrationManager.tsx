@@ -204,7 +204,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       </div>
 
       <div className="rm-toolbar">
-        <div className="rm-searchbox"><Search size={15} /><input placeholder="Search golfers or teams" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search registrations" /></div>
+        <div className="rm-searchbox"><Search size={15} /><input placeholder="Search golfers or groups" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search registrations" /></div>
         <select className="rm-select" value={statusF} onChange={(e) => { setStatusF(e.target.value); setPageN(0); }} aria-label="Filter by status">
           <option value="">All</option><option value="registered">Registered</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option>
         </select>
@@ -218,12 +218,12 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
         {roster.map((r) => (
           <div className={"rm-reg rm-reg-" + r.status} key={r.id}>
             <div className="rm-reghead">
-              <div className="rm-regname">{r.kind === "team" ? (r.teamName || "Team") : r.golfers[0]?.name}
-                <span className={"rm-kind " + r.kind}>{r.kind === "team" ? `Team · ${r.golfers.length}` : "Individual"}</span>
+              <div className="rm-regname">{r.kind === "team" ? (r.teamName || "Group") : r.golfers[0]?.name}
+                <span className={"rm-kind " + r.kind}>{r.kind === "team" ? `Group · ${r.golfers.length}` : "Individual"}</span>
                 <span className={"rm-st rm-st-" + r.status}>{r.status}</span>
               </div>
               <div className="rm-regactions">
-                {canBoard && r.kind === "team" && r.status === "registered" && r.golfers.length > 1 && r.golfers.some((g: any) => g.checkin !== "checkedin") && <button className="rm-ghost sm" disabled={busy} aria-label={`Check in all of ${r.teamName || "team"}`} title="Check in the whole team" onClick={() => checkInTeam(r)}><UserCheck size={14} /> Check in all</button>}
+                {canBoard && r.kind === "team" && r.status === "registered" && r.golfers.length > 1 && r.golfers.some((g: any) => g.checkin !== "checkedin") && <button className="rm-ghost sm" disabled={busy} aria-label={`Check in all of ${r.teamName || "group"}`} title="Check in the whole group" onClick={() => checkInTeam(r)}><UserCheck size={14} /> Check in all</button>}
                 {canManage && (<>
                   {r.status === "waitlisted" && <button className="rm-ic" aria-label="Promote from waitlist" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && confirm("An earlier waitlisted entry is ahead in line. Promote this one anyway? This override is recorded.")) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
                   {r.status !== "cancelled" && <button className="rm-ic" aria-label="Cancel registration" title="Cancel" onClick={() => act({ action: "cancel", regId: r.id })}><X size={16} /></button>}
@@ -264,15 +264,15 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
 }
 
 function labelErr(e: string): string {
-  const m: Record<string, string> = { capacity: "The event is full — raise capacity to add more.", team_full: "That team is already full.", last_golfer: "Cancel the registration instead of removing its last golfer.", fifo: "An earlier waitlisted entry is ahead in line.", forbidden: "You don't have permission for that.", ownership: "That outing isn't available.", "not-a-member": "Your access changed — refresh to continue.", not_team: "Only team entries can have golfers added.", "stale-rotation": "Someone else just changed the link — reload and try again.", network: "Network error — please try again." };
+  const m: Record<string, string> = { capacity: "The event is full — raise capacity to add more.", team_full: "That group is already full.", last_golfer: "Cancel the registration instead of removing its last golfer.", fifo: "An earlier waitlisted entry is ahead in line.", forbidden: "You don't have permission for that.", ownership: "That outing isn't available.", "not-a-member": "Your access changed — refresh to continue.", not_team: "Only group entries can have golfers added.", "stale-rotation": "Someone else just changed the link — reload and try again.", network: "Network error — please try again." };
   return m[e] || "Couldn't complete that action.";
 }
 
 function SettingsPanel({ cfg, onPatch }: { cfg: Cfg; onPatch: (p: any) => void }) {
   return (
     <div className="rm-settings">
-      <label>Entries<select value={cfg.mode} onChange={(e) => onPatch({ mode: e.target.value })}><option value="both">Individuals &amp; teams</option><option value="individual">Individuals only</option><option value="team">Teams only</option></select></label>
-      {cfg.mode !== "individual" && <label>Team size<input type="number" min={2} max={8} value={cfg.teamSize} onChange={(e) => onPatch({ teamSize: Math.max(2, Math.min(8, Number(e.target.value) || 4)) })} /></label>}
+      <label>Entries<select value={cfg.mode} onChange={(e) => onPatch({ mode: e.target.value })}><option value="both">Individuals &amp; groups</option><option value="individual">Individuals only</option><option value="team">Groups only</option></select></label>
+      {cfg.mode !== "individual" && <label>Group size<input type="number" min={2} max={8} value={cfg.teamSize} onChange={(e) => onPatch({ teamSize: Math.max(2, Math.min(8, Number(e.target.value) || 4)) })} /></label>}
       <label>Capacity<input type="number" min={0} placeholder="Unlimited" value={cfg.capacity ?? ""} onChange={(e) => onPatch({ capacity: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })} /></label>
       <label className="rm-chk"><input type="checkbox" checked={cfg.waitlist} onChange={(e) => onPatch({ waitlist: e.target.checked })} /> Accept waitlist when full</label>
       <label>Email<select value={cfg.collectEmail} onChange={(e) => onPatch({ collectEmail: e.target.value })}><option value="optional">Optional</option><option value="required">Required</option><option value="off">Don't collect</option></select></label>
@@ -289,8 +289,8 @@ function WalkinModal({ cfg, busy, onClose, onSave }: { cfg: Cfg; busy: boolean; 
   return (
     <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal" onClick={(e) => e.stopPropagation()}>
       <div className="rm-modal-head"><h3>Add a walk-in</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
-      {cfg.mode === "both" && <div className="rm-kind2"><button className={kind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Individual</button><button className={kind === "team" ? "on" : ""} onClick={() => setKind("team")}>Team</button></div>}
-      {kind === "team" && <input className="rm-in" placeholder="Team name (optional)" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} />}
+      {cfg.mode === "both" && <div className="rm-kind2"><button className={kind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Individual</button><button className={kind === "team" ? "on" : ""} onClick={() => setKind("team")}>Group</button></div>}
+      {kind === "team" && <input className="rm-in" placeholder="Group name (optional)" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} />}
       {golfers.slice(0, max).map((g, i) => (
         <div className="rm-wg" key={i}>
           <input className="rm-in" placeholder={`Name${kind === "team" ? " " + (i + 1) : ""}`} value={g.name} maxLength={60} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />

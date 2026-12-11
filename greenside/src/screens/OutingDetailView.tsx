@@ -229,15 +229,19 @@ function OutingDetailBody(p: any) {
 
         <div className="cm-panel"><div className="sh">At a glance</div>
           <div className="od-stats">
-            <div className="od-stat"><div className="n">{p.rosterSize}</div><div className="l">Roster</div></div>
-            <div className="od-stat"><div className="n">{p.scoringGroups}</div><div className="l">Scoring groups</div></div>
-            <div className="od-stat"><div className="n">{p.gpsUnavail ? "—" : p.gpsGolfers}</div><div className="l">Sharing GPS</div></div>
             <div className="od-stat"><div className="n">{regCounts ? (rc.registered || 0) : "—"}</div><div className="l">Registered</div></div>
             <div className="od-stat"><div className="n">{regCounts ? (rc.checkedIn || 0) : "—"}</div><div className="l">Checked-in</div></div>
+            <div className="od-stat"><div className="n">{p.rosterSize}</div><div className="l">In groups</div></div>
+            <div className="od-stat"><div className="n">{p.scoringGroups}</div><div className="l">Groups</div></div>
+            <div className="od-stat"><div className="n">{p.gpsUnavail ? "—" : p.gpsGolfers}</div><div className="l">Sharing GPS</div></div>
           </div>
+          {regCounts && (rc.registered || 0) > 0 && p.rosterSize === 0 && (
+            <div className="od-nudge"><span>{rc.registered} registered, but no one's in a group yet.</span>
+              <button className="cm-btn primary sm" onClick={() => goTo("od-groups")}>Put them in groups</button></div>
+          )}
           <div className="od-status">
             <span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span>
-            {regCounts && <span className="cm-chip">{notArrived} not arrived</span>}
+            {regCounts && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
             {regCounts && (rc.waitlisted || 0) > 0 && <span className="cm-chip">{rc.waitlisted} waitlisted</span>}
           </div>
           <button className="cm-btn primary sm" style={{ marginTop: 12 }} onClick={() => p.onOpenLive(o.code, o.courseKey)}><MapPin size={14} /> Open Live Course for this outing</button>
@@ -245,8 +249,12 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="od-grid">
-        <div className="cm-panel"><div className="sh">Roster &amp; groups</div>
-          {p.groupKeys.length === 0 ? <p className="cm-help">No players on the roster yet.</p> : p.groupKeys.map((g: string) => (
+        <div className="cm-panel"><div className="sh">Groups</div>
+          {p.groupKeys.length === 0 ? (
+            regCounts && (rc.registered || 0) > 0
+              ? <div className="od-nudge"><span>{rc.registered} registered, not in a group yet.</span><button className="cm-btn primary sm" onClick={() => goTo("od-groups")}>Put them in groups</button></div>
+              : <p className="cm-help">No one's in a group yet. Share the sign-up link to fill the field.</p>
+          ) : p.groupKeys.map((g: string) => (
             <div key={g} style={{ marginBottom: 10 }}>
               <div className="nm" style={{ fontSize: 13 }}>{g === "—" ? "Ungrouped" : `Group ${g}`} <span className="cm-help" style={{ fontSize: 11, fontWeight: 400 }}>· {prog(g)}{p.groupComplete(g) ? " · complete" : ""}</span></div>
               {p.byGroup[g].map((pl: any) => <div className="cm-help" key={pl.id} style={{ marginTop: 2 }}>{pl.name}{Number.isFinite(pl.hcp) ? ` · ${pl.hcp} hcp` : ""}</div>)}
@@ -271,7 +279,7 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups &amp; scoring passes</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Assign registered golfers to playing groups and print their scoring passes. Playing groups are the walking order — separate from registration teams and any competition teams. A golfer gets a scoring credential only by opening their own pass; checking someone in does not.</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>Put registered golfers into groups — the foursomes they walk and score in — and print their scoring passes. Golfers who sign up together as a group are kept together. A golfer gets a scoring credential only by opening their own pass; checking someone in doesn't.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
 

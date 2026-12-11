@@ -97,18 +97,25 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const groups = Array.from(new Set(assigned.map((a) => a.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
   const needHcp = assigned.filter((a) => !a.hcpSet).length;
   const oversized = groups.filter((g) => g !== "—" && assigned.filter((a) => (a.group || "—") === g).length > groupSize);
+  // The next group with room (first group under the group-size cap, else a new one). Used as the one-tap
+  // default so "Assign" always drops a golfer somewhere sensible without the staffer typing a number.
+  const suggestGroup = () => {
+    const counts: Record<number, number> = {};
+    for (const a of assigned) { const n = parseInt(a.group || "") || 0; if (n) counts[n] = (counts[n] || 0) + 1; }
+    let g = 1; while ((counts[g] || 0) >= groupSize) g++; return String(g);
+  };
+  const clearGroupInput = (golferId: string) => setGroupInput((s) => { const n = { ...s }; delete n[golferId]; return n; });
 
   const doAssign = async (golferId: string, override = false) => {
-    const group = (groupInput[golferId] || "").trim() || undefined;
-    const d = await op("assign", { golferId, group, ...(override ? { override: true } : {}) });
-    if (d) { flash("Assigned."); load(); return; }
-    // group-full: offer an explicit override (the op returned null after flashing; re-check via a direct call)
+    const group = (groupInput[golferId] || "").trim() || suggestGroup();
+    const d = await op("assign", { golferId, group, code, ...(override ? { override: true } : {}) });
+    if (d) { flash(`Added to group ${group}.`); clearGroupInput(golferId); load(); return; }
   };
   const assignWithCap = async (golferId: string) => {
-    const group = (groupInput[golferId] || "").trim() || undefined;
-    const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring/assign`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ golferId, group }) });
+    const group = (groupInput[golferId] || "").trim() || suggestGroup();
+    const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring/assign`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ golferId, group, code }) });
     const d: any = await r.json().catch(() => ({}));
-    if (d.ok) { flash("Assigned."); load(); return; }
+    if (d.ok) { flash(`Added to group ${group}.`); clearGroupInput(golferId); load(); return; }
     if (d.error === "group-full") {
       if (confirm(`Group ${group} already has ${d.cap} golfers (your group size). Add anyway?`)) doAssign(golferId, true);
       return;
@@ -121,8 +128,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   };
   const doAutofill = async () => {
     setConfirmFill(false);
-    const d = await op("autofill-groups", { size: 4, confirm: true });
-    if (d) { flash(`Placed ${d.placed} into ${d.groups} group${d.groups === 1 ? "" : "s"}.`); load(); }
+    const d = await op("autofill-groups", { size: groupSize, confirm: true, code });
+    if (d) { flash(`Placed ${d.placed} golfer${d.placed === 1 ? "" : "s"} into ${d.groups} group${d.groups === 1 ? "" : "s"}.`); load(); }
   };
   const openCards = async () => {
     const d = await op("claim-cards", {});
@@ -149,8 +156,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     <div className="sa-wrap">
       <div className="sa-top">
         <div className="sa-counts">
-          <span className="rm-count"><b>{assigned.length}</b> assigned</span>
-          <span className="rm-count"><b>{unassigned.length}</b> unassigned</span>
+          <span className="rm-count"><b>{assigned.length}</b> in groups</span>
+          <span className="rm-count"><b>{unassigned.length}</b> not grouped</span>
           <span className="rm-count"><b>{groups.filter((g) => g !== "—").length}</b> groups</span>
           {needHcp > 0 && <span className="rm-count warn"><b>{needHcp}</b> need handicap</span>}
         </div>
@@ -161,7 +168,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
                 {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
-            {unassigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill groups</button>}
+            {unassigned.length > 0 && <button className="rm-primary sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill into groups</button>}
             {assigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={openCards}><Printer size={15} /> Print scoring passes</button>}
           </div>
         )}
@@ -173,22 +180,25 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           <div className="rm-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div>
         </div>
       )}
-      {oversized.length > 0 && <div className="sa-warn"><AlertTriangle size={14} /> Group{oversized.length === 1 ? "" : "s"} {oversized.join(", ")} {oversized.length === 1 ? "has" : "have"} more than 4 golfers.</div>}
+      {oversized.length > 0 && <div className="sa-warn"><AlertTriangle size={14} /> Group{oversized.length === 1 ? "" : "s"} {oversized.join(", ")} {oversized.length === 1 ? "has" : "have"} more than {groupSize} golfers.</div>}
 
       {!canManage && <p className="cm-help" style={{ marginTop: 4 }}>You can view assignments. Managing groups and passes needs manager access.</p>}
 
       <div className="sa-cols">
         <div className="sa-col">
-          <div className="sa-colhead"><UserPlus size={14} /> Unassigned <span>{unassigned.length}</span></div>
-          {unassigned.length === 0 ? <p className="cm-help">Everyone registered is in a group.</p> : unassigned.map((g) => (
-            <div className="sa-row" key={g.id}>
-              <span className="sa-name">{g.name}</span>
-              {canManage && (<span className="sa-assign">
-                <input className="sa-grp" inputMode="numeric" placeholder="Grp" aria-label={`Group for ${g.name}`} value={groupInput[g.id] || ""} onChange={(e) => setGroupInput((s) => ({ ...s, [g.id]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} />
-                <button className="rm-ic" disabled={busy} aria-label={`Assign ${g.name}`} title="Assign" onClick={() => assignWithCap(g.id)}><UserPlus size={16} /></button>
-              </span>)}
-            </div>
-          ))}
+          <div className="sa-colhead"><UserPlus size={14} /> Not in a group <span>{unassigned.length}</span></div>
+          {unassigned.length === 0 ? <p className="cm-help">Everyone registered is in a group.</p> : (<>
+            {canManage && <p className="cm-help" style={{ marginTop: 0, marginBottom: 6 }}>Tap <b>Assign</b> to drop a golfer into the next open group, or type a group number first. Or use <b>Auto-fill</b> to place everyone at once.</p>}
+            {unassigned.map((g) => (
+              <div className="sa-row" key={g.id}>
+                <span className="sa-name">{g.name}</span>
+                {canManage && (<span className="sa-assign">
+                  <input className="sa-grp" inputMode="numeric" placeholder={suggestGroup()} aria-label={`Group number for ${g.name}`} value={groupInput[g.id] || ""} onChange={(e) => setGroupInput((s) => ({ ...s, [g.id]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} onKeyDown={(e) => { if (e.key === "Enter") assignWithCap(g.id); }} />
+                  <button className="rm-primary sm" disabled={busy} aria-label={`Assign ${g.name} to a group`} onClick={() => assignWithCap(g.id)}><UserPlus size={14} /> Assign</button>
+                </span>)}
+              </div>
+            ))}
+          </>)}
         </div>
 
         <div className="sa-col">
