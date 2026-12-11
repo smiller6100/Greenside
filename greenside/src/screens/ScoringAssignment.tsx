@@ -184,7 +184,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       {canManage && (
         <div className="sa-bulk">
           <label className="sa-gsize" title="Playing-group size">Group of
-            <select value={groupSize} disabled={busy} onChange={async (e) => { const n = parseInt(e.target.value); const d = await op("set-group-size", { size: n }); if (d && d.ok) { setGroupSize(n); flash(`Groups of ${n}.`); } }}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+            <select aria-label="Playing-group size" value={groupSize} disabled={busy} onChange={async (e) => { const n = parseInt(e.target.value); const d = await op("set-group-size", { size: n }); if (d && d.ok) { setGroupSize(n); flash(`Groups of ${n}.`); } }}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
           </label>
           {pool.length > 0 && <button className="rm-primary sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill unassigned</button>}
           {anyPassless && members.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={() => issuePasses({ all: true }, "everyone")}><Ticket size={15} /> Issue all passes</button>}
@@ -325,7 +325,7 @@ function ClaimCards({ data, groupNames, orgId, code, onClose }: { data: { cards:
             <div className="sa-print-cards">
               {byGroup[g].map((c) => (
                 <div className="sa-card" key={c.golferId}>
-                  <div className="sa-card-qr">{url(c) ? <QRCodeSVG value={url(c)} size={118} level="M" /> : <div className="sa-card-noqr">—</div>}</div>
+                  <div className="sa-card-qr">{url(c) ? <QRCodeSVG value={url(c)} size={118} level="M" title={`Scan to open ${c.name}'s scorecard`} /> : <div className="sa-card-noqr">—</div>}</div>
                   <div className="sa-card-name">{c.name}</div>
                   <div className="sa-card-sub">{data.outingName || ""}{c.group ? ` · ${gLabel(String(c.group))}` : ""}</div>
                   <div className="sa-card-hint">Scan to open your scorecard</div>

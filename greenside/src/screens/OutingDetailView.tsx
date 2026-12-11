@@ -209,7 +209,7 @@ function OutingDetailBody(p: any) {
         <div className="od-flag"><Flag size={22} /></div>
         <div style={{ minWidth: 0, flex: 1 }}><h2 style={{ margin: 0 }}>{o.name}</h2>
           <div className="cm-help" style={{ marginTop: 2 }}>{o.courseName || "Course not set"} · {p.fmtNames} · Code {o.code}</div></div>
-        <div className="od-qr"><QRCodeSVG value={p.joinLink} size={84} bgColor="#ffffff" fgColor="#0f5a37" level="M" /><div className="cm-help" style={{ textAlign: "center", marginTop: 4, fontSize: 11 }}><QrCode size={11} /> Scan to join</div></div>
+        <div className="od-qr"><QRCodeSVG value={p.joinLink} size={84} bgColor="#ffffff" fgColor="#0f5a37" level="M" title="Scan to join this outing" /><div className="cm-help" style={{ textAlign: "center", marginTop: 4, fontSize: 11 }}><QrCode size={11} /> Scan to join</div></div>
       </div></div>
 
       <div className="od-grid">
@@ -250,7 +250,7 @@ function OutingDetailBody(p: any) {
 
       <div className="od-grid">
         <div className="cm-panel"><div className="od-lbhead"><div className="sh">Leaderboard</div>
-          {p.enabledFormats.length > 1 && <select className="cm-input" style={{ width: "auto", padding: "5px 8px", fontSize: 12 }} value={p.fmt} onChange={(e) => p.setFmtSel(e.target.value)}>{p.enabledFormats.map((f: string) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}</select>}</div>
+          {p.enabledFormats.length > 1 && <select className="cm-input" aria-label="Leaderboard format" style={{ width: "auto", padding: "5px 8px", fontSize: 12 }} value={p.fmt} onChange={(e) => p.setFmtSel(e.target.value)}>{p.enabledFormats.map((f: string) => <option key={f} value={f}>{f[0].toUpperCase() + f.slice(1)}</option>)}</select>}</div>
           {p.standings.length === 0 ? <p className="cm-help">No scores yet — the leaderboard fills in as groups score.</p> : (
             <table className="od-lb"><tbody>
               {p.standings.map((s: any, i: number) => (
