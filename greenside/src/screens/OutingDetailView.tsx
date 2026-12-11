@@ -5,6 +5,7 @@ import { computeStandings, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
+import RegistrationManager from "./RegistrationManager";
 
 // Stable, top-level outing-detail component (A.1). It is NOT nested in CourseMgmt, so periodic parent
 // polling cannot remount it, interrupt editing, or reset its loading state. All requests are bound to the
@@ -156,7 +157,7 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
     handleSaveResult(r);
   };
 
-  return <OutingDetailBody {...{ o, d, back, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: doSave }} />;
+  return <OutingDetailBody {...{ orgId, code, o, d, back, joinLink, fmtNames, schedText, editing, setEditing, schedLocal, setSchedLocal, schedTz, setSchedTz, saving, saveErr, onOpenLive, rosterSize, scoringGroups, gpsUnavail, gpsGolfers, scoringLabel, gpsLabel, groupKeys, byGroup, groupEntered, groupStarted, groupComplete, holeCount, enabledFormats, fmt, setFmtSel, standings, dispOf, rankLabel, saveSchedule: doSave }} />;
 }
 
 // Presentational body (keeps the data component above focused on lifecycle/compute).
@@ -232,8 +233,11 @@ function OutingDetailBody(p: any) {
         </div>
       </div>
 
+      <div className="cm-panel"><div className="sh"><Users size={15} /> Registration</div>
+        <RegistrationManager orgId={p.orgId} code={p.code} />
+      </div>
+
       <div className="od-grid">
-        <div className="cm-planned"><div className="pic"><Users size={28} /></div><h2>Registration</h2><div className="tg">Planned — later phase</div><p>Public signup links, team registration, capacity, waitlist and check-in. Designed and approved; not built in this phase.</p></div>
         <div className="cm-planned"><div className="pic"><Building2 size={28} /></div><h2>Sponsors</h2><div className="tg">Planned — later phase</div><p>An organization sponsor library with per-outing title, presenting and hole-sponsor assignments. Designed and approved; not built in this phase.</p></div>
       </div>
 
