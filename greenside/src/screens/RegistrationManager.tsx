@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
+import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
 // Stage A.2c/A.2d — staff registration management panel (A.2d-review hardening F4/F5/F6). Rendered in
@@ -35,6 +35,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
   const [msg, setMsg] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ok" | "denied" | "error">("loading");
   const [showSettings, setShowSettings] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [showWalkin, setShowWalkin] = useState(false);
   const [importPreview, setImportPreview] = useState<any>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -195,22 +196,22 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
         </div>
       )}
 
-      <div className="rm-counts">
-        <div className="rm-count"><b>{counts.registered}</b><span>Registered{cfg.capacity != null ? ` / ${cfg.capacity}` : ""}</span></div>
-        <div className="rm-count"><b>{counts.checkedIn}</b><span>Checked in</span></div>
-        <div className="rm-count"><b>{notArrived}</b><span>Not arrived</span></div>
-        <div className="rm-count"><b>{counts.waitlisted}</b><span>Waitlisted</span></div>
-        {remaining != null && <div className="rm-count"><b>{remaining}</b><span>Spots left</span></div>}
-      </div>
+      {canManage && (
+        <div className="rm-toolbar">
+          <button className="rm-ghost" onClick={() => setShowWalkin(true)}><Plus size={14} /> Walk-in</button>
+          <label className="rm-ghost rm-file"><Upload size={14} /> Import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.currentTarget.value = ""; }} /></label>
+          <button className="rm-ghost" onClick={doExport}><Download size={14} /> Export</button>
+        </div>
+      )}
 
+      {counts.total > 0 && <button className="rm-disclose" onClick={() => setShowList((v) => !v)} aria-expanded={showList}>{showList ? <ChevronDown size={15} /> : <ChevronRight size={15} />} Registrations &amp; contacts <span>{counts.total}</span></button>}
+
+      {showList && (<>
       <div className="rm-toolbar">
         <div className="rm-searchbox"><Search size={15} /><input placeholder="Search golfers or groups" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search registrations" /></div>
         <select className="rm-select" value={statusF} onChange={(e) => { setStatusF(e.target.value); setPageN(0); }} aria-label="Filter by status">
           <option value="">All</option><option value="registered">Registered</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option>
         </select>
-        {canManage && <button className="rm-ghost" onClick={() => setShowWalkin(true)}><Plus size={14} /> Walk-in</button>}
-        {canManage && <label className="rm-ghost rm-file"><Upload size={14} /> Import<input type="file" accept=".csv,text/csv" hidden onChange={(e) => { if (e.target.files?.[0]) onFile(e.target.files[0]); e.currentTarget.value = ""; }} /></label>}
-        {canManage && <button className="rm-ghost" onClick={doExport}><Download size={14} /> Export</button>}
       </div>
 
       <div className="rm-list">
@@ -255,6 +256,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       )}
 
       {canManage && counts.total > 0 && <button className="rm-purge" onClick={async () => { if (confirm("Remove all stored email/phone for this outing? Names and history stay.")) { const d = await act({ action: "purgeContact" }); if (d.ok) flash("Contact data purged."); } }}>Purge contact data</button>}
+      </>)}
 
       {showWalkin && <WalkinModal cfg={cfg} busy={busy} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act({ ...body, opId: "walk_" + Date.now() }); if (d.ok) { setShowWalkin(false); flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); } }} />}
       {editG && <GolferModal entry={editG} busy={busy} onClose={() => setEditG(null)} onSave={async (body) => { const d = await act(body); if (d.ok || d.changed) setEditG(null); }} />}

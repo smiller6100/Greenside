@@ -170,14 +170,19 @@ function OutingDetailBody(p: any) {
   // Real registration counts for "At a glance" (replaces the former Planned placeholders). Lightweight,
   // bound to this outing, refreshed on a gentle interval; failure leaves the tiles blank, never wrong.
   const [regCounts, setRegCounts] = useState<any>(null);
+  const [inGroups, setInGroups] = useState<number | null>(null); // authoritative "in groups" (members),
+  // fetched from /scoring which also auto-forms registered groups, so At a glance matches the roster below.
   useEffect(() => {
     let dead = false;
     const pull = async () => {
       try {
-        const r = await fetch(`/api/org/${p.orgId}/outing/${p.code}/registrations?limit=1`, { headers: authHeaders() });
-        if (!r.ok || dead) return;
-        const d: any = await r.json();
-        if (!dead && d.ok) setRegCounts(d.counts);
+        const [rr, sr] = await Promise.all([
+          fetch(`/api/org/${p.orgId}/outing/${p.code}/registrations?limit=1`, { headers: authHeaders() }),
+          fetch(`/api/org/${p.orgId}/outing/${p.code}/scoring`, { headers: authHeaders() }),
+        ]);
+        if (dead) return;
+        if (rr.ok) { const d: any = await rr.json(); if (!dead && d.ok) setRegCounts(d.counts); }
+        if (sr.ok) { const d: any = await sr.json(); if (!dead && d.ok) setInGroups((d.members || []).length); }
       } catch { /* leave blank */ }
     };
     pull(); const t = setInterval(pull, 20000);
@@ -231,13 +236,9 @@ function OutingDetailBody(p: any) {
           <div className="od-stats">
             <div className="od-stat"><div className="n">{regCounts ? (rc.registered || 0) : "—"}</div><div className="l">Registered</div></div>
             <div className="od-stat"><div className="n">{regCounts ? (rc.checkedIn || 0) : "—"}</div><div className="l">Checked-in</div></div>
-            <div className="od-stat"><div className="n">{p.rosterSize}</div><div className="l">In groups</div></div>
+            <div className="od-stat"><div className="n">{inGroups != null ? inGroups : p.rosterSize}</div><div className="l">In groups</div></div>
             <div className="od-stat"><div className="n">{p.gpsUnavail ? "—" : p.gpsGolfers}</div><div className="l">Sharing GPS</div></div>
           </div>
-          {regCounts && (rc.registered || 0) > 0 && p.rosterSize === 0 && (
-            <div className="od-nudge"><span>{rc.registered} registered, but no one's in a group yet.</span>
-              <button className="cm-btn primary sm" onClick={() => goTo("od-groups")}>Put them in groups</button></div>
-          )}
           <div className="od-status">
             <span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span>
             {regCounts && notArrived > 0 && <span className="cm-chip">{notArrived} not arrived</span>}
@@ -267,14 +268,6 @@ function OutingDetailBody(p: any) {
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
         <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: auto-fill them, name or rename a group, move people, and print scoring passes. Golfers who sign up together are kept in one group. A golfer gets a scoring credential only by opening their own pass; checking someone in doesn't.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
-      </div>
-
-      <div className="od-grid">
-        <div className="cm-planned"><div className="pic"><Building2 size={28} /></div><h2>Sponsors</h2><div className="tg">Planned — later phase</div><p>An organization sponsor library with per-outing title, presenting and hole-sponsor assignments. Designed and approved; not built in this phase.</p></div>
-      </div>
-
-      <div className="cm-panel"><div className="sh">Management</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>Editing the schedule is available above. Editing other event details, cancelling, and ending an outing aren't yet wired to a server action, so they're marked <strong>Planned</strong> rather than shown as buttons that don't work.</p>
       </div>
     </>
   );
