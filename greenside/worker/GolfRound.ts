@@ -468,6 +468,113 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, changed: true, kept: scored, scored }, { headers: nos });
       }
 
+      // A.2h — PLACE a golfer into a playing group (membership only; NO credential issued). Adds a pool
+      // golfer or MOVES an existing member. Moving/placing never touches the scoring claim, so a valid pass
+      // is never rotated by a group change. Capacity-aware (override to exceed). This is the decoupled
+      // counterpart to `assign` (which also issues a claim); the new UI uses `place` + explicit issuance.
+      if (seg === "place" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const g = store.getGolfer(golferId);
+        if (!g) return Response.json({ ok: false, error: "no-golfer" }, { status: 404, headers: nos });
+        if (g.status !== "registered") return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: nos });
+        let group: string | undefined;
+        if (b.group != null && String(b.group) !== "") {
+          if (!/^\d{1,3}$/.test(String(b.group))) return Response.json({ ok: false, error: "bad-group" }, { status: 400, headers: nos });
+          const n = parseInt(String(b.group)); if (n < 1 || n > MAX_GROUPS) return Response.json({ ok: false, error: "bad-group", max: MAX_GROUPS }, { status: 400, headers: nos });
+          group = String(n);
+        }
+        const override = b.override === true;
+        const pid = store.claimInfo(golferId)?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
+        let outcome: any = null;
+        const res = await this.mutateState((state) => {
+          state.regManaged = true;
+          if (!state.groupNames) state.groupNames = {};
+          if (group != null) {
+            const cur = state.players.find((p: any) => p.id === pid);
+            const movingIntoDifferent = !cur || String(cur.group ?? "") !== group;
+            if (movingIntoDifferent) {
+              const cap = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
+              const inGroup = state.players.filter((p: any) => p.id !== pid && String(p.group ?? "") === group).length;
+              if (inGroup >= cap && !override) { outcome = { ok: false, error: "group-full", cap }; return; }
+            }
+          }
+          const isNew = !state.players.some((p: any) => p.id === pid);
+          if (isNew && state.players.length >= MAX_PLAYERS) { outcome = { ok: false, error: "roster-full", cap: MAX_PLAYERS }; return; }
+          const i = state.players.findIndex((p: any) => p.id === pid);
+          if (i >= 0) state.players[i] = { ...state.players[i], gid: golferId, name: g.name.slice(0, 24), ...(group != null ? { group } : {}) };
+          else state.players.push({ id: pid, gid: golferId, name: g.name.slice(0, 24), hcp: 0, hcpSet: false, group: group ?? "1", src: "staff" });
+          outcome = { ok: true, pid, group: group ?? null };
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!outcome.ok) return Response.json(outcome, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json(outcome, { headers: nos });
+      }
+
+      // A.2h — REMOVE a golfer from their playing group (back to the pool). Membership only: this does NOT
+      // revoke scoring access (that is the explicit `revoke-pass` operation). To keep the two cleanly
+      // separate and avoid orphaning an active pass, a member holding an active pass (or recorded scores)
+      // must have the pass revoked first; this operation only moves an un-passed, unscored member to the pool.
+      if (seg === "remove-member" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const pid = store.claimInfo(golferId)?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
+        const info = store.claimInfo(golferId);
+        if (info && info.pid === pid && !info.revoked) return Response.json({ ok: false, error: "has-pass", note: "revoke the scoring pass first" }, { status: 409, headers: nos });
+        const stateNow = await this.ctx.storage.get<any>("state");
+        if (stateNow?.scores?.[pid] && Object.keys(stateNow.scores[pid]).length) return Response.json({ ok: false, error: "scored", note: "this golfer has scores — keep them in a group" }, { status: 409, headers: nos });
+        const res = await this.mutateState((state) => { state.players = (state.players || []).filter((p: any) => p.id !== pid); });
+        if (res && !res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        if (res) this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, changed: true }, { headers: nos });
+      }
+
+      // A.2h — ISSUE scoring passes (credentials) for playing-group members. Explicit staff action, separate
+      // from membership. Target a single golfer, a whole group, or all members. Members that already hold an
+      // active pass are skipped (idempotent). This is the ONLY way membership turns into scoring access.
+      if (seg === "issue-passes" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const code = String(b.code || "");
+        const state = await this.ctx.storage.get<any>("state");
+        const players: any[] = state?.players || [];
+        const claimByPid = new Map<string, any>(); for (const r of store.assignedClaims()) claimByPid.set(r.pid, r);
+        const gidOf = (p: any) => p.gid ? String(p.gid) : (claimByPid.get(p.id)?.golferId ?? null);
+        const targets = players.filter((p) => {
+          const gid = gidOf(p); if (!gid) return false;
+          if (b.golferId) return gid === String(b.golferId);
+          if (b.group != null && String(b.group) !== "") return String(p.group ?? "") === String(b.group);
+          return true;
+        });
+        let issued = 0; const now = Date.now();
+        for (const p of targets) {
+          const gid = gidOf(p); if (!gid) continue;
+          const info = store.claimInfo(gid);
+          if (info && info.pid === p.id && !info.revoked) continue; // already has an active pass
+          const r = await store.issueClaim(gid, p.id, now, { adminKey: this.env.ADMIN_KEY, code });
+          if (r.ok) issued++;
+        }
+        return Response.json({ ok: true, issued }, { headers: nos });
+      }
+
+      // A.2h — REVOKE a golfer's scoring pass (kill scoring + GPS access) WITHOUT removing them from the
+      // playing group. The explicit, authorized counterpart to membership removal: distinct operations.
+      if (seg === "revoke-pass" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const info = store.claimInfo(golferId);
+        if (!info || !info.pid) return Response.json({ ok: true, changed: false, note: "no-pass" }, { headers: nos });
+        if (!info.revoked) store.revokeClaimRotate(golferId);
+        await this.purgePlayer(info.pid);
+        this.broadcast({ type: "posClear", id: info.pid });
+        return Response.json({ ok: true, changed: true }, { headers: nos });
+      }
+
       // F4 — set/correct golfers' handicaps (staff), individual or BULK. Marks hcpSet:true so the value is
       // an explicit staff-entered handicap, not a default. Handicaps are entered by staff for THIS outing;
       // nothing is fabricated and no official index is invented. Reuses the existing scoring model: once set,

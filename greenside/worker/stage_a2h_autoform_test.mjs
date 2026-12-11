@@ -98,6 +98,65 @@ async function run() {
     ok(sc.members.some((m) => m.name === "B1") && sc.members.filter((m) => ["B1", "B2", "B3", "B4"].includes(m.name)).length === 4, "5: once promoted, the group auto-forms its playing group");
   }
 
+  // ---- 6) membership vs credentials: place (no pass) -> issue-passes -> revoke-pass (member stays) ----
+  {
+    const code = await setup(owner, org);
+    await J(await addGroup(owner, org, code, "Hawks", ["H1", "H2", "H3", "H4"]));
+    await J(await addIndiv(owner, org, code, "Pooler"));
+    let sc = await scoring(owner, org, code);
+    const poolGid = sc.pool.find((p) => p.name === "Pooler").golferId;
+    // place the individual into a NEW group (membership only — no pass)
+    ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/place`, owner, { golferId: poolGid, group: "2" }))).ok, "6: place a pool golfer into a group (membership)");
+    sc = await scoring(owner, org, code);
+    ok(sc.members.some((m) => m.name === "Pooler") && !sc.pool.some((p) => p.name === "Pooler"), "6: placed golfer is now a member, out of the pool");
+    ok(sc.members.every((m) => m.pass.issued === false), "6: placement issued NO scoring pass");
+    // issue passes for ALL members
+    const iss = await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, owner, { all: true, code }));
+    ok(iss.ok && iss.issued === 5, "6: issue-passes mints a credential for each of the 5 members");
+    sc = await scoring(owner, org, code);
+    ok(sc.members.every((m) => m.pass.issued === true), "6: all members now hold an issued pass");
+    const cards = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, { code }));
+    ok(cards.ok && cards.cards.length === 5, "6: 5 printable passes now exist");
+    // revoke one golfer's pass — they STAY in the group, pass gone
+    const h1 = sc.members.find((m) => m.name === "H1").golferId;
+    ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/revoke-pass`, owner, { golferId: h1 }))).ok, "6: revoke-pass succeeds");
+    sc = await scoring(owner, org, code);
+    const h1m = sc.members.find((m) => m.name === "H1");
+    ok(h1m && h1m.pass.issued === false && h1m.pass.revoked === true, "6: revoked golfer stays a member but loses pass access (revoke != unassign)");
+  }
+
+  // ---- 7) remove-member moves an un-passed member to the pool; a passed member is protected ----
+  {
+    const code = await setup(owner, org);
+    await J(await addGroup(owner, org, code, "Eagles", ["E1", "E2", "E3", "E4"]));
+    let sc = await scoring(owner, org, code);
+    const e1 = sc.members.find((m) => m.name === "E1").golferId;
+    ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/remove-member`, owner, { golferId: e1 }))).ok, "7: an un-passed member can be moved to the pool");
+    sc = await scoring(owner, org, code);
+    ok(sc.pool.some((p) => p.name === "E1") && !sc.members.some((m) => m.name === "E1"), "7: removed member is back in the pool");
+    // issue a pass to E2, then removing them is refused (must revoke first) — keeps revoke/remove distinct
+    const e2 = sc.members.find((m) => m.name === "E2").golferId;
+    await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, owner, { golferId: e2, code }));
+    const rm = await J(await post(`/api/org/${org}/outing/${code}/scoring/remove-member`, owner, { golferId: e2 }));
+    ok(rm.ok === false && rm.error === "has-pass", "7: a member holding a pass cannot be silently removed (revoke first)");
+  }
+
+  // ---- 8) moving a member between groups does NOT rotate a valid pass ----
+  {
+    const code = await setup(owner, org);
+    await J(await addGroup(owner, org, code, "Movers", ["V1", "V2", "V3", "V4"]));
+    let sc = await scoring(owner, org, code);
+    await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, owner, { all: true, code }));
+    // capture V1's printable secret, move V1 to a new group, re-capture — must be identical
+    const before = (await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, { code }))).cards.find((c) => c.name === "V1").secret;
+    const v1 = sc.members.find((m) => m.name === "V1").golferId;
+    await J(await post(`/api/org/${org}/outing/${code}/scoring/place`, owner, { golferId: v1, group: "9" }));
+    const after = (await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, { code }))).cards.find((c) => c.name === "V1").secret;
+    ok(before && before === after, "8: moving a member to another group preserves their pass (no credential rotation)");
+    sc = await scoring(owner, org, code);
+    ok(sc.members.find((m) => m.name === "V1").group === "9", "8: the move took effect");
+  }
+
   console.log(`\nA.2h auto-form: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);

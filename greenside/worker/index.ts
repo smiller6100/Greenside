@@ -2061,7 +2061,7 @@ export default {
     // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
     // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
     // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
-    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name))?$/);
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name|place|remove-member|issue-passes|revoke-pass))?$/);
     if (oscore) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
