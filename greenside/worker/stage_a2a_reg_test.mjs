@@ -185,20 +185,37 @@ async function run() {
   // one-to-one pid
   const rk2 = await call("K1", "create", { idemKey: "c2", mgmtSecret: "m2", golfers: [golfer("Other")], signupSecret: sK });
   ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P1" })).error === "pid_taken", "F4: a pid already assigned to another golfer cannot be reused");
-  // redeem: wrong secret; recovery-safe redemption (A.2d #9 — re-presenting the SAME valid secret returns
-  // the SAME pid so a lost response never strands the golfer; single-use is enforced by sk mint-once at the
-  // GolfRound layer, NOT by rejecting a repeat redeem). First redemption reports firstUse:true, repeats false.
-  ok(!(await call("K1", "claim.redeem", { golferId: gid, secret: "nope" })).ok, "F4: wrong claim secret rejected");
+  // redeem: wrong secret; CLIENT-BOUND single-use recovery (A.2d/F1). A claim secret alone is not a bearer
+  // credential: the first redemption BINDS the claiming device's recovery secret; only that device recovers,
+  // and a different device presenting a copied QR (different recovery secret) is refused `already_claimed`.
+  const recA = "dev-recovery-aaaaaaaaaaaaaaaaaaaa";
+  const recB = "dev-recovery-bbbbbbbbbbbbbbbbbbbb";
+  ok(!(await call("K1", "claim.redeem", { golferId: gid, secret: "nope", recovery: recA })).ok, "F4: wrong claim secret rejected");
+  ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: "short" })).reason === "no_recovery", "F1: a redemption with no device recovery secret is rejected");
+  // concurrent first redemption from two devices → exactly one binds, the other is refused (no second slot)
   const [rA, rB] = await Promise.all([
-    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
-    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
+    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: recA }),
+    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: recB }),
   ]);
-  ok([rA, rB].every((r) => r.ok && r.pid === "P1") && [rA, rB].filter((r) => r.firstUse === true).length === 1, "F4/A.2d: concurrent redemption is recovery-safe — same pid, exactly one firstUse");
-  const rReuse = await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret });
-  ok(rReuse.ok && rReuse.pid === "P1" && rReuse.firstUse === false, "F4/A.2d: re-presenting a used claim still returns the same pid (recovery), firstUse:false");
+  const winners = [rA, rB].filter((r) => r.ok && r.firstUse === true);
+  const losers = [rA, rB].filter((r) => !r.ok && r.reason === "already_claimed");
+  ok(winners.length === 1 && losers.length === 1 && winners[0].pid === "P1", "F1: concurrent first redemption — exactly one device binds, the other is refused as already_claimed");
+  const boundRec = winners[0] === rA ? recA : recB;
+  const otherRec = boundRec === recA ? recB : recA;
+  // the BOUND device recovers the same pid (reload / lost response / interrupted issuance) — firstUse:false
+  const rRecover = await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: boundRec });
+  ok(rRecover.ok && rRecover.pid === "P1" && rRecover.firstUse === false, "F1: the bound device recovers the same pid (legitimate recovery), firstUse:false");
+  // a DIFFERENT device replaying the SAME valid claim QR is refused — no bearer replay, no sk disclosed
+  ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: otherRec })).reason === "already_claimed", "F1: a copied QR on another device cannot retrieve the credential (replay refused)");
+  // reissue clears the binding + bumps the generation (old card stops working); a fresh device may bind
+  const re = await call("K1", "claim.reissue", { golferId: gid });
+  ok(re.ok && re.secret !== issued.secret && re.gen === issued.gen + 1, "F1: reissue mints a new pass secret and bumps the generation");
+  ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: boundRec })).reason === "bad_secret", "F1: the old pass secret no longer redeems after reissue");
+  const rRebind = await call("K1", "claim.redeem", { golferId: gid, secret: re.secret, recovery: otherRec });
+  ok(rRebind.ok && rRebind.pid === "P1" && rRebind.firstUse === true, "F1: after reissue a fresh device binds the new pass to the same pid");
   // cross-golfer scope
   const issued2 = await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" });
-  ok(!(await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued.secret })).ok, "F4: golfer A's secret cannot redeem golfer B's slot");
+  ok(!(await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued.secret, recovery: recA })).ok, "F4: golfer A's secret cannot redeem golfer B's slot");
   // waitlisted golfer is not eligible
   const sKw = await openEvent("K2", { capacity: 1, waitlist: true });
   await call("K2", "create", { idemKey: "f", mgmtSecret: "mf", golfers: [golfer("Full")], signupSecret: sKw });
@@ -206,7 +223,7 @@ async function run() {
   ok((await call("K2", "claim.issue", { golferId: wlReg.golferIds[0], pid: "PX" })).error === "not_eligible", "F4: a waitlisted golfer cannot be issued a claim");
   // cancelled registration: claim revoked on cancel, and reissue blocked
   await call("K1", "cancel", { regId: rk2.regId });
-  ok((await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued2.secret })).reason === "revoked", "F4: cancelling a registration revokes its golfers' claims");
+  ok((await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued2.secret, recovery: recA })).reason === "revoked", "F4: cancelling a registration revokes its golfers' claims");
   ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" })).error === "not_eligible", "F4: a cancelled registration's golfer cannot be re-issued a claim (no resurrection)");
 
   // ===== A.2d review F3: strict FIFO, no-queue-bypass, promoteNext no-skip, audit =====

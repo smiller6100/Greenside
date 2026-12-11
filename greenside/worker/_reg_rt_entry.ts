@@ -51,7 +51,8 @@ export class RegTestDO implements DurableObject {
       case "promoteNext": return Response.json(this.store.promoteNext());
       case "claim.issue": return Response.json(await this.store.issueClaim(a.golferId, a.pid ?? null, now, { adminKey: a.adminKey, code: a.code, reissue: !!a.reissue }));
       case "claim.revoke": this.store.revokeClaim(a.golferId); return Response.json({ ok: true });
-      case "claim.redeem": return Response.json(await this.store.redeemClaim(a.golferId, String(a.secret || ""), now));
+      case "claim.redeem": return Response.json(await this.store.redeemClaim(a.golferId, String(a.secret || ""), String(a.recovery || ""), now));
+      case "claim.reissue": return Response.json(await this.store.reissueClaim(a.golferId, now, { adminKey: a.adminKey, code: a.code }));
       case "claim.info": return Response.json(this.store.claimInfo(a.golferId));
       case "claim.assigned": return Response.json({ rows: this.store.assignedClaims() });
       case "purgeContact": return Response.json({ n: this.store.purgeContact() });

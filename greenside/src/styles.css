@@ -1929,3 +1929,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .od-nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 12px; }
 .od-navbtn { background: rgba(15,90,55,.06); color: var(--pine); border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .od-navbtn:hover { background: rgba(15,90,55,.12); }
+
+/* A.2d review — handicap / claimed-status / warnings in the scoring panel */
+.rm-count.warn b { color: var(--brass); }
+.sa-warn { display: flex; align-items: center; gap: 7px; background: rgba(176,124,42,.09); color: var(--brass); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font-size: 12.5px; margin-bottom: 10px; }
+.sa-rowctl { display: flex; align-items: center; gap: 5px; }
+.sa-hcp { width: 46px; text-align: center; font: inherit; font-size: 12.5px; padding: 5px 4px; border: 1px solid var(--line); border-radius: 8px; }
+.sa-needhcp { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(176,124,42,.14); color: var(--brass); font-weight: 700; font-size: 12px; }
+.sa-tag { display: inline-block; margin-left: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--mut); border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; vertical-align: middle; }
+.sa-tag.on { color: var(--pine); border-color: rgba(15,90,55,.3); background: rgba(15,90,55,.06); }

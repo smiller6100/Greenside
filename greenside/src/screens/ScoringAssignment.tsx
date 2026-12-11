@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, UserPlus, UserMinus, Shuffle, Printer, AlertTriangle, Flag } from "lucide-react";
+import { Users, UserPlus, UserMinus, Shuffle, Printer, AlertTriangle, Flag, RefreshCw, Check } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
 // Stage A.2d — staff SCORING ASSIGNMENT + printable claim cards. Assign registered golfers to playing
@@ -8,7 +8,7 @@ import { authHeaders, getAccount } from "../lib/account";
 // explicit confirmation, and print per-golfer / per-group / bulk scoring-pass cards. Each card carries an
 // opaque claim link — never the scoring code — that redeems to a single scoring credential on tap.
 
-interface Assignment { golferId: string; pid: string; name: string; gen: number; group: string | null; onRoster: boolean; scored: boolean }
+interface Assignment { golferId: string; pid: string; name: string; gen: number; group: string | null; onRoster: boolean; scored: boolean; claimed: boolean; hcp: number | null; hcpSet: boolean }
 interface RegGolfer { id: string; name: string }
 
 export default function ScoringAssignment({ orgId, code }: { orgId: string; code: string }) {
@@ -19,6 +19,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [groupInput, setGroupInput] = useState<Record<string, string>>({});
+  const [hcpInput, setHcpInput] = useState<Record<string, string>>({});
   const [confirmFill, setConfirmFill] = useState(false);
   const [cards, setCards] = useState<{ cards: any[]; pub: string | null; outingName: string | null; courseName: string | null } | null>(null);
   const seqRef = useRef(0);
@@ -67,6 +68,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const assignedIds = new Set(assigned.map((a) => a.golferId));
   const unassigned = registered.filter((g) => !assignedIds.has(g.id));
   const groups = Array.from(new Set(assigned.map((a) => a.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
+  const needHcp = assigned.filter((a) => !a.hcpSet).length;
+  const oversized = groups.filter((g) => g !== "—" && assigned.filter((a) => (a.group || "—") === g).length > 4);
 
   const doAssign = async (golferId: string) => {
     const group = (groupInput[golferId] || "").trim() || undefined;
@@ -86,6 +89,18 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     const d = await op("claim-cards", {});
     if (d) setCards({ cards: d.cards || [], pub: d.pub, outingName: d.outingName, courseName: d.courseName });
   };
+  const setHcp = async (golferId: string) => {
+    const raw = (hcpInput[golferId] ?? "").trim();
+    if (raw === "") return;
+    const h = Number(raw);
+    if (!isFinite(h) || h < 0 || h > 54) { flash("Handicap must be 0–54."); return; }
+    const d = await op("set-hcp", { updates: [{ golferId, hcp: h }] });
+    if (d && d.set) { flash("Handicap saved."); setHcpInput((s) => { const n = { ...s }; delete n[golferId]; return n; }); load(); }
+  };
+  const doReissue = async (a: Assignment) => {
+    const d = await op("reissue", { golferId: a.golferId });
+    if (d) { flash(d.rotated ? "Pass reissued — the old device is locked out." : "New pass issued."); load(); }
+  };
 
   if (loadState === "loading") return <div className="rm-loading">Loading groups…</div>;
   if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
@@ -98,6 +113,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           <span className="rm-count"><b>{assigned.length}</b> assigned</span>
           <span className="rm-count"><b>{unassigned.length}</b> unassigned</span>
           <span className="rm-count"><b>{groups.filter((g) => g !== "—").length}</b> groups</span>
+          {needHcp > 0 && <span className="rm-count warn"><b>{needHcp}</b> need handicap</span>}
         </div>
         {canManage && (
           <div className="sa-actions">
@@ -109,10 +125,11 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       {msg && <div className="sa-msg">{msg}</div>}
       {confirmFill && (
         <div className="rm-confirm">
-          Place all {unassigned.length} unassigned golfer{unassigned.length === 1 ? "" : "s"} into groups of 4? Already-assigned golfers keep their group.
+          This will place the {unassigned.length} unassigned golfer{unassigned.length === 1 ? "" : "s"} into about {Math.ceil(unassigned.length / 4)} new group{Math.ceil(unassigned.length / 4) === 1 ? "" : "s"} of 4, continuing after your existing groups. Already-assigned golfers keep their group — nothing is moved.
           <div className="rm-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div>
         </div>
       )}
+      {oversized.length > 0 && <div className="sa-warn"><AlertTriangle size={14} /> Group{oversized.length === 1 ? "" : "s"} {oversized.join(", ")} {oversized.length === 1 ? "has" : "have"} more than 4 golfers.</div>}
 
       {!canManage && <p className="cm-help" style={{ marginTop: 4 }}>You can view assignments. Managing groups and passes needs manager access.</p>}
 
@@ -137,8 +154,17 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
               <div className="sa-grouphd"><Flag size={13} /> {grp === "—" ? "Ungrouped" : `Group ${grp}`} <span>{assigned.filter((a) => (a.group || "—") === grp).length}</span></div>
               {assigned.filter((a) => (a.group || "—") === grp).map((a) => (
                 <div className="sa-row" key={a.golferId}>
-                  <span className="sa-name">{a.name}{a.scored && <em className="sa-scored" title="Has recorded scores"> scoring</em>}</span>
-                  {canManage && <button className="rm-ic danger" disabled={busy} aria-label={`Unassign ${a.name}`} title={a.scored ? "Unassign (scores kept)" : "Unassign"} onClick={() => doUnassign(a)}><UserMinus size={16} /></button>}
+                  <span className="sa-name">{a.name}
+                    {a.scored && <em className="sa-scored" title="Has recorded scores"> scoring</em>}
+                    <span className={`sa-tag ${a.claimed ? "on" : ""}`} title={a.claimed ? "Scoring pass opened on a device" : "Pass not opened yet"}>{a.claimed ? "pass active" : "not opened"}</span>
+                  </span>
+                  {canManage && (<span className="sa-rowctl">
+                    <input className="sa-hcp" inputMode="decimal" placeholder={a.hcpSet ? String(a.hcp) : "hcp"} aria-label={`Handicap for ${a.name}`} value={hcpInput[a.golferId] ?? ""} onChange={(e) => setHcpInput((s) => ({ ...s, [a.golferId]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 4) }))} onKeyDown={(e) => { if (e.key === "Enter") setHcp(a.golferId); }} />
+                    {(hcpInput[a.golferId] ?? "") !== "" ? <button className="rm-ic" disabled={busy} aria-label={`Save handicap for ${a.name}`} title="Save handicap" onClick={() => setHcp(a.golferId)}><Check size={16} /></button>
+                      : !a.hcpSet && <span className="sa-needhcp" title="Handicap not set">!</span>}
+                    {a.claimed && <button className="rm-ic" disabled={busy} aria-label={`Reissue pass for ${a.name}`} title="Reissue pass (lost device)" onClick={() => doReissue(a)}><RefreshCw size={15} /></button>}
+                    <button className="rm-ic danger" disabled={busy} aria-label={`Unassign ${a.name}`} title={a.scored ? "Unassign (scores kept)" : "Unassign"} onClick={() => doUnassign(a)}><UserMinus size={16} /></button>
+                  </span>)}
                 </div>
               ))}
             </div>

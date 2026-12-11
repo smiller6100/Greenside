@@ -75,6 +75,14 @@ try {
   await page.waitForTimeout(800);
   const groupCount = await page.$$eval(".sa-group", (n) => n.length);
   ok(groupCount >= 2, "auto-fill places everyone into groups");
+  // F4 — handicaps unset after assignment: the panel flags how many need one
+  ok(await page.$(".rm-count.warn"), "the panel flags golfers who still need a handicap");
+  // set one handicap via the inline control
+  const firstHcp = page.locator(".sa-group .sa-row .sa-hcp").first();
+  await firstHcp.fill("10");
+  await page.locator(".sa-group .sa-row button[aria-label^='Save handicap']").first().evaluate((el) => el.click());
+  await page.waitForTimeout(500);
+  ok(await page.$(".sa-tag"), "each assigned golfer shows a pass status (not opened / pass active)");
   await page.evaluate(() => document.getElementById("od-groups")?.scrollIntoView({ block: "start" }));
   await page.waitForTimeout(300);
   await page.screenshot({ path: "/tmp/a2d_desktop_groups.png" });

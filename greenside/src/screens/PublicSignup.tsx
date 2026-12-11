@@ -73,11 +73,25 @@ export default function PublicSignup() {
     let dead = false;
     (async () => {
       try {
-        const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId }) });
+        // F1 — device-bound single-use recovery. Generate a strong recovery secret ON THIS DEVICE and
+        // persist it BEFORE the first redemption, keyed by golfer. The first redemption binds this device;
+        // only this device can recover the credential later (reload / lost response), and a copied QR on
+        // another device is refused. The key survives reloads so recovery works; it never leaves as plaintext
+        // except to the server over TLS.
+        const recKey = `gs:claimrec:${route.orgId}:${route.golferId}`;
+        let recovery = "";
+        try { recovery = localStorage.getItem(recKey) || ""; } catch { /* */ }
+        if (!recovery) {
+          const buf = new Uint8Array(32); crypto.getRandomValues(buf);
+          recovery = Array.from(buf, (x) => x.toString(16).padStart(2, "0")).join("");
+          try { localStorage.setItem(recKey, recovery); } catch { /* storage blocked — recovery still works within this load */ }
+        }
+        const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId, recovery }) });
         const d: any = await r.json();
         if (dead) return;
         if (!d.ok) {
-          const msg = d.reason === "revoked" ? "This scoring pass has been turned off by the organizers."
+          const msg = d.reason === "already_claimed" ? "This scoring pass is already set up on another device. If that device was lost, ask an organizer to reissue your pass."
+            : d.reason === "revoked" ? "This scoring pass has been turned off by the organizers."
             : d.reason === "not_eligible" ? "This registration is no longer active."
             : d.reason === "bad_secret" || r.status === 403 ? "This scoring pass isn't valid. Ask an organizer for a new one."
             : "We couldn't open your scoring pass. Please try again.";
@@ -89,7 +103,8 @@ export default function PublicSignup() {
           localStorage.setItem(`gs:claimed:${d.code}`, "1");
           localStorage.setItem(`gs:sk:${d.code}:${d.pid}`, d.sk);
         } catch { /* storage unavailable — the Start button still navigates */ }
-        try { history.replaceState(null, "", location.pathname + location.search + `#/claim/${route.orgId}/${route.pub}/ok`); } catch { /* */ }
+        // The claim secret in the URL is NO LONGER a bearer credential (the device binding gates it), so the
+        // link is left intact: a reload simply re-redeems idempotently (same device → same sk).
         setClaim({ phase: "ready", name: d.name, group: d.group ?? null, outing: d.outingName ?? null, course: d.courseName ?? null, code: d.code });
         setLoading(false);
       } catch { if (!dead) { setClaim({ phase: "error", msg: "Network error — please try again." }); setLoading(false); } }

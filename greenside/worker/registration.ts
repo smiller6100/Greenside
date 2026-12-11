@@ -104,8 +104,12 @@ async function hmacSha256(key: string, msg: string): Promise<Uint8Array> {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)));
 }
+// Deterministic SIGNUP-link secret: HMAC(envKey, "signup":orgId:code:nonce). The explicit "signup" domain
+// tag separates it from the scoring-claim domain ("claim":…) so the two can never collide even if their
+// other inputs coincided. Inputs are fixed-charset (orgId [A-Za-z0-9_-], code [A-Z0-9], numeric nonce),
+// so ":" is an unambiguous separator (no field can contain it → no canonicalization ambiguity).
 export async function deriveSignupSecret(adminKey: string, orgId: string, code: string, nonce: number): Promise<string> {
-  return b64url(await hmacSha256(adminKey, `${orgId}:${code}:${nonce}`));
+  return b64url(await hmacSha256(adminKey, `signup:${orgId}:${code}:${nonce}`));
 }
 // A.2d — deterministic scoring-CLAIM secret: HMAC(envKey, "claim":code:golferId:generation). Lets staff
 // (re)generate printable claim cards and reissue a lost card (bump the generation), without storing any
@@ -255,7 +259,8 @@ export class RegStore {
       CREATE TABLE IF NOT EXISTS claim (
         golfer_id TEXT PRIMARY KEY, reg_id TEXT NOT NULL, pid TEXT,
         secret_hash TEXT, gen INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0,
-        revoked INTEGER NOT NULL DEFAULT 0, used_at INTEGER, created_at INTEGER NOT NULL
+        revoked INTEGER NOT NULL DEFAULT 0, used_at INTEGER, created_at INTEGER NOT NULL,
+        bound_hash TEXT
       );
       CREATE UNIQUE INDEX IF NOT EXISTS claim_pid ON claim(pid) WHERE pid IS NOT NULL;
       CREATE TABLE IF NOT EXISTS idem (
@@ -267,6 +272,16 @@ export class RegStore {
         detail TEXT, created_at INTEGER NOT NULL
       );
     `);
+    // Defensive forward-compat: add columns that older runtime-created tables may lack (no deployed
+    // tables exist for A.2d, but this keeps a dev-created claim table consistent). ADD COLUMN is cheap
+    // and idempotent-guarded; it is NOT a Wrangler migration (purely in-DO SQLite DDL).
+    this.addColumnIfMissing("claim", "bound_hash", "TEXT");
+  }
+  private addColumnIfMissing(table: string, col: string, decl: string): void {
+    try {
+      const cols = this.sql.exec(`PRAGMA table_info(${table})`).toArray() as any[];
+      if (!cols.some((c) => c.name === col)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
+    } catch { /* table absent or ALTER unsupported — CREATE TABLE above already carries the column */ }
   }
 
   // ---- config -------------------------------------------------------------------------------
@@ -729,40 +744,76 @@ export class RegStore {
     const r = this.sql.exec("SELECT g.id AS id, g.reg_id AS reg_id, g.name AS name, reg.status AS status FROM golfer g JOIN registration reg ON reg.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
     return r ? { id: r.id, regId: r.reg_id, name: r.name, status: r.status as RegStatus } : null;
   }
-  claimInfo(golferId: RowId): { pid: string | null; gen: number; used: boolean; revoked: boolean } | null {
-    const c = this.sql.exec("SELECT pid,gen,used,revoked FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
-    return c ? { pid: c.pid ?? null, gen: Number(c.gen || 1), used: !!Number(c.used), revoked: !!Number(c.revoked) } : null;
+  claimInfo(golferId: RowId): { pid: string | null; gen: number; used: boolean; revoked: boolean; bound: boolean } | null {
+    const c = this.sql.exec("SELECT pid,gen,used,revoked,bound_hash FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
+    return c ? { pid: c.pid ?? null, gen: Number(c.gen || 1), used: !!Number(c.used), revoked: !!Number(c.revoked), bound: c.bound_hash != null } : null;
   }
   // All current scoring assignments for registered golfers (for printable claim cards). Includes the
   // golfer name + the generation so the Worker can re-derive each secret; NEVER returns a secret.
-  assignedClaims(): { golferId: RowId; pid: string; gen: number; name: string; regId: RowId; status: RegStatus }[] {
+  assignedClaims(): { golferId: RowId; pid: string; gen: number; name: string; regId: RowId; status: RegStatus; bound: boolean }[] {
     return (this.sql.exec(
-      "SELECT c.golfer_id AS gid, c.pid AS pid, c.gen AS gen, g.name AS name, c.reg_id AS reg_id, r.status AS status " +
+      "SELECT c.golfer_id AS gid, c.pid AS pid, c.gen AS gen, g.name AS name, c.reg_id AS reg_id, r.status AS status, c.bound_hash AS bh " +
       "FROM claim c JOIN golfer g ON g.id=c.golfer_id JOIN registration r ON r.id=c.reg_id WHERE c.pid IS NOT NULL AND c.revoked=0 ORDER BY g.seq,g.created_at").toArray() as any[])
-      .map((r) => ({ golferId: r.gid, pid: r.pid, gen: Number(r.gen || 1), name: r.name, regId: r.reg_id, status: r.status as RegStatus }));
+      .map((r) => ({ golferId: r.gid, pid: r.pid, gen: Number(r.gen || 1), name: r.name, regId: r.reg_id, status: r.status as RegStatus, bound: r.bh != null }));
   }
 
-  // Redeem a claim secret (A.2d). Validates scope + not-revoked + CURRENT eligibility (golfer still
-  // registered, pid non-null) and the secret hash, then returns the bound pid for the CALLER (GolfRound)
-  // to mint-or-return the scoring sk (mint-once, no overwrite). RECOVERY-SAFE: it does NOT reject an
-  // already-used claim — re-presenting the SAME valid secret returns the same pid, so a lost response /
-  // interrupted sk write never strands the golfer (GolfRound returns the already-minted sk). Single-use
-  // is enforced by sk mint-once (one claim ⇒ one sk, never a second slot). Records first-use time.
-  async redeemClaim(golferId: RowId, presentedSecret: string, now: number):
-    Promise<{ ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" }> {
-    const presentedHash = await sha256Hex(presentedSecret);
-    let result!: { ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" };
+  // Reissue a scoring pass (A.2d / F2): bump the generation (a NEW secret — the old card stops working),
+  // CLEAR the device binding and the used flag, and un-revoke. This makes the pass claimable again by a
+  // fresh device. The CALLER (GolfRound) is responsible for rotating any already-minted sk and
+  // invalidating live sockets, and for preserving the player's scores. Used for: lost/compromised-device
+  // recovery (claimed pass) and re-opening an unclaimed pass. Scores (keyed by pid) are untouched here.
+  async reissueClaim(golferId: RowId, now: number, opts: { adminKey?: string; code?: string } = {}):
+    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" }> {
+    const pre = this.sql.exec("SELECT c.pid AS pid, c.gen AS gen, r.status AS status FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
+    if (!pre) return { ok: false, error: "not_found" };
+    if (pre.status !== "registered") return { ok: false, error: "not_eligible" };
+    const gen = Number(pre.gen || 1) + 1;
+    const deterministic = !!(opts.adminKey && opts.code);
+    const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, gen) : genToken();
+    const hash = await sha256Hex(secret);
+    let result!: { ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" };
     this.storage.transactionSync(() => {
-      const c = this.sql.exec("SELECT c.pid AS pid, c.secret_hash AS sh, c.used AS used, c.revoked AS revoked, r.status AS status " +
+      const c = this.sql.exec("SELECT pid FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
+      if (!c) { result = { ok: false, error: "not_found" }; return; }
+      this.sql.exec("UPDATE claim SET secret_hash=?2, gen=?3, bound_hash=NULL, used=0, used_at=NULL, revoked=0 WHERE golfer_id=?1", golferId, hash, gen);
+      result = { ok: true, secret, gen, deterministic, pid: c.pid ?? null };
+    });
+    return result;
+  }
+
+  // Redeem a claim secret with CLIENT-BOUND single-use recovery (A.2d / F1). The claiming DEVICE generates
+  // a strong recovery secret, persists it, and sends it (raw, over TLS) with the claim secret. On the FIRST
+  // successful redemption the claim is BOUND to sha256(recovery). Thereafter:
+  //   • the SAME device (same recovery secret) recovers the SAME pid — safe for reload / lost response /
+  //     interrupted sk issuance;
+  //   • a DIFFERENT device presenting only a copied/photographed QR (any other recovery secret) is REJECTED
+  //     as `already_claimed` — the claim secret alone can no longer retrieve the credential (no bearer
+  //     replay), and no unrelated sk is ever disclosed.
+  // Concurrency: the bind is inside transactionSync, so of N devices racing the first redemption exactly
+  // one binds; the rest get `already_claimed`. The claim secret is ALWAYS required (defence in depth); the
+  // recovery proof decides bind vs recover vs replay.
+  async redeemClaim(golferId: RowId, presentedSecret: string, recoveryProof: string, now: number):
+    Promise<{ ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" | "no_recovery" | "already_claimed" }> {
+    if (!recoveryProof || recoveryProof.length < 16) return { ok: false, reason: "no_recovery" };
+    const presentedHash = await sha256Hex(presentedSecret);
+    const recoveryHash = await sha256Hex(recoveryProof);
+    let result!: { ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" | "no_recovery" | "already_claimed" };
+    this.storage.transactionSync(() => {
+      const c = this.sql.exec("SELECT c.pid AS pid, c.secret_hash AS sh, c.bound_hash AS bh, c.revoked AS revoked, r.status AS status " +
         "FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
       if (!c || !c.sh) { result = { ok: false, reason: "not_found" }; return; }
       if (Number(c.revoked)) { result = { ok: false, reason: "revoked" }; return; }
       if (!hashEq(c.sh, presentedHash)) { result = { ok: false, reason: "bad_secret" }; return; }
       if (c.status !== "registered") { result = { ok: false, reason: "not_eligible" }; return; } // cancelled/waitlisted
       if (c.pid == null || String(c.pid) === "") { result = { ok: false, reason: "no_pid" }; return; }
-      const firstUse = !Number(c.used);
-      if (firstUse) this.sql.exec("UPDATE claim SET used=1, used_at=?2 WHERE golfer_id=?1", golferId, now);
-      result = { ok: true, pid: String(c.pid), firstUse };
+      if (c.bh == null) { // first redemption — bind this device
+        this.sql.exec("UPDATE claim SET bound_hash=?2, used=1, used_at=?3 WHERE golfer_id=?1", golferId, recoveryHash, now);
+        result = { ok: true, pid: String(c.pid), firstUse: true };
+      } else if (hashEq(c.bh, recoveryHash)) { // same device — legitimate recovery
+        result = { ok: true, pid: String(c.pid), firstUse: false };
+      } else { // another device / different recovery secret — replay, refused
+        result = { ok: false, reason: "already_claimed" };
+      }
     });
     return result;
   }

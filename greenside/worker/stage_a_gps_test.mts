@@ -27,7 +27,7 @@ function makeSocket(label = "") {
 function makeRound(opts: any = {}) {
   const sockets: any[] = [];
   const storage = makeStorage();
-  storage._m.set("state", { outing: opts.outing !== false, orgId: opts.orgId || "", players: opts.players || [], scores: {} });
+  storage._m.set("state", { outing: opts.outing !== false, orgId: opts.orgId || "", regManaged: !!opts.regManaged, players: opts.players || [], scores: {} });
   if (opts.adminToken) storage._m.set("adminToken", opts.adminToken);
   const ctx: any = { storage, getWebSockets: () => sockets, acceptWebSocket: () => {} };
   const ro: any = new (GolfRound as any)(ctx, {});
@@ -59,15 +59,21 @@ async function run() {
     ok((await ctx.storage.get("pos:A"))?.lat === 43.1, "an authorized position is stored");
   }
 
-  // ---- A.2d condition 11: on a registration-managed ORG outing, ordinary (non-coordinator) self-join is
+  // ---- A.2d condition 11: on a REGISTRATION-MANAGED outing, ordinary (non-coordinator) self-join is
   // REFUSED — it mints no scoring slot and no sk, so no one can bypass the staff-managed roster/capacity
   // or claim an assigned pid by self-joining. The coordinator path and casual rounds are unchanged. ----
   {
-    const ctx = makeRound({ orgId: "o1" });
+    const ctx = makeRound({ orgId: "o1", regManaged: true });
     const a = await join(ctx, "A", "1");
-    ok(!a.sk && a.s._att()?.verified !== true, "A.2d: self-join on an org outing is refused (no credential)");
-    ok((await ctx.storage.get("sk:A")) == null, "A.2d: no sk is minted for a refused org self-join");
+    ok(!a.sk && a.s._att()?.verified !== true, "A.2d: self-join on a managed outing is refused (no credential)");
+    ok((await ctx.storage.get("sk:A")) == null, "A.2d: no sk is minted for a refused managed self-join");
     ok(ctx.storage._m.get("state").players.length === 0, "A.2d: refused self-join adds no scoring player");
+  }
+  // ---- A legacy org outing WITHOUT registration (not managed) keeps the Stage A self-join behavior. ----
+  {
+    const ctx = makeRound({ orgId: "o-legacy" });
+    const a = await join(ctx, "A", "1");
+    ok(a.sk && a.s._att()?.verified === true, "A.2d: a non-managed (legacy) org outing still allows self-join");
   }
 
   // ---- F1: identify NEVER issues a credential (no addPlayer => never verified) ----

@@ -1883,7 +1883,9 @@ export default {
       const b = await request.json<any>().catch(() => ({}));
       const orgId = String(b?.orgId || ""), pub = String(b?.pub || "");
       const golferId = String(b?.golferId || ""), secret = bearer || String(b?.secret || "");
+      const recovery = String(b?.recovery || ""); // device-generated single-use recovery secret (F1)
       if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || !golferId || golferId.length > 80 || !secret || secret.length > 200) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      if (!recovery || recovery.length < 16 || recovery.length > 200) return Response.json({ ok: false, reason: "no_recovery" }, { status: 400, headers: nostore });
       const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
       if (!pr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
       if (!publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
@@ -1891,7 +1893,7 @@ export default {
       const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
       const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
       if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
-      const rr = await grStub.fetch("https://do/reg/claim-redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ golferId, secret }) });
+      const rr = await grStub.fetch("https://do/reg/claim-redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ golferId, secret, recovery }) });
       const out: any = await rr.json();
       // On success, hand the client the round code so it can launch scoring (#/r/<code>). The code is not a
       // scoring credential — scoring is gated by the minted sk + roster membership + verified identity — so
@@ -2019,7 +2021,7 @@ export default {
     // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
     // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
     // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
-    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards))?$/);
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp))?$/);
     if (oscore) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

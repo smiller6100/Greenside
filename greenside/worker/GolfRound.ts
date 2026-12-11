@@ -146,7 +146,9 @@ export class GolfRound implements DurableObject {
         // F6 — the secret is DETERMINISTICALLY DERIVED from an env key + orgId + code + generation, so it
         // can be redisplayed later WITHOUT rotation, yet only its hash + the generation are stored (never
         // a secret at rest). Rotation bumps the generation (a new secret), invalidating old links.
-        return Response.json(await store.rotateSignupSecret(this.env.ADMIN_KEY, selfOrgId, String(b.code || "")));
+        const rot = await store.rotateSignupSecret(this.env.ADMIN_KEY, selfOrgId, String(b.code || ""));
+        await this.markManaged(); // F5 — opening signup makes this outing registration-managed (sticky)
+        return Response.json(rot);
       }
       // F6 — authorized REDISPLAY of the current signup link's secret, without rotating it. Re-derives
       // from the env key + current generation; returns nothing if signup is closed or not derivable.
@@ -326,16 +328,25 @@ export class GolfRound implements DurableObject {
         if (!g) return Response.json({ ok: false, error: "no-golfer" }, { status: 404, headers: nos });
         if (g.status !== "registered") return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: nos });
         const group = b.group != null ? String(b.group).slice(0, 24) : undefined;
+        // F3 — DETERMINISTIC pid derived from the (stable, unique) golferId. Two concurrent assigns of the
+        // same golfer therefore converge on the SAME pid, so they can never create duplicate scoring players
+        // or orphan a slot; and a re-assign after a crash/unassign always re-attaches the same pid (scores
+        // preserved). The claim is issued FIRST (SQL txn); the player upsert is idempotent (find-or-insert),
+        // so the SQL+KV sequence is recoverable by simply re-running assign — no partial state survives.
         const prior = store.claimInfo(golferId);
-        const pid = prior?.pid || ("gp_" + crypto.randomUUID().replace(/-/g, "").slice(0, 18));
+        const pid = prior?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
         const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
         if (!issued.ok) return Response.json({ ok: false, error: issued.error }, { status: 409, headers: nos });
         const state = await this.ctx.storage.get<any>("state");
         if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
         state.players = state.players || [];
+        state.regManaged = true; // F5 — a scoring assignment makes this outing registration-managed (sticky)
         const i = state.players.findIndex((p: any) => p.id === pid);
+        // F4 — a newly assigned golfer's handicap is UNSET (hcpSet:false), never a silent "verified 0". Net
+        // scoring treats it as provisional until staff set a real value (see set-hcp); gross is unaffected.
+        // A re-assign keeps whatever handicap was already set.
         if (i >= 0) state.players[i] = { ...state.players[i], name: g.name.slice(0, 24), ...(group != null ? { group } : {}) };
-        else state.players.push({ id: pid, name: g.name.slice(0, 24), hcp: 0, ...(group ? { group } : {}) });
+        else state.players.push({ id: pid, name: g.name.slice(0, 24), hcp: 0, hcpSet: false, ...(group ? { group } : {}) });
         await this.ctx.storage.put("state", state);
         this.broadcast({ type: "state", state });
         return Response.json({ ok: true, pid, gen: issued.gen, group: group ?? null, secret: issued.secret, deterministic: issued.deterministic }, { headers: nos });
@@ -350,7 +361,9 @@ export class GolfRound implements DurableObject {
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         const golferId = String(b.golferId || "");
         const info = store.claimInfo(golferId);
-        if (!info || !info.pid) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
+        // Idempotent: a missing claim, no pid, OR an already-revoked claim is treated as not-assigned, so a
+        // repeated unassign (or a retry after a lost response) is a harmless no-op (F3).
+        if (!info || !info.pid || info.revoked) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
         const pid = info.pid;
         const state = await this.ctx.storage.get<any>("state");
         const scored = !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
@@ -367,6 +380,35 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, changed: true, kept: true, scored: true }, { headers: nos });
       }
 
+      // F4 — set/correct golfers' handicaps (staff), individual or BULK. Marks hcpSet:true so the value is
+      // an explicit staff-entered handicap, not a default. Handicaps are entered by staff for THIS outing;
+      // nothing is fabricated and no official index is invented. Reuses the existing scoring model: once set,
+      // net/gross standings compute exactly as for a legacy round.
+      if (seg === "set-hcp" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
+        if (!updates.length) return Response.json({ ok: false, error: "no-updates" }, { status: 400, headers: nos });
+        const state = await this.ctx.storage.get<any>("state");
+        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        state.players = state.players || [];
+        let set = 0;
+        for (const u of updates) {
+          let pid = u.pid != null ? String(u.pid) : "";
+          if (!pid && u.golferId) pid = store.claimInfo(String(u.golferId))?.pid || "";
+          if (!pid) continue;
+          const h = Number(u.hcp);
+          if (!Number.isFinite(h) || h < 0 || h > 54) continue; // valid course handicap range
+          const i = state.players.findIndex((p: any) => p.id === pid);
+          if (i < 0) continue;
+          state.players[i] = { ...state.players[i], hcp: Math.round(h * 10) / 10, hcpSet: true };
+          set++;
+        }
+        await this.ctx.storage.put("state", state);
+        this.broadcast({ type: "state", state });
+        return Response.json({ ok: true, set }, { headers: nos });
+      }
+
       // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
       // playing groups of `size` (default 4) — competition/registration teams are NOT groups; grouping here
       // is purely the scoring walking order. Idempotent-ish: already-assigned golfers keep their pid/group;
@@ -380,6 +422,7 @@ export class GolfRound implements DurableObject {
         const state = await this.ctx.storage.get<any>("state");
         if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
         state.players = state.players || [];
+        state.regManaged = true; // F5 — registration-managed (sticky)
         const assignedGolfers = new Set(store.assignedClaims().map((r) => r.golferId));
         // next free group index continues after existing groups
         const groupNums = state.players.map((p: any) => parseInt(p.group) || 1);
@@ -392,10 +435,11 @@ export class GolfRound implements DurableObject {
         let placed = 0; const now = Date.now();
         for (const t of toPlace) {
           if (inCur >= size) { cursorGroup++; inCur = 0; }
-          const pid = "gp_" + crypto.randomUUID().replace(/-/g, "").slice(0, 18);
+          const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic, idempotent
           const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
           if (!issued.ok) continue;
-          state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, group: String(cursorGroup) });
+          if (state.players.some((p: any) => p.id === pid)) continue; // already placed (idempotent re-run)
+          state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(cursorGroup) }); // F4 — handicap unset until staff set it
           inCur++; placed++;
         }
         await this.ctx.storage.put("state", state);
@@ -431,34 +475,61 @@ export class GolfRound implements DurableObject {
         const state = await this.ctx.storage.get<any>("state");
         const players: any[] = state?.players || [];
         const scoredOf = (pid: string) => !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
-        const rows = store.assignedClaims().map((r) => ({
-          golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen,
-          group: (players.find((p) => p.id === r.pid)?.group) ?? null,
-          onRoster: players.some((p) => p.id === r.pid), scored: scoredOf(r.pid),
-        }));
+        const rows = store.assignedClaims().map((r) => {
+          const pl: any = players.find((p) => p.id === r.pid);
+          return {
+            golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen,
+            group: pl?.group ?? null, onRoster: !!pl, scored: scoredOf(r.pid),
+            claimed: r.bound, hcp: pl && pl.hcpSet ? pl.hcp : null, hcpSet: !!(pl && pl.hcpSet),
+          };
+        });
         // scoring players with NO registration link (coordinator-added / legacy) — surfaced so staff see them
         const linked = new Set(rows.map((r) => r.pid));
         const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
         return Response.json({ ok: true, assignments: rows, unlinked }, { headers: nos });
       }
 
-      // Public claim redemption (A.2d #6,#7,#9): the golfer presents their claim secret. ATOMIC/RECOVERABLE
-      // — redeemClaim is recovery-safe (re-presenting the same valid secret returns the same pid), and the
-      // sk is minted ONCE and never overwritten, so a lost response / interrupted write never strands the
-      // golfer and never issues a second slot. Check-in is NOT required and grants nothing; this is the sole
-      // path by which a registered golfer obtains a scoring/GPS credential on a managed outing.
+      // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device
+      // binding, and — if a credential was already minted — ROTATE the sk and invalidate any live sockets
+      // holding it, so a lost/compromised device loses scoring + GPS immediately while the golfer's SCORES
+      // (keyed by pid) are preserved. Used for lost-device recovery and to re-open an unclaimed pass.
+      if (seg === "reissue" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const r = await store.reissueClaim(golferId, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
+        if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: nos });
+        let rotated = false;
+        if (r.pid) {
+          const had = await this.ctx.storage.get<string>("sk:" + r.pid);
+          if (had) { // rotate the credential: mint a fresh sk and invalidate the old device's live sockets
+            await this.ctx.storage.put("sk:" + r.pid, crypto.randomUUID().replace(/-/g, ""));
+            this.invalidateCred(r.pid);
+            rotated = true;
+          }
+        }
+        return Response.json({ ok: true, secret: r.secret, gen: r.gen, deterministic: r.deterministic, rotated }, { headers: nos });
+      }
+
+      // Public claim redemption with CLIENT-BOUND single-use recovery (A.2d / F1). The golfer's DEVICE
+      // sends the claim secret AND a device-generated recovery secret. First redemption binds the device;
+      // the same device recovers the same credential (reload / lost response / interrupted sk issuance);
+      // a different device with only a copied QR is refused (`already_claimed`) and no sk is disclosed. The
+      // sk is minted ONCE (keyed on existence), covering both first-bind and interrupted-issuance recovery.
+      // Check-in is NOT required and grants nothing; this is the sole path to a credential on a managed outing.
       if (seg === "claim-redeem" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const golferId = String(b.golferId || "");
         const secret = String(b.secret || "");
-        const res = await store.redeemClaim(golferId, secret, Date.now());
-        if (!res.ok) return Response.json({ ok: false, reason: res.reason }, { status: 403, headers: nos });
+        const recovery = String(b.recovery || "");
+        const res = await store.redeemClaim(golferId, secret, recovery, Date.now());
+        if (!res.ok) { const code = res.reason === "already_claimed" ? 409 : 403; return Response.json({ ok: false, reason: res.reason }, { status: code, headers: nos }); }
         const pid = res.pid;
         const state = await this.ctx.storage.get<any>("state");
         const player = (state?.players || []).find((p: any) => p.id === pid);
         if (!player) return Response.json({ ok: false, reason: "not-on-roster" }, { status: 409, headers: nos });
         let sk = await this.ctx.storage.get<string>("sk:" + pid);
-        if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await this.ctx.storage.put("sk:" + pid, sk); } // mint-once, no overwrite
+        if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await this.ctx.storage.put("sk:" + pid, sk); } // mint-once (first bind OR interrupted-issuance recovery)
         return Response.json({ ok: true, sk, pid, name: player.name, group: player.group ?? null, courseName: state?.courseName || null, outingName: state?.name || null }, { headers: nos });
       }
 
@@ -532,12 +603,14 @@ export class GolfRound implements DurableObject {
       // ownership cannot be proven with the key. Scoring identity (pid for canEdit scope) is still set,
       // so ordinary scoring and lightweight QR joining keep working without accounts.
       let verified = false;
+      const sk = String(data.sk || "");
       if (pid) {
         const stored = await this.ctx.storage.get<string>("sk:" + pid);
-        const sk = String(data.sk || "");
         verified = stored != null && sk !== "" && sk === stored;
       }
-      try { ws.serializeAttachment({ pid, coord, verified }); } catch { /* */ }
+      // Store the verified sk (skv) so each later mutating message can re-check it against live storage
+      // (F2): a rotated/revoked credential no longer matches, so the socket loses scoring + GPS at once.
+      try { ws.serializeAttachment({ pid, coord, verified, skv: verified ? sk : "" }); } catch { /* */ }
       return;
     }
 
@@ -565,7 +638,7 @@ export class GolfRound implements DurableObject {
     // generation (see pos), so a delayed message from a previous sharing session can never restore a
     // location, even after sharing is re-enabled or the DO storage restarts.
     if (data.type === "shareStart") {
-      const who = this.ident(ws);
+      const who = await this.identLive(ws);
       const id = String(data.id || "");
       if (!id || id !== who.pid || !who.verified) return;
       // Authoritative completion: once a coordinator has ended the event (endPositions), sharing cannot
@@ -598,7 +671,7 @@ export class GolfRound implements DurableObject {
       // F1 — fail closed: a position may be posted only for the socket's OWN verified identity, and
       // only for a CURRENT roster player. A client can never submit coordinates under another id, an
       // unverified claimant is dropped, and a removed player can no longer post.
-      const who = this.ident(ws);
+      const who = await this.identLive(ws);
       if (id !== who.pid || !who.verified) return;
       const stRoster = await this.ctx.storage.get<any>("state");
       if (!stRoster || !Array.isArray(stRoster.players) || !stRoster.players.some((p: any) => p.id === id)) return;
@@ -636,7 +709,7 @@ export class GolfRound implements DurableObject {
       if (!id) return;
       // F1 — only the owner (own verified identity) or a coordinator may clear a position. An
       // unauthorized clear for someone else's id is rejected.
-      const who = this.ident(ws);
+      const who = await this.identLive(ws);
       if (!(who.coord || (id === who.pid && who.verified))) return;
       const prevSh = await this.ctx.storage.get<any>("share:" + id);
       // Rapid stop/start: if a NEWER shareStart (higher generation) has already re-enabled sharing after
@@ -714,12 +787,14 @@ export class GolfRound implements DurableObject {
       const name = String(data.name || "").trim().slice(0, 24);
       const grp = data.group != null ? String(data.group) : undefined;
       if (!id || !name) return;
-      // A.2d condition 11 — on a registration-managed ORG outing, an ORDINARY (non-coordinator) self-join
+      // A.2d condition 11 (F5) — on a REGISTRATION-MANAGED outing, an ORDINARY (non-coordinator) self-join
       // may NOT mint a scoring slot or sk: that would bypass registration-managed capacity and let anyone
       // claim an assigned roster slot by guessing its pid. Those outings are staff-managed — players enter
       // only via staff `assign` + the derived claim card (`claim-redeem`). The coordinator keeps the legacy
-      // manual-add path (coordOK) for last-minute additions. Independent/casual rounds are unchanged.
-      if (state.orgId && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
+      // manual-add path (coordOK) for last-minute additions. `regManaged` is sticky (set when signup opens
+      // or staff assign), so enforcement persists after signup closes or rotates. Legacy org outings that
+      // never used registration, and independent/casual rounds, are unchanged.
+      if (state.regManaged && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
       if (state.players.length >= 200) return; // 36 foursomes ceiling, with headroom
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
       if (!state.players.some((p: any) => p.id === id)) {
@@ -742,14 +817,14 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
-      if (!this.canEdit(ws, state, String(data.playerId))) return;
+      if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       state.scores[data.playerId] = state.scores[data.playerId] || {};
       state.scores[data.playerId][hole] = strokes;
       await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
-      if (!this.canEdit(ws, state, String(data.playerId))) return;
+      if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.scores[data.playerId]) {
         delete state.scores[data.playerId][hole];
         await this.ctx.storage.put("state", state);
@@ -760,7 +835,7 @@ export class GolfRound implements DurableObject {
       const hole = Number(data.hole);
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
-      if (!this.canEdit(ws, state, String(data.playerId))) return;
+      if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
       state.stats = state.stats || {};
@@ -782,7 +857,7 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === pid)) return;
       if (!isFinite(dist) || dist <= 0 || dist > 2000) return;
-      if (!this.canEdit(ws, state, pid)) return;
+      if (!this.canEditWho(await this.identLive(ws), state, pid)) return;
       state.contests = state.contests || { ctp: {}, long: {} };
       state.contests[kind] = state.contests[kind] || {};
       const cur = state.contests[kind][hole];
@@ -836,7 +911,7 @@ export class GolfRound implements DurableObject {
       const group = data.group != null ? String(data.group) : "";
       if (!group || !Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
-      if (!this.canEditGroup(ws, state, group)) return;
+      if (!this.canEditGroupWho(await this.identLive(ws), state, group)) return;
       state.teamScores = state.teamScores || {};
       state.teamScores[group] = state.teamScores[group] || {};
       state.teamScores[group][hole] = strokes;
@@ -941,25 +1016,35 @@ export class GolfRound implements DurableObject {
     if (remaining > 0) await this.ctx.storage.setAlarm(now + POS_SWEEP_MS);
   }
 
-  // F1 — revoke a player's GPS credential and clear all of their location state (on removal).
+  // F2 — a credential change (revoke OR rotate) must take effect on ALREADY-OPEN sockets too: ident()
+  // reads the `verified` flag from the socket attachment set at identify time, so a revoked/rotated
+  // credential would otherwise stay effective on a live connection. Clearing `verified` here means the
+  // very next scoring (canEdit) or GPS (pos/shareStart) message on that socket is rejected — the device
+  // must re-identify, which only succeeds against the CURRENT sk. The pos handler's roster + generation
+  // checks are additional backstops. Returns the number of live sockets invalidated.
+  invalidateCred(id: string): number {
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const a: any = ws.deserializeAttachment();
+        if (a && typeof a === "object" && String(a.pid || "") === id && a.verified) {
+          ws.serializeAttachment({ ...a, verified: false, skv: "" });
+          try { ws.send(JSON.stringify({ type: "credentialRevoked", pid: id })); } catch { /* */ }
+          n++;
+        }
+      } catch { /* */ }
+    }
+    return n;
+  }
+
+  // Revoke a player's GPS/scoring credential and clear all of their location state (on removal/unassign).
   async purgePlayer(id: string) {
     await this.ctx.storage.delete("sk:" + id);
     await this.ctx.storage.delete("pos:" + id);
     await this.ctx.storage.delete("share:" + id);
     delete this.lastStore[id];
     delete this.clearedAt[id];
-    // Revocation must take effect on ALREADY-OPEN sockets too: ident() reads the verified flag from the
-    // socket attachment set at identify time, so a revoked credential could otherwise stay effective on
-    // a live connection (or be inherited if the id is re-created). Clear the verified flag on every open
-    // socket bound to this id. The pos handler's roster + generation checks are the other backstops.
-    for (const ws of this.ctx.getWebSockets()) {
-      try {
-        const a: any = ws.deserializeAttachment();
-        if (a && typeof a === "object" && String(a.pid || "") === id && a.verified) {
-          ws.serializeAttachment({ ...a, verified: false });
-        }
-      } catch { /* */ }
-    }
+    this.invalidateCred(id);
   }
 
   broadcast(obj: any) {
@@ -1006,20 +1091,57 @@ export class GolfRound implements DurableObject {
     }
   }
 
-  // A connection's declared identity, read from its hibernation-safe attachment.
-  ident(ws: WebSocket): { pid: string; coord: boolean; verified: boolean } {
-    try { const a: any = ws.deserializeAttachment(); if (a && typeof a === "object") return { pid: String(a.pid || ""), coord: !!a.coord, verified: !!a.verified }; } catch { /* */ }
-    return { pid: "", coord: false, verified: false };
+  async markManaged(): Promise<void> {
+    const st = await this.ctx.storage.get<any>("state");
+    if (st && !st.regManaged) { st.regManaged = true; await this.ctx.storage.put("state", st); }
   }
 
-  // Outings only: a non-coordinator may edit a score only within their own group. Casual rounds
-  // and coordinators are unrestricted — the check short-circuits before any identity is required.
-  canEdit(ws: WebSocket, state: any, targetPid: string): boolean {
+  // A connection's declared identity, read from its hibernation-safe attachment (sync; no storage read).
+  ident(ws: WebSocket): { pid: string; coord: boolean; verified: boolean; skv: string } {
+    try { const a: any = ws.deserializeAttachment(); if (a && typeof a === "object") return { pid: String(a.pid || ""), coord: !!a.coord, verified: !!a.verified, skv: String(a.skv || "") }; } catch { /* */ }
+    return { pid: "", coord: false, verified: false, skv: "" };
+  }
+
+  // F2 — authoritative identity for a MUTATING message: re-validates the cached `verified` flag against
+  // the CURRENT stored credential. Clearing the attachment flag from another request (purge/rotate) is not
+  // reliably observed by a hibernatable socket's later message, so every scoring/GPS mutation re-checks the
+  // live sk here. A revoked or rotated credential therefore stops working on the very next message, and the
+  // stale attachment is corrected so relay loops see the truth too.
+  async identLive(ws: WebSocket): Promise<{ pid: string; coord: boolean; verified: boolean; skv: string }> {
+    const a = this.ident(ws);
+    if (a.pid && a.verified) {
+      const cur = await this.ctx.storage.get<string>("sk:" + a.pid);
+      if (!cur || a.skv === "" || cur !== a.skv) {
+        a.verified = false; a.skv = "";
+        try { ws.serializeAttachment({ pid: a.pid, coord: a.coord, verified: false, skv: "" }); } catch { /* */ }
+      }
+    }
+    return a;
+  }
+
+  // Scoring authorization. Casual rounds and coordinators are unrestricted. On a REGISTRATION-MANAGED
+  // outing (F2/F5) a non-coordinator must hold a VALID credential (verified) AND be in the target's group
+  // — group membership alone is not enough, so a revoked/rotated device or an unverified QR-opener cannot
+  // score. On a legacy (non-managed) outing, the original group-scoped rule is preserved. `who` is the
+  // live-revalidated identity (see identLive).
+  canEditWho(who: { pid: string; coord: boolean; verified: boolean }, state: any, targetPid: string): boolean {
     if (!state.outing) return true;
-    const who = this.ident(ws);
     if (who.coord) return true;
+    if (state.regManaged && !who.verified) return false;
     const myG = groupOf(state, who.pid);
     return !!myG && myG === groupOf(state, targetPid);
+  }
+  canEditGroupWho(who: { pid: string; coord: boolean; verified: boolean }, state: any, group: string): boolean {
+    if (!state.outing) return true;
+    if (who.coord) return true;
+    if (state.regManaged && !who.verified) return false;
+    const myG = groupOf(state, who.pid);
+    return !!myG && myG === group;
+  }
+  // Legacy sync wrappers (kept for any non-mutating callers). Mutating handlers use the *Who variants with
+  // a live-revalidated identity.
+  canEdit(ws: WebSocket, state: any, targetPid: string): boolean {
+    return this.canEditWho(this.ident(ws), state, targetPid);
   }
   canEditGroup(ws: WebSocket, state: any, group: string): boolean {
     if (!state.outing) return true;
