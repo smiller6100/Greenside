@@ -213,6 +213,11 @@ async function run() {
   ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret, recovery: boundRec })).reason === "bad_secret", "F1: the old pass secret no longer redeems after reissue");
   const rRebind = await call("K1", "claim.redeem", { golferId: gid, secret: re.secret, recovery: otherRec });
   ok(rRebind.ok && rRebind.pid === "P1" && rRebind.firstUse === true, "F1: after reissue a fresh device binds the new pass to the same pid");
+  // R2-F5 — a re-assign (issueClaim) AFTER a reissue must NOT revert the generation or restore the old
+  // secret: it keeps the current (reissued) generation, so the newer reissue is never undone.
+  const reassignAfter = await call("K1", "claim.issue", { golferId: gid, pid: "P1" });
+  ok(reassignAfter.ok && reassignAfter.gen === re.gen, "R2-F5: a re-assign keeps the reissued generation (never reverts to an older claim)");
+  ok((await call("K1", "claim.info", { golferId: gid })).gen === re.gen, "R2-F5: the stored generation remains the reissued one after a re-assign");
   // cross-golfer scope
   const issued2 = await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" });
   ok(!(await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued.secret, recovery: recA })).ok, "F4: golfer A's secret cannot redeem golfer B's slot");

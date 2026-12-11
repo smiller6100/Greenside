@@ -114,6 +114,14 @@ export async function deriveSignupSecret(adminKey: string, orgId: string, code: 
 // A.2d — deterministic scoring-CLAIM secret: HMAC(envKey, "claim":code:golferId:generation). Lets staff
 // (re)generate printable claim cards and reissue a lost card (bump the generation), without storing any
 // secret at rest (only the hash + generation). Distinct domain ("claim") from the signup secret.
+//
+// ADMIN_KEY ROTATION (R2-F5): both derived families (signup links and scoring-claim cards) are keyed by the
+// Worker's ADMIN_KEY. Rotating ADMIN_KEY changes every derivation, so ALL previously printed claim cards and
+// signup links stop validating at once (their stored hashes no longer match a re-derivation). It does NOT
+// touch already-minted scoring credentials (sk values) — those are random and stored, so golfers already
+// scoring keep working; only the ability to (re)print or redeem a NOT-yet-redeemed card is affected. To roll
+// ADMIN_KEY safely: rotate during a maintenance window with no open signups, then reissue outstanding passes
+// (each reissue re-derives against the new key). ADMIN_KEY is server-only and never returned to any client.
 export async function deriveClaimSecret(adminKey: string, code: string, golferId: string, gen: number): Promise<string> {
   return b64url(await hmacSha256(adminKey, `claim:${code}:${golferId}:${gen}`));
 }
@@ -712,28 +720,37 @@ export class RegStore {
   // stored. Requires a registered golfer and a non-null pid; one pid maps to exactly one golfer. `reissue`
   // bumps the generation (a new card; the old one stops working) WITHOUT disturbing an already-minted sk.
   async issueClaim(golferId: RowId, pid: string | null, now: number, opts: { adminKey?: string; code?: string; reissue?: boolean } = {}):
-    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" }> {
+    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" | "conflict" }> {
     if (pid == null || String(pid) === "") return { ok: false, error: "no_pid" };
-    // eligibility pre-check (re-checked in txn)
-    const pre = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status, c.gen AS gen FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
-    if (!pre || pre.status !== "registered") return { ok: false, error: "not_eligible" };
-    const gen = opts.reissue ? (Number(pre.gen || 1) + 1) : (pre.gen ? Number(pre.gen) : 1);
     const deterministic = !!(opts.adminKey && opts.code);
-    const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, gen) : genToken();
-    const hash = await sha256Hex(secret);
-    let result!: { ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" };
-    this.storage.transactionSync(() => {
-      const row = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
-      if (!row || row.status !== "registered") { result = { ok: false, error: "not_eligible" }; return; }
-      const taken = this.sql.exec("SELECT golfer_id FROM claim WHERE pid=?1", pid).toArray()[0] as any;
-      if (taken && taken.golfer_id !== golferId) { result = { ok: false, error: "pid_taken" }; return; }
-      this.sql.exec(
-        `INSERT INTO claim (golfer_id,reg_id,pid,secret_hash,gen,used,revoked,created_at) VALUES (?1,?2,?3,?4,?5,0,0,?6)
-         ON CONFLICT(golfer_id) DO UPDATE SET pid=?3, secret_hash=?4, gen=?5, revoked=0, created_at=?6`,
-        golferId, row.reg_id, pid, hash, gen, now);
-      result = { ok: true, secret, gen, deterministic };
-    });
-    return result;
+    // R2-F5 — the generation is read, then the secret is DERIVED (async) OUTSIDE the transaction, so a
+    // concurrent reissue could change the generation in between. We therefore revalidate the generation at
+    // the WRITE boundary (inside the txn): if it changed, we retry with the fresh generation rather than
+    // writing a stale secret_hash — so a re-assign can never silently undo a newer reissue. Bounded retries.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pre = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status, c.gen AS gen FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
+      if (!pre || pre.status !== "registered") return { ok: false, error: "not_eligible" };
+      const baseGen = pre.gen != null ? Number(pre.gen) : 0;      // 0 = no claim row yet
+      const targetGen = opts.reissue ? baseGen + 1 : (baseGen || 1);
+      const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, targetGen) : genToken();
+      const hash = await sha256Hex(secret);
+      let result: { ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" | "conflict" } | { retry: true } = { retry: true };
+      this.storage.transactionSync(() => {
+        const row = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status, c.gen AS gen FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
+        if (!row || row.status !== "registered") { result = { ok: false, error: "not_eligible" }; return; }
+        const curGen = row.gen != null ? Number(row.gen) : 0;
+        if (curGen !== baseGen) { result = { retry: true }; return; } // a concurrent reissue/issue changed the generation → retry
+        const taken = this.sql.exec("SELECT golfer_id FROM claim WHERE pid=?1", pid).toArray()[0] as any;
+        if (taken && taken.golfer_id !== golferId) { result = { ok: false, error: "pid_taken" }; return; }
+        this.sql.exec(
+          `INSERT INTO claim (golfer_id,reg_id,pid,secret_hash,gen,used,revoked,created_at) VALUES (?1,?2,?3,?4,?5,0,0,?6)
+           ON CONFLICT(golfer_id) DO UPDATE SET pid=?3, secret_hash=?4, gen=?5, revoked=0, created_at=?6`,
+          golferId, row.reg_id, pid, hash, targetGen, now);
+        result = { ok: true, secret, gen: targetGen, deterministic };
+      });
+      if (!("retry" in result)) return result;
+    }
+    return { ok: false, error: "conflict" };
   }
 
   revokeClaim(golferId: RowId): void {
@@ -763,22 +780,30 @@ export class RegStore {
   // invalidating live sockets, and for preserving the player's scores. Used for: lost/compromised-device
   // recovery (claimed pass) and re-opening an unclaimed pass. Scores (keyed by pid) are untouched here.
   async reissueClaim(golferId: RowId, now: number, opts: { adminKey?: string; code?: string } = {}):
-    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" }> {
-    const pre = this.sql.exec("SELECT c.pid AS pid, c.gen AS gen, r.status AS status FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
-    if (!pre) return { ok: false, error: "not_found" };
-    if (pre.status !== "registered") return { ok: false, error: "not_eligible" };
-    const gen = Number(pre.gen || 1) + 1;
+    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" | "conflict" }> {
     const deterministic = !!(opts.adminKey && opts.code);
-    const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, gen) : genToken();
-    const hash = await sha256Hex(secret);
-    let result!: { ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" };
-    this.storage.transactionSync(() => {
-      const c = this.sql.exec("SELECT pid FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
-      if (!c) { result = { ok: false, error: "not_found" }; return; }
-      this.sql.exec("UPDATE claim SET secret_hash=?2, gen=?3, bound_hash=NULL, used=0, used_at=NULL, revoked=0 WHERE golfer_id=?1", golferId, hash, gen);
-      result = { ok: true, secret, gen, deterministic, pid: c.pid ?? null };
-    });
-    return result;
+    // R2-F5 — same optimistic-generation discipline as issueClaim: derive for the generation we read, then
+    // verify at the write boundary. Two concurrent reissues (or a reissue racing a re-assign) each advance
+    // the generation exactly once — never both to the same value, and never reverting one another.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pre = this.sql.exec("SELECT c.pid AS pid, c.gen AS gen, r.status AS status FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
+      if (!pre) return { ok: false, error: "not_found" };
+      if (pre.status !== "registered") return { ok: false, error: "not_eligible" };
+      const baseGen = Number(pre.gen || 1);
+      const gen = baseGen + 1;
+      const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, gen) : genToken();
+      const hash = await sha256Hex(secret);
+      let result: { ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" | "conflict" } | { retry: true } = { retry: true };
+      this.storage.transactionSync(() => {
+        const c = this.sql.exec("SELECT pid, gen FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
+        if (!c) { result = { ok: false, error: "not_found" }; return; }
+        if (Number(c.gen || 1) !== baseGen) { result = { retry: true }; return; } // concurrent change → retry
+        this.sql.exec("UPDATE claim SET secret_hash=?2, gen=?3, bound_hash=NULL, used=0, used_at=NULL, revoked=0 WHERE golfer_id=?1", golferId, hash, gen);
+        result = { ok: true, secret, gen, deterministic, pid: c.pid ?? null };
+      });
+      if (!("retry" in result)) return result;
+    }
+    return { ok: false, error: "conflict" };
   }
 
   // Redeem a claim secret with CLIENT-BOUND single-use recovery (A.2d / F1). The claiming DEVICE generates

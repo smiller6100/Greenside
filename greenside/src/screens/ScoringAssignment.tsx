@@ -22,6 +22,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [hcpInput, setHcpInput] = useState<Record<string, string>>({});
   const [confirmFill, setConfirmFill] = useState(false);
   const [cards, setCards] = useState<{ cards: any[]; pub: string | null; outingName: string | null; courseName: string | null } | null>(null);
+  const [groupSize, setGroupSize] = useState(4);
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
   const acctRef = useRef<string>(getAccount()?.id || "");
@@ -29,52 +30,90 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => { if (mountedRef.current) setMsg(null); }, 2600); };
 
+  // R2-F4 — scrub ALL privileged + sensitive state. Called on any authorization denial, account change,
+  // organization/event change, or permission downgrade. Also tears down an open claim-card (secrets) view.
+  const clearPrivileged = useCallback(() => {
+    setAssignments([]); setRegistered([]); setCanManage(false);
+    setCards(null); setHcpInput({}); setGroupInput({}); setConfirmFill(false);
+  }, []);
+  // A stable key for the (account, org, event) a response belongs to. A response whose key no longer
+  // matches the current one is discarded — a delayed claim-card response can never restore secrets after
+  // the account/event changed (R2-F4).
+  const ctxKey = () => `${getAccount()?.id || ""}|${orgId}|${code}`;
+
   const load = useCallback(async () => {
     const seq = ++seqRef.current;
+    const key = ctxKey();
     try {
       const [sr, rr] = await Promise.all([
         fetch(`/api/org/${orgId}/outing/${code}/scoring`, { headers: authHeaders() }),
         fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=100000`, { headers: authHeaders() }),
       ]);
-      if (seq !== seqRef.current || !mountedRef.current) return;
-      if (sr.status === 401 || sr.status === 403) { setLoadState("denied"); return; }
-      const sd: any = await sr.json(); const rd: any = await rr.json();
+      if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return; // superseded / context changed
+      // R2-F4 — handle an auth failure from EITHER parallel fetch, and scrub on denial.
+      if (sr.status === 401 || sr.status === 403 || rr.status === 401 || rr.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
+      const sd: any = await sr.json().catch(() => ({})); const rd: any = await rr.json().catch(() => ({}));
+      if (seq !== seqRef.current || !mountedRef.current || key !== ctxKey()) return;
       if (!sd.ok) { setLoadState("error"); return; }
       setAssignments(sd.assignments || []);
       setCanManage(!!sd.canManage);
+      if (sd.groupSize) setGroupSize(sd.groupSize);
+      // R2-F4 — a permission DOWNGRADE (lost manageEvents) closes the secrets view immediately.
+      if (!sd.canManage) setCards(null);
       const regs: RegGolfer[] = [];
       for (const r of (rd.registrations || [])) for (const g of r.golfers) regs.push({ id: g.id, name: g.name });
       setRegistered(regs);
       setLoadState("ok");
     } catch { if (mountedRef.current) setLoadState("error"); }
-  }, [orgId, code]);
+  }, [orgId, code, clearPrivileged]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { const t = setInterval(() => { if (mountedRef.current) load(); }, 20000); return () => clearInterval(t); }, [load]);
-  useEffect(() => { const id = getAccount()?.id || ""; if (id !== acctRef.current) { acctRef.current = id; setAssignments([]); setRegistered([]); setCanManage(false); } });
+  // Account change → scrub immediately and invalidate in-flight responses (don't wait for the next load).
+  useEffect(() => { const id = getAccount()?.id || ""; if (id !== acctRef.current) { acctRef.current = id; seqRef.current++; clearPrivileged(); } });
+  // Event/org change → scrub privileged state. load() (re-created on orgId/code change) bumps its own seq
+  // and refetches, so we do NOT bump seqRef here (that would discard the fresh load that is about to run).
+  useEffect(() => { clearPrivileged(); setLoadState("loading"); }, [orgId, code, clearPrivileged]);
 
   const op = useCallback(async (suffix: string, body: any): Promise<any> => {
     setBusy(true);
+    const seq = seqRef.current; const key = ctxKey();
     try {
       const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring/${suffix}`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+      // R2-F4 — a delayed response is discarded if the account/event changed meanwhile (binds to ctx + gen).
+      if (seq !== seqRef.current || key !== ctxKey() || !mountedRef.current) return null;
+      if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); return null; }
       const d: any = await r.json().catch(() => ({}));
+      if (seq !== seqRef.current || key !== ctxKey() || !mountedRef.current) return null;
       if (!r.ok || d.ok === false) { flash(d.error ? labelErr(d.error) : "That didn't work."); return null; }
       return d;
     } catch { flash("Network error."); return null; }
     finally { if (mountedRef.current) setBusy(false); }
-  }, [orgId, code]);
+  }, [orgId, code, clearPrivileged]);
 
   const assigned = assignments.filter((a) => a.onRoster || a.scored);
   const assignedIds = new Set(assigned.map((a) => a.golferId));
   const unassigned = registered.filter((g) => !assignedIds.has(g.id));
   const groups = Array.from(new Set(assigned.map((a) => a.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
   const needHcp = assigned.filter((a) => !a.hcpSet).length;
-  const oversized = groups.filter((g) => g !== "—" && assigned.filter((a) => (a.group || "—") === g).length > 4);
+  const oversized = groups.filter((g) => g !== "—" && assigned.filter((a) => (a.group || "—") === g).length > groupSize);
 
-  const doAssign = async (golferId: string) => {
+  const doAssign = async (golferId: string, override = false) => {
     const group = (groupInput[golferId] || "").trim() || undefined;
-    const d = await op("assign", { golferId, group });
-    if (d) { flash("Assigned."); load(); }
+    const d = await op("assign", { golferId, group, ...(override ? { override: true } : {}) });
+    if (d) { flash("Assigned."); load(); return; }
+    // group-full: offer an explicit override (the op returned null after flashing; re-check via a direct call)
+  };
+  const assignWithCap = async (golferId: string) => {
+    const group = (groupInput[golferId] || "").trim() || undefined;
+    const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring/assign`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ golferId, group }) });
+    const d: any = await r.json().catch(() => ({}));
+    if (d.ok) { flash("Assigned."); load(); return; }
+    if (d.error === "group-full") {
+      if (confirm(`Group ${group} already has ${d.cap} golfers (your group size). Add anyway?`)) doAssign(golferId, true);
+      return;
+    }
+    flash(d.error ? labelErr(d.error) : "That didn't work.");
   };
   const doUnassign = async (a: Assignment) => {
     const d = await op("unassign", { golferId: a.golferId });
@@ -117,6 +156,11 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         </div>
         {canManage && (
           <div className="sa-actions">
+            <label className="sa-gsize" title="Playing-group size (separate from registration teams)">Group size
+              <select value={groupSize} disabled={busy} onChange={async (e) => { const n = parseInt(e.target.value); const d = await op("set-group-size", { size: n }); if (d) { setGroupSize(n); flash(`Groups of ${n}.`); } }}>
+                {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
             {unassigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill groups</button>}
             {assigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={openCards}><Printer size={15} /> Print scoring passes</button>}
           </div>
@@ -125,7 +169,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       {msg && <div className="sa-msg">{msg}</div>}
       {confirmFill && (
         <div className="rm-confirm">
-          This will place the {unassigned.length} unassigned golfer{unassigned.length === 1 ? "" : "s"} into about {Math.ceil(unassigned.length / 4)} new group{Math.ceil(unassigned.length / 4) === 1 ? "" : "s"} of 4, continuing after your existing groups. Already-assigned golfers keep their group — nothing is moved.
+          This will place the {unassigned.length} unassigned golfer{unassigned.length === 1 ? "" : "s"} into about {Math.ceil(unassigned.length / groupSize)} new group{Math.ceil(unassigned.length / groupSize) === 1 ? "" : "s"} of {groupSize}, continuing after your existing groups. Already-assigned golfers keep their group — nothing is moved.
           <div className="rm-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div>
         </div>
       )}
@@ -141,7 +185,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
               <span className="sa-name">{g.name}</span>
               {canManage && (<span className="sa-assign">
                 <input className="sa-grp" inputMode="numeric" placeholder="Grp" aria-label={`Group for ${g.name}`} value={groupInput[g.id] || ""} onChange={(e) => setGroupInput((s) => ({ ...s, [g.id]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} />
-                <button className="rm-ic" disabled={busy} aria-label={`Assign ${g.name}`} title="Assign" onClick={() => doAssign(g.id)}><UserPlus size={16} /></button>
+                <button className="rm-ic" disabled={busy} aria-label={`Assign ${g.name}`} title="Assign" onClick={() => assignWithCap(g.id)}><UserPlus size={16} /></button>
               </span>)}
             </div>
           ))}
@@ -172,7 +216,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         </div>
       </div>
 
-      {cards && <ClaimCards data={cards} orgId={orgId} onClose={() => setCards(null)} />}
+      {cards && <ClaimCards data={cards} orgId={orgId} code={code} onClose={() => setCards(null)} />}
     </div>
   );
 }
@@ -182,12 +226,32 @@ function labelErr(e: string): string {
     : e === "confirm-required" ? "Please confirm first."
     : e === "not-eligible" ? "That golfer isn't registered."
     : e === "pid_taken" ? "That slot is already taken."
+    : e === "group-full" ? "That group is already full."
+    : e === "conflict" ? "Busy — please try again."
     : "That didn't work.";
 }
 
 // Printable scoring-pass cards. Each carries an opaque claim link (never the scoring code); print CSS
 // isolates the sheet so the whole roster prints as cards, cut-apart style.
-function ClaimCards({ data, orgId, onClose }: { data: { cards: any[]; pub: string | null; outingName: string | null; courseName: string | null }; orgId: string; onClose: () => void }) {
+function ClaimCards({ data, orgId, code, onClose }: { data: { cards: any[]; pub: string | null; outingName: string | null; courseName: string | null }; orgId: string; code: string; onClose: () => void }) {
+  // R2-F4 — an OPEN print view must stop exposing secrets once access is lost. Re-check authorization on a
+  // short interval; if the account changed, or access/manage permission was revoked, close immediately.
+  useEffect(() => {
+    const acctAtOpen = getAccount()?.id || "";
+    let alive = true;
+    const check = async () => {
+      if ((getAccount()?.id || "") !== acctAtOpen) { onClose(); return; }
+      try {
+        const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring`, { headers: authHeaders() });
+        if (!alive) return;
+        if (r.status === 401 || r.status === 403) { onClose(); return; }
+        const d: any = await r.json().catch(() => ({}));
+        if (alive && (!d.ok || !d.canManage)) onClose();
+      } catch { /* leave open on a transient network blip */ }
+    };
+    const t = setInterval(check, 8000);
+    return () => { alive = false; clearInterval(t); };
+  }, [orgId, code, onClose]);
   const base = `${location.origin}${location.pathname}`;
   const url = (c: any) => data.pub ? `${base}#/claim/${orgId}/${data.pub}/${c.golferId}~${c.secret}` : "";
   const byGroup: Record<string, any[]> = {};

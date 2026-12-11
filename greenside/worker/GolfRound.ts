@@ -135,6 +135,13 @@ export class GolfRound implements DurableObject {
       if (seg === "config-get" && request.method === "GET") return Response.json(store.getConfig());
 
       // ---- staff mutations: LIVE staff authorization revalidated at THIS boundary (F1) ----
+      // TEST-ONLY (env-gated, inert in production): arm a one-shot "lost KV write" fault for the next
+      // state mutation, so tests can inject a real interrupted-write failure (R2-F2). 404 unless TEST_MODE.
+      if (seg === "__fault" && request.method === "POST") {
+        if ((this.env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 });
+        await this.ctx.storage.put("__skipput", true);
+        return Response.json({ ok: true, armed: true }, { headers: nos });
+      }
       if (seg === "config-set" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
@@ -328,28 +335,35 @@ export class GolfRound implements DurableObject {
         if (!g) return Response.json({ ok: false, error: "no-golfer" }, { status: 404, headers: nos });
         if (g.status !== "registered") return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: nos });
         const group = b.group != null ? String(b.group).slice(0, 24) : undefined;
+        const override = !!b.override; // R2-F6 — staff may explicitly exceed the group-size cap
         // F3 — DETERMINISTIC pid derived from the (stable, unique) golferId. Two concurrent assigns of the
-        // same golfer therefore converge on the SAME pid, so they can never create duplicate scoring players
-        // or orphan a slot; and a re-assign after a crash/unassign always re-attaches the same pid (scores
-        // preserved). The claim is issued FIRST (SQL txn); the player upsert is idempotent (find-or-insert),
-        // so the SQL+KV sequence is recoverable by simply re-running assign — no partial state survives.
-        const prior = store.claimInfo(golferId);
-        const pid = prior?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
-        const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
-        if (!issued.ok) return Response.json({ ok: false, error: issued.error }, { status: 409, headers: nos });
-        const state = await this.ctx.storage.get<any>("state");
-        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
-        state.players = state.players || [];
-        state.regManaged = true; // F5 — a scoring assignment makes this outing registration-managed (sticky)
-        const i = state.players.findIndex((p: any) => p.id === pid);
-        // F4 — a newly assigned golfer's handicap is UNSET (hcpSet:false), never a silent "verified 0". Net
-        // scoring treats it as provisional until staff set a real value (see set-hcp); gross is unaffected.
-        // A re-assign keeps whatever handicap was already set.
-        if (i >= 0) state.players[i] = { ...state.players[i], name: g.name.slice(0, 24), ...(group != null ? { group } : {}) };
-        else state.players.push({ id: pid, name: g.name.slice(0, 24), hcp: 0, hcpSet: false, ...(group ? { group } : {}) });
-        await this.ctx.storage.put("state", state);
-        this.broadcast({ type: "state", state });
-        return Response.json({ ok: true, pid, gen: issued.gen, group: group ?? null, secret: issued.secret, deterministic: issued.deterministic }, { headers: nos });
+        // same golfer converge on the SAME pid (no duplicate/orphan); a re-assign after a crash/unassign
+        // re-attaches the same pid (scores preserved). R2-F2: claim issuance + player upsert both run inside
+        // the serialized state block, so a concurrent score can't be clobbered and two assigns can't
+        // interleave; the SQL+KV pair is recoverable by re-running assign (idempotent find-or-insert).
+        const pid = store.claimInfo(golferId)?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
+        let outcome: any = null;
+        const res = await this.mutateState(async (state) => {
+          state.regManaged = true; // F5 — sticky
+          const already = state.players.some((p: any) => p.id === pid);
+          // R2-F6 — enforce the event group-size cap for a NEW placement into a target group (unless override)
+          if (!already && group != null) {
+            const cap = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
+            const inGroup = state.players.filter((p: any) => String(p.group ?? "") === group).length;
+            if (inGroup >= cap && !override) { outcome = { ok: false, error: "group-full", cap }; return; }
+          }
+          const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
+          if (!issued.ok) { outcome = { ok: false, error: issued.error }; return; }
+          const i = state.players.findIndex((p: any) => p.id === pid);
+          // F4 — handicap UNSET on a new slot (never a silent 0); a re-assign keeps an already-set handicap.
+          if (i >= 0) state.players[i] = { ...state.players[i], name: g.name.slice(0, 24), ...(group != null ? { group } : {}) };
+          else state.players.push({ id: pid, name: g.name.slice(0, 24), hcp: 0, hcpSet: false, ...(group ? { group } : {}) });
+          outcome = { ok: true, pid, gen: issued.gen, group: group ?? null, secret: issued.secret, deterministic: issued.deterministic };
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!outcome.ok) return Response.json(outcome, { status: outcome.error === "group-full" ? 409 : 409, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json(outcome, { headers: nos });
       }
 
       // Unassign a golfer from scoring. SCORE-SAFE: if the slot has ANY recorded scores, the player and
@@ -365,19 +379,18 @@ export class GolfRound implements DurableObject {
         // repeated unassign (or a retry after a lost response) is a harmless no-op (F3).
         if (!info || !info.pid || info.revoked) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
         const pid = info.pid;
-        const state = await this.ctx.storage.get<any>("state");
-        const scored = !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
         store.revokeClaim(golferId);
         await this.purgePlayer(pid); // revoke sk + clear GPS/markers so no further scoring/sharing
-        if (!scored && state) {
-          state.players = (state.players || []).filter((p: any) => p.id !== pid);
-          await this.ctx.storage.put("state", state);
-          this.broadcast({ type: "state", state });
-          this.broadcast({ type: "posClear", id: pid });
-          return Response.json({ ok: true, changed: true, kept: false, scored: false }, { headers: nos });
-        }
+        // Serialized (R2-F2): decide scored-vs-unscored and remove the empty slot against the LIVE state,
+        // so a concurrent score write is observed and never clobbered.
+        let scored = false;
+        const res = await this.mutateState((state) => {
+          scored = !!(state.scores?.[pid] && Object.keys(state.scores[pid]).length);
+          if (!scored) state.players = (state.players || []).filter((p: any) => p.id !== pid);
+        });
+        if (res) this.broadcast({ type: "state", state: res.state });
         this.broadcast({ type: "posClear", id: pid });
-        return Response.json({ ok: true, changed: true, kept: true, scored: true }, { headers: nos });
+        return Response.json({ ok: true, changed: true, kept: scored, scored }, { headers: nos });
       }
 
       // F4 — set/correct golfers' handicaps (staff), individual or BULK. Marks hcpSet:true so the value is
@@ -389,24 +402,34 @@ export class GolfRound implements DurableObject {
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
         if (!updates.length) return Response.json({ ok: false, error: "no-updates" }, { status: 400, headers: nos });
-        const state = await this.ctx.storage.get<any>("state");
-        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
-        state.players = state.players || [];
+        // Resolve golferId→pid before the block (SQL read); apply inside the serialized block (R2-F2).
+        const resolved = updates.map((u) => ({ pid: u.pid != null ? String(u.pid) : (u.golferId ? (store.claimInfo(String(u.golferId))?.pid || "") : ""), hcp: Number(u.hcp) }));
         let set = 0;
-        for (const u of updates) {
-          let pid = u.pid != null ? String(u.pid) : "";
-          if (!pid && u.golferId) pid = store.claimInfo(String(u.golferId))?.pid || "";
-          if (!pid) continue;
-          const h = Number(u.hcp);
-          if (!Number.isFinite(h) || h < 0 || h > 54) continue; // valid course handicap range
-          const i = state.players.findIndex((p: any) => p.id === pid);
-          if (i < 0) continue;
-          state.players[i] = { ...state.players[i], hcp: Math.round(h * 10) / 10, hcpSet: true };
-          set++;
-        }
-        await this.ctx.storage.put("state", state);
-        this.broadcast({ type: "state", state });
+        const res = await this.mutateState((state) => {
+          for (const u of resolved) {
+            if (!u.pid || !Number.isFinite(u.hcp) || u.hcp < 0 || u.hcp > 54) continue; // valid course handicap range
+            const i = state.players.findIndex((p: any) => p.id === u.pid);
+            if (i < 0) continue;
+            state.players[i] = { ...state.players[i], hcp: Math.round(u.hcp * 10) / 10, hcpSet: true };
+            set++;
+          }
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
         return Response.json({ ok: true, set }, { headers: nos });
+      }
+
+      // R2-F6 — the playing-group size is an explicit EVENT setting (default foursome), used by auto-fill and
+      // enforced by assign. It is distinct from the registration team size. Range 1–8.
+      if (seg === "set-group-size" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const size = Math.max(1, Math.min(8, parseInt(b.size) || 0));
+        if (!size) return Response.json({ ok: false, error: "bad-size" }, { status: 400, headers: nos });
+        const res = await this.mutateState((state) => { state.groupSize = size; });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, size }, { headers: nos });
       }
 
       // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
@@ -417,34 +440,36 @@ export class GolfRound implements DurableObject {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         if (!b.confirm) return Response.json({ ok: false, error: "confirm-required" }, { status: 400, headers: nos });
-        const size = Math.max(1, Math.min(8, parseInt(b.size) || 4));
         const code = String(b.code || "");
-        const state = await this.ctx.storage.get<any>("state");
-        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
-        state.players = state.players || [];
-        state.regManaged = true; // F5 — registration-managed (sticky)
-        const assignedGolfers = new Set(store.assignedClaims().map((r) => r.golferId));
-        // next free group index continues after existing groups
-        const groupNums = state.players.map((p: any) => parseInt(p.group) || 1);
-        let cursorGroup = groupNums.length ? Math.max(...groupNums) : 1;
-        let inCur = state.players.filter((p: any) => (parseInt(p.group) || 1) === cursorGroup).length;
-        // all registered golfers, in roster order, not yet assigned
-        const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
-        const toPlace: { golferId: string; name: string }[] = [];
-        for (const reg of page.registrations) for (const gg of reg.golfers) if (!assignedGolfers.has(gg.id)) toPlace.push({ golferId: gg.id, name: gg.name });
-        let placed = 0; const now = Date.now();
-        for (const t of toPlace) {
-          if (inCur >= size) { cursorGroup++; inCur = 0; }
-          const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic, idempotent
-          const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
-          if (!issued.ok) continue;
-          if (state.players.some((p: any) => p.id === pid)) continue; // already placed (idempotent re-run)
-          state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(cursorGroup) }); // F4 — handicap unset until staff set it
-          inCur++; placed++;
-        }
-        await this.ctx.storage.put("state", state);
-        this.broadcast({ type: "state", state });
-        return Response.json({ ok: true, placed, groups: cursorGroup }, { headers: nos });
+        let cfgSize = 4;
+        const res = await this.mutateState(async (state) => {
+          state.regManaged = true; // F5 — registration-managed (sticky)
+          // R2-F6 — group size is an EVENT setting (default foursome), not an arbitrary mutation parameter.
+          cfgSize = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
+          // R2-F2 — only golfers with a claim AND a persisted scoring player count as assigned; a claim
+          // whose player was never written (interrupted run) is re-placed, so retry heals partial state.
+          const fully = this.fullyAssignedGolferIds(store, state);
+          const groupNums = state.players.map((p: any) => parseInt(p.group) || 1);
+          let cursorGroup = groupNums.length ? Math.max(...groupNums) : 1;
+          let inCur = state.players.filter((p: any) => (parseInt(p.group) || 1) === cursorGroup).length;
+          const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+          const toPlace: { golferId: string; name: string }[] = [];
+          for (const reg of page.registrations) for (const gg of reg.golfers) if (!fully.has(gg.id)) toPlace.push({ golferId: gg.id, name: gg.name });
+          let placed = 0; const now = Date.now();
+          for (const t of toPlace) {
+            if (inCur >= cfgSize) { cursorGroup++; inCur = 0; }
+            const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic, idempotent
+            const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
+            if (!issued.ok) continue;
+            if (state.players.some((p: any) => p.id === pid)) continue; // already placed (idempotent re-run)
+            state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(cursorGroup) }); // F4 — handicap unset
+            inCur++; placed++;
+          }
+          return { placed, groups: cursorGroup };
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, placed: res.result.placed, groups: res.result.groups, size: cfgSize }, { headers: nos });
       }
 
       // Printable claim cards (staff): every current scoring assignment with its re-derived claim secret and
@@ -486,7 +511,8 @@ export class GolfRound implements DurableObject {
         // scoring players with NO registration link (coordinator-added / legacy) — surfaced so staff see them
         const linked = new Set(rows.map((r) => r.pid));
         const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
-        return Response.json({ ok: true, assignments: rows, unlinked }, { headers: nos });
+        const groupSize = Math.max(1, Math.min(8, parseInt(state?.groupSize) || 4)); // R2-F6 — event group-size setting
+        return Response.json({ ok: true, assignments: rows, unlinked, groupSize }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device
@@ -497,6 +523,15 @@ export class GolfRound implements DurableObject {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         const golferId = String(b.golferId || "");
+        // R2-F5 — DISTINGUISH re-opening an UNCLAIMED pass from recovering a CLAIMED (active-device) pass.
+        // Reissuing a claimed pass revokes the golfer's live scoring device, so it requires explicit
+        // confirmation (confirm:true). An unclaimed pass (never opened) reissues freely.
+        const info = store.claimInfo(golferId);
+        if (!info) return Response.json({ ok: false, error: "not_found" }, { status: 409, headers: nos });
+        const pidNow = info.pid;
+        const hadSk = pidNow ? !!(await this.ctx.storage.get<string>("sk:" + pidNow)) : false;
+        const isClaimed = info.bound || hadSk;
+        if (isClaimed && !b.confirm) return Response.json({ ok: false, error: "confirm-required", claimed: true }, { status: 409, headers: nos });
         const r = await store.reissueClaim(golferId, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
         if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: nos });
         let rotated = false;
@@ -508,7 +543,7 @@ export class GolfRound implements DurableObject {
             rotated = true;
           }
         }
-        return Response.json({ ok: true, secret: r.secret, gen: r.gen, deterministic: r.deterministic, rotated }, { headers: nos });
+        return Response.json({ ok: true, secret: r.secret, gen: r.gen, deterministic: r.deterministic, rotated, wasClaimed: isClaimed }, { headers: nos });
       }
 
       // Public claim redemption with CLIENT-BOUND single-use recovery (A.2d / F1). The golfer's DEVICE
@@ -522,10 +557,17 @@ export class GolfRound implements DurableObject {
         const golferId = String(b.golferId || "");
         const secret = String(b.secret || "");
         const recovery = String(b.recovery || "");
+        // R2-F2 — do NOT bind the device until we know the claim's scoring PLAYER is on the roster. Binding
+        // first (then failing not-on-roster) would consume the one-time binding against a partial/interrupted
+        // assignment and strand the golfer. Pre-check the player (claimInfo gives the pid) before redeeming.
+        const info = store.claimInfo(golferId);
+        const state = await this.ctx.storage.get<any>("state");
+        if (!info || !info.pid || !(state?.players || []).some((p: any) => p.id === info.pid)) {
+          return Response.json({ ok: false, reason: "not-on-roster" }, { status: 409, headers: nos });
+        }
         const res = await store.redeemClaim(golferId, secret, recovery, Date.now());
         if (!res.ok) { const code = res.reason === "already_claimed" ? 409 : 403; return Response.json({ ok: false, reason: res.reason }, { status: code, headers: nos }); }
         const pid = res.pid;
-        const state = await this.ctx.storage.get<any>("state");
         const player = (state?.players || []).find((p: any) => p.id === pid);
         if (!player) return Response.json({ ok: false, reason: "not-on-roster" }, { status: 409, headers: nos });
         let sk = await this.ctx.storage.get<string>("sk:" + pid);
@@ -700,8 +742,8 @@ export class GolfRound implements DurableObject {
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
       // F3 — precise GPS reaches authorized participants only: an outing's own group (+coordinator),
       // or, in a casual round, the verified players — never a spectator or unauthorized socket.
-      if (stRoster.outing) this.relayScoped(ws, msg, groupOf(stRoster, id), stRoster);
-      else this.relayVerified(ws, msg, stRoster);
+      if (stRoster.outing) await this.relayScoped(ws, msg, groupOf(stRoster, id), stRoster);
+      else await this.relayVerified(ws, msg, stRoster);
       return;
     }
     if (data.type === "posClear") {
@@ -734,8 +776,8 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.delete("pos:" + id);
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
-      if (st && st.outing) this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
-      else this.relayVerified(ws, { type: "posClear", id }, st);
+      if (st && st.outing) await this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
+      else await this.relayVerified(ws, { type: "posClear", id }, st);
       // Consent acknowledgment: confirm to the withdrawing socket that the server has durably recorded
       // the withdrawal and deleted the stored fix. Bound to the player id AND the client's operation id
       // (applied:true), so the client can retry until acknowledged, match the exact withdrawal it issued,
@@ -1066,34 +1108,70 @@ export class GolfRound implements DurableObject {
   // whose identity is an actual player in this round. A spectator or unauthorized socket — even one
   // that verified a made-up id — is not a round player and is excluded, so precise GPS stays with the
   // round's real participants.
-  relayVerified(sender: WebSocket, obj: any, state: any) {
+  async relayVerified(sender: WebSocket, obj: any, state: any) {
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === sender) continue;
       const who = this.ident(ws);
-      if (!who.verified) continue;
-      if (!(who.coord || (state && Array.isArray(state.players) && state.players.some((p: any) => p.id === who.pid)))) continue;
+      if (who.coord) { try { ws.send(msg); } catch { /* */ } continue; }
+      if (!(state && Array.isArray(state.players) && state.players.some((p: any) => p.id === who.pid))) continue;
+      // R2-F3 — re-validate the recipient's credential against live storage at delivery (not the cached flag)
+      if (!(await this.liveVerifiedRecipient(ws))) continue;
       try { ws.send(msg); } catch { /* dropped socket */ }
     }
   }
 
   // Relay to the sender's own group (by target group) plus any coordinator connection.
-  relayScoped(sender: WebSocket, obj: any, targetGroup: string | null, state: any) {
+  async relayScoped(sender: WebSocket, obj: any, targetGroup: string | null, state: any) {
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === sender) continue;
       const who = this.ident(ws);
       // F1 — precise GPS reaches only a coordinator or a VERIFIED member of the target group.
-      // A socket that merely claimed an id without the session key is never verified, so it is
-      // excluded even if it named a group member's id.
-      if (!(who.coord || (who.verified && targetGroup != null && groupOf(state, who.pid) === targetGroup))) continue;
+      if (who.coord) { try { ws.send(msg); } catch { /* */ } continue; }
+      if (!(targetGroup != null && groupOf(state, who.pid) === targetGroup)) continue;
+      // R2-F3 — a recipient whose credential was revoked/rotated is excluded at delivery time, even if it
+      // stays passively connected and sends nothing further.
+      if (!(await this.liveVerifiedRecipient(ws))) continue;
       try { ws.send(msg); } catch { /* dropped socket */ }
     }
   }
 
   async markManaged(): Promise<void> {
-    const st = await this.ctx.storage.get<any>("state");
-    if (st && !st.regManaged) { st.regManaged = true; await this.ctx.storage.put("state", st); }
+    await this.mutateState((st) => { st.regManaged = true; });
+  }
+
+  // R2-F2 — serialized state read-modify-write. blockConcurrencyWhile guarantees that no other event
+  // (another roster op, or a live WebSocket score/GPS write) is delivered while the callback runs, so a
+  // roster mutation can NEVER overwrite a concurrent score with a stale snapshot, and two roster ops can
+  // never interleave. The callback may be async (autofill awaits SQL + hashing). Returns the fresh state
+  // (and the callback's value) for broadcasting AFTER the block. If there is no state, returns null.
+  async mutateState<T = void>(fn: (state: any) => Promise<T> | T): Promise<{ state: any; result: T } | null> {
+    const run = async () => {
+      const state = await this.ctx.storage.get<any>("state");
+      if (!state) return null;
+      state.players = state.players || [];
+      const result = await fn(state);
+      // TEST-ONLY fault injection (R2-F2 evidence): env-gated — never active in production (TEST_MODE unset).
+      // Simulates a LOST KV write AFTER the SQL claim(s) have committed inside fn, so a test can then verify
+      // that the partial state (claims present, scoring players absent) is NOT treated as a completed
+      // assignment and is fully healed by a retry.
+      if ((this.env as any).TEST_MODE === "1" && (await this.ctx.storage.get<boolean>("__skipput"))) {
+        await this.ctx.storage.delete("__skipput");
+        return { state, result, skipped: true } as any;
+      }
+      await this.ctx.storage.put("state", state);
+      return { state, result };
+    };
+    const bcw = (this.ctx as any).blockConcurrencyWhile;
+    return typeof bcw === "function" ? await bcw.call(this.ctx, run) : await run();
+  }
+  // Golfers that are FULLY assigned = have a live claim AND a scoring player on the roster (R2-F2). A claim
+  // whose scoring player was never persisted (interrupted assignment) is NOT fully assigned, so it is
+  // re-placed on the next assign/autofill rather than being mistaken for a completed assignment.
+  fullyAssignedGolferIds(store: RegStore, state: any): Set<string> {
+    const playerIds = new Set((state.players || []).map((p: any) => p.id));
+    return new Set(store.assignedClaims().filter((r) => playerIds.has(r.pid)).map((r) => r.golferId));
   }
 
   // A connection's declared identity, read from its hibernation-safe attachment (sync; no storage read).
@@ -1117,6 +1195,16 @@ export class GolfRound implements DurableObject {
       }
     }
     return a;
+  }
+  // R2-F3 — read-only live credential check for a RECIPIENT at GPS delivery time. A revoked or rotated
+  // credential (sk deleted or changed) fails here, so a passive socket that stays connected after revocation
+  // receives NO further precise positions — without needing it to send another message. (Does not rewrite
+  // the attachment; identLive does that on the owner's next action.)
+  async liveVerifiedRecipient(ws: WebSocket): Promise<boolean> {
+    const a = this.ident(ws);
+    if (!a.pid || !a.verified || !a.skv) return false;
+    const cur = await this.ctx.storage.get<string>("sk:" + a.pid);
+    return cur != null && cur === a.skv;
   }
 
   // Scoring authorization. Casual rounds and coordinators are unrestricted. On a REGISTRATION-MANAGED

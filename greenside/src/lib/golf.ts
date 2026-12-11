@@ -1,6 +1,6 @@
 // ---- Types ----
 export interface Hole { num: number; par: number; yards: number; si: number; nine?: string }
-export interface Player { id: string; name: string; hcp: number; group?: string }
+export interface Player { id: string; name: string; hcp: number; hcpSet?: boolean; group?: string }
 export interface Formats { net: boolean; gross: boolean; stableford: boolean; chicago: boolean; skins: boolean }
 export interface Games { sixes: boolean; wolf: boolean; vegas: boolean; nassau: boolean; nines: boolean; bbb: boolean; bestball: boolean }
 export type HcpMode = "perHole" | "course" | "gross";
@@ -44,6 +44,7 @@ export interface Standing {
   points: number;
   chicago: number;
   skins: number;
+  hcpSet: boolean; // R2-F7 — false means the handicap is UNSET, so any net value for this player is PROVISIONAL
 }
 
 // ---- Default course (par 72) ----
@@ -106,6 +107,7 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
       id: p.id, name: p.name, hcp: p.hcp, thru: played.length,
       gross, net, toParGross: gross - par, toParNet: net - par, points,
       chicago: p.hcp - 39 + chi, skins: 0,
+      hcpSet: p.hcpSet !== false, // undefined (legacy) counts as set; only an explicit false is provisional
     };
   });
 

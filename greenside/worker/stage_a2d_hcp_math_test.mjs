@@ -32,5 +32,19 @@ const legacy = { ...base, players: [{ id: "A", name: "A", hcp: 0, group: "1" }, 
 const nLegacyB = computeStandings(legacy, "net").find((r) => r.id === "B");
 ok(nLegacyB.net === nB.net, "net is identical with or without the hcpSet flag (metadata only; legacy parity)");
 
+// R2-F7 — a handicap change AFTER scoring recomputes net on the EXISTING scores; gross is unchanged.
+const changed = { ...base, players: [{ id: "A", name: "A", hcp: 0, hcpSet: true, group: "1" }, { id: "B", name: "B", hcp: 18, hcpSet: true, group: "1" }] };
+const nChangedB = computeStandings(changed, "net").find((r) => r.id === "B");
+const gChangedB = computeStandings(changed, "gross").find((r) => r.id === "B");
+ok(nChangedB.net === totalGross - 18, "R2-F7: raising B's handicap to 18 after scoring recomputes net on the same scores (90 − 18)");
+ok(gChangedB.gross === totalGross, "R2-F7: a handicap change does NOT alter gross (historical gross preserved)");
+
+// R2-F7 — an UNSET handicap is reported as provisional (hcpSet:false) on the standing, even though the net
+// math falls back to 0 strokes; a real scratch (hcpSet:true, hcp 0) is NOT provisional.
+const prov = { ...base, players: [{ id: "A", name: "A", hcp: 0, hcpSet: true, group: "1" }, { id: "B", name: "B", hcp: 0, hcpSet: false, group: "1" }] };
+const provRows = computeStandings(prov, "net");
+ok(provRows.find((r) => r.id === "B").hcpSet === false, "R2-F7: an unset handicap surfaces as hcpSet:false (net is provisional)");
+ok(provRows.find((r) => r.id === "A").hcpSet === true, "R2-F7: a real scratch handicap is hcpSet:true (not provisional)");
+
 console.log(`\nA.2d handicap scoring math: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

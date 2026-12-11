@@ -92,6 +92,23 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
     finally { if (mountedRef.current) setBusy(false); }
   }, [orgId, code, load, clearPrivileged]);
 
+  // R2-F6 — bulk/team check-in: check in every not-yet-arrived golfer in a registration in one action
+  // (a team arriving together), then refresh once. Check-in grants no scoring credential or GPS consent.
+  const checkInTeam = useCallback(async (reg: any) => {
+    const pending = (reg.golfers || []).filter((g: any) => g.checkin !== "checkedin");
+    if (!pending.length) return;
+    setBusy(true);
+    try {
+      for (const g of pending) {
+        const r = await fetch(rosBase(orgId, code), { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "checkin", golferId: g.id, checkedIn: true }) });
+        if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); return; }
+      }
+      flash(`Checked in ${pending.length} golfer${pending.length === 1 ? "" : "s"}.`);
+      await load();
+    } catch { flash("Network error — please try again."); }
+    finally { if (mountedRef.current) setBusy(false); }
+  }, [orgId, code, load, clearPrivileged]);
+
   const regPost = useCallback(async (body: any): Promise<any> => {
     setBusy(true);
     try {
@@ -205,13 +222,14 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
                 <span className={"rm-kind " + r.kind}>{r.kind === "team" ? `Team · ${r.golfers.length}` : "Individual"}</span>
                 <span className={"rm-st rm-st-" + r.status}>{r.status}</span>
               </div>
-              {canManage && (
-                <div className="rm-regactions">
+              <div className="rm-regactions">
+                {canBoard && r.kind === "team" && r.status === "registered" && r.golfers.length > 1 && r.golfers.some((g: any) => g.checkin !== "checkedin") && <button className="rm-ghost sm" disabled={busy} aria-label={`Check in all of ${r.teamName || "team"}`} title="Check in the whole team" onClick={() => checkInTeam(r)}><UserCheck size={14} /> Check in all</button>}
+                {canManage && (<>
                   {r.status === "waitlisted" && <button className="rm-ic" aria-label="Promote from waitlist" title="Promote" onClick={async () => { const d = await act({ action: "promote", regId: r.id }); if (d && d.error === "fifo" && confirm("An earlier waitlisted entry is ahead in line. Promote this one anyway? This override is recorded.")) act({ action: "promote", regId: r.id, override: true }); }}><ArrowUpCircle size={16} /></button>}
                   {r.status !== "cancelled" && <button className="rm-ic" aria-label="Cancel registration" title="Cancel" onClick={() => act({ action: "cancel", regId: r.id })}><X size={16} /></button>}
                   <button className={"rm-ic danger" + (confirmId === r.id ? " on" : "")} aria-label={confirmId === r.id ? "Confirm delete" : "Delete registration"} title="Delete" onClick={() => { if (confirmId === r.id) { act({ action: "delete", regId: r.id }); setConfirmId(null); } else { setConfirmId(r.id); setTimeout(() => { if (mountedRef.current) setConfirmId((c) => c === r.id ? null : c); }, 3000); } }}><Trash2 size={16} />{confirmId === r.id && <span className="rm-confirm">Confirm</span>}</button>
-                </div>
-              )}
+                </>)}
+              </div>
             </div>
             <div className="rm-golfers">
               {r.golfers.map((g) => (

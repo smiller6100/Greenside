@@ -1042,18 +1042,24 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
               <>
                 <div className="board">
+                  {/* R2-F7 — a net-based view with an UNSET handicap shows the net as PROVISIONAL. */}
                   {standings.map((r, i) => {
                     const v = valueFor(r);
+                    const netView = view !== "gross" && state.handicapMode !== "gross";
+                    const prov = netView && !r.hcpSet; // handicap not set → this net value is provisional
                     return (
                       <div key={r.id} className={`row ${i === 0 && r.thru > 0 ? "lead" : ""} ${r.id === me ? "self" : ""}`} style={{ animationDelay: `${i * 60}ms` }}>
                         <div className="pos">{i === 0 && r.thru > 0 ? <Crown size={16} strokeWidth={2.2} /> : i + 1}</div>
-                        <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}</div><div className="mt">Hcp {r.hcp} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
-                        <div className={`val ${v.cls}`}>{r.thru === 0 ? "–" : v.txt}{r.thru > 0 && v.unit && <span className="unit">{v.unit}</span>}</div>
+                        <div className="who"><div className="nm">{r.name}{r.id === me && <em>You</em>}{prov && <span className="prov-tag" title="Handicap not set — net is provisional">PROVISIONAL</span>}</div><div className="mt">Hcp {r.hcpSet ? r.hcp : "—"} · Thru {r.thru === 18 ? "F" : r.thru}</div></div>
+                        <div className={`val ${v.cls} ${prov ? "prov" : ""}`}>{r.thru === 0 ? "–" : v.txt}{r.thru > 0 && v.unit && <span className="unit">{v.unit}</span>}</div>
                       </div>
                     );
                   })}
                 </div>
                 <p className="foot">{totalThru === 0 ? "No scores yet — head to the scorecard" : "Updates the instant anyone logs a score"}</p>
+                {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
+                  <p className="foot prov-note">Net is provisional for players marked PROVISIONAL — their handicap isn't set yet.</p>
+                )}
               </>
             )}
           </main>

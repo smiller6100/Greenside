@@ -39,6 +39,22 @@ const rlReject = (rl: { unavailable: boolean }) =>
 // Password hashing (versioned PBKDF2) + recovery-code helpers now live in security.ts, imported above.
 
 // Validate an account by its id + secret headers; returns the DO stub or null.
+// R2-F1 — trusted-context forwarding. Build an internal DO request body from a STRICT allowlist of
+// client-supplied mutation fields, then force the authenticated context (actorId/orgId/code/env) LAST so a
+// client can never override it by injecting those keys. Used for every registration + scoring staff path.
+function pickFields(src: any, allow: readonly string[]): Record<string, unknown> {
+  const o: Record<string, unknown> = {};
+  if (src && typeof src === "object") for (const k of allow) if (src[k] !== undefined) o[k] = src[k];
+  return o;
+}
+function staffForward(src: any, allow: readonly string[], trusted: Record<string, unknown>): string {
+  return JSON.stringify({ ...pickFields(src, allow), ...trusted }); // trusted LAST — authoritative, non-overridable
+}
+// Fields the registration/scoring DO handlers legitimately read from the client.
+const REG_MUTATE_FIELDS = ["action", "regId", "golferId", "teamName", "name", "email", "phone", "checkedIn", "override", "forceWaitlist", "opId", "golfers", "kind", "patch"] as const;
+const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override"] as const;
+const IMPORT_FIELDS = ["rows", "commit", "importId", "includeGroups"] as const;
+
 async function accountAuth(env: Env, request: Request): Promise<{ id: string; secret: string; stub: DurableObjectStub } | null> {
   const id = request.headers.get("x-account-id") || "", secret = request.headers.get("x-account-secret") || "";
   if (!id || !secret) return null;
@@ -894,6 +910,15 @@ export default {
 
     // Version check: open /api/version in a browser to confirm which build is live.
     if (path === "/api/version") return Response.json({ version: BUILD });
+
+    // TEST-ONLY (env-gated, 404 in production): arm a one-shot interrupted-write fault on a round's next
+    // state mutation, for R2-F2 failure-injection tests. Reachable only when TEST_MODE=1 is bound.
+    const faultM = path.match(/^\/api\/__test\/fault\/([A-Za-z0-9]+)$/);
+    if (faultM && request.method === "POST") {
+      if ((env as any).TEST_MODE !== "1") return new Response("Not found", { status: 404 });
+      const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(faultM[1].toUpperCase())).fetch("https://do/reg/__fault", { method: "POST" });
+      return Response.json(await r.json(), { status: r.status });
+    }
 
     // Diagnostic: visit /api/diag in a browser to test the AI vision model.
     if (path === "/api/diag" && request.method === "GET") {
@@ -1926,8 +1951,10 @@ export default {
       }
       if (!can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      // actor context carried to GolfRound, which independently revalidates the live role (F1).
-      const staffBody = (extra: any) => JSON.stringify({ orgId, code, actorId: a.id, ...extra });
+      // actor context carried to GolfRound, which independently revalidates the live role (F1). Trusted
+      // fields are forced LAST so a client body can never override actorId/orgId/code (R2-F1). `extra` here
+      // is always server-constructed, but we keep the non-overridable ordering for defence in depth.
+      const staffBody = (extra: Record<string, unknown>) => JSON.stringify({ ...extra, orgId, code, actorId: a.id });
 
       if (b.disable) {
         const ds: any = await (await grStub.fetch("https://do/reg/disable", { method: "POST", headers: { "content-type": "application/json" }, body: staffBody({}) })).json();
@@ -1982,7 +2009,8 @@ export default {
       const canManage = can(meta.role, "manageEvents");        // config/corrections/promote/cancel/delete/import/purge
       const canBoard = can(meta.role, "runBoard");             // check-in
 
-      const sbody = (extra: any) => JSON.stringify({ orgId, code, actorId: a.id, ...extra }); // actor context (F1)
+      // Trusted context forced LAST (R2-F1) — a client body can never override actorId/orgId/code.
+      const sbody = (extra: Record<string, unknown>) => JSON.stringify({ ...extra, orgId, code, actorId: a.id });
       // Export (CSV). Contact columns only with viewContact. Requires manage (a bulk data extract).
       if (suffix === "export" && request.method === "POST") {
         if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
@@ -2011,7 +2039,8 @@ export default {
         const b = await request.json<any>().catch(() => ({}));
         const act = String(b.action || "");
         if (act === "checkin" ? !canBoard : !canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        const r = await grStub.fetch("https://do/reg/staff-mutate", { method: "POST", headers: { "content-type": "application/json" }, body: sbody(b) });
+        // R2-F1 — forward only allowlisted mutation fields; trusted context is forced server-side.
+        const r = await grStub.fetch("https://do/reg/staff-mutate", { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, REG_MUTATE_FIELDS, { orgId, code, actorId: a.id }) });
         return Response.json(await r.json(), { status: r.status, headers: nostore });
       }
       return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
@@ -2021,7 +2050,7 @@ export default {
     // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
     // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
     // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
-    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp))?$/);
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size))?$/);
     if (oscore) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
@@ -2033,16 +2062,17 @@ export default {
       const st: any = await (await grStub.fetch("https://do/")).json().catch(() => null);
       if (!st || String(st.orgId || "") !== orgId || String(st.env || "prod") !== meta.env || !st.outing) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const canManage = can(meta.role, "manageEvents");
-      const sbody = (extra: any) => JSON.stringify({ orgId, code, actorId: a.id, ...extra });
+      const trusted = { orgId, code, actorId: a.id }; // authoritative context (R2-F1)
       // Assignment snapshot (view).
       if (!op && request.method === "GET") {
-        const r = await grStub.fetch("https://do/reg/assignments", { method: "POST", headers: { "content-type": "application/json" }, body: sbody({}) });
+        const r = await grStub.fetch("https://do/reg/assignments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(trusted) });
         return Response.json({ ...(await r.json()), canManage, role: meta.role }, { status: r.status, headers: nostore });
       }
       if (op && request.method === "POST") {
         if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const b = await request.json<any>().catch(() => ({}));
-        const r = await grStub.fetch(`https://do/reg/${op}`, { method: "POST", headers: { "content-type": "application/json" }, body: sbody(b) });
+        // R2-F1 — forward only allowlisted scoring fields; actorId/orgId/code forced server-side.
+        const r = await grStub.fetch(`https://do/reg/${op}`, { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, SCORING_FIELDS, trusted) });
         const out: any = await r.json();
         // Claim cards need the opaque `pub` locator (never the scoring code) to build each golfer's claim
         // link. Look it up from the org's event index for this member; the per-golfer secret already comes

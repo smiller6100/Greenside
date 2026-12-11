@@ -82,9 +82,14 @@ export default function PublicSignup() {
         let recovery = "";
         try { recovery = localStorage.getItem(recKey) || ""; } catch { /* */ }
         if (!recovery) {
-          const buf = new Uint8Array(32); crypto.getRandomValues(buf);
+          const buf = new Uint8Array(32); crypto.getRandomValues(buf); // R2-F5 — 256-bit, cryptographically strong
           recovery = Array.from(buf, (x) => x.toString(16).padStart(2, "0")).join("");
-          try { localStorage.setItem(recKey, recovery); } catch { /* storage blocked — recovery still works within this load */ }
+          // R2-F5 — persist the recovery secret and VERIFY the write succeeded BEFORE redeeming. If storage is
+          // blocked (private mode), this device could not recover after a reload, so we don't bind it here:
+          // we tell the golfer to enable storage / use a normal tab, rather than silently consuming the pass.
+          let persisted = false;
+          try { localStorage.setItem(recKey, recovery); persisted = localStorage.getItem(recKey) === recovery; } catch { persisted = false; }
+          if (!persisted) { setClaim({ phase: "error", msg: "Your browser is blocking storage, so your scoring pass can't be saved on this device. Turn off private/incognito mode (or allow site data) and reopen this link." }); setLoading(false); return; }
         }
         const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId, recovery }) });
         const d: any = await r.json();

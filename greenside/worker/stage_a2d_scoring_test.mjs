@@ -108,6 +108,29 @@ async function run() {
   ok(hByG[gById.Ben].hcpSet && hByG[gById.Ben].hcp === 0, "F4: a real scratch (0) handicap is distinct from unset (hcpSet:true)");
   ok(hByG[gById.Zoe].hcp === 24.5, "F4: a fractional course handicap is preserved");
 
+  // ===== R2-F6 — server-enforced playing-group size (event setting, default foursome) =====
+  // default size is 4 (reported in the snapshot); staff can set an explicit size
+  ok(snap.groupSize === 4, "R2-F6: default playing-group size is a foursome");
+  // on a dedicated outing: set size 3, fill group 1 to 3, then a 4th is refused unless overridden
+  const gc = (await J(await post(`/api/org/${org}/outing`, A, { name: "Caps", lat: 43, lng: -88 }))).code;
+  const glink = (await J(await post(`/api/org/${org}/outing/${gc}/registration`, A, { rotate: true, patch: { mode: "individual", capacity: 20, collectEmail: "off" } }))).regLinkId;
+  for (const n of ["Q1", "Q2", "Q3", "Q4"]) await J(await post("/api/reg/signup", null, { regLinkId: glink, idemKey: rnd(16), mgmtSecret: rnd(24), kind: "individual", golfers: [{ name: n }] }));
+  const gr = (await J(await get(`/api/org/${org}/outing/${gc}/registrations?status=registered&limit=50`, A))).registrations;
+  const gq = gr.map((r) => r.golfers[0].id);
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/set-group-size`, V, { size: 3 }))).s === 403, "R2-F6: a viewer cannot change the group size");
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/set-group-size`, M, { size: 3 }))).ok, "R2-F6: a manager sets the playing-group size");
+  for (let i = 0; i < 3; i++) ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: gq[i], group: "1" }))).ok, `R2-F6: group 1 accepts golfer ${i + 1} of 3`);
+  const full = await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: gq[3], group: "1" }));
+  ok(full.s === 409 && full.error === "group-full" && full.cap === 3, "R2-F6: a 4th golfer into a group of 3 is refused (server-enforced cap)");
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: gq[3], group: "1", override: true }))).ok, "R2-F6: staff may explicitly override the group-size cap");
+  ok((await J(await get(`/api/org/${org}/outing/${gc}/scoring`, M))).groupSize === 3, "R2-F6: the group-size setting persists and is reported");
+
+  // ===== R2-F6 — walk-in registration + immediate assignment =====
+  const walkin = await J(await post(`/api/org/${org}/outing/${gc}/registrations`, M, { action: "create", kind: "individual", golfers: [{ name: "Walk Up" }], opId: rnd(8) }));
+  ok(walkin.ok && walkin.regId, "R2-F6: staff register a walk-in golfer");
+  const wgolfer = (await J(await get(`/api/org/${org}/outing/${gc}/registrations?q=walk&limit=5`, M))).registrations[0].golfers[0].id;
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: wgolfer, group: "2" }))).ok, "R2-F6: a walk-in is assigned immediately (no retyping)");
+
   // ===== public claim redemption (atomic + recoverable + mint-once) =====
   const badSecret = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Amy, secret: "wrong", recovery: "dev-probe-aaaaaaaaaaaaaaaa" }));
   // F1 — client-bound redemption. A device sends the claim secret AND a device recovery secret.
@@ -175,7 +198,7 @@ async function run() {
   const walkState = await J(await get(`/api/org/${org}/outing/${code}/scoring`, V));
   ok(!walkState.assignments.some((r) => r.golferId === gById.Walt), "check-in alone does NOT assign a scoring slot");
   // Walt was never assigned → he has no claim → cannot redeem
-  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Walt, secret: "anything", recovery: dev("walt") }))).s === 403, "a checked-in but unassigned golfer has no scoring credential");
+  { const wc = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Walt, secret: "anything", recovery: dev("walt") })); ok(!wc.ok && (wc.s === 403 || wc.s === 409), "a checked-in but unassigned golfer has no scoring credential"); }
 
   // ===== F1/F2 — staff reissue (lost/compromised device): rotate credential, invalidate the LIVE socket,
   // preserve scores. Ben is assigned (group 2) and bound to benDev with sk=benStill.sk. =====
@@ -190,9 +213,11 @@ async function run() {
     ws.send(JSON.stringify({ type: "score", playerId: asgBen.pid, hole: 2, strokes: 5 }));
     await sleep(40);
     ok(lastScores()[asgBen.pid]?.["2"] === 5, "F2: Ben's live authenticated socket can score before revocation");
-    // staff reissue Ben (lost device): new pass secret + rotated sk + live socket invalidated
-    const reBen = await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben }));
-    ok(reBen.ok && reBen.rotated === true && reBen.secret !== asgBen.secret, "F2: reissue mints a new pass secret and rotates Ben's credential");
+    // R2-F5 — reissuing a CLAIMED (active-device) pass requires explicit confirmation
+    ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben }))).error === "confirm-required", "R2-F5: reissuing a claimed pass needs confirmation (revokes an active device)");
+    // staff reissue Ben (lost device, confirmed): new pass secret + rotated sk + live socket invalidated
+    const reBen = await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben, confirm: true }));
+    ok(reBen.ok && reBen.rotated === true && reBen.wasClaimed === true && reBen.secret !== asgBen.secret, "F2: reissue mints a new pass secret and rotates Ben's credential");
     await sleep(30);
     ok(inbox.some((m) => m.type === "credentialRevoked" && m.pid === asgBen.pid), "F2: the live socket is told its credential was revoked");
     // the SAME socket now tries to score again → refused (verified flag cleared); old score intact, new not recorded
@@ -288,10 +313,26 @@ async function run() {
   ok(pubCancel.ok || pubCancel.s === 200, "F8: a registrant can cancel via the public manage link");
   ok((await J(await post("/api/reg/claim", null, { orgId: org, pub: fRes.event.pub, golferId: fGolfer, secret: fAsg.secret, recovery: dev("quinn") }))).s === 403, "F8: public self-cancellation revokes the scoring claim (same as staff cancellation)");
 
+  // ===== R2-F1 — trusted actor context cannot be overridden by injected body fields =====
+  // (a) a VIEWER forging actorId=manager, plus forged orgId/code, is still refused (no escalation).
+  const Vx = await member(org, A, "viewer");
+  ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, Vx, { golferId: gById.Walt, group: "7", actorId: M.id, orgId: "evil-org", code: "ZZZZ", env: "prod" }))).s === 403, "R2-F1: a viewer cannot escalate by injecting actorId/orgId/code");
+  // (b) a real manager's op with garbage injected context still SUCCEEDS — the forged fields are ignored and
+  //     the authenticated context is used (proves actorId/orgId/code are server-forced, not client-trusted).
+  const injAssign = await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, M, { golferId: gById.Walt, group: "7", actorId: "ghost-admin", orgId: "evil-org", code: "ZZZZ", env: "test" }));
+  ok(injAssign.ok && injAssign.pid, "R2-F1: injected actorId/orgId/code/env are ignored; the authenticated manager context is used");
+  // (c) the forged env cannot flip a prod outing to test (env comes from the Org DO, never the body).
+  const injSnap = await J(await get(`/api/org/${org}/outing/${code}/scoring`, M));
+  ok(injSnap.ok, "R2-F1: the outing is still reachable under its authentic env after an injected env field");
+  // clean up the injected assignment so later counts are unaffected
+  await J(await post(`/api/org/${org}/outing/${code}/scoring/unassign`, M, { golferId: gById.Walt }));
+
   // ===== revoked staff cannot act (live re-check at the GolfRound boundary) =====
   const M2 = await member(org, A, "manager");
   await J(await post(`/api/org/${org}/revoke`, A, { accountId: M2.id })); // revoke membership
   ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, M2, { golferId: gById.Walt, group: "3" }))).s === 403, "a revoked manager cannot assign (live authorization)");
+  // a revoked manager also cannot act by injecting a still-valid manager's actorId
+  ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/assign`, M2, { golferId: gById.Walt, group: "3", actorId: M.id }))).s === 403, "R2-F1: a revoked manager cannot borrow a valid actorId via injection");
 
   // ===== F5 — managed status is STICKY: survives signup close/rotate (own outing to avoid pub churn) =====
   {

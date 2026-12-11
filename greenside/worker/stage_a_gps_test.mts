@@ -185,6 +185,26 @@ async function run() {
     ok(!received(spoof, "pos", "B"), "an unverified claimant does not receive precise GPS");
   }
 
+  // ---- R2-F3: a revoked recipient stops RECEIVING precise GPS immediately, even while passive ----
+  {
+    const ctx = makeRound();
+    const a = await join(ctx, "A", "1"); const b = await join(ctx, "B", "1");
+    await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
+    // B receives A's position while B's credential is valid
+    b.s._clear();
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43.3, lng: -88.3, hole: 3, gen: 1 });
+    ok(received(b.s, "pos", "A"), "R2-F3: a valid same-group recipient receives precise GPS");
+    // revoke B's credential (rotate the stored sk) — B sends NOTHING further and stays connected
+    await ctx.storage.put("sk:B", "rotated-" + (await ctx.storage.get("sk:B")));
+    b.s._clear();
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43.4, lng: -88.4, hole: 4, gen: 1 });
+    ok(!received(b.s, "pos", "A"), "R2-F3: after revocation a passive recipient receives NO further precise GPS");
+    // a still-valid member (A itself is the sender; add C to confirm others still receive)
+    const c = await join(ctx, "C", "1"); c.s._clear();
+    await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43.5, lng: -88.5, hole: 5, gen: 1 });
+    ok(received(c.s, "pos", "A"), "R2-F3: other valid group members keep receiving precise GPS");
+  }
+
   // ---- F2: sharing generation (accept/reject, withdrawal, legacy bypass, re-enable) ----
   {
     const ctx = makeRound();
