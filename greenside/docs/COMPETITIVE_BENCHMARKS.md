@@ -2,7 +2,7 @@
 
 **Status:** Living document — the permanent competitive-quality standard for Green Side Strokes.
 **Owner directive:** Every committed GSS product area must meet or exceed its relevant established competitors. A working feature is not sufficient; see the completion standard below.
-**Last updated:** 2026-12-06.
+**Last updated:** 2026-12-11 (A.2e registration→scoring acceptance).
 
 This file is maintained under version control and updated as capabilities ship and as competitor
 capabilities are validated. It does **not** authorize any deployment, development phase, paid service,
@@ -62,6 +62,18 @@ sum / elimination). "Clubs" to group events with a member directory. GPS course 
 calc, online registration with Stripe payments, printable scorecards/tee sheets/cart signs, live
 leaderboards, and a **browser version so players can join without installing an app**.
 Sources: apps.apple.com/app/id1556538444; getapp.com/all-software/a/squabbit; golfbreaks.com; capterra.com/p/10045332 (obs. 2026-12-05).
+
+**Registration re-verification (obs. 2026-12-11).** Current listings confirm Squabbit's registration
+feature set: **self-registration, waitlists, player caps, registration windows, and group registrations
+with Stripe payments** (incl. mulligans/raffle add-ons), plus offline score sync and export. GSS matches
+self-registration, waitlists, caps, team/group sign-up, and duplicate handling in the sandbox; GSS defers
+payments by owner decision. Squabbit's browser-join uses a shared event code; GSS issues a **per-golfer
+client-bound credential with live revocation** — a security distinction, not a feature Squabbit claims.
+Golf Genius (Advanced tier, paid) confirms **Online Registration & Payments, portal/link self sign-up,
+waitlist shuffle, spreadsheet/GHIN/master-roster CSV import, divisions/flights, tee sheets, custom fields,
+and check-in/participant verification**. GSS does not yet have tee-sheets, flights, custom fields, GHIN
+import, or payments. Sources: getapp.com/all-software/a/squabbit (updated 2026-10); getapp.co.uk/software/2098309/squabbit;
+golfgenius.com/tm; intercom.help/tournament-management (2024–2025 release notes); marketing.golfgenius.com/tms-evaluation-chart (obs. 2026-12-11).
 
 **Golf Genius (Tournament Management)** — professional-grade platform used by 11,000+ facilities in
 60+ countries. Online registration + payment processing, open tee times/tee-sheet management, large
@@ -139,8 +151,8 @@ deployment. No competitive parity is claimed until those pass.
 | Staff management | 2 | 3 | Built + server-tested (5 roles, invite/accept/revoke, two-step ownership transfer, last-owner + self-escalation guards, all enforced server-side); pending UX validation. Test evidence: `worker/phase1_org_test.mts` | Golf Genius (staff) [UNVERIFIED detail] |
 | Management dashboard & app shell (UX) | 1 | 4 | **Failed owner UX acceptance 2026-12-06** (see acceptance log) — initial org screen read as an internal settings page. Redesign in review: dedicated responsive shell, dashboard-first Overview (club identity, active outings/leagues, golfers playing, upcoming, live activity, quick actions, first-use guidance), 8-section nav, prominent Create Outing, honest available-vs-planned labeling, unobtrusive sandbox identity. Acceptance: a first-time owner can find and start the top tasks unaided; desktop uses full width; mobile usable on-course. | Golf Genius Event Dashboard+ (overview tiles + left nav, "fewer clicks"); Squabbit (simple, browser-first) [verified 2026-12-06] |
 | Outings | 1 | 4 | Thin layer over GolfRound (OutingDash); no guided setup/formats surfaced; Phase 2. Target: setup <5 min | Squabbit (free, fast), Golf Genius (rich) |
-| Registration | 0 | 3 | Not built; Phase 2. Criteria: online sign-up, no required golfer app download | Squabbit (online reg + Stripe), Golf Genius (reg + payments) |
-| QR check-in | 2 | 4 | Join via QR → `#/r/CODE` exists; target guest QR-to-scoring <15s, browser-only (no app) | Squabbit (browser join) — GSS/Squabbit advantage vs Golf Genius app scoring |
+| Registration | 3 | 4 | **Built + demonstrated (A.2e, sandbox):** public individual + team online sign-up, no app/account; duplicate-name handling; capacity + waitlist (FIFO promotion + staff override); staff walk-ins; idempotent-replay (no duplicate record). See A.2e assessment below. Gap to 4: payments (deferred by owner), custom fields, real-course pilot. | Squabbit (online reg + Stripe + waitlists/caps/windows) [verified 2026-10]; Golf Genius (reg + payments + portal sign-up) [verified 2026] |
+| QR check-in | 3 | 4 | **Demonstrated (A.2e):** per-golfer client-bound QR scoring pass → browser redeem → live scoring, no app; individual + bulk/team check-in (runBoard-gated). Gap to 4: measured guest QR-to-scoring on real devices + pilot. | Squabbit (browser join) [verified 2026] — GSS per-golfer client-bound credential + live revocation is a security advantage vs a shared join code |
 | Competition formats | 1 | 4 | Engine strong in `lib/golf.ts` but not surfaced in outing/league setup; must verify each format end-to-end before exposing | Squabbit (30+), Golf Genius (large library) |
 | Teams & flights | 1 | 3 | Team modes in scoring; flights not built; Phase 2 | Golf Genius (divisions/flights) |
 | Shotgun & tee-time assignment | 0 | 3 | Not built; Phase 2 | Golf Genius (tee sheets), Squabbit (tee sheets) |
@@ -159,6 +171,40 @@ deployment. No competitive parity is claimed until those pass.
 | Pricing / value | — | 4 | TBD. Squabbit is free (organizer-friendly); Golf Genius charges (e.g. $200 onboarding on TM Club). GSS price point is a strategic decision | Squabbit (free) vs Golf Genius (paid) [verified] |
 
 ---
+
+### A.2e Registration → Scoring acceptance assessment (2026-12-11)
+
+Ratings below are **demonstrated in the isolated test environment** (real worker in miniflare + built
+SPA; 835 non-browser + 48 browser assertions, a full 144-golfer/36-group end-to-end run, perf/reliability
+measurement, and 13 responsive screenshots at 320/375/390/430/tablet/desktop). They are **not** production
+or real-device results, and no pilot has run yet — so each is capped below "market-leading" until real-course
+validation. Demonstrated GSS behaviour, verified competitor capability, and unverified assumptions are kept
+distinct. Capabilities are rated individually; weak areas are not averaged away.
+
+| Capability | GSS (demonstrated, sandbox) | Evidence | Competitor (verified) | Gap to next level |
+|---|---|---|---|---|
+| Public registration | 3 | Individual sign-up, no app/account; idempotent replay | Squabbit online reg + Stripe [2026-10]; Golf Genius portal sign-up [2026] | Payments (deferred), custom fields, pilot |
+| Team registration | 3 | Team foursome sign-up; team structure preserved to check-in | Both support team/group registration [2026] | Flights/divisions; pilot |
+| Registration capacity | 3 | Capacity enforced; overflow waitlisted; never oversells | Squabbit player caps/windows [2026-10] | Per-flight caps |
+| Waitlist management | 3 | FIFO promotion + explicit staff override; waitlisted never consume capacity | Squabbit waitlists [2026-10]; Golf Genius "shuffle waitlist" [2024] | Auto-promote + notifications |
+| CSV import / export | 3 | Import preview (duplicate-name flagged) → commit; per-group idempotency; CSV export route (PII-gated) | Golf Genius spreadsheet + GHIN import [2026] | GHIN/handicap-provider import |
+| Check-in | 3 | Individual + bulk/team; runBoard-gated; viewer refused | Both support check-in [2026] | Kiosk/self-check-in |
+| Playing-group assignment | 3 | Auto-fill 144→36 foursomes + capacity-aware manual moves; server-enforced caps + below-occupancy guard | Golf Genius pairings/tee-sheets (richer) [2026] | Tee-sheet/shotgun assignment |
+| **Registration→scoring integration** | **4** | Per-golfer client-bound QR pass → browser redeem → live scoring, no app; real QR encode/decode; live revocation; lost-device reissue/recovery; cancellation score-safe | Squabbit browser-join [2026] (shared code, no per-golfer client binding); Golf Genius app scoring | Real-device + pilot to reach 5 |
+| Scoring-pass distribution | 4 | Bulk printable per-golfer QR passes (144 in one sheet), no contact PII; each secret golfer-specific | Squabbit printable scorecards [2026] | Email/SMS delivery (payments-adjacent) |
+| Mobile usability | 3 | 13 screens at 6 widths, 0 horizontal overflow; browser-only no-app flow; clean empty/ready states | All competitors [UNVERIFIED mobile detail] | Real-device + accessibility (a11y) audit + pilot → target 4 |
+| Organizer efficiency | 4 | One-call bulk import (144), one-call auto-fill (36 groups), one-call 144 passes, bulk check-in, walk-ins; staff ops p50 5–7 ms (local) | Squabbit "so easy" reviews [2026]; Golf Genius rich but heavier | Guided setup wizard; pilot |
+| Live scoring | 3 | All 144 identities scored full 18 holes; single-score propagation p50 ~1 ms (local); concurrent-safe; standings re-derived independently | Squabbit live + offline sync [2026] | Offline sync; real-device; see perf note¹ |
+| GPS integration | 3 | Opt-in / withdrawal / revoked-device exclusion demonstrated; relay p50 ~1 ms, negligible credential-read overhead at full field; privacy-first opt-in | Tagmarshal hardware tags (all groups) [2026-12-06] | Pace engine; real-device |
+| Reliability | 3 | Fault-injected interrupted assign/unassign heal on retry; no revoked-credential restore; no lost acknowledged score; no silent duplicate registration | — (infra claim; validate on real network) | Connectivity-loss recovery on real devices; production soak |
+| Security & privacy | 4 | Client-bound passes (256-bit device secret); live credential revocation; trusted-context forcing (no client escalation); org/env isolation; no contact PII on prints; staff-privacy downgrade clearing; TEST_MODE inert in prod | — (GSS differentiator) | Independent security review; pilot |
+| Cost & value | 4 | Cloudflare Workers Paid ($5/mo); no new expense; no payment processor | Squabbit free [2026]; Golf Genius paid (e.g. onboarding fees) [2026] | — |
+
+¹ **Perf note (local, simulated):** a *simultaneous* 144-score burst serialized to ~2–3.7 s because each
+score currently broadcasts the full round state to every connected socket (O(n²) fan-out under a thundering
+herd). A single score propagates in ~1 ms and nothing is dropped; realistic (non-simultaneous) scoring is
+unaffected. Recommended future optimization: delta/coalesced broadcasts. Not a correctness or data-integrity
+issue; recorded as a scaling limitation.
 
 ## GSS AutoMapper — benchmark (research; bookmarked)
 
@@ -226,3 +272,12 @@ defined and recorded with each result; revise upward when evidence establishes a
   payment-ready (clean seam) with no processor, money movement, or financial data for now.
 - 2026-12-05 — Phase 1 (local): course/organization accounts and staff management built + server-
   tested (rating 0→2 each; pending pilot/UX validation). Org-scoped clubhouse rewiring still pending.
+- 2026-12-11 — A.2e registration→scoring acceptance (sandbox). Registration rated 0→3, QR check-in 2→3,
+  and a full per-capability A.2e assessment added (public/team registration, capacity, waitlist, CSV
+  import/export, check-in, group assignment, registration→scoring integration [4], scoring-pass
+  distribution [4], mobile usability [3], organizer efficiency [4], live scoring, GPS, reliability,
+  security/privacy [4], cost/value [4]). Evidence: 835 non-browser + 48 browser assertions, a 144-golfer/
+  36-group end-to-end run, perf/reliability measurement, 13 responsive screenshots. Competitor registration
+  capabilities re-verified for Squabbit and Golf Genius (obs. 2026-12-11). All GSS ratings are sandbox-
+  demonstrated, not production/real-device; capped below 5 pending a real-course pilot. A pre-existing
+  live-scoring crash on org outings missing a scoring format was fixed (client guard + server default).

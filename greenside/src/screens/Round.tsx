@@ -308,7 +308,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   }, [(state as any)?.lat, (state as any)?.lng]);
 
   const enabledFormats = useMemo(
-    () => (state ? Object.keys(state.formats).filter((k) => state.formats[k as keyof typeof state.formats]) : []),
+    () => (state ? Object.keys(state.formats || {}).filter((k) => (state.formats as any)[k]) : []),
     [state]
   );
 

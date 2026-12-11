@@ -59,7 +59,10 @@ export class GolfRound implements DurableObject {
       if (!existing) {
         const { adminToken, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
-        await this.ctx.storage.put("state", { ...rest, scores: {}, wolf: {}, createdAt: Date.now() });
+        // Every round carries at least one scoring format so the leaderboard has a key and the scorecard
+        // never renders without one (org outings are created without formats; default them to net + gross).
+        const formats = rest.formats && typeof rest.formats === "object" && Object.values(rest.formats).some(Boolean) ? rest.formats : { net: true, gross: true };
+        await this.ctx.storage.put("state", { ...rest, formats, scores: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }

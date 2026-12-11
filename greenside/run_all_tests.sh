@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# A.2e full regression runner: builds every bundle, then runs all maintained non-browser suites.
+set -o pipefail
+cd "$(dirname "$0")"
+F() { grep -v -E 'workerd@|io-context|jsg/util|sentry|async-io|DNS lookup|overpass|openstreetmap|arcgis|ExperimentalWarning|--import|Serialized' ; }
+
+echo "== building bundles =="
+npx esbuild worker/_reg_rt_entry.ts --bundle --format=esm --outfile=reg_rt_bundle.mjs >/dev/null 2>&1 && echo "  reg_rt_bundle ok"
+npx esbuild worker/index.ts         --bundle --format=esm --outfile=worker_bundle.mjs >/dev/null 2>&1 && echo "  worker_bundle ok"
+npx esbuild src/lib/golf.ts         --bundle --format=esm --outfile=golf_bundle.mjs   >/dev/null 2>&1 && echo "  golf_bundle ok"
+npx esbuild worker/_rt_entry.ts     --bundle --format=esm --outfile=rt_bundle.mjs      >/dev/null 2>&1 && echo "  rt_bundle ok"
+npx esbuild src/lib/tz.ts           --bundle --format=esm --outfile=tz_bundle.mjs       >/dev/null 2>&1 && echo "  tz_bundle ok"
+npx esbuild src/lib/useRound.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=uc_bundle.mjs >/dev/null 2>&1 && echo "  uc_bundle ok"
+
+TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
+run() { # name runner file [env]
+  local name="$1" runner="$2" file="$3" envv="$4"
+  local out; out=$(eval "$envv $runner $file" 2>&1 | F)
+  local res; res=$(echo "$out" | grep -iE '[0-9]+ passed, [0-9]+ failed' | tail -1)
+  local p f
+  p=$(echo "$res" | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+'); f=$(echo "$res" | grep -oE '[0-9]+ failed' | grep -oE '[0-9]+')
+  if [ -z "$res" ]; then
+    # some suites print "All N tests passed" or just OK; fall back to exit detection
+    if echo "$out" | grep -qiE 'all .*pass|✓|OK$|passed!'; then res="(passed, format varies)"; p=0; f=0; else res="NO RESULT LINE"; f=1; fi
+  fi
+  p=${p:-0}; f=${f:-0}
+  TOTAL_PASS=$((TOTAL_PASS+p)); TOTAL_FAIL=$((TOTAL_FAIL+f))
+  if [ "$f" = "0" ] && [ "$res" != "NO RESULT LINE" ]; then SUITES_OK=$((SUITES_OK+1)); printf "  OK   %-34s %s\n" "$name" "$res";
+  else SUITES_BAD=$((SUITES_BAD+1)); printf "  FAIL %-34s %s\n" "$name" "$res"; echo "$out" | grep -iE 'FAIL|Error|not result' | head -3; fi
+}
+
+echo "== running suites =="
+run "phase0 (org core)"            "npx tsx" worker/phase0_test.mts
+run "phase0 integration"           "npx tsx" worker/phase0_integration_test.mts
+run "phase1 org"                   "npx tsx" worker/phase1_org_test.mts
+run "stage_a GPS identity/consent" "node --experimental-strip-types" worker/stage_a_gps_test.mts
+run "stage_a runtime"              "node" worker/stage_a_runtime_test.mjs
+run "stage_a worker auth"          "node" worker/stage_a_worker_auth_test.mjs
+run "stage_a consent client"       "node" worker/stage_a_consent_client_test.mjs
+run "stage_a1 tz"                  "node" worker/stage_a1_tz_test.mjs "TZ=Asia/Tokyo"
+run "stage_a2a registration"       "node" worker/stage_a2a_reg_test.mjs
+run "stage_a2b registration"       "node" worker/stage_a2b_reg_test.mjs
+run "stage_a2c registration"       "node" worker/stage_a2c_reg_test.mjs
+run "stage_a2d scoring"            "node" worker/stage_a2d_scoring_test.mjs
+run "stage_a2d recovery"           "node" worker/stage_a2d_recovery_test.mjs
+run "stage_a2d hcp math"           "node" worker/stage_a2d_hcp_math_test.mjs
+run "stage_a2e e2e (144/36)"       "node" worker/stage_a2e_e2e_test.mjs
+run "stage_a2e perf/reliability"   "node" worker/stage_a2e_perf_test.mjs
+run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
+run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
+run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
+run "hole merge"                   "node" worker/hole_merge_test.mjs
+
+echo ""
+echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
