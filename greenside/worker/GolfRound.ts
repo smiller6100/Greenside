@@ -43,6 +43,9 @@ export class GolfRound implements DurableObject {
   env: Env;
   lastStore: Record<string, number> = {}; // in-memory throttle for persisting positions
   clearedAt: Record<string, number> = {}; // F2: short guard so a delayed/replayed fix can't restore a position after a clear
+  retiredNow = false; // A.2f-F1 (preflight #2): set synchronously the instant retirement begins, so an
+  // ALREADY-RUNNING WebSocket mutation (suspended at an await since before the retired flag was persisted)
+  // aborts at its write instead of clobbering retirement with a stale state copy.
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -86,6 +89,17 @@ export class GolfRound implements DurableObject {
       const selfEnv = String(st?.env || "prod");
       const isOuting = !!st?.outing;
       const ownsMatch = (b: any) => isOuting && selfOrgId !== "" && String(b?.orgId || "") === selfOrgId;
+
+      // A.2f-F1 (preflight #1) — a RETIRED outing fails CLOSED to EVERY /reg/* endpoint at the authoritative
+      // DO boundary: registration config/open (public-config, verify-signup, config-get/set, rotate,
+      // show-link, disable), roster/contact (staff-list, staff-export, staff-mutate, staff-import, counts,
+      // manage-view, recover, manage-cancel), walk-in create, and all scoring/claim ops (assign, unassign,
+      // set-hcp, set-group-size, autofill, claim-cards, assignments, reissue, claim-redeem). Only
+      // `reset-outing` is allowed (it performs/repeats the retirement and is idempotent). This does not rely
+      // on the org index being cleared.
+      if (st?.retired && seg !== "reset-outing") {
+        return Response.json({ ok: false, error: "retired" }, { status: 410, headers: { "cache-control": "no-store" } });
+      }
 
       // F1 — authoritative, LIVE staff authorization at the mutation boundary. The Worker carries the
       // authenticated actor id (proven via accountAuth, never a client-supplied role/permission). Here
@@ -191,8 +205,9 @@ export class GolfRound implements DurableObject {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         if (selfEnv !== "test") return Response.json({ ok: false, error: "reset-only-on-test" }, { status: 403, headers: { "cache-control": "no-store" } });
+        this.retiredNow = true;                                 // (0) synchronous in-memory gate — set BEFORE any await
         const state = (await this.ctx.storage.get<any>("state")) || {};
-        state.retired = true;                                   // (1) authoritative, sticky gate — set first
+        state.retired = true;                                   // (1) authoritative, sticky gate — persisted next
         await this.ctx.storage.put("state", state);
         store.disableSignup();                                  // (2) registration containment
         store.purgeAll();
@@ -353,14 +368,6 @@ export class GolfRound implements DurableObject {
       // sk — a golfer only gets a GPS/scoring credential by redeeming their derived claim (`claim-redeem`),
       // and that sk is minted ONCE and never overwritten (Stage A security preserved). Check-in (A.2c)
       // grants nothing here. Playing GROUP is a scoring-roster attribute, independent of registration teams.
-
-      // A.2f-F1 — no scoring/claim operation touches a RETIRED (reset) outing. Defense in depth: after
-      // retirement the org index no longer lists the outing, but a direct call with the code must still fail
-      // closed at the authoritative DO boundary — including the public claim redemption path.
-      const SCORING_SEGS = ["assign", "unassign", "autofill-groups", "claim-cards", "reissue", "set-hcp", "set-group-size", "assignments", "claim-redeem"];
-      if (SCORING_SEGS.includes(seg) && (await this.ctx.storage.get<any>("state"))?.retired) {
-        return Response.json({ ok: false, error: "retired" }, { status: 410, headers: nos });
-      }
 
       // Stable one-to-one assignment of a registered golfer to a scoring slot + playing group. Reuses the
       // golfer's existing pid if already assigned (idempotent; a re-assign after unassign re-attaches the
@@ -682,6 +689,9 @@ export class GolfRound implements DurableObject {
     // Latest positions, read only by the Worker's admin-gated /api/clubhouse. The public round
     // route never forwards this path to the DO, so these coordinates stay off the open API.
     if (url.pathname.endsWith("/positions")) {
+      // A.2f-F1 (preflight #1) — no GPS positions served for a retired outing (they are cleared on
+      // retirement; fail closed regardless).
+      if ((await this.ctx.storage.get<any>("state"))?.retired) return Response.json({ ok: false, error: "retired", positions: {} }, { status: 410 });
       const map = await this.ctx.storage.list<any>({ prefix: "pos:" });
       const out: Record<string, any> = {};
       for (const [k, v] of map) out[k.slice(4)] = v;
@@ -699,6 +709,7 @@ export class GolfRound implements DurableObject {
       if (!b) return Response.json({ ok: false });
       const stored = await this.ctx.storage.get("adminToken");
       const st0 = await this.ctx.storage.get<any>("state");
+      if (st0?.retired) return Response.json({ ok: false, error: "retired" }, { status: 410 }); // A.2f-F1 — no mutation of a retired outing
       // Org-owned rounds fail CLOSED (a valid coordinator token is required); independent/casual keep
       // legacy behavior (the token gates only when one exists).
       const okCoord = st0 && st0.orgId ? (!!stored && b.token === stored) : (!stored || b.token === stored);
@@ -709,7 +720,10 @@ export class GolfRound implements DurableObject {
 
     // Plain state fetch (used to check a round exists before connecting).
     if (request.method === "GET") {
-      const state = await this.ctx.storage.get("state");
+      const state = await this.ctx.storage.get<any>("state");
+      // A.2f-F1 (preflight #1) — a retired outing serves NO ordinary HTTP state (scores/roster/leaderboard)
+      // through the old link; only the fact that it is retired, so clients can show an ended state.
+      if (state?.retired) return Response.json({ retired: true }, { status: 410, headers: { "cache-control": "no-store" } });
       return state ? Response.json(state) : new Response("Not found", { status: 404 });
     }
 
@@ -956,14 +970,14 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       state.scores[data.playerId] = state.scores[data.playerId] || {};
       state.scores[data.playerId][hole] = strokes;
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.scores[data.playerId]) {
         delete state.scores[data.playerId][hole];
-        await this.ctx.storage.put("state", state);
+        if (this.retiredNow) return; await this.ctx.storage.put("state", state);
         this.broadcast({ type: "state", state });
       }
     } else if (data.type === "stat") {
@@ -984,7 +998,7 @@ export class GolfRound implements DurableObject {
         if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n;
       }
       if (Object.keys(cell).length) state.stats[data.playerId][hole] = cell; else delete state.stats[data.playerId][hole];
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "contest") {
       // Field side-contests: closest-to-pin (ctp, lowest wins) and long drive (long, highest wins).
@@ -998,7 +1012,7 @@ export class GolfRound implements DurableObject {
       state.contests[kind] = state.contests[kind] || {};
       const cur = state.contests[kind][hole];
       const better = kind === "ctp" ? (!cur || dist < cur.dist) : (!cur || dist > cur.dist);
-      if (better) { state.contests[kind][hole] = { id: pid, dist }; await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
+      if (better) { state.contests[kind][hole] = { id: pid, dist }; if (this.retiredNow) return; await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
     } else if (data.type === "wolfPick") {
       const hole = Number(data.hole);
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
@@ -1007,7 +1021,7 @@ export class GolfRound implements DurableObject {
       if (!valid) return;
       state.wolf = state.wolf || {};
       if (partner === null) delete state.wolf[hole]; else state.wolf[hole] = partner;
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "bbbPick") {
       const hole = Number(data.hole);
@@ -1020,7 +1034,7 @@ export class GolfRound implements DurableObject {
       state.bbb = state.bbb || {};
       state.bbb[hole] = state.bbb[hole] || {};
       if (player === null) delete state.bbb[hole][which]; else state.bbb[hole][which] = player;
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "press") {
       const game = data.game;
@@ -1039,7 +1053,7 @@ export class GolfRound implements DurableObject {
         arr.push(hole);
       }
       state.presses[game] = arr;
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "teamScore") {
       const hole = Number(data.hole);
@@ -1051,13 +1065,13 @@ export class GolfRound implements DurableObject {
       state.teamScores = state.teamScores || {};
       state.teamScores[group] = state.teamScores[group] || {};
       state.teamScores[group][hole] = strokes;
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "setTeamMode") {
       if (!coordOK) return; // org-owned: fail closed; independent/casual: legacy
       if (data.mode === "bestball" || data.mode === "best2" || data.mode === "scramble") {
         state.teamMode = data.mode;
-        await this.ctx.storage.put("state", state);
+        if (this.retiredNow) return; await this.ctx.storage.put("state", state);
         this.broadcast({ type: "state", state });
       }
     } else if (data.type === "setRules") {
@@ -1080,7 +1094,7 @@ export class GolfRound implements DurableObject {
         const valid = ids.length === 2 && ids.every((id: string) => state.players.some((p: any) => p.id === id));
         state.teams = valid ? ids : [];
       }
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       this.broadcast({ type: "state", state });
     } else if (data.type === "deleteGroup") {
       if (!coordOK) return;
@@ -1090,7 +1104,7 @@ export class GolfRound implements DurableObject {
       state.players = state.players.filter((p: any) => (p.group || "1") !== g);
       removed.forEach((id: string) => { if (state.scores) delete state.scores[id]; if (state.stats) delete state.stats[id]; });
       if (state.teamScores) delete state.teamScores[g];
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       // F1 — revoke credentials and purge locations for every removed player; drop their markers.
       for (const id of removed) { await this.purgePlayer(id); this.broadcast({ type: "posClear", id }); }
       this.broadcast({ type: "state", state });
@@ -1101,7 +1115,7 @@ export class GolfRound implements DurableObject {
       state.players = state.players.filter((p: any) => p.id !== id);
       if (state.scores) delete state.scores[id];
       if (state.stats) delete state.stats[id];
-      await this.ctx.storage.put("state", state);
+      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
       // F1 — revoke credential + purge location on removal so a removed player cannot keep sharing.
       await this.purgePlayer(id);
       this.broadcast({ type: "state", state });
@@ -1109,7 +1123,7 @@ export class GolfRound implements DurableObject {
     } else if (data.type === "setMode") {
       if (data.game === "sixes" && (data.mode === "points" || data.mode === "skins")) {
         state.sixesMode = data.mode;
-        await this.ctx.storage.put("state", state);
+        if (this.retiredNow) return; await this.ctx.storage.put("state", state);
         this.broadcast({ type: "state", state });
       }
     }
