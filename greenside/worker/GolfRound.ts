@@ -630,22 +630,46 @@ export class GolfRound implements DurableObject {
       if (seg === "assignments" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "view"); if (deny) return deny;
-        const state = await this.ctx.storage.get<any>("state");
+        let state = await this.ctx.storage.get<any>("state");
+        // A.2h — auto-form playing groups from confirmed GROUP registrations (membership only, no
+        // credentials). Cheap pre-check first so we only take the write path when a group actually needs
+        // forming; this also reconciles pre-existing outings on read without destructive regrouping.
+        if (state) {
+          const placedPre = new Set<string>();
+          for (const p of (state.players || [])) if (p.gid) placedPre.add(String(p.gid));
+          for (const r of store.assignedClaims()) if ((state.players || []).some((p: any) => p.id === r.pid)) placedPre.add(String(r.golferId));
+          const regsPre = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+          let needs = false;
+          for (const reg of regsPre.registrations) { if (reg.kind !== "team") continue; const unplaced = reg.golfers.filter((g: any) => !placedPre.has(String(g.id))); if (unplaced.length && unplaced.length === reg.golfers.length) { needs = true; break; } }
+          if (needs) { const rec = await this.mutateState((s) => this.reconcileAutoGroups(store, s)); if (rec) { state = rec.state; if (rec.result) this.broadcast({ type: "state", state }); } }
+        }
         const players: any[] = state?.players || [];
         const scoredOf = (pid: string) => !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
-        const rows = store.assignedClaims().map((r) => {
-          const pl: any = players.find((p) => p.id === r.pid);
+        const claimByPid = new Map<string, any>(); for (const r of store.assignedClaims()) claimByPid.set(r.pid, r);
+        // Membership-centric view: every playing-group MEMBER with its pass status derived separately
+        // (issued / bound / revoked). Membership never implies scoring access on its own.
+        const members = players.map((p: any) => {
+          const claim = claimByPid.get(p.id);
+          const gid = p.gid ? String(p.gid) : (claim ? String(claim.golferId) : null);
+          const info = gid ? store.claimInfo(gid) : null;
           return {
-            golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen,
-            group: pl?.group ?? null, onRoster: !!pl, scored: scoredOf(r.pid),
-            claimed: r.bound, hcp: pl && pl.hcpSet ? pl.hcp : null, hcpSet: !!(pl && pl.hcpSet),
+            pid: p.id, golferId: gid, name: p.name, group: p.group ?? null,
+            hcp: p.hcpSet ? p.hcp : null, hcpSet: !!p.hcpSet, scored: scoredOf(p.id),
+            src: p.src || (claim ? "staff" : "legacy"),
+            pass: { issued: !!info && !info.revoked && info.pid === p.id, bound: !!(info && info.bound), revoked: !!(info && info.revoked) },
           };
         });
-        // scoring players with NO registration link (coordinator-added / legacy) — surfaced so staff see them
+        // Pool: registered golfers not yet a member of any playing group.
+        const placed = new Set(members.map((m) => m.golferId).filter(Boolean) as string[]);
+        const regs = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+        const pool: any[] = [];
+        for (const reg of regs.registrations) for (const gg of reg.golfers) if (!placed.has(String(gg.id))) pool.push({ golferId: String(gg.id), name: gg.name, kind: reg.kind, teamName: reg.teamName || null, regId: reg.id });
+        const groupSize = Math.max(1, Math.min(8, parseInt(state?.groupSize) || 4));
+        // Backward-compat (claim-based) fields, kept while the UI migrates to members/pool.
+        const rows = store.assignedClaims().map((r) => { const pl: any = players.find((p) => p.id === r.pid); return { golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen, group: pl?.group ?? null, onRoster: !!pl, scored: scoredOf(r.pid), claimed: r.bound, hcp: pl && pl.hcpSet ? pl.hcp : null, hcpSet: !!(pl && pl.hcpSet) }; });
         const linked = new Set(rows.map((r) => r.pid));
         const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
-        const groupSize = Math.max(1, Math.min(8, parseInt(state?.groupSize) || 4)); // R2-F6 — event group-size setting
-        return Response.json({ ok: true, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {} }, { headers: nos });
+        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {} }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device
@@ -1322,6 +1346,47 @@ export class GolfRound implements DurableObject {
   fullyAssignedGolferIds(store: RegStore, state: any): Set<string> {
     const playerIds = new Set((state.players || []).map((p: any) => p.id));
     return new Set(store.assignedClaims().filter((r) => playerIds.has(r.pid)).map((r) => r.golferId));
+  }
+
+  // A.2h — AUTOMATIC playing-group formation, decoupled from credentials. For each confirmed GROUP
+  // registration, ensure its golfers exist as playing-group MEMBERS (state.players) — WITHOUT issuing any
+  // scoring claim. Individuals are never auto-placed (they stay in the pool). Idempotent and staff-safe:
+  //   • a registered group whose members are ALL still unplaced becomes one new playing group, kept intact;
+  //   • if ANY of its golfers is already placed (auto earlier, or moved by staff), the group is left alone
+  //     — never duplicated, never overwritten;
+  //   • waitlisted/cancelled registrations are excluded (only status "registered");
+  //   • the registered group name carries onto the playing group.
+  // Membership grants NO scoring access on its own — a pass must still be explicitly issued and redeemed.
+  // Returns true if it changed state.players/groupNames. Safe to run on every staff read (fast no-op when
+  // there is nothing to form), which also reconciles pre-existing outings without destructive regrouping.
+  async reconcileAutoGroups(store: RegStore, state: any): Promise<boolean> {
+    if (!Array.isArray(state.players)) state.players = [];
+    if (!state.groupNames || typeof state.groupNames !== "object") state.groupNames = {};
+    const placed = new Set<string>();
+    for (const p of state.players) if (p.gid) placed.add(String(p.gid));
+    // players linked only through a claim (staff-assigned before this feature) also count as placed
+    for (const r of store.assignedClaims()) if (state.players.some((p: any) => p.id === r.pid)) placed.add(String(r.golferId));
+    const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+    let topGroup = 0;
+    for (const p of state.players) { const n = parseInt(p.group) || 0; if (n > topGroup) topGroup = n; }
+    let changed = false;
+    for (const reg of page.registrations) {
+      if (reg.kind !== "team") continue;                                  // individuals stay in the pool
+      const members = reg.golfers.filter((g: any) => !placed.has(String(g.id)));
+      if (!members.length) continue;                                      // already placed (idempotent)
+      if (members.length !== reg.golfers.length) continue;                // partially placed/moved by staff — don't touch
+      if (state.players.length >= MAX_PLAYERS || topGroup >= MAX_GROUPS) break;
+      const g = ++topGroup;                                               // one new group per registered group (kept intact)
+      if (reg.teamName && !state.groupNames[g]) state.groupNames[g] = String(reg.teamName).slice(0, 40);
+      for (const gg of members) {
+        if (state.players.length >= MAX_PLAYERS) break;
+        const pid = "gp_" + (await sha256Hex("pid:" + gg.id)).slice(0, 18);  // deterministic — matches a later claim's pid
+        if (state.players.some((p: any) => p.id === pid)) continue;
+        state.players.push({ id: pid, gid: String(gg.id), name: String(gg.name).slice(0, 24), hcp: 0, hcpSet: false, group: String(g), src: "auto" });
+        placed.add(String(gg.id)); changed = true;
+      }
+    }
+    return changed;
   }
 
   // A connection's declared identity, read from its hibernation-safe attachment (sync; no storage read).
