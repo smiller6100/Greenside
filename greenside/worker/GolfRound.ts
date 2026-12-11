@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
+import { RegStore, sha256Hex, normalizePayload } from "./registration.ts";
+
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
   COURSE_CATALOG: DurableObjectNamespace;
@@ -57,6 +59,70 @@ export class GolfRound implements DurableObject {
         await this.ctx.storage.put("state", { ...rest, scores: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
+    }
+
+    // ---- A.2 registration (worker-internal). These paths are reached ONLY via the Worker's
+    // account/org-authenticated or rate-limited public endpoints. The public round forward
+    // (/api/round/:code) only ever forwards the bare path and /connect, so none of these /reg/* paths
+    // are reachable from the open internet. The engine (RegStore) holds all the transactional and
+    // credential logic; this block is a thin dispatcher. It never touches `state`, `sk:*` or positions.
+    if (url.pathname.includes("/reg/")) {
+      const store = new RegStore(this.ctx.storage);
+      store.init();
+      const seg = url.pathname.slice(url.pathname.indexOf("/reg/") + 5);
+
+      // Public, PII-free snapshot for the signup page: no secret, no registrant data.
+      if (seg === "public-config" && request.method === "GET") {
+        const cfg = store.getConfig();
+        const c = store.counts();
+        const st: any = await this.ctx.storage.get("state");
+        const spotsRemaining = cfg.capacity == null ? null : Math.max(0, cfg.capacity - c.registered);
+        return Response.json({
+          enabled: cfg.enabled, mode: cfg.mode, teamSize: cfg.teamSize,
+          collectEmail: cfg.collectEmail, collectPhone: cfg.collectPhone, deadline: cfg.deadline,
+          waitlist: cfg.waitlist, capacity: cfg.capacity,
+          counts: { registered: c.registered, waitlisted: c.waitlisted }, spotsRemaining,
+          courseName: st?.courseName || null, outingName: st?.name || null,
+        }, { headers: { "cache-control": "no-store" } });
+      }
+      // Full config (internal; may include the signup hash) — only the Worker reads this.
+      if (seg === "config-get" && request.method === "GET") return Response.json(store.getConfig());
+      if (seg === "config-set" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(store.setConfig(b?.patch || {})); }
+      if (seg === "rotate" && request.method === "POST") return Response.json({ secret: await store.rotateSignupSecret() });
+      if (seg === "counts" && request.method === "GET") return Response.json(store.counts());
+
+      // Public create — hashing done here (server-side) from raw client inputs; the authoritative
+      // signup/deadline/capacity checks run inside RegStore's transaction (F3).
+      if (seg === "create" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const idemKeyHash = await sha256Hex(String(b.idemKey || ""));
+        const payloadHash = await sha256Hex(normalizePayload({ teamName: b.teamName ?? null, golfers: b.golfers }));
+        const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
+        const presentedSignupHash = b.signupSecret != null ? await sha256Hex(String(b.signupSecret)) : undefined;
+        const r = store.createRegistration({
+          idemKeyHash, payloadHash, mgmtHash, teamName: b.teamName ?? null, golfers: b.golfers, now: Date.now(),
+          isStaff: !!b.isStaff, presentedSignupHash, forceWaitlist: !!b.forceWaitlist, overrideCapacity: !!b.overrideCapacity,
+        });
+        return Response.json(r, { headers: { "cache-control": "no-store" } });
+      }
+
+      // Self-management (registrant holds the management secret). Survives signup rotation/closure.
+      if (seg === "manage-view" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
+        if (!b.regId || !store.authRegistration(String(b.regId), mgmtHash)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
+        const reg = store.getRegistration(String(b.regId));
+        return Response.json({ ok: !!reg, registration: reg }, { headers: { "cache-control": "no-store" } });
+      }
+      if (seg === "manage-cancel" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
+        if (!b.regId || !store.authRegistration(String(b.regId), mgmtHash)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
+        const changed = store.cancelRegistration(String(b.regId));
+        return Response.json({ ok: true, changed }, { headers: { "cache-control": "no-store" } });
+      }
+
+      return new Response("Not found", { status: 404 });
     }
 
     // WebSocket connection from a player's phone.

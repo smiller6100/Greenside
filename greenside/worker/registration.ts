@@ -196,8 +196,12 @@ export interface Golfer { id: RowId; regId: RowId; name: string; email: string |
 export interface Counts { registered: number; waitlisted: number; cancelled: number; total: number; }
 
 export class RegStore {
-  private sql: SqlStorage;
-  constructor(private storage: DurableObjectStorage) {
+  // Plain field declarations (no parameter properties / access modifiers) so this module also loads
+  // under Node's strip-only TypeScript mode, which the Stage A node-run tests use via GolfRound.ts.
+  sql: SqlStorage;
+  storage: DurableObjectStorage;
+  constructor(storage: DurableObjectStorage) {
+    this.storage = storage;
     this.sql = (storage as any).sql as SqlStorage;
   }
 
@@ -212,7 +216,8 @@ export class RegStore {
       CREATE INDEX IF NOT EXISTS registration_mgmt ON registration(mgmt_hash);
       CREATE TABLE IF NOT EXISTS golfer (
         id TEXT PRIMARY KEY, reg_id TEXT NOT NULL, name TEXT NOT NULL,
-        email TEXT, phone TEXT, checkin TEXT NOT NULL DEFAULT 'none', created_at INTEGER NOT NULL
+        email TEXT, phone TEXT, checkin TEXT NOT NULL DEFAULT 'none', created_at INTEGER NOT NULL,
+        seq INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS golfer_reg ON golfer(reg_id);
       CREATE TABLE IF NOT EXISTS claim (
@@ -363,12 +368,14 @@ export class RegStore {
       this.sql.exec("INSERT INTO registration (id,status,team_name,mgmt_hash,payload_hash,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
         regId, status, v.teamName, input.mgmtHash, input.payloadHash, input.now);
       const golferIds: RowId[] = [];
-      for (const person of v.golfers) {
+      v.golfers.forEach((person, i) => {
         const gid = "glf_" + crypto.randomUUID().replace(/-/g, "");
         golferIds.push(gid);
-        this.sql.exec("INSERT INTO golfer (id,reg_id,name,email,phone,checkin,created_at) VALUES (?1,?2,?3,?4,?5,'none',?6)",
-          gid, regId, person.name, person.email, person.phone, input.now);
-      }
+        // `seq` preserves the entry order within a registration (golfers share one created_at), so the
+        // roster always reads back in the order the registrant entered them.
+        this.sql.exec("INSERT INTO golfer (id,reg_id,name,email,phone,checkin,created_at,seq) VALUES (?1,?2,?3,?4,?5,'none',?6,?7)",
+          gid, regId, person.name, person.email, person.phone, input.now, i);
+      });
       this.sql.exec("INSERT INTO idem (key_hash,payload_hash,secret_hash,reg_id,created_at,expires_at) VALUES (?1,?2,?3,?4,?5,?6)",
         input.idemKeyHash, input.payloadHash, input.mgmtHash, regId, input.now, input.now + IDEM_TTL_MS);
       result = { ok: true, regId, golferIds, status, replay: false };
@@ -378,13 +385,22 @@ export class RegStore {
 
   private replay(regId: RowId): { ok: true; regId: RowId; golferIds: RowId[]; status: RegStatus; replay: boolean } {
     const reg = this.sql.exec("SELECT status FROM registration WHERE id=?1", regId).toArray()[0] as any;
-    const gids = this.sql.exec("SELECT id FROM golfer WHERE reg_id=?1 ORDER BY created_at,id", regId).toArray().map((r: any) => r.id);
+    const gids = this.sql.exec("SELECT id FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", regId).toArray().map((r: any) => r.id);
     return { ok: true, regId, golferIds: gids, status: (reg?.status || "registered"), replay: true };
   }
 
   authRegistration(regId: RowId, mgmtHash: string): boolean {
     const row = this.sql.exec("SELECT mgmt_hash FROM registration WHERE id=?1", regId).toArray()[0] as any;
     return !!row && hashEq(row.mgmt_hash, mgmtHash);
+  }
+
+  // A registrant's OWN record for self-management (includes the contact THEY entered; never a secret).
+  getRegistration(regId: RowId): { id: RowId; status: RegStatus; teamName: string | null; createdAt: number; golfers: Golfer[] } | null {
+    const r = this.sql.exec("SELECT id,status,team_name,created_at FROM registration WHERE id=?1", regId).toArray()[0] as any;
+    if (!r) return null;
+    const golfers = this.sql.exec("SELECT id,reg_id,name,email,phone,checkin,created_at FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", regId)
+      .toArray().map((x: any) => ({ id: x.id, regId: x.reg_id, name: x.name, email: x.email, phone: x.phone, checkin: x.checkin as GolferCheckin, createdAt: Number(x.created_at) }));
+    return { id: r.id, status: r.status as RegStatus, teamName: r.team_name, createdAt: Number(r.created_at), golfers };
   }
 
   cancelRegistration(regId: RowId): boolean {
@@ -459,7 +475,7 @@ export class RegStore {
       : this.sql.exec("SELECT id,status,team_name,created_at FROM registration ORDER BY created_at,id LIMIT ?1", limit + 1).toArray();
     const page = rows.slice(0, limit) as any[];
     const out = page.map((r) => {
-      const golfers = this.sql.exec("SELECT id,reg_id,name,email,phone,checkin,created_at FROM golfer WHERE reg_id=?1 ORDER BY created_at,id", r.id)
+      const golfers = this.sql.exec("SELECT id,reg_id,name,email,phone,checkin,created_at FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", r.id)
         .toArray().map((x: any) => ({ id: x.id, regId: x.reg_id, name: x.name, email: x.email, phone: x.phone, checkin: x.checkin as GolferCheckin, createdAt: Number(x.created_at) }));
       return { id: r.id, status: r.status as RegStatus, teamName: r.team_name, createdAt: Number(r.created_at), golfers };
     });

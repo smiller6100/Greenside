@@ -83,6 +83,37 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, org: meta, members, events, role });
     }
 
+    // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
+    // endpoints). Given the hash of a presented signup secret, return the event code IF this org
+    // currently has a live signup link with that hash AND the code is a real outing in this org's
+    // index. O(1) map lookup — never a global scan. Ownership (code ∈ this org), env and link
+    // generation (only CURRENT hashes are in the map; rotation/clear remove old ones) are all
+    // validated here; the AUTHORITATIVE secret + enabled + deadline check still runs inside the
+    // GolfRound create transaction (F3). orgId base64url in the link is routing, not authorization.
+    if (path.endsWith("/reg-resolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const h = String(b?.secretHash || "");
+      if (!h) return Response.json({ ok: false });
+      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
+      const code = links[h];
+      if (!code) return Response.json({ ok: false });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      if (!ev) return Response.json({ ok: false }); // link points at a code no longer owned here
+      return Response.json({ ok: true, code, env: meta.env, orgId: meta.orgId, name: ev.name });
+    }
+
+    // A.2b — confirm a code is an OUTING owned by THIS org (for the management route, which must work
+    // independent of the signup link). Returns only the env; GolfRound still requires the registrant's
+    // management secret, so this reveals nothing actionable on its own. No actor required.
+    if (path.endsWith("/reg-event-env") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      return ev ? Response.json({ ok: true, env: meta.env }) : Response.json({ ok: false });
+    }
+
     // Accept an invitation: the code carries the role; validity is enforced here atomically.
     if (path.endsWith("/accept") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
@@ -211,6 +242,33 @@ export class Organization implements DurableObject {
       if (typeof b?.tz === "string") ev.tz = b.tz.slice(0, 64) || undefined;
       await this.ctx.storage.put("events", events);
       return Response.json({ ok: true, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null });
+    }
+
+    // A.2b — set the current signup-link routing entry for an outing (manageEvents). Removes any OLD
+    // hashes for this code first, so a rotation invalidates previous signup links. Validates the code
+    // is an outing owned by this org before recording anything.
+    if (path.endsWith("/reg-link-set") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || ""), hash = String(b?.secretHash || "");
+      if (!code || !hash) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      if (!events.some((e) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k] === code) delete links[k]; // rotation: drop old
+      links[hash] = code;
+      await this.ctx.storage.put("reglinks", links);
+      return Response.json({ ok: true });
+    }
+    // A.2b — clear all signup-link routing entries for an outing (manageEvents): disabling or purging.
+    if (path.endsWith("/reg-link-clear") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "");
+      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k] === code) delete links[k];
+      await this.ctx.storage.put("reglinks", links);
+      return Response.json({ ok: true });
     }
 
     // Reset is restricted to a TEST org and to its OWN (test) events only — never real data.
