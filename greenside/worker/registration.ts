@@ -207,7 +207,7 @@ export function validateSubmission(cfg: RegConfig, teamName: string | null, golf
 export type RowId = string;
 export interface Registration { id: RowId; status: RegStatus; teamName: string | null; createdAt: number; }
 export interface Golfer { id: RowId; regId: RowId; name: string; email: string | null; phone: string | null; checkin: GolferCheckin; createdAt: number; }
-export interface Counts { registered: number; waitlisted: number; cancelled: number; total: number; }
+export interface Counts { registered: number; waitlisted: number; cancelled: number; total: number; checkedIn: number; }
 
 export class RegStore {
   // Plain field declarations (no parameter properties / access modifiers) so this module also loads
@@ -325,8 +325,9 @@ export class RegStore {
   counts(): Counts {
     const rows = this.sql.exec(
       "SELECT r.status AS s, COUNT(*) AS n FROM golfer g JOIN registration r ON r.id=g.reg_id GROUP BY r.status").toArray() as any[];
-    const c: Counts = { registered: 0, waitlisted: 0, cancelled: 0, total: 0 };
+    const c: Counts = { registered: 0, waitlisted: 0, cancelled: 0, total: 0, checkedIn: 0 };
     for (const r of rows) { if (r.s in c) (c as any)[r.s] = Number(r.n); c.total += Number(r.n); }
+    c.checkedIn = Number((this.sql.exec("SELECT COUNT(*) AS n FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE r.status='registered' AND g.checkin='checkedin'").toArray()[0] as any)?.n || 0);
     return c;
   }
 
@@ -510,20 +511,140 @@ export class RegStore {
     return { promoted };
   }
 
-  listRegistrations(opts: { limit?: number; afterCreatedAt?: number; afterId?: string } = {}):
-    { registrations: (Registration & { golfers: Golfer[] })[]; nextCursor: { createdAt: number; id: string } | null } {
+  // Staff roster: searchable (team name or any golfer name), status-filtered, offset-paginated with a
+  // total for the filtered set. Bounded per outing; offset paging is fine for a ≤few-hundred-golfer
+  // event. `includeContact` gates whether email/phone are returned at all (viewContact permission; the
+  // Worker passes false for ordinary `view` so PII never leaves the DO for an unauthorized role).
+  listRegistrations(opts: { limit?: number; offset?: number; search?: string; status?: RegStatus; includeContact?: boolean } = {}):
+    { registrations: (Registration & { kind: string; golfers: Golfer[] })[]; total: number } {
     const limit = Math.max(1, Math.min(200, opts.limit || 50));
-    const rows = (opts.afterCreatedAt != null && opts.afterId != null)
-      ? this.sql.exec("SELECT id,status,team_name,created_at FROM registration WHERE (created_at,id) > (?1,?2) ORDER BY created_at,id LIMIT ?3", opts.afterCreatedAt, opts.afterId, limit + 1).toArray()
-      : this.sql.exec("SELECT id,status,team_name,created_at FROM registration ORDER BY created_at,id LIMIT ?1", limit + 1).toArray();
-    const page = rows.slice(0, limit) as any[];
-    const out = page.map((r) => {
+    const offset = Math.max(0, opts.offset || 0);
+    const where: string[] = []; const args: any[] = [];
+    if (opts.status) { where.push("r.status = ?"); args.push(opts.status); }
+    if (opts.search && opts.search.trim()) {
+      const like = "%" + opts.search.trim().toLowerCase().replace(/[%_]/g, (m) => "\\" + m) + "%";
+      where.push("(LOWER(COALESCE(r.team_name,'')) LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM golfer g2 WHERE g2.reg_id=r.id AND LOWER(g2.name) LIKE ? ESCAPE '\\'))");
+      args.push(like, like);
+    }
+    const w = where.length ? " WHERE " + where.join(" AND ") : "";
+    const total = Number((this.sql.exec("SELECT COUNT(*) AS n FROM registration r" + w, ...args).toArray()[0] as any)?.n || 0);
+    const rows = this.sql.exec("SELECT id,status,kind,team_name,created_at FROM registration r" + w + " ORDER BY created_at,id LIMIT ? OFFSET ?", ...args, limit, offset).toArray() as any[];
+    const out = rows.map((r) => {
       const golfers = this.sql.exec("SELECT id,reg_id,name,email,phone,checkin,created_at FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", r.id)
-        .toArray().map((x: any) => ({ id: x.id, regId: x.reg_id, name: x.name, email: x.email, phone: x.phone, checkin: x.checkin as GolferCheckin, createdAt: Number(x.created_at) }));
-      return { id: r.id, status: r.status as RegStatus, teamName: r.team_name, createdAt: Number(r.created_at), golfers };
+        .toArray().map((x: any) => ({ id: x.id, regId: x.reg_id, name: x.name, email: opts.includeContact ? x.email : null, phone: opts.includeContact ? x.phone : null, checkin: x.checkin as GolferCheckin, createdAt: Number(x.created_at) }));
+      return { id: r.id, status: r.status as RegStatus, kind: r.kind || "individual", teamName: r.team_name, createdAt: Number(r.created_at), golfers };
     });
-    const nextCursor = rows.length > limit ? { createdAt: Number(page[page.length - 1].created_at), id: page[page.length - 1].id } : null;
-    return { registrations: out, nextCursor };
+    return { registrations: out, total };
+  }
+
+  // ---- staff corrections (A.2c) ------------------------------------------------------------
+  // All transactional; capacity-aware; never silently oversell. Contact values re-validated by the
+  // Worker against the event's contact policy before these are called.
+  updateTeamName(regId: RowId, teamName: string | null): boolean {
+    let ok = false;
+    this.storage.transactionSync(() => {
+      const r = this.sql.exec("SELECT id FROM registration WHERE id=?1", regId).toArray()[0] as any;
+      if (!r) return;
+      this.sql.exec("UPDATE registration SET team_name=?2 WHERE id=?1", regId, teamName != null ? String(teamName).slice(0, TEAMNAME_MAX) : null);
+      ok = true;
+    });
+    return ok;
+  }
+  updateGolfer(golferId: RowId, patch: { name?: string; email?: string | null; phone?: string | null }): boolean {
+    let ok = false;
+    this.storage.transactionSync(() => {
+      const g = this.sql.exec("SELECT id FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+      if (!g) return;
+      if (patch.name !== undefined) this.sql.exec("UPDATE golfer SET name=?2 WHERE id=?1", golferId, String(patch.name).slice(0, NAME_MAX));
+      if (patch.email !== undefined) this.sql.exec("UPDATE golfer SET email=?2 WHERE id=?1", golferId, patch.email);
+      if (patch.phone !== undefined) this.sql.exec("UPDATE golfer SET phone=?2 WHERE id=?1", golferId, patch.phone);
+      ok = true;
+    });
+    return ok;
+  }
+  // Add a golfer to a team registration. Capacity-aware for a REGISTERED team: refuses if it would
+  // exceed capacity (staff must raise capacity explicitly — no silent oversell). Respects teamSize.
+  addGolfer(regId: RowId, person: { name: string; email: string | null; phone: string | null }, now: number):
+    { ok: true; golferId: RowId } | { ok: false; error: "not_found" | "team_full" | "capacity" | "not_team" } {
+    let result!: { ok: true; golferId: RowId } | { ok: false; error: "not_found" | "team_full" | "capacity" | "not_team" };
+    this.storage.transactionSync(() => {
+      const r = this.sql.exec("SELECT status, kind FROM registration WHERE id=?1", regId).toArray()[0] as any;
+      if (!r) { result = { ok: false, error: "not_found" }; return; }
+      if (r.kind !== "team") { result = { ok: false, error: "not_team" }; return; }
+      const cfg = this.getConfig();
+      const cur = Number((this.sql.exec("SELECT COUNT(*) AS n FROM golfer WHERE reg_id=?1", regId).toArray()[0] as any)?.n || 0);
+      if (cur >= cfg.teamSize) { result = { ok: false, error: "team_full" }; return; }
+      if (r.status === "registered" && cfg.capacity != null && this.countGolfers("registered") + 1 > cfg.capacity) { result = { ok: false, error: "capacity" }; return; }
+      const maxSeq = Number((this.sql.exec("SELECT COALESCE(MAX(seq),-1) AS m FROM golfer WHERE reg_id=?1", regId).toArray()[0] as any)?.m ?? -1);
+      const gid = "glf_" + crypto.randomUUID().replace(/-/g, "");
+      this.sql.exec("INSERT INTO golfer (id,reg_id,name,email,phone,checkin,created_at,seq) VALUES (?1,?2,?3,?4,?5,'none',?6,?7)",
+        gid, regId, person.name, person.email, person.phone, now, maxSeq + 1);
+      result = { ok: true, golferId: gid };
+    });
+    return result;
+  }
+  // Remove a golfer from a team; never removes the last golfer (cancel the registration instead).
+  removeGolfer(golferId: RowId): { ok: true } | { ok: false; error: "not_found" | "last_golfer" } {
+    let result!: { ok: true } | { ok: false; error: "not_found" | "last_golfer" };
+    this.storage.transactionSync(() => {
+      const g = this.sql.exec("SELECT reg_id FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+      if (!g) { result = { ok: false, error: "not_found" }; return; }
+      const cnt = Number((this.sql.exec("SELECT COUNT(*) AS n FROM golfer WHERE reg_id=?1", g.reg_id).toArray()[0] as any)?.n || 0);
+      if (cnt <= 1) { result = { ok: false, error: "last_golfer" }; return; }
+      this.sql.exec("DELETE FROM golfer WHERE id=?1", golferId);
+      this.sql.exec("DELETE FROM claim WHERE golfer_id=?1", golferId); // drop any unclaimed scoring link
+      result = { ok: true };
+    });
+    return result;
+  }
+  // Safe hard-delete of a registration: removes its golfers, claims and idempotency rows too, so no
+  // orphan or recoverable remnant is left. Never touches scoring state or any `sk:*`.
+  deleteRegistration(regId: RowId): boolean {
+    let ok = false;
+    this.storage.transactionSync(() => {
+      const r = this.sql.exec("SELECT id FROM registration WHERE id=?1", regId).toArray()[0] as any;
+      if (!r) return;
+      this.sql.exec("DELETE FROM golfer WHERE reg_id=?1", regId);
+      this.sql.exec("DELETE FROM claim WHERE reg_id=?1", regId);
+      this.sql.exec("DELETE FROM idem WHERE reg_id=?1", regId);
+      this.sql.exec("DELETE FROM registration WHERE id=?1", regId);
+      ok = true;
+    });
+    return ok;
+  }
+  // Per-golfer check-in toggle (counts/UX only in A.2c; check-in does NOT grant scoring credentials —
+  // that secure path is A.2d). Only a registered golfer can be checked in.
+  setCheckin(golferId: RowId, checkedIn: boolean): boolean {
+    let ok = false;
+    this.storage.transactionSync(() => {
+      const row = this.sql.exec("SELECT r.status AS s FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+      if (!row || row.s !== "registered") return;
+      this.sql.exec("UPDATE golfer SET checkin=?2 WHERE id=?1", golferId, checkedIn ? "checkedin" : "none");
+      ok = true;
+    });
+    return ok;
+  }
+  // Lowercased names of all non-cancelled golfers (for CSV-import duplicate detection).
+  activeNamesLower(): Set<string> {
+    const rows = this.sql.exec("SELECT LOWER(g.name) AS n FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE r.status!='cancelled'").toArray() as any[];
+    return new Set(rows.map((r) => String(r.n)));
+  }
+
+  // CSV export rows (staff). Contact columns are included only when includeContact is true.
+  exportRows(includeContact: boolean): string {
+    const regs = this.sql.exec("SELECT id,status,kind,team_name FROM registration ORDER BY created_at,id").toArray() as any[];
+    const head = includeContact ? ["Team", "Kind", "Status", "Name", "Email", "Phone", "Checked In"] : ["Team", "Kind", "Status", "Name", "Checked In"];
+    const lines = [head.map(csvCell).join(",")];
+    for (const r of regs) {
+      const gs = this.sql.exec("SELECT name,email,phone,checkin FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", r.id).toArray() as any[];
+      for (const g of gs) {
+        const row = includeContact
+          ? [r.team_name || "", r.kind, r.status, g.name, g.email || "", g.phone || "", g.checkin === "checkedin" ? "yes" : "no"]
+          : [r.team_name || "", r.kind, r.status, g.name, g.checkin === "checkedin" ? "yes" : "no"];
+        lines.push(row.map(csvCell).join(","));
+      }
+    }
+    return lines.join("\r\n");
   }
 
   // ---- scoring claims (F4 — hardened; sk issuance wired in A.2d, NOT here) ------------------

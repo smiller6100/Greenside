@@ -1928,6 +1928,78 @@ export default {
       return Response.json({ ok: true, config: pc, regLinkId }, { headers: nostore });
     }
 
+    // ===== A.2c — staff registration roster + management =====
+    // Shared authorization for every staff registration route: account auth, live org membership, and
+    // authoritative orgId/env/outing ownership on the GolfRound object. The GolfRound /reg/staff-*
+    // routes independently re-verify ownership (the orgId is passed and checked at that boundary).
+    const oregsBase = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/registrations(\/(export|import))?$/);
+    if (oregsBase) {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = oregsBase[1], code = oregsBase[2].toUpperCase(), suffix = oregsBase[4];
+      const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+      if (!can(meta.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+      const st: any = await (await grStub.fetch("https://do/")).json().catch(() => null);
+      if (!st || String(st.orgId || "") !== orgId || String(st.env || "prod") !== meta.env || !st.outing) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const canContact = can(meta.role, "viewContact");       // PII + export
+      const canManage = can(meta.role, "manageEvents");        // config/corrections/promote/cancel/delete/import/purge
+      const canBoard = can(meta.role, "runBoard");             // check-in
+
+      // Export (CSV). Contact columns only with viewContact. Requires manage (a bulk data extract).
+      if (suffix === "export" && request.method === "POST") {
+        if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        const r = await grStub.fetch("https://do/reg/staff-export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, includeContact: canContact }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="registrations-${code}.csv"`, "cache-control": "no-store" } });
+      }
+      // Import preview / commit (manageEvents).
+      if (suffix === "import" && request.method === "POST") {
+        if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        const b = await request.json<any>().catch(() => ({}));
+        if (!Array.isArray(b.rows) || b.rows.length > 500) return Response.json({ ok: false, error: "bad-rows" }, { status: 400 });
+        const r = await grStub.fetch("https://do/reg/staff-import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, rows: b.rows, commit: !!b.commit, skip: b.skip }) });
+        return Response.json(await r.json(), { status: r.status, headers: nostore });
+      }
+      // List roster (GET). PII is included only for viewContact.
+      if (!suffix && request.method === "GET") {
+        const u = new URL(request.url);
+        const body = { orgId, search: u.searchParams.get("q") || "", status: u.searchParams.get("status") || undefined, limit: Math.min(200, Number(u.searchParams.get("limit")) || 50), offset: Math.max(0, Number(u.searchParams.get("offset")) || 0), includeContact: canContact };
+        const r: any = await (await grStub.fetch("https://do/reg/staff-list", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+        return Response.json({ ...r, canManage, canContact, canBoard, role: meta.role }, { headers: nostore });
+      }
+      // Mutations (POST). Check-in needs runBoard; everything else needs manageEvents.
+      if (!suffix && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const act = String(b.action || "");
+        const needsBoard = act === "checkin";
+        if (needsBoard ? !canBoard : !canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        // Field validation for create/add/update against the event's contact policy (authoritative in the DO too).
+        const r = await grStub.fetch("https://do/reg/staff-mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, orgId }) });
+        return Response.json(await r.json(), { status: r.status, headers: nostore });
+      }
+      return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+    }
+
+    // A.2c — sandbox reset integration: purge each outing's registration data (and signup links) BEFORE
+    // clearing the org event index, so a reset actually destroys registration data rather than orphaning
+    // it. Test org only (the Org DO /reset already enforces test-only; we enforce it here too).
+    if (path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/reset$/) && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = path.split("/")[3];
+      const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
+      if (!view.ok || !can(view.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (String(view.org?.env) !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      for (const e of (view.events || []).filter((x: any) => x.type === "outing")) {
+        const gr = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
+        try { await gr.fetch("https://do/reg/staff-mutate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, action: "purgeAll" }) }); } catch { /* best effort */ }
+        try { await orgFwd(orgId, "/reg-link-clear", a.id, { code: e.code }); } catch { /* */ }
+      }
+      const rr: any = await (await orgFwd(orgId, "/reset", a.id, {})).json();
+      return Response.json({ ok: !!rr.ok }, { headers: nostore });
+    }
+
     if (path === "/api/org/create" && request.method === "POST") {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

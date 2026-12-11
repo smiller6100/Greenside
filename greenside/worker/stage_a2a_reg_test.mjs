@@ -216,15 +216,56 @@ async function run() {
 
   const sPg = await openEvent("PG", {});
   for (let i = 0; i < 7; i++) await call("PG", "create", { idemKey: "p" + i, mgmtSecret: "m" + i, golfers: [golfer("G" + i)], signupSecret: sPg, now: T + i });
-  const p1 = await call("PG", "list", { limit: 3 });
-  const p2 = await call("PG", "list", { limit: 3, afterCreatedAt: p1.nextCursor.createdAt, afterId: p1.nextCursor.id });
-  ok(p1.registrations.length === 3 && p1.nextCursor && p2.registrations.length === 3 && p2.registrations[0].id !== p1.registrations[0].id, "pagination continues past the cursor (no monolithic index)");
+  const p1 = await call("PG", "list", { limit: 3, offset: 0 });
+  const p2 = await call("PG", "list", { limit: 3, offset: 3 });
+  ok(p1.registrations.length === 3 && p1.total === 7 && p2.registrations.length === 3 && p2.registrations[0].id !== p1.registrations[0].id, "offset pagination reports total and continues to the next page");
 
   const sPc = await openEvent("PC", {});
   await call("PC", "create", { idemKey: "pc", mgmtSecret: "m", golfers: [golfer("Keep", "k@x.com")], signupSecret: sPc });
   ok((await call("PC", "purgeContact")).n === 1, "purgeContact reports purged count");
   const gp = (await call("PC", "list", {})).registrations[0].golfers[0];
   ok(gp.name === "Keep" && gp.email === null, "contact purge removes email but KEEPS name/history");
+  // contact gating: includeContact=false drops PII from the roster read
+  const sGate = await openEvent("GATE", { collectEmail: "optional" });
+  await call("GATE", "create", { idemKey: "g", mgmtSecret: "m", golfers: [golfer("Hidden", "h@x.com")], signupSecret: sGate });
+  ok((await call("GATE", "list", { includeContact: false })).registrations[0].golfers[0].email === null, "A.2c: a view-only roster read excludes contact PII");
+  ok((await call("GATE", "list", { includeContact: true })).registrations[0].golfers[0].email === "h@x.com", "A.2c: a viewContact roster read includes PII");
+
+  // ===== A.2c: search, corrections, delete, no-oversell, checkin, export =====
+  const sMg = await openEvent("MG", { mode: "both", teamSize: 4, capacity: 3, waitlist: true });
+  const t1 = await call("MG", "create", { idemKey: "t1", mgmtSecret: "m1", kind: "team", teamName: "Falcons", golfers: [golfer("Amy"), golfer("Ben")], signupSecret: sMg });
+  await call("MG", "create", { idemKey: "t2", mgmtSecret: "m2", kind: "individual", golfers: [golfer("Zoe")], signupSecret: sMg });
+  ok((await call("MG", "list", { search: "falcon" })).total === 1, "A.2c: search matches a team name");
+  ok((await call("MG", "list", { search: "zoe" })).total === 1, "A.2c: search matches a golfer name");
+  ok((await call("MG", "list", { status: "registered" })).total === 2, "A.2c: status filter");
+  // corrections (occupied = 3 of 3 now: Amy, Ben, Zoe)
+  ok((await call("MG", "updateGolfer", { golferId: t1.golferIds[0], patch: { name: "Amy R." } })).ok, "A.2c: updateGolfer");
+  ok((await call("MG", "updateTeam", { regId: t1.regId, teamName: "Falcons FC" })).ok, "A.2c: updateTeamName");
+  // add a 3rd golfer to the team — capacity 3 is full → refused (no silent oversell)
+  ok((await call("MG", "addGolfer", { regId: t1.regId, name: "Cara" })).error === "capacity", "A.2c: adding a golfer over capacity is refused (no silent oversell)");
+  // staff walk-in while full → waitlisted (never silently oversold)
+  const over = await call("MG", "create", { idemKey: "sx", mgmtSecret: "ms", isStaff: true, golfers: [golfer("Walkin")] });
+  ok(over.status === "waitlisted", "A.2c: a staff walk-in over capacity is waitlisted, never silently oversold");
+  // raise capacity explicitly, then the add succeeds
+  await call("MG", "config.set", { patch: { capacity: 4 } });
+  ok((await call("MG", "addGolfer", { regId: t1.regId, name: "Cara" })).ok, "A.2c: after an explicit capacity increase, the add succeeds");
+  // remove the just-added golfer (not the last)
+  const falcons = (await call("MG", "list", { search: "falcons" })).registrations[0];
+  ok(falcons.golfers.length === 3 && (await call("MG", "removeGolfer", { golferId: falcons.golfers[2].id })).ok, "A.2c: removeGolfer");
+  ok((await call("MG", "removeGolfer", { golferId: (await call("MG", "list", { search: "zoe" })).registrations[0].golfers[0].id })).error === "last_golfer", "A.2c: cannot remove the last golfer of a registration");
+  // check-in
+  ok((await call("MG", "checkin", { golferId: t1.golferIds[0], checkedIn: true })).ok, "A.2c: check-in a registered golfer");
+  ok((await call("MG", "counts")).checkedIn === 1, "A.2c: counts report checked-in golfers");
+  // safe deletion removes everything for that reg
+  const zoeReg = (await call("MG", "list", { search: "zoe" })).registrations[0];
+  ok((await call("MG", "deleteReg", { regId: zoeReg.id })).ok, "A.2c: deleteRegistration returns ok");
+  ok((await call("MG", "list", { search: "zoe" })).total === 0, "A.2c: safe deletion removes the registration");
+  // export CSV with injection-safe cells
+  const sInj = await openEvent("INJ", {});
+  await call("INJ", "create", { idemKey: "i", mgmtSecret: "m", golfers: [golfer("=cmd()", "a@x.com")], signupSecret: sInj });
+  const csv = (await call("INJ", "exportRows", { includeContact: true })).csv;
+  ok(csv.includes('"\'=cmd()"'), "A.2c: CSV export neutralizes a formula-injection name");
+  ok((await call("INJ", "exportRows", { includeContact: false })).csv.indexOf("a@x.com") === -1, "A.2c: a no-contact export omits email");
 
   const sCo = await openEvent("CO", {});
   await call("CO", "create", { idemKey: "co", mgmtSecret: "m", golfers: [golfer("Co1"), golfer("Co2")], signupSecret: sCo });

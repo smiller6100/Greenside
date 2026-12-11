@@ -35,7 +35,14 @@ export class RegTestDO implements DurableObject {
       }
       case "count": return Response.json({ n: this.store.countGolfers(a.status) });
       case "counts": return Response.json(this.store.counts());
-      case "list": return Response.json(this.store.listRegistrations({ limit: a.limit, afterCreatedAt: a.afterCreatedAt, afterId: a.afterId }));
+      case "list": return Response.json(this.store.listRegistrations({ limit: a.limit, offset: a.offset, search: a.search, status: a.status, includeContact: a.includeContact !== false }));
+      case "updateTeam": return Response.json({ ok: this.store.updateTeamName(a.regId, a.teamName ?? null) });
+      case "updateGolfer": return Response.json({ ok: this.store.updateGolfer(a.golferId, a.patch || {}) });
+      case "addGolfer": return Response.json(this.store.addGolfer(a.regId, { name: a.name, email: a.email ?? null, phone: a.phone ?? null }, now));
+      case "removeGolfer": return Response.json(this.store.removeGolfer(a.golferId));
+      case "deleteReg": return Response.json({ ok: this.store.deleteRegistration(a.regId) });
+      case "checkin": return Response.json({ ok: this.store.setCheckin(a.golferId, !!a.checkedIn) });
+      case "exportRows": return Response.json({ csv: this.store.exportRows(a.includeContact !== false) });
       case "auth": return Response.json({ ok: this.store.authRegistration(a.regId, await sha256Hex(String(a.mgmtSecret))) });
       case "cancel": return Response.json({ changed: this.store.cancelRegistration(a.regId) });
       case "promote": return Response.json(this.store.promoteRegistration(a.regId, { override: !!a.override }));

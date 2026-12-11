@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 
-import { RegStore, sha256Hex, normalizePayload } from "./registration.ts";
+import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission } from "./registration.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -165,6 +165,76 @@ export class GolfRound implements DurableObject {
         if (!b.regId || !store.authRegistration(String(b.regId), mgmtHash)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
         const changed = store.cancelRegistration(String(b.regId));
         return Response.json({ ok: true, changed }, { headers: { "cache-control": "no-store" } });
+      }
+
+      // ---- A.2c staff operations: every one revalidates orgId ownership at THIS boundary ----
+      const nos = { "cache-control": "no-store" } as const;
+      if (seg === "staff-list" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        const page = store.listRegistrations({ limit: b.limit, offset: b.offset, search: b.search, status: b.status, includeContact: !!b.includeContact });
+        return Response.json({ ok: true, ...page, counts: store.counts() }, { headers: nos });
+      }
+      if (seg === "staff-mutate" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        const act = String(b.action || "");
+        const now = Date.now();
+        switch (act) {
+          case "updateTeam": return Response.json({ ok: store.updateTeamName(String(b.regId), b.teamName ?? null) }, { headers: nos });
+          case "updateGolfer": return Response.json({ ok: store.updateGolfer(String(b.golferId), b.patch || {}) }, { headers: nos });
+          case "addGolfer": return Response.json(store.addGolfer(String(b.regId), { name: String(b.name || ""), email: b.email ?? null, phone: b.phone ?? null }, now), { headers: nos });
+          case "removeGolfer": return Response.json(store.removeGolfer(String(b.golferId)), { headers: nos });
+          case "cancel": return Response.json({ ok: true, changed: store.cancelRegistration(String(b.regId)) }, { headers: nos });
+          case "delete": return Response.json({ ok: store.deleteRegistration(String(b.regId)) }, { headers: nos });
+          case "promote": return Response.json(store.promoteRegistration(String(b.regId), { override: !!b.override }), { headers: nos });
+          case "promoteNext": return Response.json(store.promoteNextFitting(), { headers: nos });
+          case "checkin": return Response.json({ ok: store.setCheckin(String(b.golferId), !!b.checkedIn) }, { headers: nos });
+          case "purgeContact": return Response.json({ ok: true, n: store.purgeContact() }, { headers: nos });
+          case "purgeAll": store.purgeAll(); return Response.json({ ok: true }, { headers: nos });
+          // staff-entered registration / walk-in (never silently oversells: no overrideCapacity).
+          case "create": {
+            const r = store.createRegistration({
+              idemKeyHash: await sha256Hex("staff:" + crypto.randomUUID()), payloadHash: await sha256Hex(crypto.randomUUID()),
+              mgmtHash: await sha256Hex(genToken(32)), // staff entries get their own high-entropy management secret
+              teamName: b.teamName ?? null, golfers: b.golfers, kind: b.kind, now, isStaff: true, forceWaitlist: !!b.forceWaitlist,
+            });
+            return Response.json(r, { headers: nos });
+          }
+          default: return Response.json({ ok: false, error: "bad-action" }, { status: 400, headers: nos });
+        }
+      }
+      if (seg === "staff-import" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        const cfg = store.getConfig();
+        const rows: any[] = Array.isArray(b.rows) ? b.rows.slice(0, 500) : [];
+        const existing = store.activeNamesLower();
+        const seen = new Set<string>();
+        const preview = rows.map((row, i) => {
+          const v = validateSubmission(cfg, row?.teamName ?? null, [{ name: row?.name, email: row?.email, phone: row?.phone }], row?.name && (row?.partner || row?.teamName) ? "team" : "individual");
+          const nameL = String(row?.name || "").trim().toLowerCase();
+          const dupExisting = nameL && existing.has(nameL);
+          const dupBatch = nameL && seen.has(nameL);
+          if (nameL) seen.add(nameL);
+          return { row: i, name: row?.name ?? "", ok: v.ok, error: v.ok ? null : (v as any).reason, duplicate: dupExisting || dupBatch, duplicateOf: dupExisting ? "roster" : dupBatch ? "file" : null };
+        });
+        if (!b.commit) return Response.json({ ok: true, preview, valid: preview.filter((p) => p.ok).length, duplicates: preview.filter((p) => p.duplicate).length }, { headers: nos });
+        // commit: create each valid row that the caller didn't ask to skip; staff entries (no oversell).
+        const skip = new Set<number>(Array.isArray(b.skip) ? b.skip : []);
+        let created = 0, waitlisted = 0;
+        const now = Date.now();
+        for (let i = 0; i < rows.length; i++) {
+          if (skip.has(i) || !preview[i].ok) continue;
+          const r = store.createRegistration({ idemKeyHash: await sha256Hex("imp:" + crypto.randomUUID()), payloadHash: await sha256Hex(crypto.randomUUID()), mgmtHash: await sha256Hex(genToken(32)), teamName: rows[i]?.teamName ?? null, golfers: [{ name: rows[i].name, email: rows[i].email ?? null, phone: rows[i].phone ?? null }], kind: "individual", now, isStaff: true });
+          if (r.ok) { created++; if (r.status === "waitlisted") waitlisted++; }
+        }
+        return Response.json({ ok: true, created, waitlisted }, { headers: nos });
+      }
+      if (seg === "staff-export" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return new Response("forbidden", { status: 403 });
+        return new Response(store.exportRows(!!b.includeContact), { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" } });
       }
 
       return new Response("Not found", { status: 404 });
