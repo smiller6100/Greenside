@@ -1,138 +1,227 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 
-// Stage A.2b — public, NO-LOGIN registration + self-management.
-//   #/signup/<regLinkId>  → sign up for an outing, then manage the resulting registration.
-// The management secret and idempotency key are generated on the CLIENT and PERSISTED to
-// localStorage BEFORE the first submit, so a lost response is recoverable (resubmitting reuses the
-// same key → the server returns the same registration) and the registrant can manage their record
-// later without any login. The server stores only hashes; the secret never leaves this device except
-// as a hash input on the wire.
+// Stage A.2b — public, NO-LOGIN registration + self-management (A.2b-review hardening F1/F2/F4).
+//   #/signup/<regLinkId>        → sign up, then manage the resulting registration
+//   #/manage/<orgId>/<pub>      → manage/recover an existing registration (secret from a saved link
+//                                 fragment "~<secret>" which is stripped after import, or from storage)
+// The scoring round code is never exposed — only an opaque `pub` locator. The management secret and
+// idempotency key are generated on the CLIENT and persisted BEFORE the first submit, so a lost
+// response is recoverable. The secret is sent only in an Authorization: Bearer header. We verify that
+// browser storage actually works before claiming the registration will be remembered; if it doesn't,
+// the saveable management link (which carries the secret) is the recovery path.
 
 type Policy = "off" | "optional" | "required";
 interface PublicConfig {
-  enabled: boolean; mode: "individual" | "team" | "both"; teamSize: number;
+  mode: "individual" | "team" | "both"; teamSize: number;
   collectEmail: Policy; collectPhone: Policy; deadline: number | null;
   waitlist: boolean; capacity: number | null; spotsRemaining: number | null;
-  courseName?: string | null; outingName?: string | null;
+  counts?: { registered: number; waitlisted: number }; formats?: string[]; courseName?: string | null;
 }
-interface EventInfo { orgId: string; code: string; env: string; name: string; config: PublicConfig }
-type Stored = { orgId: string; code: string; regId: string; mgmtSecret: string; idemKey: string; status?: string };
+interface EventInfo { orgId: string; pub: string; env: string; name: string; schedule: { startsAt: number | null; tz: string | null }; config: PublicConfig }
+type Stored = { orgId: string; pub: string; regId: string; mgmtSecret: string; idemKey: string; status?: string };
 
 const rndHex = (n: number) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join(""); };
-const lsKey = (link: string) => "gs:reg:" + link.slice(0, 64);
+const lsKey = (k: string) => "gs:reg:" + k.slice(0, 80);
+const FORMAT_LABEL: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins" };
 
-// Professional inline icons (no emoji, per house style).
+// Probe that localStorage is actually usable (private mode / disabled storage fails here).
+function storageWorks(): boolean {
+  try { const k = "gs:probe"; localStorage.setItem(k, "1"); const ok = localStorage.getItem(k) === "1"; localStorage.removeItem(k); return ok; } catch { return false; }
+}
+const safeGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
+const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+
 const IconCheck = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>);
-const IconClock = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>);
-const IconUsers = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1" /><circle cx="9" cy="8" r="3.2" /><path d="M22 19v-1a4 4 0 0 0-3-3.8" /><path d="M16 4.2A4 4 0 0 1 16 12" /></svg>);
+const IconClock = () => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>);
+const IconUsers = () => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1" /><circle cx="9" cy="8" r="3.2" /><path d="M22 19v-1a4 4 0 0 0-3-3.8" /><path d="M16 4.2A4 4 0 0 1 16 12" /></svg>);
+const IconCal = () => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2" /><path d="M3 9h18M8 2.5v4M16 2.5v4" /></svg>);
+const IconFlag = () => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 21V4M5 4l9 2-1.5 4L14 14 5 12" /></svg>);
 
 export default function PublicSignup() {
-  const link = decodeURIComponent((location.hash.match(/#\/signup\/(.+)$/) || [])[1] || "").trim();
+  // route parse
+  const route = useMemo(() => {
+    const h = location.hash;
+    const su = h.match(/#\/signup\/(.+)$/);
+    if (su) return { mode: "signup" as const, link: decodeURIComponent(su[1]).trim() };
+    const mg = h.match(/#\/manage\/([^/]+)\/([^/~]+)(?:~(.+))?$/);
+    if (mg) return { mode: "manage" as const, orgId: decodeURIComponent(mg[1]), pub: decodeURIComponent(mg[2]), secret: mg[3] ? decodeURIComponent(mg[3]) : null };
+    return { mode: "unknown" as const };
+  }, []);
+
   const [loading, setLoading] = useState(true);
   const [event, setEvent] = useState<EventInfo | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [stored, setStored] = useState<Stored | null>(null);
   const [view, setView] = useState<"form" | "done" | "manage">("form");
+  const [persist] = useState<boolean>(() => storageWorks());
 
-  // form state
+  const [kind, setKind] = useState<"individual" | "team">("individual");
   const [teamName, setTeamName] = useState("");
   const [golfers, setGolfers] = useState<{ name: string; email: string; phone: string }[]>([{ name: "", email: "", phone: "" }]);
   const [submitting, setSubmitting] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [managed, setManaged] = useState<any>(null);
+  const [copied, setCopied] = useState(false);
 
+  // ---- manage/recover mode: import secret from the link fragment, strip it, then recover ----
   useEffect(() => {
+    if (route.mode !== "manage") return;
+    let dead = false;
+    (async () => {
+      let secret = route.secret;
+      const key = lsKey(route.pub);
+      if (secret) {
+        // Persist and REMOVE the secret from the visible URL (F1) before any network call.
+        safeSet(key, JSON.stringify({ orgId: route.orgId, pub: route.pub, mgmtSecret: secret }));
+        try { history.replaceState(null, "", location.pathname + location.search + `#/manage/${route.orgId}/${route.pub}`); } catch { /* */ }
+      } else {
+        const raw = safeGet(key); if (raw) { try { secret = JSON.parse(raw).mgmtSecret; } catch { /* */ } }
+      }
+      if (!secret) { if (!dead) { setErr("This management link is missing its key. Open the original link you saved."); setLoading(false); } return; }
+      const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub }) });
+      const d = await r.json();
+      if (dead) return;
+      if (!d.ok) { setErr("We couldn't find that registration. It may have been removed."); setLoading(false); return; }
+      setStored({ orgId: route.orgId, pub: route.pub, regId: d.regId, mgmtSecret: secret, idemKey: "" });
+      setManaged(d.registration); setView("manage"); setLoading(false);
+    })();
+    return () => { dead = true; };
+  }, [route]);
+
+  // ---- signup mode: resolve the link ----
+  useEffect(() => {
+    if (route.mode !== "signup") return;
     let dead = false;
     (async () => {
       try {
-        const raw = localStorage.getItem(lsKey(link));
-        const prev: Stored | null = raw ? JSON.parse(raw) : null;
-        if (prev) setStored(prev);
-        const r = await fetch("/api/reg/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regLinkId: link }) });
+        const prev = safeGet(lsKey(route.link));
+        const parsed: Stored | null = prev ? JSON.parse(prev) : null;
+        if (parsed) setStored(parsed);
+        const r = await fetch("/api/reg/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regLinkId: route.link }) });
         const d = await r.json();
         if (dead) return;
         if (!d.ok) { setErr(d.error === "not-open" ? "Registration for this outing isn't open." : "This signup link is invalid."); setLoading(false); return; }
         setEvent(d.event);
-        if (prev?.regId) setView("done");
+        setKind(d.event.config.mode === "team" ? "team" : "individual");
+        if (parsed?.regId) setView("done");
         setLoading(false);
       } catch { if (!dead) { setErr("Couldn't load this signup page."); setLoading(false); } }
     })();
     return () => { dead = true; };
-  }, [link]);
+  }, [route]);
 
+  if (route.mode === "unknown") return null;
   const cfg = event?.config;
-  const maxGolfers = cfg ? (cfg.mode === "individual" ? 1 : cfg.teamSize) : 1;
+  const effKind: "individual" | "team" = cfg ? (cfg.mode === "individual" ? "individual" : cfg.mode === "team" ? "team" : kind) : "individual";
+  const maxGolfers = cfg ? (effKind === "individual" ? 1 : cfg.teamSize) : 1;
+
+  const manageUrl = useCallback((s: Stored) => `${location.origin}${location.pathname}#/manage/${s.orgId}/${s.pub}~${s.mgmtSecret}`, []);
 
   const submit = useCallback(async () => {
     if (!event || !cfg) return;
     setFormErr(null);
-    const clean = golfers.map((g) => ({ name: g.name.trim(), email: g.email.trim() || undefined, phone: g.phone.trim() || undefined })).filter((g) => g.name);
+    const list = (effKind === "individual" ? golfers.slice(0, 1) : golfers);
+    const clean = list.map((g) => ({ name: g.name.trim(), email: g.email.trim() || undefined, phone: g.phone.trim() || undefined })).filter((g) => g.name);
     if (!clean.length) { setFormErr("Enter at least one name."); return; }
-    // Generate + PERSIST the client-held recovery material BEFORE submitting (idempotent on retry).
-    const existing = localStorage.getItem(lsKey(link));
-    const held: Stored = existing ? JSON.parse(existing) : { orgId: event.orgId, code: event.code, regId: "", mgmtSecret: rndHex(24), idemKey: rndHex(16) };
-    localStorage.setItem(lsKey(link), JSON.stringify(held));
+    const existing = safeGet(lsKey(route.mode === "signup" ? route.link : ""));
+    const held: Stored = existing ? JSON.parse(existing) : { orgId: event.orgId, pub: event.pub, regId: "", mgmtSecret: rndHex(24), idemKey: rndHex(16) };
+    // Persist the recovery material BEFORE the request — both link-keyed (for an idempotent retry) and
+    // pub-keyed (so recovery works via the opaque locator even if THIS response is lost). F1.
+    if (route.mode === "signup") safeSet(lsKey(route.link), JSON.stringify(held));
+    safeSet(lsKey(event.pub), JSON.stringify({ orgId: event.orgId, pub: event.pub, mgmtSecret: held.mgmtSecret }));
     setSubmitting(true);
     try {
-      const r = await fetch("/api/reg/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regLinkId: link, idemKey: held.idemKey, mgmtSecret: held.mgmtSecret, teamName: teamName.trim() || null, golfers: clean }) });
+      const r = await fetch("/api/reg/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regLinkId: (route as any).link, idemKey: held.idemKey, mgmtSecret: held.mgmtSecret, kind: effKind, teamName: effKind === "team" ? (teamName.trim() || null) : null, golfers: clean }) });
       const d = await r.json();
       if (!d.ok) {
         const msg = d.error === "deadline" ? "Registration has closed for this outing."
           : d.error === "not-open" ? "Registration isn't open."
           : d.error === "capacity" ? "This outing is full."
+          : r.status === 409 ? "This looks like a duplicate — please reload to see your registration."
           : d.reason || "Please check your entries and try again.";
         setFormErr(msg); setSubmitting(false); return;
       }
       const next: Stored = { ...held, regId: d.regId, status: d.status };
-      localStorage.setItem(lsKey(link), JSON.stringify(next));
+      if (route.mode === "signup") safeSet(lsKey(route.link), JSON.stringify(next));
+      safeSet(lsKey(event.pub), JSON.stringify({ orgId: event.orgId, pub: event.pub, mgmtSecret: held.mgmtSecret }));
       setStored(next); setView("done");
-    } catch { setFormErr("Network error — your details were saved; try again."); }
+    } catch { setFormErr("Network error — your details were saved; please try again."); }
     setSubmitting(false);
-  }, [event, cfg, golfers, teamName, link]);
+  }, [event, cfg, golfers, teamName, effKind, route]);
 
-  const openManage = useCallback(async () => {
-    if (!stored) return;
-    const r = await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: stored.orgId, code: stored.code, regId: stored.regId, mgmtSecret: stored.mgmtSecret, action: "view" }) });
+  const refreshManage = useCallback(async (s: Stored) => {
+    const r = await fetch("/api/reg/recover", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + s.mgmtSecret }, body: JSON.stringify({ orgId: s.orgId, pub: s.pub }) });
     const d = await r.json();
-    if (d.ok) { setManaged(d.registration); setView("manage"); }
-  }, [stored]);
+    if (d.ok) { setManaged(d.registration); setStored({ ...s, regId: d.regId }); setView("manage"); }
+  }, []);
 
   const cancelReg = useCallback(async () => {
     if (!stored) return;
-    await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: stored.orgId, code: stored.code, regId: stored.regId, mgmtSecret: stored.mgmtSecret, action: "cancel" }) });
-    await openManage();
-  }, [stored, openManage]);
+    await fetch("/api/reg/manage", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + stored.mgmtSecret }, body: JSON.stringify({ orgId: stored.orgId, pub: stored.pub, regId: stored.regId, action: "cancel" }) });
+    await refreshManage(stored);
+  }, [stored, refreshManage]);
 
-  if (loading) return <div className="ps-wrap"><div className="ps-card"><div className="ps-muted">Loading…</div></div></div>;
-  if (err) return <div className="ps-wrap"><div className="ps-card"><h1 className="ps-title">Registration</h1><p className="ps-muted">{err}</p></div></div>;
+  const copyLink = useCallback(() => { if (!stored) return; try { navigator.clipboard?.writeText(manageUrl(stored)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* */ } }, [stored, manageUrl]);
+
+  if (loading) return <div className="ps-wrap"><div className="ps-card"><div className="ps-muted" style={{ padding: 24 }}>Loading…</div></div></div>;
+  if (err) return <div className="ps-wrap"><div className="ps-card"><div className="ps-head"><h1 className="ps-title">Registration</h1></div><p className="ps-muted" style={{ padding: 20 }}>{err}</p></div></div>;
+
+  // manage-only mode (no event resolved): render the manage panel from `managed`
+  const header = (name: string, env?: string, sched?: EventInfo["schedule"], c?: PublicConfig) => (
+    <div className="ps-head">
+      <div className="ps-badge">{env === "test" ? "SANDBOX" : "REGISTRATION"}</div>
+      <h1 className="ps-title">{name}</h1>
+      {c?.courseName && <div className="ps-sub">{c.courseName}</div>}
+      <div className="ps-meta">
+        {sched?.startsAt && <span className="ps-chip"><IconCal /> {new Date(sched.startsAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: sched.tz || undefined })}{sched.tz ? ` ${sched.tz.split("/").pop()!.replace("_", " ")}` : ""}</span>}
+        {c?.formats && c.formats.length > 0 && <span className="ps-chip"><IconFlag /> {c.formats.map((f) => FORMAT_LABEL[f] || f).join(" · ")}</span>}
+        {c?.deadline && <span className="ps-chip"><IconClock /> Closes {new Date(c.deadline).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
+        {c?.spotsRemaining != null && <span className="ps-chip"><IconUsers /> {c.spotsRemaining > 0 ? `${c.spotsRemaining} spot${c.spotsRemaining === 1 ? "" : "s"} left` : (c.waitlist ? "Waitlist open" : "Full")}</span>}
+      </div>
+    </div>
+  );
+
+  if (view === "manage" && managed) {
+    return (<div className="ps-wrap"><div className="ps-card">
+      {event ? header(event.name, event.env, event.schedule, event.config) : <div className="ps-head"><div className="ps-badge">REGISTRATION</div><h1 className="ps-title">Your registration</h1></div>}
+      <div className="ps-manage">
+        <div className={"ps-status ps-status-" + managed.status}>{managed.status}</div>
+        {managed.kind === "team" && managed.teamName && <div className="ps-teamname">{managed.teamName}</div>}
+        <ul className="ps-roster">{managed.golfers.map((g: any) => (<li key={g.id}><span>{g.name}</span>{g.email && <em>{g.email}</em>}</li>))}</ul>
+        {managed.status !== "cancelled" && <button className="ps-danger" onClick={cancelReg}>Cancel registration</button>}
+        {stored && <button className="ps-secondary" onClick={copyLink}>{copied ? "Link copied" : "Copy my management link"}</button>}
+        {event && <button className="ps-link ps-back" onClick={() => setView("done")}>Back</button>}
+      </div>
+    </div></div>);
+  }
+
   if (!event || !cfg) return null;
-
   const spots = cfg.spotsRemaining;
   const full = spots != null && spots <= 0 && !cfg.waitlist;
+  const waitlisting = spots != null && spots <= 0 && cfg.waitlist;
 
   return (
     <div className="ps-wrap">
       <div className="ps-card">
-        <div className="ps-head">
-          <div className="ps-badge">{event.env === "test" ? "SANDBOX" : "REGISTRATION"}</div>
-          <h1 className="ps-title">{event.name}</h1>
-          {cfg.courseName && <div className="ps-sub">{cfg.courseName}</div>}
-          <div className="ps-meta">
-            {cfg.deadline && <span className="ps-chip"><IconClock /> Closes {new Date(cfg.deadline).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>}
-            {spots != null && <span className="ps-chip"><IconUsers /> {spots > 0 ? `${spots} spot${spots === 1 ? "" : "s"} left` : (cfg.waitlist ? "Waitlist open" : "Full")}</span>}
-          </div>
-        </div>
+        {header(event.name, event.env, event.schedule, cfg)}
 
         {view === "form" && (
           <form className="ps-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            {cfg.mode !== "individual" && (
+            {!persist && <div className="ps-warn">Your browser isn't saving data (private mode?). After you register, <b>save your management link</b> — it's the only way to manage your registration later.</div>}
+            {cfg.mode === "both" && (
+              <div className="ps-kind" role="tablist">
+                <button type="button" className={effKind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Just me</button>
+                <button type="button" className={effKind === "team" ? "on" : ""} onClick={() => setKind("team")}>A team</button>
+              </div>
+            )}
+            {effKind === "team" && (
               <label className="ps-field"><span>Team name <em>(optional)</em></span>
                 <input value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} placeholder="e.g. The Sandbaggers" /></label>
             )}
-            {golfers.map((g, i) => (
+            {golfers.slice(0, maxGolfers).map((g, i) => (
               <div className="ps-golfer" key={i}>
-                <div className="ps-golfer-head"><span>{cfg.mode === "individual" ? "Your details" : `Golfer ${i + 1}`}</span>
-                  {golfers.length > 1 && <button type="button" className="ps-link" onClick={() => setGolfers(golfers.filter((_, j) => j !== i))}>Remove</button>}</div>
+                <div className="ps-golfer-head"><span>{effKind === "individual" ? "Your details" : `Golfer ${i + 1}`}</span>
+                  {effKind === "team" && golfers.length > 1 && <button type="button" className="ps-link" onClick={() => setGolfers(golfers.filter((_, j) => j !== i))}>Remove</button>}</div>
                 <label className="ps-field"><span>Name</span>
                   <input value={g.name} maxLength={60} required onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Full name" /></label>
                 {cfg.collectEmail !== "off" && (
@@ -145,14 +234,15 @@ export default function PublicSignup() {
                 )}
               </div>
             ))}
-            {cfg.mode !== "individual" && golfers.length < maxGolfers && (
+            {effKind === "team" && golfers.length < maxGolfers && (
               <button type="button" className="ps-add" onClick={() => setGolfers([...golfers, { name: "", email: "", phone: "" }])}>+ Add another golfer</button>
             )}
+            {waitlisting && <div className="ps-note">This outing is full. You can join the waitlist — staff will confirm your spot if one opens up.</div>}
             {formErr && <div className="ps-err">{formErr}</div>}
             <button type="submit" className="ps-submit" disabled={submitting || full}>
-              {full ? "Outing is full" : submitting ? "Submitting…" : (spots != null && spots <= 0 && cfg.waitlist ? "Join the waitlist" : "Register")}
+              {full ? "Outing is full" : submitting ? "Submitting…" : waitlisting ? "Join the waitlist" : "Register"}
             </button>
-            <p className="ps-fine">No account needed. We'll keep your registration on this device so you can manage it later.</p>
+            <p className="ps-fine">No account needed.{persist ? " We'll keep your registration on this device, and you can save a management link to use anywhere." : ""}</p>
           </form>
         )}
 
@@ -160,20 +250,10 @@ export default function PublicSignup() {
           <div className="ps-done">
             <div className="ps-check"><IconCheck /></div>
             <h2 className="ps-donetitle">{stored.status === "waitlisted" ? "You're on the waitlist" : "You're registered"}</h2>
-            <p className="ps-muted">{stored.status === "waitlisted" ? "We'll move you up if a spot opens." : "Your spot is confirmed for this outing."}</p>
-            <button className="ps-secondary" onClick={openManage}>Manage my registration</button>
-          </div>
-        )}
-
-        {view === "manage" && managed && (
-          <div className="ps-manage">
-            <div className={"ps-status ps-status-" + managed.status}>{managed.status}</div>
-            {managed.teamName && <div className="ps-teamname">{managed.teamName}</div>}
-            <ul className="ps-roster">
-              {managed.golfers.map((g: any) => (<li key={g.id}><span>{g.name}</span>{g.email && <em>{g.email}</em>}</li>))}
-            </ul>
-            {managed.status !== "cancelled" && <button className="ps-danger" onClick={cancelReg}>Cancel registration</button>}
-            <button className="ps-link ps-back" onClick={() => setView("done")}>Back</button>
+            <p className="ps-muted">{stored.status === "waitlisted" ? "Staff will confirm your spot if one opens up." : "Your spot is confirmed for this outing."}</p>
+            <button className="ps-submit" onClick={() => refreshManage(stored)}>Manage my registration</button>
+            <button className="ps-secondary" onClick={copyLink}>{copied ? "Link copied" : "Copy my management link"}</button>
+            <p className="ps-fine">Save that link to manage your registration from any device. Keep it private — anyone with it can change your registration.</p>
           </div>
         )}
       </div>

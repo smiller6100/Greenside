@@ -59,9 +59,11 @@ const DEFAULT_CONFIG: RegConfig = {
   collectEmail: "optional", collectPhone: "off", signupSecretHash: null, signupNonce: 0,
 };
 
-// Fields a staff config PATCH may set. signupSecretHash / signupNonce are deliberately excluded (F2):
-// they are internal and only mutated by rotateSignupSecret / purgeAll.
-const PATCHABLE: (keyof RegConfig)[] = ["enabled", "mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone"];
+// Fields a staff config PATCH may set. `enabled`, signupSecretHash and signupNonce are deliberately
+// EXCLUDED (A.2b review F3): `enabled` is toggled ONLY through the signup-link lifecycle
+// (rotateSignupSecret enables + mints a fresh link; disableSignup disables + clears the hash), so an
+// ordinary config change can never re-enable registration or revive a dead link.
+const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone"];
 
 const IDEM_TTL_MS = 48 * 60 * 60 * 1000; // idempotency records expire after 48h
 const MAX_TEAM = 8;        // absolute per-registration ceiling (defense beyond configured teamSize)
@@ -131,10 +133,12 @@ export function parseRegLinkId(regLinkId: string): { orgId: string; secret: stri
 
 // ---- config validation (F2) ----------------------------------------------------------------
 export type ConfigError =
-  | "bad_mode" | "bad_teamSize" | "bad_capacity" | "bad_deadline" | "bad_contact" | "capacity_below_occupied";
+  | "bad_mode" | "bad_teamSize" | "bad_capacity" | "bad_deadline" | "bad_contact" | "bad_bool" | "capacity_below_occupied";
 
 function validateConfigPatch(patch: Partial<RegConfig>): ConfigError | null {
   if ("mode" in patch && !["individual", "team", "both"].includes(patch.mode as string)) return "bad_mode";
+  // Strict booleans (F4): reject truthy strings / numbers; only real booleans.
+  if ("waitlist" in patch && typeof patch.waitlist !== "boolean") return "bad_bool";
   if ("teamSize" in patch) {
     const t = patch.teamSize;
     if (!Number.isInteger(t) || (t as number) < 1 || (t as number) > MAX_TEAM) return "bad_teamSize";
@@ -154,18 +158,28 @@ function validateConfigPatch(patch: Partial<RegConfig>): ConfigError | null {
 }
 
 // ---- submission validation (F2 — authoritative, server-side) -------------------------------
-export type SubmitField = "count" | "name" | "team_size" | "mode" | "email" | "phone";
+export type SubmitField = "count" | "name" | "team_size" | "mode" | "email" | "phone" | "kind";
+export type RegKind = "individual" | "team";
 export interface CleanGolfer { name: string; email: string | null; phone: string | null; }
 
-// Validate + normalize a submission against the config. Returns cleaned golfers or a typed error. For
-// contact fields set to "off", any provided value is dropped (never stored), not rejected.
-export function validateSubmission(cfg: RegConfig, teamName: string | null, golfers: any[]):
-  { ok: true; golfers: CleanGolfer[]; teamName: string | null } | { ok: false; field: SubmitField; reason: string } {
+// Validate + normalize a submission against the config. `kind` explicitly distinguishes an individual
+// entry from a team entry (F4) — a one-person TEAM entry (partial team) is valid and stays a team.
+// Returns cleaned golfers + the resolved kind, or a typed error. For contact fields set to "off", any
+// provided value is dropped (never stored), not rejected.
+export function validateSubmission(cfg: RegConfig, teamName: string | null, golfers: any[], kind?: unknown):
+  { ok: true; golfers: CleanGolfer[]; teamName: string | null; kind: RegKind } | { ok: false; field: SubmitField; reason: string } {
   if (!Array.isArray(golfers) || golfers.length < 1) return { ok: false, field: "count", reason: "at least one golfer" };
   if (golfers.length > MAX_TEAM) return { ok: false, field: "count", reason: "too many golfers" };
-  // mode / team size
-  if (cfg.mode === "individual" && golfers.length !== 1) return { ok: false, field: "mode", reason: "individual registration takes one golfer" };
-  if ((cfg.mode === "team" || cfg.mode === "both") && golfers.length > cfg.teamSize) return { ok: false, field: "team_size", reason: `at most ${cfg.teamSize} golfers` };
+  // Resolve the entry kind against the event mode (explicit; F4).
+  let k: RegKind;
+  if (cfg.mode === "individual") { if (kind != null && kind !== "individual") return { ok: false, field: "kind", reason: "this outing takes individual entries only" }; k = "individual"; }
+  else if (cfg.mode === "team") { if (kind != null && kind !== "team") return { ok: false, field: "kind", reason: "this outing takes team entries only" }; k = "team"; }
+  else { // both — require/accept an explicit kind; default by size but never silently mislabel
+    if (kind === "individual" || kind === "team") k = kind;
+    else k = golfers.length > 1 ? "team" : "individual";
+  }
+  if (k === "individual" && golfers.length !== 1) return { ok: false, field: "mode", reason: "an individual entry is one golfer" };
+  if (k === "team" && golfers.length > cfg.teamSize) return { ok: false, field: "team_size", reason: `a team is at most ${cfg.teamSize} golfers` };
   const clean: CleanGolfer[] = [];
   for (const g of golfers) {
     const name = String(g?.name ?? "").trim();
@@ -186,7 +200,7 @@ export function validateSubmission(cfg: RegConfig, teamName: string | null, golf
     clean.push({ name, email, phone });
   }
   const tn = teamName != null ? String(teamName).trim().slice(0, TEAMNAME_MAX) || null : null;
-  return { ok: true, golfers: clean, teamName: tn };
+  return { ok: true, golfers: clean, teamName: tn, kind: k };
 }
 
 // ---- storage engine ------------------------------------------------------------------------
@@ -210,7 +224,8 @@ export class RegStore {
       CREATE TABLE IF NOT EXISTS reg_config (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS registration (
         id TEXT PRIMARY KEY, status TEXT NOT NULL, team_name TEXT,
-        mgmt_hash TEXT NOT NULL, payload_hash TEXT, created_at INTEGER NOT NULL
+        mgmt_hash TEXT NOT NULL, payload_hash TEXT, created_at INTEGER NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'individual'
       );
       CREATE INDEX IF NOT EXISTS registration_status ON registration(status);
       CREATE INDEX IF NOT EXISTS registration_mgmt ON registration(mgmt_hash);
@@ -265,21 +280,40 @@ export class RegStore {
     return result;
   }
 
-  // INTERNAL rotation (not reachable from a staff config patch). Returns the NEW cleartext secret.
-  async rotateSignupSecret(): Promise<string> {
+  // INTERNAL enable + rotation (never reachable from a staff config patch; F3). Mints a fresh secret,
+  // ENABLES signup, and bumps the generation so every older link dies. Returns the new secret AND the
+  // new nonce so the Worker can register a generation-aware routing entry and detect stale/concurrent
+  // rotations. Enabling happens ONLY here, so an ordinary config change can never re-open registration.
+  async rotateSignupSecret(): Promise<{ secret: string; nonce: number }> {
     const secret = genToken();
     const hash = await sha256Hex(secret);
+    let nonce = 0;
     this.storage.transactionSync(() => {
       const cur = this.getConfig();
-      this.writeConfig({ ...cur, signupSecretHash: hash, signupNonce: cur.signupNonce + 1 });
+      nonce = cur.signupNonce + 1;
+      this.writeConfig({ ...cur, enabled: true, signupSecretHash: hash, signupNonce: nonce });
     });
-    return secret;
+    return { secret, nonce };
   }
+  // INTERNAL disable (F3): close signup AND clear the authoritative hash + bump the generation, so a
+  // later config change (or a re-enable) can never revive the old link — a fresh rotate is required.
+  disableSignup(): { nonce: number } {
+    let nonce = 0;
+    this.storage.transactionSync(() => {
+      const cur = this.getConfig();
+      nonce = cur.signupNonce + 1;
+      this.writeConfig({ ...cur, enabled: false, signupSecretHash: null, signupNonce: nonce });
+    });
+    return { nonce };
+  }
+  // Authoritative signup-secret check (used by the public resolve path): validates the presented secret
+  // against the CURRENT stored hash AND enabled state — not merely "enabled".
   async verifySignupSecret(presented: string): Promise<boolean> {
     const cfg = this.getConfig();
     if (!cfg.enabled || !cfg.signupSecretHash) return false; // fail closed
     return hashEq(await sha256Hex(presented), cfg.signupSecretHash);
   }
+  signupNonce(): number { return this.getConfig().signupNonce; }
 
   // ---- counts (F1 — reconciliation, per status) --------------------------------------------
   countGolfers(status?: RegStatus): number {
@@ -308,6 +342,7 @@ export class RegStore {
     mgmtHash: string;
     teamName: string | null;
     golfers: any[];
+    kind?: unknown;                 // explicit "individual" | "team" (validated against mode; F4)
     now: number;
     isStaff?: boolean;              // staff create: bypass public-open/rotation/deadline gate
     presentedSignupHash?: string;   // public: sha256(presented signup secret), compared to current hash in-txn
@@ -348,8 +383,8 @@ export class RegStore {
         if (!cfg.signupSecretHash || !hashEq(cfg.signupSecretHash, input.presentedSignupHash || "")) { result = { ok: false, error: "rotated" }; return; }
         if (cfg.deadline != null && input.now > cfg.deadline) { result = { ok: false, error: "deadline" }; return; }
       }
-      // authoritative validation (mode/teamSize/contact/name)
-      const v = validateSubmission(cfg, input.teamName, input.golfers);
+      // authoritative validation (mode/teamSize/contact/name/kind)
+      const v = validateSubmission(cfg, input.teamName, input.golfers, input.kind);
       if (!v.ok) { result = { ok: false, error: "config", field: v.field, reason: v.reason }; return; }
 
       // capacity in OCCUPIED (registered) golfers only (F1).
@@ -365,8 +400,8 @@ export class RegStore {
       }
 
       const regId = "reg_" + crypto.randomUUID().replace(/-/g, "");
-      this.sql.exec("INSERT INTO registration (id,status,team_name,mgmt_hash,payload_hash,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-        regId, status, v.teamName, input.mgmtHash, input.payloadHash, input.now);
+      this.sql.exec("INSERT INTO registration (id,status,team_name,mgmt_hash,payload_hash,created_at,kind) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        regId, status, v.teamName, input.mgmtHash, input.payloadHash, input.now, v.kind);
       const golferIds: RowId[] = [];
       v.golfers.forEach((person, i) => {
         const gid = "glf_" + crypto.randomUUID().replace(/-/g, "");
@@ -394,13 +429,21 @@ export class RegStore {
     return !!row && hashEq(row.mgmt_hash, mgmtHash);
   }
 
+  // F1 — independent recovery: find an EXISTING registration by the client-held management secret's
+  // hash, WITHOUT the signup link and WITHOUT the regId (which was lost with the response). This never
+  // creates anything; a purged registration has no row, so it cannot be recovered or recreated.
+  findByMgmt(mgmtHash: string): RowId | null {
+    const row = this.sql.exec("SELECT id FROM registration WHERE mgmt_hash=?1", mgmtHash).toArray()[0] as any;
+    return row ? String(row.id) : null;
+  }
+
   // A registrant's OWN record for self-management (includes the contact THEY entered; never a secret).
-  getRegistration(regId: RowId): { id: RowId; status: RegStatus; teamName: string | null; createdAt: number; golfers: Golfer[] } | null {
-    const r = this.sql.exec("SELECT id,status,team_name,created_at FROM registration WHERE id=?1", regId).toArray()[0] as any;
+  getRegistration(regId: RowId): { id: RowId; status: RegStatus; kind: string; teamName: string | null; createdAt: number; golfers: Golfer[] } | null {
+    const r = this.sql.exec("SELECT id,status,kind,team_name,created_at FROM registration WHERE id=?1", regId).toArray()[0] as any;
     if (!r) return null;
     const golfers = this.sql.exec("SELECT id,reg_id,name,email,phone,checkin,created_at FROM golfer WHERE reg_id=?1 ORDER BY seq,created_at,id", regId)
       .toArray().map((x: any) => ({ id: x.id, regId: x.reg_id, name: x.name, email: x.email, phone: x.phone, checkin: x.checkin as GolferCheckin, createdAt: Number(x.created_at) }));
-    return { id: r.id, status: r.status as RegStatus, teamName: r.team_name, createdAt: Number(r.created_at), golfers };
+    return { id: r.id, status: r.status as RegStatus, kind: r.kind || "individual", teamName: r.team_name, createdAt: Number(r.created_at), golfers };
   }
 
   cancelRegistration(regId: RowId): boolean {

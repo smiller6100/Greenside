@@ -20,9 +20,10 @@ const base = "http://localhost";
 const call = async (ev, op, args) =>
   (await mf.dispatchFetch(`${base}/${ev}/x`, { method: "POST", body: JSON.stringify({ op, args }) })).json();
 const golfer = (name, email = null, phone = null) => ({ name, email, phone });
-// Open an event for PUBLIC signup and return its current signup secret.
+// Open an event for PUBLIC signup and return its current signup secret. `signup.rotate` both mints the
+// secret AND enables signup (enabling is no longer a patchable config field — F3).
 async function openEvent(ev, patch = {}) {
-  await call(ev, "config.set", { patch: { enabled: true, ...patch } });
+  if (Object.keys(patch).length) await call(ev, "config.set", { patch });
   return (await call(ev, "signup.rotate")).secret;
 }
 
@@ -75,7 +76,7 @@ async function run() {
   const sG = await openEvent("G1", {});
   ok((await call("G1", "create", { idemKey: "g", mgmtSecret: "m", golfers: [golfer("Ok", "o@x.com")], signupSecret: sG })).ok, "F3: valid public signup succeeds");
   ok((await call("G1", "create", { idemKey: "g2", mgmtSecret: "m2", golfers: [golfer("NoSecret")] })).error === "rotated", "F3: a public create with no signup secret is refused");
-  await call("G1", "config.set", { patch: { enabled: false } });
+  await call("G1", "signup.disable");
   ok((await call("G1", "create", { idemKey: "g3", mgmtSecret: "m3", golfers: [golfer("Closed")], signupSecret: sG })).error === "closed", "F3: create refused when registration disabled");
 
   // authorized-then-rotated interleaving
@@ -87,7 +88,7 @@ async function run() {
   // recovery survives closure (management of an already-committed submission)
   const sC2 = await openEvent("G3", {});
   const c3 = await call("G3", "create", { idemKey: "keep", mgmtSecret: "mk", golfers: [golfer("Committed")], signupSecret: sC2 });
-  await call("G3", "config.set", { patch: { enabled: false } }); // close NEW signups
+  await call("G3", "signup.disable"); // close NEW signups
   const rec = await call("G3", "create", { idemKey: "keep", mgmtSecret: "mk", golfers: [golfer("Committed")], signupSecret: sC2 });
   ok(rec.ok && rec.replay && rec.regId === c3.regId, "F3: recovery of an already-committed registration still works after closure");
 
@@ -101,9 +102,15 @@ async function run() {
   const sPp = await openEvent("G5", {});
   const pc = await call("G5", "create", { idemKey: "purge", mgmtSecret: "mp", golfers: [golfer("Gone")], signupSecret: sPp, now: T });
   await call("G5", "purgeAll");
+  ok(!(await call("G5", "recover", { mgmtSecret: "mp" })).ok, "F1: a PURGED registration cannot be recovered by its management secret");
   const resurrect = await call("G5", "create", { idemKey: "purge", mgmtSecret: "mp", golfers: [golfer("Gone")], signupSecret: sPp, now: T + 1 });
   ok(resurrect.error === "closed", "F3: a stale retry after purgeAll cannot resurrect the deleted registration");
   ok((await call("G5", "counts")).total === 0, "F3: purge left no registration rows");
+  // recover finds a LIVE registration by its secret alone
+  const recEv = await openEvent("REC", {});
+  const recReg = await call("REC", "create", { idemKey: "rk", mgmtSecret: "recsecret", golfers: [golfer("Finder")], signupSecret: recEv });
+  const recHit = await call("REC", "recover", { mgmtSecret: "recsecret" });
+  ok(recHit.ok && recHit.regId === recReg.regId && recHit.registration.golfers[0].name === "Finder", "F1: recover locates a live registration by the management secret alone");
 
   // ===== F3 + idempotency expiry: expired key must not duplicate a recovery =====
   const sE = await openEvent("E1", {});
@@ -204,7 +211,7 @@ async function run() {
   ok((await call("RO", "signup.verify", { secret: sRot })).ok, "signup secret verifies");
   const sRot2 = (await call("RO", "signup.rotate")).secret;
   ok((await call("RO", "signup.verify", { secret: sRot2 })).ok && !(await call("RO", "signup.verify", { secret: sRot })).ok, "rotation invalidates only the old signup secret");
-  await call("RO", "config.set", { patch: { enabled: false } });
+  await call("RO", "signup.disable");
   ok(!(await call("RO", "signup.verify", { secret: sRot2 })).ok, "signup verify fails closed when disabled");
 
   const sPg = await openEvent("PG", {});

@@ -25,7 +25,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string };
+type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 
 export class Organization implements DurableObject {
@@ -94,24 +94,28 @@ export class Organization implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const h = String(b?.secretHash || "");
       if (!h) return Response.json({ ok: false });
-      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
-      const code = links[h];
-      if (!code) return Response.json({ ok: false });
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      const hit = links[h];
+      if (!hit) return Response.json({ ok: false });
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
-      const ev = events.find((e) => e.code === code && e.type === "outing");
+      const ev = events.find((e) => e.code === hit.code && e.type === "outing");
       if (!ev) return Response.json({ ok: false }); // link points at a code no longer owned here
-      return Response.json({ ok: true, code, env: meta.env, orgId: meta.orgId, name: ev.name });
+      // The code is returned for SERVER-SIDE routing only; the Worker exposes the opaque `pub` to the
+      // client, never the scoring join code (F2). Schedule travels with the public event info.
+      return Response.json({ ok: true, code: ev.code, pub: ev.pub || null, env: meta.env, orgId: meta.orgId, name: ev.name, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null });
     }
 
-    // A.2b — confirm a code is an OUTING owned by THIS org (for the management route, which must work
-    // independent of the signup link). Returns only the env; GolfRound still requires the registrant's
-    // management secret, so this reveals nothing actionable on its own. No actor required.
-    if (path.endsWith("/reg-event-env") && request.method === "POST") {
+    // A.2b/F2 — resolve the OPAQUE public locator (pub) to the scoring code, for the management and
+    // recovery routes (which work independently of the signup link). Returns the code for server-side
+    // routing + env; GolfRound still requires the registrant's management secret, so this alone reveals
+    // nothing actionable. No actor required. `pub` never equals the scoring code.
+    if (path.endsWith("/reg-pub-resolve") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
-      const code = String(b?.code || "");
+      const pub = String(b?.pub || "");
+      if (!pub) return Response.json({ ok: false });
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
-      const ev = events.find((e) => e.code === code && e.type === "outing");
-      return ev ? Response.json({ ok: true, env: meta.env }) : Response.json({ ok: false });
+      const ev = events.find((e) => e.pub === pub && e.type === "outing");
+      return ev ? Response.json({ ok: true, code: ev.code, env: meta.env, name: ev.name, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null }) : Response.json({ ok: false });
     }
 
     // Accept an invitation: the code carries the role; validity is enforced here atomically.
@@ -250,24 +254,38 @@ export class Organization implements DurableObject {
     if (path.endsWith("/reg-link-set") && request.method === "POST") {
       if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      const code = String(b?.code || ""), hash = String(b?.secretHash || "");
-      if (!code || !hash) return this.bad("missing");
+      const code = String(b?.code || ""), hash = String(b?.secretHash || ""), nonce = Number(b?.nonce);
+      if (!code || !hash || !Number.isFinite(nonce)) return this.bad("missing");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
-      if (!events.some((e) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
-      for (const k of Object.keys(links)) if (links[k] === code) delete links[k]; // rotation: drop old
-      links[hash] = code;
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      if (!ev) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      // F3 — generation-aware: a routing entry whose nonce is NOT newer than the event's current one is
+      // stale (a slower concurrent rotation). Reject it so a stale rotation can't overwrite a newer link.
+      if (ev.regNonce != null && nonce <= ev.regNonce) return Response.json({ ok: false, error: "stale", current: ev.regNonce }, { status: 409 });
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k].code === code) delete links[k]; // rotation: drop old
+      links[hash] = { code, nonce };
+      ev.regNonce = nonce;
+      if (!ev.pub) ev.pub = "p_" + crypto.randomUUID().replace(/-/g, ""); // stable opaque public locator
       await this.ctx.storage.put("reglinks", links);
-      return Response.json({ ok: true });
+      await this.ctx.storage.put("events", events);
+      return Response.json({ ok: true, pub: ev.pub, nonce });
     }
     // A.2b — clear all signup-link routing entries for an outing (manageEvents): disabling or purging.
+    // Generation-aware so a stale concurrent set cannot resurrect a cleared link. `pub` stays stable so
+    // existing management/recovery links keep working after a disable.
     if (path.endsWith("/reg-link-clear") && request.method === "POST") {
       if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
-      const code = String(b?.code || "");
-      const links = (await this.ctx.storage.get<Record<string, string>>("reglinks")) || {};
-      for (const k of Object.keys(links)) if (links[k] === code) delete links[k];
+      const code = String(b?.code || ""), nonce = Number(b?.nonce);
+      const links = (await this.ctx.storage.get<Record<string, { code: string; nonce: number }>>("reglinks")) || {};
+      for (const k of Object.keys(links)) if (links[k].code === code) delete links[k];
       await this.ctx.storage.put("reglinks", links);
+      if (Number.isFinite(nonce)) {
+        const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+        const ev = events.find((e) => e.code === code && e.type === "outing");
+        if (ev && (ev.regNonce == null || nonce > ev.regNonce)) { ev.regNonce = nonce; await this.ctx.storage.put("events", events); }
+      }
       return Response.json({ ok: true });
     }
 

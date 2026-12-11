@@ -1765,3 +1765,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ps-roster li:last-child { border-bottom: none; }
 .ps-roster li em { color: var(--mut); font-style: normal; font-size: 12.5px; }
 .ps-back { display: block; margin: 14px auto 0; }
+
+/* A.2b-review F4 — signup additions */
+.ps-kind { display: flex; gap: 8px; margin-bottom: 15px; background: rgba(15,90,55,.06); padding: 4px; border-radius: 12px; }
+.ps-kind button { flex: 1; font: inherit; font-size: 14px; font-weight: 600; padding: 10px; border: none; border-radius: 9px; background: transparent; color: var(--mut); cursor: pointer; }
+.ps-kind button.on { background: var(--card); color: var(--pine); box-shadow: 0 1px 4px rgba(10,61,38,.12); }
+.ps-warn { background: rgba(176,125,12,.1); border: 1px solid rgba(176,125,12,.3); color: #7a5600; font-size: 12.5px; line-height: 1.5; padding: 11px 13px; border-radius: 11px; margin-bottom: 14px; }
+.ps-note { background: rgba(15,90,55,.06); border: 1px solid var(--line); color: var(--mut); font-size: 12.5px; line-height: 1.5; padding: 11px 13px; border-radius: 11px; margin-bottom: 12px; }
+.ps-done .ps-submit, .ps-done .ps-secondary { margin-top: 12px; }

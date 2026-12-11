@@ -71,24 +71,60 @@ export class GolfRound implements DurableObject {
       store.init();
       const seg = url.pathname.slice(url.pathname.indexOf("/reg/") + 5);
 
-      // Public, PII-free snapshot for the signup page: no secret, no registrant data.
+      const st: any = await this.ctx.storage.get("state");
+      // F2/F3 — authoritative identity of THIS round object, verified on every reg request. The caller
+      // (Worker) also carries an `orgId`/`env` expectation on scoped requests; here we expose the DO's
+      // OWN orgId/env/outing so the Worker can verify against the authoritative GolfRound, not merely the
+      // Organization routing copy. Staff mutations additionally require a matching orgId at this boundary.
+      const selfOrgId = String(st?.orgId || "");
+      const selfEnv = String(st?.env || "prod");
+      const isOuting = !!st?.outing;
+      const ownsMatch = (b: any) => isOuting && selfOrgId !== "" && String(b?.orgId || "") === selfOrgId;
+
+      // Public, PII-free snapshot for the signup page: no secret, no registrant data. Includes the
+      // authoritative orgId/env/outing + scoring format + schedule inputs so the Worker can verify
+      // isolation and show approved event info.
       if (seg === "public-config" && request.method === "GET") {
         const cfg = store.getConfig();
         const c = store.counts();
-        const st: any = await this.ctx.storage.get("state");
         const spotsRemaining = cfg.capacity == null ? null : Math.max(0, cfg.capacity - c.registered);
+        const fmtOn = st?.formats && typeof st.formats === "object" ? Object.keys(st.formats).filter((k) => st.formats[k]) : [];
         return Response.json({
           enabled: cfg.enabled, mode: cfg.mode, teamSize: cfg.teamSize,
           collectEmail: cfg.collectEmail, collectPhone: cfg.collectPhone, deadline: cfg.deadline,
           waitlist: cfg.waitlist, capacity: cfg.capacity,
           counts: { registered: c.registered, waitlisted: c.waitlisted }, spotsRemaining,
           courseName: st?.courseName || null, outingName: st?.name || null,
+          formats: fmtOn, teamMode: st?.teamMode || null,
+          orgId: selfOrgId || null, env: selfEnv, outing: isOuting,
         }, { headers: { "cache-control": "no-store" } });
+      }
+      // Authoritative signup-secret verification (F2): the presented secret must match the CURRENT
+      // stored hash AND enabled — not merely "enabled". Returns the current generation too.
+      if (seg === "verify-signup" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const ok = b?.signupSecret != null ? await store.verifySignupSecret(String(b.signupSecret)) : false;
+        return Response.json({ ok, nonce: store.signupNonce(), orgId: selfOrgId || null, env: selfEnv, outing: isOuting }, { headers: { "cache-control": "no-store" } });
       }
       // Full config (internal; may include the signup hash) — only the Worker reads this.
       if (seg === "config-get" && request.method === "GET") return Response.json(store.getConfig());
-      if (seg === "config-set" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(store.setConfig(b?.patch || {})); }
-      if (seg === "rotate" && request.method === "POST") return Response.json({ secret: await store.rotateSignupSecret() });
+
+      // ---- staff mutations: revalidate authoritative event ownership at THIS boundary (F3) ----
+      if (seg === "config-set" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        return Response.json(store.setConfig(b?.patch || {}));
+      }
+      if (seg === "rotate" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        return Response.json(await store.rotateSignupSecret());
+      }
+      if (seg === "disable" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        if (!ownsMatch(b)) return Response.json({ ok: false, error: "ownership" }, { status: 403 });
+        return Response.json(store.disableSignup());
+      }
       if (seg === "counts" && request.method === "GET") return Response.json(store.counts());
 
       // Public create — hashing done here (server-side) from raw client inputs; the authoritative
@@ -96,11 +132,11 @@ export class GolfRound implements DurableObject {
       if (seg === "create" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const idemKeyHash = await sha256Hex(String(b.idemKey || ""));
-        const payloadHash = await sha256Hex(normalizePayload({ teamName: b.teamName ?? null, golfers: b.golfers }));
+        const payloadHash = await sha256Hex(normalizePayload({ teamName: b.teamName ?? null, golfers: b.golfers, kind: b.kind ?? null }));
         const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
         const presentedSignupHash = b.signupSecret != null ? await sha256Hex(String(b.signupSecret)) : undefined;
         const r = store.createRegistration({
-          idemKeyHash, payloadHash, mgmtHash, teamName: b.teamName ?? null, golfers: b.golfers, now: Date.now(),
+          idemKeyHash, payloadHash, mgmtHash, teamName: b.teamName ?? null, golfers: b.golfers, kind: b.kind, now: Date.now(),
           isStaff: !!b.isStaff, presentedSignupHash, forceWaitlist: !!b.forceWaitlist, overrideCapacity: !!b.overrideCapacity,
         });
         return Response.json(r, { headers: { "cache-control": "no-store" } });
@@ -113,6 +149,15 @@ export class GolfRound implements DurableObject {
         if (!b.regId || !store.authRegistration(String(b.regId), mgmtHash)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
         const reg = store.getRegistration(String(b.regId));
         return Response.json({ ok: !!reg, registration: reg }, { headers: { "cache-control": "no-store" } });
+      }
+      // F1 — independent recovery: locate the registration by the client-held secret alone (no regId,
+      // no signup link). Read-only; never creates. A purged registration simply isn't found.
+      if (seg === "recover" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const mgmtHash = await sha256Hex(String(b.mgmtSecret || ""));
+        const regId = store.findByMgmt(mgmtHash);
+        if (!regId) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: { "cache-control": "no-store" } });
+        return Response.json({ ok: true, regId, registration: store.getRegistration(regId) }, { headers: { "cache-control": "no-store" } });
       }
       if (seg === "manage-cancel" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));

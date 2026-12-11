@@ -1761,78 +1761,121 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     // ================= A.2b — public (no-login) registration + self-management =================
-    // These three endpoints take NO account login. They are protected by fail-closed rate limiting,
-    // strict input limits, a signup-link that resolves through the Organization DO (routing, not
-    // authorization), and the authoritative in-transaction checks inside GolfRound (F3). Management
-    // uses the client-held management secret and works independently of the signup link, so it
-    // survives link rotation and registration closure. No secret is ever echoed back.
+    // No account login. Protected by fail-closed per-IP AND per-code rate limiting, strict input
+    // limits, a signup link that resolves through the Organization DO (routing, not authorization), and
+    // AUTHORITATIVE verification against the GolfRound object (orgId/env/outing + current signup
+    // hash/generation) — never relying solely on the Org routing copy (F2). The scoring join code is
+    // never exposed to the client: the client gets an opaque `pub` locator. Management/recovery use the
+    // client-held secret in an Authorization header and work independently of the signup link (F1).
     const regEnabled = () => env.ORG && (env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga");
+    // Pilot cannot enable ANONYMOUS PRODUCTION registration (F2): in pilot only test-env outings are
+    // publicly reachable; production registration opens only at GA. Sandbox (env=test) is always allowed.
+    const publicEnvAllowed = (evEnv: string) => evEnv === "test" || env.COURSE_MGMT === "ga";
+    const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const nostore = { "cache-control": "no-store" } as const;
+    // Authoritatively verify a resolved round IS the expected outing (orgId/env/outing) on the GolfRound
+    // object itself, not just the Org routing copy.
+    const grOwns = (pc: any, orgId: string, evEnv: string) => pc && pc.outing === true && String(pc.orgId || "") === orgId && String(pc.env || "prod") === evEnv;
 
-    // Resolve a signup link → public, PII-free event + config snapshot for the signup page.
+    // Resolve a signup link → public, PII-free event info for the signup page. Opaque `pub` locator; no
+    // scoring code. Validates the AUTHORITATIVE current signup hash/generation (not merely enabled).
     if (path === "/api/reg/resolve" && request.method === "POST") {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
-      const rl = await rateLimited(env, [{ key: "regresolve:ip:" + clientIp(request), windowMs: 60000, max: 60 }], { required: true });
-      if (rl.limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: { "cache-control": "no-store" } });
+      if ((await rateLimited(env, [{ key: "regresolve:ip:" + clientIp(request), windowMs: 300000, max: 300 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
       const b = await request.json<any>().catch(() => ({}));
-      const parsed = parseRegLinkId(String(b?.regLinkId || ""));
-      if (!parsed) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: { "cache-control": "no-store" } });
+      const linkStr = String(b?.regLinkId || "");
+      if (linkStr.length > 400) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: nostore });
+      const parsed = parseRegLinkId(linkStr);
+      if (!parsed || parsed.orgId.length > 64) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: nostore });
       const secretHash = await sha256Hex(parsed.secret);
       const res: any = await (await orgStub(parsed.orgId).fetch("https://do/reg-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secretHash }) })).json();
-      if (!res.ok) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: { "cache-control": "no-store" } });
-      const pc: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(res.code)).fetch("https://do/reg/public-config")).json();
-      if (!pc.enabled) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: { "cache-control": "no-store" } });
-      return Response.json({ ok: true, event: { orgId: parsed.orgId, code: res.code, env: res.env, name: res.name || pc.outingName || pc.courseName || res.code, config: pc } }, { headers: { "cache-control": "no-store" } });
+      if (!res.ok) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      if (!publicEnvAllowed(String(res.env))) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      // per-code limit (shared-venue Wi-Fi: many page loads from one IP are legitimate; this bounds a
+      // single outing without blocking a crowd on one network).
+      if ((await rateLimited(env, [{ key: "regresolve:code:" + res.code, windowMs: 300000, max: 1200 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(res.code));
+      // AUTHORITATIVE signup-secret + generation check on the GolfRound object.
+      const vs: any = await (await grStub.fetch("https://do/reg/verify-signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signupSecret: parsed.secret }) })).json();
+      if (!vs.ok || !grOwns(vs, parsed.orgId, String(res.env))) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!pc.enabled || !grOwns(pc, parsed.orgId, String(res.env))) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      return Response.json({ ok: true, event: {
+        orgId: parsed.orgId, pub: res.pub, env: res.env,
+        name: res.name || pc.outingName || pc.courseName || "Outing",
+        schedule: { startsAt: res.startsAt ?? null, tz: res.tz ?? null },
+        config: { mode: pc.mode, teamSize: pc.teamSize, collectEmail: pc.collectEmail, collectPhone: pc.collectPhone,
+          deadline: pc.deadline, waitlist: pc.waitlist, capacity: pc.capacity, spotsRemaining: pc.spotsRemaining,
+          counts: pc.counts, formats: pc.formats, courseName: pc.courseName },
+      } }, { headers: nostore });
     }
 
-    // Public signup. The client generates and RETAINS a strong management secret + idempotency key
-    // before submitting (persisted client-side); we store only hashes. Strict input limits here; the
-    // authoritative field/mode/capacity/deadline/signup checks run in GolfRound's transaction.
+    // Public signup. Client generates + persists a strong mgmt secret + idemKey BEFORE submit; we store
+    // only hashes. Returns an OPAQUE locator {orgId, pub} — never the scoring code.
     if (path === "/api/reg/signup" && request.method === "POST") {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
-      const rl = await rateLimited(env, [{ key: "regsignup:ip:" + clientIp(request), windowMs: 3600000, max: 40 }], { required: true });
-      if (rl.limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: { "cache-control": "no-store" } });
+      if ((await rateLimited(env, [{ key: "regsignup:ip:" + clientIp(request), windowMs: 3600000, max: 200 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
       const b = await request.json<any>().catch(() => ({}));
-      const parsed = parseRegLinkId(String(b?.regLinkId || ""));
-      if (!parsed) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: { "cache-control": "no-store" } });
-      // strict input limits (defense; GolfRound re-validates authoritatively)
-      if (typeof b.idemKey !== "string" || b.idemKey.length < 16 || b.idemKey.length > 200) return Response.json({ ok: false, error: "bad-idem" }, { status: 400 });
-      if (typeof b.mgmtSecret !== "string" || b.mgmtSecret.length < 24 || b.mgmtSecret.length > 200) return Response.json({ ok: false, error: "bad-secret" }, { status: 400 });
-      if (!Array.isArray(b.golfers) || b.golfers.length < 1 || b.golfers.length > 8) return Response.json({ ok: false, error: "bad-golfers" }, { status: 400 });
+      const linkStr = String(b?.regLinkId || "");
+      if (linkStr.length > 400) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: nostore });
+      const parsed = parseRegLinkId(linkStr);
+      if (!parsed || parsed.orgId.length > 64) return Response.json({ ok: false, error: "bad-link" }, { status: 400, headers: nostore });
+      // strict input limits (types + bounded sizes; GolfRound re-validates authoritatively)
+      if (typeof b.idemKey !== "string" || b.idemKey.length < 16 || b.idemKey.length > 200) return Response.json({ ok: false, error: "bad-idem" }, { status: 400, headers: nostore });
+      if (typeof b.mgmtSecret !== "string" || b.mgmtSecret.length < 24 || b.mgmtSecret.length > 200) return Response.json({ ok: false, error: "bad-secret" }, { status: 400, headers: nostore });
+      if (!Array.isArray(b.golfers) || b.golfers.length < 1 || b.golfers.length > 8) return Response.json({ ok: false, error: "bad-golfers" }, { status: 400, headers: nostore });
+      if (b.teamName != null && (typeof b.teamName !== "string" || b.teamName.length > 80)) return Response.json({ ok: false, error: "bad-team" }, { status: 400, headers: nostore });
+      if (b.kind != null && b.kind !== "individual" && b.kind !== "team") return Response.json({ ok: false, error: "bad-kind" }, { status: 400, headers: nostore });
+      for (const g of b.golfers) { if (!g || typeof g !== "object" || typeof g.name !== "string" || g.name.length > 60 || (g.email != null && (typeof g.email !== "string" || g.email.length > 120)) || (g.phone != null && (typeof g.phone !== "string" || g.phone.length > 24))) return Response.json({ ok: false, error: "bad-golfer-field" }, { status: 400, headers: nostore }); }
       const secretHash = await sha256Hex(parsed.secret);
       const res: any = await (await orgStub(parsed.orgId).fetch("https://do/reg-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secretHash }) })).json();
-      if (!res.ok) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: { "cache-control": "no-store" } });
-      const out: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(res.code)).fetch("https://do/reg/create", {
+      if (!res.ok) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      if (!publicEnvAllowed(String(res.env))) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "regsignup:code:" + res.code, windowMs: 3600000, max: 500 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(res.code));
+      const vs: any = await (await grStub.fetch("https://do/reg/verify-signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signupSecret: parsed.secret }) })).json();
+      if (!vs.ok || !grOwns(vs, parsed.orgId, String(res.env))) return Response.json({ ok: false, error: "not-open" }, { status: 404, headers: nostore });
+      const out: any = await (await grStub.fetch("https://do/reg/create", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ idemKey: b.idemKey, mgmtSecret: b.mgmtSecret, signupSecret: parsed.secret, teamName: b.teamName ?? null, golfers: b.golfers, isStaff: false }),
+        body: JSON.stringify({ idemKey: b.idemKey, mgmtSecret: b.mgmtSecret, signupSecret: parsed.secret, teamName: b.teamName ?? null, golfers: b.golfers, kind: b.kind, isStaff: false }),
       })).json();
-      // Never echo the management secret. Return only non-sensitive result + the locator the client
-      // needs to build its own management link (orgId + code + regId; the secret stays client-held).
-      if (!out.ok) return Response.json({ ok: false, error: out.error || "failed", field: out.field, reason: out.reason }, { status: 400, headers: { "cache-control": "no-store" } });
-      return Response.json({ ok: true, regId: out.regId, status: out.status, replay: out.replay, locator: { orgId: parsed.orgId, code: res.code } }, { headers: { "cache-control": "no-store" } });
+      if (!out.ok) {
+        const status = out.error === "idem_conflict" ? 409 : out.error === "closed" || out.error === "rotated" ? 404 : 400; // 409 for conflicting idem reuse (F4)
+        return Response.json({ ok: false, error: out.error || "failed", field: out.field, reason: out.reason }, { status, headers: nostore });
+      }
+      return Response.json({ ok: true, regId: out.regId, status: out.status, replay: out.replay, locator: { orgId: parsed.orgId, pub: res.pub } }, { headers: nostore });
     }
 
-    // Self-management: view or cancel using the client-held management secret. Independent of the
-    // signup link (works after rotation/closure). Ownership is confirmed via the org event index so a
-    // caller can't point us at a GolfRound in another org.
-    if (path === "/api/reg/manage" && request.method === "POST") {
+    // Independent recovery (F1): locate an already-committed registration using ONLY the client-held
+    // management secret (Authorization header) + the opaque locator — no signup link, no regId. Never
+    // creates; after purge the record is gone and cannot be recreated. Also serves self-management view.
+    if ((path === "/api/reg/recover" || path === "/api/reg/manage") && request.method === "POST") {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
-      const rl = await rateLimited(env, [{ key: "regmanage:ip:" + clientIp(request), windowMs: 900000, max: 60 }], { required: true });
-      if (rl.limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: { "cache-control": "no-store" } });
+      if ((await rateLimited(env, [{ key: "regmanage:ip:" + clientIp(request), windowMs: 900000, max: 120 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
       const b = await request.json<any>().catch(() => ({}));
-      const orgId = String(b?.orgId || ""), code = String(b?.code || "").toUpperCase(), regId = String(b?.regId || ""), mgmtSecret = String(b?.mgmtSecret || "");
-      const action = b?.action === "cancel" ? "cancel" : "view";
-      if (!orgId || !code || !regId || !mgmtSecret || mgmtSecret.length > 200) return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
-      const own: any = await (await orgStub(orgId).fetch("https://do/reg-event-env", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json();
-      if (!own.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: { "cache-control": "no-store" } });
-      const sub = action === "cancel" ? "https://do/reg/manage-cancel" : "https://do/reg/manage-view";
-      const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch(sub, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regId, mgmtSecret }) });
-      const out: any = await r.json();
-      return Response.json(out, { status: r.status, headers: { "cache-control": "no-store" } });
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || "");
+      const mgmtSecret = bearer || String(b?.mgmtSecret || ""); // Authorization: Bearer preferred (F1)
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || !mgmtSecret || mgmtSecret.length > 200) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if (path === "/api/reg/recover" || b?.action === "recover") {
+        const rr = await grStub.fetch("https://do/reg/recover", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mgmtSecret }) });
+        return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+      }
+      const regId = String(b?.regId || "");
+      if (!regId || regId.length > 80) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const sub = b?.action === "cancel" ? "https://do/reg/manage-cancel" : "https://do/reg/manage-view";
+      const rr = await grStub.fetch(sub, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regId, mgmtSecret }) });
+      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 
-    // Staff registration control for an outing (manageEvents): configure, enable + (re)mint the signup
-    // link, or disable. The regLinkId is returned ONLY here (shown once at rotation) and never stored
-    // in clear. GET returns a staff snapshot (config + counts), no contact PII (that is A.2c/viewContact).
+    // Staff registration control (manageEvents): configure, enable + (re)mint the signup link, or
+    // disable. Enable/rotate/disable span GolfRound + Organization storage; generation-aware and
+    // failure-reporting (never reports success when a required write fails; F3). Ownership is
+    // revalidated at the GolfRound mutation boundary (the `orgId` is passed and verified there).
     const oreg = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/registration$/);
     if (oreg) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
@@ -1840,7 +1883,6 @@ export default {
       const orgId = oreg[1], code = oreg[2].toUpperCase();
       const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
       if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
-      // ownership + env + outing-type via the GolfRound object (same pattern as schedule/detail)
       const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/");
       if (!rr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const st: any = await rr.json();
@@ -1850,33 +1892,40 @@ export default {
       if (request.method === "GET") {
         if (!can(meta.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
-        return Response.json({ ok: true, config: pc, canManage: can(meta.role, "manageEvents") }, { headers: { "cache-control": "no-store" } });
+        return Response.json({ ok: true, config: pc, canManage: can(meta.role, "manageEvents") }, { headers: nostore });
       }
-      // POST — mutations require manageEvents
       if (!can(meta.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
+
       if (b.disable) {
-        await grStub.fetch("https://do/reg/config-set", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ patch: { enabled: false } }) });
-        await orgFwd(orgId, "/reg-link-clear", a.id, { code });
+        const ds: any = await (await grStub.fetch("https://do/reg/disable", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) })).json();
+        if (ds.error) return Response.json({ ok: false, error: ds.error }, { status: 403, headers: nostore });
+        // Clear routing (generation-aware). If this write fails we must NOT report plain success.
+        const lc: any = await (await orgFwd(orgId, "/reg-link-clear", a.id, { code, nonce: ds.nonce })).json();
+        if (!lc.ok) return Response.json({ ok: false, error: "link-clear-failed", disabled: true }, { status: 500, headers: nostore });
         const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
-        return Response.json({ ok: true, config: pc, regLinkId: null }, { headers: { "cache-control": "no-store" } });
+        return Response.json({ ok: true, config: pc, regLinkId: null }, { headers: nostore });
       }
       if (b.patch && typeof b.patch === "object") {
-        const cr: any = await (await grStub.fetch("https://do/reg/config-set", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ patch: b.patch }) })).json();
-        if (!cr.ok) return Response.json({ ok: false, error: "config", detail: cr.error }, { status: 400, headers: { "cache-control": "no-store" } });
+        // A generic config patch can never toggle `enabled` or carry signup internals (engine strips).
+        const cr: any = await (await grStub.fetch("https://do/reg/config-set", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, patch: b.patch }) })).json();
+        if (!cr.ok) return Response.json({ ok: false, error: "config", detail: cr.error }, { status: cr.error === "ownership" ? 403 : 400, headers: nostore });
       }
       let regLinkId: string | null = null;
       if (b.rotate) {
-        // Enable + mint a fresh signup secret; register its hash for routing (invalidating old links).
-        await grStub.fetch("https://do/reg/config-set", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ patch: { enabled: true } }) });
-        const rot: any = await (await grStub.fetch("https://do/reg/rotate", { method: "POST" })).json();
+        // Pilot cannot open anonymous PRODUCTION registration (F2).
+        if (meta.env !== "test" && env.COURSE_MGMT !== "ga") return Response.json({ ok: false, error: "prod-registration-not-open" }, { status: 403, headers: nostore });
+        const rot: any = await (await grStub.fetch("https://do/reg/rotate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) })).json();
+        if (rot.error || !rot.secret) return Response.json({ ok: false, error: rot.error || "rotate-failed" }, { status: 403, headers: nostore });
         const secretHash = await sha256Hex(rot.secret);
-        const ls: any = await (await orgFwd(orgId, "/reg-link-set", a.id, { code, secretHash })).json();
-        if (!ls.ok) return Response.json({ ok: false, error: "link-failed" }, { status: 500, headers: { "cache-control": "no-store" } });
+        const ls: any = await (await orgFwd(orgId, "/reg-link-set", a.id, { code, secretHash, nonce: rot.nonce })).json();
+        // If the routing write failed (incl. a stale/concurrent rotation), do NOT report success: the
+        // GolfRound hash already rotated, so no link is valid → fail closed and tell the caller.
+        if (!ls.ok) return Response.json({ ok: false, error: ls.error === "stale" ? "stale-rotation" : "link-failed" }, { status: ls.error === "stale" ? 409 : 500, headers: nostore });
         regLinkId = mintRegLinkId(orgId, rot.secret);
       }
       const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
-      return Response.json({ ok: true, config: pc, regLinkId }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, config: pc, regLinkId }, { headers: nostore });
     }
 
     if (path === "/api/org/create" && request.method === "POST") {

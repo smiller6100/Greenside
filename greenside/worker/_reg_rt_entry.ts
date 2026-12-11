@@ -19,15 +19,17 @@ export class RegTestDO implements DurableObject {
     switch (op) {
       case "config.get": return Response.json(this.store.getConfig());
       case "config.set": return Response.json(this.store.setConfig(a.patch || {}));
-      case "signup.rotate": return Response.json({ secret: await this.store.rotateSignupSecret() });
+      case "signup.rotate": return Response.json(await this.store.rotateSignupSecret());
+      case "signup.disable": return Response.json(this.store.disableSignup());
       case "signup.verify": return Response.json({ ok: await this.store.verifySignupSecret(String(a.secret || "")) });
+      case "recover": { const regId = this.store.findByMgmt(await sha256Hex(String(a.mgmtSecret || ""))); return Response.json({ ok: !!regId, regId, registration: regId ? this.store.getRegistration(regId) : null }); }
       case "create": {
         const idemKeyHash = await sha256Hex(String(a.idemKey));
-        const payloadHash = await sha256Hex(normalizePayload({ teamName: a.teamName ?? null, golfers: a.golfers }));
+        const payloadHash = await sha256Hex(normalizePayload({ teamName: a.teamName ?? null, golfers: a.golfers, kind: a.kind ?? null }));
         const mgmtHash = await sha256Hex(String(a.mgmtSecret));
         const presentedSignupHash = a.signupSecret != null ? await sha256Hex(String(a.signupSecret)) : undefined;
         return Response.json(this.store.createRegistration({
-          idemKeyHash, payloadHash, mgmtHash, teamName: a.teamName ?? null, golfers: a.golfers, now,
+          idemKeyHash, payloadHash, mgmtHash, teamName: a.teamName ?? null, golfers: a.golfers, kind: a.kind, now,
           isStaff: !!a.isStaff, presentedSignupHash, forceWaitlist: !!a.forceWaitlist, overrideCapacity: !!a.overrideCapacity,
         }));
       }
