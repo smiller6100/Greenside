@@ -11,9 +11,10 @@
 export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
 
 export type OrgAction =
-  | "view"               // see dashboards / boards
-  | "runBoard"           // run live field board / check-in
-  | "manageEvents"       // create/edit outings, leagues, tournaments
+  | "view"               // see dashboards / boards; registration counts, names and status (NO contact PII)
+  | "runBoard"           // run live field board / check-in (per-golfer registration check-in)
+  | "manageEvents"       // create/edit outings, leagues, tournaments; configure/cancel/promote/correct/delete registrations
+  | "viewContact"        // see registrant contact PII (email/phone) and export registration data (A.2)
   | "editBranding"
   | "manageStaff"        // invite / revoke staff (not owners)
   | "transferOwnership";
@@ -25,6 +26,12 @@ const PERMISSIONS: Record<OrgAction, ReadonlyArray<OrgRole>> = {
   view:              ["owner", "admin", "manager", "proshop", "viewer"],
   runBoard:          ["owner", "admin", "manager", "proshop"],
   manageEvents:      ["owner", "admin", "manager"],
+  // Contact PII + registration export (A.2). Intentionally the SAME role set as manageEvents, per the
+  // A.2 design review ("manageEvents for contact access and export"). It is listed as its OWN action
+  // (not folded into manageEvents) so a reader/reviewer sees contact access is least-privilege: an
+  // ordinary `view` role — notably proshop and viewer — never sees email/phone or can export. Kept as a
+  // distinct entry so it can be narrowed later without touching event-management powers.
+  viewContact:       ["owner", "admin", "manager"],
   editBranding:      ["owner", "admin"],
   manageStaff:       ["owner", "admin"],
   transferOwnership: ["owner"],

@@ -8,3 +8,4 @@ rt_bundle.mjs
 worker_bundle.mjs
 uc_bundle.mjs
 tz_bundle.mjs
+reg_rt_bundle.mjs
