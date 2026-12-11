@@ -1,0 +1,199 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { Users, UserPlus, UserMinus, Shuffle, Printer, AlertTriangle, Flag } from "lucide-react";
+import { authHeaders, getAccount } from "../lib/account";
+
+// Stage A.2d — staff SCORING ASSIGNMENT + printable claim cards. Assign registered golfers to playing
+// groups (independent of registration/competition teams) without retyping, auto-fill into foursomes with
+// explicit confirmation, and print per-golfer / per-group / bulk scoring-pass cards. Each card carries an
+// opaque claim link — never the scoring code — that redeems to a single scoring credential on tap.
+
+interface Assignment { golferId: string; pid: string; name: string; gen: number; group: string | null; onRoster: boolean; scored: boolean }
+interface RegGolfer { id: string; name: string }
+
+export default function ScoringAssignment({ orgId, code }: { orgId: string; code: string }) {
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [registered, setRegistered] = useState<RegGolfer[]>([]);
+  const [canManage, setCanManage] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "ok" | "denied" | "error">("loading");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [groupInput, setGroupInput] = useState<Record<string, string>>({});
+  const [confirmFill, setConfirmFill] = useState(false);
+  const [cards, setCards] = useState<{ cards: any[]; pub: string | null; outingName: string | null; courseName: string | null } | null>(null);
+  const seqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const acctRef = useRef<string>(getAccount()?.id || "");
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; seqRef.current++; }; }, []);
+
+  const flash = (m: string) => { setMsg(m); setTimeout(() => { if (mountedRef.current) setMsg(null); }, 2600); };
+
+  const load = useCallback(async () => {
+    const seq = ++seqRef.current;
+    try {
+      const [sr, rr] = await Promise.all([
+        fetch(`/api/org/${orgId}/outing/${code}/scoring`, { headers: authHeaders() }),
+        fetch(`/api/org/${orgId}/outing/${code}/registrations?status=registered&limit=100000`, { headers: authHeaders() }),
+      ]);
+      if (seq !== seqRef.current || !mountedRef.current) return;
+      if (sr.status === 401 || sr.status === 403) { setLoadState("denied"); return; }
+      const sd: any = await sr.json(); const rd: any = await rr.json();
+      if (!sd.ok) { setLoadState("error"); return; }
+      setAssignments(sd.assignments || []);
+      setCanManage(!!sd.canManage);
+      const regs: RegGolfer[] = [];
+      for (const r of (rd.registrations || [])) for (const g of r.golfers) regs.push({ id: g.id, name: g.name });
+      setRegistered(regs);
+      setLoadState("ok");
+    } catch { if (mountedRef.current) setLoadState("error"); }
+  }, [orgId, code]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { const t = setInterval(() => { if (mountedRef.current) load(); }, 20000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { const id = getAccount()?.id || ""; if (id !== acctRef.current) { acctRef.current = id; setAssignments([]); setRegistered([]); setCanManage(false); } });
+
+  const op = useCallback(async (suffix: string, body: any): Promise<any> => {
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/org/${orgId}/outing/${code}/scoring/${suffix}`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) { flash(d.error ? labelErr(d.error) : "That didn't work."); return null; }
+      return d;
+    } catch { flash("Network error."); return null; }
+    finally { if (mountedRef.current) setBusy(false); }
+  }, [orgId, code]);
+
+  const assigned = assignments.filter((a) => a.onRoster || a.scored);
+  const assignedIds = new Set(assigned.map((a) => a.golferId));
+  const unassigned = registered.filter((g) => !assignedIds.has(g.id));
+  const groups = Array.from(new Set(assigned.map((a) => a.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
+
+  const doAssign = async (golferId: string) => {
+    const group = (groupInput[golferId] || "").trim() || undefined;
+    const d = await op("assign", { golferId, group });
+    if (d) { flash("Assigned."); load(); }
+  };
+  const doUnassign = async (a: Assignment) => {
+    const d = await op("unassign", { golferId: a.golferId });
+    if (d) { flash(d.scored ? "Unassigned — scores kept." : "Unassigned."); load(); }
+  };
+  const doAutofill = async () => {
+    setConfirmFill(false);
+    const d = await op("autofill-groups", { size: 4, confirm: true });
+    if (d) { flash(`Placed ${d.placed} into ${d.groups} group${d.groups === 1 ? "" : "s"}.`); load(); }
+  };
+  const openCards = async () => {
+    const d = await op("claim-cards", {});
+    if (d) setCards({ cards: d.cards || [], pub: d.pub, outingName: d.outingName, courseName: d.courseName });
+  };
+
+  if (loadState === "loading") return <div className="rm-loading">Loading groups…</div>;
+  if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
+  if (loadState === "error") return <div className="rm-denied">Couldn't load scoring groups. <button className="rm-link" onClick={() => load()}>Retry</button></div>;
+
+  return (
+    <div className="sa-wrap">
+      <div className="sa-top">
+        <div className="sa-counts">
+          <span className="rm-count"><b>{assigned.length}</b> assigned</span>
+          <span className="rm-count"><b>{unassigned.length}</b> unassigned</span>
+          <span className="rm-count"><b>{groups.filter((g) => g !== "—").length}</b> groups</span>
+        </div>
+        {canManage && (
+          <div className="sa-actions">
+            {unassigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill groups</button>}
+            {assigned.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={openCards}><Printer size={15} /> Print scoring passes</button>}
+          </div>
+        )}
+      </div>
+      {msg && <div className="sa-msg">{msg}</div>}
+      {confirmFill && (
+        <div className="rm-confirm">
+          Place all {unassigned.length} unassigned golfer{unassigned.length === 1 ? "" : "s"} into groups of 4? Already-assigned golfers keep their group.
+          <div className="rm-confirm-row"><button className="rm-primary" disabled={busy} onClick={doAutofill}>Place them</button><button className="rm-ghost sm" onClick={() => setConfirmFill(false)}>Cancel</button></div>
+        </div>
+      )}
+
+      {!canManage && <p className="cm-help" style={{ marginTop: 4 }}>You can view assignments. Managing groups and passes needs manager access.</p>}
+
+      <div className="sa-cols">
+        <div className="sa-col">
+          <div className="sa-colhead"><UserPlus size={14} /> Unassigned <span>{unassigned.length}</span></div>
+          {unassigned.length === 0 ? <p className="cm-help">Everyone registered is in a group.</p> : unassigned.map((g) => (
+            <div className="sa-row" key={g.id}>
+              <span className="sa-name">{g.name}</span>
+              {canManage && (<span className="sa-assign">
+                <input className="sa-grp" inputMode="numeric" placeholder="Grp" aria-label={`Group for ${g.name}`} value={groupInput[g.id] || ""} onChange={(e) => setGroupInput((s) => ({ ...s, [g.id]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} />
+                <button className="rm-ic" disabled={busy} aria-label={`Assign ${g.name}`} title="Assign" onClick={() => doAssign(g.id)}><UserPlus size={16} /></button>
+              </span>)}
+            </div>
+          ))}
+        </div>
+
+        <div className="sa-col">
+          <div className="sa-colhead"><Users size={14} /> Groups <span>{assigned.length}</span></div>
+          {groups.length === 0 ? <p className="cm-help">No one assigned yet.</p> : groups.map((grp) => (
+            <div className="sa-group" key={grp}>
+              <div className="sa-grouphd"><Flag size={13} /> {grp === "—" ? "Ungrouped" : `Group ${grp}`} <span>{assigned.filter((a) => (a.group || "—") === grp).length}</span></div>
+              {assigned.filter((a) => (a.group || "—") === grp).map((a) => (
+                <div className="sa-row" key={a.golferId}>
+                  <span className="sa-name">{a.name}{a.scored && <em className="sa-scored" title="Has recorded scores"> scoring</em>}</span>
+                  {canManage && <button className="rm-ic danger" disabled={busy} aria-label={`Unassign ${a.name}`} title={a.scored ? "Unassign (scores kept)" : "Unassign"} onClick={() => doUnassign(a)}><UserMinus size={16} /></button>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {cards && <ClaimCards data={cards} orgId={orgId} onClose={() => setCards(null)} />}
+    </div>
+  );
+}
+
+function labelErr(e: string): string {
+  return e === "forbidden" ? "You don't have access to manage this."
+    : e === "confirm-required" ? "Please confirm first."
+    : e === "not-eligible" ? "That golfer isn't registered."
+    : e === "pid_taken" ? "That slot is already taken."
+    : "That didn't work.";
+}
+
+// Printable scoring-pass cards. Each carries an opaque claim link (never the scoring code); print CSS
+// isolates the sheet so the whole roster prints as cards, cut-apart style.
+function ClaimCards({ data, orgId, onClose }: { data: { cards: any[]; pub: string | null; outingName: string | null; courseName: string | null }; orgId: string; onClose: () => void }) {
+  const base = `${location.origin}${location.pathname}`;
+  const url = (c: any) => data.pub ? `${base}#/claim/${orgId}/${data.pub}/${c.golferId}~${c.secret}` : "";
+  const byGroup: Record<string, any[]> = {};
+  for (const c of data.cards) { const g = c.group || "—"; (byGroup[g] = byGroup[g] || []).push(c); }
+  const groups = Object.keys(byGroup).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
+  return (
+    <div className="sa-print-overlay" role="dialog" aria-modal="true">
+      <div className="sa-print-bar">
+        <div><strong>{data.outingName || "Scoring passes"}</strong> · {data.cards.length} pass{data.cards.length === 1 ? "" : "es"}</div>
+        <div className="sa-print-btns">
+          {!data.pub && <span className="sa-print-warn"><AlertTriangle size={14} /> Open registration first to generate pass links.</span>}
+          <button className="rm-primary" disabled={!data.pub} onClick={() => window.print()}><Printer size={15} /> Print</button>
+          <button className="rm-ghost sm" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      <div className="sa-print-sheet">
+        {groups.map((g) => (
+          <div className="sa-print-group" key={g}>
+            <div className="sa-print-grouphd">{g === "—" ? "Ungrouped" : `Group ${g}`}</div>
+            <div className="sa-print-cards">
+              {byGroup[g].map((c) => (
+                <div className="sa-card" key={c.golferId}>
+                  <div className="sa-card-qr">{url(c) ? <QRCodeSVG value={url(c)} size={118} level="M" /> : <div className="sa-card-noqr">—</div>}</div>
+                  <div className="sa-card-name">{c.name}</div>
+                  <div className="sa-card-sub">{data.outingName || ""}{c.group ? ` · Group ${c.group}` : ""}</div>
+                  <div className="sa-card-hint">Scan to open your scorecard</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

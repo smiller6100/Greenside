@@ -45,6 +45,9 @@ export default function PublicSignup() {
     if (su) return { mode: "signup" as const, link: decodeURIComponent(su[1]).trim() };
     const mg = h.match(/#\/manage\/([^/]+)\/([^/~]+)(?:~(.+))?$/);
     if (mg) return { mode: "manage" as const, orgId: decodeURIComponent(mg[1]), pub: decodeURIComponent(mg[2]), secret: mg[3] ? decodeURIComponent(mg[3]) : null };
+    // Scoring-claim card: #/claim/<orgId>/<pub>/<golferId>~<secret>
+    const cl = h.match(/#\/claim\/([^/]+)\/([^/]+)\/([^/~]+)~(.+)$/);
+    if (cl) return { mode: "claim" as const, orgId: decodeURIComponent(cl[1]), pub: decodeURIComponent(cl[2]), golferId: decodeURIComponent(cl[3]), secret: decodeURIComponent(cl[4]) };
     return { mode: "unknown" as const };
   }, []);
 
@@ -62,6 +65,37 @@ export default function PublicSignup() {
   const [formErr, setFormErr] = useState<string | null>(null);
   const [managed, setManaged] = useState<any>(null);
   const [copied, setCopied] = useState(false);
+  const [claim, setClaim] = useState<{ phase: "working" | "ready" | "error"; name?: string; group?: string | null; outing?: string | null; course?: string | null; code?: string; msg?: string }>({ phase: "working" });
+
+  // ---- claim mode: redeem the scoring credential, store it, then launch scoring ----
+  useEffect(() => {
+    if (route.mode !== "claim") return;
+    let dead = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId }) });
+        const d: any = await r.json();
+        if (dead) return;
+        if (!d.ok) {
+          const msg = d.reason === "revoked" ? "This scoring pass has been turned off by the organizers."
+            : d.reason === "not_eligible" ? "This registration is no longer active."
+            : d.reason === "bad_secret" || r.status === 403 ? "This scoring pass isn't valid. Ask an organizer for a new one."
+            : "We couldn't open your scoring pass. Please try again.";
+          setClaim({ phase: "error", msg }); setLoading(false); return;
+        }
+        // Persist the credential the way the scoring app expects, then strip the secret from the URL.
+        try {
+          localStorage.setItem(`gs:me:${d.code}`, d.pid);
+          localStorage.setItem(`gs:claimed:${d.code}`, "1");
+          localStorage.setItem(`gs:sk:${d.code}:${d.pid}`, d.sk);
+        } catch { /* storage unavailable — the Start button still navigates */ }
+        try { history.replaceState(null, "", location.pathname + location.search + `#/claim/${route.orgId}/${route.pub}/ok`); } catch { /* */ }
+        setClaim({ phase: "ready", name: d.name, group: d.group ?? null, outing: d.outingName ?? null, course: d.courseName ?? null, code: d.code });
+        setLoading(false);
+      } catch { if (!dead) { setClaim({ phase: "error", msg: "Network error — please try again." }); setLoading(false); } }
+    })();
+    return () => { dead = true; };
+  }, [route]);
 
   // ---- manage/recover mode: import secret from the link fragment, strip it, then recover ----
   useEffect(() => {
@@ -165,6 +199,28 @@ export default function PublicSignup() {
 
   if (loading) return <div className="ps-wrap"><div className="ps-card"><div className="ps-muted" style={{ padding: 24 }}>Loading…</div></div></div>;
   if (err) return <div className="ps-wrap"><div className="ps-card"><div className="ps-head"><h1 className="ps-title">Registration</h1></div><p className="ps-muted" style={{ padding: 20 }}>{err}</p></div></div>;
+
+  // ---- claim mode render ----
+  if (route.mode === "claim") {
+    const launch = () => { if (claim.code) location.hash = `#/r/${claim.code}` + (claim.group ? `-${claim.group}` : ""); };
+    return (<div className="ps-wrap"><div className="ps-card">
+      <div className="ps-head">
+        <div className="ps-badge">SCORING PASS</div>
+        <h1 className="ps-title">{claim.outing || "Your round"}</h1>
+        {claim.course && <div className="ps-sub">{claim.course}</div>}
+      </div>
+      <div className="ps-manage" style={{ textAlign: "center" }}>
+        {claim.phase === "error" ? (
+          <p className="ps-muted" style={{ padding: "8px 4px 16px" }}>{claim.msg}</p>
+        ) : (<>
+          <div className="ps-claim-name">{claim.name}</div>
+          {claim.group && <div className="ps-chip" style={{ margin: "0 auto 4px" }}><IconUsers /> Group {claim.group}</div>}
+          <p className="ps-muted" style={{ margin: "6px 2px 16px" }}>Your scoring pass is ready. Tap below to open your scorecard — it stays on this phone, so you won't need this link again.</p>
+          <button className="ps-submit" onClick={launch}>Open my scorecard</button>
+        </>)}
+      </div>
+    </div></div>);
+  }
 
   // manage-only mode (no event resolved): render the manage panel from `managed`
   const header = (name: string, env?: string, sched?: EventInfo["schedule"], c?: PublicConfig) => (

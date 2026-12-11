@@ -185,14 +185,17 @@ async function run() {
   // one-to-one pid
   const rk2 = await call("K1", "create", { idemKey: "c2", mgmtSecret: "m2", golfers: [golfer("Other")], signupSecret: sK });
   ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P1" })).error === "pid_taken", "F4: a pid already assigned to another golfer cannot be reused");
-  // redeem: wrong secret, single-use under concurrency, reuse
+  // redeem: wrong secret; recovery-safe redemption (A.2d #9 — re-presenting the SAME valid secret returns
+  // the SAME pid so a lost response never strands the golfer; single-use is enforced by sk mint-once at the
+  // GolfRound layer, NOT by rejecting a repeat redeem). First redemption reports firstUse:true, repeats false.
   ok(!(await call("K1", "claim.redeem", { golferId: gid, secret: "nope" })).ok, "F4: wrong claim secret rejected");
   const [rA, rB] = await Promise.all([
     call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
     call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
   ]);
-  ok([rA, rB].filter((r) => r.ok && r.pid === "P1").length === 1 && [rA, rB].filter((r) => r.reason === "used").length === 1, "F4: concurrent redemption is single-use, bound to the pid");
-  ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret })).reason === "used", "F4: a used claim cannot be redeemed again");
+  ok([rA, rB].every((r) => r.ok && r.pid === "P1") && [rA, rB].filter((r) => r.firstUse === true).length === 1, "F4/A.2d: concurrent redemption is recovery-safe — same pid, exactly one firstUse");
+  const rReuse = await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret });
+  ok(rReuse.ok && rReuse.pid === "P1" && rReuse.firstUse === false, "F4/A.2d: re-presenting a used claim still returns the same pid (recovery), firstUse:false");
   // cross-golfer scope
   const issued2 = await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" });
   ok(!(await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued.secret })).ok, "F4: golfer A's secret cannot redeem golfer B's slot");

@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 
-import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission } from "./registration.ts";
+import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 
 export interface Env {
@@ -306,6 +306,162 @@ export class GolfRound implements DurableObject {
         return new Response(store.exportRows(!!b.includeContact), { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" } });
       }
 
+      // ============================ A.2d — scoring integration ============================
+      // The registration roster (SQLite) and the live scoring roster (KV `state.players` + `sk:*`) live in
+      // THIS same GolfRound object, so assignment is a local, consistent operation. A registered golfer is
+      // bound to a STABLE scoring pid (one-to-one). Assignment creates the scoring-roster slot but mints NO
+      // sk — a golfer only gets a GPS/scoring credential by redeeming their derived claim (`claim-redeem`),
+      // and that sk is minted ONCE and never overwritten (Stage A security preserved). Check-in (A.2c)
+      // grants nothing here. Playing GROUP is a scoring-roster attribute, independent of registration teams.
+
+      // Stable one-to-one assignment of a registered golfer to a scoring slot + playing group. Reuses the
+      // golfer's existing pid if already assigned (idempotent; a re-assign after unassign re-attaches the
+      // SAME pid, so scores/history are never detached from an unchanged valid assignment). Issues/refreshes
+      // the derived claim bound to that pid. Returns the (re-derivable) claim secret for a single card.
+      if (seg === "assign" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const g = store.getGolfer(golferId);
+        if (!g) return Response.json({ ok: false, error: "no-golfer" }, { status: 404, headers: nos });
+        if (g.status !== "registered") return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: nos });
+        const group = b.group != null ? String(b.group).slice(0, 24) : undefined;
+        const prior = store.claimInfo(golferId);
+        const pid = prior?.pid || ("gp_" + crypto.randomUUID().replace(/-/g, "").slice(0, 18));
+        const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
+        if (!issued.ok) return Response.json({ ok: false, error: issued.error }, { status: 409, headers: nos });
+        const state = await this.ctx.storage.get<any>("state");
+        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        state.players = state.players || [];
+        const i = state.players.findIndex((p: any) => p.id === pid);
+        if (i >= 0) state.players[i] = { ...state.players[i], name: g.name.slice(0, 24), ...(group != null ? { group } : {}) };
+        else state.players.push({ id: pid, name: g.name.slice(0, 24), hcp: 0, ...(group ? { group } : {}) });
+        await this.ctx.storage.put("state", state);
+        this.broadcast({ type: "state", state });
+        return Response.json({ ok: true, pid, gen: issued.gen, group: group ?? null, secret: issued.secret, deterministic: issued.deterministic }, { headers: nos });
+      }
+
+      // Unassign a golfer from scoring. SCORE-SAFE: if the slot has ANY recorded scores, the player and
+      // scores are PRESERVED on the roster and only the credential is revoked (sk purged, GPS cleared) —
+      // never a silent score deletion. If the slot is unscored, the empty slot is removed. A later
+      // re-assign of the same golfer re-attaches the same pid (and its scores, if kept).
+      if (seg === "unassign" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        const info = store.claimInfo(golferId);
+        if (!info || !info.pid) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
+        const pid = info.pid;
+        const state = await this.ctx.storage.get<any>("state");
+        const scored = !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
+        store.revokeClaim(golferId);
+        await this.purgePlayer(pid); // revoke sk + clear GPS/markers so no further scoring/sharing
+        if (!scored && state) {
+          state.players = (state.players || []).filter((p: any) => p.id !== pid);
+          await this.ctx.storage.put("state", state);
+          this.broadcast({ type: "state", state });
+          this.broadcast({ type: "posClear", id: pid });
+          return Response.json({ ok: true, changed: true, kept: false, scored: false }, { headers: nos });
+        }
+        this.broadcast({ type: "posClear", id: pid });
+        return Response.json({ ok: true, changed: true, kept: true, scored: true }, { headers: nos });
+      }
+
+      // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
+      // playing groups of `size` (default 4) — competition/registration teams are NOT groups; grouping here
+      // is purely the scoring walking order. Idempotent-ish: already-assigned golfers keep their pid/group;
+      // only unassigned registered golfers are placed. Requires `confirm:true` (staff confirmation).
+      if (seg === "autofill-groups" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        if (!b.confirm) return Response.json({ ok: false, error: "confirm-required" }, { status: 400, headers: nos });
+        const size = Math.max(1, Math.min(8, parseInt(b.size) || 4));
+        const code = String(b.code || "");
+        const state = await this.ctx.storage.get<any>("state");
+        if (!state) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        state.players = state.players || [];
+        const assignedGolfers = new Set(store.assignedClaims().map((r) => r.golferId));
+        // next free group index continues after existing groups
+        const groupNums = state.players.map((p: any) => parseInt(p.group) || 1);
+        let cursorGroup = groupNums.length ? Math.max(...groupNums) : 1;
+        let inCur = state.players.filter((p: any) => (parseInt(p.group) || 1) === cursorGroup).length;
+        // all registered golfers, in roster order, not yet assigned
+        const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
+        const toPlace: { golferId: string; name: string }[] = [];
+        for (const reg of page.registrations) for (const gg of reg.golfers) if (!assignedGolfers.has(gg.id)) toPlace.push({ golferId: gg.id, name: gg.name });
+        let placed = 0; const now = Date.now();
+        for (const t of toPlace) {
+          if (inCur >= size) { cursorGroup++; inCur = 0; }
+          const pid = "gp_" + crypto.randomUUID().replace(/-/g, "").slice(0, 18);
+          const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
+          if (!issued.ok) continue;
+          state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, group: String(cursorGroup) });
+          inCur++; placed++;
+        }
+        await this.ctx.storage.put("state", state);
+        this.broadcast({ type: "state", state });
+        return Response.json({ ok: true, placed, groups: cursorGroup }, { headers: nos });
+      }
+
+      // Printable claim cards (staff): every current scoring assignment with its re-derived claim secret and
+      // playing group, for individual or BULK printing (144 golfers / 36 groups) without per-golfer manual
+      // QR distribution. Secrets are re-derived on demand (never stored), so this is always reprintable and
+      // reflects reissues. manageEvents-gated (it exposes the private claim secrets).
+      if (seg === "claim-cards" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const code = String(b.code || "");
+        const state = await this.ctx.storage.get<any>("state");
+        const groupOf = new Map<string, string | null>((state?.players || []).map((p: any) => [p.id, p.group != null ? String(p.group) : null]));
+        const rows = store.assignedClaims().filter((r) => r.status === "registered");
+        const cards = [];
+        for (const r of rows) {
+          const secret = await deriveClaimSecret(this.env.ADMIN_KEY, code, r.golferId, r.gen);
+          cards.push({ golferId: r.golferId, pid: r.pid, name: r.name, group: groupOf.get(r.pid) ?? null, secret });
+        }
+        cards.sort((a, b2) => (parseInt(a.group || "999") || 999) - (parseInt(b2.group || "999") || 999) || a.name.localeCompare(b2.name));
+        return Response.json({ ok: true, cards, outingName: state?.name || null, courseName: state?.courseName || null }, { headers: nos });
+      }
+
+      // Scoring-roster snapshot (staff): who is assigned, to which pid + group, with scored/credential
+      // status — so the staff UI can show assignment state next to the registration roster. No secrets.
+      if (seg === "assignments" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "view"); if (deny) return deny;
+        const state = await this.ctx.storage.get<any>("state");
+        const players: any[] = state?.players || [];
+        const scoredOf = (pid: string) => !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
+        const rows = store.assignedClaims().map((r) => ({
+          golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen,
+          group: (players.find((p) => p.id === r.pid)?.group) ?? null,
+          onRoster: players.some((p) => p.id === r.pid), scored: scoredOf(r.pid),
+        }));
+        // scoring players with NO registration link (coordinator-added / legacy) — surfaced so staff see them
+        const linked = new Set(rows.map((r) => r.pid));
+        const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
+        return Response.json({ ok: true, assignments: rows, unlinked }, { headers: nos });
+      }
+
+      // Public claim redemption (A.2d #6,#7,#9): the golfer presents their claim secret. ATOMIC/RECOVERABLE
+      // — redeemClaim is recovery-safe (re-presenting the same valid secret returns the same pid), and the
+      // sk is minted ONCE and never overwritten, so a lost response / interrupted write never strands the
+      // golfer and never issues a second slot. Check-in is NOT required and grants nothing; this is the sole
+      // path by which a registered golfer obtains a scoring/GPS credential on a managed outing.
+      if (seg === "claim-redeem" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const golferId = String(b.golferId || "");
+        const secret = String(b.secret || "");
+        const res = await store.redeemClaim(golferId, secret, Date.now());
+        if (!res.ok) return Response.json({ ok: false, reason: res.reason }, { status: 403, headers: nos });
+        const pid = res.pid;
+        const state = await this.ctx.storage.get<any>("state");
+        const player = (state?.players || []).find((p: any) => p.id === pid);
+        if (!player) return Response.json({ ok: false, reason: "not-on-roster" }, { status: 409, headers: nos });
+        let sk = await this.ctx.storage.get<string>("sk:" + pid);
+        if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await this.ctx.storage.put("sk:" + pid, sk); } // mint-once, no overwrite
+        return Response.json({ ok: true, sk, pid, name: player.name, group: player.group ?? null, courseName: state?.courseName || null, outingName: state?.name || null }, { headers: nos });
+      }
+
       return new Response("Not found", { status: 404 });
     }
 
@@ -558,6 +714,12 @@ export class GolfRound implements DurableObject {
       const name = String(data.name || "").trim().slice(0, 24);
       const grp = data.group != null ? String(data.group) : undefined;
       if (!id || !name) return;
+      // A.2d condition 11 — on a registration-managed ORG outing, an ORDINARY (non-coordinator) self-join
+      // may NOT mint a scoring slot or sk: that would bypass registration-managed capacity and let anyone
+      // claim an assigned roster slot by guessing its pid. Those outings are staff-managed — players enter
+      // only via staff `assign` + the derived claim card (`claim-redeem`). The coordinator keeps the legacy
+      // manual-add path (coordOK) for last-minute additions. Independent/casual rounds are unchanged.
+      if (state.orgId && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
       if (state.players.length >= 200) return; // 36 foursomes ceiling, with headroom
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
       if (!state.players.some((p: any) => p.id === id)) {

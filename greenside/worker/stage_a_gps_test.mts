@@ -49,13 +49,25 @@ async function run() {
   console.log("Stage A — GPS identity / consent / freshness (new credential-at-creation model)");
 
   // ---- F1: credential issued at creation; identify verifies; authorized pos stored ----
+  // (CASUAL round — on a casual/independent round self-join is the Stage A model and is unchanged.)
   {
-    const ctx = makeRound({ orgId: "o1" });
+    const ctx = makeRound();
     const a = await join(ctx, "A", "1");
     ok(a.sk && a.s._att()?.verified === true, "self-join mints a credential at creation and verifies");
     await msg(ctx.ro, a.s, { type: "shareStart", id: "A" });
     await msg(ctx.ro, a.s, { type: "pos", id: "A", lat: 43.1, lng: -88.1, acc: 4, hole: 7, gen: 1 });
     ok((await ctx.storage.get("pos:A"))?.lat === 43.1, "an authorized position is stored");
+  }
+
+  // ---- A.2d condition 11: on a registration-managed ORG outing, ordinary (non-coordinator) self-join is
+  // REFUSED — it mints no scoring slot and no sk, so no one can bypass the staff-managed roster/capacity
+  // or claim an assigned pid by self-joining. The coordinator path and casual rounds are unchanged. ----
+  {
+    const ctx = makeRound({ orgId: "o1" });
+    const a = await join(ctx, "A", "1");
+    ok(!a.sk && a.s._att()?.verified !== true, "A.2d: self-join on an org outing is refused (no credential)");
+    ok((await ctx.storage.get("sk:A")) == null, "A.2d: no sk is minted for a refused org self-join");
+    ok(ctx.storage._m.get("state").players.length === 0, "A.2d: refused self-join adds no scoring player");
   }
 
   // ---- F1: identify NEVER issues a credential (no addPlayer => never verified) ----

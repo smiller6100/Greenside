@@ -1872,6 +1872,34 @@ export default {
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 
+    // Public scoring-claim redemption (A.2d). A golfer presents their printed claim card — the opaque
+    // {orgId, pub} locator (never the scoring code) + their golferId + the claim secret — and receives
+    // their scoring/GPS session credential (sk) for their assigned pid. ATOMIC/RECOVERABLE: GolfRound's
+    // redeem is recovery-safe and the sk is mint-once, so a lost response is safe to retry and never
+    // strands the golfer or issues a second slot. Check-in is NOT required and grants nothing here.
+    if (path === "/api/reg/claim" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if ((await rateLimited(env, [{ key: "regclaim:ip:" + clientIp(request), windowMs: 900000, max: 240 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || "");
+      const golferId = String(b?.golferId || ""), secret = bearer || String(b?.secret || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || !golferId || golferId.length > 80 || !secret || secret.length > 200) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if (!publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "regclaim:code:" + pr.code, windowMs: 900000, max: 1200 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const rr = await grStub.fetch("https://do/reg/claim-redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ golferId, secret }) });
+      const out: any = await rr.json();
+      // On success, hand the client the round code so it can launch scoring (#/r/<code>). The code is not a
+      // scoring credential — scoring is gated by the minted sk + roster membership + verified identity — so
+      // returning it only to a golfer who has just proven a valid claim is safe.
+      if (out && out.ok) out.code = pr.code;
+      return Response.json(out, { status: rr.status, headers: nostore });
+    }
+
     // Staff registration control (manageEvents): configure, enable + (re)mint the signup link, or
     // disable. Enable/rotate/disable span GolfRound + Organization storage; generation-aware and
     // failure-reporting (never reports success when a required write fails; F3). Ownership is
@@ -1983,6 +2011,47 @@ export default {
         if (act === "checkin" ? !canBoard : !canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
         const r = await grStub.fetch("https://do/reg/staff-mutate", { method: "POST", headers: { "content-type": "application/json" }, body: sbody(b) });
         return Response.json(await r.json(), { status: r.status, headers: nostore });
+      }
+      return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
+    }
+
+    // A.2d — staff SCORING integration: assign registered golfers to scoring slots + playing groups, bulk
+    // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
+    // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
+    // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards))?$/);
+    if (oscore) {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const orgId = oscore[1], code = oscore[2].toUpperCase(), op = oscore[4];
+      const meta: any = await (await orgStub(orgId).fetch(`https://do/meta?accountId=${encodeURIComponent(a.id)}`)).json();
+      if (!meta.ok || !meta.role) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+      if (!can(meta.role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+      const st: any = await (await grStub.fetch("https://do/")).json().catch(() => null);
+      if (!st || String(st.orgId || "") !== orgId || String(st.env || "prod") !== meta.env || !st.outing) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const canManage = can(meta.role, "manageEvents");
+      const sbody = (extra: any) => JSON.stringify({ orgId, code, actorId: a.id, ...extra });
+      // Assignment snapshot (view).
+      if (!op && request.method === "GET") {
+        const r = await grStub.fetch("https://do/reg/assignments", { method: "POST", headers: { "content-type": "application/json" }, body: sbody({}) });
+        return Response.json({ ...(await r.json()), canManage, role: meta.role }, { status: r.status, headers: nostore });
+      }
+      if (op && request.method === "POST") {
+        if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await grStub.fetch(`https://do/reg/${op}`, { method: "POST", headers: { "content-type": "application/json" }, body: sbody(b) });
+        const out: any = await r.json();
+        // Claim cards need the opaque `pub` locator (never the scoring code) to build each golfer's claim
+        // link. Look it up from the org's event index for this member; the per-golfer secret already comes
+        // from GolfRound. If the event has no pub yet (signup never opened), the client prompts to open it.
+        if (op === "claim-cards" && out && out.ok) {
+          try {
+            const gv: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
+            out.pub = (gv.events || []).find((e: any) => e.code === code && e.type === "outing")?.pub || null;
+          } catch { out.pub = null; }
+        }
+        return Response.json(out, { status: r.status, headers: nostore });
       }
       return Response.json({ ok: false, error: "bad-request" }, { status: 400 });
     }

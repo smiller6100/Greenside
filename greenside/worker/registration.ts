@@ -107,6 +107,12 @@ async function hmacSha256(key: string, msg: string): Promise<Uint8Array> {
 export async function deriveSignupSecret(adminKey: string, orgId: string, code: string, nonce: number): Promise<string> {
   return b64url(await hmacSha256(adminKey, `${orgId}:${code}:${nonce}`));
 }
+// A.2d — deterministic scoring-CLAIM secret: HMAC(envKey, "claim":code:golferId:generation). Lets staff
+// (re)generate printable claim cards and reissue a lost card (bump the generation), without storing any
+// secret at rest (only the hash + generation). Distinct domain ("claim") from the signup secret.
+export async function deriveClaimSecret(adminKey: string, code: string, golferId: string, gen: number): Promise<string> {
+  return b64url(await hmacSha256(adminKey, `claim:${code}:${golferId}:${gen}`));
+}
 
 export function normalizePayload(obj: unknown): string {
   const seen = new WeakSet();
@@ -248,8 +254,8 @@ export class RegStore {
       CREATE INDEX IF NOT EXISTS golfer_reg ON golfer(reg_id);
       CREATE TABLE IF NOT EXISTS claim (
         golfer_id TEXT PRIMARY KEY, reg_id TEXT NOT NULL, pid TEXT,
-        secret_hash TEXT, used INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
+        secret_hash TEXT, gen INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0,
+        revoked INTEGER NOT NULL DEFAULT 0, used_at INTEGER, created_at INTEGER NOT NULL
       );
       CREATE UNIQUE INDEX IF NOT EXISTS claim_pid ON claim(pid) WHERE pid IS NOT NULL;
       CREATE TABLE IF NOT EXISTS idem (
@@ -685,25 +691,32 @@ export class RegStore {
   // hashing. One pid maps to one golfer (unique index). Reissue replaces the secret for the SAME
   // (golfer,pid); it cannot resurrect a purged/cancelled assignment because the golfer+registration
   // must still be registered. Returns the cleartext secret for staff to hand out, or a typed error.
-  async issueClaim(golferId: RowId, pid: string | null, now: number):
-    Promise<{ ok: true; secret: string } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" }> {
+  // Assign a golfer to a scoring slot (pid) and issue a claim (A.2d). The secret is DETERMINISTICALLY
+  // DERIVED from an env key + code + golferId + generation when a key is given (so staff can regenerate
+  // printable cards and reissue without storing a secret), else random. Only the hash + generation are
+  // stored. Requires a registered golfer and a non-null pid; one pid maps to exactly one golfer. `reissue`
+  // bumps the generation (a new card; the old one stops working) WITHOUT disturbing an already-minted sk.
+  async issueClaim(golferId: RowId, pid: string | null, now: number, opts: { adminKey?: string; code?: string; reissue?: boolean } = {}):
+    Promise<{ ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" }> {
     if (pid == null || String(pid) === "") return { ok: false, error: "no_pid" };
-    const secret = genToken();
+    // eligibility pre-check (re-checked in txn)
+    const pre = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status, c.gen AS gen FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
+    if (!pre || pre.status !== "registered") return { ok: false, error: "not_eligible" };
+    const gen = opts.reissue ? (Number(pre.gen || 1) + 1) : (pre.gen ? Number(pre.gen) : 1);
+    const deterministic = !!(opts.adminKey && opts.code);
+    const secret = deterministic ? await deriveClaimSecret(opts.adminKey!, opts.code!, golferId, gen) : genToken();
     const hash = await sha256Hex(secret);
-    let result!: { ok: true; secret: string } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" };
+    let result!: { ok: true; secret: string; gen: number; deterministic: boolean } | { ok: false; error: "no_pid" | "not_eligible" | "pid_taken" };
     this.storage.transactionSync(() => {
-      // Revalidate eligibility AFTER hashing, against current rows (F4).
-      const row = this.sql.exec(
-        "SELECT g.reg_id AS reg_id, r.status AS status FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+      const row = this.sql.exec("SELECT g.reg_id AS reg_id, r.status AS status FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
       if (!row || row.status !== "registered") { result = { ok: false, error: "not_eligible" }; return; }
-      // one-to-one: pid may not already belong to a DIFFERENT golfer
       const taken = this.sql.exec("SELECT golfer_id FROM claim WHERE pid=?1", pid).toArray()[0] as any;
       if (taken && taken.golfer_id !== golferId) { result = { ok: false, error: "pid_taken" }; return; }
       this.sql.exec(
-        `INSERT INTO claim (golfer_id,reg_id,pid,secret_hash,used,revoked,created_at) VALUES (?1,?2,?3,?4,0,0,?5)
-         ON CONFLICT(golfer_id) DO UPDATE SET pid=?3, secret_hash=?4, used=0, revoked=0, created_at=?5`,
-        golferId, row.reg_id, pid, hash, now);
-      result = { ok: true, secret };
+        `INSERT INTO claim (golfer_id,reg_id,pid,secret_hash,gen,used,revoked,created_at) VALUES (?1,?2,?3,?4,?5,0,0,?6)
+         ON CONFLICT(golfer_id) DO UPDATE SET pid=?3, secret_hash=?4, gen=?5, revoked=0, created_at=?6`,
+        golferId, row.reg_id, pid, hash, gen, now);
+      result = { ok: true, secret, gen, deterministic };
     });
     return result;
   }
@@ -711,27 +724,45 @@ export class RegStore {
   revokeClaim(golferId: RowId): void {
     this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET revoked=1 WHERE golfer_id=?1", golferId); });
   }
+  // Single golfer + its registration status (for assignment: read the name without retyping, A.2d #3).
+  getGolfer(golferId: RowId): { id: RowId; regId: RowId; name: string; status: RegStatus } | null {
+    const r = this.sql.exec("SELECT g.id AS id, g.reg_id AS reg_id, g.name AS name, reg.status AS status FROM golfer g JOIN registration reg ON reg.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+    return r ? { id: r.id, regId: r.reg_id, name: r.name, status: r.status as RegStatus } : null;
+  }
+  claimInfo(golferId: RowId): { pid: string | null; gen: number; used: boolean; revoked: boolean } | null {
+    const c = this.sql.exec("SELECT pid,gen,used,revoked FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
+    return c ? { pid: c.pid ?? null, gen: Number(c.gen || 1), used: !!Number(c.used), revoked: !!Number(c.revoked) } : null;
+  }
+  // All current scoring assignments for registered golfers (for printable claim cards). Includes the
+  // golfer name + the generation so the Worker can re-derive each secret; NEVER returns a secret.
+  assignedClaims(): { golferId: RowId; pid: string; gen: number; name: string; regId: RowId; status: RegStatus }[] {
+    return (this.sql.exec(
+      "SELECT c.golfer_id AS gid, c.pid AS pid, c.gen AS gen, g.name AS name, c.reg_id AS reg_id, r.status AS status " +
+      "FROM claim c JOIN golfer g ON g.id=c.golfer_id JOIN registration r ON r.id=c.reg_id WHERE c.pid IS NOT NULL AND c.revoked=0 ORDER BY g.seq,g.created_at").toArray() as any[])
+      .map((r) => ({ golferId: r.gid, pid: r.pid, gen: Number(r.gen || 1), name: r.name, regId: r.reg_id, status: r.status as RegStatus }));
+  }
 
-  // Redeem a claim secret. Validates scope + single-use + not-revoked + CURRENT eligibility (golfer
-  // still registered, pid non-null) inside the txn, marks it used, and returns the bound pid for the
-  // CALLER (GolfRound, A.2d) to mint the scoring sk — only if one does not already exist (no overwrite).
-  // NOTE (F4): this primitive is deliberately NOT connected to sk issuance in A.2a. The atomic/
-  // recoverable redemption↔sk handshake (lost response must not strand the golfer) is built in A.2d.
+  // Redeem a claim secret (A.2d). Validates scope + not-revoked + CURRENT eligibility (golfer still
+  // registered, pid non-null) and the secret hash, then returns the bound pid for the CALLER (GolfRound)
+  // to mint-or-return the scoring sk (mint-once, no overwrite). RECOVERY-SAFE: it does NOT reject an
+  // already-used claim — re-presenting the SAME valid secret returns the same pid, so a lost response /
+  // interrupted sk write never strands the golfer (GolfRound returns the already-minted sk). Single-use
+  // is enforced by sk mint-once (one claim ⇒ one sk, never a second slot). Records first-use time.
   async redeemClaim(golferId: RowId, presentedSecret: string, now: number):
-    Promise<{ ok: true; pid: string } | { ok: false; reason: "not_found" | "revoked" | "used" | "bad_secret" | "not_eligible" | "no_pid" }> {
+    Promise<{ ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" }> {
     const presentedHash = await sha256Hex(presentedSecret);
-    let result!: { ok: true; pid: string } | { ok: false; reason: "not_found" | "revoked" | "used" | "bad_secret" | "not_eligible" | "no_pid" };
+    let result!: { ok: true; pid: string; firstUse: boolean } | { ok: false; reason: "not_found" | "revoked" | "bad_secret" | "not_eligible" | "no_pid" };
     this.storage.transactionSync(() => {
       const c = this.sql.exec("SELECT c.pid AS pid, c.secret_hash AS sh, c.used AS used, c.revoked AS revoked, r.status AS status " +
         "FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
       if (!c || !c.sh) { result = { ok: false, reason: "not_found" }; return; }
       if (Number(c.revoked)) { result = { ok: false, reason: "revoked" }; return; }
       if (!hashEq(c.sh, presentedHash)) { result = { ok: false, reason: "bad_secret" }; return; }
-      if (Number(c.used)) { result = { ok: false, reason: "used" }; return; }
       if (c.status !== "registered") { result = { ok: false, reason: "not_eligible" }; return; } // cancelled/waitlisted
       if (c.pid == null || String(c.pid) === "") { result = { ok: false, reason: "no_pid" }; return; }
-      this.sql.exec("UPDATE claim SET used=1 WHERE golfer_id=?1", golferId);
-      result = { ok: true, pid: String(c.pid) };
+      const firstUse = !Number(c.used);
+      if (firstUse) this.sql.exec("UPDATE claim SET used=1, used_at=?2 WHERE golfer_id=?1", golferId, now);
+      result = { ok: true, pid: String(c.pid), firstUse };
     });
     return result;
   }

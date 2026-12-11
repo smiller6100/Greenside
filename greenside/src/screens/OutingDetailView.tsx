@@ -3,9 +3,10 @@ import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Buildi
 import { QRCodeSVG } from "qrcode.react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
-import { getAccount } from "../lib/account";
+import { getAccount, authHeaders } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
 import RegistrationManager from "./RegistrationManager";
+import ScoringAssignment from "./ScoringAssignment";
 
 // Stable, top-level outing-detail component (A.1). It is NOT nested in CourseMgmt, so periodic parent
 // polling cannot remount it, interrupt editing, or reset its loading state. All requests are bound to the
@@ -166,10 +167,38 @@ function OutingDetailBody(p: any) {
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
   const o = p.o;
   const prog = (g: string) => p.holeCount > 0 ? `thru ${p.groupEntered(g)} of ${p.holeCount}` : `${p.groupEntered(g)} holes entered`;
+  // Real registration counts for "At a glance" (replaces the former Planned placeholders). Lightweight,
+  // bound to this outing, refreshed on a gentle interval; failure leaves the tiles blank, never wrong.
+  const [regCounts, setRegCounts] = useState<any>(null);
+  useEffect(() => {
+    let dead = false;
+    const pull = async () => {
+      try {
+        const r = await fetch(`/api/org/${p.orgId}/outing/${p.code}/registrations?limit=1`, { headers: authHeaders() });
+        if (!r.ok || dead) return;
+        const d: any = await r.json();
+        if (!dead && d.ok) setRegCounts(d.counts);
+      } catch { /* leave blank */ }
+    };
+    pull(); const t = setInterval(pull, 20000);
+    return () => { dead = true; clearInterval(t); };
+  }, [p.orgId, p.code]);
+  const rc = regCounts || {};
+  const notArrived = regCounts ? Math.max(0, (rc.registered || 0) - (rc.checkedIn || 0)) : null;
+  const goTo = (id: string) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); };
   return (
     <>
       <div className="od-head">{p.back}{o.env === "test" && <span className="cm-chip">Sandbox · test</span>}
         <button className="cm-btn ghost sm" style={{ marginLeft: "auto" }} onClick={() => copy(p.joinLink, "join")}>{copied === "join" ? <Check size={14} /> : <Copy size={14} />} Join link</button></div>
+
+      <div className="od-nav">
+        <button className="od-navbtn" onClick={() => goTo("od-overview")}>Overview</button>
+        <button className="od-navbtn" onClick={() => goTo("od-registration")}>Registration</button>
+        <button className="od-navbtn" onClick={() => goTo("od-groups")}>Groups &amp; passes</button>
+        <button className="od-navbtn" onClick={() => p.onOpenLive(o.code, o.courseKey)}>Live course</button>
+      </div>
+      <div id="od-overview" />
+
 
       <div className="cm-panel"><div className="od-top">
         <div className="od-flag"><Flag size={22} /></div>
@@ -203,10 +232,14 @@ function OutingDetailBody(p: any) {
             <div className="od-stat"><div className="n">{p.rosterSize}</div><div className="l">Roster</div></div>
             <div className="od-stat"><div className="n">{p.scoringGroups}</div><div className="l">Scoring groups</div></div>
             <div className="od-stat"><div className="n">{p.gpsUnavail ? "—" : p.gpsGolfers}</div><div className="l">Sharing GPS</div></div>
-            <div className="od-stat plan"><div className="n">—</div><div className="l">Registered <span className="pl">Planned</span></div></div>
-            <div className="od-stat plan"><div className="n">—</div><div className="l">Checked-in <span className="pl">Planned</span></div></div>
+            <div className="od-stat"><div className="n">{regCounts ? (rc.registered || 0) : "—"}</div><div className="l">Registered</div></div>
+            <div className="od-stat"><div className="n">{regCounts ? (rc.checkedIn || 0) : "—"}</div><div className="l">Checked-in</div></div>
           </div>
-          <div className="od-status"><span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span></div>
+          <div className="od-status">
+            <span className="cm-chip">{p.scoringLabel}</span> <span className="cm-chip">{p.gpsLabel}</span>
+            {regCounts && <span className="cm-chip">{notArrived} not arrived</span>}
+            {regCounts && (rc.waitlisted || 0) > 0 && <span className="cm-chip">{rc.waitlisted} waitlisted</span>}
+          </div>
           <button className="cm-btn primary sm" style={{ marginTop: 12 }} onClick={() => p.onOpenLive(o.code, o.courseKey)}><MapPin size={14} /> Open Live Course for this outing</button>
         </div>
       </div>
@@ -233,8 +266,13 @@ function OutingDetailBody(p: any) {
         </div>
       </div>
 
-      <div className="cm-panel"><div className="sh"><Users size={15} /> Registration</div>
+      <div className="cm-panel" id="od-registration"><div className="sh"><Users size={15} /> Registration</div>
         <RegistrationManager orgId={p.orgId} code={p.code} />
+      </div>
+
+      <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups &amp; scoring passes</div>
+        <p className="cm-help" style={{ marginTop: 0 }}>Assign registered golfers to playing groups and print their scoring passes. Playing groups are the walking order — separate from registration teams and any competition teams. A golfer gets a scoring credential only by opening their own pass; checking someone in does not.</p>
+        <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
 
       <div className="od-grid">
