@@ -5,13 +5,38 @@
 // isolation, the permanent test org (env=test) + reset guard, and the payment-ready plan seam.
 
 import worker, { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization } from "./index.ts";
+import { DatabaseSync } from "node:sqlite";
 
 let pass = 0, fail = 0;
 const ok = (c: any, m: string) => { c ? pass++ : (fail++, console.log("FAIL:", m)); };
 const eq = (a: any, b: any, m: string) => ok(a === b, `${m} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`);
 
+// A.2f-F4 — the mock storage is now backed by REAL SQLite (node:sqlite) so SQLite-dependent behavior (the
+// registration purge in a sandbox reset) executes for real instead of throwing on a KV-only fake. This
+// mirrors the Durable Object SqlStorage API surface the code actually uses (sql.exec(...).toArray(),
+// storage.transactionSync). The original behavioral assertions are unchanged; they now run on real SQL.
 class FakeStorage {
   m = new Map<string, any>();
+  _db: any = null;
+  get sql() {
+    if (!this._db) this._db = new DatabaseSync(":memory:");
+    const db = this._db;
+    return {
+      exec(query: string, ...params: any[]) {
+        const isSelect = /^\s*(SELECT|PRAGMA|WITH)/i.test(query);
+        if (isSelect) { const rows = db.prepare(query).all(...params); return { toArray: () => rows }; }
+        if (params.length) db.prepare(query).run(...params);
+        else db.exec(query); // DDL / multi-statement / param-less mutation
+        return { toArray: () => [] };
+      },
+    };
+  }
+  transactionSync<T>(fn: () => T): T {
+    if (!this._db) this._db = new DatabaseSync(":memory:");
+    const db = this._db;
+    db.exec("BEGIN");
+    try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { try { db.exec("ROLLBACK"); } catch { /* */ } throw e; }
+  }
   async get(k: string) { const v = this.m.get(k); return v === undefined ? undefined : structuredClone(v); }
   async put(k: any, v?: any) { if (k && typeof k === "object") { for (const kk in k) this.m.set(kk, structuredClone(k[kk])); return; } this.m.set(k, structuredClone(v)); }
   async delete(k: string) { return this.m.delete(k); }

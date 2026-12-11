@@ -285,9 +285,9 @@ export default function PublicSignup() {
           <form className="ps-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             {!persist && <div className="ps-warn">Your browser isn't saving data (private mode?). After you register, <b>save your management link</b> — it's the only way to manage your registration later.</div>}
             {cfg.mode === "both" && (
-              <div className="ps-kind" role="tablist">
-                <button type="button" className={effKind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Just me</button>
-                <button type="button" className={effKind === "team" ? "on" : ""} onClick={() => setKind("team")}>A team</button>
+              <div className="ps-kind" role="group" aria-label="Registration type">
+                <button type="button" aria-pressed={effKind === "individual"} className={effKind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Just me</button>
+                <button type="button" aria-pressed={effKind === "team"} className={effKind === "team" ? "on" : ""} onClick={() => setKind("team")}>A team</button>
               </div>
             )}
             {effKind === "team" && (

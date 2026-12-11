@@ -176,15 +176,41 @@ export class GolfRound implements DurableObject {
       }
       // F2 — atomic per-outing reset step: disable signup (clears the hash + bumps the generation) AND
       // purge all registration data in ONE request turn, so a concurrent signup/staff create cannot slip
-      // between disable and purge. Idempotent; safe to retry. Never touches scoring state or `sk:*`.
+      // between disable and purge. A.2f-F1 — this now performs a COMPLETE, idempotent RETIREMENT of the
+      // sandbox outing at the authoritative Durable Object boundary (not just the registration purge):
+      //   1. set the sticky `retired` flag FIRST — the gate that blocks every live/reconnecting scoring,
+      //      self-join, coordinator claim, GPS and public-redeem path for this outing from here on;
+      //   2. disable signup + purge ALL registration (contact, claims, idem) and bump the signup generation;
+      //   3. REVOKE every issued scoring credential (sk:*) and CLEAR all precise GPS + sharing consent
+      //      (pos:*, share:*), plus in-memory GPS caches;
+      //   4. drop the coordinator token so no coordinator path survives;
+      //   5. TERMINATE every live socket (tell it `retired`, then close).
+      // Historical scores (state.scores) are RETAINED but are now inaccessible through the retired link.
+      // Idempotent: re-running is safe (already-deleted keys are no-ops; the flag stays set).
       if (seg === "reset-outing" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         if (selfEnv !== "test") return Response.json({ ok: false, error: "reset-only-on-test" }, { status: 403, headers: { "cache-control": "no-store" } });
-        store.disableSignup();
+        const state = (await this.ctx.storage.get<any>("state")) || {};
+        state.retired = true;                                   // (1) authoritative, sticky gate — set first
+        await this.ctx.storage.put("state", state);
+        store.disableSignup();                                  // (2) registration containment
         store.purgeAll();
+        for (const prefix of ["sk:", "pos:", "share:"]) {       // (3) revoke credentials + clear GPS/consent
+          const keys = await this.ctx.storage.list({ prefix });
+          for (const k of keys.keys()) await this.ctx.storage.delete(k);
+        }
+        this.lastStore = {}; this.clearedAt = {};               // in-memory GPS caches
+        await this.ctx.storage.delete("adminToken");            // (4) no coordinator path survives
+        for (const ws of this.ctx.getWebSockets()) {            // (5) terminate live sockets
+          try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ }
+          try { ws.close(1000, "retired"); } catch { /* */ }
+        }
         const c = store.counts();
-        return Response.json({ ok: c.total === 0, remaining: c.total }, { headers: { "cache-control": "no-store" } });
+        const skLeft = (await this.ctx.storage.list({ prefix: "sk:" })).size;
+        const posLeft = (await this.ctx.storage.list({ prefix: "pos:" })).size;
+        const contained = c.total === 0 && skLeft === 0 && posLeft === 0;
+        return Response.json({ ok: contained, retired: true, remaining: c.total, skLeft, posLeft }, { headers: { "cache-control": "no-store" } });
       }
       if (seg === "counts" && request.method === "GET") return Response.json(store.counts());
 
@@ -328,6 +354,14 @@ export class GolfRound implements DurableObject {
       // and that sk is minted ONCE and never overwritten (Stage A security preserved). Check-in (A.2c)
       // grants nothing here. Playing GROUP is a scoring-roster attribute, independent of registration teams.
 
+      // A.2f-F1 — no scoring/claim operation touches a RETIRED (reset) outing. Defense in depth: after
+      // retirement the org index no longer lists the outing, but a direct call with the code must still fail
+      // closed at the authoritative DO boundary — including the public claim redemption path.
+      const SCORING_SEGS = ["assign", "unassign", "autofill-groups", "claim-cards", "reissue", "set-hcp", "set-group-size", "assignments", "claim-redeem"];
+      if (SCORING_SEGS.includes(seg) && (await this.ctx.storage.get<any>("state"))?.retired) {
+        return Response.json({ ok: false, error: "retired" }, { status: 410, headers: nos });
+      }
+
       // Stable one-to-one assignment of a registered golfer to a scoring slot + playing group. Reuses the
       // golfer's existing pid if already assigned (idempotent; a re-assign after unassign re-attaches the
       // SAME pid, so scores/history are never detached from an unchanged valid assignment). Issues/refreshes
@@ -370,6 +404,11 @@ export class GolfRound implements DurableObject {
               if (inGroup >= cap && !override) { outcome = { ok: false, error: "group-full", cap }; return; }
             }
           }
+          // A.2f-F2 — enforce the managed-roster ceiling on EVERY insertion path, not only autofill. A NEW
+          // placement (this pid is not already on the roster) past MAX_PLAYERS is refused before a claim is
+          // issued; a re-assign/move of an existing player never trips it.
+          const isNewPlacement = !state.players.some((p: any) => p.id === pid);
+          if (isNewPlacement && state.players.length >= MAX_PLAYERS) { outcome = { ok: false, error: "roster-full", cap: MAX_PLAYERS }; return; }
           const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
           if (!issued.ok) { outcome = { ok: false, error: issued.error }; return; }
           const i = state.players.findIndex((p: any) => p.id === pid);
@@ -631,6 +670,11 @@ export class GolfRound implements DurableObject {
       const client = pair[0];
       const server = pair[1];
       this.ctx.acceptWebSocket(server); // hibernatable: no idle compute cost
+      // A.2f-F1 — a RETIRED (reset) sandbox outing accepts no scoring/GPS. A reconnecting device is told the
+      // outing is retired and NO state (scores/roster) is served through the old link. The socket is left
+      // accepted but inert — webSocketMessage ignores every message on a retired outing — so the `retired`
+      // notice is reliably delivered (an immediate close would race the frame out) and the client disconnects.
+      if ((state as any).retired) { try { server.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return new Response(null, { status: 101, webSocket: client }); }
       server.send(JSON.stringify({ type: "state", state }));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -676,6 +720,11 @@ export class GolfRound implements DurableObject {
     if (typeof message !== "string") return;
     let data: any;
     try { data = JSON.parse(message); } catch { return; }
+
+    // A.2f-F1 — a RETIRED (reset) sandbox outing accepts NO further activity over the old link: identify,
+    // self-join (addPlayer), coordinator claim, score/clear/stat, GPS pos/share — all ignored. This is the
+    // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
+    if ((await this.ctx.storage.get<any>("state"))?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; }
 
     // Identity: a connection declares which player it is, and whether it holds the round's admin
     // token (coordinator). Stored on the socket so it survives hibernation. The scoping below uses

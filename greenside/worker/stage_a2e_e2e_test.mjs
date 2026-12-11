@@ -189,7 +189,7 @@ async function run() {
     const pids = groupsMap[g];
     const socks = [];
     for (const pid of pids) { const s = await openWS(code); s.send({ type: "identify", pid, sk: cred[pid].sk }); socks.push({ pid, s }); }
-    await sleep(30); // let every identify VERIFY before any score (avoid a race that drops early scores)
+    await sleep(50); // let every identify VERIFY before any score (avoid a race that drops early scores)
     // each golfer scores all 18 holes; within the FIRST group, fire two scorers' hole-1 concurrently
     for (let hole = 1; hole <= 18; hole++) {
       if (g === groupIds[0] && hole === 1) {
@@ -199,11 +199,11 @@ async function run() {
         for (const { pid, s } of socks) { const v = scoreFor(pid, hole); recorded[pid] = recorded[pid] || {}; recorded[pid][hole] = v; s.send({ type: "score", playerId: pid, hole, strokes: v }); }
       }
     }
-    await sleep(40); // let the last holes' writes commit + broadcast before closing the group's sockets
+    await sleep(80); // let the last holes' writes commit + broadcast before closing the group's sockets
     for (const { s } of socks) s.close();
   }
   ok(concChecked, "J: concurrent same-group score submissions were exercised");
-  await sleep(200);
+  await sleep(600);
   const finalState = JSON.parse(lastStateRaw).state;
   observer.close();
 

@@ -219,6 +219,9 @@ export class Organization implements DurableObject {
 
     if (path.endsWith("/event-add") && request.method === "POST") {
       if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      // A.2f-F1 — while a sandbox reset is in progress, refuse new event creation so a concurrent create
+      // cannot escape the reset (be left as an orphaned active outing after the index is cleared).
+      if (await this.ctx.storage.get<boolean>("resetting")) return Response.json({ ok: false, error: "reset-in-progress" }, { status: 409 });
       const b = await request.json<any>().catch(() => ({}));
       if (!b || !b.code || !b.type) return this.bad("missing");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
@@ -290,10 +293,33 @@ export class Organization implements DurableObject {
     }
 
     // Reset is restricted to a TEST org and to its OWN (test) events only — never real data.
+    // A.2f-F1 — begin a sandbox reset: raise the lock (blocking new event creation) and return the current
+    // event list for the caller to retire. Idempotent: calling again while resetting just returns the list.
+    if (path.endsWith("/reset-begin") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      await this.ctx.storage.put("resetting", true);
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, events });
+    }
+
+    // A.2f-F1 — abort an in-progress reset: lower the lock WITHOUT clearing event references. Called by the
+    // Worker when containment did not fully succeed (a retire failure, or an unsupported event type), so the
+    // test org is never left wedged (new events allowed again) and no event reference is orphaned.
+    if (path.endsWith("/reset-abort") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      await this.ctx.storage.delete("resetting");
+      return Response.json({ ok: true });
+    }
+
     if (path.endsWith("/reset") && request.method === "POST") {
       if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (meta.env !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
+      // A.2f-F1 — finalize: remove event references and lower the lock. Called by the Worker ONLY after every
+      // listed outing has been successfully retired at its Durable Object boundary (containment first).
       await this.ctx.storage.put("events", []);
+      await this.ctx.storage.delete("resetting");
       return Response.json({ ok: true });
     }
 

@@ -1793,6 +1793,15 @@ export default {
     // never exposed to the client: the client gets an opaque `pub` locator. Management/recovery use the
     // client-held secret in an Authorization header and work independently of the signup link (F1).
     const regEnabled = () => env.ORG && (env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga");
+    // A.2f-F3 — EMERGENCY CONTAINMENT. The safe recovery for a registration incident is NOT a rollback to the
+    // pre-registration baseline (which does not enforce managed-outing scoring restrictions); it is redeploying
+    // THIS registration-aware build with CONTAINMENT=1. Containment DISABLES new registration intake (public
+    // signup + opening/rotating a registration link) while every scoring-authorization guard — managed self-
+    // join block, credential gating, retired-event denial, revoked-device exclusion, GPS authorization — stays
+    // enforced at the Durable Object boundary (those are data-driven and independent of this flag). Persisted
+    // data and acknowledged scores are untouched; personal golf, independent outings and Ryder Cup are
+    // unaffected (they never use registration). Containment is reversible by clearing the flag and redeploying.
+    const contained = () => env.CONTAINMENT === "1";
     // Pilot cannot enable ANONYMOUS PRODUCTION registration (F2): in pilot only test-env outings are
     // publicly reachable; production registration opens only at GA. Sandbox (env=test) is always allowed.
     const publicEnvAllowed = (evEnv: string) => evEnv === "test" || env.COURSE_MGMT === "ga";
@@ -1839,6 +1848,7 @@ export default {
     // only hashes. Returns an OPAQUE locator {orgId, pub} — never the scoring code.
     if (path === "/api/reg/signup" && request.method === "POST") {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if (contained()) return Response.json({ ok: false, error: "registration-contained" }, { status: 503, headers: nostore }); // A.2f-F3 — no new registration intake under containment
       if ((await rateLimited(env, [{ key: "regsignup:ip:" + clientIp(request), windowMs: 3600000, max: 200 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
       const b = await request.json<any>().catch(() => ({}));
       const linkStr = String(b?.regLinkId || "");
@@ -1977,6 +1987,7 @@ export default {
         return Response.json({ ok: true, config: pc, regLinkId, enabled: sl.enabled, recoverable: sl.ok ? true : (sl.recoverable !== false) }, { headers: nostore });
       }
       if (b.rotate) {
+        if (contained()) return Response.json({ ok: false, error: "registration-contained" }, { status: 503, headers: nostore }); // A.2f-F3 — no NEW registration opening under containment
         // Pilot cannot open anonymous PRODUCTION registration (F2 of A.2b review).
         if (meta.env !== "test" && env.COURSE_MGMT !== "ga") return Response.json({ ok: false, error: "prod-registration-not-open" }, { status: 403, headers: nostore });
         const rot: any = await (await grStub.fetch("https://do/reg/rotate", { method: "POST", headers: { "content-type": "application/json" }, body: staffBody({}) })).json();
@@ -2101,22 +2112,54 @@ export default {
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok || !can(view.role, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (String(view.org?.env) !== "test") return Response.json({ ok: false, error: "reset-only-on-test-org" }, { status: 403 });
-      const outings = (view.events || []).filter((x: any) => x.type === "outing");
+      // A.2f-F1 — BEGIN: raise the org reset lock (blocks concurrent event creation from escaping) and take
+      // the authoritative event list. Then RETIRE each outing at its DO boundary, RE-SCANNING for any event
+      // that slipped in before the lock engaged (bounded). Event references are removed ONLY after every
+      // outing is fully contained. Unsupported (non-outing) event types are reported, never silently orphaned.
+      const begin: any = await (await orgFwd(orgId, "/reset-begin", a.id, {})).json();
+      if (!begin.ok) return Response.json({ ok: false, error: begin.error || "reset-begin-failed" }, { status: 403, headers: nostore });
       const failures: any[] = [];
-      let purged = 0;
-      for (const e of outings) {
-        const gr = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
-        try {
-          const pr: any = await (await gr.fetch("https://do/reg/reset-outing", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, code: e.code, actorId: a.id }) })).json();
-          if (!pr.ok) { failures.push({ code: e.code, error: pr.error || "purge-failed", remaining: pr.remaining }); continue; }
-          const lc: any = await (await orgFwd(orgId, "/reg-link-clear", a.id, { code: e.code })).json();
-          if (!lc.ok) { failures.push({ code: e.code, error: "link-clear-failed" }); continue; }
-          purged++;
-        } catch { failures.push({ code: e.code, error: "unreachable" }); }
+      const unsupported: any[] = [];
+      const retired = new Set<string>();
+      let events: any[] = Array.isArray(begin.events) ? begin.events : [];
+      const dropped: any[] = [];
+      for (let pass = 0; pass < 3; pass++) {
+        for (const e of events) {
+          if (e.type !== "outing") { if (!unsupported.some((u) => u.code === e.code)) unsupported.push({ code: e.code, type: e.type }); continue; }
+          if (retired.has(String(e.code)) || dropped.some((d) => d.code === e.code)) continue;
+          const gr = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
+          try {
+            // OWNERSHIP PRE-CHECK: only retire a round that is genuinely THIS org's test outing. A stale or
+            // malformed index reference that points elsewhere (a foreign round, a prod-env round, or a code
+            // with no round) is NEVER touched — it is simply dropped from the index. This keeps production
+            // events + personal histories untouched while still letting the sandbox index be cleared.
+            const stRes = await gr.fetch("https://do/");
+            const st: any = stRes.ok ? await stRes.json().catch(() => null) : null;
+            if (!st || String(st.orgId || "") !== orgId || String(st.env || "prod") !== "test" || !st.outing) {
+              dropped.push({ code: e.code, reason: "foreign-or-stale-ref" });
+              await (await orgFwd(orgId, "/reg-link-clear", a.id, { code: e.code })).json().catch(() => ({}));
+              continue;
+            }
+            const pr: any = await (await gr.fetch("https://do/reg/reset-outing", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, code: e.code, actorId: a.id }) })).json();
+            if (!pr.ok) { failures.push({ code: e.code, error: pr.error || "retire-failed", remaining: pr.remaining, skLeft: pr.skLeft, posLeft: pr.posLeft }); continue; }
+            await (await orgFwd(orgId, "/reg-link-clear", a.id, { code: e.code })).json().catch(() => ({}));
+            retired.add(String(e.code));
+          } catch { failures.push({ code: e.code, error: "unreachable" }); }
+        }
+        // re-scan while the lock is held: catch an event-add that raced in before the lock engaged
+        const re: any = await (await orgFwd(orgId, "/reset-begin", a.id, {})).json();
+        events = Array.isArray(re.events) ? re.events : [];
+        const remainingOutings = events.filter((e) => e.type === "outing" && !retired.has(String(e.code)) && !dropped.some((d) => d.code === e.code) && !failures.some((f) => f.code === e.code));
+        if (!remainingOutings.length) break;
       }
-      if (failures.length) return Response.json({ ok: false, error: "partial", purged, failures, note: "event index NOT cleared — safe to retry" }, { status: 409, headers: nostore });
-      const rr: any = await (await orgFwd(orgId, "/reset", a.id, {})).json(); // confirmed → now clear the index
-      return Response.json({ ok: !!rr.ok, purged }, { headers: nostore });
+      if (failures.length || unsupported.length) {
+        // Containment incomplete → DO NOT clear the index (no orphaning). Lower the lock so the test org is
+        // not wedged; the retired outings are already contained at their DO boundary. Safe to retry.
+        await (await orgFwd(orgId, "/reset-abort", a.id, {})).json().catch(() => ({}));
+        return Response.json({ ok: false, error: "partial", retired: [...retired], dropped, failures, unsupported, note: "event index NOT cleared (retired outings remain contained at their DO boundary); safe to retry" }, { status: 409, headers: nostore });
+      }
+      const rr: any = await (await orgFwd(orgId, "/reset", a.id, {})).json(); // fully contained → clear index + lower lock
+      return Response.json({ ok: !!rr.ok, retired: [...retired], dropped, purged: retired.size }, { headers: nostore });
     }
 
     if (path === "/api/org/create" && request.method === "POST") {

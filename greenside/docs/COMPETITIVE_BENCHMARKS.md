@@ -281,3 +281,21 @@ defined and recorded with each result; revise upward when evidence establishes a
   capabilities re-verified for Squabbit and Golf Genius (obs. 2026-12-11). All GSS ratings are sandbox-
   demonstrated, not production/real-device; capped below 5 pending a real-course pilot. A pre-existing
   live-scoring crash on org outings missing a scoring format was fixed (client guard + server default).
+- 2026-12-11 — Independent-review acknowledgements (A.2e ratings remain PROVISIONAL until independent
+  review): mobile usability stays **3/5, below the agreed 4/5 target** — physical-device validation and an
+  accessibility (a11y) audit are retained as **explicit acceptance requirements** to reach 4. Full
+  commercial outings are **not** classified complete while committed capabilities — shotgun starts, tee
+  sheets, flights and divisions — remain outstanding (all currently 0–1/5). Deferred payments are kept
+  **separate** from committed product capabilities and are not counted toward any rating.
+- 2026-12-11 — A.2f release-safety corrections (demonstrated results): **Reliability** strengthened — the
+  sandbox reset is now a secure DO-boundary **retirement** (revokes issued credentials, terminates/denies
+  live and reconnecting scoring, stops+clears GPS, purges contact, concurrency-locked, idempotent-retry;
+  F1 17/17), a registration-aware **emergency containment** mechanism replaces the unsafe pre-registration
+  rollback target (F3 14/14), and claim-lifecycle concurrency is hardened (F2 13/13). An **automated
+  accessibility audit (axe-core, WCAG 2.0/2.1 A+AA)** of the new registration + scoring-pass interfaces is
+  now **clean (0 violations)** after correcting an ARIA toggle role, four text-contrast issues and a
+  zoom-blocking viewport. **Mobile usability remains 3/5** against the 4/5 target: the a11y requirement is
+  met, but **physical-device validation is still an open acceptance requirement** before 4. Full regression
+  918 non-browser + 48 browser, 0 failures (the three prior phase1 mock reset failures are resolved via a
+  real-SQLite-backed mock, assertions preserved). Shotgun/tee-sheets/flights/divisions remain outstanding;
+  payments remain separate and deferred.

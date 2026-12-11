@@ -3,6 +3,13 @@
   "name": "greenside",
   "main": "worker/index.ts",
   "compatibility_date": "2026-05-21",
+  // A.2f-F5 — preserve dashboard-managed environment variables/secrets across `wrangler deploy`. Without
+  // this, the Wrangler config is treated as the source of truth and a deploy DELETES plaintext dashboard
+  // vars not declared here (encrypted secrets are unaffected). COURSE_MGMT=pilot, PLATFORM_OWNERS, ADMIN_KEY,
+  // GOLF_API_KEY, GOLFCORE_KEY and any other provider credentials are managed in the dashboard and must
+  // survive deploys; keep_vars:true guarantees that. TEST_MODE is intentionally NOT declared and must remain
+  // absent from production. (Verified behavior: Wrangler 4.95.0.)
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
