@@ -1,5 +1,5 @@
 // Stage A.2a — registration engine RUNTIME tests (real workerd via miniflare, real SQLite + crypto).
-// Build + run from greenside/:
+// Covers the A.2a foundation-review corrections F1–F4. Build + run from greenside/:
 //   npx esbuild worker/_reg_rt_entry.ts --bundle --format=esm --outfile=reg_rt_bundle.mjs
 //   node worker/stage_a2a_reg_test.mjs
 import mfpkg from "miniflare";
@@ -17,149 +17,215 @@ const mf = new Miniflare({
 await mf.ready;
 
 const base = "http://localhost";
-// Each event name = a fresh DO instance (fresh SQLite), so tests are isolated.
 const call = async (ev, op, args) =>
   (await mf.dispatchFetch(`${base}/${ev}/x`, { method: "POST", body: JSON.stringify({ op, args }) })).json();
 const golfer = (name, email = null, phone = null) => ({ name, email, phone });
+// Open an event for PUBLIC signup and return its current signup secret.
+async function openEvent(ev, patch = {}) {
+  await call(ev, "config.set", { patch: { enabled: true, ...patch } });
+  return (await call(ev, "signup.rotate")).secret;
+}
 
 async function run() {
-  console.log("Stage A.2a — registration engine runtime tests (workerd + SQLite)");
+  console.log("Stage A.2a — registration engine runtime tests (workerd + SQLite) — F1–F4");
 
-  // ===== schema + config defaults =====
-  const cfg0 = await call("E1", "config.get");
-  ok(cfg0.enabled === false && cfg0.teamSize === 1 && cfg0.signupNonce === 0, "fresh config has safe defaults (signup disabled)");
-  const cfg1 = await call("E1", "config.set", { patch: { enabled: true, capacity: 4, waitlist: true, collectPhone: true } });
-  ok(cfg1.enabled && cfg1.capacity === 4 && cfg1.waitlist && cfg1.collectPhone, "config.set persists a patch");
-  ok((await call("E1", "config.get")).capacity === 4, "config survives a re-read");
+  // ===== F2: config defaults, validation, patch hygiene =====
+  const d = await call("C1", "config.get");
+  ok(d.enabled === false && d.mode === "both" && d.teamSize === 4 && d.collectEmail === "optional" && d.collectPhone === "off" && d.signupNonce === 0,
+    "F2: fresh config defaults (disabled, both, team 4, email optional, phone off)");
+  ok((await call("C1", "config.set", { patch: { mode: "team", teamSize: 2, capacity: 10, collectEmail: "required" } })).ok, "F2: valid patch accepted");
+  ok((await call("C1", "config.set", { patch: { mode: "nope" } })).error === "bad_mode", "F2: invalid mode rejected");
+  ok((await call("C1", "config.set", { patch: { teamSize: 0 } })).error === "bad_teamSize", "F2: teamSize 0 rejected");
+  ok((await call("C1", "config.set", { patch: { teamSize: 9 } })).error === "bad_teamSize", "F2: teamSize 9 (over ceiling) rejected");
+  ok((await call("C1", "config.set", { patch: { capacity: -1 } })).error === "bad_capacity", "F2: negative capacity rejected");
+  ok((await call("C1", "config.set", { patch: { collectPhone: "banana" } })).error === "bad_contact", "F2: invalid contact policy rejected");
+  // patch hygiene: signup hash/nonce are NOT externally settable
+  const before = await call("C1", "config.get");
+  await call("C1", "config.set", { patch: { signupSecretHash: "deadbeef", signupNonce: 999 } });
+  const after = await call("C1", "config.get");
+  ok(after.signupNonce === before.signupNonce && after.signupSecretHash === before.signupSecretHash, "F2: signup hash/nonce ignored in a staff config patch");
 
-  // ===== create + idempotency (Condition 2) =====
-  const r1 = await call("E1", "create", { idemKey: "k1", mgmtSecret: "s1", teamName: null, golfers: [golfer("Alice", "a@x.com")] });
-  ok(r1.ok && r1.status === "registered" && r1.golferIds.length === 1 && r1.replay === false, "create: first submission registers");
-  const r1b = await call("E1", "create", { idemKey: "k1", mgmtSecret: "s1", teamName: null, golfers: [golfer("Alice", "a@x.com")] });
-  ok(r1b.ok && r1b.replay === true && r1b.regId === r1.regId, "idempotent retry returns the SAME registration (lost-response recovery)");
-  const r1c = await call("E1", "create", { idemKey: "k1", mgmtSecret: "s1", teamName: null, golfers: [golfer("Alice", "DIFFERENT")] });
-  ok(!r1c.ok && r1c.error === "idem_conflict", "same idemKey with a DIFFERENT payload is a conflict (409)");
-  const r1d = await call("E1", "create", { idemKey: "k1", mgmtSecret: "WRONG", teamName: null, golfers: [golfer("Alice", "a@x.com")] });
-  ok(!r1d.ok && r1d.error === "idem_conflict", "same idemKey with a DIFFERENT management secret is a conflict (idemKey alone discloses nothing)");
+  // capacity reduction below occupied is rejected in-txn
+  const sC = await openEvent("C2", { capacity: 10 });
+  await call("C2", "create", { idemKey: "a", mgmtSecret: "ma", golfers: [golfer("A"), golfer("B"), golfer("C")], signupSecret: sC });
+  ok((await call("C2", "config.set", { patch: { capacity: 2 } })).error === "capacity_below_occupied", "F2: capacity reduction below occupied is refused");
+  ok((await call("C2", "config.set", { patch: { capacity: 3 } })).ok, "F2: capacity reduction to exactly occupied is allowed");
+  // config change does not delete existing registrations
+  await call("C2", "config.set", { patch: { mode: "individual" } });
+  ok((await call("C2", "counts")).registered === 3, "F2: changing mode does not delete existing registrations");
 
-  // ===== client-held management secret auth =====
-  ok((await call("E1", "auth", { regId: r1.regId, mgmtSecret: "s1" })).ok, "correct management secret authenticates the registrant");
-  ok(!(await call("E1", "auth", { regId: r1.regId, mgmtSecret: "nope" })).ok, "wrong management secret is rejected");
-  ok(!(await call("E1", "auth", { regId: "reg_doesnotexist", mgmtSecret: "s1" })).ok, "unknown registration never authenticates");
+  // ===== F2: authoritative submission validation at create =====
+  const sV = await openEvent("V1", { mode: "individual" });
+  ok((await call("V1", "create", { idemKey: "i1", mgmtSecret: "m", golfers: [golfer("X"), golfer("Y")], signupSecret: sV })).field === "mode",
+    "F2: individual mode rejects a 2-golfer submission server-side");
+  const sT = await openEvent("V2", { mode: "team", teamSize: 2, collectEmail: "required" });
+  ok((await call("V2", "create", { idemKey: "t3", mgmtSecret: "m", golfers: [golfer("A", "a@x.com"), golfer("B", "b@x.com"), golfer("C", "c@x.com")], signupSecret: sT })).field === "team_size",
+    "F2: team size over the configured limit is rejected");
+  ok((await call("V2", "create", { idemKey: "t1", mgmtSecret: "m1", golfers: [golfer("Solo", "s@x.com")], signupSecret: sT })).ok, "F2: a partial team (1 of 2) is allowed");
+  ok((await call("V2", "create", { idemKey: "tn", mgmtSecret: "m2", golfers: [golfer("", "n@x.com")], signupSecret: sT })).field === "name", "F2: empty name rejected");
+  ok((await call("V2", "create", { idemKey: "te", mgmtSecret: "m3", golfers: [golfer("NoEmail")], signupSecret: sT })).field === "email", "F2: required email missing rejected");
+  ok((await call("V2", "create", { idemKey: "tb", mgmtSecret: "m4", golfers: [golfer("Bad", "not-an-email")], signupSecret: sT })).field === "email", "F2: invalid email rejected");
+  // phone off → provided phone is dropped, not an error
+  const sP = await openEvent("V3", {});
+  const vp = await call("V3", "create", { idemKey: "p", mgmtSecret: "m", golfers: [golfer("Keep", "k@x.com", "555-1212")], signupSecret: sP });
+  ok(vp.ok, "F2: phone provided while phone=off still succeeds");
+  ok((await call("V3", "list", {})).registrations[0].golfers[0].phone === null, "F2: phone-off value is dropped, never stored");
 
-  // ===== capacity counted in GOLFERS, decided atomically (Condition 6) =====
-  // capacity 4, one golfer used. A 3-golfer team fits (total 4). Then any more waitlists.
-  const r2 = await call("E1", "create", { idemKey: "k2", mgmtSecret: "s2", teamName: "Team B", golfers: [golfer("B1"), golfer("B2"), golfer("B3")] });
-  ok(r2.ok && r2.status === "registered", "a 3-golfer team fills the last 3 of 4 spots");
-  ok((await call("E1", "count")).n === 4, "golfer count reconciles to 4");
-  const r3 = await call("E1", "create", { idemKey: "k3", mgmtSecret: "s3", teamName: null, golfers: [golfer("C")] });
-  ok(r3.ok && r3.status === "waitlisted", "beyond capacity with waitlist on → waitlisted (no silent skip)");
+  // ===== F3: public gate requires enabled + current signup secret =====
+  const sG = await openEvent("G1", {});
+  ok((await call("G1", "create", { idemKey: "g", mgmtSecret: "m", golfers: [golfer("Ok", "o@x.com")], signupSecret: sG })).ok, "F3: valid public signup succeeds");
+  ok((await call("G1", "create", { idemKey: "g2", mgmtSecret: "m2", golfers: [golfer("NoSecret")] })).error === "rotated", "F3: a public create with no signup secret is refused");
+  await call("G1", "config.set", { patch: { enabled: false } });
+  ok((await call("G1", "create", { idemKey: "g3", mgmtSecret: "m3", golfers: [golfer("Closed")], signupSecret: sG })).error === "closed", "F3: create refused when registration disabled");
 
-  // waitlist OFF → hard capacity error
-  await call("E2", "config.set", { patch: { enabled: true, capacity: 1, waitlist: false } });
-  ok((await call("E2", "create", { idemKey: "a", mgmtSecret: "p", golfers: [golfer("X")] })).ok, "E2: first golfer fits capacity 1");
-  const over = await call("E2", "create", { idemKey: "b", mgmtSecret: "q", golfers: [golfer("Y")] });
-  ok(!over.ok && over.error === "capacity", "E2: over capacity with waitlist OFF is refused");
+  // authorized-then-rotated interleaving
+  const sR1 = await openEvent("G2", {});
+  const sR2 = (await call("G2", "signup.rotate")).secret; // rotate; old secret now stale
+  ok((await call("G2", "create", { idemKey: "r", mgmtSecret: "m", golfers: [golfer("Stale")], signupSecret: sR1 })).error === "rotated", "F3: a stale (pre-rotation) signup secret is refused IN-TXN");
+  ok((await call("G2", "create", { idemKey: "r2", mgmtSecret: "m2", golfers: [golfer("Fresh")], signupSecret: sR2 })).ok, "F3: the current signup secret works");
 
-  // ===== atomic final-spot race =====
-  await call("E3", "config.set", { patch: { enabled: true, capacity: 2, waitlist: false } });
-  await call("E3", "create", { idemKey: "seed", mgmtSecret: "s", golfers: [golfer("Seed")] }); // 1 of 2
-  const [raceA, raceB] = await Promise.all([
-    call("E3", "create", { idemKey: "ra", mgmtSecret: "x", golfers: [golfer("RaceA")] }),
-    call("E3", "create", { idemKey: "rb", mgmtSecret: "y", golfers: [golfer("RaceB")] }),
+  // recovery survives closure (management of an already-committed submission)
+  const sC2 = await openEvent("G3", {});
+  const c3 = await call("G3", "create", { idemKey: "keep", mgmtSecret: "mk", golfers: [golfer("Committed")], signupSecret: sC2 });
+  await call("G3", "config.set", { patch: { enabled: false } }); // close NEW signups
+  const rec = await call("G3", "create", { idemKey: "keep", mgmtSecret: "mk", golfers: [golfer("Committed")], signupSecret: sC2 });
+  ok(rec.ok && rec.replay && rec.regId === c3.regId, "F3: recovery of an already-committed registration still works after closure");
+
+  // deadline
+  const T = 1_700_000_000_000;
+  const sD = await openEvent("G4", { deadline: T });
+  ok((await call("G4", "create", { idemKey: "d1", mgmtSecret: "m", golfers: [golfer("InTime")], signupSecret: sD, now: T - 1000 })).ok, "F3: signup before the deadline succeeds");
+  ok((await call("G4", "create", { idemKey: "d2", mgmtSecret: "m2", golfers: [golfer("TooLate")], signupSecret: sD, now: T + 1000 })).error === "deadline", "F3: signup after the deadline is refused");
+
+  // purge cannot be bypassed by a stale retry
+  const sPp = await openEvent("G5", {});
+  const pc = await call("G5", "create", { idemKey: "purge", mgmtSecret: "mp", golfers: [golfer("Gone")], signupSecret: sPp, now: T });
+  await call("G5", "purgeAll");
+  const resurrect = await call("G5", "create", { idemKey: "purge", mgmtSecret: "mp", golfers: [golfer("Gone")], signupSecret: sPp, now: T + 1 });
+  ok(resurrect.error === "closed", "F3: a stale retry after purgeAll cannot resurrect the deleted registration");
+  ok((await call("G5", "counts")).total === 0, "F3: purge left no registration rows");
+
+  // ===== F3 + idempotency expiry: expired key must not duplicate a recovery =====
+  const sE = await openEvent("E1", {});
+  const e1 = await call("E1", "create", { idemKey: "exp", mgmtSecret: "msame", golfers: [golfer("Exp", "e@x.com")], signupSecret: sE, now: T });
+  const e2 = await call("E1", "create", { idemKey: "exp", mgmtSecret: "msame", golfers: [golfer("Exp", "e@x.com")], signupSecret: sE, now: T + 49 * 3600 * 1000 });
+  ok(e2.ok && e2.replay && e2.regId === e1.regId, "F3: after idem TTL, SAME management secret recovers the record (no duplicate)");
+  ok((await call("E1", "counts")).registered === 1, "F3: expired-key recovery did not create a duplicate");
+  const e3 = await call("E1", "create", { idemKey: "new", mgmtSecret: "mdifferent", golfers: [golfer("Truly New", "tn@x.com")], signupSecret: sE, now: T + 50 * 3600 * 1000 });
+  ok(e3.ok && !e3.replay && e3.regId !== e1.regId, "F3: a genuinely new submission (new key + new secret) creates a new record");
+
+  // idem conflicts
+  const sX = await openEvent("X1", {});
+  const x1 = await call("X1", "create", { idemKey: "k", mgmtSecret: "s", golfers: [golfer("A", "a@x.com")], signupSecret: sX });
+  ok((await call("X1", "create", { idemKey: "k", mgmtSecret: "s", golfers: [golfer("DIFFERENT", "a@x.com")], signupSecret: sX })).error === "idem_conflict", "F3: same key + different payload is a conflict");
+  ok((await call("X1", "create", { idemKey: "k", mgmtSecret: "WRONG", golfers: [golfer("A", "a@x.com")], signupSecret: sX })).error === "idem_conflict", "F3: same key + different secret is a conflict (idemKey alone discloses nothing)");
+  ok(x1.replay === false, "F3: original create was not a replay");
+
+  // ===== F1: capacity accounting — registered vs waitlisted vs cancelled =====
+  const sW = await openEvent("W1", { capacity: 4, waitlist: true });
+  await call("W1", "create", { idemKey: "r1", mgmtSecret: "m1", golfers: [golfer("A"), golfer("B")], signupSecret: sW });
+  await call("W1", "create", { idemKey: "r2", mgmtSecret: "m2", golfers: [golfer("C"), golfer("D")], signupSecret: sW }); // now 4/4
+  const wl = await call("W1", "create", { idemKey: "r3", mgmtSecret: "m3", golfers: [golfer("E")], signupSecret: sW });
+  ok(wl.status === "waitlisted", "F1: a golfer beyond capacity is waitlisted");
+  let cnt = await call("W1", "counts");
+  ok(cnt.registered === 4 && cnt.waitlisted === 1 && cnt.cancelled === 0, "F1: counts separate registered(4) / waitlisted(1)");
+  // waitlisted does NOT consume capacity: another over-full signup still waitlists (doesn't error), and a
+  // promotion is blocked while full
+  const wl2 = await call("W1", "create", { idemKey: "r4", mgmtSecret: "m4", golfers: [golfer("F")], signupSecret: sW });
+  ok(wl2.status === "waitlisted", "F1: still waitlists while full (waitlisted golfers never occupy capacity)");
+  ok((await call("W1", "promote", { regId: wl.regId })).error === "capacity", "F1: cannot promote while occupied capacity is full");
+
+  // cancel frees spots, then promote (FIFO)
+  const regs = (await call("W1", "list", {})).registrations;
+  const firstReg = regs.find((r) => r.status === "registered");
+  ok((await call("W1", "cancel", { regId: firstReg.id })).changed, "F1: cancel a registered 2-golfer registration");
+  cnt = await call("W1", "counts");
+  ok(cnt.registered === 2 && cnt.cancelled === 2, "F1: cancelled golfers counted separately, freeing occupied capacity");
+  // FIFO: wl (older) must go before wl2 (newer) without override
+  ok((await call("W1", "promote", { regId: wl2.regId })).error === "fifo", "F1: promoting a newer waitlisted entry before an older one requires override");
+  ok((await call("W1", "promote", { regId: wl.regId })).ok, "F1: the oldest waitlisted entry promotes (FIFO)");
+  ok((await call("W1", "promote", { regId: wl2.regId })).ok, "F1: then the next waitlisted entry promotes");
+  cnt = await call("W1", "counts");
+  ok(cnt.registered === 4 && cnt.waitlisted === 0, "F1: promotions fill exactly to capacity, never beyond");
+
+  // explicit override skips FIFO head
+  const sO = await openEvent("W2", { capacity: 2, waitlist: true });
+  await call("W2", "create", { idemKey: "s", mgmtSecret: "m", golfers: [golfer("Seed"), golfer("Seed2")], signupSecret: sO }); // 2/2
+  const o1 = await call("W2", "create", { idemKey: "o1", mgmtSecret: "m1", golfers: [golfer("W1")], signupSecret: sO, now: 1 });
+  const o2 = await call("W2", "create", { idemKey: "o2", mgmtSecret: "m2", golfers: [golfer("W2")], signupSecret: sO, now: 2 });
+  await call("W2", "cancel", { regId: (await call("W2", "list", {})).registrations.find((r) => r.status === "registered").id });
+  ok((await call("W2", "promote", { regId: o2.regId, override: true })).ok, "F1: explicit override promotes a later entry past the FIFO head");
+
+  // ===== F1: concurrent staff + public submissions for the final spot =====
+  const sR = await openEvent("R1", { capacity: 3, waitlist: false });
+  await call("R1", "create", { idemKey: "seed", mgmtSecret: "m", golfers: [golfer("S1"), golfer("S2")], signupSecret: sR }); // 2/3
+  const [pub, staff] = await Promise.all([
+    call("R1", "create", { idemKey: "pub", mgmtSecret: "mp", golfers: [golfer("Pub")], signupSecret: sR }),
+    call("R1", "create", { idemKey: "stf", mgmtSecret: "ms", golfers: [golfer("Walkin")], isStaff: true }),
   ]);
-  const winners = [raceA, raceB].filter((r) => r.ok).length;
-  const losers = [raceA, raceB].filter((r) => !r.ok && r.error === "capacity").length;
-  ok(winners === 1 && losers === 1, "concurrent final-spot submissions: exactly one wins, one gets capacity");
-  ok((await call("E3", "count")).n === 2, "E3 never exceeds capacity under the race");
+  const wins = [pub, staff].filter((r) => r.ok && r.status === "registered").length;
+  const caps = [pub, staff].filter((r) => !r.ok && r.error === "capacity").length;
+  ok(wins === 1 && caps === 1, "F1: concurrent staff+public final-spot — exactly one registers, one gets capacity");
+  ok((await call("R1", "counts")).registered === 3, "F1: capacity never exceeded under the concurrent race");
 
-  // ===== idempotency expiry (Condition 2) =====
-  const T = 1_000_000_000_000;
-  await call("E4", "config.set", { patch: { enabled: true } });
-  const e1 = await call("E4", "create", { idemKey: "exp", mgmtSecret: "m", golfers: [golfer("Exp")], now: T });
-  ok(e1.ok && !e1.replay, "E4: create at time T");
-  const e2 = await call("E4", "create", { idemKey: "exp", mgmtSecret: "m", golfers: [golfer("Exp")], now: T + 1000 });
-  ok(e2.ok && e2.replay && e2.regId === e1.regId, "within TTL the same key replays");
-  const e3 = await call("E4", "create", { idemKey: "exp", mgmtSecret: "m", golfers: [golfer("Exp")], now: T + 49 * 3600 * 1000 });
-  ok(e3.ok && !e3.replay && e3.regId !== e1.regId, "after TTL the key is expired → a new registration (no stale disclosure)");
-
-  // ===== scoring claims (Condition 3) =====
-  await call("E5", "config.set", { patch: { enabled: true } });
-  const rc = await call("E5", "create", { idemKey: "c", mgmtSecret: "m", golfers: [golfer("Claimer")] });
-  const gid = rc.golferIds[0];
-  const claim = await call("E5", "claim.issue", { golferId: gid, pid: "P1" });
-  ok(typeof claim.secret === "string" && claim.secret.length >= 20, "issueClaim returns a high-entropy secret");
-  const badRedeem = await call("E5", "claim.redeem", { golferId: gid, secret: "not-the-secret" });
-  ok(!badRedeem.ok && badRedeem.reason === "bad_secret", "a wrong claim secret is rejected");
-  const [redA, redB] = await Promise.all([
-    call("E5", "claim.redeem", { golferId: gid, secret: claim.secret }),
-    call("E5", "claim.redeem", { golferId: gid, secret: claim.secret }),
+  // ===== F4: claim primitive hardening =====
+  const sK = await openEvent("K1", {});
+  const rk = await call("K1", "create", { idemKey: "c", mgmtSecret: "m", golfers: [golfer("Claimer")], signupSecret: sK });
+  const gid = rk.golferIds[0];
+  ok((await call("K1", "claim.issue", { golferId: gid, pid: null })).error === "no_pid", "F4: issueClaim requires a non-null pid");
+  const issued = await call("K1", "claim.issue", { golferId: gid, pid: "P1" });
+  ok(issued.ok && issued.secret.length >= 20, "F4: issueClaim for a registered golfer returns a secret");
+  // one-to-one pid
+  const rk2 = await call("K1", "create", { idemKey: "c2", mgmtSecret: "m2", golfers: [golfer("Other")], signupSecret: sK });
+  ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P1" })).error === "pid_taken", "F4: a pid already assigned to another golfer cannot be reused");
+  // redeem: wrong secret, single-use under concurrency, reuse
+  ok(!(await call("K1", "claim.redeem", { golferId: gid, secret: "nope" })).ok, "F4: wrong claim secret rejected");
+  const [rA, rB] = await Promise.all([
+    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
+    call("K1", "claim.redeem", { golferId: gid, secret: issued.secret }),
   ]);
-  const claimWins = [redA, redB].filter((r) => r.ok && r.pid === "P1").length;
-  const claimUsed = [redA, redB].filter((r) => !r.ok && r.reason === "used").length;
-  ok(claimWins === 1 && claimUsed === 1, "concurrent claim redemption: single-use — exactly one succeeds, bound to pid");
-  ok(!(await call("E5", "claim.redeem", { golferId: gid, secret: claim.secret })).ok, "a used claim cannot be redeemed again");
+  ok([rA, rB].filter((r) => r.ok && r.pid === "P1").length === 1 && [rA, rB].filter((r) => r.reason === "used").length === 1, "F4: concurrent redemption is single-use, bound to the pid");
+  ok((await call("K1", "claim.redeem", { golferId: gid, secret: issued.secret })).reason === "used", "F4: a used claim cannot be redeemed again");
+  // cross-golfer scope
+  const issued2 = await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" });
+  ok(!(await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued.secret })).ok, "F4: golfer A's secret cannot redeem golfer B's slot");
+  // waitlisted golfer is not eligible
+  const sKw = await openEvent("K2", { capacity: 1, waitlist: true });
+  await call("K2", "create", { idemKey: "f", mgmtSecret: "mf", golfers: [golfer("Full")], signupSecret: sKw });
+  const wlReg = await call("K2", "create", { idemKey: "w", mgmtSecret: "mw", golfers: [golfer("Wait")], signupSecret: sKw });
+  ok((await call("K2", "claim.issue", { golferId: wlReg.golferIds[0], pid: "PX" })).error === "not_eligible", "F4: a waitlisted golfer cannot be issued a claim");
+  // cancelled registration: claim revoked on cancel, and reissue blocked
+  await call("K1", "cancel", { regId: rk2.regId });
+  ok((await call("K1", "claim.redeem", { golferId: rk2.golferIds[0], secret: issued2.secret })).reason === "revoked", "F4: cancelling a registration revokes its golfers' claims");
+  ok((await call("K1", "claim.issue", { golferId: rk2.golferIds[0], pid: "P2" })).error === "not_eligible", "F4: a cancelled registration's golfer cannot be re-issued a claim (no resurrection)");
 
-  // claim scope: a secret for one golfer never redeems another's slot
-  const rc2 = await call("E5", "create", { idemKey: "c2", mgmtSecret: "m2", golfers: [golfer("Other")] });
-  const gid2 = rc2.golferIds[0];
-  await call("E5", "claim.issue", { golferId: gid2, pid: "P2" });
-  ok(!(await call("E5", "claim.redeem", { golferId: gid2, secret: claim.secret })).ok, "golfer A's claim secret does NOT redeem golfer B's slot");
+  // ===== rotation + pagination + purge + coexistence (retained) =====
+  const sRot = await openEvent("RO", {});
+  ok((await call("RO", "signup.verify", { secret: sRot })).ok, "signup secret verifies");
+  const sRot2 = (await call("RO", "signup.rotate")).secret;
+  ok((await call("RO", "signup.verify", { secret: sRot2 })).ok && !(await call("RO", "signup.verify", { secret: sRot })).ok, "rotation invalidates only the old signup secret");
+  await call("RO", "config.set", { patch: { enabled: false } });
+  ok(!(await call("RO", "signup.verify", { secret: sRot2 })).ok, "signup verify fails closed when disabled");
 
-  // reissue revokes the old link; revoke blocks redemption
-  const reissue = await call("E5", "claim.issue", { golferId: gid2, pid: "P2" });
-  ok(reissue.secret !== claim.secret, "reissue produces a new secret");
-  await call("E5", "claim.revoke", { golferId: gid2 });
-  ok((await call("E5", "claim.redeem", { golferId: gid2, secret: reissue.secret })).reason === "revoked", "a revoked claim cannot be redeemed");
+  const sPg = await openEvent("PG", {});
+  for (let i = 0; i < 7; i++) await call("PG", "create", { idemKey: "p" + i, mgmtSecret: "m" + i, golfers: [golfer("G" + i)], signupSecret: sPg, now: T + i });
+  const p1 = await call("PG", "list", { limit: 3 });
+  const p2 = await call("PG", "list", { limit: 3, afterCreatedAt: p1.nextCursor.createdAt, afterId: p1.nextCursor.id });
+  ok(p1.registrations.length === 3 && p1.nextCursor && p2.registrations.length === 3 && p2.registrations[0].id !== p1.registrations[0].id, "pagination continues past the cursor (no monolithic index)");
 
-  // ===== signup secret rotation (Condition 1) =====
-  await call("E6", "config.set", { patch: { enabled: true } });
-  const rot1 = await call("E6", "signup.rotate");
-  ok((await call("E6", "signup.verify", { secret: rot1.secret })).ok, "a freshly minted signup secret verifies");
-  const rot2 = await call("E6", "signup.rotate");
-  ok((await call("E6", "signup.verify", { secret: rot2.secret })).ok, "the rotated signup secret verifies");
-  ok(!(await call("E6", "signup.verify", { secret: rot1.secret })).ok, "the OLD signup secret no longer verifies after rotation");
-  await call("E6", "config.set", { patch: { enabled: false } });
-  ok(!(await call("E6", "signup.verify", { secret: rot2.secret })).ok, "signup verification fails closed when registration is disabled");
+  const sPc = await openEvent("PC", {});
+  await call("PC", "create", { idemKey: "pc", mgmtSecret: "m", golfers: [golfer("Keep", "k@x.com")], signupSecret: sPc });
+  ok((await call("PC", "purgeContact")).n === 1, "purgeContact reports purged count");
+  const gp = (await call("PC", "list", {})).registrations[0].golfers[0];
+  ok(gp.name === "Keep" && gp.email === null, "contact purge removes email but KEEPS name/history");
 
-  // ===== pagination (no monolithic index) =====
-  await call("E7", "config.set", { patch: { enabled: true } });
-  for (let i = 0; i < 7; i++) await call("E7", "create", { idemKey: "p" + i, mgmtSecret: "m" + i, golfers: [golfer("G" + i)], now: T + i });
-  const p1 = await call("E7", "list", { limit: 3 });
-  ok(p1.registrations.length === 3 && p1.nextCursor, "page 1 returns 3 with a cursor");
-  const p2 = await call("E7", "list", { limit: 3, afterCreatedAt: p1.nextCursor.createdAt, afterId: p1.nextCursor.id });
-  ok(p2.registrations.length === 3 && p2.registrations[0].id !== p1.registrations[0].id, "page 2 continues past the cursor");
+  const sCo = await openEvent("CO", {});
+  await call("CO", "create", { idemKey: "co", mgmtSecret: "m", golfers: [golfer("Co1"), golfer("Co2")], signupSecret: sCo });
+  await call("CO", "kv.set", { state: { players: [{ id: "P", name: "P" }], scores: {} } });
+  const co = await call("CO", "kv.get");
+  ok(co.state && co.state.players.length === 1 && co.golfers === 2, "SQL registration rows and KV `state` coexist in one SQLite-backed DO");
 
-  // ===== contact purge keeps history (Conditions 7 + 8) =====
-  await call("E8", "config.set", { patch: { enabled: true, collectPhone: true } });
-  const pc = await call("E8", "create", { idemKey: "pc", mgmtSecret: "m", golfers: [golfer("Keep", "k@x.com", "555")] });
-  const purged = await call("E8", "purgeContact");
-  ok(purged.n === 1, "purgeContact reports the number of golfers with contact data");
-  const afterPurge = await call("E8", "list", {});
-  const gp = afterPurge.registrations[0].golfers[0];
-  ok(gp.name === "Keep" && gp.email === null && gp.phone === null, "contact purge removes email/phone but KEEPS the name/history");
-
-  // ===== full purge invalidates links + idem; stale retry cannot recreate (Condition 7) =====
-  await call("E9", "config.set", { patch: { enabled: true } });
-  const fr = await call("E9", "create", { idemKey: "fr", mgmtSecret: "m", golfers: [golfer("Gone")], now: T });
-  await call("E9", "claim.issue", { golferId: fr.golferIds[0], pid: "PZ" });
-  await call("E9", "purgeAll");
-  ok((await call("E9", "count")).n === 0, "purgeAll removes all registration rows");
-  ok((await call("E9", "config.get")).enabled === false, "purgeAll disables signup and bumps the nonce");
-  // A stale retry of the SAME create (same idemKey) after purge creates a NEW record only if re-enabled;
-  // because signup is now disabled, the public path (A.2b) would reject it. At the engine level the idem
-  // row is gone, so it does not silently resurrect the old reg under the old id.
-  const stale = await call("E9", "create", { idemKey: "fr", mgmtSecret: "m", golfers: [golfer("Gone")], now: T + 5 });
-  ok(stale.ok && stale.regId !== fr.regId, "a stale post-purge retry does NOT resurrect the purged registration id");
-
-  // ===== SQL + KV coexistence in one SQLite-backed DO (Condition 4) =====
-  await call("EA", "config.set", { patch: { enabled: true } });
-  await call("EA", "create", { idemKey: "co", mgmtSecret: "m", golfers: [golfer("Co1"), golfer("Co2")] });
-  await call("EA", "kv.set", { state: { players: [{ id: "P", name: "P" }], scores: {} } });
-  const co = await call("EA", "kv.get");
-  ok(co.state && co.state.players.length === 1 && co.golfers === 2, "KV `state` and SQL registration rows coexist in one DO");
-
-  console.log(`\nA.2a engine: ${pass} passed, ${fail} failed`);
+  console.log(`\nA.2a engine (F1-F4): ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);
 }

@@ -1,10 +1,9 @@
 /// <reference types="@cloudflare/workers-types" />
-// TEST-ONLY runtime entry for the A.2a registration engine. Not referenced by index.ts or
-// wrangler.jsonc, so it is never deployed. It drives the RegStore engine inside a real SQLite-backed
-// Durable Object (identical storage primitives to GolfRound: ctx.storage.sql + the KV API), exercising
-// real transactionSync behavior, input-gate concurrency and crypto via workerd. The DO computes all
-// hashes server-side from the RAW client inputs, mirroring exactly what the A.2b Worker will do, so the
-// full server-side flow (hashing, idempotency, capacity) is under test — not a mock.
+// TEST-ONLY runtime entry for the A.2 registration engine. Not referenced by index.ts or
+// wrangler.jsonc, so it is never deployed. It drives RegStore inside a real SQLite-backed DO (same
+// storage primitives as GolfRound: ctx.storage.sql + the KV API), exercising real transactionSync,
+// input-gate concurrency and crypto via workerd. Hashes are computed server-side from RAW client
+// inputs, mirroring exactly what the A.2b Worker will do.
 import { RegStore, sha256Hex, normalizePayload } from "./registration";
 
 export class RegTestDO implements DurableObject {
@@ -26,23 +25,25 @@ export class RegTestDO implements DurableObject {
         const idemKeyHash = await sha256Hex(String(a.idemKey));
         const payloadHash = await sha256Hex(normalizePayload({ teamName: a.teamName ?? null, golfers: a.golfers }));
         const mgmtHash = await sha256Hex(String(a.mgmtSecret));
+        const presentedSignupHash = a.signupSecret != null ? await sha256Hex(String(a.signupSecret)) : undefined;
         return Response.json(this.store.createRegistration({
-          idemKeyHash, payloadHash, mgmtHash,
-          teamName: a.teamName ?? null, golfers: a.golfers, now, forceWaitlist: !!a.forceWaitlist,
+          idemKeyHash, payloadHash, mgmtHash, teamName: a.teamName ?? null, golfers: a.golfers, now,
+          isStaff: !!a.isStaff, presentedSignupHash, forceWaitlist: !!a.forceWaitlist, overrideCapacity: !!a.overrideCapacity,
         }));
       }
       case "count": return Response.json({ n: this.store.countGolfers(a.status) });
+      case "counts": return Response.json(this.store.counts());
       case "list": return Response.json(this.store.listRegistrations({ limit: a.limit, afterCreatedAt: a.afterCreatedAt, afterId: a.afterId }));
       case "auth": return Response.json({ ok: this.store.authRegistration(a.regId, await sha256Hex(String(a.mgmtSecret))) });
       case "cancel": return Response.json({ changed: this.store.cancelRegistration(a.regId) });
-      case "claim.issue": return Response.json({ secret: await this.store.issueClaim(a.golferId, a.pid ?? null, now) });
+      case "promote": return Response.json(this.store.promoteRegistration(a.regId, { override: !!a.override }));
+      case "promoteNext": return Response.json(this.store.promoteNextFitting());
+      case "claim.issue": return Response.json(await this.store.issueClaim(a.golferId, a.pid ?? null, now));
       case "claim.revoke": this.store.revokeClaim(a.golferId); return Response.json({ ok: true });
       case "claim.redeem": return Response.json(await this.store.redeemClaim(a.golferId, String(a.secret || ""), now));
       case "purgeContact": return Response.json({ n: this.store.purgeContact() });
       case "purgeAll": this.store.purgeAll(); return Response.json({ ok: true });
       case "sweepIdem": this.store.sweepIdem(now); return Response.json({ ok: true });
-      // KV + SQL coexistence in ONE SQLite-backed DO (Condition 4): write the scoring-style KV `state`
-      // and read it back alongside SQL registration rows.
       case "kv.set": await this.ctx.storage.put("state", a.state); return Response.json({ ok: true });
       case "kv.get": return Response.json({ state: (await this.ctx.storage.get("state")) ?? null, golfers: this.store.countGolfers() });
       default: return Response.json({ error: "unknown_op" }, { status: 400 });
