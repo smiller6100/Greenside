@@ -299,3 +299,22 @@ defined and recorded with each result; revise upward when evidence establishes a
   918 non-browser + 48 browser, 0 failures (the three prior phase1 mock reset failures are resolved via a
   real-SQLite-backed mock, assertions preserved). Shotgun/tee-sheets/flights/divisions remain outstanding;
   payments remain separate and deferred.
+- 2026-12-11 — A.2h employee-workflow & UX refinement (demonstrated, sandbox/emulated). **Organizer
+  workflow** reworked end-to-end: a confirmed GROUP registration now **auto-forms a named playing group
+  with no staff action and no credential issued** (membership and scoring credentials are now separate
+  layers — registered golfer / playing-group membership / scoring-pass issuance / redeemed identity);
+  individuals pool; explicit, idempotent `place` / `issue-passes` / `revoke-pass` / `remove-member`
+  operations with move-preserves-credential and revoke-distinct-from-removal. The outing page now has
+  **one authoritative roster** (grouped + flat-list views, collapsible groups, search, unassigned pool,
+  per-golfer check-in / pass status / handicap / move / remove, group rename and bulk issue/print/check-in)
+  — the previously duplicated registration roster is behind progressive disclosure, duplicate stat tiles
+  and nonfunctional PLANNED sections are removed, and auto-formation is immediately apparent without
+  refresh or Auto-fill. Evidence: full regression **984 non-browser assertions, 0 failures** (incl. the
+  144-golfer/36-group end-to-end run); new auto-formation + decoupling suite **A.2h 26/26**; **axe-core
+  a11y of the staff outing views now clean (6/6, 0 material violations)** after labelling selects, naming
+  QR SVGs and correcting tile/badge/button contrast; **mobile + desktop walkthrough screenshots** of the
+  consolidated workflow captured against the real app via the committed `ux/walkthrough.mjs` harness.
+  **No ratings increased.** Mobile usability **remains 3/5**: the consolidated workflow and a clean a11y
+  audit are demonstrated, but **physical-device validation and a real-course pilot remain the open
+  acceptance requirements** before 4/5, and all GSS ratings stay capped below 5 pending that pilot.
+  Shotgun starts, tee sheets, flights and divisions remain outstanding; payments remain separate/deferred.
