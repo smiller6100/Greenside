@@ -46,6 +46,9 @@ run "stage_a2d recovery"           "node" worker/stage_a2d_recovery_test.mjs
 run "stage_a2d hcp math"           "node" worker/stage_a2d_hcp_math_test.mjs
 run "stage_a2e e2e (144/36)"       "node" worker/stage_a2e_e2e_test.mjs
 run "stage_a2e perf/reliability"   "node" worker/stage_a2e_perf_test.mjs
+run "stage_a2e formats-default"    "node" worker/stage_a2e_formats_test.mjs
+run "stage_a2e reset verify (real)" "node" worker/stage_a2e_reset_verify_test.mjs
+run "stage_a2e pilot security"     "node" worker/stage_a2e_pilot_security_test.mjs
 run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
 run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
 run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs

@@ -281,3 +281,9 @@ defined and recorded with each result; revise upward when evidence establishes a
   capabilities re-verified for Squabbit and Golf Genius (obs. 2026-12-11). All GSS ratings are sandbox-
   demonstrated, not production/real-device; capped below 5 pending a real-course pilot. A pre-existing
   live-scoring crash on org outings missing a scoring format was fixed (client guard + server default).
+- 2026-12-11 — Independent-review acknowledgements (A.2e ratings remain PROVISIONAL until independent
+  review): mobile usability stays **3/5, below the agreed 4/5 target** — physical-device validation and an
+  accessibility (a11y) audit are retained as **explicit acceptance requirements** to reach 4. Full
+  commercial outings are **not** classified complete while committed capabilities — shotgun starts, tee
+  sheets, flights and divisions — remain outstanding (all currently 0–1/5). Deferred payments are kept
+  **separate** from committed product capabilities and are not counted toward any rating.
