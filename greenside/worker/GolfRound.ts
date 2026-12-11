@@ -30,6 +30,8 @@ function groupOf(state: any, pid: string): string | null {
 
 // Live-position freshness (server-authoritative). A fix with no update within POS_STALE_MS is
 // treated as stale and purged by the DO alarm, so it expires even when no dashboard is open.
+const MAX_PLAYERS = 200;         // scoring-roster ceiling (36 foursomes + headroom)
+const MAX_GROUPS = 200;          // A2e-1 — supported playing-group count (≤ one per player)
 const POS_STALE_MS = 120000;     // 2 min: a stored fix older than this is stale and removed
 const POS_SWEEP_MS = 60000;      // alarm cadence while any fix is stored
 const POS_CLEAR_GUARD_MS = 5000; // after a clear, drop delayed/replayed fixes for this long
@@ -334,8 +336,16 @@ export class GolfRound implements DurableObject {
         const g = store.getGolfer(golferId);
         if (!g) return Response.json({ ok: false, error: "no-golfer" }, { status: 404, headers: nos });
         if (g.status !== "registered") return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: nos });
-        const group = b.group != null ? String(b.group).slice(0, 24) : undefined;
-        const override = !!b.override; // R2-F6 — staff may explicitly exceed the group-size cap
+        // A2e-1 — validate the group identifier: a playing group is a positive integer 1..MAX_GROUPS (no
+        // free-form labels), so it can never address an unbounded/absurd group. override is a STRICT boolean.
+        let group: string | undefined;
+        if (b.group != null && String(b.group) !== "") {
+          if (!/^\d{1,3}$/.test(String(b.group))) return Response.json({ ok: false, error: "bad-group" }, { status: 400, headers: nos });
+          const n = parseInt(String(b.group));
+          if (n < 1 || n > MAX_GROUPS) return Response.json({ ok: false, error: "bad-group", max: MAX_GROUPS }, { status: 400, headers: nos });
+          group = String(n);
+        }
+        const override = b.override === true; // strict boolean — a truthy string cannot override the cap
         // F3 — DETERMINISTIC pid derived from the (stable, unique) golferId. Two concurrent assigns of the
         // same golfer converge on the SAME pid (no duplicate/orphan); a re-assign after a crash/unassign
         // re-attaches the same pid (scores preserved). R2-F2: claim issuance + player upsert both run inside
@@ -345,12 +355,17 @@ export class GolfRound implements DurableObject {
         let outcome: any = null;
         const res = await this.mutateState(async (state) => {
           state.regManaged = true; // F5 — sticky
-          const already = state.players.some((p: any) => p.id === pid);
-          // R2-F6 — enforce the event group-size cap for a NEW placement into a target group (unless override)
-          if (!already && group != null) {
-            const cap = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
-            const inGroup = state.players.filter((p: any) => String(p.group ?? "") === group).length;
-            if (inGroup >= cap && !override) { outcome = { ok: false, error: "group-full", cap }; return; }
+          // A2e-1 — enforce the event group-size cap for a NEW placement OR a MOVE into a DIFFERENT group
+          // (excluding the player themselves), unless staff explicitly override. A move within the same
+          // group never trips the cap.
+          if (group != null) {
+            const cur = state.players.find((p: any) => p.id === pid);
+            const movingIntoDifferent = !cur || String(cur.group ?? "") !== group;
+            if (movingIntoDifferent) {
+              const cap = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
+              const inGroup = state.players.filter((p: any) => p.id !== pid && String(p.group ?? "") === group).length;
+              if (inGroup >= cap && !override) { outcome = { ok: false, error: "group-full", cap }; return; }
+            }
           }
           const issued = await store.issueClaim(golferId, pid, Date.now(), { adminKey: this.env.ADMIN_KEY, code: String(b.code || "") });
           if (!issued.ok) { outcome = { ok: false, error: issued.error }; return; }
@@ -361,7 +376,10 @@ export class GolfRound implements DurableObject {
           outcome = { ok: true, pid, gen: issued.gen, group: group ?? null, secret: issued.secret, deterministic: issued.deterministic };
         });
         if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
-        if (!outcome.ok) return Response.json(outcome, { status: outcome.error === "group-full" ? 409 : 409, headers: nos });
+        if (!outcome.ok) return Response.json(outcome, { status: 409, headers: nos });
+        // A2e-3 — if the roster write did not persist, do NOT report a completed assignment (the claim may
+        // have committed; a retry reconciles via fullyAssignedGolferIds).
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
         this.broadcast({ type: "state", state: res.state });
         return Response.json(outcome, { headers: nos });
       }
@@ -375,19 +393,27 @@ export class GolfRound implements DurableObject {
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         const golferId = String(b.golferId || "");
         const info = store.claimInfo(golferId);
-        // Idempotent: a missing claim, no pid, OR an already-revoked claim is treated as not-assigned, so a
-        // repeated unassign (or a retry after a lost response) is a harmless no-op (F3).
-        if (!info || !info.pid || info.revoked) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
+        if (!info || !info.pid) return Response.json({ ok: true, changed: false, note: "not-assigned" }, { headers: nos });
         const pid = info.pid;
-        store.revokeClaim(golferId);
-        await this.purgePlayer(pid); // revoke sk + clear GPS/markers so no further scoring/sharing
-        // Serialized (R2-F2): decide scored-vs-unscored and remove the empty slot against the LIVE state,
-        // so a concurrent score write is observed and never clobbered.
+        // A2e-3 — unassign must be as recoverable as assign. The "done" state is: claim revoked AND no sk AND
+        // the player either removed (unscored) or kept (scored). We compute that BEFORE short-circuiting, so
+        // a retry after a failed/partial unassign (e.g. the player-removal write was lost) still completes.
+        const skBefore = await this.ctx.storage.get<string>("sk:" + pid);
+        const stateNow = await this.ctx.storage.get<any>("state");
+        const onRoster0 = (stateNow?.players || []).some((p: any) => p.id === pid);
+        const scored0 = !!(stateNow?.scores?.[pid] && Object.keys(stateNow.scores[pid]).length);
+        if (info.revoked && !skBefore && (onRoster0 === scored0)) {
+          return Response.json({ ok: true, changed: false, note: "already-unassigned", scored: scored0 }, { headers: nos });
+        }
+        if (!info.revoked) store.revokeClaimRotate(golferId); // A2e-2 — revoke + bump generation + clear binding
+        await this.purgePlayer(pid); // idempotent: revoke sk + clear GPS/markers
+        // Serialized (R2-F2): decide scored-vs-unscored and remove the empty slot against the LIVE state.
         let scored = false;
         const res = await this.mutateState((state) => {
           scored = !!(state.scores?.[pid] && Object.keys(state.scores[pid]).length);
           if (!scored) state.players = (state.players || []).filter((p: any) => p.id !== pid);
         });
+        if (res && !res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos }); // A2e-3 — retry reconciles
         if (res) this.broadcast({ type: "state", state: res.state });
         this.broadcast({ type: "posClear", id: pid });
         return Response.json({ ok: true, changed: true, kept: scored, scored }, { headers: nos });
@@ -415,6 +441,7 @@ export class GolfRound implements DurableObject {
           }
         });
         if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos }); // A2e-3
         this.broadcast({ type: "state", state: res.state });
         return Response.json({ ok: true, set }, { headers: nos });
       }
@@ -426,10 +453,22 @@ export class GolfRound implements DurableObject {
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         const size = Math.max(1, Math.min(8, parseInt(b.size) || 0));
         if (!size) return Response.json({ ok: false, error: "bad-size" }, { status: 400, headers: nos });
-        const res = await this.mutateState((state) => { state.groupSize = size; });
+        const override = b.override === true; // strict boolean
+        let out: any = { ok: true, size };
+        // A2e-1 — reducing the group size BELOW an already-occupied group would leave that group oversized.
+        // Reject it unless staff explicitly record the exception (override), and report the current max.
+        const res = await this.mutateState((state) => {
+          const counts: Record<string, number> = {};
+          for (const p of state.players) { const gkey = String(p.group ?? ""); if (gkey) counts[gkey] = (counts[gkey] || 0) + 1; }
+          const maxOcc = Object.values(counts).reduce((m, n) => Math.max(m, n), 0);
+          if (size < maxOcc && !override) { out = { ok: false, error: "below-occupancy", maxOccupancy: maxOcc }; return; }
+          state.groupSize = size;
+        });
         if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!out.ok) return Response.json(out, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos }); // A2e-3
         this.broadcast({ type: "state", state: res.state });
-        return Response.json({ ok: true, size }, { headers: nos });
+        return Response.json(out, { headers: nos });
       }
 
       // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
@@ -455,9 +494,11 @@ export class GolfRound implements DurableObject {
           const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
           const toPlace: { golferId: string; name: string }[] = [];
           for (const reg of page.registrations) for (const gg of reg.golfers) if (!fully.has(gg.id)) toPlace.push({ golferId: gg.id, name: gg.name });
-          let placed = 0; const now = Date.now();
+          let placed = 0; let capped = false; const now = Date.now();
           for (const t of toPlace) {
             if (inCur >= cfgSize) { cursorGroup++; inCur = 0; }
+            // A2e-1 — never exceed the supported playing-group count or the roster ceiling.
+            if (cursorGroup > MAX_GROUPS || state.players.length >= MAX_PLAYERS) { capped = true; break; }
             const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic, idempotent
             const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
             if (!issued.ok) continue;
@@ -465,11 +506,12 @@ export class GolfRound implements DurableObject {
             state.players.push({ id: pid, name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(cursorGroup) }); // F4 — handicap unset
             inCur++; placed++;
           }
-          return { placed, groups: cursorGroup };
+          return { placed, groups: cursorGroup, capped };
         });
         if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos }); // A2e-3
         this.broadcast({ type: "state", state: res.state });
-        return Response.json({ ok: true, placed: res.result.placed, groups: res.result.groups, size: cfgSize }, { headers: nos });
+        return Response.json({ ok: true, placed: res.result.placed, groups: res.result.groups, size: cfgSize, capped: !!res.result.capped }, { headers: nos });
       }
 
       // Printable claim cards (staff): every current scoring assignment with its re-derived claim secret and
@@ -837,7 +879,7 @@ export class GolfRound implements DurableObject {
       // or staff assign), so enforcement persists after signup closes or rotates. Legacy org outings that
       // never used registration, and independent/casual rounds, are unchanged.
       if (state.regManaged && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
-      if (state.players.length >= 200) return; // 36 foursomes ceiling, with headroom
+      if (state.players.length >= MAX_PLAYERS) return; // roster ceiling (36 foursomes + headroom)
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
       if (!state.players.some((p: any) => p.id === id)) {
         state.players.push({ id, name, hcp, ...(grp ? { group: grp } : {}) });
@@ -1146,22 +1188,22 @@ export class GolfRound implements DurableObject {
   // roster mutation can NEVER overwrite a concurrent score with a stale snapshot, and two roster ops can
   // never interleave. The callback may be async (autofill awaits SQL + hashing). Returns the fresh state
   // (and the callback's value) for broadcasting AFTER the block. If there is no state, returns null.
-  async mutateState<T = void>(fn: (state: any) => Promise<T> | T): Promise<{ state: any; result: T } | null> {
+  async mutateState<T = void>(fn: (state: any) => Promise<T> | T): Promise<{ state: any; result: T; persisted: boolean } | null> {
     const run = async () => {
       const state = await this.ctx.storage.get<any>("state");
       if (!state) return null;
       state.players = state.players || [];
       const result = await fn(state);
-      // TEST-ONLY fault injection (R2-F2 evidence): env-gated — never active in production (TEST_MODE unset).
-      // Simulates a LOST KV write AFTER the SQL claim(s) have committed inside fn, so a test can then verify
-      // that the partial state (claims present, scoring players absent) is NOT treated as a completed
-      // assignment and is fully healed by a retry.
+      // TEST-ONLY fault injection (R2-F2/A2e-3 evidence): env-gated — never active in production (TEST_MODE
+      // unset). Simulates a LOST KV write AFTER the SQL claim(s) committed inside fn, and reports
+      // persisted:false so the CALLER returns a non-OK result (A2e-3: never report a completed assignment
+      // when the scoring roster was not persisted). The partial state is then fully healed by a retry.
       if ((this.env as any).TEST_MODE === "1" && (await this.ctx.storage.get<boolean>("__skipput"))) {
         await this.ctx.storage.delete("__skipput");
-        return { state, result, skipped: true } as any;
+        return { state, result, persisted: false };
       }
       await this.ctx.storage.put("state", state);
-      return { state, result };
+      return { state, result, persisted: true };
     };
     const bcw = (this.ctx as any).blockConcurrencyWhile;
     return typeof bcw === "function" ? await bcw.call(this.ctx, run) : await run();

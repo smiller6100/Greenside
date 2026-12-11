@@ -205,6 +205,26 @@ async function run() {
     ok(received(c.s, "pos", "A"), "R2-F3: other valid group members keep receiving precise GPS");
   }
 
+  // ---- A2e-4: credential-read overhead at a FULL FIELD (144 golfers / 36 groups of 4) ----
+  // Every mutating relay re-reads each recipient's live credential (R2-F3). Prove that cost stays bounded
+  // when a full field is connected and every golfer is actively sharing precise GPS to their group.
+  {
+    const ctx = makeRound();
+    const GROUPS = 36, PER = 4; const ids: string[] = []; const sock = new Map<string, any>();
+    for (let g = 1; g <= GROUPS; g++) for (let k = 0; k < PER; k++) { const id = `P${g}_${k}`; ids.push(id); const j = await join(ctx, id, String(g)); sock.set(id, j.s); await msg(ctx.ro, j.s, { type: "shareStart", id }); }
+    ok(ids.length === 144, "A2e-4: a full field of 144 golfers is connected and sharing");
+    for (const s of sock.values()) s._clear();
+    // one sender per group broadcasts a fix; time the whole sweep (36 relays, 3 live-credential reads each)
+    const senders = ids.filter((id) => id.endsWith("_0"));
+    const t0 = Date.now();
+    for (const id of senders) { const g = id.slice(1, id.indexOf("_")); await msg(ctx.ro, sock.get(id), { type: "pos", id, lat: 43 + Number(g) / 1000, lng: -88, hole: 1, gen: 1 }); }
+    const elapsed = Date.now() - t0;
+    // a group-mate of group 1's sender received the fix (relay still correct at full field)
+    ok(received(sock.get("P1_1"), "pos", "P1_0"), "A2e-4: precise GPS still relays correctly at full field");
+    ok(elapsed < 8000, `A2e-4: a full-field GPS sweep (36 relays w/ live credential re-reads) stays bounded (${elapsed}ms)`);
+    console.log(`  [perf] full-field GPS sweep: 36 relays across 144 connected golfers in ${elapsed}ms (${(elapsed / 36).toFixed(1)}ms/relay)`);
+  }
+
   // ---- F2: sharing generation (accept/reject, withdrawal, legacy bypass, re-enable) ----
   {
     const ctx = makeRound();

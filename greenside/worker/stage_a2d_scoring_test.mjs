@@ -37,6 +37,7 @@ async function wsRound(code, drive) {
 
 async function run() {
   console.log("Stage A.2d — full-worker scoring-integration tests");
+  const dev = (s) => `dev-${s}-${rnd(12)}`; // device recovery secret (F1)
   const A = await acct("Owner");
   const org = (await J(await post("/api/org/create", A, { name: "GC" }))).orgId;
   const M = await member(org, A, "manager");  // manageEvents + viewContact
@@ -131,10 +132,51 @@ async function run() {
   const wgolfer = (await J(await get(`/api/org/${org}/outing/${gc}/registrations?q=walk&limit=5`, M))).registrations[0].golfers[0].id;
   ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: wgolfer, group: "2" }))).ok, "R2-F6: a walk-in is assigned immediately (no retyping)");
 
+  // ===== A2e-1 — group-capacity on MOVES + validation + below-occupancy guard =====
+  // group gc has size 3, group 1 full (gq[0..2] + overridden gq[3] = 4). Move the walk-in (group 2) into
+  // full group 1 → refused unless override. (A move, not a new placement.)
+  const moveFull = await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: wgolfer, group: "1" }));
+  ok(moveFull.s === 409 && moveFull.error === "group-full", "A2e-1: MOVING an existing player into a full group is refused (cap enforced on moves)");
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: wgolfer, group: "1", override: true }))).ok, "A2e-1: a move into a full group succeeds with explicit override");
+  // invalid group identifiers rejected
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: gq[0], group: "abc" }))).s === 400, "A2e-1: a non-numeric group id is rejected");
+  ok((await J(await post(`/api/org/${org}/outing/${gc}/scoring/assign`, M, { golferId: gq[0], group: "9999" }))).s === 400, "A2e-1: an out-of-range group id is rejected");
+  // a truthy-string override does NOT bypass the cap (strict boolean)
+  const gc2 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Caps2", lat: 43, lng: -88 }))).code;
+  const glink2 = (await J(await post(`/api/org/${org}/outing/${gc2}/registration`, A, { rotate: true, patch: { mode: "individual", capacity: 10, collectEmail: "off" } }))).regLinkId;
+  for (const n of ["R1", "R2"]) await J(await post("/api/reg/signup", null, { regLinkId: glink2, idemKey: rnd(16), mgmtSecret: rnd(24), kind: "individual", golfers: [{ name: n }] }));
+  const rq = (await J(await get(`/api/org/${org}/outing/${gc2}/registrations?status=registered&limit=10`, A))).registrations.map((r) => r.golfers[0].id);
+  await J(await post(`/api/org/${org}/outing/${gc2}/scoring/set-group-size`, M, { size: 1 }));
+  await J(await post(`/api/org/${org}/outing/${gc2}/scoring/assign`, M, { golferId: rq[0], group: "1" }));
+  ok((await J(await post(`/api/org/${org}/outing/${gc2}/scoring/assign`, M, { golferId: rq[1], group: "1", override: "yes" }))).error === "group-full", "A2e-1: a truthy-string override does not bypass the cap (strict boolean)");
+  // reducing group size below an occupied group is refused unless override
+  await J(await post(`/api/org/${org}/outing/${gc2}/scoring/set-group-size`, M, { size: 4 }));
+  await J(await post(`/api/org/${org}/outing/${gc2}/scoring/assign`, M, { golferId: rq[1], group: "1" })); // group 1 now has 2
+  const shrink = await J(await post(`/api/org/${org}/outing/${gc2}/scoring/set-group-size`, M, { size: 1 }));
+  ok(shrink.s === 409 && shrink.error === "below-occupancy" && shrink.maxOccupancy === 2, "A2e-1: reducing group size below current occupancy is refused");
+  ok((await J(await post(`/api/org/${org}/outing/${gc2}/scoring/set-group-size`, M, { size: 1, override: true }))).ok, "A2e-1: shrinking below occupancy succeeds with explicit override");
+
+  // ===== A2e-2 — a revoked pass cannot resurrect via plain reassignment (generation bumped on unassign) ==
+  const gc3 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Revive", lat: 43, lng: -88 }))).code;
+  const glink3 = (await J(await post(`/api/org/${org}/outing/${gc3}/registration`, A, { rotate: true, patch: { mode: "individual", capacity: 10, collectEmail: "off" } }))).regLinkId;
+  const pub3 = (await J(await post("/api/reg/resolve", null, { regLinkId: glink3 }))).event.pub;
+  await J(await post("/api/reg/signup", null, { regLinkId: glink3, idemKey: rnd(16), mgmtSecret: rnd(24), kind: "individual", golfers: [{ name: "Rev" }] }));
+  const revG = (await J(await get(`/api/org/${org}/outing/${gc3}/registrations?status=registered&limit=5`, A))).registrations[0].golfers[0].id;
+  const revAsg = await J(await post(`/api/org/${org}/outing/${gc3}/scoring/assign`, M, { golferId: revG, group: "1" }));
+  const revCardOld = revAsg.secret;
+  await J(await post(`/api/org/${org}/outing/${gc3}/scoring/unassign`, M, { golferId: revG })); // revoke + bump gen
+  const revReasg = await J(await post(`/api/org/${org}/outing/${gc3}/scoring/assign`, M, { golferId: revG, group: "1" }));
+  ok(revReasg.ok && revReasg.secret !== revCardOld, "A2e-2: a re-assign after unassign issues a NEW-generation pass secret");
+  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub: pub3, golferId: revG, secret: revCardOld, recovery: dev("rev-old") }))).reason === "bad_secret", "A2e-2: the OLD (revoked) card cannot redeem after reassignment — no resurrection");
+  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub: pub3, golferId: revG, secret: revReasg.secret, recovery: dev("rev-new") }))).ok, "A2e-2: only the NEW-generation card redeems");
+  // reissuing a CANCELLED golfer is rejected (eligibility rechecked)
+  const cancelReg = (await J(await get(`/api/org/${org}/outing/${gc3}/registrations?q=rev&limit=5`, M))).registrations[0];
+  await J(await post(`/api/org/${org}/outing/${gc3}/registrations`, M, { action: "cancel", regId: cancelReg.id }));
+  ok((await J(await post(`/api/org/${org}/outing/${gc3}/scoring/reissue`, M, { golferId: revG, confirm: true }))).error === "not_eligible", "A2e-2: reissuing a cancelled golfer's pass is refused (eligibility revalidated)");
+
   // ===== public claim redemption (atomic + recoverable + mint-once) =====
   const badSecret = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Amy, secret: "wrong", recovery: "dev-probe-aaaaaaaaaaaaaaaa" }));
   // F1 — client-bound redemption. A device sends the claim secret AND a device recovery secret.
-  const dev = (s) => `dev-${s}-${rnd(12)}`;
   ok(badSecret.s === 403 && badSecret.reason === "bad_secret", "wrong claim secret rejected");
   const crossSecret = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Ben, secret: asgAmy2.secret, recovery: dev("x") }));
   ok(crossSecret.s === 403, "Amy's secret cannot redeem Ben's slot");
@@ -190,7 +232,7 @@ async function run() {
   const leaked = inboxE.filter((m) => m.type === "state").pop();
   ok(!(leaked?.state?.scores?.[asgBen.pid]?.["7"]), "F5: an unverified socket cannot score an assigned slot on a managed outing");
   const benDev = dev("ben");
-  const benStill = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Ben, secret: asgBen.secret, recovery: benDev }));
+  const benStill = await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gById.Ben, secret: asgBen2.secret, recovery: benDev }));
   ok(benStill.ok && benStill.pid === asgBen.pid, "Ben's assigned slot is intact after the bypass attempt");
 
   // ===== check-in grants NO scoring credential =====
@@ -217,7 +259,7 @@ async function run() {
     ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben }))).error === "confirm-required", "R2-F5: reissuing a claimed pass needs confirmation (revokes an active device)");
     // staff reissue Ben (lost device, confirmed): new pass secret + rotated sk + live socket invalidated
     const reBen = await J(await post(`/api/org/${org}/outing/${code}/scoring/reissue`, M, { golferId: gById.Ben, confirm: true }));
-    ok(reBen.ok && reBen.rotated === true && reBen.wasClaimed === true && reBen.secret !== asgBen.secret, "F2: reissue mints a new pass secret and rotates Ben's credential");
+    ok(reBen.ok && reBen.rotated === true && reBen.wasClaimed === true && reBen.secret !== asgBen2.secret, "F2: reissue mints a new pass secret and rotates Ben's credential");
     await sleep(30);
     ok(inbox.some((m) => m.type === "credentialRevoked" && m.pid === asgBen.pid), "F2: the live socket is told its credential was revoked");
     // the SAME socket now tries to score again → refused (verified flag cleared); old score intact, new not recorded

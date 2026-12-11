@@ -756,6 +756,12 @@ export class RegStore {
   revokeClaim(golferId: RowId): void {
     this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET revoked=1 WHERE golfer_id=?1", golferId); });
   }
+  // A2e-2 — revoke AND advance the generation + clear the device binding. Used by unassign so a revoked pass
+  // can NEVER become valid again through an ordinary re-assign: the re-assign writes the NEW generation's
+  // secret, and the OLD printed card (old generation) can no longer redeem. A fresh device must re-bind.
+  revokeClaimRotate(golferId: RowId): void {
+    this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET revoked=1, gen=gen+1, bound_hash=NULL, used=0, used_at=NULL WHERE golfer_id=?1", golferId); });
+  }
   // Single golfer + its registration status (for assignment: read the name without retyping, A.2d #3).
   getGolfer(golferId: RowId): { id: RowId; regId: RowId; name: string; status: RegStatus } | null {
     const r = this.sql.exec("SELECT g.id AS id, g.reg_id AS reg_id, g.name AS name, reg.status AS status FROM golfer g JOIN registration reg ON reg.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
@@ -795,8 +801,12 @@ export class RegStore {
       const hash = await sha256Hex(secret);
       let result: { ok: true; secret: string; gen: number; deterministic: boolean; pid: string | null } | { ok: false; error: "not_found" | "not_eligible" | "conflict" } | { retry: true } = { retry: true };
       this.storage.transactionSync(() => {
-        const c = this.sql.exec("SELECT pid, gen FROM claim WHERE golfer_id=?1", golferId).toArray()[0] as any;
+        // A2e-2 — revalidate ELIGIBILITY + generation at the write boundary (not just generation). A
+        // concurrent cancellation (registration no longer 'registered') must NOT be undone by a stale
+        // reissue that would un-revoke the claim and resurrect a cancelled golfer's pass.
+        const c = this.sql.exec("SELECT c.pid AS pid, c.gen AS gen, r.status AS status FROM claim c JOIN registration r ON r.id=c.reg_id WHERE c.golfer_id=?1", golferId).toArray()[0] as any;
         if (!c) { result = { ok: false, error: "not_found" }; return; }
+        if (c.status !== "registered") { result = { ok: false, error: "not_eligible" }; return; } // cancelled meanwhile
         if (Number(c.gen || 1) !== baseGen) { result = { retry: true }; return; } // concurrent change → retry
         this.sql.exec("UPDATE claim SET secret_hash=?2, gen=?3, bound_hash=NULL, used=0, used_at=NULL, revoked=0 WHERE golfer_id=?1", golferId, hash, gen);
         result = { ok: true, secret, gen, deterministic, pid: c.pid ?? null };
