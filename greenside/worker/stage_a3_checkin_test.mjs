@@ -103,20 +103,16 @@ async function run() {
     ok(m && !m.pass.issued, "6: a checked-in golfer still has NO issued scoring pass");
   }
 
-  // ---- 7) "enter": the outing group-scoring handoff mints a per-pid credential + returns the code ----
+  // ---- 7) Contract E: check-in grants NO scoring. The legacy "enter" bypass is removed. ----
   {
     const v = await J(await gci(org, pub, { group: "1" }));
     const g0 = v.golfers[0];
     const e = await J(await gci(org, pub, { group: "1", action: "enter", golferId: g0.golferId }));
-    ok(e.ok && e.enter && e.sk && e.pid && e.code && e.group === "1", "7: enter returns {sk, pid, code, group} for a group member");
-    // mint-once: entering again yields the SAME sk (never a second credential)
-    const e2 = await J(await gci(org, pub, { group: "1", action: "enter", golferId: g0.golferId }));
-    ok(e2.ok && e2.sk === e.sk && e2.pid === e.pid, "7: enter is mint-once — same credential on repeat");
-    // a non-member of the group cannot enter it
-    const other = (await scoring(owner, org, code)).members.find((m) => m.group === "2");
-    ok((await J(await gci(org, pub, { group: "1", action: "enter", golferId: other.golferId }))).error === "not-in-group", "7: a non-member can't enter the group's scorecard");
-    // a bad pub can't mint a credential
-    ok((await J(await gci(org, "deadbeefdeadbeef", { group: "1", action: "enter", golferId: g0.golferId }))).s === 404, "7: an unknown pub yields no credential");
+    ok(e.s === 403 && e.error === "scoring-requires-claim", "7: check-in 'enter' is refused (scoring requires a secure claim)");
+    ok(!e.sk && !e.code && !e.enter && !e.pid, "7: no sk, no code, no pid, no enter flag leaks from check-in");
+    // check-in itself still records presence (older clients fail safe: presence, never a credential)
+    const c = await J(await gci(org, pub, { group: "1", action: "checkin", golferId: g0.golferId, checkedIn: true }));
+    ok(c.ok && c.golfers.find((x) => x.golferId === g0.golferId).checkedIn === true, "7: check-in still records presence");
   }
 
   console.log(`A.3 Phase 2: ${pass} passed, ${fail} failed`);

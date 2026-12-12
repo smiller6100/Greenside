@@ -20,7 +20,7 @@ export default function GroupCheckin() {
   const [state, setState] = useState<"loading" | "ok" | "notfound" | "error">("loading");
   const [busy, setBusy] = useState<string | null>(null);
   const [meId, setMeId] = useState<string | null>(null); // the golfer this phone most recently checked in = "me"
-  const [entering, setEntering] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -56,29 +56,11 @@ export default function GroupCheckin() {
     setBusy(null);
   };
 
-  // Open the group's shared scorecard (the GSS single-round platform). Mints the group-scoped scoring
-  // credential for a group member and launches #/r/<code>-<group> — from there it resumes like any round
-  // (Home screen, hamburger -> Rounds) while the outing is live. A verified member can score the whole
-  // group, so the device enters as whoever this phone checked in (else the first group member).
+  // A.3 Phase A — Contract E: check-in NO LONGER opens scoring. Check-in records presence only; scoring
+  // access requires a separate secure claim (a personal scoring invitation or a staff-assisted claim),
+  // built in the next Phase A increment. This button fails safe: it never mints a credential.
   const openScorecard = async () => {
-    setEntering(true);
-    const id = meId || golfers.find((x) => x.checkedIn)?.golferId || golfers[0]?.golferId;
-    if (!id) { setEntering(false); return; }
-    const res = await call({ action: "enter", golferId: id });
-    if (!mounted.current) return;
-    if (res && res.d.ok && res.d.code) {
-      const { code, pid, sk, group } = res.d;
-      try {
-        localStorage.setItem(`gs:me:${code}`, pid);
-        localStorage.setItem(`gs:claimed:${code}`, "1");
-        localStorage.setItem(`gs:sk:${code}:${pid}`, sk);
-        // remember the group check-in locator so the scorecard can show a "share with your group" QR
-        if (p) localStorage.setItem(`gs:gci:${code}`, `${p.orgId}~${p.pub}`);
-      } catch { /* storage unavailable — scoring still works for this session */ }
-      location.hash = `#/r/${code}` + (group ? `-${group}` : "");
-    } else {
-      setEntering(false);
-    }
+    setNotice("You're checked in. Scoring opens from your personal scoring invitation — ask your organizer if you don't have it yet.");
   };
 
   if (!p || state === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> This check-in link isn't active. Please ask the starter or pro shop for help.</div></div>;
@@ -105,10 +87,11 @@ export default function GroupCheckin() {
           ))}
         </div>
         <div className="gci-foot">{inCount} of {golfers.length} checked in</div>
-        <button className="gci-open" disabled={entering || golfers.length === 0} onClick={openScorecard}>
-          {entering ? "Opening scorecard…" : "Open group scorecard"} <ChevronRight size={18} />
+        <button className="gci-open" disabled={golfers.length === 0} onClick={openScorecard}>
+          Open group scorecard <ChevronRight size={18} />
         </button>
-        <p className="gci-hint">Opens your group's shared scorecard. You can get back to it anytime from the app's home screen while the outing is live.</p>
+        {notice && <p className="gci-notice">{notice}</p>}
+        <p className="gci-hint">Check-in records that you've arrived. Your scorecard opens from your personal scoring invitation.</p>
       </div>
     </div>
   );

@@ -190,14 +190,12 @@ export class GolfRound implements DurableObject {
         // deliberately scoped to OUTINGS only; the per-player pass path other round types rely on is
         // untouched. A verified member can score the whole group (scramble team ball or any member's ball),
         // so the device may enter as any member of the group.
+        // A.3 Phase A — Contract E: the check-in "enter"-to-credential bypass is REMOVED. Check-in NEVER
+        // grants scoring. Scoring access now requires a separate secure claim (a slot-specific personal
+        // invitation, a legacy pass, or a staff-assisted claim). Older clients that still call "enter" fail
+        // safe: they receive an explicit refusal, no credential and no scoring code.
         if (b.action === "enter") {
-          const golferId = String(b.golferId || "");
-          const player = (state.players || []).find((p: any) => String(p.group ?? "") === g && String(p.gid) === golferId);
-          if (!golferId || !player) return Response.json({ ok: false, error: "not-in-group" }, { status: 404, headers: ncs });
-          const pid = String(player.id);
-          let sk = await this.ctx.storage.get<string>("sk:" + pid);
-          if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await this.ctx.storage.put("sk:" + pid, sk); } // mint-once
-          return Response.json({ ok: true, enter: true, pid, sk, name: player.name, group: g, courseName: state?.courseName || null, outingName: state?.name || null }, { headers: ncs });
+          return Response.json({ ok: false, error: "scoring-requires-claim" }, { status: 403, headers: ncs });
         }
         const reg = new Map<string, { name: string; checkedIn: boolean }>();
         for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations)
@@ -1261,6 +1259,10 @@ export class GolfRound implements DurableObject {
       // manual-add path (coordOK) for last-minute additions. `regManaged` is sticky (set when signup opens
       // or staff assign), so enforcement persists after signup closes or rotates. Legacy org outings that
       // never used registration, and independent/casual rounds, are unchanged.
+      // Registration-backed (course-managed) outings refuse anonymous self-join scoring: regManaged is
+      // sticky from the moment signup/registration opens, so these always require a secure claim. Casual and
+      // unmanaged rounds keep normal self-join. The coordinator (organizer) is unaffected. (The real
+      // check-in-to-credential bypass was the group-checkin "enter" action, removed in Contract E above.)
       if (state.regManaged && !coordOK) { try { ws.send(JSON.stringify({ type: "joinRefused", reason: "managed-outing" })); } catch { /* */ } return; }
       if (state.players.length >= MAX_PLAYERS) return; // roster ceiling (36 foursomes + headroom)
       const hcp = Math.max(0, Math.min(54, parseInt(data.hcp) || 0));
