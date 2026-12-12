@@ -52,7 +52,7 @@ function staffForward(src: any, allow: readonly string[], trusted: Record<string
 }
 // Fields the registration/scoring DO handlers legitimately read from the client.
 const REG_MUTATE_FIELDS = ["action", "regId", "golferId", "teamName", "name", "email", "phone", "checkedIn", "override", "forceWaitlist", "opId", "golfers", "kind", "patch"] as const;
-const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name"] as const;
+const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all"] as const;
 const IMPORT_FIELDS = ["rows", "commit", "importId", "includeGroups"] as const;
 
 async function accountAuth(env: Env, request: Request): Promise<{ id: string; secret: string; stub: DurableObjectStub } | null> {

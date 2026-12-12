@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban } from "lucide-react";
+import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
 // Stage A.2h — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
@@ -98,13 +98,16 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
   const regAction = useCallback(async (body: any): Promise<any> => {
     setBusy(true);
+    const seq = seqRef.current; const key = ctxKey();
     try {
       const r = await fetch(`/api/org/${orgId}/outing/${code}/registrations`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (seq !== seqRef.current || key !== ctxKey() || !mountedRef.current) return null;
+      if (r.status === 401 || r.status === 403) { clearPrivileged(); setLoadState("denied"); return null; } // permission revoked
       const d: any = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) { flash(d.error ? labelErr(d.error) : "That didn't work."); return null; }
       return d;
     } catch { flash("Network error."); return null; } finally { if (mountedRef.current) setBusy(false); }
-  }, [orgId, code]);
+  }, [orgId, code, clearPrivileged]);
 
   // ----- derived -----
   const groupKeys = Array.from(new Set(members.map((m) => m.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
@@ -127,6 +130,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   };
   const removeMember = async (m: Member) => { const d = await op("remove-member", { golferId: m.golferId }); if (d && d.ok) { flash("Moved to unassigned."); load(); } };
   const revokePass = async (m: Member) => { if (!confirm(`Revoke ${m.name}'s scoring pass? They stay in the group but lose scoring access.`)) return; const d = await op("revoke-pass", { golferId: m.golferId }); if (d && d.ok) { flash("Pass revoked."); load(); } };
+  const reissuePass = async (m: Member) => { if (!confirm(`Reissue ${m.name}'s pass? Their current device is locked out and they rescan the new pass.`)) return; const d = await op("reissue", { golferId: m.golferId, code }); if (d && d.ok) { flash(d.rotated ? "Pass reissued — old device locked out." : "New pass issued."); load(); } };
   const issuePasses = async (scope: any, label: string) => { const d = await op("issue-passes", { ...scope, code }); if (d && d.ok) { flash(d.issued ? `Issued ${d.issued} pass${d.issued === 1 ? "" : "es"} (${label}).` : `Everyone in ${label} already has a pass.`); load(); } };
   const doAutofill = async () => { setConfirmFill(false); const d = await op("autofill-groups", { size: groupSize, confirm: true, code }); if (d && d.ok) { flash(`Placed ${d.placed} into ${d.groups} group${d.groups === 1 ? "" : "s"}.`); load(); } };
   const printPasses = async () => { const need = members.filter((m) => !m.pass.issued).length; if (need) await op("issue-passes", { all: true, code }); const d = await op("claim-cards", {}); if (d && d.ok) setCards({ cards: d.cards || [], pub: d.pub, outingName: d.outingName, courseName: d.courseName }); };
@@ -157,6 +161,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
         <input className="sa-hcp" inputMode="decimal" placeholder={m.hcpSet ? String(m.hcp) : "hcp"} aria-label={`Handicap for ${m.name}`} value={hcpInput[m.golferId || ""] ?? ""} onChange={(e) => setHcpInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 4) }))} onKeyDown={(e) => { if (e.key === "Enter") setHcp(m.golferId || ""); }} />
         {(hcpInput[m.golferId || ""] ?? "") !== "" && <button className="rm-ic" disabled={busy} aria-label="Save handicap" title="Save handicap" onClick={() => setHcp(m.golferId || "")}><Check size={16} /></button>}
         <input className="sa-grp" inputMode="numeric" placeholder={m.group || "grp"} aria-label={`Move ${m.name} to group`} value={placeInput[m.golferId || ""] ?? ""} onChange={(e) => setPlaceInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} onKeyDown={(e) => { if (e.key === "Enter" && m.golferId) placeGolfer(m.golferId); }} title="Move to another group" />
+        {m.pass.bound && <button className="rm-ic" disabled={busy} aria-label={`Reissue ${m.name}'s pass (lost device)`} title="Reissue pass (lost device)" onClick={() => reissuePass(m)}><RefreshCw size={15} /></button>}
         {m.pass.issued && !m.pass.revoked ? <button className="rm-ic danger" disabled={busy} aria-label={`Revoke ${m.name}'s pass`} title="Revoke scoring pass" onClick={() => revokePass(m)}><Ban size={15} /></button>
           : <button className="rm-ic danger" disabled={busy} aria-label={`Remove ${m.name} from group`} title="Move to unassigned" onClick={() => removeMember(m)}><X size={16} /></button>}
       </span>)}

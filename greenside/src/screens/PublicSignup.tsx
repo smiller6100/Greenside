@@ -199,6 +199,9 @@ export default function PublicSignup() {
       if (route.mode === "signup") safeSet(lsKey(route.link), JSON.stringify(next));
       safeSet(lsKey(event.pub), JSON.stringify({ orgId: event.orgId, pub: event.pub, mgmtSecret: held.mgmtSecret }));
       setStored(next); setView("done");
+      // Re-resolve so capacity/spots reflect AUTHORITATIVE current state after this signup, not the
+      // pre-submission snapshot (handles concurrent signups / waitlist promotion).
+      if (route.mode === "signup") { try { const rr = await fetch("/api/reg/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ regLinkId: (route as any).link }) }); const rd = await rr.json(); if (rd.ok && rd.event) setEvent(rd.event); } catch { /* keep prior view */ } }
     } catch { setFormErr("Network error — your details were saved; please try again."); }
     setSubmitting(false);
   }, [event, cfg, golfers, teamName, effKind, route]);
