@@ -131,6 +131,19 @@ async function run() {
     ok((await scoring(owner, org, code)).members.find((x) => x.golferId === g0).own === "claimed", "10: slot is now Claimed by the attached account");
   }
 
+  // ---- 11) account-aware group check-in view: own slot "mine", others claimed "taken", no id leak ----
+  {
+    const Gv = await mkAccount("Viewer");
+    const g2 = sc0.members[2].golferId, g3 = sc0.members[3].golferId;
+    await J(await sx(owner, org, code, "claim-slot", { golferId: g2, accountId: Gv.id }));
+    const v = await J(await post(`/api/reg/group-checkin`, Gv, { orgId: org, pub, group: "1" }));
+    const row = (id) => v.golfers.find((x) => x.golferId === id);
+    ok(row(g2).mine === true && row(g2).taken === true, "11: the viewer's own slot shows mine + taken");
+    ok(row(g0).taken === true && row(g0).mine === false, "11: another account's claimed slot shows taken, not mine");
+    ok(row(g3).taken === false && row(g3).mine === false, "11: an open slot shows neither taken nor mine");
+    ok(JSON.stringify(v).indexOf(Gv.id) === -1, "11: no account id leaks in the public check-in view");
+  }
+
   console.log(`A.3 Phase A identity: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);

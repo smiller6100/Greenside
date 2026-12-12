@@ -1975,7 +1975,10 @@ export default {
       // (including a legacy "enter") is treated as a view / refused downstream. The scoring code is NEVER
       // handed back here — scoring now requires a separate secure claim, not check-in.
       const action = b.action === "checkin" ? "checkin" : (b.action === "enter" ? "enter" : "view");
-      const rr = await grStub.fetch("https://do/reg/group-checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ group: b.group, action, golferId: b.golferId, checkedIn: b.checkedIn === true }) });
+      // Optional account recognition: if the viewer is signed in, their verified accountId is passed so the
+      // view can mark "mine" (their own slot). No account is required to check in.
+      const viewer = await accountAuth(env, request);
+      const rr = await grStub.fetch("https://do/reg/group-checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ group: b.group, action, golferId: b.golferId, checkedIn: b.checkedIn === true, viewerAccountId: viewer ? viewer.id : "" }) });
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 

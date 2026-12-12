@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Flag, MapPin, Check, AlertTriangle, ChevronRight } from "lucide-react";
+import { Flag, MapPin, Check, AlertTriangle, ChevronRight, User } from "lucide-react";
+import { getAccount, authHeaders } from "../lib/account";
 
 // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR (#/gci/<orgId>/<pub>/<group>), sees
 // their foursome, and taps their name to check in. One person can check in the whole group. No login, no
 // scoring access — this only flips the registration check-in flag via the public, membership-scoped route.
 
-interface G { golferId: string; name: string; checkedIn: boolean }
+interface G { golferId: string; name: string; checkedIn: boolean; taken?: boolean; mine?: boolean }
 
 function parseHash() {
   const m = location.hash.match(/^#\/gci\/([^/]+)\/([^/]+)\/(\d{1,3})/);
@@ -27,7 +28,8 @@ export default function GroupCheckin() {
   const call = useCallback(async (body: any): Promise<{ s: number; d: any } | null> => {
     if (!p) return null;
     try {
-      const r = await fetch(`/api/reg/group-checkin`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: p.orgId, pub: p.pub, group: p.group, ...body }) });
+      // account headers (when signed in) let the view mark the golfer's own slot ("mine"); no account needed to check in
+      const r = await fetch(`/api/reg/group-checkin`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: p.orgId, pub: p.pub, group: p.group, ...body }) });
       const d: any = await r.json().catch(() => ({}));
       return { s: r.status, d };
     } catch { return null; }
@@ -63,6 +65,21 @@ export default function GroupCheckin() {
     setNotice("You're checked in. Scoring opens from your personal scoring invitation — ask your organizer if you don't have it yet.");
   };
 
+  // A signed-in golfer links their account to their slot ("that's me"). Candidate identification -> pending;
+  // final ownership is confirmed by their personal invitation or staff approval. No scoring is granted here.
+  const signedIn = !!getAccount();
+  const iOwnOne = golfers.some((g) => g.mine);
+  const claimMine = async (g: G) => {
+    setBusy(g.golferId);
+    try {
+      const r = await fetch(`/api/reg/link`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: p!.orgId, pub: p!.pub, golferId: g.golferId, action: "select" }) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!mounted.current) return;
+      if (d.ok) { setNotice(`Got it — we've noted you as ${g.name}. Your spot is confirmed when you open your scoring invitation.`); load(); }
+      else setNotice(d.error === "account_has_slot" ? "You're already linked to a spot in this outing." : d.error === "slot_taken" ? "That spot is already taken — check with your organizer." : "Couldn't link that spot just now.");
+    } catch { /* */ } finally { if (mounted.current) setBusy(null); }
+  };
+
   if (!p || state === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> This check-in link isn't active. Please ask the starter or pro shop for help.</div></div>;
   if (state === "loading") return <div className="gci-wrap"><div className="gci-card gci-note">Loading your group…</div></div>;
   if (state === "error") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> Couldn't load right now. <button className="gci-retry" onClick={load}>Try again</button></div></div>;
@@ -77,13 +94,17 @@ export default function GroupCheckin() {
           <div className="gci-sub">{meta?.outingName}{meta?.courseName ? ` · ${meta.courseName}` : ""}</div>
           {meta?.start && <div className="gci-start"><MapPin size={13} /> Starts on hole {meta.start}</div>}
         </div>
+        <p className="gci-signin">{signedIn ? <><User size={13} /> Signed in as {getAccount()?.name || "your account"}</> : <>Not signed in — your scores save to this device</>}</p>
         <p className="gci-instruct">Tap your name to check in — you can check in your whole group.</p>
         <div className="gci-list">
           {golfers.map((g) => (
-            <button key={g.golferId} className={"gci-row " + (g.checkedIn ? "in" : "")} disabled={busy === g.golferId} onClick={() => toggle(g)} aria-pressed={g.checkedIn}>
-              <span className="gci-name">{g.name}</span>
-              <span className="gci-pill">{g.checkedIn ? <><Check size={15} /> Checked in</> : "Tap to check in"}</span>
-            </button>
+            <div key={g.golferId} className={"gci-row " + (g.checkedIn ? "in" : "")}>
+              <span className="gci-left">
+                <span className="gci-name">{g.name}{g.mine && <span className="gci-you">You</span>}{g.taken && !g.mine && <span className="gci-taken">taken</span>}</span>
+                {signedIn && !g.mine && !g.taken && !iOwnOne && <button className="gci-me" disabled={busy === g.golferId} onClick={() => claimMine(g)}><User size={12} /> This is me</button>}
+              </span>
+              <button className="gci-ci" disabled={busy === g.golferId} onClick={() => toggle(g)} aria-pressed={g.checkedIn}>{g.checkedIn ? <><Check size={15} /> Checked in</> : "Check in"}</button>
+            </div>
           ))}
         </div>
         <div className="gci-foot">{inCount} of {golfers.length} checked in</div>

@@ -200,8 +200,15 @@ export class GolfRound implements DurableObject {
         const reg = new Map<string, { name: string; checkedIn: boolean }>();
         for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations)
           for (const gg of r.golfers) reg.set(String(gg.id), { name: String(gg.name), checkedIn: String(gg.checkin || "none") === "checkedin" });
+        // A.3 Phase A — account-aware view. "taken" = the slot is claimed or a guest (so a golfer sees which
+        // spots are free); it leaks no account identity. "mine" is set only for the slot owned by the
+        // Worker-verified viewer account (b.viewerAccountId), so a returning golfer resumes directly.
+        const viewer = String(b.viewerAccountId || "");
         const golfers = (state.players || []).filter((p: any) => String(p.group ?? "") === g && p.gid)
-          .map((p: any) => ({ golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn }));
+          .map((p: any) => {
+            const own = store.ownershipOf(String(p.gid));
+            return { golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn, taken: !!own && (own.state === "claimed" || own.state === "guest"), mine: !!(viewer && own && own.accountId === viewer) };
+          });
         if (!golfers.length) return Response.json({ ok: false, error: "empty-group" }, { status: 404, headers: ncs });
         return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, groupLabel: (state?.groupNames && state.groupNames[g]) || `Group ${g}`, groupNum: g, start: (state?.groupStarts && state.groupStarts[g]) || null, golfers }, { headers: ncs });
       }
