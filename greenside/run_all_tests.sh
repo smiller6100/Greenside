@@ -61,6 +61,7 @@ run "stage_a2h corrections"         "node" worker/stage_a2h_corrections_test.mjs
 run "stage_a3 grouping foundations" "node" worker/stage_a3_groups_test.mjs
 run "stage_a3 group check-in (QR)"   "node" worker/stage_a3_checkin_test.mjs
 run "stage_a3 identity (ownership)"  "node" worker/stage_a3_identity_test.mjs
+run "stage_a3 field scale (144/36)"  "node" worker/stage_a3_scale_test.mjs
 run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
 run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
 run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
