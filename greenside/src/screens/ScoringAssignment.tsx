@@ -1,25 +1,32 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw } from "lucide-react";
+import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
-// Stage A.2h — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
-// auto-formed playing groups (membership), an unassigned pool, check-in, handicaps and scoring-pass status
-// — grouped or as a flat list. Playing-group MEMBERSHIP is separate from CREDENTIALS: a group auto-forms
-// with no pass; staff issue/print passes explicitly, and revoke is distinct from removal.
+// Stage A.3 — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
+// auto-formed playing groups (membership), an unassigned pool, check-in, handicaps and scoring-pass status.
+// Each expanded group is a tabbed card: Check-in / Contact / Details. Playing-group MEMBERSHIP is separate
+// from CREDENTIALS: a group auto-forms with no pass; staff issue/print passes explicitly, and revoke is
+// distinct from removal. Starting holes (shotgun) and handicap collection are per-outing settings.
 
 interface Pass { issued: boolean; bound: boolean; revoked: boolean }
 interface Member { pid: string; golferId: string | null; name: string; group: string | null; hcp: number | null; hcpSet: boolean; scored: boolean; src: string; pass: Pass }
 interface PoolGolfer { golferId: string; name: string; kind: string; teamName: string | null; regId: string }
+interface Contact { email: string | null; phone: string | null }
+type Tab = "checkin" | "contact" | "details";
 
 export default function ScoringAssignment({ orgId, code }: { orgId: string; code: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [pool, setPool] = useState<PoolGolfer[]>([]);
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
+  const [groupStarts, setGroupStarts] = useState<Record<string, string>>({});
+  const [collectHcp, setCollectHcp] = useState(true);
   const [checkin, setCheckin] = useState<Record<string, string>>({});
+  const [contact, setContact] = useState<Record<string, Contact>>({});
   const [counts, setCounts] = useState<{ registered: number; checkedIn: number }>({ registered: 0, checkedIn: 0 });
   const [canManage, setCanManage] = useState(false);
   const [canBoard, setCanBoard] = useState(false);
+  const [canContact, setCanContact] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ok" | "denied" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -27,8 +34,10 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [view, setView] = useState<"groups" | "list">("groups");
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [tab, setTab] = useState<Record<string, Tab>>({});
   const [placeInput, setPlaceInput] = useState<Record<string, string>>({});
   const [hcpInput, setHcpInput] = useState<Record<string, string>>({});
+  const [startInput, setStartInput] = useState<Record<string, string>>({});
   const [nameEdit, setNameEdit] = useState<Record<string, string>>({});
   const [editingName, setEditingName] = useState<string | null>(null);
   const [confirmFill, setConfirmFill] = useState(false);
@@ -42,8 +51,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
   // R2-F4 — scrub ALL privileged + sensitive state on any denial / account / event change.
   const clearPrivileged = useCallback(() => {
-    setMembers([]); setPool([]); setGroupNames({}); setCheckin({}); setCounts({ registered: 0, checkedIn: 0 });
-    setCanManage(false); setCanBoard(false); setCards(null); setHcpInput({}); setPlaceInput({});
+    setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
+    setCanManage(false); setCanBoard(false); setCanContact(false); setCards(null); setHcpInput({}); setPlaceInput({}); setStartInput({});
     setNameEdit({}); setEditingName(null); setConfirmFill(false);
   }, []);
   const ctxKey = () => `${getAccount()?.id || ""}|${orgId}|${code}`;
@@ -63,14 +72,16 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setMembers(sd.members || []);
       setPool(sd.pool || []);
       setGroupNames(sd.groupNames || {});
+      setGroupStarts(sd.groupStarts || {});
+      setCollectHcp(sd.collectHcp !== false);
       setCanManage(!!sd.canManage);
       if (sd.groupSize) setGroupSize(sd.groupSize);
       if (!sd.canManage) setCards(null);
-      // registration-side status: check-in per golfer + authoritative counts + board permission
-      const ci: Record<string, string> = {};
-      for (const r of (rd.registrations || [])) for (const g of r.golfers) ci[g.id] = g.checkin || "none";
-      setCheckin(ci);
-      setCanBoard(!!rd.canBoard);
+      // registration-side status: check-in + contact per golfer + authoritative counts + board permission
+      const ci: Record<string, string> = {}; const co: Record<string, Contact> = {};
+      for (const r of (rd.registrations || [])) for (const g of r.golfers) { ci[g.id] = g.checkin || "none"; co[g.id] = { email: g.email ?? null, phone: g.phone ?? null }; }
+      setCheckin(ci); setContact(co);
+      setCanBoard(!!rd.canBoard); setCanContact(!!rd.canContact);
       if (rd.counts) setCounts({ registered: rd.counts.registered || 0, checkedIn: rd.counts.checkedIn || 0 });
       setLoadState("ok");
     } catch { if (mountedRef.current) setLoadState("error"); }
@@ -112,7 +123,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   // ----- derived -----
   const groupKeys = Array.from(new Set(members.map((m) => m.group || "—"))).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
   const inGroup = (grp: string) => members.filter((m) => (m.group || "—") === grp);
-  const needHcp = members.filter((m) => !m.hcpSet).length;
+  const needHcp = collectHcp ? members.filter((m) => !m.hcpSet).length : 0;
   const oversized = groupKeys.filter((g) => g !== "—" && inGroup(g).length > groupSize);
   const anyPassless = members.some((m) => !m.pass.issued);
   const anyUnchecked = [...members, ...pool].some((x) => checkin[(x as any).golferId] !== "checkedin");
@@ -120,6 +131,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const match = (s: string) => !search.trim() || s.toLowerCase().includes(search.trim().toLowerCase());
   const groupLabel = (grp: string) => grp === "—" ? "Ungrouped" : (groupNames[grp] || `Group ${grp}`);
   const passState = (p: Pass) => p.revoked ? "revoked" : p.bound ? "active" : p.issued ? "issued" : "none";
+  const tabOf = (grp: string): Tab => tab[grp] || "checkin";
 
   // ----- actions -----
   const placeGolfer = async (golferId: string, toGroup?: string) => {
@@ -140,6 +152,9 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const checkInAll = async () => { for (const x of [...members, ...pool]) { const gid = (x as any).golferId; if (gid && checkin[gid] !== "checkedin") await checkInOne(gid, true); } load(); };
   const startRename = (grp: string) => { setNameEdit((s) => ({ ...s, [grp]: groupNames[grp] || "" })); setEditingName(grp); };
   const saveGroupName = async (grp: string) => { const name = (nameEdit[grp] ?? "").trim(); const d = await op("set-group-name", { group: grp, name }); if (d && d.ok) { flash(name ? `Renamed to "${name}".` : "Name cleared."); setEditingName(null); load(); } };
+  const saveStart = async (grp: string) => { const start = (startInput[grp] ?? "").trim(); const d = await op("set-group-start", { group: grp, start }); if (d && d.ok) { flash(start && d.start ? `Group ${grp} starts on hole ${d.start}.` : "Starting hole cleared."); setStartInput((s) => { const n = { ...s }; delete n[grp]; return n; }); load(); } else if (d && d.ok === false) flash("Use a hole 1–18, optionally with a wave letter (e.g. 1B)."); };
+  const shotgun = async () => { const d = await op("shotgun-assign", {}); if (d && d.ok) { flash(`Shotgun set — ${d.assigned} group${d.assigned === 1 ? "" : "s"} assigned starting holes.`); load(); } };
+  const toggleHcp = async () => { const next = !collectHcp; const d = await op("set-collect-hcp", { enabled: next }); if (d && d.ok) { setCollectHcp(next); flash(next ? "Collecting handicaps for this outing." : "Handicaps hidden for this outing."); } };
 
   if (loadState === "loading") return <div className="rm-loading">Loading roster…</div>;
   if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
@@ -148,23 +163,42 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const CheckChip = ({ gid }: { gid: string }) => canBoard
     ? <button className={"sa-ci " + (checkin[gid] === "checkedin" ? "on" : "")} disabled={busy} onClick={() => checkInOne(gid, checkin[gid] !== "checkedin")} title={checkin[gid] === "checkedin" ? "Checked in — tap to undo" : "Tap to check in"}><UserCheck size={13} /> {checkin[gid] === "checkedin" ? "In" : "Check in"}</button>
     : <span className={"sa-tag " + (checkin[gid] === "checkedin" ? "on" : "")}>{checkin[gid] === "checkedin" ? "checked in" : "not arrived"}</span>;
-  const PassChip = ({ p }: { p: Pass }) => { const s = passState(p); return <span className={"sa-pass " + s} title={s === "active" ? "Pass opened on a device" : s === "issued" ? "Pass issued, not opened" : s === "revoked" ? "Pass revoked" : "No pass issued"}>{s === "active" ? "pass active" : s === "issued" ? "pass issued" : s === "revoked" ? "revoked" : "no pass"}</span>; };
+  const PassChip = ({ p }: { p: Pass }) => { const s = passState(p); return <span className={"sa-pass " + s} title={s === "active" ? "Scoring pass opened on a device" : s === "issued" ? "Scoring pass generated — golfer hasn't opened it yet" : s === "revoked" ? "Scoring pass revoked" : "No scoring pass yet"}>{s === "active" ? "scoring" : s === "issued" ? "pass ready" : s === "revoked" ? "revoked" : "no pass"}</span>; };
 
-  const memberRow = (m: Member) => (
+  // Check-in tab row — arrival only; clean and tap-friendly.
+  const checkinRow = (m: Member) => (
     <div className="sa-row" key={m.pid}>
-      <span className="sa-name">{m.name}
-        {m.golferId && <CheckChip gid={m.golferId} />}
-        <PassChip p={m.pass} />
-        {m.scored && <em className="sa-scored" title="Has recorded scores">scoring</em>}
-      </span>
-      {canManage && (<span className="sa-rowctl">
-        <input className="sa-hcp" inputMode="decimal" placeholder={m.hcpSet ? String(m.hcp) : "hcp"} aria-label={`Handicap for ${m.name}`} value={hcpInput[m.golferId || ""] ?? ""} onChange={(e) => setHcpInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 4) }))} onKeyDown={(e) => { if (e.key === "Enter") setHcp(m.golferId || ""); }} />
-        {(hcpInput[m.golferId || ""] ?? "") !== "" && <button className="rm-ic" disabled={busy} aria-label="Save handicap" title="Save handicap" onClick={() => setHcp(m.golferId || "")}><Check size={16} /></button>}
+      <span className="sa-name">{m.name}{m.scored && <em className="sa-scored" title="Has recorded scores">scoring</em>}</span>
+      {m.golferId && <CheckChip gid={m.golferId} />}
+    </div>
+  );
+  // Contact tab row — email + phone (manager with contact permission).
+  const contactRow = (m: Member) => {
+    const c = (m.golferId && contact[m.golferId]) || { email: null, phone: null };
+    return (
+      <div className="sa-crow" key={m.pid}>
+        <span className="sa-cname">{m.name}</span>
+        <span className="sa-cvals">
+          {c.email ? <a className="sa-cval" href={`mailto:${c.email}`}><Mail size={13} /> {c.email}</a> : <span className="sa-cval muted"><Mail size={13} /> —</span>}
+          {c.phone ? <a className="sa-cval" href={`tel:${c.phone}`}><Phone size={13} /> {c.phone}</a> : <span className="sa-cval muted"><Phone size={13} /> —</span>}
+        </span>
+      </div>
+    );
+  };
+  // Details tab row — management controls (handicap, move, pass, remove).
+  const detailRow = (m: Member) => (
+    <div className="sa-row" key={m.pid}>
+      <span className="sa-name">{m.name}<PassChip p={m.pass} /></span>
+      <span className="sa-rowctl">
+        {collectHcp && <>
+          <input className="sa-hcp" inputMode="decimal" placeholder={m.hcpSet ? String(m.hcp) : "hcp"} aria-label={`Handicap for ${m.name}`} value={hcpInput[m.golferId || ""] ?? ""} onChange={(e) => setHcpInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 4) }))} onKeyDown={(e) => { if (e.key === "Enter") setHcp(m.golferId || ""); }} />
+          {(hcpInput[m.golferId || ""] ?? "") !== "" && <button className="rm-ic" disabled={busy} aria-label="Save handicap" title="Save handicap" onClick={() => setHcp(m.golferId || "")}><Check size={16} /></button>}
+        </>}
         <input className="sa-grp" inputMode="numeric" placeholder={m.group || "grp"} aria-label={`Move ${m.name} to group`} value={placeInput[m.golferId || ""] ?? ""} onChange={(e) => setPlaceInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9]/g, "").slice(0, 2) }))} onKeyDown={(e) => { if (e.key === "Enter" && m.golferId) placeGolfer(m.golferId); }} title="Move to another group" />
         {m.pass.bound && <button className="rm-ic" disabled={busy} aria-label={`Reissue ${m.name}'s pass (lost device)`} title="Reissue pass (lost device)" onClick={() => reissuePass(m)}><RefreshCw size={15} /></button>}
         {m.pass.issued && !m.pass.revoked ? <button className="rm-ic danger" disabled={busy} aria-label={`Revoke ${m.name}'s pass`} title="Revoke scoring pass" onClick={() => revokePass(m)}><Ban size={15} /></button>
           : <button className="rm-ic danger" disabled={busy} aria-label={`Remove ${m.name} from group`} title="Move to unassigned" onClick={() => removeMember(m)}><X size={16} /></button>}
-      </span>)}
+      </span>
     </div>
   );
 
@@ -192,9 +226,11 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
             <select aria-label="Playing-group size" value={groupSize} disabled={busy} onChange={async (e) => { const n = parseInt(e.target.value); const d = await op("set-group-size", { size: n }); if (d && d.ok) { setGroupSize(n); flash(`Groups of ${n}.`); } }}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
           </label>
           {pool.length > 0 && <button className="rm-primary sm" disabled={busy} onClick={() => setConfirmFill(true)}><Shuffle size={15} /> Auto-fill unassigned</button>}
+          {members.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={shotgun} title="Give every group a starting hole (shotgun start)"><Target size={15} /> Assign shotgun</button>}
           {anyPassless && members.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={() => issuePasses({ all: true }, "everyone")}><Ticket size={15} /> Issue all passes</button>}
           {members.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={printPasses}><Printer size={15} /> Print passes</button>}
           {canBoard && anyUnchecked && <button className="rm-ghost sm" disabled={busy} onClick={checkInAll}><UserCheck size={15} /> Check in all</button>}
+          <button className={"sa-toggle " + (collectHcp ? "on" : "")} disabled={busy} aria-pressed={collectHcp} onClick={toggleHcp} title="Collect handicaps for this outing"><SlidersHorizontal size={14} /> Handicaps {collectHcp ? "on" : "off"}</button>
         </div>
       )}
 
@@ -226,25 +262,60 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           const gm = inGroup(grp).filter((m) => match(m.name) || !search.trim());
           if (search.trim() && gm.length === 0) return null;
           const open = !collapsed[grp];
+          const start = groupStarts[grp];
+          const t = tabOf(grp);
+          const checkedInGroup = inGroup(grp).filter((m) => m.golferId && checkin[m.golferId] === "checkedin").length;
           return (
-            <div className="sa-group" key={grp}>
+            <div className={"sa-group" + (open ? " open" : "")} key={grp}>
               <div className="sa-grouphd">
-                <button className="sa-collapse" aria-label={open ? "Collapse" : "Expand"} onClick={() => setCollapsed((s) => ({ ...s, [grp]: open }))}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
                 {editingName === grp ? (
-                  <span className="sa-gname-edit"><input className="sa-gname-in" autoFocus maxLength={40} placeholder={`Group ${grp}`} value={nameEdit[grp] ?? ""} onChange={(e) => setNameEdit((s) => ({ ...s, [grp]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") saveGroupName(grp); if (e.key === "Escape") setEditingName(null); }} /><button className="rm-ic" disabled={busy} title="Save name" onClick={() => saveGroupName(grp)}><Check size={15} /></button></span>
+                  <span className="sa-gname-edit"><input className="sa-gname-in" autoFocus maxLength={40} placeholder={`Group ${grp}`} value={nameEdit[grp] ?? ""} onChange={(e) => setNameEdit((s) => ({ ...s, [grp]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") saveGroupName(grp); if (e.key === "Escape") setEditingName(null); }} /><button className="rm-ic" disabled={busy} title="Save name" onClick={() => saveGroupName(grp)}><Check size={15} /></button><button className="rm-ic" title="Cancel" onClick={() => setEditingName(null)}><X size={15} /></button></span>
                 ) : (
-                  <span className="sa-gname"><Flag size={13} /> {groupLabel(grp)}{grp !== "—" && groupNames[grp] && <em className="sa-gname-num">Group {grp}</em>}{canManage && grp !== "—" && <button className="rm-ic sm" disabled={busy} title="Rename group" aria-label={`Rename ${groupLabel(grp)}`} onClick={() => startRename(grp)}><Pencil size={13} /></button>}</span>
+                  <button className="sa-grouphd-main" aria-expanded={open} onClick={() => setCollapsed((s) => ({ ...s, [grp]: open }))}>
+                    {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                    <Flag size={14} className="sa-gflag" />
+                    <span className="sa-gtitle">{groupLabel(grp)}{grp !== "—" && groupNames[grp] && <em className="sa-gname-num">Group {grp}</em>}</span>
+                    {start && <span className="sa-start-chip" title={`Starts on hole ${start}`}><MapPin size={12} /> {start}</span>}
+                    <span className="sa-gcount">{inGroup(grp).length}</span>
+                  </button>
                 )}
-                <span className="sa-gcount">{inGroup(grp).length}</span>
               </div>
+
               {open && (<>
-                {gm.map(memberRow)}
-                {canManage && grp !== "—" && (
-                  <div className="sa-grpactions">
-                    {inGroup(grp).some((m) => !m.pass.issued) && <button className="rm-ghost xs" disabled={busy} onClick={() => issuePasses({ group: grp }, groupLabel(grp))}><Ticket size={13} /> Issue passes</button>}
-                    {canBoard && inGroup(grp).some((m) => m.golferId && checkin[m.golferId] !== "checkedin") && <button className="rm-ghost xs" disabled={busy} onClick={() => checkInGroup(grp)}><UserCheck size={13} /> Check in group</button>}
-                  </div>
-                )}
+                <div className="sa-tabs" role="tablist" aria-label={`${groupLabel(grp)} views`}>
+                  <button role="tab" aria-selected={t === "checkin"} className={"sa-tab " + (t === "checkin" ? "on" : "")} onClick={() => setTab((s) => ({ ...s, [grp]: "checkin" }))}><UserCheck size={13} /> Check-in <span className="sa-tabn">{checkedInGroup}/{inGroup(grp).length}</span></button>
+                  {canContact && <button role="tab" aria-selected={t === "contact"} className={"sa-tab " + (t === "contact" ? "on" : "")} onClick={() => setTab((s) => ({ ...s, [grp]: "contact" }))}><Mail size={13} /> Contact</button>}
+                  {canManage && <button role="tab" aria-selected={t === "details"} className={"sa-tab " + (t === "details" ? "on" : "")} onClick={() => setTab((s) => ({ ...s, [grp]: "details" }))}><SlidersHorizontal size={13} /> Details</button>}
+                </div>
+
+                <div className="sa-tabbody" role="tabpanel">
+                  {t === "checkin" && (<>
+                    {gm.map(checkinRow)}
+                    {canBoard && grp !== "—" && inGroup(grp).some((m) => m.golferId && checkin[m.golferId] !== "checkedin") && <div className="sa-grpactions"><button className="rm-ghost xs" disabled={busy} onClick={() => checkInGroup(grp)}><UserCheck size={13} /> Check in group</button></div>}
+                  </>)}
+
+                  {t === "contact" && canContact && (<>
+                    {gm.map(contactRow)}
+                  </>)}
+
+                  {t === "details" && canManage && (<>
+                    {grp !== "—" && (
+                      <div className="sa-detailbar">
+                        <span className="sa-field"><MapPin size={13} /> Start hole
+                          <input className="sa-startin" inputMode="text" maxLength={3} placeholder={start || "—"} aria-label={`Starting hole for ${groupLabel(grp)}`} value={startInput[grp] ?? ""} onChange={(e) => setStartInput((s) => ({ ...s, [grp]: e.target.value.replace(/[^0-9A-Da-d]/g, "").slice(0, 3).toUpperCase() }))} onKeyDown={(e) => { if (e.key === "Enter") saveStart(grp); }} />
+                          <button className="rm-ic" disabled={busy || (startInput[grp] ?? "") === ""} title="Save starting hole" aria-label="Save starting hole" onClick={() => saveStart(grp)}><Check size={15} /></button>
+                        </span>
+                        <button className="rm-ic sm" disabled={busy} title="Rename group" aria-label={`Rename ${groupLabel(grp)}`} onClick={() => startRename(grp)}><Pencil size={13} /> Rename</button>
+                      </div>
+                    )}
+                    {gm.map(detailRow)}
+                    {grp !== "—" && (
+                      <div className="sa-grpactions">
+                        {inGroup(grp).some((m) => !m.pass.issued) && <button className="rm-ghost xs" disabled={busy} onClick={() => issuePasses({ group: grp }, groupLabel(grp))}><Ticket size={13} /> Issue passes</button>}
+                      </div>
+                    )}
+                  </>)}
+                </div>
               </>)}
             </div>
           );
@@ -284,6 +355,7 @@ function labelErr(e: string): string {
     : e === "scored" ? "That golfer has scores — keep them in a group."
     : e === "roster-full" ? "The roster is full."
     : e === "group-full" ? "That group is already full."
+    : e === "bad-group" ? "That group isn't valid."
     : e === "conflict" ? "Busy — please try again."
     : "That didn't work.";
 }

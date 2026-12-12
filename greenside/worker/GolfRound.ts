@@ -30,6 +30,17 @@ function groupOf(state: any, pid: string): string | null {
 
 // Live-position freshness (server-authoritative). A fix with no update within POS_STALE_MS is
 // treated as stale and purged by the DO alarm, so it expires even when no dashboard is open.
+// A.3 — normalize a starting-hole label: hole 1..18 with an optional wave letter A..D (shotgun / double-tee,
+// e.g. "1", "1B", "10A"). Returns the canonical uppercase form, or "" to clear / for anything invalid.
+function normStart(raw: any): string {
+  const s = String(raw ?? "").trim().toUpperCase();
+  if (!s) return "";
+  const m = s.match(/^(\d{1,2})\s*([A-D]?)$/);
+  if (!m) return "";
+  const hole = parseInt(m[1]); if (hole < 1 || hole > 18) return "";
+  return `${hole}${m[2] || ""}`;
+}
+
 const MAX_PLAYERS = 200;         // scoring-roster ceiling (36 foursomes + headroom)
 const MAX_GROUPS = 200;          // A2e-1 — supported playing-group count (≤ one per player)
 const POS_STALE_MS = 120000;     // 2 min: a stored fix older than this is stale and removed
@@ -65,7 +76,9 @@ export class GolfRound implements DurableObject {
         // Every round carries at least one scoring format so the leaderboard has a key and the scorecard
         // never renders without one (org outings are created without formats; default them to net + gross).
         const formats = rest.formats && typeof rest.formats === "object" && Object.values(rest.formats).some(Boolean) ? rest.formats : { net: true, gross: true };
-        await this.ctx.storage.put("state", { ...rest, formats, scores: {}, wolf: {}, createdAt: Date.now() });
+        // A.3 — handicap collection defaults OFF for new outings (staff opt in per outing). Pre-existing
+        // outings have no stored value and are treated as ON on read, preserving their current behavior.
+        await this.ctx.storage.put("state", { ...rest, formats, collectHcp: rest.collectHcp ?? false, scores: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -658,6 +671,64 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, group: g, name }, { headers: nos });
       }
 
+      // A.3 — set (or clear) a playing group's starting hole. A short label: hole 1..18 + optional wave
+      // letter A..D ("1", "1B", "10A"). Empty clears it. manageEvents-gated.
+      if (seg === "set-group-start" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        if (b.group == null || !/^\d{1,3}$/.test(String(b.group))) return Response.json({ ok: false, error: "bad-group" }, { status: 400, headers: nos });
+        const g = String(parseInt(String(b.group)));
+        const start = normStart(b.start);
+        const res = await this.mutateState((state) => {
+          if (!state.groupStarts) state.groupStarts = {};
+          if (start) state.groupStarts[g] = start; else delete state.groupStarts[g];
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, group: g, start }, { headers: nos });
+      }
+
+      // A.3 — shotgun auto-assign: give every OCCUPIED playing group a starting hole. Groups sorted by number
+      // take holes 1..H (H = this outing's hole count, default 18); past H, groups wrap with a B/C/D wave so
+      // two groups can share a tee. Overwrites existing starts (this is the explicit "assign shotgun"
+      // action); each group stays editable afterward. manageEvents-gated.
+      if (seg === "shotgun-assign" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        let assigned = 0;
+        const res = await this.mutateState((state) => {
+          const holes = Math.max(1, Math.min(18, (Array.isArray(state.course) ? state.course.length : 0) || parseInt(state.holeCount) || 18));
+          const groups = Array.from(new Set((state.players || []).map((p: any) => parseInt(p.group) || 0).filter((n: number) => n > 0))).sort((a: number, bb: number) => a - bb);
+          const starts: Record<string, string> = {};
+          groups.forEach((gnum: number, i: number) => {
+            const hole = (i % holes) + 1;
+            const waveIdx = Math.floor(i / holes); // 0 -> "", 1 -> "B", 2 -> "C", ...
+            const wave = waveIdx === 0 ? "" : String.fromCharCode(65 + waveIdx); // 65='A'; wave 1 shows as "B"
+            starts[String(gnum)] = `${hole}${wave}`;
+          });
+          state.groupStarts = starts;
+          assigned = groups.length;
+        });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, assigned, groupStarts: res.state.groupStarts }, { headers: nos });
+      }
+
+      // A.3 — per-outing handicap-collection toggle. Default OFF for new outings; when off the staff UI hides
+      // handicap entry and the "need handicap" nag. manageEvents-gated.
+      if (seg === "set-collect-hcp" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const enabled = b.enabled === true;
+        const res = await this.mutateState((state) => { state.collectHcp = enabled; });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, collectHcp: enabled }, { headers: nos });
+      }
+
       // Staff-confirmed Auto-fill: place every registered, as-yet-unassigned golfer into playing groups of
       // `size` (default 4). MEMBERSHIP ONLY — Auto-fill never issues a scoring credential (passes are issued
       // explicitly) and never touches an existing valid credential. "Already placed" is determined from
@@ -784,7 +855,10 @@ export class GolfRound implements DurableObject {
         const rows = store.assignedClaims().map((r) => { const pl: any = players.find((p) => p.id === r.pid); return { golferId: r.golferId, pid: r.pid, name: r.name, gen: r.gen, group: pl?.group ?? null, onRoster: !!pl, scored: scoredOf(r.pid), claimed: r.bound, hcp: pl && pl.hcpSet ? pl.hcp : null, hcpSet: !!(pl && pl.hcpSet) }; });
         const linked = new Set(rows.map((r) => r.pid));
         const unlinked = players.filter((p) => !linked.has(p.id)).map((p) => ({ pid: p.id, name: p.name, group: p.group ?? null, scored: scoredOf(p.id) }));
-        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {} }, { headers: nos });
+        // A.3 — collectHcp: undefined (pre-existing outing) reads as ON to preserve behavior; new outings
+        // store false. groupStarts: per-group starting-hole labels (shotgun).
+        const collectHcp = state?.collectHcp === undefined ? true : !!state.collectHcp;
+        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {}, groupStarts: state?.groupStarts || {}, collectHcp }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device
