@@ -38,6 +38,11 @@ await J(await addTeam("Fairway Crew", [
 // read once to auto-form groups, then assign shotgun starting holes
 await J(await api(`/api/org/${org.orgId}/outing/${code}/scoring`, owner));
 await J(await api(`/api/org/${org.orgId}/outing/${code}/scoring/shotgun-assign`, owner, {}));
+// check one golfer in (so the public page shows a mixed state) + grab the public locator
+const sc = await J(await api(`/api/org/${org.orgId}/outing/${code}/scoring`, owner));
+const pub = sc.pub;
+const g1 = (sc.members || []).find((m) => m.group === "1");
+if (g1) await J(await api(`/api/org/${org.orgId}/outing/${code}/registrations`, owner, { action: "checkin", golferId: g1.golferId, checkedIn: true }));
 
 const browser = await chromium.launch();
 const go = async (pg) => { await pg.goto(`${base}/#/org/outing/${org.orgId}/${code}`, { waitUntil: "networkidle", timeout: 20000 }); await pg.waitForTimeout(1300); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(500); };
@@ -59,7 +64,19 @@ await shoot("mobile_contact", 390, 980, async (pg) => { await pg.getByRole("tab"
 await shoot("mobile_details", 390, 980, async (pg) => { await pg.getByRole("tab", { name: /Details/ }).first().click().catch(() => {}); await pg.waitForTimeout(500); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(300); });
 // 4) Details tab with handicaps toggled ON (hcp fields appear)
 await shoot("mobile_details_hcp", 390, 980, async (pg) => { await pg.getByRole("button", { name: /Handicaps off/ }).click().catch(() => {}); await pg.waitForTimeout(700); await pg.getByRole("tab", { name: /Details/ }).first().click().catch(() => {}); await pg.waitForTimeout(500); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(300); });
-// 5) desktop overview
+// 5) Check-in tab with the group check-in QR expanded
+await shoot("mobile_checkin_qr", 390, 1040, async (pg) => { await pg.getByRole("button", { name: /Group check-in QR/ }).first().click().catch(() => {}); await pg.waitForTimeout(500); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(300); });
+// 6) desktop overview
 await shoot("desktop_checkin", 1366, 1000);
+// 7) PUBLIC group check-in page (what a golfer sees after scanning the QR) — no account
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, deviceScaleFactor: 2 });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/gci/${org.orgId}/${pub}/1`, { waitUntil: "networkidle", timeout: 20000 });
+  await pg.waitForTimeout(1300);
+  await pg.screenshot({ path: `ux/shots/a3_gci_public.png`, fullPage: true });
+  await ctx.close();
+}
 await browser.close(); server.close(); await mf.dispose();
 console.log("A.3 screenshots saved to ux/shots/");

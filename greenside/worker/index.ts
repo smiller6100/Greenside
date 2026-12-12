@@ -1937,6 +1937,28 @@ export default {
       return Response.json(out, { status: rr.status, headers: nostore });
     }
 
+    // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR and self-checks-in (and can check
+    // in the rest of their foursome). Opaque {orgId, pub} + group number — never the scoring code, never a
+    // secret, never a scoring credential. Same public gating as claim/signup: pub-resolved, env-gated (pilot
+    // exposes test-env outings only), and rate-limited per IP + per code. The GolfRound seg authorizes by
+    // group MEMBERSHIP and only flips the check-in flag.
+    if (path === "/api/reg/group-checkin" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if ((await rateLimited(env, [{ key: "gci:ip:" + clientIp(request), windowMs: 900000, max: 300 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if (!publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "gci:code:" + pr.code, windowMs: 900000, max: 1500 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const rr = await grStub.fetch("https://do/reg/group-checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ group: b.group, action: b.action === "checkin" ? "checkin" : "view", golferId: b.golferId, checkedIn: b.checkedIn === true }) });
+      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+    }
+
     // Staff registration control (manageEvents): configure, enable + (re)mint the signup link, or
     // disable. Enable/rotate/disable span GolfRound + Organization storage; generation-aware and
     // failure-reporting (never reports success when a required write fails; F3). Ownership is
@@ -2077,7 +2099,12 @@ export default {
       // Assignment snapshot (view).
       if (!op && request.method === "GET") {
         const r = await grStub.fetch("https://do/reg/assignments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(trusted) });
-        return Response.json({ ...(await r.json()), canManage, role: meta.role }, { status: r.status, headers: nostore });
+        const base: any = await r.json();
+        // A.3 Phase 2 — attach the opaque `pub` locator (never the scoring code) so the staff UI can build
+        // each group's public check-in QR. Null until signup/registration has been opened for the outing.
+        let pub: string | null = null;
+        try { const gv: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json(); pub = (gv.events || []).find((e: any) => e.code === code && e.type === "outing")?.pub || null; } catch { pub = null; }
+        return Response.json({ ...base, pub, canManage, role: meta.role }, { status: r.status, headers: nostore });
       }
       if (op && request.method === "POST") {
         if (!canManage) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });

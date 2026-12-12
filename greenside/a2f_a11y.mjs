@@ -74,6 +74,7 @@ const detail = `#/org/outing/${org}/${code}`;
 await audit("public signup", `#/signup/${encodeURIComponent(link)}`);
 await audit("self-management", `#/manage/${org}/${pub}~${selfMgmt}`, { wait: 1400 });
 await audit("public scoring-pass redeem", claimHash, { wait: 1600 });
+await audit("public group check-in", `#/gci/${org}/${pub}/1`, { wait: 1500 });
 await audit("staff registration roster", detail, { w: 1280, h: 1000, wait: 1500 });
 await audit("scoring assignment panel", detail, { w: 1280, h: 1000, wait: 1500 });
 await audit("printable scoring passes", detail, { w: 1280, h: 1000, wait: 1500, before: async (page) => {

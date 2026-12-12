@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target } from "lucide-react";
+import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 
 // Stage A.3 — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
@@ -20,6 +20,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [pool, setPool] = useState<PoolGolfer[]>([]);
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
   const [groupStarts, setGroupStarts] = useState<Record<string, string>>({});
+  const [pub, setPub] = useState<string | null>(null);
+  const [qrGroup, setQrGroup] = useState<string | null>(null);
   const [collectHcp, setCollectHcp] = useState(true);
   const [checkin, setCheckin] = useState<Record<string, string>>({});
   const [contact, setContact] = useState<Record<string, Contact>>({});
@@ -51,7 +53,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
   // R2-F4 — scrub ALL privileged + sensitive state on any denial / account / event change.
   const clearPrivileged = useCallback(() => {
-    setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
+    setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setPub(null); setQrGroup(null); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
     setCanManage(false); setCanBoard(false); setCanContact(false); setCards(null); setHcpInput({}); setPlaceInput({}); setStartInput({});
     setNameEdit({}); setEditingName(null); setConfirmFill(false);
   }, []);
@@ -73,6 +75,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setPool(sd.pool || []);
       setGroupNames(sd.groupNames || {});
       setGroupStarts(sd.groupStarts || {});
+      setPub(sd.pub || null);
       setCollectHcp(sd.collectHcp !== false);
       setCanManage(!!sd.canManage);
       if (sd.groupSize) setGroupSize(sd.groupSize);
@@ -290,6 +293,18 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
                 <div className="sa-tabbody" role="tabpanel">
                   {t === "checkin" && (<>
+                    {grp !== "—" && (() => {
+                      const qrUrl = pub ? `${location.origin}${location.pathname}#/gci/${orgId}/${pub}/${grp}` : "";
+                      const openQR = qrGroup === grp;
+                      return (
+                        <div className="sa-qrbox">
+                          <button className="sa-qrtoggle" aria-expanded={openQR} onClick={() => setQrGroup(openQR ? null : grp)}><QrCode size={15} /> {openQR ? "Hide check-in QR" : "Group check-in QR"}</button>
+                          {openQR && (qrUrl
+                            ? <div className="sa-qrpanel"><QRCodeSVG value={qrUrl} size={176} level="M" title={`Scan to check in ${groupLabel(grp)}`} /><div className="sa-qrcap">Golfers scan to check in — one person can check in the whole group.</div></div>
+                            : <div className="sa-qrpanel"><p className="cm-help" style={{ margin: 0 }}>Open registration for this outing to enable the check-in QR.</p></div>)}
+                        </div>
+                      );
+                    })()}
                     {gm.map(checkinRow)}
                     {canBoard && grp !== "—" && inGroup(grp).some((m) => m.golferId && checkin[m.golferId] !== "checkedin") && <div className="sa-grpactions"><button className="rm-ghost xs" disabled={busy} onClick={() => checkInGroup(grp)}><UserCheck size={13} /> Check in group</button></div>}
                   </>)}

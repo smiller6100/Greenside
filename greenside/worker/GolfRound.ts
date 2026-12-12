@@ -163,6 +163,33 @@ export class GolfRound implements DurableObject {
         const ok = b?.signupSecret != null ? await store.verifySignupSecret(String(b.signupSecret)) : false;
         return Response.json({ ok, nonce: store.signupNonce(), orgId: selfOrgId || null, env: selfEnv, outing: isOuting }, { headers: { "cache-control": "no-store" } });
       }
+      // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR, sees their foursome, and taps a
+      // name to check that golfer in (self-serve; one person can check in several). NO auth, NO secrets, NO
+      // scoring access: this only flips the registration check-in flag, and only for golfers who are members
+      // of the named playing group. It is reached exclusively through the Worker's public, pub-resolved,
+      // env-gated, rate-limited /api/reg/group-checkin route. Behind the blanket retired gate (410 above).
+      if (seg === "group-checkin" && request.method === "POST") {
+        const ncs = { "cache-control": "no-store" } as const;
+        const b = await request.json<any>().catch(() => ({}));
+        const g = /^\d{1,3}$/.test(String(b.group ?? "")) ? String(parseInt(String(b.group))) : "";
+        if (!g) return Response.json({ ok: false, error: "bad-group" }, { status: 400, headers: ncs });
+        const state = await this.ctx.storage.get<any>("state");
+        if (!state || !state.outing) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: ncs });
+        const memberIds = new Set((state.players || []).filter((p: any) => String(p.group ?? "") === g && p.gid).map((p: any) => String(p.gid)));
+        if (b.action === "checkin") {
+          const golferId = String(b.golferId || "");
+          if (!golferId || !memberIds.has(golferId)) return Response.json({ ok: false, error: "not-in-group" }, { status: 404, headers: ncs });
+          if (!store.setCheckin(golferId, b.checkedIn === true)) return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: ncs });
+        }
+        const reg = new Map<string, { name: string; checkedIn: boolean }>();
+        for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations)
+          for (const gg of r.golfers) reg.set(String(gg.id), { name: String(gg.name), checkedIn: String(gg.checkin || "none") === "checkedin" });
+        const golfers = (state.players || []).filter((p: any) => String(p.group ?? "") === g && p.gid)
+          .map((p: any) => ({ golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn }));
+        if (!golfers.length) return Response.json({ ok: false, error: "empty-group" }, { status: 404, headers: ncs });
+        return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, groupLabel: (state?.groupNames && state.groupNames[g]) || `Group ${g}`, groupNum: g, start: (state?.groupStarts && state.groupStarts[g]) || null, golfers }, { headers: ncs });
+      }
+
       // Full config (internal; may include the signup hash) — only the Worker reads this.
       if (seg === "config-get" && request.method === "GET") return Response.json(store.getConfig());
 
