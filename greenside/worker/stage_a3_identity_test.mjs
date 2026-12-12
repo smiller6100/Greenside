@@ -93,6 +93,34 @@ async function run() {
     ok(!r.ok, "7: confirm-invite is refused until a verified personal invitation is wired");
   }
 
+  // ---- 8) Contract C: redeeming a personal invitation (pass) while signed in links the account ----
+  {
+    await J(await sx(owner, org, code, "issue-passes", { all: true }));
+    const cards = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, {}));
+    const card = (cards.cards || []).find((c) => String(c.golferId) === g1);
+    ok(!!card && !!card.secret, "8: staff issued a personal invitation (pass) for the open slot");
+    const G3 = await mkAccount("Golfer Three");
+    const red = await J(await post(`/api/reg/claim`, G3, { orgId: org, pub, golferId: g1, secret: card.secret, recovery: rnd(16) }));
+    ok(red.ok && !!red.code, "8: signed-in golfer redeems the invitation and gets scoring access");
+    ok(red.linked === true, "8: redeeming the invitation linked the account to the slot");
+    const sc = await scoring(owner, org, code);
+    const m = sc.members.find((x) => x.golferId === g1);
+    ok(m.own === "claimed", "8: the slot is now Claimed (ownership)...");
+    ok(m.pass.issued, "8: ...and independently has a scoring credential");
+  }
+
+  // ---- 9) an ANONYMOUS invitation redeem still scores but links no account (ownership stays open) ----
+  {
+    // reopen g0 (claimed/pending earlier), issue its pass, redeem with NO account
+    await J(await sx(owner, org, code, "reopen-slot", { golferId: g0 }));
+    await J(await sx(owner, org, code, "issue-passes", { all: true }));
+    const cards = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, {}));
+    const card = (cards.cards || []).find((c) => String(c.golferId) === g0);
+    const red = await J(await post(`/api/reg/claim`, null, { orgId: org, pub, golferId: g0, secret: card.secret, recovery: rnd(16) }));
+    ok(red.ok && red.linked === undefined, "9: an anonymous redeem scores but reports no account link");
+    ok((await scoring(owner, org, code)).members.find((x) => x.golferId === g0).own === "open", "9: ownership stays Open for an anonymous redeemer");
+  }
+
   console.log(`A.3 Phase A identity: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);

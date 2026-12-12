@@ -1933,7 +1933,19 @@ export default {
       // On success, hand the client the round code so it can launch scoring (#/r/<code>). The code is not a
       // scoring credential — scoring is gated by the minted sk + roster membership + verified identity — so
       // returning it only to a golfer who has just proven a valid claim is safe.
-      if (out && out.ok) out.code = pr.code;
+      if (out && out.ok) {
+        out.code = pr.code;
+        // A.3 Phase A — Contract C: this secure pass IS the slot's personal invitation, so redeeming it
+        // proves ownership. If the redeemer is signed in, link their account to the slot (claimed, proof =
+        // invite). Ownership and the scoring credential are stored and revoked independently. Linking is
+        // best-effort: a failure (e.g. the account already owns another slot) never blocks scoring.
+        const acct = await accountAuth(env, request);
+        if (acct) {
+          const lr: any = await (await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "confirm-invite", golferId, accountId: acct.id, inviteOk: true }) })).json();
+          out.linked = !!lr.ok;
+          if (!lr.ok) out.linkError = lr.error;
+        }
+      }
       return Response.json(out, { status: rr.status, headers: nostore });
     }
 

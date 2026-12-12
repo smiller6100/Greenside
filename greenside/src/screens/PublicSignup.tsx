@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { authHeaders } from "../lib/account";
 
 // Stage A.2b — public, NO-LOGIN registration + self-management (A.2b-review hardening F1/F2/F4).
 //   #/signup/<regLinkId>        → sign up, then manage the resulting registration
@@ -91,7 +92,9 @@ export default function PublicSignup() {
           try { localStorage.setItem(recKey, recovery); persisted = localStorage.getItem(recKey) === recovery; } catch { persisted = false; }
           if (!persisted) { setClaim({ phase: "error", msg: "Your browser is blocking storage, so your scoring pass can't be saved on this device. Turn off private/incognito mode (or allow site data) and reopen this link." }); setLoading(false); return; }
         }
-        const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId, recovery }) });
+        // A.3 Phase A — if the golfer is signed in, pass their account headers so redeeming this personal
+        // invitation ALSO links their account to the slot (ownership). Anonymous redeemers still score.
+        const r = await fetch("/api/reg/claim", { method: "POST", headers: { "content-type": "application/json", "authorization": "Bearer " + route.secret, ...authHeaders() }, body: JSON.stringify({ orgId: route.orgId, pub: route.pub, golferId: route.golferId, recovery }) });
         const d: any = await r.json();
         if (dead) return;
         if (!d.ok) {
