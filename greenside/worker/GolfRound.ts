@@ -78,7 +78,10 @@ export class GolfRound implements DurableObject {
         const formats = rest.formats && typeof rest.formats === "object" && Object.values(rest.formats).some(Boolean) ? rest.formats : { net: true, gross: true };
         // A.3 — handicap collection defaults OFF for new outings (staff opt in per outing). Pre-existing
         // outings have no stored value and are treated as ON on read, preserving their current behavior.
-        await this.ctx.storage.put("state", { ...rest, formats, collectHcp: rest.collectHcp ?? false, scores: {}, wolf: {}, createdAt: Date.now() });
+        // A.3 Phase 3 — new OUTINGS default to a scramble (team) format; staff can switch to best ball or
+        // individual. Casual/cup rounds are never defaulted to a team mode.
+        const teamMode = rest.outing ? (rest.teamMode ?? "scramble") : (rest.teamMode ?? null);
+        await this.ctx.storage.put("state", { ...rest, formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -756,6 +759,22 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, collectHcp: enabled }, { headers: nos });
       }
 
+      // A.3 Phase 3 — per-outing scoring format. "scramble" / "bestball" / "best2" are team formats (one
+      // group standing); "individual" clears the team mode and scores each golfer on their own. The engine
+      // computes all of these; this only records the choice. manageEvents-gated.
+      if (seg === "set-team-mode" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const raw = String(b.mode || "");
+        const mode = raw === "individual" ? null : (["scramble", "bestball", "best2"].includes(raw) ? raw : undefined);
+        if (mode === undefined) return Response.json({ ok: false, error: "bad-mode" }, { status: 400, headers: nos });
+        const res = await this.mutateState((state) => { if (mode) state.teamMode = mode; else delete state.teamMode; });
+        if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
+        if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
+        this.broadcast({ type: "state", state: res.state });
+        return Response.json({ ok: true, teamMode: mode }, { headers: nos });
+      }
+
       // Staff-confirmed Auto-fill: place every registered, as-yet-unassigned golfer into playing groups of
       // `size` (default 4). MEMBERSHIP ONLY — Auto-fill never issues a scoring credential (passes are issued
       // explicitly) and never touches an existing valid credential. "Already placed" is determined from
@@ -885,7 +904,8 @@ export class GolfRound implements DurableObject {
         // A.3 — collectHcp: undefined (pre-existing outing) reads as ON to preserve behavior; new outings
         // store false. groupStarts: per-group starting-hole labels (shotgun).
         const collectHcp = state?.collectHcp === undefined ? true : !!state.collectHcp;
-        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {}, groupStarts: state?.groupStarts || {}, collectHcp }, { headers: nos });
+        const teamMode = state?.teamMode || null; // null = individual scoring
+        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {}, groupStarts: state?.groupStarts || {}, collectHcp, teamMode }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device

@@ -103,6 +103,20 @@ async function run() {
     ok(after.pool.length === 0, "4: the pool is unchanged");
   }
 
+  // ---- 5) scoring format (teamMode): new outings default to scramble; staff switch; individual clears ----
+  {
+    const code = await setup(owner, org);
+    await J(await addGroup(owner, org, code, "Scram", ["S1", "S2", "S3", "S4"]));
+    let sc = await scoring(owner, org, code);
+    ok(sc.teamMode === "scramble", "5: a new outing defaults to scramble scoring");
+    ok((await sx(owner, org, code, "set-team-mode", { mode: "bestball" })).teamMode === "bestball", "5: staff can switch to best ball");
+    ok((await scoring(owner, org, code)).teamMode === "bestball", "5: /scoring reflects best ball");
+    const ind = await sx(owner, org, code, "set-team-mode", { mode: "individual" });
+    ok(ind.ok && ind.teamMode === null, "5: individual clears the team mode");
+    ok((await scoring(owner, org, code)).teamMode === null, "5: /scoring reports individual (null team mode)");
+    ok((await sx(owner, org, code, "set-team-mode", { mode: "nonsense" })).error === "bad-mode", "5: an unknown format is rejected");
+  }
+
   console.log(`A.3 Phase 1: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);

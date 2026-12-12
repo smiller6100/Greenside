@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Calendar, QrCode, MapPin, Copy, Check, Users, Building2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { computeStandings, fmtToPar } from "../lib/golf";
+import { computeStandings, computeTeams, fmtToPar } from "../lib/golf";
 import { getOutingDetail, setOutingSchedule } from "../lib/org";
 import { getAccount, authHeaders } from "../lib/account";
 import { toDatetimeLocalInTz, datetimeLocalToUtc, formatInTz, validTz, wallClockExists, deviceTz } from "../lib/tz";
@@ -116,23 +116,33 @@ export default function OutingDetailView({ orgId, code, onBack, onOpenLive }: {
   const gpsGolfers = d.gps?.golfers ?? 0;
   const gpsLabel = gpsUnavail ? "GPS status unavailable" : gpsGolfers > 0 ? `${gpsGolfers} sharing GPS now${d.gps.groups ? ` · ${d.gps.groups} group${d.gps.groups > 1 ? "s" : ""}` : ""}` : "No one sharing GPS now";
 
-  // ---- leaderboard via the authoritative engine; supports multiple enabled formats, ties, points ----
-  const enabledFormats = ["net", "gross", "stableford", "chicago"].filter((f) => o.formats?.[f]);
-  const fmt = enabledFormats.includes(fmtSel) ? fmtSel : (enabledFormats[0] || "net");
+  // ---- leaderboard via the authoritative engine. A.3 Phase 3: a team format (scramble / best ball /
+  // best 2) shows ONE standing per playing group via computeTeams; otherwise it's the per-golfer board. ----
   const st: any = { players: o.players, scores: o.scores, course: (o.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si })), handicapMode: o.handicapMode, formats: o.formats, teamMode: o.teamMode, teamScores: o.teamScores, teams: o.teams, sixesMode: o.sixesMode, wolf: o.wolf };
-  const standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0);
-  const valOf = (s: any) => fmt === "stableford" ? s.points : fmt === "chicago" ? s.chicago : fmt === "gross" ? s.toParGross : s.toParNet;
-  const dispOf = (s: any) => fmt === "stableford" ? `${s.points} pts` : fmt === "chicago" ? `${s.chicago} pts` : fmtToPar(valOf(s));
-  // Standard competition ranking with ties: equal scores share the same numeric position; then every
-  // member of a tie (the FIRST one included) is labelled "T<pos>".
-  const posNum: number[] = [];
-  standings.forEach((s: any, i: number) => { posNum.push(i > 0 && valOf(s) === valOf(standings[i - 1]) ? posNum[i - 1] : i + 1); });
-  const posCount: Record<number, number> = {};
-  posNum.forEach((r) => { posCount[r] = (posCount[r] || 0) + 1; });
-  const rankLabel = posNum.map((r) => (posCount[r] > 1 ? "T" + r : String(r)));
+  const teamLabel = o.teamMode === "scramble" ? "Scramble" : o.teamMode === "bestball" ? "Best ball" : o.teamMode === "best2" ? "Best 2" : "";
+  const rankTies = (rows: any[], val: (s: any) => number) => {
+    const pn: number[] = []; rows.forEach((s, i) => pn.push(i > 0 && val(s) === val(rows[i - 1]) ? pn[i - 1] : i + 1));
+    const pc: Record<number, number> = {}; pn.forEach((r) => (pc[r] = (pc[r] || 0) + 1));
+    return pn.map((r) => (pc[r] > 1 ? "T" + r : String(r)));
+  };
+  let enabledFormats: string[]; let fmt: string; let standings: any[]; let dispOf: (s: any) => string; let rankLabel: string[];
+  if (isTeam) {
+    enabledFormats = [teamLabel]; fmt = teamLabel; // single team standing — no format selector
+    standings = computeTeams(st).filter((r: any) => r.thru > 0)
+      .map((r: any) => ({ id: "g" + r.group, name: (o.groupNames && o.groupNames[r.group]) || (r.names || []).join(", ") || ("Group " + r.group), thru: r.thru, _val: r.toPar }));
+    dispOf = (s: any) => fmtToPar(s._val);
+    rankLabel = rankTies(standings, (s) => s._val);
+  } else {
+    enabledFormats = ["net", "gross", "stableford", "chicago"].filter((f) => o.formats?.[f]);
+    fmt = enabledFormats.includes(fmtSel) ? fmtSel : (enabledFormats[0] || "net");
+    standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0);
+    const valOf = (s: any) => fmt === "stableford" ? s.points : fmt === "chicago" ? s.chicago : fmt === "gross" ? s.toParGross : s.toParNet;
+    dispOf = (s: any) => fmt === "stableford" ? `${s.points} pts` : fmt === "chicago" ? `${s.chicago} pts` : fmtToPar(valOf(s));
+    rankLabel = rankTies(standings, valOf);
+  }
 
   const joinLink = `${location.origin}${location.pathname}#/r/${o.code}`;
-  const fmtNames = enabledFormats.map((k) => k[0].toUpperCase() + k.slice(1)).join(" · ") || "Net";
+  const fmtNames = isTeam ? teamLabel : (enabledFormats.map((k) => k[0].toUpperCase() + k.slice(1)).join(" · ") || "Net");
   const schedText = o.schedule?.startsAt && o.schedule?.tz ? formatInTz(o.schedule.startsAt, o.schedule.tz) + ` (${o.schedule.tz})`
     : o.schedule?.startsAt ? formatInTz(o.schedule.startsAt, deviceTz()) : "Not scheduled";
 

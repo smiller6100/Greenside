@@ -22,6 +22,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [groupStarts, setGroupStarts] = useState<Record<string, string>>({});
   const [pub, setPub] = useState<string | null>(null);
   const [qrGroup, setQrGroup] = useState<string | null>(null);
+  const [teamMode, setTeamMode] = useState<string | null>(null);
   const [collectHcp, setCollectHcp] = useState(true);
   const [checkin, setCheckin] = useState<Record<string, string>>({});
   const [contact, setContact] = useState<Record<string, Contact>>({});
@@ -53,7 +54,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
   // R2-F4 — scrub ALL privileged + sensitive state on any denial / account / event change.
   const clearPrivileged = useCallback(() => {
-    setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setPub(null); setQrGroup(null); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
+    setMembers([]); setPool([]); setGroupNames({}); setGroupStarts({}); setPub(null); setQrGroup(null); setTeamMode(null); setCheckin({}); setContact({}); setCounts({ registered: 0, checkedIn: 0 });
     setCanManage(false); setCanBoard(false); setCanContact(false); setCards(null); setHcpInput({}); setPlaceInput({}); setStartInput({});
     setNameEdit({}); setEditingName(null); setConfirmFill(false);
   }, []);
@@ -76,6 +77,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setGroupNames(sd.groupNames || {});
       setGroupStarts(sd.groupStarts || {});
       setPub(sd.pub || null);
+      setTeamMode(sd.teamMode || null);
       setCollectHcp(sd.collectHcp !== false);
       setCanManage(!!sd.canManage);
       if (sd.groupSize) setGroupSize(sd.groupSize);
@@ -158,6 +160,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const saveStart = async (grp: string) => { const start = (startInput[grp] ?? "").trim(); const d = await op("set-group-start", { group: grp, start }); if (d && d.ok) { flash(start && d.start ? `Group ${grp} starts on hole ${d.start}.` : "Starting hole cleared."); setStartInput((s) => { const n = { ...s }; delete n[grp]; return n; }); load(); } else if (d && d.ok === false) flash("Use a hole 1–18, optionally with a wave letter (e.g. 1B)."); };
   const shotgun = async () => { const d = await op("shotgun-assign", {}); if (d && d.ok) { flash(`Shotgun set — ${d.assigned} group${d.assigned === 1 ? "" : "s"} assigned starting holes.`); load(); } };
   const toggleHcp = async () => { const next = !collectHcp; const d = await op("set-collect-hcp", { enabled: next }); if (d && d.ok) { setCollectHcp(next); flash(next ? "Collecting handicaps for this outing." : "Handicaps hidden for this outing."); } };
+  const setFormat = async (mode: string) => { const d = await op("set-team-mode", { mode }); if (d && d.ok) { setTeamMode(d.teamMode || null); flash(mode === "individual" ? "Individual scoring." : mode === "bestball" ? "Best-ball scoring." : "Scramble scoring."); } };
 
   if (loadState === "loading") return <div className="rm-loading">Loading roster…</div>;
   if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
@@ -225,6 +228,13 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
 
       {canManage && (
         <div className="sa-bulk">
+          <label className="sa-gsize" title="Scoring format for this outing">Scoring
+            <select aria-label="Scoring format" value={teamMode || "individual"} disabled={busy} onChange={(e) => setFormat(e.target.value)}>
+              <option value="scramble">Scramble</option>
+              <option value="bestball">Best ball</option>
+              <option value="individual">Individual</option>
+            </select>
+          </label>
           <label className="sa-gsize" title="Playing-group size">Group of
             <select aria-label="Playing-group size" value={groupSize} disabled={busy} onChange={async (e) => { const n = parseInt(e.target.value); const d = await op("set-group-size", { size: n }); if (d && d.ok) { setGroupSize(n); flash(`Groups of ${n}.`); } }}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
           </label>
