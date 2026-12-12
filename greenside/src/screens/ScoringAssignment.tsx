@@ -10,7 +10,7 @@ import { authHeaders, getAccount } from "../lib/account";
 // distinct from removal. Starting holes (shotgun) and handicap collection are per-outing settings.
 
 interface Pass { issued: boolean; bound: boolean; revoked: boolean }
-interface Member { pid: string; golferId: string | null; name: string; group: string | null; hcp: number | null; hcpSet: boolean; scored: boolean; src: string; pass: Pass }
+interface Member { pid: string; golferId: string | null; name: string; group: string | null; hcp: number | null; hcpSet: boolean; scored: boolean; src: string; pass: Pass; own?: string }
 interface PoolGolfer { golferId: string; name: string; kind: string; teamName: string | null; regId: string }
 interface Contact { email: string | null; phone: string | null }
 type Tab = "checkin" | "contact" | "details";
@@ -147,6 +147,7 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   };
   const removeMember = async (m: Member) => { const d = await op("remove-member", { golferId: m.golferId }); if (d && d.ok) { flash("Moved to unassigned."); load(); } };
   const revokePass = async (m: Member) => { if (!confirm(`Revoke ${m.name}'s scoring pass? They stay in the group but lose scoring access.`)) return; const d = await op("revoke-pass", { golferId: m.golferId }); if (d && d.ok) { flash("Pass revoked."); load(); } };
+  const reopenSlot = async (m: Member) => { if (!confirm(`Reopen ${m.name}'s slot? This unlinks the account or guest and ends their scoring access. Scores already entered are kept.`)) return; const d = await op("reopen-slot", { golferId: m.golferId }); if (d && d.ok) { flash("Slot reopened."); load(); } };
   const reissuePass = async (m: Member) => { if (!confirm(`Reissue ${m.name}'s pass? Their current device is locked out and they rescan the new pass.`)) return; const d = await op("reissue", { golferId: m.golferId, code }); if (d && d.ok) { flash(d.rotated ? "Pass reissued — old device locked out." : "New pass issued."); load(); } };
   const issuePasses = async (scope: any, label: string) => { const d = await op("issue-passes", { ...scope, code }); if (d && d.ok) { flash(d.issued ? `Issued ${d.issued} pass${d.issued === 1 ? "" : "es"} (${label}).` : `Everyone in ${label} already has a pass.`); load(); } };
   const doAutofill = async () => { setConfirmFill(false); const d = await op("autofill-groups", { size: groupSize, confirm: true, code }); if (d && d.ok) { flash(`Placed ${d.placed} golfer${d.placed === 1 ? "" : "s"}.` + (d.skipped ? ` ${d.skipped} left for you to place (a group bigger than ${groupSize}, or the roster is full).` : "")); load(); } };
@@ -170,6 +171,11 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
     ? <button className={"sa-ci " + (checkin[gid] === "checkedin" ? "on" : "")} disabled={busy} onClick={() => checkInOne(gid, checkin[gid] !== "checkedin")} title={checkin[gid] === "checkedin" ? "Checked in — tap to undo" : "Tap to check in"}><UserCheck size={13} /> {checkin[gid] === "checkedin" ? "In" : "Check in"}</button>
     : <span className={"sa-tag " + (checkin[gid] === "checkedin" ? "on" : "")}>{checkin[gid] === "checkedin" ? "checked in" : "not arrived"}</span>;
   const PassChip = ({ p }: { p: Pass }) => { const s = passState(p); return <span className={"sa-pass " + s} title={s === "active" ? "Scoring pass opened on a device" : s === "issued" ? "Scoring pass generated — golfer hasn't opened it yet" : s === "revoked" ? "Scoring pass revoked" : "No scoring pass yet"}>{s === "active" ? "scoring" : s === "issued" ? "pass ready" : s === "revoked" ? "revoked" : "no pass"}</span>; };
+  // Account-ownership state of a slot (separate from the scoring pass): claimed by an account, a recoverable
+  // guest, a pending candidate, or open.
+  const OwnChip = ({ s }: { s?: string }) => s && s !== "open"
+    ? <span className={"sa-own " + s} title={s === "claimed" ? "Linked to a golfer's account" : s === "guest" ? "Playing as a recoverable guest" : "A golfer has tentatively claimed this slot"}>{s}</span>
+    : null;
 
   // Check-in tab row — arrival only; clean and tap-friendly.
   const checkinRow = (m: Member) => (
@@ -194,8 +200,9 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   // Details tab row — management controls (handicap, move, pass, remove).
   const detailRow = (m: Member) => (
     <div className="sa-row" key={m.pid}>
-      <span className="sa-name">{m.name}<PassChip p={m.pass} /></span>
+      <span className="sa-name">{m.name}<PassChip p={m.pass} /><OwnChip s={m.own} /></span>
       <span className="sa-rowctl">
+        {(m.own === "claimed" || m.own === "guest") && <button className="rm-ic danger" disabled={busy} aria-label={`Reopen ${m.name}'s slot`} title="Reopen slot (unlink account/guest; keeps scores)" onClick={() => reopenSlot(m)}><RefreshCw size={15} /></button>}
         {collectHcp && <>
           <input className="sa-hcp" inputMode="decimal" placeholder={m.hcpSet ? String(m.hcp) : "hcp"} aria-label={`Handicap for ${m.name}`} value={hcpInput[m.golferId || ""] ?? ""} onChange={(e) => setHcpInput((s) => ({ ...s, [m.golferId || ""]: e.target.value.replace(/[^0-9.]/g, "").slice(0, 4) }))} onKeyDown={(e) => { if (e.key === "Enter") setHcp(m.golferId || ""); }} />
           {(hcpInput[m.golferId || ""] ?? "") !== "" && <button className="rm-ic" disabled={busy} aria-label="Save handicap" title="Save handicap" onClick={() => setHcp(m.golferId || "")}><Check size={16} /></button>}

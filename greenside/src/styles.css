@@ -1906,6 +1906,10 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .sa-pass.issued { color: #6e4e00; border-color: #e7c98a; background: #fff7e8; }
 .sa-pass.active { color: #0a5a2e; border-color: rgba(15,90,55,.3); background: rgba(15,90,55,.07); }
 .sa-pass.revoked { color: #a02518; border-color: #e6b8ae; background: #fdf1ef; }
+.sa-own { display: inline-block; margin-left: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; border-radius: 20px; padding: 1px 7px; vertical-align: middle; border: 1px solid var(--line); color: var(--mut); }
+.sa-own.claimed { color: #0a5a2e; border-color: rgba(15,90,55,.3); background: rgba(15,90,55,.07); }
+.sa-own.guest { color: #6e4e00; border-color: #e7c98a; background: #fff7e8; }
+.sa-own.pending { color: #475569; border-color: #cbd5e1; background: #f1f5f9; }
 .sa-collapse { background: none; border: none; color: var(--pine); cursor: pointer; padding: 0 2px; display: inline-flex; align-items: center; }
 .sa-gcount { margin-left: auto; color: var(--mut); font-weight: 600; font-size: 12px; background: rgba(15,90,55,.06); border-radius: 20px; padding: 1px 9px; }
 .sa-grpactions { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0 2px; }
