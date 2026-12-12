@@ -94,13 +94,29 @@ async function run() {
     ok((await J(await gci(org, pub, { group: "x" }))).error === "bad-group", "5: a non-numeric group is rejected");
   }
 
-  // ---- 6) check-in never grants scoring: the member still has no pass after checking in ----
+  // ---- 6) check-in never grants a PASS: the member still has no issued pass after checking in ----
   {
     const v = await J(await gci(org, pub, { group: "1", action: "checkin", golferId: ann.golferId, checkedIn: true }));
     ok(v.ok, "6: re-check-in ok");
     const sc3 = await scoring(owner, org, code);
     const m = sc3.members.find((x) => x.golferId === ann.golferId);
-    ok(m && !m.pass.issued, "6: a checked-in golfer still has NO scoring pass (check-in grants nothing)");
+    ok(m && !m.pass.issued, "6: a checked-in golfer still has NO issued scoring pass");
+  }
+
+  // ---- 7) "enter": the outing group-scoring handoff mints a per-pid credential + returns the code ----
+  {
+    const v = await J(await gci(org, pub, { group: "1" }));
+    const g0 = v.golfers[0];
+    const e = await J(await gci(org, pub, { group: "1", action: "enter", golferId: g0.golferId }));
+    ok(e.ok && e.enter && e.sk && e.pid && e.code && e.group === "1", "7: enter returns {sk, pid, code, group} for a group member");
+    // mint-once: entering again yields the SAME sk (never a second credential)
+    const e2 = await J(await gci(org, pub, { group: "1", action: "enter", golferId: g0.golferId }));
+    ok(e2.ok && e2.sk === e.sk && e2.pid === e.pid, "7: enter is mint-once — same credential on repeat");
+    // a non-member of the group cannot enter it
+    const other = (await scoring(owner, org, code)).members.find((m) => m.group === "2");
+    ok((await J(await gci(org, pub, { group: "1", action: "enter", golferId: other.golferId }))).error === "not-in-group", "7: a non-member can't enter the group's scorecard");
+    // a bad pub can't mint a credential
+    ok((await J(await gci(org, "deadbeefdeadbeef", { group: "1", action: "enter", golferId: g0.golferId }))).s === 404, "7: an unknown pub yields no credential");
   }
 
   console.log(`A.3 Phase 2: ${pass} passed, ${fail} failed`);

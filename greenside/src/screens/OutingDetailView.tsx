@@ -276,7 +276,7 @@ function OutingDetailBody(p: any) {
       </div>
 
       <div className="cm-panel" id="od-groups"><div className="sh"><Flag size={15} /> Groups</div>
-        <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: auto-fill them, name or rename a group, move people, and print scoring passes. Golfers who sign up together are kept in one group. A golfer gets a scoring credential only by opening their own pass; checking someone in doesn't.</p>
+        <p className="cm-help" style={{ marginTop: 0 }}>This is where you build the groups golfers walk and score in: pick the format, auto-fill groups, set starting holes, name or rename a group, and move people. Golfers who sign up together are kept in one group. Each group gets a check-in QR — golfers scan it to check in and open their group's shared scorecard.</p>
         <ScoringAssignment orgId={p.orgId} code={p.code} />
       </div>
     </>

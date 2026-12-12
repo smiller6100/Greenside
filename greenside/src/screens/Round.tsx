@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
-import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw } from "lucide-react";
+import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import HoleMap from "../components/HoleMap";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
@@ -96,6 +97,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setShots(next); saveShots(next);
   };
   const [grp, setGrp] = useState<string | null>(null);
+  const [showInvite, setShowInvite] = useState(false);
+  // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
+  // QR. Lets the scorecard show a "share with your group" QR that routes others through check-in + access.
+  const gciLoc = useMemo(() => { try { const [orgId, pub] = (localStorage.getItem(`gs:gci:${code}`) || "").split("~"); return orgId && pub ? { orgId, pub } : null; } catch { return null; } }, [code]);
   const [editing, setEditing] = useState(false);
   const [edFormats, setEdFormats] = useState<Record<string, boolean>>({});
   const [edGames, setEdGames] = useState<Record<string, boolean>>({});
@@ -1087,6 +1092,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 {groups.map((gname) => (
                   <button key={gname} className={effGrp === gname ? "on" : ""} onClick={() => setGrp(gname)}>Group {gname}</button>
                 ))}
+              </div>
+            )}
+            {state.outing && gciLoc && (
+              <div className="rd-invite">
+                <button className="rd-invite-btn" onClick={() => setShowInvite((v) => !v)} aria-expanded={showInvite}><QrCode size={14} /> {showInvite ? "Hide group QR" : "Invite your group"}</button>
+                {showInvite && (
+                  <div className="rd-invite-panel">
+                    <QRCodeSVG value={`${location.origin}${location.pathname}#/gci/${gciLoc.orgId}/${gciLoc.pub}/${effGrp || "1"}`} size={150} level="M" title="Scan to join this group" />
+                    <div className="rd-invite-cap">Others scan to check in and open this same scorecard.</div>
+                  </div>
+                )}
               </div>
             )}
             <div className="hole-body">

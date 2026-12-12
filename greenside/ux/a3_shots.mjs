@@ -76,6 +76,11 @@ await shoot("desktop_checkin", 1366, 1000);
   await pg.goto(`${base}/#/gci/${org.orgId}/${pub}/1`, { waitUntil: "networkidle", timeout: 20000 });
   await pg.waitForTimeout(1300);
   await pg.screenshot({ path: `ux/shots/a3_gci_public.png`, fullPage: true });
+  // the handoff: tap Open scorecard -> should navigate to #/r/<code>-1
+  await pg.getByRole("button", { name: /Open group scorecard/ }).click().catch(() => {});
+  await pg.waitForTimeout(1600);
+  console.log("after open, hash =", await pg.evaluate(() => location.hash));
+  await pg.screenshot({ path: `ux/shots/a3_scorecard.png`, fullPage: true });
   await ctx.close();
 }
 await browser.close(); server.close(); await mf.dispose();

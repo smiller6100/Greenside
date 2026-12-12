@@ -1955,8 +1955,13 @@ export default {
       const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
       const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
       if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
-      const rr = await grStub.fetch("https://do/reg/group-checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ group: b.group, action: b.action === "checkin" ? "checkin" : "view", golferId: b.golferId, checkedIn: b.checkedIn === true }) });
-      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+      const action = (b.action === "checkin" || b.action === "enter") ? b.action : "view";
+      const rr = await grStub.fetch("https://do/reg/group-checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ group: b.group, action, golferId: b.golferId, checkedIn: b.checkedIn === true }) });
+      const out: any = await rr.json();
+      // The scoring code is handed back ONLY on a successful outing-scoped "enter" (group scorecard handoff),
+      // alongside the minted sk — mirroring the pass flow, which also returns the code after a valid redeem.
+      if (out && out.ok && out.enter) out.code = pr.code;
+      return Response.json(out, { status: rr.status, headers: nostore });
     }
 
     // Staff registration control (manageEvents): configure, enable + (re)mint the signup link, or

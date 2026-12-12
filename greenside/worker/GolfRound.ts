@@ -184,6 +184,21 @@ export class GolfRound implements DurableObject {
           if (!golferId || !memberIds.has(golferId)) return Response.json({ ok: false, error: "not-in-group" }, { status: 404, headers: ncs });
           if (!store.setCheckin(golferId, b.checkedIn === true)) return Response.json({ ok: false, error: "not-eligible" }, { status: 409, headers: ncs });
         }
+        // A.3 Phase 3 — "enter": the OUTING group-scoring handoff. A golfer who reached this group (via its
+        // check-in QR) opens the group's shared scorecard. We mint the SAME per-pid scoring credential (sk)
+        // the pass flow mints — mint-once — but keyed off GROUP MEMBERSHIP instead of a pass secret. This is
+        // deliberately scoped to OUTINGS only; the per-player pass path other round types rely on is
+        // untouched. A verified member can score the whole group (scramble team ball or any member's ball),
+        // so the device may enter as any member of the group.
+        if (b.action === "enter") {
+          const golferId = String(b.golferId || "");
+          const player = (state.players || []).find((p: any) => String(p.group ?? "") === g && String(p.gid) === golferId);
+          if (!golferId || !player) return Response.json({ ok: false, error: "not-in-group" }, { status: 404, headers: ncs });
+          const pid = String(player.id);
+          let sk = await this.ctx.storage.get<string>("sk:" + pid);
+          if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await this.ctx.storage.put("sk:" + pid, sk); } // mint-once
+          return Response.json({ ok: true, enter: true, pid, sk, name: player.name, group: g, courseName: state?.courseName || null, outingName: state?.name || null }, { headers: ncs });
+        }
         const reg = new Map<string, { name: string; checkedIn: boolean }>();
         for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations)
           for (const gg of r.golfers) reg.set(String(gg.id), { name: String(gg.name), checkedIn: String(gg.checkin || "none") === "checkedin" });
