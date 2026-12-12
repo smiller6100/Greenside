@@ -52,7 +52,7 @@ function staffForward(src: any, allow: readonly string[], trusted: Record<string
 }
 // Fields the registration/scoring DO handlers legitimately read from the client.
 const REG_MUTATE_FIELDS = ["action", "regId", "golferId", "teamName", "name", "email", "phone", "checkedIn", "override", "forceWaitlist", "opId", "golfers", "kind", "patch"] as const;
-const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all", "start", "enabled", "mode"] as const;
+const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all", "start", "enabled", "mode", "accountId"] as const;
 const IMPORT_FIELDS = ["rows", "commit", "importId", "includeGroups"] as const;
 
 async function accountAuth(env: Env, request: Request): Promise<{ id: string; secret: string; stub: DurableObjectStub } | null> {
@@ -1963,6 +1963,30 @@ export default {
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 
+    // A.3 Phase A — account candidate selection / claim. A SIGNED-IN account (verified via account headers)
+    // selects its candidate slot in an outing it reached by pub. Candidate identification ONLY — no
+    // ownership and no scoring credential are granted here. Same public gating as check-in: pub-resolved,
+    // env-gated (pilot = test-env only), and rate-limited per account. Invitation proof is verified
+    // separately (not yet wired), so "confirm-invite" cannot succeed from this route alone.
+    if (path === "/api/reg/link" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      const acct = await accountAuth(env, request);
+      if (!acct) return Response.json({ ok: false, error: "sign-in-required" }, { status: 401, headers: nostore });
+      if ((await rateLimited(env, [{ key: "claim:acct:" + acct.id, windowMs: 900000, max: 120 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok || !publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      // accountId is the Worker-verified account; the DO trusts it (internal call only). inviteOk stays false
+      // until a verified personal invitation is wired (next increment), so only candidate "select" succeeds.
+      const rr = await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: b.action === "confirm-invite" ? "confirm-invite" : "select", golferId: b.golferId, accountId: acct.id, inviteOk: false }) });
+      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+    }
+
     // Staff registration control (manageEvents): configure, enable + (re)mint the signup link, or
     // disable. Enable/rotate/disable span GolfRound + Organization storage; generation-aware and
     // failure-reporting (never reports success when a required write fails; F3). Ownership is
@@ -2087,7 +2111,7 @@ export default {
     // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
     // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
     // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
-    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name|set-group-start|shotgun-assign|set-collect-hcp|set-team-mode|place|remove-member|issue-passes|revoke-pass))?$/);
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name|set-group-start|shotgun-assign|set-collect-hcp|set-team-mode|place|remove-member|issue-passes|revoke-pass|claim-slot|reopen-slot))?$/);
     if (oscore) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

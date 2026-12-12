@@ -206,6 +206,30 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, groupLabel: (state?.groupNames && state.groupNames[g]) || `Group ${g}`, groupNum: g, start: (state?.groupStarts && state.groupStarts[g]) || null, golfers }, { headers: ncs });
       }
 
+      // A.3 Phase A — account candidate selection / claim. Reached ONLY through the Worker's
+      // account-authenticated, pub-resolved /api/reg/claim route, so accountId here is already verified.
+      // "select" marks a candidate (pending) — candidate identification only, with NO ownership and NO
+      // scoring credential. "confirm-invite" finalizes a claim after the Worker verified a valid personal
+      // invitation. Behind the blanket retired gate above.
+      if (seg === "claim" && request.method === "POST") {
+        const ncs = { "cache-control": "no-store" } as const;
+        const b = await request.json<any>().catch(() => ({}));
+        const accountId = String(b.accountId || ""), golferId = String(b.golferId || "");
+        if (!accountId || !golferId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
+        const now = Date.now();
+        if (b.action === "select") {
+          const r = store.candidateSelect(golferId, accountId, now);
+          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
+          return Response.json({ ok: true, state: "pending", golferId }, { headers: ncs });
+        }
+        if (b.action === "confirm-invite" && b.inviteOk === true) {
+          const r = store.claimSlot(golferId, accountId, "invite", false, now);
+          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
+          return Response.json({ ok: true, state: "claimed", golferId }, { headers: ncs });
+        }
+        return Response.json({ ok: false, error: "bad-action" }, { status: 400, headers: ncs });
+      }
+
       // Full config (internal; may include the signup hash) — only the Worker reads this.
       if (seg === "config-get" && request.method === "GET") return Response.json(store.getConfig());
 
@@ -644,6 +668,35 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, changed: true }, { headers: nos });
       }
 
+      // A.3 Phase A — staff-assisted claim: link an ACCOUNT to a slot (proof = staff). Ownership only; it does
+      // not issue a scoring credential. One account owns at most one slot per outing. manageEvents-gated.
+      if (seg === "claim-slot" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || ""), accountId = String(b.accountId || "");
+        if (!golferId || !accountId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nos });
+        const r = store.claimSlot(golferId, accountId, "staff", true, Date.now());
+        if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: nos });
+        return Response.json({ ok: true, golferId }, { headers: nos });
+      }
+
+      // A.3 Phase A — staff reversal (wrong-identity / wrong-slot correction): return a slot to Open, clearing
+      // account/guest ownership AND invalidating any scoring credential, WITHOUT deleting recorded scores.
+      // Wrong-identity reversal is distinct from a plain scoring revocation: this also clears ownership.
+      if (seg === "reopen-slot" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const golferId = String(b.golferId || "");
+        if (!golferId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nos });
+        if (!store.reopenSlot(golferId)) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nos });
+        const info = store.claimInfo(golferId);
+        const pid = info?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
+        if (info && info.pid && !info.revoked) store.revokeClaimRotate(golferId); // invalidate the credential
+        await this.purgePlayer(pid); // revoke sk + clear GPS; scores are preserved
+        this.broadcast({ type: "posClear", id: pid });
+        return Response.json({ ok: true, golferId }, { headers: nos });
+      }
+
       // F4 — set/correct golfers' handicaps (staff), individual or BULK. Marks hcpSet:true so the value is
       // an explicit staff-entered handicap, not a default. Handicaps are entered by staff for THIS outing;
       // nothing is fabricated and no official index is invented. Reuses the existing scoring model: once set,
@@ -891,6 +944,9 @@ export class GolfRound implements DurableObject {
         const players: any[] = state?.players || [];
         const scoredOf = (pid: string) => !!(state?.scores?.[pid] && Object.keys(state.scores[pid]).length);
         const claimByPid = new Map<string, any>(); for (const r of store.assignedClaims()) claimByPid.set(r.pid, r);
+        // A.3 Phase A — account ownership STATE per golfer for staff visibility (open/pending/claimed/guest).
+        // The raw accountId is NEVER sent here (prevents account enumeration); staff see state only.
+        const ownByGolfer = new Map<string, string>(); for (const o of store.listOwnership()) ownByGolfer.set(o.golferId, o.state);
         // Membership-centric view: every playing-group MEMBER with its pass status derived separately
         // (issued / bound / revoked). Membership never implies scoring access on its own.
         const members = players.map((p: any) => {
@@ -902,6 +958,7 @@ export class GolfRound implements DurableObject {
             hcp: p.hcpSet ? p.hcp : null, hcpSet: !!p.hcpSet, scored: scoredOf(p.id),
             src: p.src || (claim ? "staff" : "legacy"),
             pass: { issued: !!info && !info.revoked && info.pid === p.id, bound: !!(info && info.bound), revoked: !!(info && info.revoked) },
+            own: (gid && ownByGolfer.get(gid)) || "open",
           };
         });
         // Pool: registered golfers not yet a member of any playing group.

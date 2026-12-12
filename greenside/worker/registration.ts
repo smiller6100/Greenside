@@ -284,6 +284,18 @@ export class RegStore {
     // tables exist for A.2d, but this keeps a dev-created claim table consistent). ADD COLUMN is cheap
     // and idempotent-guarded; it is NOT a Wrangler migration (purely in-DO SQLite DDL).
     this.addColumnIfMissing("claim", "bound_hash", "TEXT");
+    // A.3 Phase A — account <-> slot ownership, additive on the golfer row (NOT a new DO class, NOT a
+    // Wrangler migration). Ownership is separate from the scoring credential: account_id never implies a
+    // credential. own_state: open | pending | claimed | guest. guest_hash holds a HASHED recovery token only
+    // (no plaintext, no account secret ever stored here). own_proof: candidate | invite | staff | self.
+    this.addColumnIfMissing("golfer", "account_id", "TEXT");
+    this.addColumnIfMissing("golfer", "own_state", "TEXT NOT NULL DEFAULT 'open'");
+    this.addColumnIfMissing("golfer", "own_proof", "TEXT");
+    this.addColumnIfMissing("golfer", "guest_hash", "TEXT");
+    this.addColumnIfMissing("golfer", "owned_at", "INTEGER");
+    this.addColumnIfMissing("golfer", "own_by_staff", "INTEGER NOT NULL DEFAULT 0");
+    // One account owns at most one CLAIMED slot per outing (duplicate ownership prohibited by default).
+    this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS golfer_account_claimed ON golfer(account_id) WHERE account_id IS NOT NULL AND own_state='claimed'");
   }
   private addColumnIfMissing(table: string, col: string, decl: string): void {
     try {
@@ -685,6 +697,85 @@ export class RegStore {
     });
     return ok;
   }
+
+  // ---- A.3 Phase A: account <-> slot ownership (separate concept from the scoring credential) ----
+  // A slot is Open (nobody), Pending (a candidate account selected it, awaiting proof/approval), Claimed
+  // (an account owns it) or Guest (a device-held hashed recovery token owns it). Ownership NEVER grants a
+  // scoring credential; that is the claim/sk path.
+  ownershipOf(golferId: RowId): { state: string; accountId: string | null; hasGuest: boolean; proof: string | null; ownedAt: number | null } | null {
+    const r = this.sql.exec("SELECT own_state, account_id, guest_hash, own_proof, owned_at FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+    if (!r) return null;
+    return { state: String(r.own_state || "open"), accountId: r.account_id ?? null, hasGuest: !!r.guest_hash, proof: r.own_proof ?? null, ownedAt: r.owned_at ?? null };
+  }
+  // The slot an account currently CLAIMS in this outing (duplicate-ownership guard). Pending candidacy does
+  // not count as ownership.
+  accountSlot(accountId: string): RowId | null {
+    const r = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state='claimed' LIMIT 1", accountId).toArray()[0] as any;
+    return r ? String(r.id) : null;
+  }
+  // A signed-in account selects a candidate slot. Candidate identification only — it establishes NO
+  // ownership and NO credential; it just marks intent pending proof (a personal invitation) or staff
+  // approval. The slot must be registered and Open (or already pending for this same account), and the
+  // account must not already claim another slot.
+  candidateSelect(golferId: RowId, accountId: string, now: number): { ok: true } | { ok: false; error: string } {
+    const g = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, r.status AS rs FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+    if (!g) return { ok: false, error: "not_found" };
+    if (g.rs !== "registered") return { ok: false, error: "not_registered" };
+    const state = String(g.st || "open");
+    if (state === "claimed") return { ok: false, error: g.aid === accountId ? "already_yours" : "slot_taken" };
+    if (state === "guest") return { ok: false, error: "slot_guest" };
+    if (state === "pending" && g.aid && g.aid !== accountId) return { ok: false, error: "slot_pending_other" };
+    // One account occupies at most one slot in the outing — pending candidacy counts too.
+    const held = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state IN ('pending','claimed') AND id!=?2 LIMIT 1", accountId, golferId).toArray()[0];
+    if (held) return { ok: false, error: "account_has_slot" };
+    this.sql.exec("UPDATE golfer SET account_id=?2, own_state='pending', own_proof='candidate', owned_at=?3 WHERE id=?1", golferId, accountId, now);
+    return { ok: true };
+  }
+  // Finalize ownership. proof is 'invite' (a valid personal invitation, verified by the caller) or 'staff'
+  // (staff-assisted). From Open or Pending-for-this-account to Claimed. Enforces one-account-one-slot.
+  claimSlot(golferId: RowId, accountId: string, proof: "invite" | "staff", byStaff: boolean, now: number): { ok: true } | { ok: false; error: string } {
+    const g = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, r.status AS rs FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+    if (!g) return { ok: false, error: "not_found" };
+    if (g.rs !== "registered") return { ok: false, error: "not_registered" };
+    const state = String(g.st || "open");
+    if (state === "claimed" && g.aid && g.aid !== accountId) return { ok: false, error: "slot_taken" };
+    if (state === "guest") return { ok: false, error: "slot_guest" };
+    if (state === "pending" && g.aid && g.aid !== accountId && !byStaff) return { ok: false, error: "slot_pending_other" };
+    const existing = this.accountSlot(accountId);
+    if (existing && existing !== String(golferId)) return { ok: false, error: "account_has_slot" };
+    this.sql.exec("UPDATE golfer SET account_id=?2, own_state='claimed', own_proof=?3, own_by_staff=?4, owned_at=?5, guest_hash=NULL WHERE id=?1", golferId, accountId, proof, byStaff ? 1 : 0, now);
+    return { ok: true };
+  }
+  // Attach a guest (no account): store a HASHED recovery token only. The plaintext never touches the DB.
+  async setGuest(golferId: RowId, guestTokenPlain: string, now: number): Promise<{ ok: true } | { ok: false; error: string }> {
+    const g = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, r.status AS rs FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+    if (!g) return { ok: false, error: "not_found" };
+    if (g.rs !== "registered") return { ok: false, error: "not_registered" };
+    if (String(g.st) === "claimed" && g.aid) return { ok: false, error: "slot_taken" };
+    const hash = await sha256Hex(guestTokenPlain);
+    this.sql.exec("UPDATE golfer SET guest_hash=?2, own_state='guest', own_proof='self', account_id=NULL, owned_at=?3 WHERE id=?1", golferId, hash, now);
+    return { ok: true };
+  }
+  async verifyGuest(golferId: RowId, guestTokenPlain: string): Promise<boolean> {
+    const r = this.sql.exec("SELECT guest_hash FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+    if (!r || !r.guest_hash) return false;
+    return hashEq(await sha256Hex(guestTokenPlain), String(r.guest_hash));
+  }
+  // Staff reversal: return a slot to Open, clearing account/guest ownership. The CALLER also invalidates any
+  // scoring credential and repairs attribution; legitimate scores are never deleted by this.
+  reopenSlot(golferId: RowId): boolean {
+    const g = this.sql.exec("SELECT id FROM golfer WHERE id=?1", golferId).toArray()[0];
+    if (!g) return false;
+    this.sql.exec("UPDATE golfer SET account_id=NULL, guest_hash=NULL, own_state='open', own_proof=NULL, own_by_staff=0, owned_at=NULL WHERE id=?1", golferId);
+    return true;
+  }
+  // Staff visibility: ownership state per golfer. accountId is returned ONLY for staff use; it is NEVER put
+  // in a public response (prevents account enumeration).
+  listOwnership(): { golferId: RowId; state: string; accountId: string | null; byStaff: boolean }[] {
+    return (this.sql.exec("SELECT id, own_state, account_id, own_by_staff FROM golfer").toArray() as any[])
+      .map((r) => ({ golferId: String(r.id), state: String(r.own_state || "open"), accountId: r.account_id ?? null, byStaff: !!r.own_by_staff }));
+  }
+
   // Lowercased names of all non-cancelled golfers (for CSV-import duplicate detection).
   activeNamesLower(): Set<string> {
     const rows = this.sql.exec("SELECT LOWER(g.name) AS n FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE r.status!='cancelled'").toArray() as any[];
