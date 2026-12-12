@@ -109,16 +109,26 @@ async function run() {
     ok(m.pass.issued, "8: ...and independently has a scoring credential");
   }
 
-  // ---- 9) an ANONYMOUS invitation redeem still scores but links no account (ownership stays open) ----
+  // ---- 9) an anonymous invitation redeem scores + creates a recoverable GUEST record ----
+  let guestTok;
   {
-    // reopen g0 (claimed/pending earlier), issue its pass, redeem with NO account
     await J(await sx(owner, org, code, "reopen-slot", { golferId: g0 }));
     await J(await sx(owner, org, code, "issue-passes", { all: true }));
     const cards = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, owner, {}));
     const card = (cards.cards || []).find((c) => String(c.golferId) === g0);
-    const red = await J(await post(`/api/reg/claim`, null, { orgId: org, pub, golferId: g0, secret: card.secret, recovery: rnd(16) }));
-    ok(red.ok && red.linked === undefined, "9: an anonymous redeem scores but reports no account link");
-    ok((await scoring(owner, org, code)).members.find((x) => x.golferId === g0).own === "open", "9: ownership stays Open for an anonymous redeemer");
+    guestTok = rnd(16);
+    const red = await J(await post(`/api/reg/claim`, null, { orgId: org, pub, golferId: g0, secret: card.secret, recovery: guestTok }));
+    ok(red.ok && red.linked === undefined && red.guest === true, "9: anonymous redeem scores and creates a guest record");
+    ok((await scoring(owner, org, code)).members.find((x) => x.golferId === g0).own === "guest", "9: staff see the slot as Guest");
+  }
+
+  // ---- 10) guest attaches an account: requires guest-ownership proof + an authenticated account ----
+  {
+    const G4 = await mkAccount("Golfer Four");
+    ok((await J(await post(`/api/reg/link`, G4, { orgId: org, pub, golferId: g0, action: "attach", guestToken: "wrongtokenwrongtoken" }))).error === "guest-proof-failed", "10: attach with a wrong token is refused");
+    const at = await J(await post(`/api/reg/link`, G4, { orgId: org, pub, golferId: g0, action: "attach", guestToken: guestTok }));
+    ok(at.ok && at.state === "claimed", "10: attach with the real guest token claims the slot for the account");
+    ok((await scoring(owner, org, code)).members.find((x) => x.golferId === g0).own === "claimed", "10: slot is now Claimed by the attached account");
   }
 
   console.log(`A.3 Phase A identity: ${pass} passed, ${fail} failed`);

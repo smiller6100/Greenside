@@ -761,6 +761,18 @@ export class RegStore {
     if (!r || !r.guest_hash) return false;
     return hashEq(await sha256Hex(guestTokenPlain), String(r.guest_hash));
   }
+  // Convert a GUEST slot to Claimed by an account. The CALLER must have already verified guest-ownership
+  // proof. Keeps the scoring credential (the guest keeps scoring); clears the guest token. Enforces
+  // one-account-one-slot.
+  attachGuest(golferId: RowId, accountId: string, now: number): { ok: true } | { ok: false; error: string } {
+    const g = this.sql.exec("SELECT own_state AS st FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+    if (!g) return { ok: false, error: "not_found" };
+    if (String(g.st) !== "guest") return { ok: false, error: "not_guest" };
+    const held = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state IN ('pending','claimed') AND id!=?2 LIMIT 1", accountId, golferId).toArray()[0];
+    if (held) return { ok: false, error: "account_has_slot" };
+    this.sql.exec("UPDATE golfer SET account_id=?2, own_state='claimed', own_proof='invite', guest_hash=NULL, owned_at=?3 WHERE id=?1", golferId, accountId, now);
+    return { ok: true };
+  }
   // Staff reversal: return a slot to Open, clearing account/guest ownership. The CALLER also invalidates any
   // scoring credential and repairs attribution; legitimate scores are never deleted by this.
   reopenSlot(golferId: RowId): boolean {

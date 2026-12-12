@@ -1944,6 +1944,10 @@ export default {
           const lr: any = await (await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "confirm-invite", golferId, accountId: acct.id, inviteOk: true }) })).json();
           out.linked = !!lr.ok;
           if (!lr.ok) out.linkError = lr.error;
+        } else if (recovery) {
+          // A.3 Phase A — Contract D: an anonymous redeemer becomes a recoverable GUEST. The device recovery
+          // secret doubles as the guest-ownership proof, stored hashed. Best-effort; never blocks scoring.
+          try { const gr: any = await (await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "guest", golferId, guestToken: recovery }) })).json(); out.guest = !!gr.ok; } catch { /* non-fatal */ }
         }
       }
       return Response.json(out, { status: rr.status, headers: nostore });
@@ -1995,7 +1999,10 @@ export default {
       if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
       // accountId is the Worker-verified account; the DO trusts it (internal call only). inviteOk stays false
       // until a verified personal invitation is wired (next increment), so only candidate "select" succeeds.
-      const rr = await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: b.action === "confirm-invite" ? "confirm-invite" : "select", golferId: b.golferId, accountId: acct.id, inviteOk: false }) });
+      // "select" marks a candidate; "attach" converts a proven guest to a claimed account (guestToken is the
+      // guest's recovery proof). Finalizing via a personal invitation flows only from the pass-redeem route.
+      if (b.action !== "select" && b.action !== "attach") return Response.json({ ok: false, error: "bad-action" }, { status: 400, headers: nostore });
+      const rr = await grStub.fetch("https://do/reg/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: b.action, golferId: b.golferId, accountId: acct.id, inviteOk: false, guestToken: b.guestToken }) });
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 

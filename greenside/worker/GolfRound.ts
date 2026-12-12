@@ -214,9 +214,19 @@ export class GolfRound implements DurableObject {
       if (seg === "claim" && request.method === "POST") {
         const ncs = { "cache-control": "no-store" } as const;
         const b = await request.json<any>().catch(() => ({}));
-        const accountId = String(b.accountId || ""), golferId = String(b.golferId || "");
-        if (!accountId || !golferId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
+        const golferId = String(b.golferId || "");
+        if (!golferId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
         const now = Date.now();
+        // "guest": mark the slot as a recoverable guest with a HASHED token (no account). Reached only after
+        // a valid anonymous invitation redeem, so slot access is already proven.
+        if (b.action === "guest") {
+          const token = String(b.guestToken || "");
+          if (token.length < 16) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
+          const r = await store.setGuest(golferId, token, now);
+          return Response.json(r.ok ? { ok: true, state: "guest", golferId } : { ok: false, error: r.error }, { status: r.ok ? 200 : 409, headers: ncs });
+        }
+        const accountId = String(b.accountId || "");
+        if (!accountId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
         if (b.action === "select") {
           const r = store.candidateSelect(golferId, accountId, now);
           if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
@@ -224,6 +234,16 @@ export class GolfRound implements DurableObject {
         }
         if (b.action === "confirm-invite" && b.inviteOk === true) {
           const r = store.claimSlot(golferId, accountId, "invite", false, now);
+          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
+          return Response.json({ ok: true, state: "claimed", golferId }, { headers: ncs });
+        }
+        // "attach": a guest attaches their account — requires PROOF of guest ownership (the recovery token)
+        // AND an authenticated destination account. Converts guest -> claimed, linking the account.
+        if (b.action === "attach") {
+          const token = String(b.guestToken || "");
+          if (token.length < 16) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
+          if (!(await store.verifyGuest(golferId, token))) return Response.json({ ok: false, error: "guest-proof-failed" }, { status: 403, headers: ncs });
+          const r = store.attachGuest(golferId, accountId, now);
           if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
           return Response.json({ ok: true, state: "claimed", golferId }, { headers: ncs });
         }
