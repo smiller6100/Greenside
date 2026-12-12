@@ -49,6 +49,8 @@ await shoot("mobile_roster", 390, 844);
 await shoot("mobile_passes", 390, 844, async (pg) => { await pg.getByRole("button", { name: /Issue all passes/i }).click().catch(() => {}); await pg.waitForTimeout(900); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(400); });
 // mobile: list view
 await shoot("mobile_list", 390, 844, async (pg) => { await pg.getByRole("button", { name: /^List$/ }).click().catch(() => {}); await pg.waitForTimeout(500); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(300); });
+// mobile: Auto-fill the two pool individuals — they become members with NO PASS (membership only)
+await shoot("mobile_autofill", 390, 844, async (pg) => { await pg.getByRole("button", { name: /Auto-fill unassigned/i }).click().catch(() => {}); await pg.waitForTimeout(400); await pg.getByRole("button", { name: /Place them/i }).click().catch(() => {}); await pg.waitForTimeout(900); await pg.evaluate(() => document.getElementById("od-groups")?.scrollIntoView()); await pg.waitForTimeout(400); });
 // desktop
 await shoot("desktop_roster", 1366, 900);
 await browser.close(); server.close(); await mf.dispose();

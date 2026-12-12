@@ -127,6 +127,9 @@ async function run() {
   // assign groups first (handicaps attach to scoring slots), via auto-fill
   const auto = await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, M, { size: 4, confirm: true }));
   ok(auto.ok && auto.placed === 144 && auto.groups === 36, "G: auto-fill places all 144 into 36 foursomes");
+  // A.2h — Auto-fill is MEMBERSHIP ONLY; staff then issue scoring passes explicitly before distribution.
+  const issueAll = await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, M, { all: true }));
+  ok(issueAll.ok && issueAll.issued === 144, "G: staff issue scoring passes to all 144 members");
   // one MANUAL group correction: move a golfer between groups (capacity-aware). Pick someone in group 2.
   let snap = await J(await get(`/api/org/${org}/outing/${code}/scoring`, M));
   const byGroup = {}; for (const a2 of snap.assignments) (byGroup[a2.group] = byGroup[a2.group] || []).push(a2);

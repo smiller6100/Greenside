@@ -49,7 +49,7 @@ async function run() {
     await J(await addIndiv(owner, org, code, "Ind B"));
     const af = await autofill(owner, org, code, 4);
     ok(af.ok && af.placed === 6, "1: all 6 golfers placed");
-    const by = groupsOf((await scoring(owner, org, code)).assignments);
+    const by = groupsOf((await scoring(owner, org, code)).members);
     const smithGroup = Object.values(by).find((names) => names.includes("S1"));
     ok(smithGroup && smithGroup.length === 4 && ["S1", "S2", "S3", "S4"].every((n) => smithGroup.includes(n)), "1: the registered foursome is together in one group");
     const indGroup = Object.values(by).find((names) => names.includes("Ind A"));
@@ -67,7 +67,7 @@ async function run() {
     for (let i = 3; i <= 6; i++) await J(await addIndiv(owner, org, code, `I${i}`)); // 6 individuals total + 2 teams
     const af = await autofill(owner, org, code, 4);
     ok(af.ok && af.placed === 14, "2: all 14 golfers placed (2 teams + 6 individuals)");
-    const by = groupsOf((await scoring(owner, org, code)).assignments);
+    const by = groupsOf((await scoring(owner, org, code)).members);
     const teamA = Object.values(by).find((n) => n.includes("A1"));
     const teamB = Object.values(by).find((n) => n.includes("B1"));
     ok(teamA && teamA.length === 4 && teamB && teamB.length === 4, "2: both registered teams stay intact (4 each)");
@@ -81,13 +81,15 @@ async function run() {
   // Registration allows a foursome (teamSize 4), but the playing-group size is later set to 3. The
   // registered four must still play together rather than be split across two playing groups.
   {
-    const code = await setupOuting(owner, org, { size: 4 });               // registration teamSize 4
+    // A.2h — Auto-fill never silently splits or overfills a registered group. A registration larger than
+    // the playing-group size is NOT auto-placed; it waits in the pool for explicit staff resolution.
+    const code = await setupOuting(owner, org, { size: 4 });               // registration allows a 4-person group
     await J(await post(`/api/org/${org}/outing/${code}/scoring/set-group-size`, owner, { size: 3 })); // playing size 3
     await J(await addTeam(owner, org, code, "BigFour", ["G1", "G2", "G3", "G4"]));
     const af = await autofill(owner, org, code, 3);
-    ok(af.ok && af.placed === 4, "3: the 4-person group is fully placed under a playing-size-3 setting");
-    const by = groupsOf((await scoring(owner, org, code)).assignments);
-    ok(Object.keys(by).length === 1 && Object.values(by)[0].length === 4, "3: the registered group stays together in one (oversized) group, not split");
+    ok(af.ok && af.placed === 0 && af.skipped === 4 && af.capped === true, "3: an oversized registered group is NOT auto-placed or split (left for staff, reported as skipped)");
+    const sc = await scoring(owner, org, code);
+    ok(sc.members.length === 0 && sc.pool.filter((p) => p.name.startsWith("G")).length === 4, "3: its golfers wait in the pool for explicit staff placement");
   }
 
   // ---- 3b) a registered group's NAME carries into its playing group; staff can rename/clear ----
@@ -99,7 +101,7 @@ async function run() {
     let sc = await scoring(owner, org, code);
     const named = Object.entries(sc.groupNames || {}).find(([, v]) => v === "The Sandbaggers");
     ok(named, "3b: the registered group's name carries into its playing group");
-    const indivGroupNum = Object.keys(groupsOf(sc.assignments)).find((g) => g !== named[0]);
+    const indivGroupNum = Object.keys(groupsOf(sc.members)).find((g) => g !== named[0]);
     ok(!(sc.groupNames || {})[indivGroupNum], "3b: the individual-filled group has no auto name (stays 'Group N')");
     // rename the individual group
     const rn = await J(await post(`/api/org/${org}/outing/${code}/scoring/set-group-name`, owner, { group: indivGroupNum, name: "Singles" }));
@@ -124,7 +126,7 @@ async function run() {
     const first = await autofill(owner, org, code, 4);
     const second = await autofill(owner, org, code, 4);
     ok(first.placed === 5 && second.placed === 0, "4: re-running auto-fill places nobody new (idempotent)");
-    const by = groupsOf((await scoring(owner, org, code)).assignments);
+    const by = groupsOf((await scoring(owner, org, code)).members);
     const total = Object.values(by).reduce((s, n) => s + n.length, 0);
     ok(total === 5, "4: no duplicate scoring slots after a repeat run");
   }

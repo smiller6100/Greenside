@@ -65,6 +65,8 @@ async function run() {
   { const t = now(); const r = await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, M, { size: 4, confirm: true })); afLat.push(now() - t); ok(r.ok && r.placed === 144, "perf: auto-fill placed 144"); }
   for (let i = 0; i < 5; i++) { const t = now(); await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, M, { size: 4, confirm: true })); afLat.push(now() - t); } // idempotent re-runs
   line("bulk auto-fill (144 into 36 groups)", stats(afLat));
+  // A.2h — Auto-fill is membership-only; issue passes explicitly before pass distribution.
+  ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, M, { all: true }))).issued === 144, "perf: issue 144 scoring passes");
 
   // ---- 4) Claim-card generation duration (n=20 full-field prints of 144) ----
   const cardLat = []; let cards;

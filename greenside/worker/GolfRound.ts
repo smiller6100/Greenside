@@ -658,36 +658,32 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, group: g, name }, { headers: nos });
       }
 
-      // Staff-confirmed automatic group fill: assign every registered, as-yet-unassigned golfer into
-      // playing groups of `size` (default 4) — competition/registration teams are NOT groups; grouping here
-      // is purely the scoring walking order. Idempotent-ish: already-assigned golfers keep their pid/group;
-      // only unassigned registered golfers are placed. Requires `confirm:true` (staff confirmation).
+      // Staff-confirmed Auto-fill: place every registered, as-yet-unassigned golfer into playing groups of
+      // `size` (default 4). MEMBERSHIP ONLY — Auto-fill never issues a scoring credential (passes are issued
+      // explicitly) and never touches an existing valid credential. "Already placed" is determined from
+      // MEMBERSHIP, so staff grouping decisions are preserved. Registered groups are kept intact and are
+      // NEVER silently split or overfilled: a group larger than the configured size, or one that won't fit
+      // the roster ceiling whole, is left in the pool for explicit staff handling (reported as `skipped`).
+      // Individuals gap-fill the lowest group with room, respecting the group-size cap.
       if (seg === "autofill-groups" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
         if (!b.confirm) return Response.json({ ok: false, error: "confirm-required" }, { status: 400, headers: nos });
-        const code = String(b.code || "");
         let cfgSize = 4;
         const res = await this.mutateState(async (state) => {
           state.regManaged = true; // F5 — registration-managed (sticky)
-          // R2-F6 — group size is an EVENT setting (default foursome), not an arbitrary mutation parameter.
           cfgSize = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
-          // R2-F2 — only golfers with a claim AND a persisted scoring player count as assigned; a claim
-          // whose player was never written (interrupted run) is re-placed, so retry heals partial state.
-          const fully = this.fullyAssignedGolferIds(store, state);
-          const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
-          // A.2g — TEAM-AWARE, GAP-FILLING placement. Pass 1: each registered GROUP becomes its own playing
-          // group, kept intact (never split, never joined by a stranger), so a registered foursome always
-          // plays together. Pass 2: individuals fill the lowest-numbered INDIVIDUAL group that still has
-          // room, opening a new group only when none do — so loose golfers pack densely (no half-empty
-          // groups) without disturbing registered groups. Re-runs are idempotent: already-placed golfers
-          // are skipped and the per-group fill count is seeded from the current roster.
-          if (!state.groupNames) state.groupNames = {};            // playing-group display names (by group number)
+          if (!state.groupNames) state.groupNames = {};
           if (!Array.isArray(state.formedRegs)) state.formedRegs = [];
+          // placed-by-MEMBERSHIP (not active claims): a golfer already on the roster is never moved.
+          const placed = new Set<string>();
+          for (const p of state.players) if (p.gid) placed.add(String(p.gid));
+          for (const r of store.assignedClaims()) if (state.players.some((p: any) => p.id === r.pid)) placed.add(String(r.golferId));
+          const page = store.listRegistrations({ limit: 100000, offset: 0, status: "registered" });
           const teamUnits: { members: { golferId: string; name: string }[]; teamName: string | null; regId: string }[] = [];
           const singles: { golferId: string; name: string }[] = [];
           for (const reg of page.registrations) {
-            const members = reg.golfers.filter((gg: any) => !fully.has(gg.id)).map((gg: any) => ({ golferId: gg.id, name: String(gg.name) }));
+            const members = reg.golfers.filter((gg: any) => !placed.has(String(gg.id))).map((gg: any) => ({ golferId: gg.id, name: String(gg.name) }));
             if (!members.length) continue;
             if (reg.kind === "team") teamUnits.push({ members, teamName: reg.teamName ? String(reg.teamName) : null, regId: String(reg.id) }); else for (const m of members) singles.push(m);
           }
@@ -695,36 +691,33 @@ export class GolfRound implements DurableObject {
           for (const pl of state.players) { const n = parseInt(pl.group) || 0; if (n) fill[n] = (fill[n] || 0) + 1; }
           let topGroup = Object.keys(fill).length ? Math.max(...Object.keys(fill).map(Number)) : 0;
           const indivGroups: number[] = [];
-          let placed = 0; let capped = false; const now = Date.now();
+          let placedN = 0; let skipped = 0;
           const placeInto = async (t: { golferId: string; name: string }, groupNum: number) => {
-            const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic, idempotent
-            const issued = await store.issueClaim(t.golferId, pid, now, { adminKey: this.env.ADMIN_KEY, code });
-            if (!issued.ok) return;
-            if (state.players.some((p: any) => p.id === pid)) return; // already placed (idempotent re-run)
-            state.players.push({ id: pid, gid: String(t.golferId), name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(groupNum), src: "staff" }); // F4 — handicap unset
-            fill[groupNum] = (fill[groupNum] || 0) + 1; placed++;
+            const pid = "gp_" + (await sha256Hex("pid:" + t.golferId)).slice(0, 18); // F3 — deterministic (matches a later claim)
+            if (state.players.some((p: any) => p.id === pid)) return;      // already a member (idempotent)
+            state.players.push({ id: pid, gid: String(t.golferId), name: t.name.slice(0, 24), hcp: 0, hcpSet: false, group: String(groupNum), src: "staff" }); // membership only — NO credential
+            fill[groupNum] = (fill[groupNum] || 0) + 1; placedN++;
           };
-          for (const unit of teamUnits) {                 // Pass 1 — each registered group, kept intact
-            if (topGroup >= MAX_GROUPS || state.players.length >= MAX_PLAYERS) { capped = true; break; }
+          for (const unit of teamUnits) {                 // Pass 1 — registered groups, intact, never split/overfilled
+            if (topGroup >= MAX_GROUPS || unit.members.length > cfgSize || state.players.length + unit.members.length > MAX_PLAYERS) { skipped += unit.members.length; continue; }
             const g = ++topGroup;
-            if (unit.teamName && !state.groupNames[g]) state.groupNames[g] = unit.teamName.slice(0, 40); // carry the registered group's name
-            for (const t of unit.members) { if (state.players.length >= MAX_PLAYERS) { capped = true; break; } await placeInto(t, g); }
-            if (!state.formedRegs.includes(unit.regId)) state.formedRegs.push(unit.regId); // formation history — removal is not undone by auto-reconcile
-            if (capped) break;
+            if (unit.teamName && !state.groupNames[g]) state.groupNames[g] = unit.teamName.slice(0, 40);
+            for (const t of unit.members) await placeInto(t, g);
+            if (!state.formedRegs.includes(unit.regId)) state.formedRegs.push(unit.regId); // formation history
           }
-          if (!capped) for (const t of singles) {         // Pass 2 — individuals, gap-filling
-            if (state.players.length >= MAX_PLAYERS) { capped = true; break; }
+          for (const t of singles) {                       // Pass 2 — individuals, gap-fill within the size cap
             let g = indivGroups.find((n) => (fill[n] || 0) < cfgSize);
-            if (g == null) { if (topGroup >= MAX_GROUPS) { capped = true; break; } g = ++topGroup; indivGroups.push(g); }
+            if (g == null) { if (topGroup >= MAX_GROUPS || state.players.length >= MAX_PLAYERS) { skipped++; continue; } g = ++topGroup; indivGroups.push(g); }
+            else if (state.players.length >= MAX_PLAYERS) { skipped++; continue; }
             await placeInto(t, g);
           }
           const groupCount = new Set(state.players.map((p: any) => parseInt(p.group) || 0).filter(Boolean)).size;
-          return { placed, groups: groupCount, capped };
+          return { placed: placedN, skipped, groups: groupCount };
         });
         if (!res) return Response.json({ ok: false, error: "no-state" }, { status: 409, headers: nos });
         if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos }); // A2e-3
         this.broadcast({ type: "state", state: res.state });
-        return Response.json({ ok: true, placed: res.result.placed, groups: res.result.groups, size: cfgSize, capped: !!res.result.capped }, { headers: nos });
+        return Response.json({ ok: true, placed: res.result.placed, skipped: res.result.skipped, groups: res.result.groups, size: cfgSize, capped: res.result.skipped > 0 }, { headers: nos });
       }
 
       // Printable claim cards (staff): every current scoring assignment with its re-derived claim secret and

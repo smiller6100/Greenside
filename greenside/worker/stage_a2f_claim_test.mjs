@@ -76,7 +76,7 @@ async function run() {
   ok(af.ok && af.placed === 200 && af.capped === true, "F2: autofill caps at MAX_PLAYERS (200) and flags capped");
   // now assign a 201st registered golfer via the ASSIGN path → must be refused with roster-full
   const all = await J(await get(`/api/org/${org}/outing/${code2}/registrations?status=registered&limit=100000`, A));
-  const placed = new Set((await J(await get(`/api/org/${org}/outing/${code2}/scoring`, A))).assignments.map((r) => r.golferId));
+  const placed = new Set((await J(await get(`/api/org/${org}/outing/${code2}/scoring`, A))).members.map((m) => m.golferId)); // A.2h — membership, not claims
   const unplaced = all.registrations.flatMap((r) => r.golfers).map((g) => g.id).find((id) => !placed.has(id));
   const over = await J(await post(`/api/org/${org}/outing/${code2}/scoring/assign`, A, { golferId: unplaced, group: "60" }));
   ok(over.s === 409 && over.error === "roster-full" && over.cap === 200, "F2: assigning past MAX_PLAYERS via the ASSIGN path is refused (roster-full)");

@@ -404,6 +404,8 @@ async function run() {
   const auto = await J(await post(`/api/org/${org}/outing/${code2}/scoring/autofill-groups`, M, { size: 4, confirm: true }));
   ok(auto.ok && auto.placed === 144 && auto.groups === 36, "auto-fill places 144 golfers into 36 groups of 4");
   ok((await J(await post(`/api/org/${org}/outing/${code2}/scoring/autofill-groups`, M, { size: 4 }))).error === "confirm-required", "auto-fill requires explicit staff confirmation");
+  // A.2h — Auto-fill is membership-only; staff issue passes explicitly before printing claim cards.
+  ok((await J(await post(`/api/org/${org}/outing/${code2}/scoring/issue-passes`, M, { all: true }))).issued === 144, "staff issue scoring passes to all 144 members");
   const bigSnap = await J(await get(`/api/org/${org}/outing/${code2}/scoring`, M));
   ok(bigSnap.assignments.length === 144, "all 144 golfers are assigned scoring slots");
   const groups = new Set(bigSnap.assignments.map((r) => r.group));

@@ -38,30 +38,29 @@ async function run() {
   const gid = {}; for (const r of roster.registrations) for (const g of r.golfers) gid[g.name] = g.id;
   ok(Object.keys(gid).length === 8, "8 golfers registered");
 
-  // ===== interrupted AUTO-FILL after claim writes (SQL committed, KV state write lost) =====
+  // ===== interrupted AUTO-FILL (membership-only; the single KV state write is lost) =====
+  // A.2h — Auto-fill issues NO credentials and writes only the membership roster (one KV put). An
+  // interrupted put therefore persists NOTHING — there is no claim/player mismatch to recover from.
   await J(await post(`/api/__test/fault/${code}`, A, {})); // arm one-shot fault
   const af1 = await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, A, { confirm: true }));
-  // the op "succeeded" from the client's view, but the KV state write was dropped (fault)
+  ok(af1.error === "write-failed", "R2-F2: an interrupted auto-fill reports write-failed (not a false success)");
   const partial = await J(await get(`/api/org/${org}/outing/${code}/scoring`, A));
-  const claimsNoPlayer = partial.assignments.filter((r) => !r.onRoster);
-  ok(claimsNoPlayer.length === 8, "R2-F2: after an interrupted auto-fill, claims exist but NO scoring players are persisted (partial state visible)");
-  ok(partial.assignments.every((r) => !r.onRoster), "R2-F2: NONE of the partial claims are treated as on-roster (not a completed assignment)");
-  // no credential may be issued for a claim whose scoring player is missing
-  const cards0 = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, A, {}));
-  const probe = cards0.cards.find((c) => c.golferId === gid.Al);
-  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gid.Al, secret: probe.secret, recovery: "dev-al-aaaaaaaaaaaa" }))).reason === "not-on-roster", "R2-F2: a claim without its scoring player cannot mint a credential");
+  ok(partial.members.length === 0, "R2-F2: membership-only auto-fill persists NOTHING on an interrupted write (no partial roster)");
+  ok(partial.assignments.length === 0, "R2-F2: auto-fill issues no scoring credentials (membership is separate)");
 
-  // ===== retry heals: all golfers placed, exactly once (no duplicates, no orphans) =====
+  // ===== retry heals: all golfers placed as members, exactly once (no duplicates, no orphans) =====
   const af2 = await J(await post(`/api/org/${org}/outing/${code}/scoring/autofill-groups`, A, { confirm: true }));
-  ok(af2.ok && af2.placed === 8, "R2-F2: retry re-places all 8 golfers whose players were never persisted");
+  ok(af2.ok && af2.placed === 8, "R2-F2: retry places all 8 golfers (membership)");
   const healed = await J(await get(`/api/org/${org}/outing/${code}/scoring`, A));
-  ok(healed.assignments.length === 8 && healed.assignments.every((r) => r.onRoster), "R2-F2: after retry every golfer has a claim AND a scoring player (fully healed)");
-  const pids = new Set(healed.assignments.map((r) => r.pid));
+  ok(healed.members.length === 8, "R2-F2: after retry every golfer is a member of the scoring roster");
+  const pids = new Set(healed.members.map((r) => r.pid));
   ok(pids.size === 8, "R2-F2: no duplicate scoring players after interrupted-then-retried auto-fill");
-  // the healed credential now redeems
+  ok(healed.members.every((m) => m.pass.issued === false), "R2-F2: membership carries no credential until staff issue passes");
+  // staff issue passes explicitly, then the credential redeems normally
+  ok((await J(await post(`/api/org/${org}/outing/${code}/scoring/issue-passes`, A, { all: true }))).issued === 8, "R2-F2: staff issue passes to all 8 members");
   const cards1 = await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-cards`, A, {}));
   const alCard = cards1.cards.find((c) => c.golferId === gid.Al);
-  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gid.Al, secret: alCard.secret, recovery: "dev-al-bbbbbbbbbbbb" }))).ok, "R2-F2: after healing, the credential issues normally");
+  ok((await J(await post("/api/reg/claim", null, { orgId: org, pub, golferId: gid.Al, secret: alCard.secret, recovery: "dev-al-bbbbbbbbbbbb" }))).ok, "R2-F2: an issued credential redeems normally");
 
   // ===== interrupted INDIVIDUAL assign, then retry heals =====
   const code2 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Recovery2", lat: 43, lng: -88, courseName: "C" }))).code;
@@ -104,8 +103,8 @@ async function run() {
     J(await post(`/api/org/${org}/outing/${code4}/scoring/assign`, A, { golferId: g4, group: "9" })),
   ]);
   const snap4 = await J(await get(`/api/org/${org}/outing/${code4}/scoring`, A));
-  ok(snap4.assignments.length === 6 && new Set(snap4.assignments.map((r) => r.pid)).size === 6, "R2-F2: concurrent auto-fill + manual change leaves exactly 6 players, no duplicates (serialized)");
-  ok(snap4.assignments.every((r) => r.onRoster), "R2-F2: all players persisted after the concurrent operations");
+  ok(snap4.members.length === 6 && new Set(snap4.members.map((r) => r.pid)).size === 6, "R2-F2: concurrent auto-fill + manual change leaves exactly 6 members, no duplicates (serialized)");
+  ok(snap4.members.find((m) => m.golferId === g4)?.group === "9", "R2-F2: the manual re-group is preserved through the concurrent auto-fill (no lost update)");
 
   // ===== A2e-3 — interrupted UNASSIGN heals on retry (as reliable as assignment recovery) =====
   const code5 = (await J(await post(`/api/org/${org}/outing`, A, { name: "Unassign", lat: 43, lng: -88 }))).code;
@@ -142,8 +141,8 @@ async function run() {
     await sleep(80);
   });
   const sSnap = await J(await get(`/api/org/${org}/outing/${code6}/scoring`, A));
-  ok(sSnap.assignments.length === 20, "A2e-3: the concurrent auto-fill placed all 20 golfers");
-  ok(sSnap.assignments.find((r) => r.golferId === sGolfers[0])?.scored === true, "A2e-3: a score logged DURING the auto-fill is not lost (serialization boundary respected)");
+  ok(sSnap.members.length === 20, "A2e-3: the concurrent auto-fill placed all 20 golfers (membership)");
+  ok(sSnap.members.find((r) => r.golferId === sGolfers[0])?.scored === true, "A2e-3: a score logged DURING the auto-fill is not lost (serialization boundary respected)");
 
   // ===== A2e-4 — TEST_MODE is absent in production: the fault route AND the DO fault op are inaccessible ==
   const prod = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k" }, // NO TEST_MODE

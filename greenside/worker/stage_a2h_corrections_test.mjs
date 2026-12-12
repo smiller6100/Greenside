@@ -115,6 +115,39 @@ async function run() {
     ok(sc.members.filter((m) => m.group === "9").length === 2 && sc.members.filter((m) => m.group === gA).length === 2, "6: SPLIT — a group divided into two via member moves");
   }
 
+  // ---- 7) Auto-fill is MEMBERSHIP ONLY: no credentials issued, existing passes preserved, oversized skipped ----
+  {
+    const code = await setup(owner, org);
+    await J(await addGroup(owner, org, code, "Reg4", ["R1", "R2", "R3", "R4"]));
+    // one golfer is explicitly assigned+passed BEFORE auto-fill (legacy assign issues a claim)
+    let sc = await scoring(owner, org, code);
+    const r1 = sc.members.find((m) => m.name === "R1").golferId;
+    await (await sx(owner, org, code, "assign", { golferId: r1, group: "1", code }));
+    const before = (await sx(owner, org, code, "claim-cards", { code })).cards.find((c) => c.name === "R1").secret;
+    // add loose individuals, then Auto-fill
+    for (const n of ["I1", "I2", "I3"]) await J(await post(`/api/org/${org}/outing/${code}/registrations`, owner, { action: "create", kind: "individual", golfers: [{ name: n }], opId: rnd(8) }));
+    const af = await sx(owner, org, code, "autofill-groups", { size: 4, confirm: true, code });
+    ok(af.ok && af.placed >= 3, "7: Auto-fill places the unassigned golfers (membership)");
+    sc = await scoring(owner, org, code);
+    // only R1 (explicitly passed) holds a credential; everyone Auto-fill placed has NONE
+    ok(sc.members.filter((m) => m.pass.issued).length === 1, "7: Auto-fill issues NO credentials — only the explicitly-passed golfer has one");
+    ok(sc.members.find((m) => m.name === "I1").pass.issued === false, "7: an Auto-filled individual has no pass (membership only)");
+    // the pre-existing pass is preserved unchanged (same secret, not rotated)
+    const after = (await sx(owner, org, code, "claim-cards", { code })).cards.find((c) => c.name === "R1").secret;
+    ok(before && before === after, "7: Auto-fill preserves an existing valid credential (no rotation)");
+  }
+
+  // ---- 8) Auto-fill never overfills/splits a registered group larger than the playing size ----
+  {
+    const code = await setup(owner, org, { teamSize: 6 });
+    await (await sx(owner, org, code, "set-group-size", { size: 3 }));
+    await J(await addGroup(owner, org, code, "Fiver", ["F1", "F2", "F3", "F4", "F5"]));
+    const af = await sx(owner, org, code, "autofill-groups", { size: 3, confirm: true, code });
+    ok(af.ok && af.placed === 0 && af.skipped === 5 && af.capped === true, "8: Auto-fill skips an oversized registered group (no split, no overfill) and reports it");
+    const sc = await scoring(owner, org, code);
+    ok(sc.members.length === 0 && sc.pool.filter((p) => p.name.startsWith("F")).length === 5, "8: the oversized group waits in the pool for staff");
+  }
+
   console.log(`\nA.2h corrections: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);
