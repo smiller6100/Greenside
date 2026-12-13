@@ -64,10 +64,15 @@ async function run() {
   await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
   const code = (await J(await post(`/api/org/gss-test-club/outing`, owner, { name: "Sandbox", lat: 43, lng: -88 }))).code;
   // A pushes a round with the test outing's code AND lies that env=prod — the server must override to test.
-  await J(await pushRound(A, { code, me: "p1", savedAt: 3000, endedAt: 3000, name: "Sandbox round", env: "prod", source: "outing" }));
+  // A-03 — it ALSO lies with a client-minted authoritative revision + lifecycle + casual source; the server
+  // must strip those (a client can't mint managed authority) and mark the stored copy provisional/outing.
+  await J(await pushRound(A, { code, me: "p1", savedAt: 3000, endedAt: 3000, name: "Sandbox round", env: "prod", source: "casual", rev: 5, lifecycle: "finalized", authoritative: true }));
   const a5 = await me(A);
   ok(!(a5.rounds || []).some((r) => r.code === code), "sandbox: a test-env round is NOT in real history (server overrides client env)");
-  ok((a5.testRounds || []).some((r) => r.code === code), "sandbox: the test-env round is isolated to testRounds");
+  const tr = (a5.testRounds || []).find((r) => r.code === code);
+  ok(!!tr, "sandbox: the test-env round is isolated to testRounds");
+  ok(tr && tr.rev === undefined && tr.lifecycle === undefined && tr.authoritative === undefined, "A-03: server STRIPS client-minted rev/lifecycle/authoritative on a managed round");
+  ok(tr && tr.provisional === true && tr.source === "outing", "A-03: a managed round written via the client path is stored provisional + source resolved server-side");
 
   console.log(`Package A acceptance: ${pass} passed, ${fail} failed`);
   await mf.dispose();

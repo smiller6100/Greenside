@@ -1006,8 +1006,15 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .pf-signedin svg { color: var(--pine); }
 .pf-signedin b { color: var(--pine); }
 .pf-secure { background: rgba(184,134,11,.08); border: 1px solid rgba(184,134,11,.25); border-radius: 13px; padding: 14px; margin-bottom: 16px; }
-.pf-mig-acts { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.pf-mig-acts .primary { flex: 0 0 auto; padding: 9px 18px; }
+.pf-mig-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.pf-mig-acts .primary { flex: 0 1 auto; width: auto; padding: 9px 18px; }
+.pf-mig-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid #e3ece6; border-radius: 10px; }
+.pf-mig-list li { border-bottom: 1px solid #eef3ef; }
+.pf-mig-list li:last-child { border-bottom: 0; }
+.pf-mig-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; }
+.pf-mig-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: #1f7a4d; flex: 0 0 auto; }
+.pf-mig-name { flex: 1 1 auto; font-weight: 600; color: #1d2b22; font-size: 14px; }
+.pf-mig-date { flex: 0 0 auto; font-size: 12px; color: #7a8a80; }
 .pf-secure-h { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
 .pf-secure-h svg { color: var(--brass); }
 .pf-secure p { font-size: 13px; color: var(--mut); line-height: 1.5; margin: 0 0 10px; }
@@ -2130,6 +2137,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .st-seed-info em { font-style: normal; color: #7a8a80; font-size: 12px; }
 .st-seed-btn { font: inherit; font-size: 13px; font-weight: 700; color: var(--pine); background: none; border: none; cursor: pointer; text-decoration: underline; }
 .st-seed-hint { font-size: 12px; color: #7a8a80; }
+.st-seed-err { display: block; width: 100%; font-size: 12px; color: #b4432e; margin-top: 6px; }
+.hist-detail-acts { display: flex; gap: 10px; margin-top: 16px; }
+.hist-detail-acts button { display: inline-flex; align-items: center; gap: 7px; }
 .st-seed-edit { display: inline-flex; align-items: center; gap: 6px; }
 .st-seed-in { width: 74px; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid rgba(15,90,55,.25); border-radius: 9px; }
 .st-seed-save { font: inherit; font-size: 13px; font-weight: 700; color: #fff; background: var(--pine); border: none; border-radius: 9px; padding: 6px 12px; cursor: pointer; }

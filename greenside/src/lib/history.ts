@@ -50,19 +50,42 @@ export function associationsOf(r: RoundRecord): string[] {
   return r.eventId && r.eventId !== "-" ? [String(r.eventId)] : [];
 }
 
-// Authoritative ordering: a managed revision wins; otherwise the client save time. An OLDER snapshot can
-// never overwrite a NEWER (corrected) record.
+// A-03 — authority is SEPARATE from numeric ordering. A record with a server-assigned revision (`rev`) is
+// AUTHORITATIVE (managed); one with only a client `savedAt` is not. An authoritative record always outranks
+// a non-authoritative one for the same identity, so a client timestamp can NEVER outrank a server revision.
+export function authorityTier(r: RoundRecord): number { return typeof r.rev === "number" ? 1 : 0; }
+// Ordering value WITHIN a tier only: server rev for authoritative, savedAt for client. Never compare across
+// tiers with this — use authorityTier first (mergeRecords does). Used for display sort (newest-ish first).
 export function revisionOf(r: RoundRecord): number {
   return typeof r.rev === "number" ? r.rev : (typeof r.savedAt === "number" ? r.savedAt : 0);
 }
 
-// Format eligibility for INDIVIDUAL statistics + handicap differentials:
-//  - scramble  = one team ball, NO individual gross -> participation only (not eligible).
-//  - bestball/best2 = each golfer plays their own ball -> eligible (actual individual ball).
-//  - individual (no teamMode) -> eligible.
-// Participation (that the account played) is always recorded; only individual-stat contribution is gated.
+// A-06 — explicit, fail-closed format eligibility. Only formats where the golfer plays their OWN ball
+// produce individual statistics. Shared-ball and UNKNOWN/unsupported formats are NOT eligible (they never
+// default to individual eligibility). Participation is always recorded; only individual-stat contribution
+// is gated here.
+const OWN_BALL = new Set(["", "individual", "singles", "stroke", "bestball", "best-ball", "best2"]);
+const SHARED_BALL = new Set(["scramble", "altshot", "alternate", "alternateshot", "foursomes"]);
 export function isIndividualEligible(r: RoundRecord): boolean {
-  return String(r.teamMode || "") !== "scramble";
+  const tm = String(r.teamMode || "").toLowerCase();
+  if (SHARED_BALL.has(tm)) return false;        // scramble / alternate-shot / foursomes: one shared ball
+  if (OWN_BALL.has(tm)) return true;            // individual / singles / best-ball / best2: own ball
+  return false;                                  // unknown/unsupported -> fail closed
+}
+// A complete round for stats/handicap purposes: finalized AND a full nine or eighteen scored for the golfer.
+export function isCompleteRound(r: RoundRecord): boolean {
+  if (!isFinalized(r)) return false;
+  try {
+    const sc = (r.scores || {})[String(r.me)] || {};
+    const played = Object.values(sc).filter((v) => v != null && v !== "").length;
+    return played >= 9; // 9 or 18; partial rounds are excluded from aggregate stats/handicap
+  } catch { return false; }
+}
+// A-06 — handicap-differential eligibility is STRICTER than individual-stats eligibility: it additionally
+// requires a complete, active, non-hidden round. (Course rating/slope capture is a Package D refinement;
+// until then the GSS index is an explicitly UNofficial estimate — never presented as a posted differential.)
+export function eligibleForHandicap(r: RoundRecord): boolean {
+  return !r.hidden && isActive(r) && isIndividualEligible(r) && isCompleteRound(r);
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
@@ -91,15 +114,18 @@ export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): Rou
     const id = recordId(r);
     const cur = map.get(id);
     if (!cur) { map.set(id, r); continue; }
-    const rv = revisionOf(r), cv = revisionOf(cur);
-    if (rv > cv) { map.set(id, r); continue; }               // a higher authoritative revision wins
-    if (rv === cv) {
-      // Equal authoritative revision is IDEMPOTENT — do not silently overwrite. A client savedAt never
-      // reorders authoritative results. Only for two CLIENT (casual, no managed rev) copies does a
-      // finalized copy beat an in-progress one; otherwise the existing record is kept and any genuine
-      // managed conflict is reconciled at the authoritative source, not here.
-      const bothManaged = typeof r.rev === "number" && typeof cur.rev === "number";
-      if (!bothManaged && (r.endedAt || 0) > (cur.endedAt || 0)) map.set(id, r);
+    // A-03 — authority first: a server-revisioned (authoritative) record outranks a client one regardless
+    // of any numeric timestamp. A client savedAt can never outrank a server rev.
+    const rt = authorityTier(r), ct = authorityTier(cur);
+    if (rt > ct) { map.set(id, r); continue; }
+    if (rt < ct) { continue; }
+    if (rt === 1) {
+      // Both authoritative: a higher server revision wins; EQUAL revision is idempotent (no silent
+      // overwrite — a genuine same-revision content conflict is reconciled at the authoritative source).
+      if ((r.rev as number) > (cur.rev as number)) map.set(id, r);
+    } else {
+      // Both client (casual): newer savedAt wins; a finalized copy breaks a tie over an in-progress one.
+      if ((r.savedAt || 0) > (cur.savedAt || 0) || ((r.savedAt || 0) === (cur.savedAt || 0) && (r.endedAt || 0) > (cur.endedAt || 0))) map.set(id, r);
     }
   }
   return Array.from(map.values()).sort((x, y) => revisionOf(y) - revisionOf(x)).slice(0, cap);
@@ -110,6 +136,10 @@ export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): Rou
 // in the full history for display.
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
   return (rounds || []).filter((r) => !r.hidden && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+}
+// The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
+export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
+  return (rounds || []).filter((r) => envOf(r) === env && eligibleForHandicap(r));
 }
 
 // Full personal history for display in an env: visible records, newest first. Scramble participation is

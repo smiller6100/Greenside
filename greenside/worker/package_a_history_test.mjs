@@ -66,10 +66,30 @@ ok(H.isFinalized({ code: "a", source: "casual", endedAt: 123 }) === true, "a cas
   ok(H.mergeRecords([{ code: "T", me: "p1" }], [{ code: "T", me: "p2" }]).length === 2, "two participants = two records");
 }
 
-// format eligibility — scramble is participation only; bestball/individual are eligible
-ok(H.isIndividualEligible({ code: "a", teamMode: "scramble" }) === false, "scramble is NOT eligible for individual stats");
+// format eligibility — explicit allowlist, fail-closed for unknown
+ok(H.isIndividualEligible({ code: "a", teamMode: "scramble" }) === false, "scramble is NOT eligible (shared ball)");
+ok(H.isIndividualEligible({ code: "a", teamMode: "altshot" }) === false, "alternate-shot/foursomes is NOT eligible (shared ball)");
 ok(H.isIndividualEligible({ code: "a", teamMode: "bestball" }) === true, "best-ball IS eligible (own ball)");
+ok(H.isIndividualEligible({ code: "a", teamMode: "best2" }) === true, "best2 IS eligible (own ball)");
 ok(H.isIndividualEligible({ code: "a", teamMode: null }) === true, "individual is eligible");
+ok(H.isIndividualEligible({ code: "a", teamMode: "mystery-format" }) === false, "an UNKNOWN format fails closed (not eligible)");
+
+// authority tier — a client timestamp never outranks a server revision
+{
+  const authoritative = { code: "AUTH", me: "g1", rev: 3, outing: true };
+  const clientLaterTs = { code: "AUTH", me: "g1", savedAt: 9e12 }; // huge client timestamp, no server rev
+  const m = H.mergeRecords([clientLaterTs], [authoritative]);
+  ok(m.length === 1 && m[0].rev === 3, "A-03: a client savedAt (even huge) never outranks an authoritative server revision");
+}
+
+// handicap-differential eligibility is stricter: complete rounds only, and excludes shared-ball
+{
+  const full = { code: "h1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const partial = { code: "h2", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: { 1: 4, 2: 5 } } };
+  const scr = { code: "h3", me: "p1", endedAt: 1, teamMode: "scramble", env: "prod", source: "outing", lifecycle: "finalized" };
+  const hin = H.eligibleForHandicapInput([full, partial, scr], "prod").map((r) => r.code);
+  ok(hin.length === 1 && hin[0] === "h1", "A-06: handicap input = complete individual rounds only (excludes partial + scramble)");
+}
 
 // finalized gating
 ok(H.isFinalized({ code: "a", endedAt: 123 }) === true, "an ended round is finalized");

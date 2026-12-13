@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, UserPlus, X, Lock, Check, ShieldCheck } from "lucide-react";
-import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, addFriend, removeFriend, friendCard, signup, login, setCredentials, usernameAvailable, unassociatedGuestCount, associateGuestRounds } from "../lib/account";
+import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, addFriend, removeFriend, friendCard, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, pendingMigrationCount } from "../lib/account";
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -25,9 +25,17 @@ export default function Profile() {
 
   // Secure-your-account (migration) form, shown when signed in without a username
   const [secU, setSecU] = useState(""); const [secPw, setSecPw] = useState(""); const [secErr, setSecErr] = useState("");
-  // Explicit guest-round migration prompt
-  const [migCount, setMigCount] = useState(0); const [migMsg, setMigMsg] = useState("");
-  useEffect(() => { setMigCount(getAccount() ? unassociatedGuestCount() : 0); }, [acc]);
+  // Explicit guest-round migration prompt — per-round SELECTION (A-05): the golfer chooses which device
+  // rounds to add, so a shared device never assigns one person's rounds to another's account.
+  const [migCands, setMigCands] = useState<any[]>([]); const [migSel, setMigSel] = useState<Record<string, boolean>>({}); const [migMsg, setMigMsg] = useState("");
+  const refreshMig = () => {
+    if (!getAccount()) { setMigCands([]); setMigSel({}); return; }
+    const c = migrationCandidates(); setMigCands(c);
+    setMigSel(Object.fromEntries(c.map((r) => [r.code, true])));  // default: all selected, golfer can deselect
+  };
+  useEffect(() => { refreshMig(); }, [acc]);
+  const migCount = migCands.length;
+  const selCount = migCands.filter((r) => migSel[r.code]).length;
 
   useEffect(() => { if (getAccount()) syncDown().then((d) => { if (d) { setFriends(d.friends || []); setName(d.name || ""); setAcc(getAccount()); } }); }, []);
 
@@ -70,10 +78,22 @@ export default function Profile() {
   const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) { setFriends(d.friends || []); setName(d.name || ""); } } else setAuthErr("That code didn't work — it may have expired."); };
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
-  const signOut = () => { clearAccount(); setAcc(null); setFriends([]); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCount(0); };
-  // Explicit guest-round migration (Package A): only offered, never automatic. "Not now" preserves the
-  // local rounds and dismisses.
-  const doMigrate = async () => { setBusy(true); const n = await associateGuestRounds(); setBusy(false); setMigCount(0); setMigMsg(`Added ${n} round${n === 1 ? "" : "s"} to your account.`); setTimeout(() => setMigMsg(""), 2500); };
+  const signOut = () => { clearAccount(); setAcc(null); setFriends([]); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); };
+  // Explicit guest-round migration (Package A / A-05): only offered, never automatic; only the selected
+  // rounds move, and a round is counted "added" ONLY after the server confirms it persisted. Anything not
+  // confirmed stays a local round and can be retried. "Not now" preserves all local rounds and dismisses.
+  const doMigrate = async () => {
+    const codes = migCands.filter((r) => migSel[r.code]).map((r) => r.code);
+    if (!codes.length) return;
+    setBusy(true);
+    const { confirmed, pending } = await associateGuestRounds(codes);
+    setBusy(false);
+    refreshMig();
+    const msg = confirmed > 0 ? `Added ${confirmed} round${confirmed === 1 ? "" : "s"} to your account.` : "";
+    const warn = pending > 0 ? `${msg ? " " : ""}${pending} couldn't be saved yet — kept on this device to retry.` : "";
+    setMigMsg((msg + warn).trim() || "Nothing to add.");
+    setTimeout(() => setMigMsg(""), 3500);
+  };
   const doAddFriend = async () => { const id = addCode.trim(); if (!id) return; setBusy(true); const fc = await friendCard(id); if (fc) { const next = await addFriend(id, fc.name); setFriends(next); setAddCode(""); } else setMsg("No golfer found for that code."); setBusy(false); };
   const openFriend = async (f: any) => { const fc = await friendCard(f.id); if (fc) setCard({ id: f.id, name: fc.name || f.name, rounds: fc.rounds }); };
   const dropFriend = async (id: string) => { const next = await removeFriend(id); setFriends(next); if (card?.id === id) setCard(null); };
@@ -134,10 +154,21 @@ export default function Profile() {
             {migCount > 0 && (
               <div className="pf-secure">
                 <div className="pf-secure-h"><UserPlus size={15} /> Add your device rounds</div>
-                <p>We found {migCount} round{migCount === 1 ? "" : "s"} played on this device. Add {migCount === 1 ? "it" : "them"} to your account so they follow you everywhere?</p>
+                <p>We found {migCount} round{migCount === 1 ? "" : "s"} played on this device. Choose which to add to your account so they follow you everywhere.</p>
+                <ul className="pf-mig-list">
+                  {migCands.map((r) => (
+                    <li key={r.code}>
+                      <label className="pf-mig-row">
+                        <input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} />
+                        <span className="pf-mig-name">{r.courseName || r.name || "Round"}</span>
+                        <span className="pf-mig-date">{r.savedAt ? new Date(r.savedAt).toLocaleDateString() : ""}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
                 <div className="pf-mig-acts">
-                  <button className="primary" disabled={busy} onClick={doMigrate}>Add {migCount === 1 ? "it" : "them"}</button>
-                  <button className="linkbtn" onClick={() => setMigCount(0)}>Not now</button>
+                  <button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount === migCount ? (migCount === 1 ? "it" : "all") : selCount} selected</button>
+                  <button className="linkbtn" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button>
                 </div>
               </div>
             )}

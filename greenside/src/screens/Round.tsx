@@ -213,7 +213,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       };
       const i = list.findIndex((r: any) => r.code === code);
       if (i >= 0) list[i] = snap; else list.unshift(snap);
-      localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 60)));
+      // A-08 — retain a full playing history (2000), consistent with the sync merge cap. The old 60-round
+      // cap silently discarded an active golfer's older rounds; a season of golf must never be truncated.
+      localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 2000)));
       const now = Date.now(); // if signed in, sync to the cloud at most every 20s
       if (now - lastCloudPush.current > 20000) { lastCloudPush.current = now; pushRound(snap); }
     } catch { /* storage full or unavailable */ }

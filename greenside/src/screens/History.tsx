@@ -1,7 +1,8 @@
 import { useMemo, useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff } from "lucide-react";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2 } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, type RoundRecord } from "../lib/history";
+import RoundSnapshot from "../components/RoundSnapshot";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
 // when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
@@ -39,6 +40,7 @@ export default function History() {
   const [filter, setFilter] = useState<Filter>("all");
   const [syncing, setSyncing] = useState(() => !!getAccount());
   const [rev, setRev] = useState(0);
+  const [detail, setDetail] = useState<RoundRecord | null>(null);  // A-01 offline scorecard being reviewed
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -60,10 +62,36 @@ export default function History() {
     const next = loadRounds().map((x) => (x.code === r.code && String(x.me) === String(r.me) ? { ...x, hidden: true } : x));
     saveRounds(next); setRev((v) => v + 1);
   };
-  const open = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
+  // A-01 — open the OFFLINE snapshot for review (no live session needed). An in-progress round offers a
+  // live "Resume"; a completed round is reviewed from its saved scorecard and can still be reopened live.
+  const open = (r: RoundRecord) => { setDetail(r); };
+  const resume = (r: RoundRecord) => { try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
+  const openLive = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
 
   const chips: Filter[] = ["all", "casual", "outing", "league", "cup"];
+
+  // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
+  if (detail) {
+    const finished = isFinalized(detail);
+    return (
+      <div className="gs"><div className="frame home">
+        <header className="dash-head">
+          <button className="backbtn" onClick={() => setDetail(null)}><ChevronLeft size={20} /></button>
+          <h2 className="rd-title">{detail.name || detail.courseName || "Round"}</h2><span />
+        </header>
+        <div className="panel">
+          <p className="hint left">{detail.courseName || "Course"}{detail.savedAt ? ` · ${new Date(detail.savedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}` : ""}{finished ? "" : " · in progress"}</p>
+          <RoundSnapshot snap={detail} />
+          <div className="hist-detail-acts">
+            {finished
+              ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
+              : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
+          </div>
+        </div>
+      </div></div>
+    );
+  }
 
   return (
     <div className="gs"><div className="frame home">

@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
-import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
+import { eligibleForIndividualStats, eligibleForHandicapInput, historyForDisplay } from "../lib/history";
 import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
@@ -55,19 +55,34 @@ export default function Stats() {
   const [seed, setSeed] = useState(getHcpSeed());
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedInput, setSeedInput] = useState("");
-  const saveSeed = async () => { const v = parseFloat(seedInput); const s = await setHcpSeed(v); if (s) { setSeed(s); setEditingSeed(false); setSeedInput(""); } };
+  const [seedErr, setSeedErr] = useState("");
+  const [seedBusy, setSeedBusy] = useState(false);
+  // A-07 — strict validation (empty/blank never becomes 0) and honest sync status (only after confirmation).
+  const saveSeed = async () => {
+    const t = seedInput.trim();
+    if (t === "" || t === "-" || t === "." || t === "-.") { setSeedErr("Enter your index, e.g. 12.4"); return; }
+    const v = Number(t);
+    if (!isFinite(v)) { setSeedErr("Enter a number, e.g. 12.4"); return; }
+    if (v < -10 || v > 54) { setSeedErr("Index must be between -10 and 54"); return; }
+    setSeedBusy(true); setSeedErr("");
+    const s = await setHcpSeed(v);
+    setSeedBusy(false);
+    if (s) { setSeed(s); setEditingSeed(false); setSeedInput(""); if (getAccount() && !s.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    else setSeedErr("Couldn't save that index.");
+  };
   const renderSeed = () => (
     <div className="st-seed">
-      <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>official · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : <>No entered index — add your current GHIN/index as a starting point.</>}</span>
+      <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>official{seed.synced === false ? " · not yet synced" : ""} · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : <>No entered index — add your current GHIN/index as a starting point.</>}</span>
       {getAccount() ? (editingSeed ? (
         <span className="st-seed-edit">
-          <input className="st-seed-in" inputMode="decimal" value={seedInput} onChange={(e) => setSeedInput(e.target.value.replace(/[^0-9.\-]/g, ""))} placeholder="e.g. 12.4" autoFocus />
-          <button className="st-seed-save" onClick={saveSeed}>Save</button>
-          <button className="st-seed-x" onClick={() => setEditingSeed(false)}>Cancel</button>
+          <input className="st-seed-in" inputMode="decimal" value={seedInput} onChange={(e) => { setSeedInput(e.target.value.replace(/[^0-9.\-]/g, "")); setSeedErr(""); }} placeholder="e.g. 12.4" autoFocus />
+          <button className="st-seed-save" disabled={seedBusy} onClick={saveSeed}>Save</button>
+          <button className="st-seed-x" onClick={() => { setEditingSeed(false); setSeedErr(""); }}>Cancel</button>
         </span>
       ) : (
         <button className="st-seed-btn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setEditingSeed(true); }}>{seed ? "Update" : "Enter your index"}</button>
       )) : <span className="st-seed-hint">Sign in to save your index across devices.</span>}
+      {seedErr && <span className="st-seed-err">{seedErr}</span>}
     </div>
   );
   const mounted = useRef(true);
@@ -85,7 +100,8 @@ export default function Stats() {
   const eligible = useMemo(() => eligibleForIndividualStats(rawRounds, "prod"), [rawRounds]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
-  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligible)), [eligible]);
+  // Handicap uses the STRICTER eligible set (complete individual rounds only) — the shared contract.
+  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligibleForHandicapInput(rawRounds, "prod"))), [rawRounds]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
   const clubs = useMemo(() => {

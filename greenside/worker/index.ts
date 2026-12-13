@@ -1629,13 +1629,32 @@ export default {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });
-      // Authoritatively resolve the round's environment server-side — NEVER trust a client-supplied
-      // value. A sandbox round goes to a separate account-history namespace that real statistics and
-      // handicaps never read; a code that doesn't resolve (offline/legacy) is treated as prod so
-      // legitimate offline round-saving is preserved.
-      let roundEnv = "prod";
-      try { const rs: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/")).json(); if (rs && rs.env === "test") roundEnv = "test"; } catch { /* unresolved ⇒ prod/legacy */ }
+      // A-03 — this is the CLIENT write path; it is NOT the authoritative managed-result writer. Resolve the
+      // round's truth server-side from the GolfRound DO and NEVER trust the client's env/source/revision/
+      // lifecycle/participant. (1) environment → sandbox goes to a history namespace stats/handicaps never
+      // read; an unresolved code (offline/legacy) is treated as prod so offline round-saving still works.
+      // (2) managed vs casual → a managed (outing/org) round written through here is stored as a NON-
+      // authoritative participation snapshot (no server revision, provisional flag), so the authoritative
+      // managed projection always outranks it on merge. (3) a retired/cancelled round is NOT resurrected.
+      let roundEnv = "prod"; let managed = false; let serverEventId: any = undefined; let retired = false;
+      try {
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/");
+        if (rr.status === 410) retired = true;                       // retired/reset — terminal, do not resurrect
+        else { const rs: any = await rr.json(); if (rs) { if (rs.env === "test") roundEnv = "test"; managed = !!(rs.orgId || rs.outing); if (rs.eventId != null) serverEventId = rs.eventId; } }
+      } catch { /* unresolved ⇒ prod/legacy casual */ }
+      if (retired) return Response.json({ ok: false, error: "retired" });
+      // Strip ALL client-supplied authoritative fields on this path — a client can never mint a server
+      // revision or set a managed lifecycle.
+      delete snap.rev; delete snap.lifecycle; delete snap.authoritative;
       snap.env = roundEnv;
+      if (managed) {
+        snap.source = "outing";                                      // server-resolved, not client-claimed
+        snap.provisional = true;                                     // non-authoritative participation copy
+        if (serverEventId !== undefined) snap.eventId = serverEventId;
+      } else {
+        snap.source = "casual";                                      // a casual code can't masquerade as managed
+        delete snap.provisional;
+      }
       const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
       return new Response(r.body, { status: r.status });
     }
