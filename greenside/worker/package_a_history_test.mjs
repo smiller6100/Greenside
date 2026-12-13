@@ -91,5 +91,21 @@ ok(H.isFinalized({ code: "a", lifecycle: "corrected" }) === true, "a corrected r
   ok(disp.some((r) => r.code === "2") && !disp.some((r) => r.code === "4" || r.code === "5"), "display history includes scramble participation but not test-env or hidden");
 }
 
+// guest migration & account-switch isolation
+{
+  const rounds = [
+    { code: "g1", me: "p1", source: "casual" },                 // untagged guest casual -> migratable
+    { code: "g2", me: "p1", source: "casual", acct: "A" },      // owned by A
+    { code: "g3", me: "p1", source: "casual", acct: "B" },      // owned by B (another account)
+    { code: "o1", me: "g9", outing: true, source: "outing" },   // untagged MANAGED -> NOT migratable by possession
+  ];
+  const cand = H.unassociatedGuestCasual(rounds).map((r) => r.code);
+  ok(cand.length === 1 && cand[0] === "g1", "only untagged guest CASUAL rounds are migration candidates (not managed, not other-account)");
+  const isoA = H.isolateForAccount(rounds, "A").map((r) => r.code);
+  ok(isoA.includes("g1") && isoA.includes("g2") && isoA.includes("o1") && !isoA.includes("g3"), "sign-in as A keeps A's + guest rounds, drops B's (no prior-account leakage)");
+  const guest = H.guestRoundsOnly(rounds).map((r) => r.code);
+  ok(guest.includes("g1") && guest.includes("o1") && !guest.includes("g2") && !guest.includes("g3"), "logout keeps only untagged guest rounds, drops every account-owned round");
+}
+
 console.log(`Package A history: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1006,6 +1006,8 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .pf-signedin svg { color: var(--pine); }
 .pf-signedin b { color: var(--pine); }
 .pf-secure { background: rgba(184,134,11,.08); border: 1px solid rgba(184,134,11,.25); border-radius: 13px; padding: 14px; margin-bottom: 16px; }
+.pf-mig-acts { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.pf-mig-acts .primary { flex: 0 0 auto; padding: 9px 18px; }
 .pf-secure-h { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
 .pf-secure-h svg { color: var(--brass); }
 .pf-secure p { font-size: 13px; color: var(--mut); line-height: 1.5; margin: 0 0 10px; }

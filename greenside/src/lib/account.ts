@@ -2,7 +2,7 @@
 // authenticate every call. Rounds sync both ways. Entry stays account-free — nothing here runs unless
 // the golfer chooses to create or link an account.
 
-import { mergeRecords } from "./history";
+import { mergeRecords, revisionOf, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual } from "./history";
 
 export type Account = { id: string; secret: string; name: string; username?: string };
 
@@ -10,7 +10,30 @@ export function getAccount(): Account | null {
   try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id && a.secret ? a : null; } catch { return null; }
 }
 export function setAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); } catch { /* */ } }
-export function clearAccount() { try { localStorage.removeItem("gs:account"); } catch { /* */ } }
+// Logout isolation (Package A): keep ONLY untagged guest rounds (preserve local guest play); drop every
+// account-owned round so the signed-out device shows no previous-account history/stats.
+export function clearAccount() {
+  try { saveLocalRounds(guestRoundsOnly(loadLocalRounds())); } catch { /* */ }
+  try { localStorage.removeItem("gs:account"); } catch { /* */ }
+}
+// Count of untagged guest CASUAL rounds this device could associate with the current account (for the
+// explicit migration prompt). 0 when signed out.
+export function unassociatedGuestCount(): number {
+  return getAccount() ? unassociatedGuestCasual(loadLocalRounds()).length : 0;
+}
+// Explicit, confirmed guest-round migration: tag the untagged guest casual rounds with the current account
+// and push them. Never called automatically — only on the golfer's confirmation. Returns how many moved.
+export async function associateGuestRounds(): Promise<number> {
+  const a = getAccount(); if (!a) return 0;
+  const all = loadLocalRounds();
+  const cands = unassociatedGuestCasual(all);
+  if (!cands.length) return 0;
+  const set = new Set(cands.map((r) => r.code));
+  const tagged = all.map((r) => (set.has(r.code) ? { ...r, acct: a.id } : r));
+  saveLocalRounds(tagged);
+  for (const r of tagged) if (set.has(r.code)) pushRound(r);
+  return cands.length;
+}
 export function authHeaders(): Record<string, string> {
   const a = getAccount(); return a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {};
 }
@@ -75,19 +98,26 @@ function mergeCups(local: any[], cloud: any[]): any[] {
   return Object.values(map).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
 }
 
-// Pull the cloud profile, merge its rounds into local, push back anything the cloud is missing.
+// Pull the cloud profile and merge for display. Package A rules: (1) ISOLATE — drop any local round owned
+// by a different account before merging, so a previous account's history never leaks under this one;
+// (2) NO AUTO-ASSOCIATION — push up only rounds already associated with THIS account; untagged guest rounds
+// are never auto-uploaded (that is an explicit, confirmed choice via associateGuestRounds);
+// (3) STALE-RESPONSE GUARD — if the account changed while the request was in flight, discard the response.
 export async function syncDown(): Promise<{ name: string; friends: any[] } | null> {
   const a = getAccount(); if (!a) return null;
+  const myId = a.id;
   try {
     const r = await fetch("/api/account/me", { headers: authHeaders() });
     if (!r.ok) return null;
     const d = await r.json();
-    const local = loadLocalRounds();
+    if (getAccount()?.id !== myId) return null; // account switched mid-flight — never apply to the new account
     const tomb = loadTombstones();
-    const merged = mergeRounds(local, d.rounds || []).filter((r) => !tomb.includes(r.code));
+    const localIso = isolateForAccount(loadLocalRounds(), myId);               // drop other-account rounds
+    const cloud = (d.rounds || []).map((x: any) => ({ ...x, acct: myId }));    // cloud rounds belong to this account
+    const merged = mergeRecords(localIso, cloud, 200).filter((r) => !tomb.includes(r.code));
     saveLocalRounds(merged);
     const cloudByCode: Record<string, any> = Object.fromEntries((d.rounds || []).map((x: any) => [x.code, x]));
-    for (const rr of merged) { const c = cloudByCode[rr.code]; if (!c || (rr.savedAt || 0) > (c.savedAt || 0)) pushRound(rr); }
+    for (const rr of merged) { if (rr.acct === myId) { const c = cloudByCode[rr.code]; if (!c || revisionOf(rr) > revisionOf(c)) pushRound(rr); } } // push only THIS account's rounds
     // Re-send deletes for any tombstoned round the cloud still has (e.g. a delete that didn't land).
     for (const code of tomb) { if (cloudByCode[code]) fetch("/api/account/round", { method: "DELETE", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {}); }
     // Cups: merge the cloud list with this device's, write back, and push up any the cloud lacks.
@@ -108,7 +138,8 @@ export async function createAccount(name: string): Promise<Account | null> {
     if (!d.ok) return null;
     const acc = { id: d.accountId, secret: d.secret, name: d.name || name };
     setAccount(acc);
-    for (const rr of loadLocalRounds()) pushRound(rr); // seed the cloud with this device's rounds
+    // No auto-association: device guest rounds are associated only on explicit confirmation
+    // (associateGuestRounds). Possession alone is not association.
     return acc;
   } catch { return null; }
 }
@@ -125,7 +156,7 @@ export async function signup(username: string, password: string, name: string): 
     const d = await r.json();
     if (!d.ok) return { ok: false, error: d.error || "Couldn't create that account." };
     setAccount({ id: d.accountId, secret: d.secret, name: d.name || name || "", username: d.username });
-    for (const rr of loadLocalRounds()) pushRound(rr); // seed the cloud with this device's rounds
+    // No auto-association on signup — device guest rounds migrate only on explicit confirmation.
     return { ok: true };
   } catch { return { ok: false, error: "Couldn't reach the server." }; }
 }

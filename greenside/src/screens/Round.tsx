@@ -7,7 +7,7 @@ import HoleMap from "../components/HoleMap";
 // downloaded when a player actually opens a hole map.
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
-import { pushRound } from "../lib/account";
+import { pushRound, getAccount } from "../lib/account";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
@@ -209,6 +209,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         teamMode: (state as any).teamMode ?? null,          // scramble -> participation only (no individual gross)
         env: (state as any).env === "test" ? "test" : "prod",
         eventId: (state as any).orgId || "-",
+        acct: getAccount()?.id,                             // a round played while signed in is account-owned from the start
       };
       const i = list.findIndex((r: any) => r.code === code);
       if (i >= 0) list[i] = snap; else list.unshift(snap);

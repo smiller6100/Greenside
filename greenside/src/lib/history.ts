@@ -117,3 +117,28 @@ export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "pr
 export function historyForDisplay(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
   return (rounds || []).filter((r) => !r.hidden && isActive(r) && envOf(r) === env).sort((x, y) => revisionOf(y) - revisionOf(x));
 }
+
+// ---- guest migration & account-switch isolation (ownership-safe) --------------------------------
+// A record is "owned" when it carries the account id that it belongs to (`acct`). A legacy guest round
+// played before sign-in has no `acct`.
+export function isCasual(r: RoundRecord): boolean { return sourceOf(r) === "casual"; }
+
+// Candidates a signed-in golfer may CHOOSE to associate: untagged (true guest) CASUAL rounds only. Rounds
+// tagged to another account are never offered (no shared-device contamination). MANAGED rounds are NOT
+// here — managed participation associates through the Phase A account↔slot proof, not device possession
+// (possessing a cached scorecard is not managed ownership proof).
+export function unassociatedGuestCasual(rounds: RoundRecord[]): RoundRecord[] {
+  return (rounds || []).filter((r) => r && r.code && !r.acct && isCasual(r));
+}
+
+// On sign-in / account switch: keep this account's own rounds + untagged guest rounds; DROP any round
+// tagged to a DIFFERENT account, so a previous account's history can never appear under the new one.
+export function isolateForAccount(rounds: RoundRecord[], acctId: string): RoundRecord[] {
+  return (rounds || []).filter((r) => !r.acct || r.acct === acctId);
+}
+
+// On logout: keep ONLY untagged guest rounds (preserve local guest play), drop every account-owned round
+// so the signed-out device shows no previous-account history.
+export function guestRoundsOnly(rounds: RoundRecord[]): RoundRecord[] {
+  return (rounds || []).filter((r) => !r.acct);
+}
