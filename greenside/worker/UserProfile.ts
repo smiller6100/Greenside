@@ -86,7 +86,21 @@ export class UserProfile implements DurableObject {
       const cups = (await this.ctx.storage.get<any[]>("cups")) || [];
       const username = (await this.ctx.storage.get<string>("username")) || null;
       const orgs = (await this.ctx.storage.get<any[]>("orgs")) || [];
-      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs });
+      // Package A — the golfer's entered handicap SEED (their current GHIN/index as a starting reference),
+      // kept distinct from the evolving unofficial GSS estimate derived from eligible rounds.
+      const hcpSeed = (await this.ctx.storage.get<any>("hcpSeed")) || null;
+      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed });
+    }
+
+    // Package A — store/update the entered handicap seed with its date + provenance. Never fabricates
+    // rounds or differentials; it is a reference the golfer entered.
+    if (path.endsWith("/hcp") && request.method === "PUT") {
+      const b = await request.json<any>().catch(() => ({}));
+      const idx = Number(b?.index);
+      if (!isFinite(idx) || idx < -10 || idx > 54) return Response.json({ ok: false, error: "bad-index" });
+      const seed = { index: Math.round(idx * 10) / 10, enteredAt: Date.now(), source: "entered" };
+      await this.ctx.storage.put("hcpSeed", seed);
+      return Response.json({ ok: true, hcpSeed: seed });
     }
 
     if (path.endsWith("/cup") && request.method === "PUT") {

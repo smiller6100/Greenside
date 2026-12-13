@@ -2122,3 +2122,15 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .hist-hide:hover { color: var(--pine); border-color: rgba(15,90,55,.3); }
 .hist-empty { text-align: center; color: #5a6b61; padding: 30px 10px; }
 .hist-empty svg { color: #b0bdb4; margin-bottom: 8px; }
+
+/* Package A — handicap seed row */
+.st-seed { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; background: rgba(15,90,55,.05); border: 1px solid rgba(15,90,55,.14); border-radius: 12px; padding: 10px 13px; margin-bottom: 14px; }
+.st-seed-info { font-size: 13px; color: #3a4a40; }
+.st-seed-info b { color: #11231a; }
+.st-seed-info em { font-style: normal; color: #7a8a80; font-size: 12px; }
+.st-seed-btn { font: inherit; font-size: 13px; font-weight: 700; color: var(--pine); background: none; border: none; cursor: pointer; text-decoration: underline; }
+.st-seed-hint { font-size: 12px; color: #7a8a80; }
+.st-seed-edit { display: inline-flex; align-items: center; gap: 6px; }
+.st-seed-in { width: 74px; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid rgba(15,90,55,.25); border-radius: 9px; }
+.st-seed-save { font: inherit; font-size: 13px; font-weight: 700; color: #fff; background: var(--pine); border: none; border-radius: 9px; padding: 6px 12px; cursor: pointer; }
+.st-seed-x { font: inherit; font-size: 13px; color: #7a8a80; background: none; border: none; cursor: pointer; }

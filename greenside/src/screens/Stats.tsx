@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
-import { getAccount, syncDown } from "../lib/account";
+import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -52,12 +52,30 @@ export default function Stats() {
   // pending with nothing cached, show a loading state — never a misleading "no rounds yet" empty state.
   const [syncing, setSyncing] = useState(() => !!getAccount());
   const [dataRev, setDataRev] = useState(0);
+  const [seed, setSeed] = useState(getHcpSeed());
+  const [editingSeed, setEditingSeed] = useState(false);
+  const [seedInput, setSeedInput] = useState("");
+  const saveSeed = async () => { const v = parseFloat(seedInput); const s = await setHcpSeed(v); if (s) { setSeed(s); setEditingSeed(false); setSeedInput(""); } };
+  const renderSeed = () => (
+    <div className="st-seed">
+      <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>official · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : <>No entered index — add your current GHIN/index as a starting point.</>}</span>
+      {getAccount() ? (editingSeed ? (
+        <span className="st-seed-edit">
+          <input className="st-seed-in" inputMode="decimal" value={seedInput} onChange={(e) => setSeedInput(e.target.value.replace(/[^0-9.\-]/g, ""))} placeholder="e.g. 12.4" autoFocus />
+          <button className="st-seed-save" onClick={saveSeed}>Save</button>
+          <button className="st-seed-x" onClick={() => setEditingSeed(false)}>Cancel</button>
+        </span>
+      ) : (
+        <button className="st-seed-btn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setEditingSeed(true); }}>{seed ? "Update" : "Enter your index"}</button>
+      )) : <span className="st-seed-hint">Sign in to save your index across devices.</span>}
+    </div>
+  );
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     if (!getAccount()) { setSyncing(false); return; }
     let done = false;
-    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setDataRev((v) => v + 1); });
+    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1); });
   }, []);
 
   // Individual stats + handicap derive ONLY from format-eligible, finalized, prod-env, active records
@@ -126,23 +144,30 @@ export default function Stats() {
             <p>Loading your rounds…</p>
           </div>
         ) : !agg && played > 0 ? (
-          <div className="st-empty">
-            <BarChart3 size={30} />
-            <p>Your rounds so far were team or scramble play, which count as participation but don't produce individual stats. Play an individual or best-ball round and your stats show up here.</p>
-          </div>
+          <>
+            <div className="st-empty">
+              <BarChart3 size={30} />
+              <p>Your rounds so far were team or scramble play, which count as participation but don't produce individual stats. Play an individual or best-ball round and your stats show up here.</p>
+            </div>
+            {renderSeed()}
+          </>
         ) : !agg ? (
-          <div className="st-empty">
-            <BarChart3 size={30} />
-            <p>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " Sign-in keeps them on every device." : ""}</p>
-          </div>
+          <>
+            <div className="st-empty">
+              <BarChart3 size={30} />
+              <p>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " Sign-in keeps them on every device." : ""}</p>
+            </div>
+            {renderSeed()}
+          </>
         ) : (
           <>
             <div className="st-hcp">
               <div className="st-hcp-v">{hcp ? fmtIndex(hcp.index) : "–"}</div>
-              <div className="st-hcp-l"><b>Handicap index</b><span>{hcp ? `estimated · best ${hcp.used} of your last ${hcp.n}` : `play ${Math.max(0, 3 - N)} more round${3 - N === 1 ? "" : "s"} to set one`}</span></div>
+              <div className="st-hcp-l"><b>GSS estimate</b><span>{hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
             </div>
+            {renderSeed()}
             <div className="st-tiles">
-              <div className="st-tile"><b>{N}</b><span>rounds</span></div>
+              <div className="st-tile"><b>{played}</b><span>rounds</span></div>
               <div className="st-tile"><b className={agg.avgToPar > 0 ? "over" : "under"}>{fmtParF(agg.avgToPar)}</b><span>avg vs par</span></div>
               <div className="st-tile"><b className={agg.best.toPar18 > 0 ? "over" : "under"}>{fmtPar(agg.best.toPar18)}</b><span>best round</span></div>
               <div className="st-tile"><b>{hasStats && agg.puttsN ? Math.round(agg.puttsPerRound) : "–"}</b><span>putts / round</span></div>

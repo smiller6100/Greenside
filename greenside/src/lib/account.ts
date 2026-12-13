@@ -14,7 +14,22 @@ export function setAccount(a: Account) { try { localStorage.setItem("gs:account"
 // account-owned round so the signed-out device shows no previous-account history/stats.
 export function clearAccount() {
   try { saveLocalRounds(guestRoundsOnly(loadLocalRounds())); } catch { /* */ }
+  try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
+}
+
+// Package A — the entered handicap SEED (the golfer's current GHIN/index as a starting reference), kept
+// DISTINCT from the evolving GSS estimate. Stored locally and synced to the account so it follows devices.
+export type HcpSeed = { index: number; enteredAt: number; source: string };
+export function getHcpSeed(): HcpSeed | null {
+  try { return JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { return null; }
+}
+export async function setHcpSeed(index: number): Promise<HcpSeed | null> {
+  if (!isFinite(index) || index < -10 || index > 54) return null;
+  const seed: HcpSeed = { index: Math.round(index * 10) / 10, enteredAt: Date.now(), source: "entered" };
+  try { localStorage.setItem("gs:hcpSeed", JSON.stringify(seed)); } catch { /* */ }
+  if (getAccount()) { try { await fetch("/api/account/hcp", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ index: seed.index }) }); } catch { /* */ } }
+  return seed;
 }
 // Count of untagged guest CASUAL rounds this device could associate with the current account (for the
 // explicit migration prompt). 0 when signed out.
@@ -126,6 +141,8 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
     saveLocalCups(mergedCups);
     const cloudCupCodes = new Set((d.cups || []).map((c: any) => c.code));
     for (const c of mergedCups) { if (!cloudCupCodes.has(c.code)) addAccountCup(c.code, c.name); }
+    // Sync the account's handicap seed to this device (account data; replace or clear on switch).
+    try { if (d.hcpSeed) localStorage.setItem("gs:hcpSeed", JSON.stringify(d.hcpSeed)); else localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }
     if (d.name && d.name !== a.name) setAccount({ ...a, name: d.name });
     return { name: d.name || a.name, friends: d.friends || [] };
   } catch { return null; }
