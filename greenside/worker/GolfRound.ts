@@ -152,7 +152,7 @@ export class GolfRound implements DurableObject {
         return Response.json({
           enabled: cfg.enabled, mode: cfg.mode, teamSize: cfg.teamSize,
           collectEmail: cfg.collectEmail, collectPhone: cfg.collectPhone, deadline: cfg.deadline,
-          waitlist: cfg.waitlist, capacity: cfg.capacity,
+          waitlist: cfg.waitlist, capacity: cfg.capacity, walkupMode: cfg.walkupMode,
           counts: { registered: c.registered, waitlisted: c.waitlisted }, spotsRemaining,
           courseName: st?.courseName || null, outingName: st?.name || null,
           formats: fmtOn, teamMode: st?.teamMode || null,
@@ -249,6 +249,28 @@ export class GolfRound implements DurableObject {
           if (matches.length >= 12) break;
         }
         return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, matches }, { headers: ncs });
+      }
+
+      // D5 — public walk-up self-add from the Join flow, when no candidate slot fit. Behavior follows the
+      // staff-configured walkupMode. 'staff': refused (ask the pro shop). 'pending': a self-request queued
+      // for staff approval. 'open': immediate self-registration. Both self paths enforce capacity, waitlist
+      // and duplicate prevention. No scoring is granted — the golfer still identifies + claims as usual.
+      if (seg === "walkup" && request.method === "POST") {
+        const ncs = { "cache-control": "no-store" } as const;
+        const b = await request.json<any>().catch(() => ({}));
+        const name = String(b.name || "").trim();
+        const accountId = String(b.accountId || "") || null;
+        const now = Date.now();
+        const mode = store.getConfig().walkupMode;
+        if (mode === "staff") return Response.json({ ok: false, error: "staff-only" }, { status: 403, headers: ncs });
+        if (mode === "pending") {
+          const r = store.addWalkupRequest(name, accountId, now);
+          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: r.error === "duplicate" ? 409 : 400, headers: ncs });
+          return Response.json({ ok: true, pending: true, id: r.id }, { headers: ncs });
+        }
+        const r = store.walkupRegister(name, accountId, now);
+        if (!r.ok) { const code = r.error === "duplicate" ? 409 : r.error === "capacity" ? 409 : 400; return Response.json({ ok: false, error: r.error }, { status: code, headers: ncs }); }
+        return Response.json({ ok: true, pending: false, status: r.status, golferId: r.golferId }, { headers: ncs });
       }
 
       // A.3 Phase A — account candidate selection / claim. Reached ONLY through the Worker's
@@ -771,6 +793,33 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, golferId }, { headers: nos });
       }
 
+      // D5 — staff walk-up approval queue. List pending self-requests; approve one (registers the golfer,
+      // enforcing capacity/waitlist) or decline it. Only meaningful under walkupMode='pending'.
+      if (seg === "walkups" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        return Response.json({ ok: true, requests: store.listWalkupRequests(), mode: store.getConfig().walkupMode }, { headers: nos });
+      }
+      if (seg === "walkup-approve" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const id = Number(b.id);
+        const req = Number.isInteger(id) ? store.getWalkupRequest(id) : null;
+        if (!req) return Response.json({ ok: false, error: "not_found" }, { status: 404, headers: nos });
+        const r = store.walkupRegister(req.name, req.accountId, Date.now());
+        if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: r.error === "capacity" ? 409 : 400, headers: nos });
+        store.deleteWalkupRequest(id);
+        return Response.json({ ok: true, status: r.status, golferId: r.golferId }, { headers: nos });
+      }
+      if (seg === "walkup-decline" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const id = Number(b.id);
+        if (!Number.isInteger(id)) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nos });
+        store.deleteWalkupRequest(id);
+        return Response.json({ ok: true }, { headers: nos });
+      }
+
       // A.3 Phase A — staff reversal (wrong-identity / wrong-slot correction): return a slot to Open, clearing
       // account/guest ownership AND invalidating any scoring credential, WITHOUT deleting recorded scores.
       // Wrong-identity reversal is distinct from a plain scoring revocation: this also clears ownership.
@@ -914,6 +963,17 @@ export class GolfRound implements DurableObject {
         if (!res.persisted) return Response.json({ ok: false, error: "write-failed" }, { status: 500, headers: nos });
         this.broadcast({ type: "state", state: res.state });
         return Response.json({ ok: true, collectHcp: enabled }, { headers: nos });
+      }
+
+      // D5 — set the walk-up policy (staff / pending / open) inline from the groups screen.
+      if (seg === "set-walkup-mode" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const deny = await requireStaff(b, "manageEvents"); if (deny) return deny;
+        const mode = String(b.mode || "");
+        if (!["staff", "pending", "open"].includes(mode)) return Response.json({ ok: false, error: "bad-mode" }, { status: 400, headers: nos });
+        const r = store.setConfig({ walkupMode: mode });
+        if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 400, headers: nos });
+        return Response.json({ ok: true, walkupMode: mode }, { headers: nos });
       }
 
       // A.3 Phase 3 — per-outing scoring format. "scramble" / "bestball" / "best2" are team formats (one
@@ -1066,7 +1126,8 @@ export class GolfRound implements DurableObject {
         // store false. groupStarts: per-group starting-hole labels (shotgun).
         const collectHcp = state?.collectHcp === undefined ? true : !!state.collectHcp;
         const teamMode = state?.teamMode || null; // null = individual scoring
-        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {}, groupStarts: state?.groupStarts || {}, collectHcp, teamMode }, { headers: nos });
+        const cfgNow = store.getConfig();
+        return Response.json({ ok: true, members, pool, assignments: rows, unlinked, groupSize, groupNames: state?.groupNames || {}, groupStarts: state?.groupStarts || {}, collectHcp, teamMode, walkupMode: cfgNow.walkupMode, walkups: store.listWalkupRequests() }, { headers: nos });
       }
 
       // Staff reissue of a scoring pass (A.2d / F1+F2): generate a NEW pass secret, CLEAR the device

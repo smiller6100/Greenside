@@ -17,11 +17,12 @@ function parseHash() {
 export default function JoinOuting() {
   const p = parseHash();
   const [phase, setPhase] = useState<"loading" | "find" | "notfound">("loading");
-  const [info, setInfo] = useState<{ orgId: string; pub: string; outingName: string | null; courseName: string | null } | null>(null);
+  const [info, setInfo] = useState<{ orgId: string; pub: string; outingName: string | null; courseName: string | null; walkupMode: "staff" | "pending" | "open" } | null>(null);
   const [q, setQ] = useState("");
   const [matches, setMatches] = useState<M[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [walkupMsg, setWalkupMsg] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const signedIn = !!getAccount();
@@ -33,7 +34,7 @@ export default function JoinOuting() {
         const r = await fetch(`/api/outing/${p.code}/join-info`);
         const d: any = await r.json().catch(() => ({}));
         if (!mounted.current) return;
-        if (d.ok && d.managed && d.orgId && d.pub) { setInfo({ orgId: d.orgId, pub: d.pub, outingName: d.outingName, courseName: d.courseName }); setPhase("find"); }
+        if (d.ok && d.managed && d.orgId && d.pub) { setInfo({ orgId: d.orgId, pub: d.pub, outingName: d.outingName, courseName: d.courseName, walkupMode: d.walkupMode || "staff" }); setPhase("find"); }
         else { location.replace(`${location.pathname}${location.search}#/r/${p.code}`); } // plain round — open it directly
       } catch { if (mounted.current) setPhase("notfound"); }
     })();
@@ -55,6 +56,23 @@ export default function JoinOuting() {
   }, [info, q]);
 
   const pick = (m: M) => { if (info && m.group != null) location.hash = `#/gci/${info.orgId}/${info.pub}/${m.group}`; };
+
+  // D5 — no candidate slot fit. Offer a walk-up per the staff-configured mode.
+  const walkup = async () => {
+    if (!info) return;
+    const name = q.trim();
+    if (name.length < 2) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/reg/walkup`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: info.orgId, pub: info.pub, name }) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!mounted.current) return;
+      if (d.ok && d.pending) setWalkupMsg("Request sent. A staff member will approve you shortly — then search your name again to join your group.");
+      else if (d.ok && d.status === "waitlisted") setWalkupMsg("You're on the waitlist — the pro shop will seat you if a spot opens. Check back with the starter.");
+      else if (d.ok) setWalkupMsg("You're added to the outing. See the starter or pro shop for your group, then search your name to check in.");
+      else setWalkupMsg(d.error === "duplicate" ? "That name is already in this outing — try searching for it above." : "Couldn't add you just now. Please see the pro shop.");
+    } catch { if (mounted.current) setWalkupMsg("Couldn't add you just now. Please see the pro shop."); } finally { if (mounted.current) setBusy(false); }
+  };
 
   if (phase === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> We couldn't find that outing. Check the code with the organizer.</div></div>;
   if (phase === "loading") return <div className="gci-wrap"><div className="gci-card gci-note">Finding your outing…</div></div>;
@@ -87,7 +105,15 @@ export default function JoinOuting() {
             ))}
           </div>
         )}
-        {searched && matches && matches.length === 0 && <p className="gci-notice">No match for that name yet. Try a different spelling, or ask the pro shop to add you.</p>}
+        {searched && matches && matches.length === 0 && !walkupMsg && (
+          <div className="join-walkup">
+            <p className="gci-notice">No match for "{q.trim()}" yet.</p>
+            {info?.walkupMode === "open" && <button className="join-go wide" disabled={busy} onClick={walkup}>Add me to the outing</button>}
+            {info?.walkupMode === "pending" && <button className="join-go wide" disabled={busy} onClick={walkup}>Request to join</button>}
+            {info?.walkupMode === "staff" && <p className="gci-hint">Please see the pro shop or starter to be added to the outing.</p>}
+          </div>
+        )}
+        {walkupMsg && <p className="gci-notice">{walkupMsg}</p>}
         <p className="gci-hint">Entering the code identifies you only. Scoring opens from your personal invitation once you're at your group.</p>
       </div>
     </div>

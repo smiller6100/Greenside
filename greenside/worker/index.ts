@@ -52,7 +52,7 @@ function staffForward(src: any, allow: readonly string[], trusted: Record<string
 }
 // Fields the registration/scoring DO handlers legitimately read from the client.
 const REG_MUTATE_FIELDS = ["action", "regId", "golferId", "teamName", "name", "email", "phone", "checkedIn", "override", "forceWaitlist", "opId", "golfers", "kind", "patch"] as const;
-const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all", "start", "enabled", "mode", "accountId"] as const;
+const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all", "start", "enabled", "mode", "accountId", "id"] as const;
 const IMPORT_FIELDS = ["rows", "commit", "importId", "includeGroups"] as const;
 
 async function accountAuth(env: Env, request: Request): Promise<{ id: string; secret: string; stub: DurableObjectStub } | null> {
@@ -1993,7 +1993,7 @@ export default {
         if (!publicEnvAllowed(String(pc.env))) return Response.json({ ok: true, managed: false }, { headers: nostore });
         const cr: any = await (await orgStub(String(pc.orgId)).fetch("https://do/reg-code-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json().catch(() => ({}));
         if (!cr.ok || !cr.pub) return Response.json({ ok: true, managed: false }, { headers: nostore });
-        return Response.json({ ok: true, managed: true, orgId: pc.orgId, pub: cr.pub, outingName: pc.outingName || null, courseName: pc.courseName || null }, { headers: nostore });
+        return Response.json({ ok: true, managed: true, orgId: pc.orgId, pub: cr.pub, outingName: pc.outingName || null, courseName: pc.courseName || null, walkupMode: pc.walkupMode || "staff" }, { headers: nostore });
       }
     }
 
@@ -2014,6 +2014,26 @@ export default {
       if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
       const viewer = await accountAuth(env, request);
       const rr = await grStub.fetch("https://do/reg/find-candidate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, viewerAccountId: viewer ? viewer.id : "" }) });
+      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+    }
+
+    // D5 — public walk-up self-add from the Join flow (when no candidate slot fit). The DO enforces the
+    // staff-configured policy: staff-only is refused, pending queues a request, open self-registers (both
+    // enforce capacity/waitlist/duplicate). Same public gating as check-in. Account optional.
+    if (path === "/api/reg/walkup" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if ((await rateLimited(env, [{ key: "walkup:ip:" + clientIp(request), windowMs: 900000, max: 60 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || ""), name = String(b?.name || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || name.trim().length < 2 || name.length > 60) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok || !publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "walkup:code:" + pr.code, windowMs: 900000, max: 300 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const viewer = await accountAuth(env, request);
+      const rr = await grStub.fetch("https://do/reg/walkup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: viewer ? viewer.id : "" }) });
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 
@@ -2197,7 +2217,7 @@ export default {
     // auto-fill groups, print claim cards, and read the assignment snapshot. Ownership + live role are
     // re-verified at the GolfRound boundary (orgId/actorId passed). GET = view; assign/unassign/autofill =
     // manageEvents; claim-cards = manageEvents (exposes the private claim secrets).
-    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name|set-group-start|shotgun-assign|set-collect-hcp|set-team-mode|place|remove-member|issue-passes|revoke-pass|claim-slot|reopen-slot))?$/);
+    const oscore = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/outing\/([A-Za-z0-9]+)\/scoring(\/(assign|unassign|autofill-groups|claim-cards|reissue|set-hcp|set-group-size|set-group-name|set-group-start|shotgun-assign|set-collect-hcp|set-team-mode|place|remove-member|issue-passes|revoke-pass|claim-slot|reopen-slot|set-walkup-mode|walkups|walkup-approve|walkup-decline))?$/);
     if (oscore) {
       if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

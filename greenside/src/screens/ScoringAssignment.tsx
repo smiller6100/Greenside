@@ -24,6 +24,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const [qrGroup, setQrGroup] = useState<string | null>(null);
   const [teamMode, setTeamMode] = useState<string | null>(null);
   const [collectHcp, setCollectHcp] = useState(true);
+  const [walkupMode, setWalkupMode] = useState<"staff" | "pending" | "open">("staff");
+  const [walkups, setWalkups] = useState<{ id: number; name: string }[]>([]);
   const [checkin, setCheckin] = useState<Record<string, string>>({});
   const [contact, setContact] = useState<Record<string, Contact>>({});
   const [counts, setCounts] = useState<{ registered: number; checkedIn: number }>({ registered: 0, checkedIn: 0 });
@@ -79,6 +81,8 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
       setPub(sd.pub || null);
       setTeamMode(sd.teamMode || null);
       setCollectHcp(sd.collectHcp !== false);
+      setWalkupMode(sd.walkupMode || "staff");
+      setWalkups(sd.walkups || []);
       setCanManage(!!sd.canManage);
       if (sd.groupSize) setGroupSize(sd.groupSize);
       if (!sd.canManage) setCards(null);
@@ -162,6 +166,9 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
   const shotgun = async () => { const d = await op("shotgun-assign", {}); if (d && d.ok) { flash(`Shotgun set — ${d.assigned} group${d.assigned === 1 ? "" : "s"} assigned starting holes.`); load(); } };
   const toggleHcp = async () => { const next = !collectHcp; const d = await op("set-collect-hcp", { enabled: next }); if (d && d.ok) { setCollectHcp(next); flash(next ? "Collecting handicaps for this outing." : "Handicaps hidden for this outing."); } };
   const setFormat = async (mode: string) => { const d = await op("set-team-mode", { mode }); if (d && d.ok) { setTeamMode(d.teamMode || null); flash(mode === "individual" ? "Individual scoring." : mode === "bestball" ? "Best-ball scoring." : "Scramble scoring."); } };
+  const setWalkup = async (mode: string) => { const d = await op("set-walkup-mode", { mode }); if (d && d.ok) { setWalkupMode(mode as any); flash(mode === "staff" ? "Walk-ups: staff only." : mode === "pending" ? "Walk-ups: each request needs approval." : "Walk-ups: open self sign-up."); } };
+  const approveWalkup = async (id: number) => { const d = await op("walkup-approve", { id }); if (d && d.ok) { flash(d.status === "waitlisted" ? "Approved — added to the waitlist (event full)." : "Approved and registered."); load(); } else if (d && d.error) flash(d.error === "capacity" ? "Event is full and the waitlist is off." : d.error === "duplicate" ? "That name is already registered." : "Couldn't approve."); };
+  const declineWalkup = async (id: number) => { const d = await op("walkup-decline", { id }); if (d && d.ok) { flash("Request declined."); load(); } };
 
   if (loadState === "loading") return <div className="rm-loading">Loading roster…</div>;
   if (loadState === "denied") return <div className="rm-denied"><AlertTriangle size={18} /> Your access to this outing changed. Reopen it from your outings list.</div>;
@@ -251,6 +258,28 @@ export default function ScoringAssignment({ orgId, code }: { orgId: string; code
           {members.length > 0 && <button className="rm-ghost sm" disabled={busy} onClick={printPasses}><Printer size={15} /> Print passes</button>}
           {canBoard && anyUnchecked && <button className="rm-ghost sm" disabled={busy} onClick={checkInAll}><UserCheck size={15} /> Check in all</button>}
           <button className={"sa-toggle " + (collectHcp ? "on" : "")} disabled={busy} aria-pressed={collectHcp} onClick={toggleHcp} title="Collect handicaps for this outing"><SlidersHorizontal size={14} /> Handicaps {collectHcp ? "on" : "off"}</button>
+          <label className="sa-gsize" title="Who may add themselves at the outing">Walk-ups
+            <select aria-label="Walk-up policy" value={walkupMode} disabled={busy} onChange={(e) => setWalkup(e.target.value)}>
+              <option value="staff">Staff only</option>
+              <option value="pending">Approve each</option>
+              <option value="open">Open sign-up</option>
+            </select>
+          </label>
+        </div>
+      )}
+
+      {canManage && walkupMode === "pending" && walkups.length > 0 && (
+        <div className="sa-walkups">
+          <div className="sa-walkups-h"><UserPlus size={15} /> Walk-up requests <span className="sa-walkups-n">{walkups.length}</span></div>
+          {walkups.map((w) => (
+            <div key={w.id} className="sa-walkup-row">
+              <span className="sa-walkup-name">{w.name}</span>
+              <span className="sa-walkup-acts">
+                <button className="rm-primary sm" disabled={busy} onClick={() => approveWalkup(w.id)}><Check size={14} /> Approve</button>
+                <button className="rm-ghost sm" disabled={busy} onClick={() => declineWalkup(w.id)}>Decline</button>
+              </span>
+            </div>
+          ))}
         </div>
       )}
 

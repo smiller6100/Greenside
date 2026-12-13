@@ -40,6 +40,9 @@ export type RegStatus = "registered" | "waitlisted" | "cancelled";
 export type GolferCheckin = "none" | "checkedin";
 export type RegMode = "individual" | "team" | "both";
 export type ContactPolicy = "off" | "optional" | "required";
+// D5 — arrival-time walk-up policy: staff-only add (default), golfer self-request pending staff approval,
+// or open golfer self-registration (both still enforce capacity / waitlist / duplicate prevention).
+export type WalkupMode = "staff" | "pending" | "open";
 
 export interface RegConfig {
   enabled: boolean;              // public signup open (default false)
@@ -52,18 +55,19 @@ export interface RegConfig {
   collectPhone: ContactPolicy;   // default off
   signupSecretHash: string | null; // INTERNAL — hash of the current signup-link secret
   signupNonce: number;           // INTERNAL — rotation counter (old links invalidated on bump)
+  walkupMode: WalkupMode;        // D5 — arrival-time walk-up policy (default staff-only)
 }
 
 const DEFAULT_CONFIG: RegConfig = {
   enabled: false, mode: "both", teamSize: 4, capacity: null, waitlist: false, deadline: null,
-  collectEmail: "optional", collectPhone: "off", signupSecretHash: null, signupNonce: 0,
+  collectEmail: "optional", collectPhone: "off", signupSecretHash: null, signupNonce: 0, walkupMode: "staff",
 };
 
 // Fields a staff config PATCH may set. `enabled`, signupSecretHash and signupNonce are deliberately
 // EXCLUDED (A.2b review F3): `enabled` is toggled ONLY through the signup-link lifecycle
 // (rotateSignupSecret enables + mints a fresh link; disableSignup disables + clears the hash), so an
 // ordinary config change can never re-enable registration or revive a dead link.
-const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone"];
+const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone", "walkupMode"];
 
 const IDEM_TTL_MS = 48 * 60 * 60 * 1000; // idempotency records expire after 48h
 const MAX_TEAM = 8;        // absolute per-registration ceiling (defense beyond configured teamSize)
@@ -162,7 +166,7 @@ export function parseRegLinkId(regLinkId: string): { orgId: string; secret: stri
 
 // ---- config validation (F2) ----------------------------------------------------------------
 export type ConfigError =
-  | "bad_mode" | "bad_teamSize" | "bad_capacity" | "bad_deadline" | "bad_contact" | "bad_bool" | "capacity_below_occupied";
+  | "bad_mode" | "bad_teamSize" | "bad_capacity" | "bad_deadline" | "bad_contact" | "bad_bool" | "bad_walkup" | "capacity_below_occupied";
 
 function validateConfigPatch(patch: Partial<RegConfig>): ConfigError | null {
   if ("mode" in patch && !["individual", "team", "both"].includes(patch.mode as string)) return "bad_mode";
@@ -183,6 +187,7 @@ function validateConfigPatch(patch: Partial<RegConfig>): ConfigError | null {
   for (const k of ["collectEmail", "collectPhone"] as const) {
     if (k in patch && !["off", "optional", "required"].includes(patch[k] as string)) return "bad_contact";
   }
+  if ("walkupMode" in patch && !["staff", "pending", "open"].includes(patch.walkupMode as string)) return "bad_walkup";
   return null;
 }
 
@@ -278,6 +283,9 @@ export class RegStore {
       CREATE TABLE IF NOT EXISTS reg_audit (
         id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, actor TEXT, reg_id TEXT,
         detail TEXT, created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS walkup_request (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, account_id TEXT, created_at INTEGER NOT NULL
       );
     `);
     // Defensive forward-compat: add columns that older runtime-created tables may lack (no deployed
@@ -986,6 +994,51 @@ export class RegStore {
   async bindDevice(golferId: RowId, recoveryProof: string, now: number): Promise<void> {
     const h = await sha256Hex(recoveryProof);
     this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET bound_hash=?2, used=1, used_at=?3 WHERE golfer_id=?1", golferId, h, now); });
+  }
+
+  // ---- D5 walk-ups ---------------------------------------------------------------------------
+  // Duplicate prevention: a walk-up may not re-add a name that is already registered or already waiting
+  // for approval (case-insensitive). Keeps a golfer from being entered twice at arrival.
+  nameRegistered(name: string): boolean {
+    const n = name.trim().toLowerCase();
+    const row = this.sql.exec("SELECT COUNT(*) AS c FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE r.status IN ('registered','waitlisted') AND LOWER(g.name)=?1", n).toArray()[0] as any;
+    return Number(row?.c || 0) > 0;
+  }
+  walkupPending(name: string): boolean {
+    const n = name.trim().toLowerCase();
+    const row = this.sql.exec("SELECT COUNT(*) AS c FROM walkup_request WHERE LOWER(name)=?1", n).toArray()[0] as any;
+    return Number(row?.c || 0) > 0;
+  }
+  // Self-request pending staff approval (walkupMode='pending'). Stored apart from the registration tables,
+  // so capacity accounting and promotion are untouched until staff approve.
+  addWalkupRequest(name: string, accountId: string | null, now: number): { ok: true; id: number } | { ok: false; error: "bad_name" | "duplicate" } {
+    const nm = String(name || "").trim();
+    if (nm.length < 2 || nm.length > 60) return { ok: false, error: "bad_name" };
+    if (this.nameRegistered(nm) || this.walkupPending(nm)) return { ok: false, error: "duplicate" };
+    this.sql.exec("INSERT INTO walkup_request (name, account_id, created_at) VALUES (?1,?2,?3)", nm, accountId || null, now);
+    const id = Number((this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0] as any).id);
+    return { ok: true, id };
+  }
+  listWalkupRequests(): { id: number; name: string; accountId: string | null; createdAt: number }[] {
+    return this.sql.exec("SELECT id, name, account_id, created_at FROM walkup_request ORDER BY created_at ASC").toArray()
+      .map((r: any) => ({ id: Number(r.id), name: String(r.name), accountId: r.account_id ?? null, createdAt: Number(r.created_at) }));
+  }
+  getWalkupRequest(id: number): { id: number; name: string; accountId: string | null } | null {
+    const r = this.sql.exec("SELECT id, name, account_id FROM walkup_request WHERE id=?1", id).toArray()[0] as any;
+    return r ? { id: Number(r.id), name: String(r.name), accountId: r.account_id ?? null } : null;
+  }
+  deleteWalkupRequest(id: number): void { this.sql.exec("DELETE FROM walkup_request WHERE id=?1", id); }
+  // Register a walk-up golfer (open self-registration, or staff approval of a pending request). Reuses the
+  // authoritative create path (isStaff bypasses only the signup-open/secret/deadline gate — capacity and
+  // waitlist are STILL enforced). Name-duplicate guarded. Returns the resulting status (registered/waitlisted).
+  walkupRegister(name: string, accountId: string | null, now: number): { ok: true; status: RegStatus; regId: RowId; golferId: RowId } | { ok: false; error: "bad_name" | "duplicate" | "capacity" | "config" } {
+    const nm = String(name || "").trim();
+    if (nm.length < 2 || nm.length > 60) return { ok: false, error: "bad_name" };
+    if (this.nameRegistered(nm)) return { ok: false, error: "duplicate" };
+    const r = this.createRegistration({ idemKeyHash: genToken(), payloadHash: genToken(), mgmtHash: genToken(), teamName: null, golfers: [{ name: nm }], kind: "individual", now, isStaff: true });
+    if (!r.ok) return { ok: false, error: r.error === "capacity" ? "capacity" : "config" };
+    void accountId; // account linkage for a walk-up happens through the normal claim/identify flow
+    return { ok: true, status: r.status, regId: r.regId, golferId: r.golferIds[0] };
   }
 
   // ---- purge (A.2 conditions 7 + 8) --------------------------------------------------------
