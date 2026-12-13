@@ -72,6 +72,7 @@ run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
 run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
 run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
+run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""
