@@ -856,6 +856,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const pend = syncInfo?.pending || 0;
               if (syncInfo?.storageError) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
               if (conflictN > 0) return <div className="live sync warn" title="A newer score exists on the server"><span className="dot" />Review {conflictN}</div>;
+              // Honest durability: on the in-memory fallback (no IndexedDB) an offline score is NOT durable
+              // across a reload, so never show a "saved" indication for it.
+              if (pend > 0 && !connected && syncInfo?.durable === false) return <div className="live sync warn" title="Scores can't be stored durably on this device while offline"><span className="dot" />{pend} unsynced</div>;
               if (pend > 0 && !connected) return <div className="live sync dev" title="Saved on this device; will sync when back online"><span className="dot" />Saved · {pend} offline</div>;
               if (pend > 0) return <div className="live sync wait on"><span className="dot" />Saving {pend}…</div>;
               return <div className={`live ${connected ? "on" : ""}`}><span className="dot" />{connected ? "LIVE" : "···"}</div>;

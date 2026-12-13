@@ -90,6 +90,36 @@ async function run() {
   const ack2b = await c.waitFor((m) => m.type === "opAck" && m.opId === h2b.opId && m.applied === true);
   ok(ack2b.rev === ack2a.rev + 1 && lastState(c.inbox)?.scores?.p1?.[2] === 7, "8: two devices on one hole converge; the fresh-basis edit wins by revision");
 
+  // 10. Same-author correction AFTER an intervening edit from ANOTHER device.
+  //  devA sets hole 5 (rev r1). devB (saw r1) sets hole 5 (rev r2). Now devA corrects hole 5:
+  //   (a) with a STALE basis (devA never saw devB's edit) -> CONFLICT (devB's value preserved);
+  //   (b) with a FRESH basis (devA saw devB's edit) -> APPLIES (devA's correction wins).
+  const a5a = op({ kind: "score", player: "p1", hole: 5, value: 4, scorer: "devA", seq: 1, basis: 0 });
+  c.send({ type: "op", op: a5a }); const r1 = (await c.waitFor((m) => m.type === "opAck" && m.opId === a5a.opId)).rev;
+  const b5 = op({ kind: "score", player: "p1", hole: 5, value: 5, scorer: "devB", seq: 1, basis: r1 });
+  c.send({ type: "op", op: b5 }); const r2 = (await c.waitFor((m) => m.type === "opAck" && m.opId === b5.opId)).rev;
+  const a5stale = op({ kind: "score", player: "p1", hole: 5, value: 6, scorer: "devA", seq: 2, basis: r1 }); // stale: pre-devB
+  c.send({ type: "op", op: a5stale });
+  const cStale = await c.waitFor((m) => m.type === "opConflict" && m.opId === a5stale.opId);
+  ok(cStale && cStale.server.value === 5, "10a: a same-author correction built on a STALE view (before another device's edit) conflicts, preserving the newer value");
+  const a5fresh = op({ kind: "score", player: "p1", hole: 5, value: 7, scorer: "devA", seq: 3, basis: r2 }); // fresh: saw devB
+  c.send({ type: "op", op: a5fresh });
+  const aFresh = await c.waitFor((m) => m.type === "opAck" && m.opId === a5fresh.opId && m.applied === true);
+  ok(aFresh && lastState(c.inbox)?.scores?.p1?.[5] === 7, "10b: a same-author correction built on the CURRENT view supersedes the other device's edit");
+
+  // 11. Validation/authorization rejection: an op for a non-existent player is rejected (not applied).
+  const bad = op({ kind: "score", player: "ghost", hole: 6, value: 4, scorer: "devA", seq: 1, basis: 0 });
+  c.send({ type: "op", op: bad });
+  const badAck = await c.waitFor((m) => m.type === "opAck" && m.opId === bad.opId);
+  ok(badAck && badAck.applied === false && badAck.error === "no-player", "11: an op for a non-existent player is rejected (applied:false), never applied");
+
+  // 12. Dedup-expiry safety: a DISTINCT opId re-sending the same cell/value with a fresh basis (simulating a
+  //  replay after the dedup record aged out) re-applies the SAME value without corruption.
+  const reapply = op({ kind: "score", player: "p1", hole: 5, value: 7, scorer: "devA", seq: 4, basis: aFresh.rev });
+  c.send({ type: "op", op: reapply });
+  await c.waitFor((m) => m.type === "opAck" && m.opId === reapply.opId && m.applied === true);
+  ok(lastState(c.inbox)?.scores?.p1?.[5] === 7, "12: re-applying the same value under a new opId (post-expiry replay) is value-safe (no corruption)");
+
   c.close();
 
   // 9. DO RESTART persistence: a brand-new socket (DO state + appliedOps persisted) replays an OLD opId and

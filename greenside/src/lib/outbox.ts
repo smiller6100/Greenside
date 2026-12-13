@@ -63,9 +63,14 @@ function idbBackend(): Backend {
   };
 }
 
-let backend: Backend = (() => { try { return typeof indexedDB !== "undefined" ? idbBackend() : memBackend(); } catch { return memBackend(); } })();
-// Test seam: inject a backend (e.g. in-memory) so the outbox logic is exercised without a browser.
-export function __setBackend(b: Backend) { backend = b; }
+let backendIsDurable = false;
+let backend: Backend = (() => { try { if (typeof indexedDB !== "undefined") { backendIsDurable = true; return idbBackend(); } return memBackend(); } catch { backendIsDurable = false; return memBackend(); } })();
+// Test seam: inject a backend (e.g. in-memory). `durable` states whether it survives a reload (IndexedDB);
+// the in-memory fallback does NOT, and callers must not show a "saved durably" indication over it.
+export function __setBackend(b: Backend, durable = false) { backend = b; backendIsDurable = durable; }
+// Whether the outbox is backed by durable (reload-surviving) storage. False on the in-memory fallback, so
+// the UI can avoid a FALSE durable-save indication when IndexedDB is unavailable.
+export function durable(): boolean { return backendIsDurable; }
 
 const opKey = (id: string) => "op:" + id;
 const cKey = (code: string, ck: string) => "cell:" + code + ":" + ck;

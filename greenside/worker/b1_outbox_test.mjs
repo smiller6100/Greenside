@@ -77,6 +77,29 @@ async function run() {
   for (let i = 0; i < 4; i++) { const e = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 3 + i }); await OB.enqueue(e); seqs.push(e.seq); }
   ok(JSON.stringify(seqs) === JSON.stringify([1, 2, 3, 4]), "7: repeated corrections on one cell advance seq 1->4");
 
+  // 8. durable() reflects the backend: the in-memory/test backend is NOT durable (so the UI won't show a
+  //    false durable-save); a backend injected as durable reports durable.
+  const beX = mkBackend(); OB.__setBackend(beX, false);
+  ok(OB.durable() === false, "8: the in-memory fallback reports durable=false (no false durable-save)");
+  OB.__setBackend(beX, true);
+  ok(OB.durable() === true, "8: a durable backend reports durable=true");
+
+  // 9. Multiple browser TABS sharing one durable store: concurrent same-cell allocation yields DISTINCT
+  //    opIds (never a lost write); exact server convergence is then resolved by revision gating + opId
+  //    dedup (see the DO protocol test). Simulate two tabs reading the cell before either enqueues.
+  const beTabs = mkBackend(); OB.__setBackend(beTabs, true);
+  const tabA = await OB.makeOp({ code: CODE, env: ENV, scorer: "sharedDevice", authId: AUTH, kind: "score", player: "p1", hole: 1, value: 4 });
+  const tabB = await OB.makeOp({ code: CODE, env: ENV, scorer: "sharedDevice", authId: AUTH, kind: "score", player: "p1", hole: 1, value: 5 });
+  await OB.enqueue(tabA); await OB.enqueue(tabB);
+  ok(tabA.opId !== tabB.opId, "9: two tabs editing the same cell concurrently produce DISTINCT opIds (no lost write)");
+  const bothPending = (await OB.pending(CODE, AUTH)).filter((e) => e.opId === tabA.opId || e.opId === tabB.opId).length;
+  ok(bothPending === 2, "9: both tab ops are durably queued (server revision gating + opId dedup resolve the winner)");
+
+  // 10. Overhead measurement: a single op's serialized payload is small (well within a WS frame), and the
+  //     durable store holds one small record per pending op.
+  const sample = JSON.stringify({ type: "op", op: tabA });
+  ok(sample.length < 600, `10: an op payload is small (${sample.length} bytes < 600) — negligible live-scoring + storage overhead`);
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

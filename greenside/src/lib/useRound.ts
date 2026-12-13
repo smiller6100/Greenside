@@ -10,13 +10,18 @@ function deviceId(): string {
   catch { return "dev-ephemeral"; }
 }
 
-export type SyncInfo = { pending: number; conflicts: outbox.OutboxEntry[]; storageError: boolean };
+export type SyncInfo = { pending: number; conflicts: outbox.OutboxEntry[]; storageError: boolean; durable: boolean };
+
+// Package B B-1 — cache the last round state (skeleton + synced scores) so an OFFLINE RELOAD can still
+// render the round; the durable outbox's pending ops are overlaid on top so unsynced offline scores show.
+const RSTATE = (code: string) => `gs:rstate:${code}`;
+function loadCachedState(code: string): RoundState | null { try { return JSON.parse(localStorage.getItem(RSTATE(code)) || "null"); } catch { return null; } }
 
 export function useRound(code: string, me?: string | null, adminToken?: string) {
-  const [state, setState] = useState<RoundState | null>(null);
+  const [state, setState] = useState<RoundState | null>(() => loadCachedState(code));
   const [connected, setConnected] = useState(false);
   // Package B B-1 — durable scoring sync state for the subtle on-screen indicator + recovery UI.
-  const [syncInfo, setSyncInfo] = useState<SyncInfo>({ pending: 0, conflicts: [], storageError: false });
+  const [syncInfo, setSyncInfo] = useState<SyncInfo>({ pending: 0, conflicts: [], storageError: false, durable: outbox.durable() });
   const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
   const devRef = useRef<string>(deviceId());
   // The authorization identity a score is made under; replay is scoped to it so a pending op is never
@@ -24,7 +29,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const authIdOf = () => `${getAccount()?.id || "guest"}:${meRef.current || ""}`;
   const storageErrRef = useRef(false);
   const refreshSync = async () => {
-    try { const [pending, conflicts] = await Promise.all([outbox.pendingCount(code, authIdOf()), outbox.conflicts(code)]); setSyncInfo({ pending, conflicts, storageError: storageErrRef.current }); }
+    try { const [pending, conflicts] = await Promise.all([outbox.pendingCount(code, authIdOf()), outbox.conflicts(code)]); setSyncInfo({ pending, conflicts, storageError: storageErrRef.current, durable: outbox.durable() }); }
     catch { /* */ }
   };
   const [missing, setMissing] = useState(false);
@@ -104,7 +109,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
-          if (d.type === "state") setState(d.state);
+          if (d.type === "state") { setState(d.state); try { localStorage.setItem(RSTATE(code), JSON.stringify(d.state)); } catch { /* */ } }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
             // Bind to the current player AND the current enable operation — a stale shareAck for a
@@ -301,6 +306,18 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
 
   // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
   useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);
+
+  // B-1 — on mount (incl. an OFFLINE reload), overlay the durable outbox's pending ops onto the cached round
+  // state so unsynced offline scores are visible before the socket reconnects. Idempotent: the server state
+  // that later arrives (and its acks) supersedes these optimistic values.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try { const list = await outbox.pending(code, authIdOf()); if (!alive) return; for (const e of list) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); } catch { /* */ }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code]);
 
   return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, resolveConflict: outbox.resolveConflict };
 }

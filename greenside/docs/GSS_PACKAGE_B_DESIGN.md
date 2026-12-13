@@ -1,8 +1,15 @@
-# GSS Package B — Everyday Golf Experience (DESIGN ONLY)
+# GSS Package B — Everyday Golf Experience
 
-Status: **design for review — no implementation authorized.** Governed by
-`GSS_PRODUCT_QUALITY_CHARTER.md`. Builds on `GSS_USER_JOURNEYS.md` (J1–J11),
+**Status (accurate as of this revision):**
+- **Design:** ACCEPTED as the permanent Package B baseline.
+- **B-slice 1 (durable scoring outbox, §4):** IMPLEMENTED on branch `package-b-everyday`,
+  **pending independent review** — not yet independently accepted, not deployed.
+- **B-slices 2–5:** design only, NOT implemented (no authorization).
+- **Deployment:** NOT approved; no deploy / live promotion / main merge.
+
+Governed by `GSS_PRODUCT_QUALITY_CHARTER.md`. Builds on `GSS_USER_JOURNEYS.md` (J1–J11),
 `GSS_QUALITY_GAPS.md` (EG-1..EG-9) and the completed Package A history/stats/identity work.
+(Section 4's "APPROVED/IMPLEMENTED" refers to B-slice 1 only, per the status above.)
 
 Package B is the **everyday golfer's end-to-end round**: discover → start/join → set up →
 play → score → review → land in history. It is one coherent premium journey, designed and
@@ -239,11 +246,19 @@ no pending), **waiting to synchronize** (online, N pending), **saved on this dev
 pending), **conflict/failure** (a newer server value exists, or a storage write failed). Feedback
 is unobtrusive during normal play and never requires manual sync management.
 
-**4.8 Offline application availability.** The app shell, the current round's scorecard, standings,
-and already-loaded course/hole/GPS data remain usable offline; scoring continues and persists to
-the outbox. **Honest limitations (stated, not hidden):** satellite **imagery** tiles are not
-promised offline (only already-cached data); and unsynchronized scores do **not** follow the golfer
-to another device until they have synchronized — no silent cross-device magic.
+**4.8 Offline application availability.** While the app stays loaded (no cold reload), the current
+round's scorecard, standings, and already-loaded course/hole/GPS data remain usable offline; scoring
+continues and persists to the durable outbox. The last round state is cached and the outbox's pending
+ops are overlaid on mount, so if the app re-opens (online, via back/forward cache, or — in a future
+slice — a cached shell) the round and its unsynced scores render immediately. **Honest limitations
+(stated, not hidden):**
+- A **cold reload with zero connectivity** will not load the app shell: GSS has **no service worker
+  yet**, so offline shell caching (a PWA enhancement) is **out of B1 scope** and noted for a later
+  slice. B1 guarantees DATA durability (the outbox + state cache survive reload/app-kill in
+  IndexedDB/localStorage and recover once the app loads), not offline cold-boot of the shell.
+- Satellite **imagery** tiles are not promised offline (only already-cached tiles).
+- Unsynchronized scores do **not** follow the golfer to another device until they have synchronized
+  — no silent cross-device magic.
 
 **4.9 Local vs server-confirmed completion.** A golfer may finish and review a round locally while
 offline (the snapshot is the offline truth). It is **not** presented as fully synchronized/

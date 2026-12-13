@@ -77,6 +77,13 @@ await ctx.setOffline(false);
 await pg.waitForTimeout(8000);
 await shot("b1_reconnected.png");
 
+// Reload recovery (#8): a full page reload re-opens the round from the cached state; all scores persist.
+await pg.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
+await pg.waitForTimeout(1500);
+await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.waitForTimeout(1500);
+await shot("b1_after_reload.png");
+
 await browser.close();
 await new Promise((r) => server.close(r));
 await mf.dispose();
