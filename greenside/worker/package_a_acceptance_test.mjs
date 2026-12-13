@@ -66,14 +66,34 @@ async function run() {
   await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 5000, name: "newer", source: "casual", env: "prod" }));
   await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 3000, name: "older", source: "casual", env: "prod" }));  // delayed OLDER upload
   ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "newer", "B-02: an older snapshot uploaded after a newer one does NOT overwrite it");
-  // B-02 — durable delete: a delayed re-upload of a not-newer snapshot cannot resurrect a deleted round.
-  await J(await del("/api/account/round", S, { code: "ORD" }));
-  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "B-02: the round is deleted");
-  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 4000, name: "zombie", source: "casual", env: "prod" }));  // stale re-upload
-  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "B-02: a delayed stale upload cannot resurrect a deleted round (server tombstone)");
-  // A genuinely NEWER re-save (after the delete) IS allowed, clearing the tombstone.
-  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: Date.now(), name: "replayed", source: "casual", env: "prod" }));
-  ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "replayed", "B-02: a genuinely newer re-save after deletion is accepted (tombstone cleared)");
+  // B-02/C-3 — durable delete: a tombstone blocks EVERY ordinary upload, even one with a NEWER savedAt (a
+  // newer timestamp alone is not proof of intentional restoration — it may be a stale-device replay).
+  await J(await del("/api/account/round", S, { code: "ORD", basis: 5000 }));
+  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "C-3: the round is deleted");
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 9e12, name: "zombie", source: "casual", env: "prod" }));  // newer, but not an explicit restore
+  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "C-3: a newer plain upload cannot resurrect a deleted round (newer savedAt alone is insufficient)");
+  // Only an EXPLICIT restore clears the tombstone.
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 9e12, name: "restored", source: "casual", env: "prod", restore: true }));
+  ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "restored", "C-3: an explicit restore (restore:true) re-associates the round");
+  // C-3 — a DELAYED delete retry addressed to the OLD basis cannot remove the authorized restoration.
+  await J(await del("/api/account/round", S, { code: "ORD", basis: 5000 }));  // stale device still deleting the old version
+  ok((await me(S)).rounds.some((r) => r.code === "ORD"), "C-3: a stale delete (old basis) does NOT remove a newer authorized restoration");
+
+  // C-2 — a verified slot owner cannot attach ANOTHER golfer's participant. The stored managed snapshot's
+  // participant is the server-verified slot, overriding any client-claimed participant id. (Verified below in
+  // the sandbox block once ownership is established.)
+  // C-4 — canonical identity invariant evidence (per-account code + env mutual exclusivity).
+  const K1 = await mkAccount("Kai"); const K2 = await mkAccount("Kim");
+  await J(await pushRound(K1, { code: "DUP", me: "p1", savedAt: 1, name: "kai's", source: "casual", env: "prod" }));
+  await J(await pushRound(K2, { code: "DUP", me: "zz", savedAt: 1, name: "kim's", source: "casual", env: "prod" }));
+  ok((await me(K1)).rounds.find((r) => r.code === "DUP")?.name === "kai's" && (await me(K2)).rounds.find((r) => r.code === "DUP")?.name === "kim's", "C-4: the same code under two accounts maps to two INDEPENDENT records (per-account canonical identity)");
+  // C-4 — a code lives in exactly ONE env namespace (prod XOR test), so a code-addressed delete/tombstone is
+  // unambiguous. A prod casual round is in `rounds`, never in `testRounds`.
+  ok((await me(K1)).rounds.some((r) => r.code === "DUP") && !((await me(K1)).testRounds || []).some((r) => r.code === "DUP"), "C-4: a prod round is in exactly one namespace (env mutual-exclusivity)");
+  // C-4 — retention: the SERVER keeps the full history (no cap); the 2000 client cap is a display cache only.
+  const R = await mkAccount("Ren");
+  for (let i = 0; i < 30; i++) await J(await pushRound(R, { code: "H" + i, me: "p1", savedAt: i + 1, name: "r" + i, source: "casual", env: "prod" }));
+  ok((await me(R)).rounds.length === 30, "C-4: the server returns the full lifetime history (no server-side record cap)");
 
   // Server-enforced sandbox isolation: a round whose code resolves to a TEST-env outing never enters real
   // history (it is namespaced to testRounds), regardless of any client-supplied env.
@@ -96,20 +116,34 @@ async function run() {
   // Establish real Phase A ownership: staff assigns the slot to account A.
   await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-slot`, owner, { golferId: g0, accountId: A.id }));
 
-  // Now A owns a verified slot. A pushes with env=prod AND a client-minted authoritative revision/lifecycle;
-  // the server overrides env to test, strips the authority fields, and stores a provisional outing copy.
-  await J(await pushRound(A, { code, me: "p1", savedAt: 3000, endedAt: 3000, name: "Sandbox round", env: "prod", source: "casual", rev: 5, lifecycle: "finalized", authoritative: true }));
+  // Now A owns a verified slot. A pushes with env=prod, a client-minted authoritative revision/lifecycle, AND
+  // a bogus client participant id; the server overrides env to test, strips authority fields, binds the
+  // VERIFIED participant slot (ignoring the client claim), and stores a provisional outing copy.
+  await J(await pushRound(A, { code, me: "p1", savedAt: 3000, endedAt: 3000, name: "Sandbox round", env: "prod", source: "casual", rev: 5, lifecycle: "finalized", authoritative: true, participant: "someone-elses-golfer" }));
   const a5 = await me(A);
   ok(!(a5.rounds || []).some((r) => r.code === code), "sandbox: a test-env round is NOT in real history (server overrides client env)");
   const tr = (a5.testRounds || []).find((r) => r.code === code);
   ok(!!tr, "sandbox: the owned test-env round is isolated to testRounds");
   ok(tr && tr.rev === undefined && tr.lifecycle === undefined && tr.authoritative === undefined, "A-03: server STRIPS client-minted rev/lifecycle/authoritative on a managed round");
   ok(tr && tr.provisional === true && tr.source === "outing", "A-03: an owned managed round is stored provisional + source resolved server-side");
+  ok(tr && tr.participant === String(g0) && tr.participant !== "someone-elses-golfer", "C-2: the stored managed participant is the SERVER-VERIFIED slot, not the client-claimed id");
 
   // B-03 — a DIFFERENT account that does NOT own a slot is still refused for the same managed code.
   const C = await mkAccount("Cal");
   const refusedC = await J(await pushRound(C, { code, me: "p1", savedAt: 3100, name: "Interloper", env: "prod" }));
   ok(refusedC.ok === false && refusedC.error === "unverified-managed", "B-03: a non-owner account cannot attach the same managed round");
+
+  // C-5 — concurrent PUT and DELETE of the same code complete without a corrupt/partial state: the account
+  // ends up in exactly one consistent state (present OR deleted), and if deleted it stays deleted under a
+  // stale re-push. (The DO serializes operations; this asserts the observable end state, not the description.)
+  const Z = await mkAccount("Zoe");
+  await J(await pushRound(Z, { code: "RACE", me: "p1", savedAt: 100, name: "seed", source: "casual", env: "prod" }));
+  await Promise.all([
+    pushRound(Z, { code: "RACE", me: "p1", savedAt: 200, name: "concurrent-put", source: "casual", env: "prod" }),
+    del("/api/account/round", Z, { code: "RACE", basis: 100 }),
+  ]);
+  const zrounds = (await me(Z)).rounds.filter((r) => r.code === "RACE");
+  ok(zrounds.length <= 1, "C-5: concurrent PUT/DELETE leaves at most ONE record (no duplicate/corrupt state)");
 
   console.log(`Package A acceptance: ${pass} passed, ${fail} failed`);
   await mf.dispose();

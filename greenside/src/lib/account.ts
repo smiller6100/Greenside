@@ -174,6 +174,11 @@ function loadLegacyTombstones(): string[] { try { return JSON.parse(localStorage
 function addTombstone(idOrCode: string) {
   try { const k = tombKey(); const t = JSON.parse(localStorage.getItem(k) || "[]"); if (!t.includes(idOrCode)) { t.push(idOrCode); localStorage.setItem(k, JSON.stringify(t.slice(-400))); } } catch { /* */ }
 }
+// C-3 — remember the savedAt at which each code was deleted, so a sync delete-REPLAY carries the same basis
+// and the server ignores it if the record was restored to a newer version after this device's delete.
+function basisKey(): string { const a = getAccount(); return a ? "gs:tombbasis:" + a.id : "gs:tombbasis:guest"; }
+function recordDeleteBasis(code: string, savedAt: any) { try { const k = basisKey(); const m = JSON.parse(localStorage.getItem(k) || "{}"); m[code] = savedAt ?? null; localStorage.setItem(k, JSON.stringify(m)); } catch { /* */ } }
+function getDeleteBasis(code: string): any { try { return JSON.parse(localStorage.getItem(basisKey()) || "{}")[code] ?? null; } catch { return null; } }
 // recordId is `env:code:participant`; the CODE is the MIDDLE segment. (A bare legacy entry is the code itself.)
 function codeOfTomb(t: string): string { const parts = String(t).split(":"); return parts.length >= 3 ? parts[1] : String(t); }
 // A scoped tombstone matches by canonical recordId or by bare code; a legacy (quarantined) tombstone matches
@@ -190,7 +195,12 @@ export function deleteRound(code: string) {
   addTombstone(target ? recordId(target) : code);
   if (target) addTombstone(String(code));  // also tombstone the bare code for cross-store safety
   saveLocalRounds(all.filter((r) => r && r.code !== code));
-  if (ctx) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
+  // C-3 — send the savedAt being deleted as `basis` so the server ignores this delete if the record was
+  // restored/re-saved to a newer version after this device's view (a stale-delete guard). Remembered so the
+  // sync delete-replay carries the same basis.
+  const basis = target ? (target.savedAt ?? null) : null;
+  recordDeleteBasis(code, basis);
+  if (ctx) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis }) }).catch(() => {});
 }
 
 // Package A — revision-safe, identity-keyed merge (recordId + authoritative revision; an older snapshot
@@ -310,7 +320,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
     }
     // B-04 — re-send deletes for any tombstoned round the cloud still has, addressed by the CODE segment of
     // the recordId (parts[1]) — not split(':').pop(), which is the participant segment.
-    for (const t of [...scoped, ...legacy]) { const code = codeOfTomb(t); if (cloudCodes.has(code)) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {}); }
+    for (const t of [...scoped, ...legacy]) { const code = codeOfTomb(t); if (cloudCodes.has(code)) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis: getDeleteBasis(code) }) }).catch(() => {}); }
     // A-02/B-01 — cups: isolate to THIS account (drop any other account's local cups; keep guest cups),
     // tag the cloud cups as account-owned, merge for display; DO NOT auto-associate this device's cups.
     const cupStash = (() => { try { return JSON.parse(localStorage.getItem(cupStashKey(myId)) || "[]"); } catch { return []; } })();

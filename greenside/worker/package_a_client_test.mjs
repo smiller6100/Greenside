@@ -26,6 +26,7 @@ globalThis.location = { host: "app.test", protocol: "https:" };
 // ---- controllable fetch mock: a tiny in-memory "server" per account id ----
 let server = {};                     // accountId -> { rounds: {code:snap}, hcpSeed }
 let failPush = false;                // when true, every round PUT returns ok:false
+let deferPush = false;               // when true, every round PUT returns 503 defer (resolver unavailable)
 let meRounds = () => [];             // what /me returns for the current account
 let meDelay = 0;                     // artificial /me latency (ms) to force out-of-order responses
 let onPush = null;                   // hook invoked DURING a round PUT (to simulate a mid-flight account switch)
@@ -37,7 +38,7 @@ globalThis.fetch = async (url, opt = {}) => {
   const acct = (opt.headers && (opt.headers["x-account-id"])) || null;
   const body = opt.body ? JSON.parse(opt.body) : {};
   if (u.includes("/api/account/me")) { if (meDelay) await sleep(meDelay); return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(acct), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null }); }
-  if (u.includes("/api/account/round") && m === "PUT") { if (onPush) { const h = onPush; onPush = null; await h(); } if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
+  if (u.includes("/api/account/round") && m === "PUT") { if (onPush) { const h = onPush; onPush = null; await h(); } if (deferPush) return resJson(503, { ok: false, error: "defer", retryable: true }); if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
   if (u.includes("/api/account/round") && m === "DELETE") { if (server[acct]) delete server[acct].rounds[body.code]; (server[acct] ||= { rounds: {} }).lastDelete = body.code; return resJson(200, { ok: true }); }
   if (u.includes("/api/account/hcp") && m === "PUT") { if (onHcp) { const h = onHcp; onHcp = null; await h(); } (server[acct] ||= { rounds: {} }).hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered" }; return resJson(200, { ok: true, hcpSeed: server[acct].hcpSeed }); }
   if (u.includes("/api/account/cup")) return resJson(200, { ok: true });
@@ -220,6 +221,20 @@ async function run() {
   await A.syncDown();
   globalThis.localStorage.setItem = realSet;
   ok(JSON.parse(localStorage.getItem("gs:acctstash:A") || "[]").length === 1, "B-07: a quota failure during restore keeps the recovery stash (no swallowed data loss)");
+
+  // C-1 — a DEFERRED (503) push keeps the round locally and retries on a later sync; it is never lost.
+  reset();
+  setAcct("A");
+  localStorage.setItem("gs:rounds", JSON.stringify([{ code: "DEF1", me: "p1", acct: "A", savedAt: 1, source: "casual", env: "prod" }]));
+  server["A"] = { rounds: {} };
+  deferPush = true;
+  const defOk = await A.pushRoundConfirmed({ code: "DEF1", me: "p1", acct: "A", savedAt: 1, source: "casual", env: "prod" });
+  ok(defOk === false, "C-1: a deferred (503) push reports failure (not a false success)");
+  ok(rounds().some((r) => r.code === "DEF1"), "C-1: the deferred round is preserved locally (never downgraded or lost)");
+  // Resolver recovers; a later sync re-pushes the still-local round.
+  deferPush = false; meRounds = () => [];
+  await A.syncDown();
+  ok(server["A"].rounds["DEF1"], "C-1: a later sync re-pushes the previously-deferred round (safe retry)");
 
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

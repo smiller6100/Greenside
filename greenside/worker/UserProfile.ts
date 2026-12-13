@@ -165,26 +165,35 @@ export class UserProfile implements DurableObject {
       const isTest = snap.env === "test";
       const ns = (isTest ? "troom:" : "round:") + code;
       const other = (isTest ? "round:" : "troom:") + code;
-      // B-02 — durable, server-side replay protection: a delete leaves a tombstone, and a delayed upload of
-      // a snapshot NOT newer than the delete can never resurrect the round.
+      const restore = snap.restore === true;
+      delete snap.restore;                                       // control flag, never stored as data
+      // C-3 — durable deletion with EXPLICIT restoration. A tombstone blocks EVERY ordinary upload of this
+      // code (a newer client savedAt is NOT proof of intentional restoration — it may be a stale-device
+      // replay). Only an explicit restore (restore:true, a deliberate user action) clears the tombstone.
       const tomb = await this.ctx.storage.get<any>("tomb:" + code);
-      if (tomb && (snap.savedAt || 0) <= (tomb.ts || 0)) return Response.json({ ok: false, error: "deleted" });
+      if (tomb && !restore) return Response.json({ ok: false, error: "deleted" });
       // B-02 — authority + ordering at the persistence boundary: never let an older/weaker snapshot overwrite
       // a newer/stronger one. (Atomic within this single-threaded DO.)
       const existing = (await this.ctx.storage.get<any>(ns)) || (await this.ctx.storage.get<any>(other));
       if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
       await this.ctx.storage.delete(other);
       await this.ctx.storage.put(ns, snap);
-      if (tomb) await this.ctx.storage.delete("tomb:" + code);   // a genuinely newer re-save clears the tombstone
-      return Response.json({ ok: true });
+      if (tomb) await this.ctx.storage.delete("tomb:" + code);   // explicit restore consumes the tombstone
+      return Response.json({ ok: true, restored: restore && !!tomb });
     }
 
     if (path.endsWith("/round") && request.method === "DELETE") {
       const b = await request.json<any>().catch(() => ({}));
       if (b && b.code) {
         const code = String(b.code);
-        // B-02/B-04 — durable tombstone so a delayed client upload can't restore a deleted round. Record the
-        // delete time; a later PUT is accepted only if its snapshot is strictly newer than this tombstone.
+        // C-3 — a DELAYED delete retry cannot remove a subsequently AUTHORIZED restoration. The client sends
+        // the savedAt it is deleting (`basis`); if the live record is NEWER than that basis, it was restored
+        // or re-saved after this device's view, so the stale delete is ignored (no-op). A first delete has
+        // basis === the live savedAt (not newer), so it proceeds.
+        const basis = b.basis == null ? null : Number(b.basis);
+        const live = (await this.ctx.storage.get<any>("round:" + code)) || (await this.ctx.storage.get<any>("troom:" + code));
+        if (live && basis != null && Number.isFinite(basis) && (live.savedAt || 0) > basis) return Response.json({ ok: true, ignored: "stale-delete" });
+        // B-02/B-04 — durable tombstone so a delayed upload can't resurrect a deleted round.
         await this.ctx.storage.put("tomb:" + code, { ts: Date.now() });
         await this.ctx.storage.delete("round:" + code);
         await this.ctx.storage.delete("troom:" + code);

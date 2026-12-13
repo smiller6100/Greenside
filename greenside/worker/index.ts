@@ -1640,30 +1640,33 @@ export default {
       //  (4) a TRANSIENT lookup failure (DO unreachable) must NOT reclassify a managed/sandbox round as
       //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
       //      resolution is treated as a legitimate offline/manual casual round.
-      let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined;
+      let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null;
       let resolved = false, retired = false;
       try {
-        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/reg/acct-resolve", { headers: { "x-account": a.id } });
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": a.id } });
         if (rr.status === 410) { retired = true; resolved = true; }
-        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; if (rs.eventId != null) serverEventId = rs.eventId; } }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; } }
       } catch { /* transient — leave resolved=false */ }
       if (retired) return Response.json({ ok: false, error: "retired" });
-      // B-03 — distinguish a plausibly-MANAGED round from an ordinary casual one by the client's own markers.
-      // We never TRUST these for authority, but their presence means resolution is REQUIRED: a managed/sandbox
-      // round must not be downgraded to prod casual on a transient failure. A hint-less casual round (the
-      // common case) still saves when the resolver is briefly unreachable, so personal play is never blocked.
-      const looksManaged = !!(snap.source && snap.source !== "casual") || snap.eventId != null || snap.orgId != null || snap.outing === true;
-      if (!resolved) {
-        if (looksManaged) return Response.json({ ok: false, error: "defer", retryable: true }, { status: 503 });
-        managed = false; roundEnv = "prod";       // unresolved + no managed markers ⇒ legitimate casual round
-      }
+      // C-1 — FAIL CLOSED. The round's classification (sandbox vs prod, managed vs casual) is established ONLY
+      // by the authoritative resolver, never by client markers (a sandbox/managed record can omit them). A
+      // round we could not positively resolve is NEVER downgraded to a production casual record; it is
+      // DEFERRED (the client keeps it locally and retries), so an unresolved sandbox/managed round can't leak
+      // into real history and personal data is preserved pending a successful resolution.
+      if (!resolved) return Response.json({ ok: false, error: "defer", retryable: true }, { status: 503 });
       // B-03 — refuse to attach an unverified managed participation to a personal account.
       if (managed && !owns) return Response.json({ ok: false, error: "unverified-managed", retryable: true }, { status: 409 });
       // Strip ALL client-supplied authoritative fields — a client can never mint a server revision/lifecycle.
       delete snap.rev; delete snap.lifecycle; delete snap.authoritative;
       snap.env = roundEnv;
-      if (managed) { snap.source = "outing"; snap.provisional = true; if (serverEventId !== undefined) snap.eventId = serverEventId; }
-      else { snap.source = "casual"; delete snap.provisional; }
+      if (managed) {
+        snap.source = "outing"; snap.provisional = true; if (serverEventId !== undefined) snap.eventId = serverEventId;
+        // C-2 — bind the stored snapshot to the VERIFIED participant slot this account owns. The client cannot
+        // attach another golfer's scorecard: the participant is set server-side, overriding any client claim.
+        if (owner != null) snap.participant = String(owner);
+      } else {
+        snap.source = "casual"; delete snap.provisional; delete snap.participant;
+      }
       const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
       return new Response(r.body, { status: r.status });
     }

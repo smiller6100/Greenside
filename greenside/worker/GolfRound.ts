@@ -86,6 +86,25 @@ export class GolfRound implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // Package A (B-02/B-03/C-1/C-2) — worker-internal account/round resolver. Top-level (NOT under /reg/) so
+    // the common CASUAL case resolves from KV `state` alone and never constructs the SQL registration store;
+    // the store is touched ONLY for a managed (outing) round, guarded. Returns the authoritative env, whether
+    // the round is managed, and — for a managed round — the VERIFIED participant slot this account owns (so
+    // the Worker can bind the stored snapshot to the real slot, never a client-claimed participant). A
+    // retired round returns 410 so the Worker refuses to resurrect it.
+    if (url.pathname.endsWith("/acct-resolve") && request.method === "GET") {
+      const st: any = await this.ctx.storage.get("state");
+      if (st?.retired) return Response.json({ ok: false, error: "retired" }, { status: 410, headers: { "cache-control": "no-store" } });
+      const env = String(st?.env || "prod");
+      const managed = !!st?.outing;
+      const account = String(request.headers.get("x-account") || "");
+      let owns = false; let owner: string | null = null;
+      if (managed && account) {
+        try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
+      }
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null) }, { headers: { "cache-control": "no-store" } });
+    }
+
     // ---- A.2 registration (worker-internal). These paths are reached ONLY via the Worker's
     // account/org-authenticated or rate-limited public endpoints. The public round forward
     // (/api/round/:code) only ever forwards the bare path and /connect, so none of these /reg/* paths
@@ -158,18 +177,6 @@ export class GolfRound implements DurableObject {
           formats: fmtOn, teamMode: st?.teamMode || null,
           orgId: selfOrgId || null, env: selfEnv, outing: isOuting,
         }, { headers: { "cache-control": "no-store" } });
-      }
-      // Package A (B-02/B-03) — worker-internal account/round resolver. The Worker uses this to decide how a
-      // golfer's personal round snapshot may be stored: the authoritative env (sandbox vs prod), whether the
-      // round is MANAGED (an outing/org round), whether THIS account is a verified Phase A participant
-      // (holds a claimed slot — authoritative ownership, never a client claim), and the event id. Reached
-      // only by the Worker (DOs aren't publicly addressable). Behind the retired gate above, so a retired
-      // round returns 410 here and the Worker refuses to resurrect it.
-      if (seg === "acct-resolve" && request.method === "GET") {
-        const account = String(request.headers.get("x-account") || "");
-        let owns = false;
-        try { owns = !!(account && store.accountSlot(account)); } catch { owns = false; }
-        return Response.json({ ok: true, env: selfEnv, managed: isOuting, owns, eventId: (st?.eventId ?? null) }, { headers: { "cache-control": "no-store" } });
       }
       // Authoritative signup-secret verification (F2): the presented secret must match the CURRENT
       // stored hash AND enabled — not merely "enabled". Returns the current generation too.
