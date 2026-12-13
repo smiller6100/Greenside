@@ -17,6 +17,9 @@ function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds",
 // A compact, HONEST result for a row: individual rounds show gross vs par when computable; scramble shows
 // "Team round"; an unfinished round shows "In progress". Never fabricates an individual score for a team ball.
 function rowResult(r: RoundRecord): { label: string; sub?: string } {
+  // D-1 — a provisional managed round is the golfer's own captured copy, not an authoritative result. Show it
+  // as pending so an unverified score is never presented as a confirmed outing result.
+  if ((r as any).provisional) return { label: "Pending", sub: "official" };
   if (!isIndividualEligible(r)) return { label: "Team round" };
   if (!isFinalized(r)) return { label: "In progress" };
   try {

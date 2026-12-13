@@ -236,6 +236,31 @@ async function run() {
   await A.syncDown();
   ok(server["A"].rounds["DEF1"], "C-1: a later sync re-pushes the previously-deferred round (safe retry)");
 
+  // D-2 — a quarantined LEGACY guest tombstone must NOT drive a server DELETE of signed-in account history.
+  reset();
+  localStorage.setItem("gs:deleted", JSON.stringify(["LEG"]));   // legacy global tombstone (bare code)
+  setAcct("A");
+  server["A"] = { rounds: { LEG: { code: "LEG", me: "p1", savedAt: 5, source: "casual", env: "prod" } } };
+  meRounds = () => Object.values(server["A"].rounds);
+  await A.syncDown();
+  ok(!server["A"].lastDelete, "D-2: a legacy guest tombstone does NOT issue a server delete of account history");
+  ok(rounds().some((r) => r.code === "LEG"), "D-2: the account round survives the legacy tombstone");
+
+  // D-2 — restoration reconciliation: a tombstoned round that reappears NEWER than the delete basis drops the
+  // local tombstone and is kept (no replay delete).
+  reset();
+  setAcct("A");
+  localStorage.setItem("gs:rounds", JSON.stringify([{ code: "RES", me: "p1", acct: "A", savedAt: 10, source: "casual", env: "prod" }]));
+  server["A"] = { rounds: { RES: { code: "RES", me: "p1", savedAt: 10, source: "casual", env: "prod" } } };
+  A.deleteRound("RES");                                  // basis = 10
+  ok(server["A"].lastDelete === "RES", "D-2: delete issued");
+  // Another device restores it with a newer savedAt; our next sync must reconcile (drop tombstone, keep it).
+  server["A"] = { rounds: { RES: { code: "RES", me: "p1", savedAt: 99, source: "casual", env: "prod", acct: "A" } }, lastDelete: null };
+  meRounds = () => Object.values(server["A"].rounds);
+  await A.syncDown();
+  ok(rounds().some((r) => r.code === "RES"), "D-2: a restoration newer than the delete basis is reconciled and kept");
+  ok(!server["A"].lastDelete, "D-2: no stale delete replay is issued for the reconciled restoration");
+
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

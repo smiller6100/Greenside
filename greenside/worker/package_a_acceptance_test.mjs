@@ -133,17 +133,29 @@ async function run() {
   const refusedC = await J(await pushRound(C, { code, me: "p1", savedAt: 3100, name: "Interloper", env: "prod" }));
   ok(refusedC.ok === false && refusedC.error === "unverified-managed", "B-03: a non-owner account cannot attach the same managed round");
 
-  // C-5 — concurrent PUT and DELETE of the same code complete without a corrupt/partial state: the account
-  // ends up in exactly one consistent state (present OR deleted), and if deleted it stays deleted under a
-  // stale re-push. (The DO serializes operations; this asserts the observable end state, not the description.)
-  const Z = await mkAccount("Zoe");
-  await J(await pushRound(Z, { code: "RACE", me: "p1", savedAt: 100, name: "seed", source: "casual", env: "prod" }));
+  // D-3 — concurrent persistence asserts the INTENDED WINNING state for each serialized order (the DO
+  // serializes; we drive both orders explicitly and assert the deterministic winner), plus a consistency
+  // check that a true concurrent race never yields a corrupt/duplicate state.
+  // Order 1 — DELETE then PUT (no restore): the delete wins; the later plain PUT is blocked by the tombstone.
+  const Z1 = await mkAccount("Zed1");
+  await J(await pushRound(Z1, { code: "RC1", me: "p1", savedAt: 100, name: "seed", source: "casual", env: "prod" }));
+  await J(await del("/api/account/round", Z1, { code: "RC1", basis: 100 }));
+  await J(await pushRound(Z1, { code: "RC1", me: "p1", savedAt: 200, name: "late", source: "casual", env: "prod" }));
+  ok(!(await me(Z1)).rounds.some((r) => r.code === "RC1"), "D-3: DELETE-then-PUT -> deletion wins (tombstone blocks the later put)");
+  // Order 2 — two PUTs: the HIGHER revision wins and a lower one never overwrites it.
+  const Z2 = await mkAccount("Zed2");
+  await J(await pushRound(Z2, { code: "RC2", me: "p1", savedAt: 300, name: "higher", source: "casual", env: "prod" }));
+  await J(await pushRound(Z2, { code: "RC2", me: "p1", savedAt: 200, name: "lower", source: "casual", env: "prod" }));
+  ok((await me(Z2)).rounds.find((r) => r.code === "RC2")?.name === "higher", "D-3: competing PUTs -> the higher-revision snapshot is the winner");
+  // Consistency under a true race: Promise.all of PUT+DELETE yields exactly one consistent end state.
+  const Z3 = await mkAccount("Zed3");
+  await J(await pushRound(Z3, { code: "RC3", me: "p1", savedAt: 100, name: "seed", source: "casual", env: "prod" }));
   await Promise.all([
-    pushRound(Z, { code: "RACE", me: "p1", savedAt: 200, name: "concurrent-put", source: "casual", env: "prod" }),
-    del("/api/account/round", Z, { code: "RACE", basis: 100 }),
+    pushRound(Z3, { code: "RC3", me: "p1", savedAt: 200, name: "put", source: "casual", env: "prod" }),
+    del("/api/account/round", Z3, { code: "RC3", basis: 100 }),
   ]);
-  const zrounds = (await me(Z)).rounds.filter((r) => r.code === "RACE");
-  ok(zrounds.length <= 1, "C-5: concurrent PUT/DELETE leaves at most ONE record (no duplicate/corrupt state)");
+  const z3 = (await me(Z3)).rounds.filter((r) => r.code === "RC3");
+  ok(z3.length <= 1, "D-3: a true concurrent PUT/DELETE race leaves no duplicate/corrupt state");
 
   console.log(`Package A acceptance: ${pass} passed, ${fail} failed`);
   await mf.dispose();

@@ -85,7 +85,7 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // requires a complete, active, non-hidden round. (Course rating/slope capture is a Package D refinement;
 // until then the GSS index is an explicitly UNofficial estimate — never presented as a posted differential.)
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !r.hidden && isActive(r) && isIndividualEligible(r) && isCompleteRound(r);
+  return !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r);
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
@@ -131,11 +131,18 @@ export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): Rou
   return Array.from(map.values()).sort((x, y) => revisionOf(y) - revisionOf(x)).slice(0, cap);
 }
 
+// D-1 — a PROVISIONAL managed round is a client-submitted participation copy whose scorecard content is NOT
+// authoritatively verified (the authoritative managed result is a Phase B projection). Its scores must never
+// feed the golfer's VERIFIED stats or handicap — otherwise a client could present another golfer's scores as
+// its own verified play. Verified participation is retained (the round still shows in History as an outing);
+// only its contribution to stats/handicap is deferred until the authoritative projection exists.
+export function isProvisional(r: RoundRecord): boolean { return (r as any).provisional === true; }
+
 // The eligible record set for INDIVIDUAL stats + handicap: visible (not hidden), in the requested env,
-// individually eligible, and finalized. Participation-only (scramble) records are excluded here but remain
-// in the full history for display.
+// individually eligible, finalized, and NOT provisional. Participation-only (scramble) and provisional
+// managed records are excluded here but remain in the full history for display.
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => !r.hidden && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
 }
 // The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
 export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {

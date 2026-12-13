@@ -303,7 +303,20 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
     // B-01 — discard if the session changed mid-flight (switch/relogin) OR a LATER syncDown already applied.
     if (!ctxValid(ctx) || mySeq < lastAppliedSync) return null;
     lastAppliedSync = mySeq;
-    const scoped = new Set(loadScopedTombstones()); const legacy = new Set(loadLegacyTombstones());
+    const scopedList = loadScopedTombstones(); const legacy = new Set(loadLegacyTombstones());
+    const cloudByCodeRec: Record<string, any> = Object.fromEntries((d.rounds || []).map((x: any) => [String(x.code), x]));
+    // D-2 — RECONCILE tombstones FIRST (before filtering): a tombstoned code that reappears from the cloud
+    // NEWER than the basis at which we deleted it was restored/re-authorized elsewhere, so drop that local
+    // tombstone and keep the round. Reconciliation must precede the merge filter so the restored round is not
+    // dropped. Legacy (quarantined) tombstones never drive a server delete of account history.
+    const keptScoped: string[] = []; let tombChanged = false;
+    for (const t of scopedList) {
+      const code = codeOfTomb(t); const cloud = cloudByCodeRec[code]; const basis = getDeleteBasis(code);
+      if (cloud && basis != null && (cloud.savedAt || 0) > basis) { tombChanged = true; continue; }  // restored — reconcile
+      keptScoped.push(t);
+    }
+    if (tombChanged) { try { localStorage.setItem(tombKey(), JSON.stringify(keptScoped)); } catch { /* */ } }
+    const scoped = new Set(keptScoped);
     const localIso = isolateForAccount(loadLocalRounds(), myId);               // drop other-account rounds
     const cloud = (d.rounds || []).map((x: any) => ({ ...x, acct: myId }));    // cloud rounds belong to this account
     const merged = mergeRecords(localIso, cloud, 2000).filter((rr: any) => !isTombstoned(rr, scoped, legacy));
@@ -318,9 +331,9 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
         (authorityTier(rr) === authorityTier({ ...c, acct: myId }) && revisionOf(rr) > revisionOf(c));
       if (higher) pushRoundConfirmed(rr, ctx);                                 // B-01 fixed-context push
     }
-    // B-04 — re-send deletes for any tombstoned round the cloud still has, addressed by the CODE segment of
-    // the recordId (parts[1]) — not split(':').pop(), which is the participant segment.
-    for (const t of [...scoped, ...legacy]) { const code = codeOfTomb(t); if (cloudCodes.has(code)) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis: getDeleteBasis(code) }) }).catch(() => {}); }
+    // B-04/D-2 — re-send deletes ONLY for the KEPT account-scoped tombstones (never legacy guest ones),
+    // addressed by the CODE segment (parts[1]), carrying the delete basis so a restoration is not re-deleted.
+    for (const t of keptScoped) { const code = codeOfTomb(t); if (cloudCodes.has(code)) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, basis: getDeleteBasis(code) }) }).catch(() => {}); }
     // A-02/B-01 — cups: isolate to THIS account (drop any other account's local cups; keep guest cups),
     // tag the cloud cups as account-owned, merge for display; DO NOT auto-associate this device's cups.
     const cupStash = (() => { try { return JSON.parse(localStorage.getItem(cupStashKey(myId)) || "[]"); } catch { return []; } })();

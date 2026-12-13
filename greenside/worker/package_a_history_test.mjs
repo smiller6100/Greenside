@@ -91,6 +91,18 @@ ok(H.isIndividualEligible({ code: "a", teamMode: "mystery-format" }) === false, 
   ok(hin.length === 1 && hin[0] === "h1", "A-06: handicap input = complete individual rounds only (excludes partial + scramble)");
 }
 
+// D-1 — a PROVISIONAL managed round is retained for display but EXCLUDED from verified stats + handicap, so
+// a client-submitted managed scorecard can never be presented as verified individual play.
+{
+  const prov = { code: "pv1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "outing", lifecycle: "finalized", provisional: true, scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const real = { code: "cv1", me: "p1", endedAt: 1, teamMode: null, env: "prod", source: "casual", scores: { p1: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const stats = H.eligibleForIndividualStats([prov, real], "prod").map((r) => r.code);
+  ok(stats.length === 1 && stats[0] === "cv1", "D-1: a provisional managed round is EXCLUDED from individual stats");
+  const hc = H.eligibleForHandicapInput([prov, real], "prod").map((r) => r.code);
+  ok(hc.length === 1 && hc[0] === "cv1", "D-1: a provisional managed round is EXCLUDED from handicap input");
+  ok(H.historyForDisplay([prov, real], "prod").some((r) => r.code === "pv1"), "D-1: a provisional round is still RETAINED in history for display (verified participation)");
+}
+
 // finalized gating
 ok(H.isFinalized({ code: "a", endedAt: 123 }) === true, "an ended round is finalized");
 ok(H.isFinalized({ code: "a", endedAt: 0 }) === false, "an in-progress round is not finalized");
