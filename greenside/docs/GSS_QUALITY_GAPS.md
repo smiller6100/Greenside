@@ -1,35 +1,61 @@
-# GSS Quality-Gap Register
+# GSS Quality-Gap Register — Everyday Golf (expanded)
 
-**Status:** Living document, established under the Product Quality Charter (§12, §15).
-**Scope of this revision:** EVERYDAY GOLF only (owner-approved Step 0, first slice). Other areas are added as their audit slices are approved.
-**Nature:** this is an audit + design artifact and a prioritized remediation *proposal*. It authorizes no implementation, deployment or expense. Each remediation item proceeds only on explicit owner approval.
-**Evidence discipline:** findings are from a running-app walkthrough (mobile) + source review. Ratings are self-assessed and cross-referenced to `COMPETITIVE_BENCHMARKS.md`. Items needing the deployed pilot are marked (pilot).
+**Status:** Living document under the Product Quality Charter (§12, §15). Audit + design proposal — authorizes no implementation, deployment or expense. Each remediation proceeds only on explicit owner approval.
+**Scope:** everyday golf (owner-approved slice), expanded per the independent review. Severities revised; packages revised to A–E; a reconciled account/history architecture for Package A ↔ outing Phase B is included so the work is not duplicated.
+**Evidence discipline:** findings from a running-app mobile walkthrough + source review; ratings self-assessed vs `COMPETITIVE_BENCHMARKS.md`; items needing the deployed pilot marked (pilot) with explicit pending acceptance scenarios (never a pass inferred from source).
 **Last updated:** 2026-12-13.
 
 ---
 
-## Everyday-golf findings
+## Revised findings (severities updated; evidence preserved)
 
-| ID | Journey step | Observed gap | User impact | Severity | Root cause (where established) | Dependencies | Acceptance criteria | Status |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| EG-1 | 13 History/handicap | Stats + history are DEVICE-scoped; a signed-in golfer's record doesn't follow them across devices | A golfer loses their history on a new phone; weakens the account value | High | Stats screen reads rounds saved on the device; account sync not wired for stats | Account identity (exists); UserProfile round sync | A signed-in golfer sees the same stats/history on a second device | Open |
-| EG-2 | 13 Handicap | No WHS-grade handicap engine; no USGA/GHIN posting | Can't be a golfer's "official" handicap home | Med | Per-hole/course handicap only; WHS + GHIN deferred (product decision) | Slope/rating capture; GHIN partnership | Documented handicap method with stated accuracy; posting path or explicit "unofficial" labeling | Open (deferred) |
-| EG-3 | 7 GPS/hole views | Map-load time and green-center accuracy unverified; OSM-less courses rely on in-progress assisted mapping | Core GPS value is unproven; inconsistent by course | High | Mapping engine + coverage still maturing | Mapping pipeline; assisted-capture tool | Measured map-load <3s and green-center accuracy target on representative courses | Open (pilot) |
-| EG-4 | 2 Course select | Course not in the DB → demo Par 72 fallback; the find→tees→holes path is thin for unmapped courses | A real course may start as a generic card | Med | Course DB/OSM coverage; scan-the-scorecard mitigates | Course catalog; scan OCR | A golfer can start a correctly-mapped round for a common local course, or scan one in <1 min | Open |
-| EG-5 | 8 Score entry | Weak-connectivity / offline score entry + reconnect recovery not verified end-to-end | On-course dead zones could drop or stall scores | Med | Live scoring is WebSocket-based; reconnect handling present but unproven under loss | — | Scores entered offline reconcile on reconnect with no loss or duplication (pilot) | Open (pilot) |
-| EG-6 | 9/13 Stats depth | Personal statistics are FIR/putts only; below the shot-intelligence bar (Arccos) | Serious golfers out-grow it | Low–Med | Stats scope intentionally lean | Stats model | A defined stats set (GIR, scrambling, up/down, trends) with clear value vs effort | Open |
-| EG-7 | 11/13 Resume/history nav | "My rounds" + stats are account-gated while casual play is device-based — inconsistent model for a guest who later signs in | A guest's early rounds may not migrate to their account | Med | Guest-to-account round migration not defined | Account identity | On sign-in, device rounds are offered for association with the account | Open |
-| EG-8 | 13 Stats gate consistency | Menu shows "My stats/rounds" as locked when signed out, but direct navigation renders an empty state | Minor inconsistency / confusion | Low | Two independent gate checks | — | One consistent signed-out treatment (gate or friendly empty state) everywhere | Open |
-| EG-9 | 12 Completion/review | The finish → review → "what's next" flow needs end-to-end confirmation on a real round (harness can't drive live scoring) | Possible abrupt ending or unclear review | Low–Med | WebSocket-dependent; not exercisable in harness | — (pilot) | A clear finish, a reviewable final card, and an obvious next action, verified on pilot | Open (pilot) |
+| ID | Journey | Gap | Impact | Severity | Classification / root cause | Acceptance criteria | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| EG-1 | J10 History/stats | Stats screen depends on a prior syncDown (doesn't trigger one itself); a cold open to Stats on a new device can show stale/empty | Signed-in golfer may not see their history immediately on a new device | High | **Retrieval/projection + trigger** — NOT architectural; UserProfile store + bidirectional merge exist | Signed-in golfer sees identical history/stats on any device immediately, incl. cold open to Stats | Open |
+| EG-5 | J8 Offline scoring | Offline / weak-connectivity score entry + reconnect reconciliation unverified | On-course dead zones could drop/stall scores | **Critical until verified** (unverified behavior, not yet a confirmed defect) | WebSocket live scoring; offline queue/reconcile unproven | Offline scores reconcile exactly once on reconnect, no loss/duplicate, on a real device | Open (pilot) — blocks commercial completion |
+| EG-9 | J9 Completion/review | Finish → review → next-action flow unconfirmed on a real round | Possible abrupt/unclear ending | High (acceptance) | WebSocket-dependent; not exercisable in harness | Clear final card, meaningful summary, save-to-history confirmation, obvious next action (pilot) | Open (pilot) |
+| EG-3 | J5 GPS/hole views | Map-load time, green accuracy, battery unverified; OSM-less coverage maturing | Core GPS value unproven, inconsistent by course | High | Mapping engine/coverage maturing | Map-load <3s, green-center accuracy target, measured battery, on representative courses (pilot) | Open (pilot) |
+| EG-4 | J2 Course select | Unmapped course silently becomes generic/demo; find→tees→holes thin for unmapped | A real course can start misrepresented | **High** (raised) | Course DB/OSM coverage; honest-state labeling missing | Correct mapped round for a common course or scan in <1 min; unmapped clearly labeled, never faked | Open |
+| EG-7 | J10 Guest migration | No explicit, user-visible guest→account migration confirmation (plumbing exists via syncDown merge-and-push) | A guest's early rounds may silently not associate / duplicate | **High** (raised) | Partial: merge-and-push exists; explicit confirmation + duplicate-safety missing | On sign-in, "add N device rounds to your account?" with duplicate-safe reconciliation | Open |
+| EG-6 | J10 Stats depth | FIR/putts only; below the shot-intelligence bar | Serious golfers out-grow it | **Med–High** (raised) | Stats scope intentionally lean | A meaningful derived stat set with minimal entry; derived vs entered distinguished; unknown-vs-zero preserved | Open |
+| EG-2 | J10 Handicap | No WHS-grade engine; no posting | Can't be an "official" handicap home | Med | WHS + posting deferred (product/cost decision) | Documented method + honest labeling, or a posting path; accuracy stated | Open (owner decision) |
+| EG-8 | J1/J10 Gate consistency | Menu shows locked items vs direct-nav empty state | Minor inconsistency | Low | Two independent gate checks | One consistent signed-out treatment everywhere | Open |
 
-## Proposed remediation packages (everyday golf — prioritized; each needs owner approval)
+New observations from the expanded walkthrough (design-judgment items, not individually delegated to the owner): J1 lacks a persistent everyday nav / foregrounded resume; J2 lacks nearby/favorites at selection; J3 doesn't offer one-tap friends or invite-at-setup though the account stores friends; J3 shows an ambiguous Net+Gross default. These are folded into the packages below and resolved by design.
 
-- **Package A — Account-unified history & stats (EG-1, EG-7, EG-8).** Make a signed-in golfer's stats/history follow their account across devices, offer guest rounds for association on sign-in, and make the signed-out treatment consistent. Highest everyday value, builds on the account identity already shipped; no new infra. **Recommended first.**
-- **Package B — On-course reliability (EG-5, EG-9).** Verify and harden offline/weak-connectivity score entry, reconnect reconciliation, and the finish→review flow — on the pilot. Correctness-critical for real play.
-- **Package C — Course & mapping confidence (EG-3, EG-4).** Measure and improve map-load/accuracy and course-selection coverage (ties into the existing mapping budget and assisted-capture tool). Larger, sequenced after A/B.
-- **Package D — Handicap & stats depth (EG-2, EG-6).** WHS method + honest labeling, richer stats. Largest; product decisions required (GHIN partnership, scope).
+## Reconciled architecture — Package A ↔ outing Phase B (one authoritative history/attribution store)
 
-Sequencing follows the charter: everyday golf first, integration over isolated features, cost discipline throughout (existing Cloudflare stack; any cost-vs-quality tradeoff — e.g. GHIN, mapping compute — comes to the owner with alternatives). No package is implemented without explicit owner approval.
+**Finding from auditing existing sync (answering the review's question): GSS already has the right foundation — do NOT build a parallel system.**
 
-## Other areas
-_Added as their audit slices are approved (cross-experience integration, outings staff journey, leagues, Ryder Cup, GPS/mapping, course management)._
+- **Authoritative store:** `UserProfile` (one DO per account) is THE per-account history/attribution store. It already holds round snapshots (`round:` keys), isolates test rounds (`troom:` prefix — sandbox isolation already present), and exposes merge/list/delete.
+- **Everyday rounds:** already write snapshots via `pushRound` / `syncDown` (merge down, push up). Keep this.
+- **Outing Phase B:** on outing-round finalization, attribution writes a round snapshot into EACH linked account's `UserProfile`, keyed by account, carrying provenance — **eventId (outing), roundId (code), participantId (golferId)** — the stable identifiers already defined in the Phase A identity spec. Phase A's account↔slot link tells us which account receives the result. Everyday + outing + league history then live in one store, derived into stats/handicap uniformly.
+- **Authoritative results & correction:** the finalized snapshot is the record; a correction updates the same (participantId, roundId) snapshot; a reopen/wrong-account correction re-points attribution without deleting scores (Phase A reopen already preserves scores).
+- **Guest migration:** `syncDown` merge-and-push already migrates device rounds on account creation/sign-in; add an explicit confirmation and duplicate-safety keyed on roundId.
+- **Account switching / deletion:** account is id+secret keyed (exists); deletes use tombstones (exist).
+- **Offline reconciliation:** the live-scoring offline queue (Package B) feeds the snapshot on completion; snapshot sync is eventually-consistent and duplicate-safe by roundId.
+- **Sandbox isolation:** preserved via the `troom:`/env split; test rounds never mix into real history.
+
+Net: Package A is **integration + projection work on an existing, sound store**, explicitly shared with Phase B attribution — not a new architecture and not a parallel implementation.
+
+## Revised remediation packages (prioritized; visual quality mandatory within each; each owner-gated)
+
+- **A — Unified account, history & statistics foundation.** Make history/stats reliably reflect the account store on every device (EG-1, EG-8); explicit duplicate-safe guest migration (EG-7); the reconciled store shared with Phase B above. Highest everyday value; builds on shipped identity + existing UserProfile; no new infra. **Recommended first, co-designed with Phase B.**
+- **B — Everyday scoring experience & reliability.** Round setup ergonomics + one-tap friends + invite-at-setup (J3); score entry/correction ergonomics + optional stats (J6); offline/reconnect (EG-5, Critical); resume; completion & review (EG-9). Correctness- and acceptance-critical.
+- **C — GPS, course discovery & mapping confidence.** Nearby/recent/favorites + honest unmapped labeling (EG-4); golfer-facing GPS usability, accuracy, coverage, load time, battery, missing geometry, scorecard fallback (EG-3). No fictional course substitution.
+- **D — Statistics, insights & handicap depth.** Meaningful stats with minimal entry — scoring distributions, FIR/GIR, putting, par-specific, course performance, personal bests, trends; optional advanced (scrambling, up/downs, sand saves, penalties, miss direction, club distances). Derived vs entered distinguished; unknown-vs-zero and format eligibility preserved (EG-6, EG-2).
+- **E — Cross-platform integration & acceptance.** Validate everyday / outings / leagues / Ryder Cup share a familiar experience, coherent accounts, scoring components, GPS, history and appropriate statistics.
+
+## Genuine owner decisions (not routine; surfaced per charter §16, resolved separately from design)
+1. **Handicap strategy (Package D):** pursue a GHIN/WHS posting partnership (cost + compliance) vs ship an in-app WHS-method estimate clearly labeled "unofficial." Cost/scope decision.
+2. **Mapping investment (Package C):** confirm the course-mapping accuracy/coverage target and the compute budget (ties to the earlier ~$1k one-time decision) — accuracy vs cost tradeoff, with alternatives.
+3. **Package sequencing:** confirm A-first (co-designed with Phase B), then B; C and D after.
+
+Everything else (nav model, nearby/favorites UX, default-format disambiguation, stats presentation, completion summary design, visual/ergonomics passes) is resolved through design and professional judgment within the packages, not delegated individually.
+
+## Pending pilot acceptance scenarios (GATE 8 — never inferred from source)
+- Offline scoring for N holes → reconnect → exact-once reconciliation, no loss/duplicate (EG-5, Critical).
+- Live score update visible to the group <2s (J6).
+- Map-load <3s + green accuracy + 18-hole battery on a representative course (EG-3).
+- Completion → summary → history write → next action (EG-9).
+- Same history/stats on a second real device immediately after sign-in (EG-1).

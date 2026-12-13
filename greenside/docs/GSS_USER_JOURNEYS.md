@@ -1,46 +1,115 @@
-# GSS User Journeys
+# GSS User Journeys — Everyday Golf (expanded experience assessment)
 
 **Status:** Living document, established under the Product Quality Charter (§5, §15).
-**Scope of this revision:** EVERYDAY GOLF only — the owner-approved first slice of the product-wide audit (Step 0). Other areas (outings, leagues, Ryder Cup, course management, GPS/mapping, accounts/social) are mapped in later, approved slices; they are intentionally left as headings below, not stubbed with placeholder content.
-**Method:** running-app walkthrough on the built SPA (mobile viewport) + source review. Live WebSocket scoring is not exercisable in the local harness; those steps are assessed from source and must be confirmed on the deployed pilot (GATE 8).
+**Scope:** EVERYDAY GOLF (owner-approved audit slice, expanded per the independent review). This is a quality assessment — intuitive, polished, efficient, reliable, competitively excellent — not a presence checklist.
+**Method:** running-app mobile walkthrough of the built SPA + source review. Live WebSocket scoring cannot be exercised in the local harness; those journeys carry explicit **pending acceptance scenarios** to run on the deployed pilot (GATE 8) — a pass is never inferred from source presence.
+**Evidence:** screenshots in `ux/shots/ev_*.png` (home entry, quick, join, player, stats, sign-in) captured 2026-12-13.
 **Last updated:** 2026-12-13.
+
+Each journey below records: Current (with evidence) · Friction / missing transitions · Desired high-quality experience · Competitor strengths · Measurable acceptance · Dependencies / open decisions.
 
 ---
 
-## 1. Everyday golf — the foundation journey
+## J1 — Home & navigation
+- **Current (ev_01):** Branded home with a Start / Quick / Join segmented control; hamburger menu for account, stats, rounds, leagues, Ryder Cup, outing dashboard, clubhouse, course management, admin (gated items show a lock when signed out). Clear primary action.
+- **Friction:** signed-out menu items are visible-but-locked (discoverable, but a tap bounces to sign-in); no persistent bottom nav for the everyday golfer (everything routes through the menu); no "resume round" shown unless one exists.
+- **Desired:** instant clarity on the one thing most golfers want (start/continue a round); account state obvious; gated features invite rather than block.
+- **Competitor:** 18Birdies/Golfshot use a persistent tab bar + prominent "Start round"/GPS. TheGrint foregrounds the scorecard + handicap.
+- **Acceptance:** a first-time golfer reaches "start a round" within 1 tap; a returning signed-in golfer sees resume + recent at a glance; no dead taps.
+- **Dependencies:** none blocking; nav model is a design decision (tab bar vs menu).
 
-A casual golfer opens GSS, plays, and keeps a record. The journey and its required entry / success / correction / recovery paths:
+## J2 — Course discovery (nearby / recent / favorite, layouts, tees)
+- **Current (ev_01):** Course search box + "Scan a scorecard" (OCR, saved for everyone) + "leave blank for the demo Par 72." Recent course remembered in the profile.
+- **Friction:** no explicit **nearby** (geolocated) course list or **favorites** surfaced at the point of selection; an unmapped course silently becomes a generic/demo card (the review flags this as not substituting fictional data for a real course); tee/layout selection depth not verified in-harness.
+- **Desired:** open → see nearby courses instantly (one tap to the home course), recent + favorites one tap away, scan as the graceful fallback, never a fake course presented as real.
+- **Competitor:** Golfshot/18Birdies lead with accurate nearby course + tee/layout selection and large verified course databases.
+- **Acceptance:** for a common local course a golfer starts a correctly-identified, correctly-mapped round in <1 min, or scans one; an unmapped course is clearly labeled "unmapped — scores only / help us map it," never dressed as mapped.
+- **Dependencies:** course catalog + OSM coverage; mapping pipeline (Package C). **Open decision:** nearby/favorites UX scope.
 
-| # | Step | Entry | Success | Correction / recovery | Current state (self) |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Open GSS | greensidestrokes.com | Home with Start / Quick / Join | — | Clean, branded home (screenshot ev_01) |
-| 2 | Find / select course | Course search, Scan a scorecard, or leave blank | Course + tees + holes loaded, or demo Par 72 | Re-search; scan; manual | Search + scan + blank fallback present; coverage depends on the course DB / OSM |
-| 3 | Set players | "You" + Add player, handicap | Named players with handicaps | Edit / remove | Present; recent-players memory |
-| 4 | Choose format | Net/Gross chips, Advanced, optional Games | Sensible default selected | Change before start | Present; must pick at least one format |
-| 5 | Handicaps | Per-hole / Course / Off | Mode chosen | Toggle | Present |
-| 6 | Start round | "Create round" | Round code; land on the scorecard | Resume last round from Home | Present; creates via /api/round |
-| 7 | Navigate holes + GPS | Hole view | Hole-by-hole with yardage/GPS where mapped | Prev/next hole | Hole view + GPS + hole maps + assisted green capture present; accuracy/coverage unverified |
-| 8 | Enter + correct scores | Tap score | Live score, updates the group | Edit a score; undo a shot | Present (live via WebSocket) |
-| 9 | Optional statistics | FIR/putts capture | Stats recorded | Edit | Present (FIR/putts) |
-| 10 | View scorecard + standings | Card / leaderboard tabs | Live standings, full card | — | Present; "No scores yet" empty state |
-| 11 | Resume interrupted round | Home "resume" / open code | Returns to the round | Re-enter code | Present (device-remembered); "My rounds" is account-gated |
-| 12 | Complete + review | Finish round | Final card, review | Reopen / edit | Present (end-round); review depth to confirm on pilot |
-| 13 | History + eligible handicap | My stats / history | Stats + saved rounds; handicap update | — | Stats present but DEVICE-scoped; no WHS/GHIN handicap posting |
-| 14 | Start another round | Home | New round | — | Present |
+## J3 — Round creation (defaults, friends, invitations, formats)
+- **Current (ev_01, ev_04):** Players ("You" + Add player, handicap), scoring (Net/Gross + Advanced), optional Games, handicap mode (per-hole/course/off), "Create round" → short code. Recent-players remembered.
+- **Friction:** adding partners is manual typing of names; **friends** (which the account already stores) aren't offered as one-tap adds here; **invitations** are a post-create share rather than invite-at-setup; both Net and Gross appear pre-selected (ambiguous default).
+- **Desired:** sensible single default format; one-tap add from friends/recents; invite partners at creation (they join by code/link) — progressive disclosure for advanced games/handicap.
+- **Competitor:** GameBook/18Birdies make inviting friends and picking a format fast and social.
+- **Acceptance:** a group round is set up in <60s with friends added from the account; defaults are unambiguous; advanced options are discoverable but never required.
+- **Dependencies:** friends list (exists in UserProfile) → surface at setup. Low architectural risk.
 
-**Acceptance criteria (everyday golf, per the 8 gates):** a first-time golfer completes steps 1–6 in under ~90 seconds with sensible defaults; steps 7–10 work one-handed in sunlight on a phone; a dropped connection recovers without lost scores (step 8); completion produces a reviewable card and a history entry that a signed-in golfer can see on another device (steps 12–13). Open items against these criteria are logged in `GSS_QUALITY_GAPS.md`.
+## J4 — Solo & group play
+- **Current:** One round, multiple players; everyone scores live via per-device credentials; group chat on the card.
+- **Friction:** solo vs group entry is the same flow (fine); the "who am I in this round" association (snap.me) matters for stats and is implicit.
+- **Desired:** solo is frictionless; in a group, "which player am I" is explicit and remembered, so stats attribute correctly.
+- **Acceptance:** stats attribute to the correct player in group rounds 100% of the time; a solo round needs no player-picking step.
+- **Dependencies:** ties to J10 (attribution). 
 
-## 2. Cross-experience integration (everyday ↔ outings / leagues / Ryder Cup)
-_Audited in a later approved slice. Key seam already noted: a signed-in golfer's history/stats should unify across casual, outing and league play (see gaps register)._
+## J5 — Hole view, GPS, yardage, map interaction, hole navigation
+- **Current (source):** Rich hole view with GPS watch, hole maps (satellite), yardage, per-club shot tracking, and progressive assisted green capture (tap/GPS, banked for everyone). Prev/next hole navigation.
+- **Friction / unknown:** map-load time, green-center accuracy, and battery impact are **unverified**; OSM-less courses depend on in-progress assisted mapping; outdoor legibility/touch-target sizing on a bright phone not yet measured.
+- **Desired:** fast, accurate, battery-aware GPS with clean yardages (front/middle/back), smooth one-handed hole navigation, legible in sunlight.
+- **Competitor:** Golfshot/18Birdies/Arccos set a high bar on GPS accuracy, yardage presentation and battery.
+- **Pending acceptance (pilot):** map-load <3s on a representative course; green-center within target accuracy; battery drain over 18 holes measured; one-handed reachability of hole nav; sunlight-legible contrast.
+- **Dependencies:** mapping pipeline (Package C).
 
-## 3. Outings (managed + independent)
-_Golfer-side identity journey delivered in Phase A (see the Phase A acceptance doc). Full staff→finish journey audited in a later slice._
+## J6 — Score entry, correction, group scoring, optional statistics
+- **Current (source):** Tap score entry, live to the group; shot tracking + undo; optional FIR/putts; scores broadcast over WebSocket.
+- **Friction / unknown:** correction ergonomics (misfat tap recovery), optional-stat entry friction, and the live-update latency are **unverified in-harness**; unknown-vs-zero must be preserved (a blank hole is not a 0).
+- **Desired:** one-thumb score entry, instant correction, optional stats that never get in the way (progressive disclosure), never fabricating a 0 for an unplayed hole.
+- **Competitor:** TheGrint/18Birdies have fast, forgiving score entry; Arccos automates stats.
+- **Pending acceptance (pilot):** enter + correct a score in <2 taps; live update visible to the group <2s; unknown holes never render or post as 0; optional stats are skippable with no penalty.
+- **Dependencies:** none blocking; ergonomics are design + pilot verification.
 
-## 4. Leagues & Ryder Cup
-_Later approved slice._
+## J7 — Scorecards & live standings
+- **Current (source):** Full scorecard grid (nines-aware), live leaderboard across formats, side games, "No scores yet" empty state, share.
+- **Friction:** many format tabs could overwhelm a casual golfer; net/gross handicap caveats surface inline.
+- **Desired:** a clean default card + standings; advanced formats behind progressive disclosure; obvious "where I stand."
+- **Acceptance:** the default card/standings are readable at a glance on a phone; switching formats is discoverable, not required.
+- **Dependencies:** none blocking.
 
-## 5. GPS, hole views & course mapping
-_Later approved slice; everyday dependency noted in the gaps register (coverage + accuracy)._
+## J8 — Resume, offline behavior, recovery
+- **Current (source):** Home remembers the last round and offers resume; a signed-in golfer syncs rounds on Home/Profile mount; device-ended rounds don't auto-reopen.
+- **Friction / unknown (CRITICAL until verified):** **offline / weak-connectivity score entry and reconnect reconciliation are unverified** — the single biggest commercial risk for on-course use (dead zones). Multi-round resume for guests is device-scoped.
+- **Desired:** scores entered with no signal are never lost; they reconcile on reconnect with no duplication; resume is obvious across devices for signed-in golfers.
+- **Competitor:** mature apps handle offline scoring gracefully; this is table stakes on-course.
+- **Pending acceptance (pilot, CRITICAL):** enter scores offline for several holes → reconnect → all scores reconcile exactly once, no loss, no duplicate; airplane-mode and flaky-network scenarios pass on a real device.
+- **Dependencies:** WebSocket/offline queue design (Package B). **This gate blocks commercial completion.**
 
-## 6. Course management & employee workflows
-_Later approved slice._
+## J9 — Round completion, review, sharing, next actions
+- **Current (source):** End-round path; final card; share.
+- **Friction / unknown:** the finish → review → "what's next" flow needs end-to-end confirmation on a real round; is there a satisfying summary (vs par, highlights) and an obvious next action?
+- **Desired:** a rewarding completion (round summary, personal bests, trend), easy share, and a clear next action (save to history / start another / post).
+- **Competitor:** 18Birdies/TheGrint give a satisfying post-round summary + share.
+- **Pending acceptance (pilot):** completing a round yields a clear final card, a meaningful summary, a save-to-history confirmation, and an obvious next action.
+- **Dependencies:** ties to J10 (history write).
+
+## J10 — Account history, statistics, handicap, guest migration
+- **Current (source — important):** The account architecture is **already substantially built and reusable**. `UserProfile` (one DO per account) stores round snapshots "so history/stats/handicap follow them across devices." `syncDown()` pulls cloud rounds, **merges** them into the device, and **pushes** up any the cloud lacks; tombstones handle deletes; **guest→account migration already happens** (createAccount/signup/login seed/merge the device's local rounds into the account). Home and Profile trigger `syncDown` on mount. The Stats screen computes from the merged local round set (ev_07 empty state).
+- **Friction / defect classification:**
+  - **EG-1 is a retrieval/projection + trigger refinement, NOT a deep architectural defect.** The authoritative store and bidirectional sync exist; the Stats screen depends on a prior `syncDown` (it doesn't itself trigger one), so a cold open directly to Stats on a new device can show stale/empty until Home syncs. Fix is to have history/stats reflect the synced store reliably (trigger + read), not a rebuild.
+  - **EG-7 (guest migration) is partially solved** by `syncDown`'s merge-and-push on account creation/sign-in; the gap is an explicit, user-visible "we found N rounds on this device — add them to your account?" confirmation and duplicate-safe reconciliation, not missing plumbing.
+  - **EG-2 (handicap):** no WHS-grade computation or posting over the stored history.
+- **Desired:** one authoritative per-account history that everyday, outing, league and Ryder Cup results all write to; stats/handicap derived from it; explicit, duplicate-safe guest migration; account switching and deletion handled.
+- **Competitor:** TheGrint (handicap + history), 18Birdies (history/stats across devices).
+- **Acceptance:** a signed-in golfer sees identical history/stats on any device immediately; guest rounds migrate on sign-in with a clear confirmation and no duplicates; unknown-vs-zero and format eligibility preserved.
+- **Dependencies:** **reconcile with outing Phase B** — Phase B attribution must write outing results into the SAME `UserProfile` round store (see the architecture note in `GSS_QUALITY_GAPS.md`). No parallel system.
+
+## J11 — Visual consistency, mobile ergonomics, accessibility, responsiveness
+- **Current (ev_01, ev_06, ev_07):** Coherent GSS design language — pine/cream palette, professional inline icons (no emoji), generous touch targets, clean empty states. a11y audit 7/7 (0 material) on the audited screens.
+- **Friction / unknown:** systematic outdoor-legibility (contrast in sunlight), one-handed reachability, and a desktop/tablet responsiveness pass across the everyday screens are not yet formalized.
+- **Desired:** every everyday screen legible one-handed in bright light, consistent hierarchy/spacing, responsive from phone to desktop.
+- **Acceptance:** a documented visual/ergonomics pass per everyday screen; contrast meets AA in an outdoor-sim; primary actions within thumb reach on a phone.
+- **Dependencies:** none blocking; folded into each package (visual quality is mandatory within every package, not a final phase).
+
+---
+
+## Target-experience storyboard (everyday golfer)
+A proposed end-to-end flow, anchored to current screenshots, improvements noted:
+1. **Open (ev_01)** → nearby/home course + "Resume"/"Start" up top (improvement: surface nearby + resume).
+2. **Pick course** → nearby/recent/favorite one-tap; scan fallback; honest "unmapped" labeling (improvement: nearby + honest state).
+3. **Set up (ev_04)** → one-tap friends from the account; one clear default format; invite partners at setup (improvement: friends + invite-at-setup).
+4. **Play (J5/J6)** → fast GPS + one-thumb scoring; optional stats tucked behind progressive disclosure.
+5. **Standings (J7)** → clean default card; advanced formats optional.
+6. **Offline-safe (J8)** → scores never lost; reconcile on reconnect (critical).
+7. **Finish (J9)** → rewarding summary (vs par, bests, trend), share, clear next action.
+8. **History (J10, ev_07)** → same stats/history on any device; guest rounds migrated with a clear prompt; handicap derived from the unified store.
+9. **Account (ev_06)** → sign-in framed as "your golf follows you" (already well done).
+
+The objective: feature-rich but exceptionally simple — intelligent defaults, progressive disclosure, automation; advanced features never mandatory; the everyday golfer is a first-class customer.
