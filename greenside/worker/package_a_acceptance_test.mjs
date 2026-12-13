@@ -56,23 +56,60 @@ async function run() {
   ok((await me(A)).hcpSeed?.index === 12.4, "seed: follows the account (returned in /me)");
   ok(!(await me(B)).hcpSeed, "seed: account B has its own (none) — not A's");
   ok((await J(await put("/api/account/hcp", A, { index: 99 }))).ok === false, "seed: an out-of-range index is rejected");
+  // B-05 — strict server-side validation: null/empty must NOT become 0 (Number(null)===0 guarded).
+  ok((await J(await put("/api/account/hcp", A, { index: null }))).ok === false, "B-05: a null index is rejected server-side (never coerced to 0)");
+  ok((await J(await put("/api/account/hcp", A, { index: "" }))).ok === false, "B-05: an empty index is rejected server-side");
+  ok((await me(A)).hcpSeed?.index === 12.4, "B-05: a rejected payload leaves the prior seed intact (not zeroed)");
+
+  // B-02 — server-side authority/ordering at the persistence boundary.
+  const S = await mkAccount("Sol");
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 5000, name: "newer", source: "casual", env: "prod" }));
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 3000, name: "older", source: "casual", env: "prod" }));  // delayed OLDER upload
+  ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "newer", "B-02: an older snapshot uploaded after a newer one does NOT overwrite it");
+  // B-02 — durable delete: a delayed re-upload of a not-newer snapshot cannot resurrect a deleted round.
+  await J(await del("/api/account/round", S, { code: "ORD" }));
+  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "B-02: the round is deleted");
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: 4000, name: "zombie", source: "casual", env: "prod" }));  // stale re-upload
+  ok(!(await me(S)).rounds.some((r) => r.code === "ORD"), "B-02: a delayed stale upload cannot resurrect a deleted round (server tombstone)");
+  // A genuinely NEWER re-save (after the delete) IS allowed, clearing the tombstone.
+  await J(await pushRound(S, { code: "ORD", me: "p1", savedAt: Date.now(), name: "replayed", source: "casual", env: "prod" }));
+  ok((await me(S)).rounds.find((r) => r.code === "ORD")?.name === "replayed", "B-02: a genuinely newer re-save after deletion is accepted (tombstone cleared)");
 
   // Server-enforced sandbox isolation: a round whose code resolves to a TEST-env outing never enters real
   // history (it is namespaced to testRounds), regardless of any client-supplied env.
   const owner = await mkAccount("Organizer");
   await mf.setOptions(mkOpts(owner.id));
   await J(await post("/api/org/test-club", owner, { ownerAccountId: owner.id }, { "x-admin-key": "ADMINKEY" }));
-  const code = (await J(await post(`/api/org/gss-test-club/outing`, owner, { name: "Sandbox", lat: 43, lng: -88 }))).code;
-  // A pushes a round with the test outing's code AND lies that env=prod — the server must override to test.
-  // A-03 — it ALSO lies with a client-minted authoritative revision + lifecycle + casual source; the server
-  // must strip those (a client can't mint managed authority) and mark the stored copy provisional/outing.
+  const org = "gss-test-club";
+  const code = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Sandbox", lat: 43, lng: -88 }))).code;
+  await J(await post(`/api/org/${org}/outing/${code}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }));
+  await J(await post(`/api/org/${org}/outing/${code}/registrations`, owner, { action: "create", kind: "team", teamName: "Aces", golfers: ["Ann Rivera", "Bo Kim", "Cy Patel", "Di Brooks"].map((n) => ({ name: n })), opId: rnd(8) }));
+  const sc = await J(await get(`/api/org/${org}/outing/${code}/scoring`, owner));
+  const g0 = sc.members[0].golferId;
+
+  // B-03 — BEFORE A owns a slot: a managed round pushed to a personal account is REFUSED (unverified
+  // participation is never attached), and the round does NOT enter history.
+  const refused = await J(await pushRound(A, { code, me: "p1", savedAt: 2900, endedAt: 2900, name: "Not mine", env: "prod", source: "casual" }));
+  ok(refused.ok === false && refused.error === "unverified-managed", "B-03: a managed round is REFUSED until the account owns a verified slot");
+  ok(!((await me(A)).testRounds || []).some((r) => r.code === code), "B-03: the refused managed round is not stored anywhere");
+
+  // Establish real Phase A ownership: staff assigns the slot to account A.
+  await J(await post(`/api/org/${org}/outing/${code}/scoring/claim-slot`, owner, { golferId: g0, accountId: A.id }));
+
+  // Now A owns a verified slot. A pushes with env=prod AND a client-minted authoritative revision/lifecycle;
+  // the server overrides env to test, strips the authority fields, and stores a provisional outing copy.
   await J(await pushRound(A, { code, me: "p1", savedAt: 3000, endedAt: 3000, name: "Sandbox round", env: "prod", source: "casual", rev: 5, lifecycle: "finalized", authoritative: true }));
   const a5 = await me(A);
   ok(!(a5.rounds || []).some((r) => r.code === code), "sandbox: a test-env round is NOT in real history (server overrides client env)");
   const tr = (a5.testRounds || []).find((r) => r.code === code);
-  ok(!!tr, "sandbox: the test-env round is isolated to testRounds");
+  ok(!!tr, "sandbox: the owned test-env round is isolated to testRounds");
   ok(tr && tr.rev === undefined && tr.lifecycle === undefined && tr.authoritative === undefined, "A-03: server STRIPS client-minted rev/lifecycle/authoritative on a managed round");
-  ok(tr && tr.provisional === true && tr.source === "outing", "A-03: a managed round written via the client path is stored provisional + source resolved server-side");
+  ok(tr && tr.provisional === true && tr.source === "outing", "A-03: an owned managed round is stored provisional + source resolved server-side");
+
+  // B-03 — a DIFFERENT account that does NOT own a slot is still refused for the same managed code.
+  const C = await mkAccount("Cal");
+  const refusedC = await J(await pushRound(C, { code, me: "p1", savedAt: 3100, name: "Interloper", env: "prod" }));
+  ok(refusedC.ok === false && refusedC.error === "unverified-managed", "B-03: a non-owner account cannot attach the same managed round");
 
   console.log(`Package A acceptance: ${pass} passed, ${fail} failed`);
   await mf.dispose();

@@ -159,6 +159,18 @@ export class GolfRound implements DurableObject {
           orgId: selfOrgId || null, env: selfEnv, outing: isOuting,
         }, { headers: { "cache-control": "no-store" } });
       }
+      // Package A (B-02/B-03) — worker-internal account/round resolver. The Worker uses this to decide how a
+      // golfer's personal round snapshot may be stored: the authoritative env (sandbox vs prod), whether the
+      // round is MANAGED (an outing/org round), whether THIS account is a verified Phase A participant
+      // (holds a claimed slot — authoritative ownership, never a client claim), and the event id. Reached
+      // only by the Worker (DOs aren't publicly addressable). Behind the retired gate above, so a retired
+      // round returns 410 here and the Worker refuses to resurrect it.
+      if (seg === "acct-resolve" && request.method === "GET") {
+        const account = String(request.headers.get("x-account") || "");
+        let owns = false;
+        try { owns = !!(account && store.accountSlot(account)); } catch { owns = false; }
+        return Response.json({ ok: true, env: selfEnv, managed: isOuting, owns, eventId: (st?.eventId ?? null) }, { headers: { "cache-control": "no-store" } });
+      }
       // Authoritative signup-secret verification (F2): the presented secret must match the CURRENT
       // stored hash AND enabled — not merely "enabled". Returns the current generation too.
       if (seg === "verify-signup" && request.method === "POST") {

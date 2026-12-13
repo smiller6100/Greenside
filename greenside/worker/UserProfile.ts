@@ -1,5 +1,23 @@
 /// <reference types="@cloudflare/workers-types" />
 
+// B-02 — server-side authority ordering, enforced at the persistence boundary (not just client merge).
+// A record with a server-assigned revision is AUTHORITATIVE; one with only a client savedAt is not. An
+// incoming snapshot REPLACES the stored one only when it is at least as authoritative AND strictly newer:
+//  - authoritative beats non-authoritative (a provisional client write never overwrites a managed record);
+//  - two authoritative: higher rev wins (equal = keep, idempotent);
+//  - two client: higher savedAt wins (equal savedAt: a finalized copy breaks the tie).
+// This runs inside the single-threaded DO, so the read-decide-write is atomic (serialized per account).
+function authTier(r: any): number { return r && typeof r.rev === "number" ? 1 : 0; }
+function shouldReplace(existing: any, incoming: any): boolean {
+  if (!existing) return true;
+  const et = authTier(existing), it = authTier(incoming);
+  if (it !== et) return it > et;
+  if (it === 1) return (incoming.rev as number) > (existing.rev as number);
+  const es = existing.savedAt || 0, is = incoming.savedAt || 0;
+  if (is !== es) return is > es;
+  return !!incoming.endedAt && !existing.endedAt;
+}
+
 // One Durable Object per golfer account. Holds their display name, their saved round snapshots
 // (so history/stats/handicap follow them across devices), and their friends list. Passwordless:
 // the account is identified by a random id + secret the device stores; every call carries the
@@ -96,8 +114,13 @@ export class UserProfile implements DurableObject {
     // rounds or differentials; it is a reference the golfer entered.
     if (path.endsWith("/hcp") && request.method === "PUT") {
       const b = await request.json<any>().catch(() => ({}));
-      const idx = Number(b?.index);
-      if (!isFinite(idx) || idx < -10 || idx > 54) return Response.json({ ok: false, error: "bad-index" });
+      // B-05 — STRICT validation: null/undefined/empty must NOT coerce to 0 (Number(null)===0). Accept only a
+      // finite number (or a non-empty numeric string) in range.
+      const raw = b == null ? undefined : b.index;
+      if (raw == null || (typeof raw !== "number" && typeof raw !== "string") || (typeof raw === "string" && raw.trim() === "")) return Response.json({ ok: false, error: "bad-index" });
+      const idx = Number(raw);
+      if (!Number.isFinite(idx) || idx < -10 || idx > 54) return Response.json({ ok: false, error: "bad-index" });
+      // B-05 — the server stamps the authoritative date/provenance; the client uses THIS, not a local date.
       const seed = { index: Math.round(idx * 10) / 10, enteredAt: Date.now(), source: "entered" };
       await this.ctx.storage.put("hcpSeed", seed);
       return Response.json({ ok: true, hcpSeed: seed });
@@ -137,18 +160,35 @@ export class UserProfile implements DurableObject {
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });
       // Sandbox rounds (env=test, set authoritatively by the Worker) live in a separate "troom:"
-      // namespace that real history/stats/handicaps never read. Keep the two namespaces mutually
-      // exclusive so a code can't sit in both.
+      // namespace that real history/stats/handicaps never read. Keep the two namespaces mutually exclusive.
       const code = String(snap.code);
       const isTest = snap.env === "test";
-      await this.ctx.storage.delete((isTest ? "round:" : "troom:") + code);
-      await this.ctx.storage.put((isTest ? "troom:" : "round:") + code, snap);
+      const ns = (isTest ? "troom:" : "round:") + code;
+      const other = (isTest ? "round:" : "troom:") + code;
+      // B-02 — durable, server-side replay protection: a delete leaves a tombstone, and a delayed upload of
+      // a snapshot NOT newer than the delete can never resurrect the round.
+      const tomb = await this.ctx.storage.get<any>("tomb:" + code);
+      if (tomb && (snap.savedAt || 0) <= (tomb.ts || 0)) return Response.json({ ok: false, error: "deleted" });
+      // B-02 — authority + ordering at the persistence boundary: never let an older/weaker snapshot overwrite
+      // a newer/stronger one. (Atomic within this single-threaded DO.)
+      const existing = (await this.ctx.storage.get<any>(ns)) || (await this.ctx.storage.get<any>(other));
+      if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
+      await this.ctx.storage.delete(other);
+      await this.ctx.storage.put(ns, snap);
+      if (tomb) await this.ctx.storage.delete("tomb:" + code);   // a genuinely newer re-save clears the tombstone
       return Response.json({ ok: true });
     }
 
     if (path.endsWith("/round") && request.method === "DELETE") {
       const b = await request.json<any>().catch(() => ({}));
-      if (b && b.code) { await this.ctx.storage.delete("round:" + String(b.code)); await this.ctx.storage.delete("troom:" + String(b.code)); }
+      if (b && b.code) {
+        const code = String(b.code);
+        // B-02/B-04 — durable tombstone so a delayed client upload can't restore a deleted round. Record the
+        // delete time; a later PUT is accepted only if its snapshot is strictly newer than this tombstone.
+        await this.ctx.storage.put("tomb:" + code, { ts: Date.now() });
+        await this.ctx.storage.delete("round:" + code);
+        await this.ctx.storage.delete("troom:" + code);
+      }
       return Response.json({ ok: true });
     }
 

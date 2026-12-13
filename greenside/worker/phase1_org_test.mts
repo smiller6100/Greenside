@@ -343,6 +343,12 @@ const newAccount = async (env: any) => { const r: any = await (await post(env, "
   // A REAL account (the owner) plays a sandbox outing and a real independent round.
   const testOut: any = await (await post(env, "/api/org/gss-test-club/outing", { name: "Sandbox" }, H(owner))).json();
   const prod: any = await (await post(env, "/api/round", { name: "Real Round" })).json();
+  // B-03 — a managed (outing) round can only attach to a personal account that holds a VERIFIED slot. Set up
+  // registration and have staff claim a slot for the owner, so the sandbox round is a legitimate participation.
+  await post(env, `/api/org/gss-test-club/outing/${testOut.code}/registration`, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 60, collectEmail: "off" } }, H(owner));
+  await post(env, `/api/org/gss-test-club/outing/${testOut.code}/registrations`, { action: "create", kind: "team", teamName: "Aces", golfers: ["Ann Rivera", "Bo Kim", "Cy Patel", "Di Brooks"].map((n) => ({ name: n })), opId: "pa-sandbox-01" }, H(owner));
+  const scj: any = await (await call(env, `/api/org/gss-test-club/outing/${testOut.code}/scoring`, { headers: H(owner) })).json();
+  await post(env, `/api/org/gss-test-club/outing/${testOut.code}/scoring/claim-slot`, { golferId: scj.members[0].golferId, accountId: owner.accountId }, H(owner));
   // Save both to the real account. The server resolves env authoritatively — the client value is ignored.
   await call(env, "/api/account/round", { method: "PUT", headers: { ...H(owner), "content-type": "application/json" }, body: JSON.stringify({ code: testOut.code, endedAt: 1, env: "prod" /* client lies */ }) });
   await call(env, "/api/account/round", { method: "PUT", headers: { ...H(owner), "content-type": "application/json" }, body: JSON.stringify({ code: prod.code, endedAt: 2 }) });

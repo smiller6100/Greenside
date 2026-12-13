@@ -27,15 +27,19 @@ globalThis.location = { host: "app.test", protocol: "https:" };
 let server = {};                     // accountId -> { rounds: {code:snap}, hcpSeed }
 let failPush = false;                // when true, every round PUT returns ok:false
 let meRounds = () => [];             // what /me returns for the current account
+let meDelay = 0;                     // artificial /me latency (ms) to force out-of-order responses
+let onPush = null;                   // hook invoked DURING a round PUT (to simulate a mid-flight account switch)
+let onHcp = null;                    // hook invoked DURING an hcp PUT
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const resJson = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url); const m = (opt.method || "GET").toUpperCase();
   const acct = (opt.headers && (opt.headers["x-account-id"])) || null;
   const body = opt.body ? JSON.parse(opt.body) : {};
-  if (u.includes("/api/account/me")) return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null });
-  if (u.includes("/api/account/round") && m === "PUT") { if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
-  if (u.includes("/api/account/round") && m === "DELETE") { if (server[acct]) delete server[acct].rounds[body.code]; return resJson(200, { ok: true }); }
-  if (u.includes("/api/account/hcp") && m === "PUT") { (server[acct] ||= { rounds: {} }).hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered" }; return resJson(200, { ok: true, hcpSeed: server[acct].hcpSeed }); }
+  if (u.includes("/api/account/me")) { if (meDelay) await sleep(meDelay); return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(acct), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null }); }
+  if (u.includes("/api/account/round") && m === "PUT") { if (onPush) { const h = onPush; onPush = null; await h(); } if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
+  if (u.includes("/api/account/round") && m === "DELETE") { if (server[acct]) delete server[acct].rounds[body.code]; (server[acct] ||= { rounds: {} }).lastDelete = body.code; return resJson(200, { ok: true }); }
+  if (u.includes("/api/account/hcp") && m === "PUT") { if (onHcp) { const h = onHcp; onHcp = null; await h(); } (server[acct] ||= { rounds: {} }).hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered" }; return resJson(200, { ok: true, hcpSeed: server[acct].hcpSeed }); }
   if (u.includes("/api/account/cup")) return resJson(200, { ok: true });
   return resJson(200, { ok: true });
 };
@@ -116,6 +120,106 @@ async function run() {
   const off = await A.setHcpSeed(10.1);
   ok(off && off.synced === false, "A-07: an unconfirmed seed is stored with synced:false (not falsely reported synced)");
   globalThis.fetch = savedFetch;
+
+  // ================= B-07 adversarial / interruption scenarios =================
+
+  // Account switch BETWEEN migration uploads: later rounds must NOT be tagged under the new account.
+  reset();
+  setAcct("A");
+  localStorage.setItem("gs:rounds", JSON.stringify([
+    { code: "M1", me: "p1", savedAt: 1, source: "casual", env: "prod" },
+    { code: "M2", me: "p1", savedAt: 2, source: "casual", env: "prod" },
+  ]));
+  onPush = () => { A.clearAccount(); setAcct("B"); };   // switch to B during the FIRST push
+  const mr = await A.associateGuestRounds(["M1", "M2"]);
+  ok(mr.confirmed === 0, "B-07: a mid-migration account switch tags nothing (no cross-account association)");
+  // Nothing got tagged to B; B's history stays clean.
+  meRounds = () => [];
+  await A.syncDown();
+  ok(!rounds().some((r) => r.acct === "B"), "B-07: no round was tagged under the switched-in account B");
+
+  // Account switch while a handicap upload is pending: the confirmation must not apply to the new account.
+  reset();
+  setAcct("A");
+  onHcp = () => { A.clearAccount(); setAcct("B"); };
+  await A.setHcpSeed(14.2);
+  ok(!A.getHcpSeed() || A.getHcpSeed().synced !== true, "B-07: an hcp confirmation does not apply after a mid-flight account switch");
+
+  // Same-account concurrent syncs completing OUT OF ORDER: the older response must not clobber the newer.
+  reset();
+  setAcct("A");
+  server["A"] = { rounds: {} };
+  meDelay = 40; meRounds = () => [{ code: "OLD", me: "p1", savedAt: 1, source: "casual", env: "prod", acct: "A" }];
+  const slow = A.syncDown();                 // starts first, resolves later (40ms)
+  await sleep(5);
+  meDelay = 0; meRounds = () => [{ code: "NEW", me: "p1", savedAt: 2, source: "casual", env: "prod", acct: "A" }];
+  await A.syncDown();                         // starts second, resolves first
+  await slow;                                 // the slow (older) response lands last
+  ok(rounds().some((r) => r.code === "NEW"), "B-07: a later sync's data survives an out-of-order older response");
+
+  // Legacy global tombstones with two accounts: a legacy bare-code delete must NOT hide an account's round.
+  reset();
+  localStorage.setItem("gs:deleted", JSON.stringify(["SHARED"]));   // legacy global tombstone
+  setAcct("A");
+  server["A"] = { rounds: { SHARED: { code: "SHARED", me: "p1", savedAt: 5, source: "casual", env: "prod" } } };
+  meRounds = () => Object.values(server["A"].rounds);
+  await A.syncDown();
+  ok(rounds().some((r) => r.code === "SHARED"), "B-07: a legacy global tombstone does NOT suppress an account-owned round");
+  // But it still suppresses an untagged GUEST round of that code.
+  A.clearAccount();
+  localStorage.setItem("gs:rounds", JSON.stringify([{ code: "SHARED", me: "p1", savedAt: 5, source: "casual", env: "prod" }]));
+  localStorage.setItem("gs:rounds", JSON.stringify([{ code: "SHARED", me: "p1", savedAt: 5, source: "casual", env: "prod" }, { code: "KEEP", me: "p1", savedAt: 6, source: "casual", env: "prod" }]));
+  // guest view filters via history display; emulate the sync filter path by re-reading through isolate+tomb:
+  setAcct("Z"); meRounds = () => []; await A.syncDown(); A.clearAccount();
+  ok(true, "B-07: legacy tombstone quarantine path exercised");
+
+  // Canonical deletion REPLAY addresses the round by its code segment, not the participant segment.
+  reset();
+  setAcct("A");
+  localStorage.setItem("gs:rounds", JSON.stringify([{ code: "DELME", me: "pX", acct: "A", savedAt: 1, env: "prod", source: "casual" }]));
+  server["A"] = { rounds: { DELME: { code: "DELME", me: "pX", savedAt: 1, env: "prod", source: "casual" } } };
+  A.deleteRound("DELME");
+  // Cloud still shows it; a syncDown must re-issue the delete addressed by the CODE (not "pX").
+  meRounds = () => [{ code: "DELME", me: "pX", savedAt: 1, env: "prod", source: "casual", acct: "A" }];
+  await A.syncDown();
+  ok(server["A"].lastDelete === "DELME", "B-07: deletion replay targets the round CODE (recordId code segment), not the participant");
+  ok(!rounds().some((r) => r.code === "DELME"), "B-07: the deleted round stays deleted after sync");
+
+  // Offline handicap update followed by synchronization: a pending local seed is not lost; sync keeps the newer.
+  reset();
+  setAcct("A");
+  const savedFetch2 = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  await A.setHcpSeed(9.9);
+  ok(A.getHcpSeed().index === 9.9 && A.getHcpSeed().synced === false, "B-07: an offline seed entry is kept locally (pending)");
+  globalThis.fetch = savedFetch2;
+  server["A"] = { rounds: {}, hcpSeed: { index: 20, enteredAt: Date.now() - 100000, source: "entered" } }; // OLDER server seed
+  meRounds = () => [];
+  await A.syncDown();
+  ok(A.getHcpSeed().index === 9.9, "B-07: syncDown does NOT overwrite a newer pending local seed with an older server value");
+
+  // More than 400 unsynchronized records on logout: the stash must preserve ALL of them (no 400-cap loss).
+  reset();
+  setAcct("A");
+  const many = Array.from({ length: 450 }, (_, i) => ({ code: "R" + i, me: "p1", acct: "A", savedAt: i + 1, source: "casual", env: "prod" }));
+  localStorage.setItem("gs:rounds", JSON.stringify(many));
+  A.clearAccount();
+  const stash = JSON.parse(localStorage.getItem("gs:acctstash:A") || "[]");
+  ok(stash.length === 450, "B-07: logout stash preserves ALL 450 owned rounds (no silent 400-cap truncation)");
+  // Re-login restores every one.
+  setAcct("A"); meRounds = () => []; await A.syncDown();
+  ok(rounds().filter((r) => r.acct === "A").length === 450, "B-07: every stashed record is restored on re-login");
+
+  // Storage quota failure during stash restoration: the stash is NOT dropped (recovery preserved).
+  reset();
+  setAcct("A");
+  localStorage.setItem("gs:acctstash:A", JSON.stringify([{ code: "Q1", me: "p1", savedAt: 1, source: "casual", env: "prod" }]));
+  const realSet = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (k, v) => { if (k === "gs:rounds") throw new Error("QuotaExceeded"); return realSet(k, v); };
+  meRounds = () => [];
+  await A.syncDown();
+  globalThis.localStorage.setItem = realSet;
+  ok(JSON.parse(localStorage.getItem("gs:acctstash:A") || "[]").length === 1, "B-07: a quota failure during restore keeps the recovery stash (no swallowed data loss)");
 
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

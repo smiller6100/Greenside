@@ -15,7 +15,10 @@ function bumpSessionGen() { try { localStorage.setItem("gs:sessionGen", String(s
 export function getAccount(): Account | null {
   try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id && a.secret ? a : null; } catch { return null; }
 }
-export function setAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); bumpSessionGen(); } catch { /* */ } }
+// setAccount marks a session BOUNDARY (login/switch) and bumps the generation. A plain profile-field update
+// that is NOT a session change (e.g. a synced display-name) uses writeAccount, which does not bump.
+function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); } catch { /* */ } }
+export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while
@@ -32,10 +35,17 @@ export function clearAccount() {
       if (owned.length) {
         let prior: any[] = [];
         try { prior = JSON.parse(localStorage.getItem(stashKey(a.id)) || "[]"); } catch { prior = []; }
-        // Merge by identity so re-stashing on repeated logouts never duplicates or loses a correction.
-        localStorage.setItem(stashKey(a.id), JSON.stringify(mergeRecords(prior, owned, 400)));
+        // B-06 — stash ALL owned rounds (cap 2000, matching durable retention) so no unsynced record is
+        // dropped. Merge by identity so repeated logouts never duplicate or lose a correction.
+        localStorage.setItem(stashKey(a.id), JSON.stringify(mergeRecords(prior, owned, 2000)));
       }
       try { const seed = localStorage.getItem("gs:hcpSeed"); if (seed) localStorage.setItem(seedStashKey(a.id), seed); } catch { /* */ }
+      // B-01 — stash this account's cups too; the signed-out device shows only guest cups.
+      try {
+        const cups = loadLocalCups(); const ownedCups = cups.filter((c) => c && c.acct === a.id);
+        if (ownedCups.length) { let pc: any[] = []; try { pc = JSON.parse(localStorage.getItem(cupStashKey(a.id)) || "[]"); } catch { pc = []; } localStorage.setItem(cupStashKey(a.id), JSON.stringify(mergeCups(pc, ownedCups))); }
+        saveLocalCups(guestCupsOnly(cups));
+      } catch { /* */ }
     }
     saveLocalRounds(guestRoundsOnly(all));                    // visible list = untagged guest play only
   } catch { /* */ }
@@ -57,13 +67,26 @@ export async function setHcpSeed(index: number): Promise<HcpSeed | null> {
   if (index == null || typeof index !== "number" || !isFinite(index) || index < -10 || index > 54) return null;
   const seed: HcpSeed = { index: Math.round(index * 10) / 10, enteredAt: Date.now(), source: "entered", synced: false };
   try { localStorage.setItem("gs:hcpSeed", JSON.stringify(seed)); } catch { /* */ }
-  if (getAccount()) {
+  const ctx = opCtx();
+  if (ctx) {
     try {
-      const r = await fetch("/api/account/hcp", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ index: seed.index }) });
-      if (r.ok) { let ok = true; try { const d = await r.json(); ok = d && d.ok !== false; } catch { /* body optional */ } if (ok) { seed.synced = true; try { localStorage.setItem("gs:hcpSeed", JSON.stringify(seed)); } catch { /* */ } } }
+      const r = await fetch("/api/account/hcp", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ index: seed.index }) });
+      // B-01/B-05 — apply the confirmation ONLY if the session is unchanged, and adopt the SERVER's seed +
+      // date (not a locally-invented ack date). An older response can't overwrite a newer pending local seed.
+      if (ctxValid(ctx) && r.ok) {
+        const d = await r.json().catch(() => null);
+        if (d && d.ok !== false) {
+          const cur = getHcpSeed();
+          const confirmed: HcpSeed = d.hcpSeed ? { ...d.hcpSeed, synced: true } : { ...seed, synced: true };
+          if (!cur || cur.synced === false || (cur.enteredAt || 0) <= (confirmed.enteredAt || 0)) {
+            try { localStorage.setItem("gs:hcpSeed", JSON.stringify(confirmed)); } catch { /* */ }
+            return confirmed;
+          }
+        }
+      }
     } catch { /* stays synced:false — a later syncDown or re-entry reconciles */ }
   }
-  return seed;
+  return getHcpSeed() || seed;
 }
 // Count of untagged guest CASUAL rounds this device could associate with the current account (for the
 // explicit migration prompt). 0 when signed out.
@@ -87,7 +110,8 @@ export function pendingMigrationCount(): number { const a = getAccount(); return
 // list for safe retry. `codes` selects which candidates to migrate (omit = all candidates). Never called
 // automatically. Returns { confirmed, pending } so the UI can report an accurate result, not an optimistic one.
 export async function associateGuestRounds(codes?: string[]): Promise<{ confirmed: number; pending: number }> {
-  const a = getAccount(); if (!a) return { confirmed: 0, pending: 0 };
+  const ctx = opCtx(); if (!ctx) return { confirmed: 0, pending: 0 };            // B-01 capture immutable context
+  const a = { id: ctx.id };
   const cands = unassociatedGuestCasual(loadLocalRounds());
   const want = codes && codes.length ? new Set(codes) : new Set(cands.map((r) => r.code));
   // Include any previously-pending rounds so an interrupted run resumes.
@@ -98,14 +122,17 @@ export async function associateGuestRounds(codes?: string[]): Promise<{ confirme
   let confirmed = 0;
   const stillPending: string[] = [];
   for (const r of targets) {
-    const ok = await pushRoundConfirmed({ ...r, acct: a.id });                      // await durable persistence
-    if (ok) {
-      // Re-read each iteration — another tab/sync may have changed the list — and tag ONLY on confirmation.
-      const cur = loadLocalRounds();
+    // B-01 — before and after each push, require the SAME account+session. A mid-migration switch stops the
+    // run immediately; the rest stay pending for a safe retry under the correct account. Never tag under a
+    // different account.
+    if (!ctxValid(ctx)) { stillPending.push(r.code); continue; }
+    const ok = await pushRoundConfirmed({ ...r, acct: a.id }, ctx);               // fixed-context durable push
+    if (ok && ctxValid(ctx)) {
+      const cur = loadLocalRounds();                                              // re-read; tag ONLY on confirmation
       saveLocalRounds(cur.map((x) => (x && x.code === r.code ? { ...x, acct: a.id } : x)));
       confirmed++;
     } else {
-      stillPending.push(r.code);                                                   // preserve local; retry later
+      stillPending.push(r.code);                                                  // preserve local; retry later
     }
   }
   savePending(a.id, stillPending);
@@ -115,35 +142,55 @@ export function authHeaders(): Record<string, string> {
   const a = getAccount(); return a ? { "x-account-id": a.id, "x-account-secret": a.secret } : {};
 }
 
+// B-01 — an immutable per-operation context: the account id + secret + session generation captured at the
+// START of an async account operation. Every network call in that operation authenticates with THESE
+// captured credentials (never the live current account), and nothing is applied locally unless the context
+// is still valid when the response returns. This prevents a mid-flight account switch (or relogin) from
+// sending a later record under the wrong account or applying a stale response to a different session.
+type OpCtx = { id: string; secret: string; gen: number };
+function opCtx(): OpCtx | null { const a = getAccount(); return a ? { id: a.id, secret: a.secret, gen: sessionGen() } : null; }
+function headersFor(ctx: OpCtx): Record<string, string> { return { "x-account-id": ctx.id, "x-account-secret": ctx.secret }; }
+// Still the same account AND the same session that started the operation.
+function ctxValid(ctx: OpCtx | null): boolean { return !!ctx && sessionGen() === ctx.gen && getAccount()?.id === ctx.id; }
+
+// B-01 — stale same-account sync guard. Each syncDown takes the next sequence number; a response only
+// applies if no LATER syncDown has since started, so an older in-flight response can't clobber newer data.
+let syncSeq = 0; let lastAppliedSync = 0;
+
 function loadLocalRounds(): any[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 function saveLocalRounds(rs: any[]) { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); } catch { /* */ } }
+// B-06 — a write that REPORTS success/failure instead of swallowing it, so a quota/serialization failure is
+// never mistaken for durable preservation (callers keep a recovery stash until a write is confirmed).
+function saveLocalRoundsSafe(rs: any[]): boolean { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); return true; } catch { return false; } }
 
-// A-02/A-04 — deleted-round tombstones, scoped PER ACCOUNT and keyed by canonical recordId (not a bare
-// code). A tombstone for account A can never suppress a round under account B, and the guest bucket is
-// separate again. Legacy global `gs:deleted` (bare codes) is still honoured on read as a fallback so an
-// older delete isn't forgotten, but new tombstones are written to the scoped, identity-keyed store.
+// A-02/A-04/B-04 — deleted-round tombstones, scoped PER ACCOUNT and keyed by canonical recordId. A tombstone
+// for account A can never suppress account B's round, and the guest bucket is separate. The LEGACY global
+// `gs:deleted` list (bare codes, pre-Package-A) is quarantined: because we can't know which account deleted
+// those, we apply them ONLY to untagged guest rounds — never to an account-owned round (which would risk
+// hiding another account's legitimate history).
 function tombKey(): string { const a = getAccount(); return a ? "gs:deleted:" + a.id : "gs:deleted:guest"; }
-function loadTombstones(): string[] {
-  let scoped: string[] = []; let legacy: string[] = [];
-  try { scoped = JSON.parse(localStorage.getItem(tombKey()) || "[]"); } catch { /* */ }
-  try { legacy = JSON.parse(localStorage.getItem("gs:deleted") || "[]"); } catch { /* */ }
-  return Array.from(new Set([...(scoped || []), ...(legacy || [])]));
-}
+function loadScopedTombstones(): string[] { try { return JSON.parse(localStorage.getItem(tombKey()) || "[]"); } catch { return []; } }
+function loadLegacyTombstones(): string[] { try { return JSON.parse(localStorage.getItem("gs:deleted") || "[]"); } catch { return []; } }
 function addTombstone(idOrCode: string) {
   try { const k = tombKey(); const t = JSON.parse(localStorage.getItem(k) || "[]"); if (!t.includes(idOrCode)) { t.push(idOrCode); localStorage.setItem(k, JSON.stringify(t.slice(-400))); } } catch { /* */ }
 }
-// A tombstone matches a record by its canonical recordId OR its bare code (covers legacy code-only entries).
-function isTombstoned(r: any, tomb: string[]): boolean {
-  const set = new Set(tomb);
-  return set.has(recordId(r)) || (r && r.code != null && set.has(String(r.code)));
+// recordId is `env:code:participant`; the CODE is the MIDDLE segment. (A bare legacy entry is the code itself.)
+function codeOfTomb(t: string): string { const parts = String(t).split(":"); return parts.length >= 3 ? parts[1] : String(t); }
+// A scoped tombstone matches by canonical recordId or by bare code; a legacy (quarantined) tombstone matches
+// a GUEST (untagged) round only.
+function isTombstoned(r: any, scoped: Set<string>, legacy: Set<string>): boolean {
+  if (scoped.has(recordId(r)) || (r && r.code != null && scoped.has(String(r.code)))) return true;
+  if (r && !r.acct && r.code != null && legacy.has(String(r.code))) return true;   // legacy applies to guest rounds only
+  return false;
 }
 export function deleteRound(code: string) {
+  const ctx = opCtx();
   const all = loadLocalRounds();
   const target = all.find((r) => r && r.code === code);
   addTombstone(target ? recordId(target) : code);
   if (target) addTombstone(String(code));  // also tombstone the bare code for cross-store safety
   saveLocalRounds(all.filter((r) => r && r.code !== code));
-  if (getAccount()) fetch("/api/account/round", { method: "DELETE", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
+  if (ctx) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
 }
 
 // Package A — revision-safe, identity-keyed merge (recordId + authoritative revision; an older snapshot
@@ -168,13 +215,15 @@ export function pushRound(snap: any) {
   if (!getAccount() || !snap || !snap.code) return;
   fetch("/api/account/round", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(snap) }).catch(() => {});
 }
-// A-05/A-07 — push and AWAIT durable confirmation. Returns true only when the server acknowledges the write
-// (HTTP ok and, when present, a truthy {ok}). Callers that must not claim success until data is persisted
-// use this instead of the fire-and-forget pushRound.
-export async function pushRoundConfirmed(snap: any): Promise<boolean> {
-  if (!getAccount() || !snap || !snap.code) return false;
+// A-05/A-07/B-01 — push and AWAIT durable confirmation, under a fixed operation context. Authenticates with
+// the CAPTURED credentials (never the live account) and confirms the context is still valid when the
+// response lands, so a mid-flight account switch can never persist a record under the wrong account or be
+// mistaken for success. Returns true only when the server acknowledges AND the context still holds.
+export async function pushRoundConfirmed(snap: any, ctx: OpCtx | null = opCtx()): Promise<boolean> {
+  if (!ctx || !snap || !snap.code) return false;
   try {
-    const r = await fetch("/api/account/round", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(snap) });
+    const r = await fetch("/api/account/round", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify(snap) });
+    if (!ctxValid(ctx)) return false;           // account/session changed mid-flight — do not treat as success
     if (!r.ok) return false;
     try { const d = await r.json(); return d && d.ok !== false; } catch { return true; } // ok status, body optional
   } catch { return false; }
@@ -184,14 +233,20 @@ export async function pushRoundConfirmed(snap: any): Promise<boolean> {
 // across devices. Each entry: { code, name, ts }.
 function loadLocalCups(): any[] { try { return JSON.parse(localStorage.getItem("gs:cups") || "[]"); } catch { return []; } }
 function saveLocalCups(cs: any[]) { try { localStorage.setItem("gs:cups", JSON.stringify(cs.slice(0, 60))); } catch { /* */ } }
+// B-01 — cup account-scoping, symmetric to rounds. An account-owned cup carries `acct`; an untagged cup is
+// guest participation. Isolation keeps THIS account's cups + guest cups and drops any other account's; the
+// guest cups are preserved separately so legitimate guest participation survives a sign-out.
+function cupStashKey(id: string) { return "gs:cupstash:" + id; }
+function guestCupsOnly(cs: any[]): any[] { return (cs || []).filter((c) => c && !c.acct); }
+function isolateCupsForAccount(cs: any[], id: string): any[] { return (cs || []).filter((c) => c && (!c.acct || c.acct === id)); }
 
 export function addAccountCup(code: string, name: string) {
-  if (!getAccount() || !code) return;
-  fetch("/api/account/cup", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
+  const ctx = opCtx(); if (!ctx || !code) return;                               // B-01 fixed-context write
+  fetch("/api/account/cup", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code, name }) }).catch(() => {});
 }
 export function removeAccountCup(code: string) {
-  if (!getAccount() || !code) return;
-  fetch("/api/account/cup", { method: "DELETE", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
+  const ctx = opCtx(); if (!ctx || !code) return;
+  fetch("/api/account/cup", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
 }
 
 // Merge cloud cups into the local list (newest ts per code wins), write back, and push up any the
@@ -201,7 +256,7 @@ function mergeCups(local: any[], cloud: any[]): any[] {
   for (const c of [...(cloud || []), ...(local || [])]) {
     if (!c || !c.code) continue;
     const cur = map[c.code];
-    if (!cur || (c.ts || 0) >= (cur.ts || 0)) map[c.code] = { code: String(c.code), name: c.name || cur?.name || "Ryder Cup", ts: c.ts || cur?.ts || Date.now() };
+    if (!cur || (c.ts || 0) >= (cur.ts || 0)) map[c.code] = { code: String(c.code), name: c.name || cur?.name || "Ryder Cup", ts: c.ts || cur?.ts || Date.now(), acct: c.acct ?? cur?.acct };
   }
   return Object.values(map).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
 }
@@ -212,34 +267,38 @@ function mergeCups(local: any[], cloud: any[]): any[] {
 // are never auto-uploaded (that is an explicit, confirmed choice via associateGuestRounds);
 // (3) STALE-RESPONSE GUARD — if the account changed while the request was in flight, discard the response.
 export async function syncDown(): Promise<{ name: string; friends: any[] } | null> {
-  const a = getAccount(); if (!a) return null;
-  const myId = a.id;
-  const gen = sessionGen();                                                     // A-02 capture generation
-  // A-02 — restore any rounds/seed stashed on a prior logout of THIS account BEFORE merging, so nothing
-  // unsynced is lost and nothing from another account leaks in (the stash is per-account).
+  const ctx = opCtx(); if (!ctx) return null;
+  const myId = ctx.id;
+  const mySeq = ++syncSeq;                                                      // B-01 claim a sequence number
+  // A-02/B-06 — restore any rounds/seed stashed on a prior logout of THIS account BEFORE merging. The stash
+  // is removed ONLY after the restored data is confirmed written back (so an interrupted/failed restore
+  // can't lose it), and a quota/write failure keeps the stash in place.
   try {
     const stash = JSON.parse(localStorage.getItem(stashKey(myId)) || "[]");
     if (stash && stash.length) {
-      saveLocalRounds(mergeRecords(loadLocalRounds(), stash.map((x: any) => ({ ...x, acct: myId })), 2000));
-      localStorage.removeItem(stashKey(myId));
+      const restored = mergeRecords(loadLocalRounds(), stash.map((x: any) => ({ ...x, acct: myId })), 2000);
+      if (saveLocalRoundsSafe(restored)) {                                      // only drop the stash on a confirmed write
+        const after = loadLocalRounds();
+        if (stash.every((s: any) => after.some((r: any) => recordId(r) === recordId({ ...s, acct: myId })))) localStorage.removeItem(stashKey(myId));
+      }
     }
-    if (!localStorage.getItem("gs:hcpSeed")) { const ss = localStorage.getItem(seedStashKey(myId)); if (ss) localStorage.setItem("gs:hcpSeed", ss); }
+    const curSeed = getHcpSeed();
+    if (!curSeed) { const ss = localStorage.getItem(seedStashKey(myId)); if (ss) localStorage.setItem("gs:hcpSeed", ss); }
     localStorage.removeItem(seedStashKey(myId));
-  } catch { /* */ }
+  } catch { /* keep stash on any failure */ }
   try {
-    const r = await fetch("/api/account/me", { headers: authHeaders() });
+    const r = await fetch("/api/account/me", { headers: headersFor(ctx) });
     if (!r.ok) return null;
     const d = await r.json();
-    // A-02 — discard if the session changed mid-flight (switch OR relogin), not just a different id.
-    if (sessionGen() !== gen || getAccount()?.id !== myId) return null;
-    const tomb = loadTombstones();
+    // B-01 — discard if the session changed mid-flight (switch/relogin) OR a LATER syncDown already applied.
+    if (!ctxValid(ctx) || mySeq < lastAppliedSync) return null;
+    lastAppliedSync = mySeq;
+    const scoped = new Set(loadScopedTombstones()); const legacy = new Set(loadLegacyTombstones());
     const localIso = isolateForAccount(loadLocalRounds(), myId);               // drop other-account rounds
     const cloud = (d.rounds || []).map((x: any) => ({ ...x, acct: myId }));    // cloud rounds belong to this account
-    // A-08 — retain generously (2000) so a long history is never silently truncated by the merge cap.
-    const merged = mergeRecords(localIso, cloud, 2000).filter((rr: any) => !isTombstoned(rr, tomb));
-    saveLocalRounds(merged);
-    // A-04 — compare by canonical recordId (not bare code) and respect authority: push this account's round
-    // only when the cloud lacks it or ours is a strictly higher authority/revision.
+    const merged = mergeRecords(localIso, cloud, 2000).filter((rr: any) => !isTombstoned(rr, scoped, legacy));
+    saveLocalRoundsSafe(merged);
+    // A-04 — compare by canonical recordId and respect authority; push only strictly-higher local records.
     const cloudById: Record<string, any> = Object.fromEntries((d.rounds || []).map((x: any) => [recordId({ ...x, acct: myId }), x]));
     const cloudCodes = new Set((d.rounds || []).map((x: any) => String(x.code)));
     for (const rr of merged) {
@@ -247,18 +306,31 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
       const c = cloudById[recordId(rr)];
       const higher = !c || authorityTier(rr) > authorityTier({ ...c, acct: myId }) ||
         (authorityTier(rr) === authorityTier({ ...c, acct: myId }) && revisionOf(rr) > revisionOf(c));
-      if (higher) pushRound(rr);
+      if (higher) pushRoundConfirmed(rr, ctx);                                 // B-01 fixed-context push
     }
-    // Re-send deletes for any tombstoned round the cloud still has (code-addressed, as the API expects).
-    for (const t of tomb) { const code = String(t).split(":").pop() || t; if (cloudCodes.has(String(code)) || cloudCodes.has(t)) fetch("/api/account/round", { method: "DELETE", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code: cloudCodes.has(t) ? t : code }) }).catch(() => {}); }
-    // A-02 — cups: pull the cloud list and merge for display; DO NOT auto-associate this device's local cups
-    // with the account (membership is joined explicitly via addAccountCup, mirroring the no-auto rule for rounds).
-    const mergedCups = mergeCups(loadLocalCups(), d.cups || []);
-    saveLocalCups(mergedCups);
-    // Sync the account's handicap seed to this device (account data; server value is authoritative + synced).
-    try { if (d.hcpSeed) localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true })); else if (!getHcpSeed()?.synced) localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }
-    if (d.name && d.name !== a.name) setAccount({ ...a, name: d.name });
-    return { name: d.name || a.name, friends: d.friends || [] };
+    // B-04 — re-send deletes for any tombstoned round the cloud still has, addressed by the CODE segment of
+    // the recordId (parts[1]) — not split(':').pop(), which is the participant segment.
+    for (const t of [...scoped, ...legacy]) { const code = codeOfTomb(t); if (cloudCodes.has(code)) fetch("/api/account/round", { method: "DELETE", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {}); }
+    // A-02/B-01 — cups: isolate to THIS account (drop any other account's local cups; keep guest cups),
+    // tag the cloud cups as account-owned, merge for display; DO NOT auto-associate this device's cups.
+    const cupStash = (() => { try { return JSON.parse(localStorage.getItem(cupStashKey(myId)) || "[]"); } catch { return []; } })();
+    const localCupsIso = isolateCupsForAccount(loadLocalCups(), myId);
+    const cloudCups = (d.cups || []).map((c: any) => ({ ...c, acct: myId }));
+    saveLocalCups(mergeCups(mergeCups(localCupsIso, cupStash), cloudCups));
+    try { localStorage.removeItem(cupStashKey(myId)); } catch { /* */ }
+    // B-05 — seed reconciliation: the server value wins ONLY when it is not older than a pending local seed.
+    // A pending local entry (synced:false) newer than the server's is preserved, never silently discarded.
+    try {
+      const local = getHcpSeed();
+      if (d.hcpSeed) {
+        const serverNewer = !local || (local.synced !== false) || (d.hcpSeed.enteredAt || 0) >= (local.enteredAt || 0);
+        if (serverNewer) localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true }));
+      } else if (local && local.synced !== false) {
+        localStorage.removeItem("gs:hcpSeed");                                 // server cleared it; keep a pending local seed
+      }
+    } catch { /* */ }
+    if (d.name && d.name !== (getAccount()?.name)) { const cur = getAccount(); if (cur) writeAccount({ ...cur, name: d.name }); }  // not a session change — don't bump generation
+    return { name: d.name || getAccount()?.name || "", friends: d.friends || [] };
   } catch { return null; }
 }
 
@@ -351,9 +423,9 @@ export async function rotateSecret(): Promise<{ ok: boolean; error?: string }> {
 }
 
 export async function setAccountName(name: string) {
-  const a = getAccount(); if (!a) return;
-  setAccount({ ...a, name });
-  try { await fetch("/api/account/name", { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ name }) }); } catch { /* */ }
+  const ctx = opCtx(); if (!ctx) return;
+  const cur = getAccount(); if (cur) writeAccount({ ...cur, name });            // a name edit is not a session change
+  try { await fetch("/api/account/name", { method: "POST", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ name }) }); } catch { /* */ }
 }
 
 export async function addFriend(id: string, name: string): Promise<any[]> {

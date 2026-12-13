@@ -44,10 +44,13 @@ const DEMO_COURSE = {
 function wsUrl(code: string) { return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/cup/" + code; }
 function parseCup(): string | null { const m = location.hash.match(/#\/cup\/([A-Za-z0-9]+)/); return m ? m[1].toUpperCase() : null; }
 
-type MyCup = { code: string; name: string; ts?: number };
+type MyCup = { code: string; name: string; ts?: number; acct?: string };
 function getMyCups(): MyCup[] { try { return JSON.parse(localStorage.getItem("gs:cups") || "[]"); } catch { return []; } }
 function addMyCup(code: string, name: string) {
-  try { const list = getMyCups().filter((c) => c.code !== code); list.unshift({ code, name, ts: Date.now() }); localStorage.setItem("gs:cups", JSON.stringify(list.slice(0, 40))); } catch { /* */ }
+  // B-01 — tag the cup with the current account so it isolates correctly on account switch / sign-out
+  // (an untagged cup is guest participation). Mirrored to the account so it follows the login across devices.
+  const acct = getAccount()?.id;
+  try { const list = getMyCups().filter((c) => c.code !== code); list.unshift({ code, name, ts: Date.now(), ...(acct ? { acct } : {}) }); localStorage.setItem("gs:cups", JSON.stringify(list.slice(0, 40))); } catch { /* */ }
   addAccountCup(code, name); // mirror to the account so it follows the login across devices
 }
 function forgetMyCup(code: string) {

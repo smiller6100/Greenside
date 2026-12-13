@@ -1629,32 +1629,41 @@ export default {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const snap = await request.json<any>().catch(() => null);
       if (!snap || !snap.code) return Response.json({ ok: false });
-      // A-03 — this is the CLIENT write path; it is NOT the authoritative managed-result writer. Resolve the
-      // round's truth server-side from the GolfRound DO and NEVER trust the client's env/source/revision/
-      // lifecycle/participant. (1) environment → sandbox goes to a history namespace stats/handicaps never
-      // read; an unresolved code (offline/legacy) is treated as prod so offline round-saving still works.
-      // (2) managed vs casual → a managed (outing/org) round written through here is stored as a NON-
-      // authoritative participation snapshot (no server revision, provisional flag), so the authoritative
-      // managed projection always outranks it on merge. (3) a retired/cancelled round is NOT resurrected.
-      let roundEnv = "prod"; let managed = false; let serverEventId: any = undefined; let retired = false;
+      // A-03 / B-02 / B-03 — the CLIENT write path; NEVER the authoritative managed-result writer. Resolve
+      // the round's truth server-side and never trust the client's env/source/lifecycle/revision/participant.
+      //  (1) env: sandbox goes to a namespace stats/handicaps never read.
+      //  (2) managed vs casual: a managed round is stored as a NON-authoritative participation snapshot
+      //      (no server rev, provisional) AND only when THIS account is a verified Phase A participant
+      //      (holds a claimed slot). An unverified managed association is REFUSED — the golfer keeps their
+      //      local record and can retry once their claim is established.
+      //  (3) a retired round is NOT resurrected.
+      //  (4) a TRANSIENT lookup failure (DO unreachable) must NOT reclassify a managed/sandbox round as
+      //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
+      //      resolution is treated as a legitimate offline/manual casual round.
+      let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined;
+      let resolved = false, retired = false;
       try {
-        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/");
-        if (rr.status === 410) retired = true;                       // retired/reset — terminal, do not resurrect
-        else { const rs: any = await rr.json(); if (rs) { if (rs.env === "test") roundEnv = "test"; managed = !!(rs.orgId || rs.outing); if (rs.eventId != null) serverEventId = rs.eventId; } }
-      } catch { /* unresolved ⇒ prod/legacy casual */ }
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/reg/acct-resolve", { headers: { "x-account": a.id } });
+        if (rr.status === 410) { retired = true; resolved = true; }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; if (rs.eventId != null) serverEventId = rs.eventId; } }
+      } catch { /* transient — leave resolved=false */ }
       if (retired) return Response.json({ ok: false, error: "retired" });
-      // Strip ALL client-supplied authoritative fields on this path — a client can never mint a server
-      // revision or set a managed lifecycle.
+      // B-03 — distinguish a plausibly-MANAGED round from an ordinary casual one by the client's own markers.
+      // We never TRUST these for authority, but their presence means resolution is REQUIRED: a managed/sandbox
+      // round must not be downgraded to prod casual on a transient failure. A hint-less casual round (the
+      // common case) still saves when the resolver is briefly unreachable, so personal play is never blocked.
+      const looksManaged = !!(snap.source && snap.source !== "casual") || snap.eventId != null || snap.orgId != null || snap.outing === true;
+      if (!resolved) {
+        if (looksManaged) return Response.json({ ok: false, error: "defer", retryable: true }, { status: 503 });
+        managed = false; roundEnv = "prod";       // unresolved + no managed markers ⇒ legitimate casual round
+      }
+      // B-03 — refuse to attach an unverified managed participation to a personal account.
+      if (managed && !owns) return Response.json({ ok: false, error: "unverified-managed", retryable: true }, { status: 409 });
+      // Strip ALL client-supplied authoritative fields — a client can never mint a server revision/lifecycle.
       delete snap.rev; delete snap.lifecycle; delete snap.authoritative;
       snap.env = roundEnv;
-      if (managed) {
-        snap.source = "outing";                                      // server-resolved, not client-claimed
-        snap.provisional = true;                                     // non-authoritative participation copy
-        if (serverEventId !== undefined) snap.eventId = serverEventId;
-      } else {
-        snap.source = "casual";                                      // a casual code can't masquerade as managed
-        delete snap.provisional;
-      }
+      if (managed) { snap.source = "outing"; snap.provisional = true; if (serverEventId !== undefined) snap.eventId = serverEventId; }
+      else { snap.source = "casual"; delete snap.provisional; }
       const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
       return new Response(r.body, { status: r.status });
     }
