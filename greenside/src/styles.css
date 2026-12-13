@@ -2097,3 +2097,28 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* R2-F6 — group-size selector in the scoring panel */
 .sa-gsize { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--mut); }
 .sa-gsize select { font: inherit; font-size: 13px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+
+/* Package A — unified History screen */
+.hist-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.hist-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.06); border: 1px solid rgba(15,90,55,.18); border-radius: 999px; padding: 7px 13px; cursor: pointer; transition: .15s; }
+.hist-chip.on { background: var(--pine); color: #fff; border-color: var(--pine); }
+.hist-n { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(0,0,0,.12); font-size: 11px; }
+.hist-chip.on .hist-n { background: rgba(255,255,255,.25); }
+.hist-list { display: flex; flex-direction: column; gap: 10px; }
+.hist-row { display: flex; align-items: stretch; gap: 8px; }
+.hist-main { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; padding: 12px 14px; cursor: pointer; color: #11231a; transition: .15s; }
+.hist-main:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
+.hist-row-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.hist-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #5a6b61; }
+.hist-badge { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.07); border-radius: 999px; padding: 2px 8px; }
+.hist-badge.t-cup { color: #8a6000; background: rgba(176,122,0,.1); }
+.hist-badge.t-outing, .hist-badge.t-league { color: #1b5e8a; background: rgba(27,94,138,.1); }
+.hist-row-r { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.hist-res { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
+.hist-res b { font-size: 17px; color: #11231a; }
+.hist-res em { font-style: normal; font-size: 12px; color: #5a6b61; }
+.hist-hide { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; border: 1px solid rgba(15,90,55,.14); border-radius: 12px; background: #fff; color: #7a8a80; cursor: pointer; }
+.hist-hide:hover { color: var(--pine); border-color: rgba(15,90,55,.3); }
+.hist-empty { text-align: center; color: #5a6b61; padding: 30px 10px; }
+.hist-empty svg { color: #b0bdb4; margin-bottom: 8px; }

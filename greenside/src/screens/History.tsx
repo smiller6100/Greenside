@@ -1,0 +1,118 @@
+import { useMemo, useState, useEffect, useRef } from "react";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff } from "lucide-react";
+import { getAccount, syncDown } from "../lib/account";
+import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, type RoundRecord } from "../lib/history";
+
+// Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
+// when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
+// fabricated individual results. Available to guests too (device rounds) — no sign-in wall to see your
+// own play.
+
+type Filter = "all" | "casual" | "outing" | "league" | "cup";
+
+function loadRounds(): RoundRecord[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
+function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); } catch { /* */ } }
+
+// A compact, HONEST result for a row: individual rounds show gross vs par when computable; scramble shows
+// "Team round"; an unfinished round shows "In progress". Never fabricates an individual score for a team ball.
+function rowResult(r: RoundRecord): { label: string; sub?: string } {
+  if (!isIndividualEligible(r)) return { label: "Team round" };
+  if (!isFinalized(r)) return { label: "In progress" };
+  try {
+    const sc = (r.scores || {})[String(r.me)] || {};
+    const holes: any[] = Array.isArray(r.course) ? r.course : [];
+    let gross = 0, par = 0, played = 0;
+    for (const h of holes) {
+      const s = sc[h.num] ?? sc[String(h.num)];
+      if (s != null && s !== "") { gross += Number(s) || 0; par += Number(h.par) || 0; played++; }
+    }
+    if (!played) return { label: "Finished" };
+    const toPar = gross - par;
+    return { label: String(gross), sub: toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E" };
+  } catch { return { label: "Finished" }; }
+}
+
+const typeIcon = (s: string) => (s === "cup" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
+const typeLabel = (s: string) => (s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : "Casual");
+
+export default function History() {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [syncing, setSyncing] = useState(() => !!getAccount());
+  const [rev, setRev] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!getAccount()) { setSyncing(false); return; }
+    let done = false;
+    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setRev((v) => v + 1); });
+  }, []);
+
+  const all = useMemo(() => historyForDisplay(loadRounds(), "prod"), [rev]);
+  const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => sourceOf(r) === filter)), [all, filter]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: all.length, casual: 0, outing: 0, league: 0, cup: 0 };
+    for (const r of all) c[sourceOf(r)] = (c[sourceOf(r)] || 0) + 1;
+    return c;
+  }, [all]);
+
+  const hide = (r: RoundRecord) => {
+    // Personal-history hide — does NOT delete the authoritative competition record.
+    const next = loadRounds().map((x) => (x.code === r.code && String(x.me) === String(r.me) ? { ...x, hidden: true } : x));
+    saveRounds(next); setRev((v) => v + 1);
+  };
+  const open = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
+  const goHome = () => { location.hash = ""; };
+
+  const chips: Filter[] = ["all", "casual", "outing", "league", "cup"];
+
+  return (
+    <div className="gs"><div className="frame home">
+      <header className="dash-head">
+        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
+        <h2>History</h2><span />
+      </header>
+      <div className="panel">
+        <div className="hist-filters">
+          {chips.map((f) => ((f === "all" || counts[f] > 0) && (
+            <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} onClick={() => setFilter(f)}>
+              {f === "all" ? "All" : typeLabel(f)}{counts[f] ? <span className="hist-n">{counts[f]}</span> : null}
+            </button>
+          )))}
+        </div>
+
+        {syncing && all.length === 0 ? (
+          <p className="hint left">Loading your rounds…</p>
+        ) : rounds.length === 0 ? (
+          <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet — play a round and it shows up here." : "No rounds of this type yet."}</p></div>
+        ) : (
+          <div className="hist-list">
+            {rounds.map((r) => {
+              const res = rowResult(r);
+              const s = sourceOf(r);
+              return (
+                <div key={r.code + ":" + r.me} className="hist-row">
+                  <button className="hist-main" onClick={() => open(r)}>
+                    <span className="hist-row-l">
+                      <span className="hist-name">{r.name || r.courseName || "Round"}</span>
+                      <span className="hist-meta">
+                        <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
+                        {r.courseName ? <span className="hist-course">{r.courseName}</span> : null}
+                        {r.savedAt ? <span className="hist-date">{new Date(r.rev || r.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span> : null}
+                      </span>
+                    </span>
+                    <span className="hist-row-r">
+                      <span className="hist-res"><b>{res.label}</b>{res.sub ? <em>{res.sub}</em> : null}</span>
+                      <ChevronRight size={18} />
+                    </span>
+                  </button>
+                  <button className="hist-hide" title="Hide from my history" onClick={() => hide(r)}><EyeOff size={14} /></button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Hiding a round removes it from your history only — it never changes a competition's official record.</p>
+      </div>
+    </div></div>
+  );
+}
