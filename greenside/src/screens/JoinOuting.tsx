@@ -23,6 +23,7 @@ export default function JoinOuting() {
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
   const [walkupMsg, setWalkupMsg] = useState<string | null>(null);
+  const [dupConfirm, setDupConfirm] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const signedIn = !!getAccount();
@@ -58,19 +59,21 @@ export default function JoinOuting() {
   const pick = (m: M) => { if (info && m.group != null) location.hash = `#/gci/${info.orgId}/${info.pub}/${m.group}`; };
 
   // D5 — no candidate slot fit. Offer a walk-up per the staff-configured mode.
-  const walkup = async () => {
+  const walkup = async (confirm = false) => {
     if (!info) return;
     const name = q.trim();
     if (name.length < 2) return;
-    setBusy(true);
+    setBusy(true); setDupConfirm(false);
     try {
-      const r = await fetch(`/api/reg/walkup`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: info.orgId, pub: info.pub, name }) });
+      const r = await fetch(`/api/reg/walkup`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: info.orgId, pub: info.pub, name, confirm }) });
       const d: any = await r.json().catch(() => ({}));
       if (!mounted.current) return;
       if (d.ok && d.pending) setWalkupMsg("Request sent. A staff member will approve you shortly — then search your name again to join your group.");
+      else if (d.ok && d.status === "registered" && d.group != null) { location.hash = `#/gci/${info.orgId}/${info.pub}/${d.group}`; } // seated — straight to check-in
+      else if (d.ok && d.status === "registered") setWalkupMsg("You're added to the outing. See the starter for your group, then search your name here to check in.");
       else if (d.ok && d.status === "waitlisted") setWalkupMsg("You're on the waitlist — the pro shop will seat you if a spot opens. Check back with the starter.");
-      else if (d.ok) setWalkupMsg("You're added to the outing. See the starter or pro shop for your group, then search your name to check in.");
-      else setWalkupMsg(d.error === "duplicate" ? "That name is already in this outing — try searching for it above." : "Couldn't add you just now. Please see the pro shop.");
+      else if (d.needsConfirm) setDupConfirm(true);
+      else setWalkupMsg("Couldn't add you just now. Please see the pro shop.");
     } catch { if (mounted.current) setWalkupMsg("Couldn't add you just now. Please see the pro shop."); } finally { if (mounted.current) setBusy(false); }
   };
 
@@ -105,12 +108,19 @@ export default function JoinOuting() {
             ))}
           </div>
         )}
-        {searched && matches && matches.length === 0 && !walkupMsg && (
+        {searched && matches && matches.length === 0 && !walkupMsg && !dupConfirm && (
           <div className="join-walkup">
             <p className="gci-notice">No match for "{q.trim()}" yet.</p>
-            {info?.walkupMode === "open" && <button className="join-go wide" disabled={busy} onClick={walkup}>Add me to the outing</button>}
-            {info?.walkupMode === "pending" && <button className="join-go wide" disabled={busy} onClick={walkup}>Request to join</button>}
+            {info?.walkupMode === "open" && <button className="join-go wide" disabled={busy} onClick={() => walkup(false)}>Add me to the outing</button>}
+            {info?.walkupMode === "pending" && <button className="join-go wide" disabled={busy} onClick={() => walkup(false)}>Request to join</button>}
             {info?.walkupMode === "staff" && <p className="gci-hint">Please see the pro shop or starter to be added to the outing.</p>}
+          </div>
+        )}
+        {dupConfirm && (
+          <div className="join-walkup">
+            <p className="gci-notice">A golfer named "{q.trim()}" is already in this outing.</p>
+            <button className="join-go wide" disabled={busy} onClick={() => { setDupConfirm(false); search(); }}>That's me — find my spot</button>
+            <button className="gci-me" disabled={busy} onClick={() => walkup(true)}>I'm a different golfer — add me</button>
           </div>
         )}
         {walkupMsg && <p className="gci-notice">{walkupMsg}</p>}

@@ -70,6 +70,10 @@ const DEFAULT_CONFIG: RegConfig = {
 const PATCHABLE: (keyof RegConfig)[] = ["mode", "teamSize", "capacity", "waitlist", "deadline", "collectEmail", "collectPhone", "walkupMode"];
 
 const IDEM_TTL_MS = 48 * 60 * 60 * 1000; // idempotency records expire after 48h
+// A pending candidate reservation (unverified "this is me") only HOLDS a slot for this long; after it,
+// the reservation is stale and never blocks another golfer's selection or a legitimate claim. This stops
+// an unverified reservation from squatting a slot indefinitely (reservation-abuse guard, R-entry).
+const PENDING_TTL_MS = 20 * 60 * 1000; // 20 minutes
 const MAX_TEAM = 8;        // absolute per-registration ceiling (defense beyond configured teamSize)
 const NAME_MAX = 60, EMAIL_MAX = 120, PHONE_MAX = 24, TEAMNAME_MAX = 60;
 
@@ -726,17 +730,33 @@ export class RegStore {
   // approval. The slot must be registered and Open (or already pending for this same account), and the
   // account must not already claim another slot.
   candidateSelect(golferId: RowId, accountId: string, now: number): { ok: true } | { ok: false; error: string } {
-    const g = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, r.status AS rs FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
+    const g = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, g.owned_at AS oat, r.status AS rs FROM golfer g JOIN registration r ON r.id=g.reg_id WHERE g.id=?1", golferId).toArray()[0] as any;
     if (!g) return { ok: false, error: "not_found" };
     if (g.rs !== "registered") return { ok: false, error: "not_registered" };
     const state = String(g.st || "open");
+    const freshPending = state === "pending" && g.oat != null && Number(g.oat) > now - PENDING_TTL_MS;
     if (state === "claimed") return { ok: false, error: g.aid === accountId ? "already_yours" : "slot_taken" };
     if (state === "guest") return { ok: false, error: "slot_guest" };
-    if (state === "pending" && g.aid && g.aid !== accountId) return { ok: false, error: "slot_pending_other" };
-    // One account occupies at most one slot in the outing — pending candidacy counts too.
-    const held = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state IN ('pending','claimed') AND id!=?2 LIMIT 1", accountId, golferId).toArray()[0];
-    if (held) return { ok: false, error: "account_has_slot" };
+    // A FRESH pending reservation by another account holds the slot; a STALE one does not (it is overwritten).
+    if (freshPending && g.aid && g.aid !== accountId) return { ok: false, error: "slot_pending_other" };
+    // One account occupies at most one slot — a CLAIMED slot anywhere, or a FRESH pending elsewhere, blocks.
+    const claimedElsewhere = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state='claimed' AND id!=?2 LIMIT 1", accountId, golferId).toArray()[0];
+    if (claimedElsewhere) return { ok: false, error: "account_has_slot" };
+    const freshPendingElsewhere = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state='pending' AND id!=?2 AND owned_at > ?3 LIMIT 1", accountId, golferId, now - PENDING_TTL_MS).toArray()[0];
+    if (freshPendingElsewhere) return { ok: false, error: "account_has_slot" };
     this.sql.exec("UPDATE golfer SET account_id=?2, own_state='pending', own_proof='candidate', owned_at=?3 WHERE id=?1", golferId, accountId, now);
+    return { ok: true };
+  }
+
+  // Candidate cancellation / wrong-selection recovery: a golfer releases their OWN pending reservation back
+  // to open (so they can pick another slot, or a different golfer can select it). Only the pending holder may
+  // cancel; a claimed slot is not affected (that needs staff reopen).
+  cancelCandidate(golferId: RowId, accountId: string): { ok: true } | { ok: false; error: string } {
+    const g = this.sql.exec("SELECT own_state AS st, account_id AS aid FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+    if (!g) return { ok: false, error: "not_found" };
+    if (String(g.st) !== "pending") return { ok: false, error: "not_pending" };
+    if (g.aid !== accountId) return { ok: false, error: "not_yours" };
+    this.sql.exec("UPDATE golfer SET account_id=NULL, own_state='open', own_proof=NULL, owned_at=NULL WHERE id=?1", golferId);
     return { ok: true };
   }
   // Finalize ownership. proof is 'invite' (a valid personal invitation, verified by the caller) or 'staff'
@@ -746,12 +766,18 @@ export class RegStore {
     if (!g) return { ok: false, error: "not_found" };
     if (g.rs !== "registered") return { ok: false, error: "not_registered" };
     const state = String(g.st || "open");
+    // Only a slot already CLAIMED by a different account blocks. A pending candidate reservation (by anyone,
+    // including an unverified "this is me" from another account) is NOT ownership and never obstructs a claim:
+    // the invitation (proof=invite) and the staff claim (proof=staff) are both authoritative proofs of
+    // ownership and override a pending reservation, which is overwritten below.
     if (state === "claimed" && g.aid && g.aid !== accountId) return { ok: false, error: "slot_taken" };
     if (state === "guest") return { ok: false, error: "slot_guest" };
-    if (state === "pending" && g.aid && g.aid !== accountId && !byStaff) return { ok: false, error: "slot_pending_other" };
     const existing = this.accountSlot(accountId);
     if (existing && existing !== String(golferId)) return { ok: false, error: "account_has_slot" };
     this.sql.exec("UPDATE golfer SET account_id=?2, own_state='claimed', own_proof=?3, own_by_staff=?4, owned_at=?5, guest_hash=NULL WHERE id=?1", golferId, accountId, proof, byStaff ? 1 : 0, now);
+    // Release any OTHER pending reservation this account was holding (it has now claimed its real slot), so a
+    // stray candidacy can't keep a second slot tied up.
+    this.sql.exec("UPDATE golfer SET account_id=NULL, own_state='open', own_proof=NULL, owned_at=NULL WHERE account_id=?1 AND own_state='pending' AND id!=?2", accountId, golferId);
     return { ok: true };
   }
   // Attach a guest (no account): store a HASHED recovery token only. The plaintext never touches the DB.
@@ -1011,10 +1037,13 @@ export class RegStore {
   }
   // Self-request pending staff approval (walkupMode='pending'). Stored apart from the registration tables,
   // so capacity accounting and promotion are untouched until staff approve.
-  addWalkupRequest(name: string, accountId: string | null, now: number): { ok: true; id: number } | { ok: false; error: "bad_name" | "duplicate" } {
+  addWalkupRequest(name: string, accountId: string | null, now: number, force = false): { ok: true; id: number } | { ok: false; error: "bad_name" | "duplicate" } {
     const nm = String(name || "").trim();
     if (nm.length < 2 || nm.length > 60) return { ok: false, error: "bad_name" };
-    if (this.nameRegistered(nm) || this.walkupPending(nm)) return { ok: false, error: "duplicate" };
+    // A same-name match is a WARNING, not a hard block: a genuinely different golfer confirms (force) and is
+    // allowed (golferId is the stable identity). Without confirmation we surface the duplicate so the golfer
+    // can search for the existing entry first.
+    if (!force && (this.nameRegistered(nm) || this.walkupPending(nm))) return { ok: false, error: "duplicate" };
     this.sql.exec("INSERT INTO walkup_request (name, account_id, created_at) VALUES (?1,?2,?3)", nm, accountId || null, now);
     const id = Number((this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0] as any).id);
     return { ok: true, id };
@@ -1031,10 +1060,11 @@ export class RegStore {
   // Register a walk-up golfer (open self-registration, or staff approval of a pending request). Reuses the
   // authoritative create path (isStaff bypasses only the signup-open/secret/deadline gate — capacity and
   // waitlist are STILL enforced). Name-duplicate guarded. Returns the resulting status (registered/waitlisted).
-  walkupRegister(name: string, accountId: string | null, now: number): { ok: true; status: RegStatus; regId: RowId; golferId: RowId } | { ok: false; error: "bad_name" | "duplicate" | "capacity" | "config" } {
+  walkupRegister(name: string, accountId: string | null, now: number, force = false): { ok: true; status: RegStatus; regId: RowId; golferId: RowId } | { ok: false; error: "bad_name" | "duplicate" | "capacity" | "config" } {
     const nm = String(name || "").trim();
     if (nm.length < 2 || nm.length > 60) return { ok: false, error: "bad_name" };
-    if (this.nameRegistered(nm)) return { ok: false, error: "duplicate" };
+    // Same-name is a confirmable warning, never a hard block for a distinct golfer (golferId is the identity).
+    if (!force && this.nameRegistered(nm)) return { ok: false, error: "duplicate" };
     const r = this.createRegistration({ idemKeyHash: genToken(), payloadHash: genToken(), mgmtHash: genToken(), teamName: null, golfers: [{ name: nm }], kind: "individual", now, isStaff: true });
     if (!r.ok) return { ok: false, error: r.error === "capacity" ? "capacity" : "config" };
     void accountId; // account linkage for a walk-up happens through the normal claim/identify flow

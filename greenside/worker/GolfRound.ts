@@ -207,7 +207,8 @@ export class GolfRound implements DurableObject {
         const golfers = (state.players || []).filter((p: any) => String(p.group ?? "") === g && p.gid)
           .map((p: any) => {
             const own = store.ownershipOf(String(p.gid));
-            return { golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn, taken: !!own && (own.state === "claimed" || own.state === "guest"), mine: !!(viewer && own && own.accountId === viewer), resumable: false };
+            const mine = !!(viewer && own && own.accountId === viewer);
+            return { golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn, taken: !!own && (own.state === "claimed" || own.state === "guest"), mine, pending: mine && own!.state === "pending", resumable: false };
           });
         // D4 — for the viewer's OWN slot only, mark it resumable when a scoring credential already exists to
         // re-home to this device (so a returning owner can recover scoring without staff). Never exposed for
@@ -260,17 +261,20 @@ export class GolfRound implements DurableObject {
         const b = await request.json<any>().catch(() => ({}));
         const name = String(b.name || "").trim();
         const accountId = String(b.accountId || "") || null;
+        const force = b.confirm === true; // the golfer confirmed they are a distinct person (same-name warning)
         const now = Date.now();
         const mode = store.getConfig().walkupMode;
         if (mode === "staff") return Response.json({ ok: false, error: "staff-only" }, { status: 403, headers: ncs });
         if (mode === "pending") {
-          const r = store.addWalkupRequest(name, accountId, now);
-          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: r.error === "duplicate" ? 409 : 400, headers: ncs });
+          const r = store.addWalkupRequest(name, accountId, now, force);
+          if (!r.ok) return Response.json({ ok: false, error: r.error, needsConfirm: r.error === "duplicate" }, { status: r.error === "duplicate" ? 409 : 400, headers: ncs });
           return Response.json({ ok: true, pending: true, id: r.id }, { headers: ncs });
         }
-        const r = store.walkupRegister(name, accountId, now);
-        if (!r.ok) { const code = r.error === "duplicate" ? 409 : r.error === "capacity" ? 409 : 400; return Response.json({ ok: false, error: r.error }, { status: code, headers: ncs }); }
-        return Response.json({ ok: true, pending: false, status: r.status, golferId: r.golferId }, { headers: ncs });
+        const r = store.walkupRegister(name, accountId, now, force);
+        if (!r.ok) { const code = r.error === "duplicate" ? 409 : r.error === "capacity" ? 409 : 400; return Response.json({ ok: false, error: r.error, needsConfirm: r.error === "duplicate" }, { status: code, headers: ncs }); }
+        // Seat a registered walk-up immediately so they aren't stranded (waitlisted golfers are not placed).
+        const group = r.status === "registered" ? await this.autoPlaceGolfer(store, r.golferId) : null;
+        return Response.json({ ok: true, pending: false, status: r.status, golferId: r.golferId, group }, { headers: ncs });
       }
 
       // A.3 Phase A — account candidate selection / claim. Reached ONLY through the Worker's
@@ -298,6 +302,12 @@ export class GolfRound implements DurableObject {
           const r = store.candidateSelect(golferId, accountId, now);
           if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
           return Response.json({ ok: true, state: "pending", golferId }, { headers: ncs });
+        }
+        // Candidate cancellation / wrong-selection recovery — release the caller's own pending reservation.
+        if (b.action === "cancel") {
+          const r = store.cancelCandidate(golferId, accountId);
+          if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: 409, headers: ncs });
+          return Response.json({ ok: true, state: "open", golferId }, { headers: ncs });
         }
         if (b.action === "confirm-invite" && b.inviteOk === true) {
           const r = store.claimSlot(golferId, accountId, "invite", false, now);
@@ -337,6 +347,12 @@ export class GolfRound implements DurableObject {
         const hadSk = !!(await this.ctx.storage.get<string>("sk:" + el.pid));
         if (!hadSk) return Response.json({ ok: true, scoring: false, pid: el.pid, name: player.name, group: player.group ?? null, outingName: state?.name || null, courseName: state?.courseName || null }, { headers: ncs });
         if (recovery.length >= 16) await store.bindDevice(golferId, recovery, Date.now()); // re-home the device binding
+        // R2 — RE-VALIDATE ownership synchronously immediately before minting, with no await between this check
+        // and the credential write. This closes the async window: a staff reopen/revoke, cancellation or
+        // another recovery that landed during the awaits above (state/sk reads, device re-bind) is caught here,
+        // so a credential is never minted onto a slot the account no longer owns.
+        const el2 = store.resumeEligibility(golferId, accountId);
+        if (!el2.ok || el2.pid !== el.pid) return Response.json({ ok: false, error: el2.ok === true ? "slot-changed" : el2.error }, { status: 409, headers: ncs });
         const sk = crypto.randomUUID().replace(/-/g, "");
         await this.ctx.storage.put("sk:" + el.pid, sk);      // rotate the credential value
         this.invalidateCred(el.pid);                          // kick the prior device's live sockets
@@ -806,10 +822,11 @@ export class GolfRound implements DurableObject {
         const id = Number(b.id);
         const req = Number.isInteger(id) ? store.getWalkupRequest(id) : null;
         if (!req) return Response.json({ ok: false, error: "not_found" }, { status: 404, headers: nos });
-        const r = store.walkupRegister(req.name, req.accountId, Date.now());
+        const r = store.walkupRegister(req.name, req.accountId, Date.now(), true); // staff approval is the decision
         if (!r.ok) return Response.json({ ok: false, error: r.error }, { status: r.error === "capacity" ? 409 : 400, headers: nos });
         store.deleteWalkupRequest(id);
-        return Response.json({ ok: true, status: r.status, golferId: r.golferId }, { headers: nos });
+        const group = r.status === "registered" ? await this.autoPlaceGolfer(store, r.golferId) : null;
+        return Response.json({ ok: true, status: r.status, golferId: r.golferId, group }, { headers: nos });
       }
       if (seg === "walkup-decline" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1700,6 +1717,33 @@ export class GolfRound implements DurableObject {
   // very next scoring (canEdit) or GPS (pos/shareStart) message on that socket is rejected — the device
   // must re-identify, which only succeeds against the CURRENT sk. The pos handler's roster + generation
   // checks are additional backstops. Returns the number of live sockets invalidated.
+  // D5 — seat a freshly-registered walk-up into a playing group so they are never stranded (registered but
+  // unplaced, and therefore unfindable in the Join flow). Fills the lowest-numbered group with space, else
+  // opens the next group. Returns the group placed, or null if the roster is full (caller tells the golfer to
+  // see staff). No-op if the golfer is already placed.
+  async autoPlaceGolfer(store: any, golferId: string): Promise<string | null> {
+    const g = store.getGolfer(golferId);
+    if (!g) return null;
+    const pid = store.claimInfo(golferId)?.pid || ("gp_" + (await sha256Hex("pid:" + golferId)).slice(0, 18));
+    let placed: string | null = null;
+    await this.mutateState((state: any) => {
+      state.regManaged = true;
+      if (!Array.isArray(state.players)) state.players = [];
+      const existing = state.players.find((p: any) => p.id === pid);
+      if (existing) { placed = existing.group != null ? String(existing.group) : null; return; }
+      if (state.players.length >= MAX_PLAYERS) return; // roster full — leave unplaced
+      const cap = Math.max(1, Math.min(8, parseInt(state.groupSize) || 4));
+      const counts: Record<string, number> = {}; let maxG = 0;
+      for (const p of state.players) { const gg = String(p.group ?? ""); if (gg) { counts[gg] = (counts[gg] || 0) + 1; maxG = Math.max(maxG, parseInt(gg) || 0); } }
+      let target: string | null = null;
+      for (let n = 1; n <= maxG; n++) { if ((counts[String(n)] || 0) < cap) { target = String(n); break; } }
+      if (!target) target = String(Math.min(MAX_GROUPS, maxG + 1));
+      state.players.push({ id: pid, gid: golferId, name: String(g.name || "").slice(0, 24), hcp: 0, hcpSet: false, group: target, src: "walkup" });
+      placed = target;
+    });
+    return placed;
+  }
+
   invalidateCred(id: string): number {
     let n = 0;
     for (const ws of this.ctx.getWebSockets()) {

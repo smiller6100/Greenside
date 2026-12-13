@@ -6,7 +6,7 @@ import { getAccount, authHeaders } from "../lib/account";
 // their foursome, and taps their name to check in. One person can check in the whole group. No login, no
 // scoring access — this only flips the registration check-in flag via the public, membership-scoped route.
 
-interface G { golferId: string; name: string; checkedIn: boolean; taken?: boolean; mine?: boolean; resumable?: boolean }
+interface G { golferId: string; name: string; checkedIn: boolean; taken?: boolean; mine?: boolean; pending?: boolean; resumable?: boolean }
 
 function parseHash() {
   const m = location.hash.match(/^#\/gci\/([^/]+)\/([^/]+)\/(\d{1,3})/);
@@ -83,6 +83,18 @@ export default function GroupCheckin() {
   // D4 — a signed-in owner whose slot already has a scoring credential re-homes it to THIS device (lost /
   // replaced phone), without staff. Ownership is the proof; the server rotates the credential (old device
   // invalidated) and never mints scoring from ownership alone.
+  // Wrong-selection recovery — release my own pending "this is me" so I (or someone else) can pick again.
+  const cancelMine = async (g: G) => {
+    if (!p) return;
+    setBusy(g.golferId);
+    try {
+      const r = await fetch(`/api/reg/link`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: p.orgId, pub: p.pub, golferId: g.golferId, action: "cancel" }) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!mounted.current) return;
+      if (d.ok) { setNotice(null); load(); } else setNotice("Couldn't undo that just now.");
+    } catch { /* */ } finally { if (mounted.current) setBusy(null); }
+  };
+
   const resume = async (g: G) => {
     if (!p) return;
     setBusy(g.golferId);
@@ -127,6 +139,7 @@ export default function GroupCheckin() {
               <span className="gci-left">
                 <span className="gci-name">{g.name}{g.mine && <span className="gci-you">You</span>}{g.taken && !g.mine && <span className="gci-taken">taken</span>}</span>
                 {signedIn && !g.mine && !g.taken && !iOwnOne && <button className="gci-me" disabled={busy === g.golferId} onClick={() => claimMine(g)}><User size={12} /> This is me</button>}
+                {g.mine && g.pending && <button className="gci-me" disabled={busy === g.golferId} onClick={() => cancelMine(g)}>Not you? Undo</button>}
                 {g.mine && g.resumable && <button className="gci-resume" disabled={busy === g.golferId} onClick={() => resume(g)}><RotateCcw size={12} /> Resume scoring</button>}
               </span>
               <button className="gci-ci" disabled={busy === g.golferId} onClick={() => toggle(g)} aria-pressed={g.checkedIn}>{g.checkedIn ? <><Check size={15} /> Checked in</> : "Check in"}</button>

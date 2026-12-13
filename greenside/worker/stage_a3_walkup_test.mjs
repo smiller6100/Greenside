@@ -65,6 +65,23 @@ async function run() {
   // A walk-up grants no scoring credential in any mode.
   ok(!("sk" in o1) && !("secret" in o1), "6: a walk-up never returns a scoring credential");
 
+  // ---- 7) open walk-up with room: registered -> auto-placed into a group -> findable (no dead end) ----
+  const code2 = (await J(await post(`/api/org/${org}/outing`, owner, { name: "Open", lat: 43, lng: -88 }))).code;
+  await J(await post(`/api/org/${org}/outing/${code2}/registration`, owner, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, waitlist: true, collectEmail: "off" } }));
+  await J(await post(`/api/org/${org}/outing/${code2}/registrations`, owner, { action: "create", kind: "team", teamName: "Core", golfers: ["Ed", "Fi", "Gu", "Ha"].map((n) => ({ name: n })), opId: rnd(8) }));
+  const pub2 = (await J(await get(`/api/org/${org}/outing/${code2}/scoring`, owner))).pub;
+  await J(await setMode(owner, org, code2, "open"));
+  const w = await J(await walkup(null, org, pub2, "Fresh Walker"));
+  ok(w.ok && w.status === "registered" && w.group != null, "7: an open walk-up is registered AND auto-placed into a group (not stranded)");
+  const found = await J(await post(`/api/reg/find`, null, { orgId: org, pub: pub2, name: "Fresh" }));
+  ok(found.ok && found.matches.length === 1 && String(found.matches[0].group) === String(w.group), "7: the placed walk-up is now findable in the Join flow (dead end resolved)");
+
+  // ---- 8) a distinct golfer sharing a name is warned, then allowed on confirmation (not hard-blocked) ----
+  const dup = await J(await walkup(null, org, pub2, "Fresh Walker"));
+  ok(dup.s === 409 && dup.error === "duplicate" && dup.needsConfirm === true, "8: a same-name walk-up warns (needsConfirm), not a silent hard block");
+  const dup2 = await J(await post(`/api/reg/walkup`, null, { orgId: org, pub: pub2, name: "Fresh Walker", confirm: true }));
+  ok(dup2.ok && dup2.status === "registered", "8: a confirmed distinct golfer with the same name is allowed");
+
   console.log(`A.3 Phase A walk-up: ${pass} passed, ${fail} failed`);
   await mf.dispose();
   process.exit(fail ? 1 : 0);

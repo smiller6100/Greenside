@@ -55,6 +55,13 @@ async function run() {
   ok(res.ok && res.scoring === true && res.sk && res.code === code, "3: Ann resumes scoring on a new device (credential re-homed, round code returned)");
   ok(res.sk !== sk0, "3: the credential is rotated (a fresh sk), so the lost device's copy is invalidated");
 
+  // Retried / simultaneous recovery (two tabs, or a lost response then retry): each succeeds and rotates a
+  // fresh credential (last device wins). No duplicate-ownership or lost-score side effect.
+  const rA = await J(await post(`/api/reg/resume`, ann, { orgId: org, pub, golferId: g0, recovery: rnd(20) }));
+  const rB = await J(await post(`/api/reg/resume`, ann, { orgId: org, pub, golferId: g0, recovery: rnd(20) }));
+  ok(rA.ok && rA.scoring && rB.ok && rB.scoring, "3b: retried/simultaneous recovery both succeed");
+  ok(rA.sk !== rB.sk && rB.sk !== res.sk, "3b: each resume rotates a fresh credential (prior device invalidated)");
+
   // Contract-preserving: a claimed-but-never-scored slot grants NO credential on resume.
   const bo = await mkAccount("Bo");
   await J(await sx(owner, org, code, "claim-slot", { golferId: g1, accountId: bo.id })); // staff links Bo's account; no sk
