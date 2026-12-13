@@ -63,6 +63,7 @@ run "stage_a3 group check-in (QR)"   "node" worker/stage_a3_checkin_test.mjs
 run "stage_a3 identity (ownership)"  "node" worker/stage_a3_identity_test.mjs
 run "stage_a3 candidate vs invite"   "node" worker/stage_a3_candidate_test.mjs
 run "stage_a3 entry-paths matrix"    "node" worker/stage_a3_entrypaths_test.mjs
+run "stage_a3 reliability (final)"   "node" worker/stage_a3_reliability_test.mjs
 run "stage_a3 recovery (D4)"         "node" worker/stage_a3_recovery_test.mjs
 run "stage_a3 unified join (code)"   "node" worker/stage_a3_join_test.mjs
 run "stage_a3 walk-up modes (D5)"    "node" worker/stage_a3_walkup_test.mjs

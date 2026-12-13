@@ -804,7 +804,11 @@ export class RegStore {
     if (String(g.st) !== "guest") return { ok: false, error: "not_guest" };
     const held = this.sql.exec("SELECT id FROM golfer WHERE account_id=?1 AND own_state IN ('pending','claimed') AND id!=?2 LIMIT 1", accountId, golferId).toArray()[0];
     if (held) return { ok: false, error: "account_has_slot" };
-    this.sql.exec("UPDATE golfer SET account_id=?2, own_state='claimed', own_proof='invite', guest_hash=NULL, owned_at=?3 WHERE id=?1", golferId, accountId, now);
+    // CONDITIONAL write — the WHERE re-asserts guest state, so if the slot changed between the check above and
+    // here, the update affects no row and we report the conflict rather than clobbering a new owner.
+    this.sql.exec("UPDATE golfer SET account_id=?2, own_state='claimed', own_proof='invite', guest_hash=NULL, owned_at=?3 WHERE id=?1 AND own_state='guest'", golferId, accountId, now);
+    const now2 = this.sql.exec("SELECT own_state AS st, account_id AS aid FROM golfer WHERE id=?1", golferId).toArray()[0] as any;
+    if (!now2 || String(now2.st) !== "claimed" || String(now2.aid || "") !== accountId) return { ok: false, error: "slot_changed" };
     return { ok: true };
   }
   // Staff reversal: return a slot to Open, clearing account/guest ownership. The CALLER also invalidates any
@@ -1017,9 +1021,19 @@ export class RegStore {
   // after ownership is proven AND an existing scoring credential is being re-homed — never on a slot that was
   // never scored (that would strand the real personal invitation, which expects an unbound claim). The old
   // device's recovery secret no longer matches, so its copy can no longer recover.
-  async bindDevice(golferId: RowId, recoveryProof: string, now: number): Promise<void> {
+  // CONDITIONAL re-home: binds the device ONLY if the account still owns this claimed, non-revoked,
+  // registered slot — checked and written in one transaction. A failed recovery (ownership changed under it)
+  // therefore never alters a legitimate device binding. Returns whether the binding was (re)written.
+  async bindDevice(golferId: RowId, accountId: string, recoveryProof: string, now: number): Promise<boolean> {
     const h = await sha256Hex(recoveryProof);
-    this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET bound_hash=?2, used=1, used_at=?3 WHERE golfer_id=?1", golferId, h, now); });
+    let wrote = false;
+    this.storage.transactionSync(() => {
+      const row = this.sql.exec("SELECT g.own_state AS st, g.account_id AS aid, r.status AS rs, c.revoked AS rev FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
+      if (!row || String(row.st) !== "claimed" || String(row.aid || "") !== accountId || String(row.rs) !== "registered" || Number(row.rev || 0)) return;
+      this.sql.exec("UPDATE claim SET bound_hash=?2, used=1, used_at=?3 WHERE golfer_id=?1", golferId, h, now);
+      wrote = true;
+    });
+    return wrote;
   }
 
   // ---- D5 walk-ups ---------------------------------------------------------------------------
@@ -1034,6 +1048,12 @@ export class RegStore {
     const n = name.trim().toLowerCase();
     const row = this.sql.exec("SELECT COUNT(*) AS c FROM walkup_request WHERE LOWER(name)=?1", n).toArray()[0] as any;
     return Number(row?.c || 0) > 0;
+  }
+  // Has this idempotency key already been recorded (a live, unexpired walk-up submission)? Used to tell a
+  // retry/replay apart from a genuine new same-name collision.
+  hasIdem(idemKeyHash: string): boolean {
+    const row = this.sql.exec("SELECT 1 FROM idem WHERE key_hash=?1 AND expires_at > ?2", idemKeyHash, Date.now()).toArray()[0];
+    return !!row;
   }
   // Self-request pending staff approval (walkupMode='pending'). Stored apart from the registration tables,
   // so capacity accounting and promotion are untouched until staff approve.
@@ -1060,15 +1080,20 @@ export class RegStore {
   // Register a walk-up golfer (open self-registration, or staff approval of a pending request). Reuses the
   // authoritative create path (isStaff bypasses only the signup-open/secret/deadline gate — capacity and
   // waitlist are STILL enforced). Name-duplicate guarded. Returns the resulting status (registered/waitlisted).
-  walkupRegister(name: string, accountId: string | null, now: number, force = false): { ok: true; status: RegStatus; regId: RowId; golferId: RowId } | { ok: false; error: "bad_name" | "duplicate" | "capacity" | "config" } {
+  // `hashes` (derived from a client-stable opId) make a walk-up registration idempotent: a retry or a
+  // lost-response replay with the same opId replays the SAME registration instead of creating a duplicate.
+  walkupRegister(name: string, accountId: string | null, now: number, force = false, hashes?: { idemKeyHash: string; payloadHash: string; mgmtHash: string }): { ok: true; status: RegStatus; regId: RowId; golferId: RowId; replay: boolean } | { ok: false; error: "bad_name" | "duplicate" | "capacity" | "config" } {
     const nm = String(name || "").trim();
     if (nm.length < 2 || nm.length > 60) return { ok: false, error: "bad_name" };
+    const h = hashes || { idemKeyHash: genToken(), payloadHash: genToken(), mgmtHash: genToken() };
     // Same-name is a confirmable warning, never a hard block for a distinct golfer (golferId is the identity).
-    if (!force && this.nameRegistered(nm)) return { ok: false, error: "duplicate" };
-    const r = this.createRegistration({ idemKeyHash: genToken(), payloadHash: genToken(), mgmtHash: genToken(), teamName: null, golfers: [{ name: nm }], kind: "individual", now, isStaff: true });
+    // But a REPLAY of the same opId (retry / lost response) is not a duplicate — if this idempotency key is
+    // already on record, fall through so createRegistration replays the original registration.
+    if (!force && this.nameRegistered(nm) && !this.hasIdem(h.idemKeyHash)) return { ok: false, error: "duplicate" };
+    const r = this.createRegistration({ idemKeyHash: h.idemKeyHash, payloadHash: h.payloadHash, mgmtHash: h.mgmtHash, teamName: null, golfers: [{ name: nm }], kind: "individual", now, isStaff: true });
     if (!r.ok) return { ok: false, error: r.error === "capacity" ? "capacity" : "config" };
     void accountId; // account linkage for a walk-up happens through the normal claim/identify flow
-    return { ok: true, status: r.status, regId: r.regId, golferId: r.golferIds[0] };
+    return { ok: true, status: r.status, regId: r.regId, golferId: r.golferIds[0], replay: r.replay };
   }
 
   // ---- purge (A.2 conditions 7 + 8) --------------------------------------------------------

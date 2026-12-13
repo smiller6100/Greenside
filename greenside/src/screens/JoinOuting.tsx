@@ -7,7 +7,7 @@ import { getAccount, authHeaders } from "../lib/account";
 // "find your name" identify step (candidate identification only — no scoring); picking a name routes to
 // that group's account-aware check-in. A plain round redirects straight to the scorecard.
 
-interface M { golferId: string; name: string; group: number | null; taken?: boolean; mine?: boolean }
+interface M { golferId: string; name: string; group: number | null; placed?: boolean; taken?: boolean; mine?: boolean }
 
 function parseHash() {
   const m = location.hash.match(/^#\/join\/([A-Za-z0-9]{3,12})/);
@@ -56,7 +56,12 @@ export default function JoinOuting() {
     } catch { if (mounted.current) setMatches([]); } finally { if (mounted.current) setBusy(false); }
   }, [info, q]);
 
-  const pick = (m: M) => { if (info && m.group != null) location.hash = `#/gci/${info.orgId}/${info.pub}/${m.group}`; };
+  const pick = (m: M) => {
+    if (!info) return;
+    if (m.placed !== false && m.group != null) location.hash = `#/gci/${info.orgId}/${info.pub}/${m.group}`;
+    else setWalkupMsg("You're registered — see the starter or pro shop for your group, then search your name here to check in.");
+  };
+  const opRef = useRef<Record<string, string>>({}); // stable opId per name, reused across retries (idempotency)
 
   // D5 — no candidate slot fit. Offer a walk-up per the staff-configured mode.
   const walkup = async (confirm = false) => {
@@ -65,11 +70,14 @@ export default function JoinOuting() {
     if (name.length < 2) return;
     setBusy(true); setDupConfirm(false);
     try {
-      const r = await fetch(`/api/reg/walkup`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: info.orgId, pub: info.pub, name, confirm }) });
+      const key = name.toLowerCase();
+      if (!opRef.current[key]) { const b = new Uint8Array(12); crypto.getRandomValues(b); opRef.current[key] = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); }
+      const opId = opRef.current[key]; // stable across retries so a lost response never double-registers
+      const r = await fetch(`/api/reg/walkup`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: info.orgId, pub: info.pub, name, confirm, opId }) });
       const d: any = await r.json().catch(() => ({}));
       if (!mounted.current) return;
       if (d.ok && d.pending) setWalkupMsg("Request sent. A staff member will approve you shortly — then search your name again to join your group.");
-      else if (d.ok && d.status === "registered" && d.group != null) { location.hash = `#/gci/${info.orgId}/${info.pub}/${d.group}`; } // seated — straight to check-in
+      else if (d.ok && d.status === "registered" && d.placed && d.group != null) { location.hash = `#/gci/${info.orgId}/${info.pub}/${d.group}`; } // seated — straight to check-in
       else if (d.ok && d.status === "registered") setWalkupMsg("You're added to the outing. See the starter for your group, then search your name here to check in.");
       else if (d.ok && d.status === "waitlisted") setWalkupMsg("You're on the waitlist — the pro shop will seat you if a spot opens. Check back with the starter.");
       else if (d.needsConfirm) setDupConfirm(true);

@@ -2033,7 +2033,7 @@ export default {
       const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
       if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
       const viewer = await accountAuth(env, request);
-      const rr = await grStub.fetch("https://do/reg/walkup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: viewer ? viewer.id : "", confirm: b?.confirm === true }) });
+      const rr = await grStub.fetch("https://do/reg/walkup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: viewer ? viewer.id : "", confirm: b?.confirm === true, opId: String(b?.opId || "").slice(0, 80) }) });
       return Response.json(await rr.json(), { status: rr.status, headers: nostore });
     }
 
