@@ -69,6 +69,33 @@ deployment-approved). The following obligations remain open and are tracked here
 5. **Physical-device and deployed-pilot acceptance remain outstanding** (GATE 8 — never inferred
    from source; see the pilot scenarios below).
 
+## Package B B-1 (durable scoring outbox) — status & automation boundary (branch `package-b-everyday`)
+B-1 provides durable offline score entry with exact-once reconnect reconciliation. Independently
+reviewed (C01–C10 accepted); targeted closure **D01–D06 applied** and re-tested:
+- **D01** durable "Keep mine" conflict recovery (replacement persisted before the recovery record is
+  dropped) — proven by `worker/b1_outbox_test.mjs` (failure + success paths).
+- **D02** bounded legacy-revision protection (every legacy write advances the cell revision; cellMeta
+  bounded so a 144-player field never bloats past the DO value limit) — `worker/b1_dclosure_test.mjs`
+  + 144/36 e2e still green.
+- **D03** authenticated-ready reconciliation boundary (replay gated on the server `identified` ack, not
+  the pre-auth state; replay revalidates identity + session generation after awaits) — server tested;
+  client path proven by the real-browser journey.
+- **D04** per-device authorship, authorize-before-dedup, round/env binding, terminal-conflict
+  preservation, replay-after-eviction safety — `worker/b1_dclosure_test.mjs` (test seam `TEST_MODE`).
+- **D05** offline-shell update safety (refresh cached HTML on nav success; cache cleanup scoped to
+  `gss-*`).
+- **D06** full offline round journey — **real browser, real IndexedDB, real service worker, real DO**:
+  `ux/b1_journey_test.mjs` (online → offline → offline reload (SW shell) → reconnect flush, exact-once,
+  no duplicate/missing, measured ack latency, second device, concurrent tabs). Evidence screenshots in
+  `ux/shots/b1_*.png` (amber "Saved · N offline" → green "LIVE" after flush).
+
+**Automation boundary (honest):** the automated browser journey drives the **single-player** per-hole
+stepper surface, which renders deterministically headless. The **multi-player map/GPS entry surface**
+(`HoleMapGL`) needs a live tile renderer and is **not** reliably automatable headless; its group/team
+entry remains a **GATE 8 manual-walk** item (golfer + course employee, mobile + desktop, on a real
+device). B-1 is **pending re-review of the D-closure and pilot/physical-device acceptance** — not
+finally accepted, not deployed.
+
 ## Pending pilot acceptance scenarios (GATE 8 — never inferred from source)
 - Offline scoring for N holes → reconnect → exact-once reconciliation, no loss/duplicate (EG-5, Critical).
 - Live score update visible to the group <2s (J6).

@@ -8,7 +8,7 @@
 //    when online (and Vite's content-hashed asset URLs invalidate old assets automatically).
 //  - Static assets are cache-first with runtime caching, so the shell works offline after one online visit.
 //  - Cache is VERSIONED; activate clears old versions.
-const VERSION = "gss-b1-v1";
+const VERSION = "gss-b1-v2";   // D05 — HTML-shell refresh on nav + gss-scoped cache cleanup
 const CACHE = "gss-shell-" + VERSION;
 const SHELL = ["/", "/index.html", "/favicon.svg"];
 
@@ -17,7 +17,8 @@ self.addEventListener("install", (e) => {
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  // D05 — only clean up GSS-owned caches (never another app's caches on this origin).
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("gss-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {
@@ -28,8 +29,14 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/api")) return;                              // never cache authenticated API (privacy)
 
   if (req.mode === "navigate") {
-    // Network-first so updates are picked up online; cached shell when offline.
-    e.respondWith(fetch(req).catch(() => caches.match("/index.html").then((r) => r || caches.match("/"))));
+    // D05 — network-first; on a successful online fetch REFRESH the cached shell so an offline reopen after
+    // an app update uses the latest HTML (paired with Vite's content-hashed assets). Cached shell when offline.
+    e.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => { c.put("/index.html", copy.clone()); c.put("/", copy); }); }
+        return res;
+      }).catch(() => caches.match("/index.html").then((r) => r || caches.match("/")))
+    );
     return;
   }
   // Static assets: cache-first, then network (runtime cache). Content-hashed names keep this safe on updates.

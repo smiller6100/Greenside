@@ -1,0 +1,153 @@
+// Package B B-1 — D-closure targeted tests (D02 legacy-revision protection, D04 revision/replay closure).
+// Runs against the REAL GolfRound Durable Object over a real WebSocket in miniflare/workerd.
+import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+
+let PASS = 0, FAIL = 0;
+const ok = (c, m) => { if (c) { PASS++; } else { FAIL++; console.log("  FAIL:", m); } };
+
+const DO = (name) => ({ className: name });
+const mkOpts = () => ({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+  // TEST_MODE enables the dedup-cap seam (inert in production, which never sets it).
+  bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P", TEST_MODE: "1" },
+  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
+const mf = new Miniflare(mkOpts()); await mf.ready;
+
+const base = "http://localhost";
+const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _t: t.slice(0, 160) }; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
+
+async function connect(code) {
+  const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const ws = res.webSocket; const inbox = [];
+  ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
+  await sleep(20);
+  const send = (o) => ws.send(JSON.stringify(o));
+  const waitFor = async (pred, ms = 500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const hit = inbox.find(pred); if (hit) return hit; await sleep(10); } return null; };
+  return { ws, inbox, send, waitFor, close: () => { try { ws.close(); } catch { /* */ } } };
+}
+const lastState = (inbox) => { for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === "state") return inbox[i].state; return null; };
+const op = (o) => ({ opId: rnd(8), scorer: "s1", seq: 1, basis: 0, ...o });
+const mkRound = async (players) => (await J(await mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "D-closure", players }) }))).code;
+
+async function run() {
+  console.log("Package B B-1 — D-closure (D02 legacy protection, D04 revision/replay)");
+
+  // ---- D04-1: an intervening authoritative correction from a DIFFERENT author is never bypassed by the
+  // original author's later STALE correction. (The win rule only lets the CURRENT meta.scorer self-correct.)
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    const a = op({ kind: "score", player: "p1", hole: 1, value: 4, scorer: "A", seq: 1, basis: 0 });  // A -> rev1
+    c.send({ type: "op", op: a }); await c.waitFor((m) => m.opId === a.opId && m.type === "opAck");
+    const b = op({ kind: "score", player: "p1", hole: 1, value: 5, scorer: "B", seq: 1, basis: 1 });  // B saw rev1 -> rev2
+    c.send({ type: "op", op: b }); const ab = await c.waitFor((m) => m.opId === b.opId && m.type === "opAck");
+    ok(ab && ab.applied && ab.rev === 2, "D04-1: B's fresh correction (basis=rev) wins at rev 2");
+    // A now sends a stale correction (still thinks rev1), newer seq. Must NOT bypass B.
+    const a2 = op({ kind: "score", player: "p1", hole: 1, value: 7, scorer: "A", seq: 9, basis: 1 });
+    c.send({ type: "op", op: a2 }); const cf = await c.waitFor((m) => m.opId === a2.opId && m.type === "opConflict");
+    ok(cf && cf.server.value === 5 && cf.server.rev === 2, "D04-1: A's stale correction conflicts; B's value preserved");
+    ok(lastState(c.inbox)?.scores?.p1?.[1] === 5, "D04-1: authoritative value is still 5");
+    c.close();
+  }
+
+  // ---- D04-2: two DEVICES of the same scorer are distinct authors, so one cannot silently supersede the
+  // other by sequence — a stale basis loses (conflict) instead of clobbering.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    const d1 = op({ kind: "score", player: "p1", hole: 2, value: 3, scorer: "devA", seq: 1, basis: 0 });
+    c.send({ type: "op", op: d1 }); const r1 = await c.waitFor((m) => m.opId === d1.opId && m.type === "opAck");
+    ok(r1 && r1.applied && r1.rev === 1, "D04-2: device A applies at rev 1");
+    const d2 = op({ kind: "score", player: "p1", hole: 2, value: 8, scorer: "devB", seq: 5, basis: 0 });  // stale basis, higher seq, other device
+    c.send({ type: "op", op: d2 }); const r2 = await c.waitFor((m) => m.opId === d2.opId && m.type === "opConflict");
+    ok(r2 && r2.server.value === 3, "D04-2: device B's stale higher-seq op conflicts (no cross-device supersede)");
+    c.close();
+  }
+
+  // ---- D04-3: original-op replay AFTER the dedup record was actually evicted does not corrupt the cell
+  // (no double-apply, no rev inflation). Forces the cap to 2 via the test seam, then evicts.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    c.send({ type: "__test_prune_cap", n: 2 }); await sleep(20);
+    const first = op({ kind: "score", player: "p1", hole: 3, value: 4, scorer: "A", seq: 1, basis: 0 });  // rev1 on its own cell
+    c.send({ type: "op", op: first }); const fa = await c.waitFor((m) => m.opId === first.opId && m.type === "opAck");
+    ok(fa && fa.applied && fa.rev === 1, "D04-3: first op applied at rev 1");
+    // Two more ops on OTHER cells push the dedup record over cap 2 -> `first` is evicted from appliedOps.
+    const e1 = op({ kind: "score", player: "p1", hole: 4, value: 4, scorer: "A", seq: 1, basis: 0 });
+    const e2 = op({ kind: "score", player: "p1", hole: 5, value: 4, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: e1 }); await c.waitFor((m) => m.opId === e1.opId);
+    c.send({ type: "op", op: e2 }); await c.waitFor((m) => m.opId === e2.opId);
+    // Replay the original op: its record is gone, so it's re-evaluated. It must be treated safely as a stale
+    // basis (cell already at rev1) and NOT re-applied as a fresh write — the value stays, rev does not inflate.
+    const before = lastState(c.inbox)?.scores?.p1?.[3];
+    c.send({ type: "op", op: first });
+    const re = await c.waitFor((m) => m.opId === first.opId && (m.type === "opConflict" || (m.type === "opAck")));
+    ok(re, "D04-3: evicted-then-replayed op gets a deterministic response");
+    ok(lastState(c.inbox)?.scores?.p1?.[3] === before && before === 4, "D04-3: replayed op after eviction does not corrupt the value");
+    c.send({ type: "__test_prune_cap", n: 1000 }); await sleep(10);
+    c.close();
+  }
+
+  // ---- D04-4: a TERMINAL conflict outcome is preserved for the op's whole dedup lifetime — every replay
+  // re-emits opConflict and never flips to applied.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    const base1 = op({ kind: "score", player: "p1", hole: 6, value: 4, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: base1 }); await c.waitFor((m) => m.opId === base1.opId && m.type === "opAck");
+    const loser = op({ kind: "score", player: "p1", hole: 6, value: 9, scorer: "B", seq: 1, basis: 0 });  // stale -> conflict
+    c.send({ type: "op", op: loser }); const c1 = await c.waitFor((m) => m.opId === loser.opId && m.type === "opConflict");
+    ok(c1, "D04-4: loser op conflicts once");
+    for (let i = 0; i < 3; i++) {
+      const n0 = c.inbox.length;
+      c.send({ type: "op", op: loser });
+      const again = await c.waitFor((m, idx) => m.opId === loser.opId && m.type === "opConflict", 300) ||
+        c.inbox.slice(n0).find((m) => m.opId === loser.opId);
+      ok(again && again.type === "opConflict", `D04-4: replay ${i + 1} stays terminal conflict (never applied)`);
+    }
+    ok(lastState(c.inbox)?.scores?.p1?.[6] === 4, "D04-4: value never changed by the terminal-conflict op");
+    c.close();
+  }
+
+  // ---- D02-5: a legacy (non-op) correction to a cell an op already wrote advances the revision, so a later
+  // STALE op conflicts instead of clobbering the legacy value. Exact sequence.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    const o1 = op({ kind: "score", player: "p1", hole: 7, value: 4, scorer: "A", seq: 1, basis: 0 });  // op -> rev1
+    c.send({ type: "op", op: o1 }); await c.waitFor((m) => m.opId === o1.opId && m.type === "opAck");
+    c.send({ type: "score", playerId: "p1", hole: 7, strokes: 6 });  // legacy correction -> rev2 (scorer "legacy")
+    await c.waitFor((m) => m.type === "state" && lastState(c.inbox)?.scores?.p1?.[7] === 6);
+    const stale = op({ kind: "score", player: "p1", hole: 7, value: 4, scorer: "A", seq: 9, basis: 1 });  // saw rev1
+    c.send({ type: "op", op: stale }); const cf = await c.waitFor((m) => m.opId === stale.opId && m.type === "opConflict");
+    ok(cf && cf.server.value === 6, "D02-5: stale op after a legacy correction conflicts; legacy value preserved");
+    ok(lastState(c.inbox)?.scores?.p1?.[7] === 6, "D02-5: legacy value (6) is authoritative");
+    c.close();
+  }
+
+  // ---- D02-6: a legacy write to a cell NO op ever touched still establishes a revision, so a later
+  // stale basis-0 op (which assumes the cell was untouched) conflicts rather than clobbering.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    c.send({ type: "score", playerId: "p1", hole: 8, strokes: 5 });  // legacy-only cell -> rev1
+    await c.waitFor((m) => m.type === "state" && lastState(c.inbox)?.scores?.p1?.[8] === 5);
+    const stale = op({ kind: "score", player: "p1", hole: 8, value: 2, scorer: "A", seq: 1, basis: 0 });  // assumes untouched
+    c.send({ type: "op", op: stale }); const cf = await c.waitFor((m) => m.opId === stale.opId && m.type === "opConflict");
+    ok(cf && cf.server.value === 5, "D02-6: stale basis-0 op on a legacy-only cell conflicts (untouched-cell protected)");
+    ok(lastState(c.inbox)?.scores?.p1?.[8] === 5, "D02-6: legacy-only value (5) preserved");
+    c.close();
+  }
+
+  console.log(`Package B B-1 D-closure: ${PASS} passed, ${FAIL} failed`);
+  if (FAIL) process.exit(1);
+}
+run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });

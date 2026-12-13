@@ -24,7 +24,8 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // Package B B-1 — durable scoring sync state for the subtle on-screen indicator + recovery UI.
   const [syncInfo, setSyncInfo] = useState<SyncInfo>({ pending: 0, conflicts: [], storageError: false, durable: outbox.durable() });
   const devRef = useRef<string>(deviceId());
-  const awaitingReplayRef = useRef<boolean>(false);
+  const readyRef = useRef<boolean>(false);   // D03 — true only after the server's `identified` ack (authenticated)
+  const sessionGen = () => { try { return parseInt(localStorage.getItem("gs:sessionGen") || "0", 10) || 0; } catch { return 0; } };
   const meRef = useRef(me); meRef.current = me;
   // The authorization identity a score is made under; replay is scoped to it so a pending op is never
   // replayed under a different identity after an account switch / logout / credential rotation.
@@ -113,16 +114,15 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect`);
       wsRef.current = sock;
-      // B1-C05 — identify (authenticate) on open, then wait for the server's first state (reconcile) BEFORE
-      // replaying the outbox. Sending identify is not proof of authentication; the first state after connect
-      // is the positive ready boundary.
-      sock.onopen = () => { if (alive) { fails = 0; setConnected(true); awaitingReplayRef.current = true; identify(sock); } };
+      // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
+      // `identified` ack, never on the pre-auth initial state broadcast.
+      sock.onopen = () => { if (alive) { fails = 0; setConnected(true); readyRef.current = false; identify(sock); } };
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
-          if (d.type === "state") {
+          if (d.type === "identified") { readyRef.current = true; replayOutbox(sock); }
+          else if (d.type === "state") {
             reconcile(d.state);                                    // B1-C07 — base + pending overlay (no erase)
-            if (awaitingReplayRef.current) { awaitingReplayRef.current = false; replayOutbox(sock); }  // B1-C05 ready boundary
           }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
@@ -154,6 +154,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       };
       sock.onclose = (e) => {
         if (!alive) return;
+        readyRef.current = false;   // D03 — a dropped socket is no longer authenticated-ready
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
@@ -192,10 +193,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const replayOutbox = async (sock: WebSocket) => {
     try {
       const authId = authIdOf();
+      const gen = sessionGen();                                   // D03 — capture the session generation
       const list = await outbox.pending(code, authId);
+      // D03 — REVALIDATE the current identity + session generation AFTER the async read, not just per entry:
+      // an account switch / logout / relogin during the await invalidates the whole replay.
+      if (authIdOf() !== authId || sessionGen() !== gen || wsRef.current !== sock || sock.readyState !== 1 || !readyRef.current) return;
       for (const e of list) {
-        if (e.authId !== authId) continue;                       // identity changed mid-replay — skip
-        if (wsRef.current !== sock || sock.readyState !== 1) break; // socket replaced/closed — stop
+        if (e.authId !== authId) continue;
+        if (authIdOf() !== authId || sessionGen() !== gen || wsRef.current !== sock || sock.readyState !== 1) break;  // stale session / replaced socket
         try { sock.send(JSON.stringify({ type: "op", op: e })); } catch { /* */ }
       }
       refreshSync();
@@ -235,8 +240,10 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     try {
       const op = await outbox.enqueueOp({ code, env, scorer: devRef.current, authId, kind, player, hole, value, key, group, basis });  // atomic persist-on-commit
       storageErrRef.current = false;
+      // D03 — send only when AUTHENTICATED-ready on the current socket for this identity; otherwise the op
+      // stays durably queued and is sent by replay after the next `identified`.
       const s = wsRef.current;
-      if (s && s.readyState === 1 && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
+      if (readyRef.current && s && s.readyState === 1 && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
     } catch { storageErrRef.current = true; }  // B1-C01 — a storage failure is surfaced, never shown as saved
     refreshSync();
   }, [code]);
@@ -244,10 +251,22 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const sendScore = useCallback((playerId: string, hole: number, strokes: number) => { void sendOp("score", playerId, hole, strokes); }, [sendOp]);
   const sendClear = useCallback((playerId: string, hole: number) => { void sendOp("clear", playerId, hole, null); }, [sendOp]);
 
-  // B1-C07 — actionable conflict recovery. "Keep mine": re-apply the golfer's entered value as a DELIBERATE
-  // new edit (fresh basis = current server rev, so it wins), then drop the old conflict. "Use server": accept
-  // the authoritative value and drop the conflict. Both refresh the indicator.
-  const keepMine = useCallback(async (entry: outbox.OutboxEntry) => { await outbox.resolveConflict(entry.opId); await sendOp(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group); refreshSync(); }, [sendOp]);
+  // B1-C07/D01 — actionable conflict recovery, DURABLE. "Keep mine": persist the replacement edit FIRST
+  // (atomic enqueue), and only drop the old conflict record once the replacement is durably stored — so a
+  // storage failure, account switch, or app termination never loses the golfer's value (the original stays
+  // recoverable). "Use theirs": accept the authoritative value and drop the conflict.
+  const keepMine = useCallback(async (entry: outbox.OutboxEntry) => {
+    const authId = authIdOf();
+    const basis = cellBasis(entry.kind, entry.player, entry.hole, entry.key, entry.group);
+    try {
+      applyOptimistic(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group);
+      const op = await outbox.enqueueOp({ code, env: String((stateRef.current as any)?.env || "prod"), scorer: devRef.current, authId, kind: entry.kind, player: entry.player, hole: entry.hole, value: entry.value, key: entry.key, group: entry.group, basis });
+      await outbox.resolveConflict(entry.opId);                   // replacement durable -> now safe to drop the old record
+      const s = wsRef.current;
+      if (readyRef.current && s && s.readyState === 1 && authIdOf() === authId) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
+    } catch { storageErrRef.current = true; }                     // keep the original conflict recoverable
+    refreshSync();
+  }, [code]);
   const useServer = useCallback(async (entry: outbox.OutboxEntry) => { await outbox.resolveConflict(entry.opId); refreshSync(); }, []);
 
   const sendWolfPick = useCallback((hole: number, partner: string | null) => {

@@ -57,6 +57,7 @@ export class GolfRound implements DurableObject {
   retiredNow = false; // A.2f-F1 (preflight #2): set synchronously the instant retirement begins, so an
   // ALREADY-RUNNING WebSocket mutation (suspended at an await since before the retired flag was persisted)
   // aborts at its write instead of clobbering retirement with a stale state copy.
+  _pruneCapTest = 0; // D04 test seam (TEST_MODE only): overrides the 1000-op dedup cap; 0 = default
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -1311,6 +1312,10 @@ export class GolfRound implements DurableObject {
     // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
     if ((await this.ctx.storage.get<any>("state"))?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; }
 
+    // D04 — test-only seam: force the dedup-record cap small so a replay AFTER actual eviction can be
+    // exercised deterministically (production never sets TEST_MODE, so this is inert there).
+    if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
+
     // Identity: a connection declares which player it is, and whether it holds the round's admin
     // token (coordinator). Stored on the socket so it survives hibernation. The scoping below uses
     // it; casual rounds ignore it entirely.
@@ -1332,6 +1337,9 @@ export class GolfRound implements DurableObject {
       // Store the verified sk (skv) so each later mutating message can re-check it against live storage
       // (F2): a rotated/revoked credential no longer matches, so the socket loses scoring + GPS at once.
       try { ws.serializeAttachment({ pid, coord, verified, skv: verified ? sk : "" }); } catch { /* */ }
+      // D03 — positive authenticated-ready signal AFTER identify is processed. The client gates outbox replay
+      // on THIS (not on the pre-auth initial state broadcast), so ops never replay before identity is set.
+      try { ws.send(JSON.stringify({ type: "identified", pid, verified })); } catch { /* */ }
       return;
     }
 
@@ -2005,10 +2013,22 @@ export class GolfRound implements DurableObject {
 
     const emitConflict = (cellKey: string, value: any, rev: number) => { try { ws.send(JSON.stringify({ type: "opConflict", opId, cellKey, server: { value, rev } })); } catch { /* */ } };
 
+    // D04 — round/environment binding: the op's declared code/env (if present) must match THIS round object,
+    // so an op can never be mis-applied to a different round or across the sandbox/prod boundary.
+    if (op.code != null && String(op.code).toUpperCase() !== String(state.code || "").toUpperCase()) return ackBad("wrong-round");
+    if (op.env != null && String(op.env) !== String(state.env || "prod")) return ackBad("wrong-env");
+
+    // D04 — AUTHORIZE BEFORE the dedup lookup, so a replayed op from a now-revoked/rotated credential is
+    // rejected (forbidden) and never discloses a prior operation's recorded outcome.
+    const who = await this.identLive(ws);
+    if (kind === "teamScore") { if (!this.canEditGroupWho(who, state, String(op.group || ""))) return ackBad("forbidden"); }
+    else {
+      if (!state.players.some((p: any) => p.id === playerId)) return ackBad("no-player");
+      if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
+    }
+
     const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
-    // B1-C04 — idempotent replay PRESERVES THE TERMINAL OUTCOME. A previously-applied op re-acks (dup); a
-    // previously-CONFLICTED op re-emits a CONFLICT (never a plain dup-ack), so a repeated conflict can never
-    // be mistaken by the client for a successful apply and drop the golfer's value.
+    // B1-C04 — idempotent replay PRESERVES THE TERMINAL OUTCOME (now only AFTER authorization).
     const prev = applied[opId];
     if (prev) {
       if (prev.outcome === "conflict") emitConflict(prev.cellKey, prev.value, prev.rev);
@@ -2016,18 +2036,11 @@ export class GolfRound implements DurableObject {
       return;
     }
 
-    // Authorization — a teamScore targets the group; everything else targets a player cell. Revoked/rotated
-    // credentials fail here (identLive re-validates the live credential).
-    const who = await this.identLive(ws);
-    if (kind === "teamScore") { if (!this.canEditGroupWho(who, state, String(op.group || ""))) return ackBad("forbidden"); }
-    else {
-      if (!state.players.some((p: any) => p.id === playerId)) return ackBad("no-player");
-      if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
-    }
-    // B1-C04 — authorship is bound to the SERVER-VERIFIED identity when available (a managed outing's claimed
-    // pid), falling back to the client device tag only for casual rounds. A client cannot spoof authorship to
-    // abuse the same-author exception on a managed round.
-    const author = (who.verified && who.pid) ? `pid:${who.pid}` : `dev:${clientScorer}`;
+    // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed
+    // round) WITH the client device tag, so two DEVICES of the SAME participant are DISTINCT authors and
+    // basis-gate each other (they conflict rather than one silently superseding the other via sequence). The
+    // device tag is NOT an authorization source — authz is enforced above by canEditWho.
+    const author = `${(who.verified && who.pid) ? "p:" + who.pid : "c"}:${clientScorer}`;
 
     const cellKey = kind === "teamScore" ? `team:${String(op.group || "")}:${hole}`
       : kind === "stat" ? `stat:${String(op.key || "")}:${playerId}:${hole}`
@@ -2055,7 +2068,8 @@ export class GolfRound implements DurableObject {
     const err = this.writeCell(state, kind, playerId, hole, op);
     if (err) return ackBad(err);
     const rev = meta.rev + 1;
-    state.cellMeta[cellKey] = { rev, scorer: author, seq };
+    state.cellMeta[cellKey] = { rev, scorer: author, seq, t: (state._cmT = (state._cmT || 0) + 1) };
+    this.boundCellMeta(state);
     applied[opId] = { outcome: "applied", rev, cellKey, ts: Date.now() };
     if (this.retiredNow) return;
     // B1-C03 — persist the state AND the applied-op record in ONE atomic storage write (object form), so the
@@ -2068,20 +2082,32 @@ export class GolfRound implements DurableObject {
 
   // Bounded dedupe record (survives DO hibernation/restart) — keep the most recent ~1000 by ts.
   pruneApplied(applied: Record<string, any>) {
+    const cap = this._pruneCapTest || 1000;   // D04 — test seam only; 1000 in production
     const keys = Object.keys(applied);
-    if (keys.length > 1000) { const sorted = keys.sort((a, b) => (applied[a].ts || 0) - (applied[b].ts || 0)); for (const k of sorted.slice(0, keys.length - 1000)) delete applied[k]; }
+    if (keys.length > cap) { const sorted = keys.sort((a, b) => (applied[a].ts || 0) - (applied[b].ts || 0)); for (const k of sorted.slice(0, keys.length - cap)) delete applied[k]; }
   }
   async commitApplied(applied: Record<string, any>) { this.pruneApplied(applied); await this.ctx.storage.put("appliedOps", applied); }
 
-  // B1-C08 — a legacy (non-op) scoring write participates in the revision contract for any cell ALREADY under
-  // that contract (i.e. an op has touched it): it advances the cell revision so a later stale-basis op
-  // conflicts instead of silently clobbering the legacy correction. A cell that only the legacy path ever
-  // touches gets NO cellMeta (so a large legacy-only field — e.g. a 144-player outing — never bloats state
-  // past the DO value limit); such a cell has no competing op to protect against.
+  // B1-C08/D02 — a legacy (non-op) scoring write participates in the revision contract for EVERY cell,
+  // including one no op has touched: it advances the cell revision so a later stale-basis op conflicts
+  // instead of silently clobbering the legacy correction. cellMeta is BOUNDED (compact {rev,scorer,seq,t}
+  // pruned to a cap by touch order), so a large legacy-only field — e.g. a 144-player outing — never bloats
+  // state past the DO value limit; a cell whose meta was pruned simply re-establishes rev on its next write.
   bumpLegacyCell(state: any, cellKey: string) {
-    if (!state.cellMeta || !state.cellMeta[cellKey]) return;
-    const m = state.cellMeta[cellKey];
-    state.cellMeta[cellKey] = { rev: m.rev + 1, scorer: "legacy", seq: m.seq + 1 };
+    state.cellMeta = state.cellMeta || {};
+    const m = state.cellMeta[cellKey] || { rev: 0, scorer: "", seq: -1 };
+    state.cellMeta[cellKey] = { rev: m.rev + 1, scorer: "legacy", seq: m.seq + 1, t: (state._cmT = (state._cmT || 0) + 1) };
+    this.boundCellMeta(state);
+  }
+  // D02 — keep cellMeta bounded (most-recently-touched CELL_META_CAP cells) so state stays well under the DO
+  // per-value storage limit even for a large field. Pruned cells lose rev tracking only until next written.
+  boundCellMeta(state: any) {
+    const cm = state.cellMeta; if (!cm) return;
+    const keys = Object.keys(cm);
+    const CAP = 700;
+    if (keys.length <= CAP) return;
+    keys.sort((a, b) => (cm[a].t || 0) - (cm[b].t || 0));
+    for (const k of keys.slice(0, keys.length - CAP)) delete cm[k];
   }
 
   readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {

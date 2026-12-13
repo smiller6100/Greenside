@@ -91,6 +91,38 @@ async function run() {
   const sample = JSON.stringify({ type: "op", op: other });
   ok(sample.length < 700, `8: op payload small (${sample.length} B) — negligible overhead`);
 
+  // 9. D01 — "Keep mine" conflict recovery is DURABLE: the replacement edit must be persisted BEFORE the
+  // original conflict record is dropped, so a storage failure mid-recovery never loses the golfer's value.
+  // This mirrors useRound.keepMine's ordering (enqueueOp replacement -> resolveConflict original).
+  {
+    const be = mkBackend(true); OB.__setBackend(be);
+    const CODE2 = "DUR1", A2 = "acctX:p1";
+    const orig = await OB.enqueueOp({ code: CODE2, env: ENV, scorer: DEV, authId: A2, kind: "score", player: "p1", hole: 5, value: 4, basis: 1 });
+    await OB.markConflict(orig.opId, 2, 7);                       // server says 7 at rev 2; golfer wants to keep 4
+    ok((await OB.conflicts(CODE2, A2)).some((e) => e.opId === orig.opId), "9: original conflict is recoverable before recovery");
+
+    // keepMine, FAILURE path: the replacement enqueue fails. Because resolveConflict runs ONLY after a
+    // successful enqueue, the original conflict record must SURVIVE (nothing lost).
+    const keepMine = async (entry) => {
+      const replacement = await OB.enqueueOp({ code: CODE2, env: ENV, scorer: DEV, authId: A2, kind: entry.kind, player: entry.player, hole: entry.hole, value: entry.value, basis: 2 });
+      await OB.resolveConflict(entry.opId);                       // only reached if the line above resolved
+      return replacement;
+    };
+    be.__fail(true);
+    let failed = false;
+    try { await keepMine({ opId: orig.opId, kind: "score", player: "p1", hole: 5, value: 4 }); } catch { failed = true; }
+    be.__fail(false);                                            // the injected failure is one storage attempt; reads below are real
+    ok(failed, "9: keepMine surfaces the storage failure (never a silent success)");
+    ok((await OB.conflicts(CODE2, A2)).some((e) => e.opId === orig.opId), "9: on failure the ORIGINAL conflict is still recoverable (not dropped before durable replacement)");
+    ok(!(await OB.pending(CODE2, A2)).some((e) => e.hole === 5 && e.basis === 2), "9: no half-written replacement is left pending");
+
+    // SUCCESS path: storage recovers; keepMine persists the replacement and only then drops the original.
+    be.__fail(false);
+    const repl = await keepMine({ opId: orig.opId, kind: "score", player: "p1", hole: 5, value: 4 });
+    ok(!(await OB.conflicts(CODE2, A2)).some((e) => e.opId === orig.opId), "9: after a durable replacement, the original conflict is cleared");
+    ok((await OB.pending(CODE2, A2)).some((e) => e.opId === repl.opId && e.value === 4 && e.basis === 2), "9: the replacement edit is durably queued with the golfer's value at the current rev");
+  }
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

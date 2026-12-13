@@ -3,8 +3,13 @@
 **Status (accurate as of this revision):**
 - **Design:** ACCEPTED as the permanent Package B baseline.
 - **B-slice 1 (durable scoring outbox, §4):** IMPLEMENTED on branch `package-b-everyday`,
-  **pending independent review** — not yet independently accepted, not deployed.
-- **B-slices 2–5:** design only, NOT implemented (no authorization).
+  independently reviewed (C01–C10 accepted) and **targeted closure D01–D06 applied** (durable
+  conflict recovery, bounded legacy-revision protection, authenticated-ready reconciliation boundary,
+  per-device authorship + authz-before-dedup, offline-shell update safety, full offline journey).
+  **Pending re-review of the D-closure** — not yet finally accepted, not deployed.
+- **B-slice 2 (detailed scoring interface):** DESIGN ONLY — see
+  `GSS_PACKAGE_B2_SCORING_DESIGN.md`. Not implemented (no authorization).
+- **B-slices 3–5:** design only, NOT implemented (no authorization).
 - **Deployment:** NOT approved; no deploy / live promotion / main merge.
 
 Governed by `GSS_PRODUCT_QUALITY_CHARTER.md`. Builds on `GSS_USER_JOURNEYS.md` (J1–J11),
@@ -149,6 +154,8 @@ Each item: **current → desired → proposed UX → acceptance criteria (measur
   secondary expandable row; "to-par" feedback inline.
 - **Acceptance:** enter a hole score in **1 tap**; correct it in **1 tap**; stats add **0**
   required taps to advance; score entry works fully offline (§4).
+- **Detailed B2 design:** see `GSS_PACKAGE_B2_SCORING_DESIGN.md` (the unified `ScorePad`, surface
+  layouts, tap budgets, mobile/desktop, competitive benchmarks, progressive disclosure) — DESIGN ONLY.
 
 ### J7 — Scorecard & live standings
 - **Current:** standings + scorecard exist (`golf.ts`, Round, `RoundSnapshot`).

@@ -24,14 +24,19 @@ globalThis.__restoreWs = () => { cut = false; };
 server.on("upgrade", (req, socket, head) => {
   if (cut) { try { socket.destroy(); } catch { /* */ } return; }
   wss.handleUpgrade(req, socket, head, async (client) => {
+    // Buffer the browser's early frames (identify/claim fire before dispatchFetch resolves) and flush once
+    // the worker socket is ready, so no client->server frame is dropped during the async gap.
+    const early = []; let mws = null;
+    const onClient = (data) => { const s = typeof data === "string" ? data : data.toString(); if (mws) { try { mws.send(s); } catch { /* */ } } else early.push(s); };
+    client.on("message", onClient);
     try {
       const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } });
-      const mws = r.webSocket; if (!mws) { client.close(); return; }
+      mws = r.webSocket; if (!mws) { client.close(); return; }
       mws.accept();
       const pair = { client, mws }; live.add(pair);
       mws.addEventListener("message", (e) => { try { client.send(e.data); } catch { /* */ } });
       mws.addEventListener("close", () => { live.delete(pair); try { client.close(); } catch { /* */ } });
-      client.on("message", (data) => { try { mws.send(typeof data === "string" ? data : data.toString()); } catch { /* */ } });
+      for (const s of early.splice(0)) { try { mws.send(s); } catch { /* */ } }
       client.on("close", () => { live.delete(pair); try { mws.close(); } catch { /* */ } });
     } catch { try { client.close(); } catch { /* */ } }
   });
@@ -41,7 +46,9 @@ const base = `http://127.0.0.1:${PORT}`;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 
 // Create a casual round (creator device) with two players.
-const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Saturday at Pinecrest", players: [{ id: "p1", name: "You", hcp: 12 }, { id: "p2", name: "Pat", hcp: 8 }], course: Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: [4,3,5,4,4,3,5,4,4][i], si: i + 1 })), formats: { net: true } }) }));
+// Single-player casual round — the per-hole stepper surface renders deterministically headless (the
+// multi-player map entry surface needs a live tile renderer; see the manual Gate-8 walk for that).
+const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Saturday at Pinecrest", players: [{ id: "p1", name: "You", hcp: 12 }], course: Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: [4,3,5,4,4,3,5,4,4][i], si: i + 1 })), formats: { net: true } }) }));
 const code = made.code, adminToken = made.adminToken;
 
 const browser = await chromium.launch();
