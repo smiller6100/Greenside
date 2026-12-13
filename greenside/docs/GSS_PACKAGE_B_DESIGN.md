@@ -25,6 +25,19 @@ projection** (that is separate, unauthorized here).
 - **Honest results.** Never present an unverified or computed-as-official number; the GSS
   index stays an explicit estimate; managed/provisional content is labeled (Package A D-1).
 
+### 0.1 Permanent UX requirements (binding on every B-slice)
+1. **Preserve and improve the existing satellite-based personal hole view** — the familiar
+   satellite/GPS hole experience is kept and refined, never replaced with something lesser.
+2. **Simplify through progressive disclosure, not feature removal** — the fast path is
+   uncluttered; advanced capability is tucked behind disclosure, never deleted.
+3. **Preserve existing scoring formats, GPS, statistics, shot tracking and group scoring** —
+   all current valuable features remain available.
+4. **Keep everyday golf, leagues, outings and Ryder Cups connected** through shared components
+   and familiar interaction patterns — one app, consistent patterns, not siloed experiences.
+5. **No unnecessary manual confirmations or sync management for golfers** — the system handles
+   synchronization; the golfer just plays. (The four sync states in §4.7 are informational, not
+   chores.)
+
 ---
 
 ## 1. Component reuse audit (audit BEFORE proposing replacements)
@@ -170,34 +183,79 @@ Each item: **current → desired → proposed UX → acceptance criteria (measur
 
 ---
 
-## 4. Architecture — the durable scoring outbox (the one new subsystem)
+## 4. Architecture — the durable scoring outbox (the one new subsystem) — APPROVED/IMPLEMENTED (B1)
 
-**Problem:** scores entered during weak signal/offline are lost server-side.
+**Problem:** scores entered during weak signal/offline are lost server-side (fire-and-forget).
 
-**Design (client-first, no new infra, reuses the DO WebSocket + the existing ack pattern):**
+This is the architecture actually approved and implemented in B-slice 1. It supersedes any
+earlier "last-write-per-hole + plain reconnect-replay + localStorage" sketch — those are NOT
+sufficient and are not the design.
 
-1. **Local durable outbox.** Every scoring mutation (`score`, stat, format, team score) is
-   written FIRST to a per-round persisted outbox (`gs:outbox:<code>`) as an entry
-   `{ opId, type, payload, ts, acked:false }`, and the optimistic local state updates. The
-   snapshot (`gs:rounds`) remains the offline-truth for review.
-2. **Send + per-op ack.** When the socket is open, queued entries are sent; the GolfRound DO
-   replies with an ack carrying the `opId`. On ack, the entry is marked `acked` and dropped.
-   This extends the **existing** op-id/ack/retry mechanism already used for share/withdraw.
-3. **Reconnect replay.** On reconnect (the existing reconnect path), unacked entries are
-   replayed in order before anything else, so a drop/reload/app-kill loses nothing.
-4. **Idempotent apply at the DO.** Each op carries a stable `opId`; the DO applies an op at
-   most once (dedupe), so replay is safe and convergent. Scores are last-write-per-hole by
-   op order; a correction is just a newer op on the same hole.
-5. **Acknowledged state in the UI.** Each hole shows a subtle sync state: pending (queued) →
-   saved (acked). "All saved" vs "N pending" is visible but never blocks play.
-6. **Recovery.** If the DO reports an op it never received (gap), the client re-sends from the
-   outbox; the snapshot guarantees the golfer can always review and finish offline, and the
-   outbox guarantees eventual server convergence.
+**4.1 Identity-scoped durable outbox (client).** Every scoring mutation (`score`, `clear`,
+`stat`, `teamScore`) is persisted FIRST — before it is presented as locally saved — to a durable
+outbox on **IndexedDB** (chosen for atomic per-key writes, real capacity, and cross-tab sharing;
+localStorage is NOT the primary store). In-memory fallback + injectable backend for tests. Each
+entry carries:
+- `opId` — globally-unique → at-most-once server apply (idempotent replay).
+- `scorer` — a stable per-device authorship id → deterministic conflict resolution between devices.
+- `authId` — the account+player authorization identity the edit was made under → a pending op is
+  **never replayed under a different identity** after an account switch, logout, or credential
+  rotation (replay is filtered by `authId`).
+- `seq` — a per-cell monotonic counter → the SAME author's newer correction supersedes their own.
+- `basis` — the server revision last observed for that cell → a stale edit cannot overwrite a
+  newer acknowledged correction.
+A storage write failure is **surfaced** (returned false; shown as a save-error state), never
+swallowed as "saved".
 
-**Boundary:** this is casual-round scoring durability. It does **not** implement the outing
-**authoritative managed projection** (Phase B) — managed rounds remain provisional (D-1).
+**4.2 Durable server acknowledgments (DO).** The GolfRound DO (existing class — no new DO) handles
+a new `op` message. It persists state **and** the applied-op record BEFORE sending the ack, so an
+ack means **durable persistence**, not mere receipt. The applied-op map is durable and bounded
+(~1000 by recency), so **deduplication survives DO hibernation/restart**.
 
-**Why no new infra:** the outbox is localStorage; acks ride the existing WebSocket; dedupe is
+**4.3 Revision-based conflict protection (DO).** Per cell (player+hole, or stat/team cell) the DO
+keeps `{ rev, scorer, seq }`. Apply decision (deterministic, **no client wall-clock**):
+- `basis ≥ current rev` → fresh edit, applies, `rev++`.
+- else same `scorer` and higher `seq` → the author's own newer correction, applies.
+- else → **conflict**: the stale edit does NOT overwrite; the DO returns the authoritative value
+  (`opConflict`) and the client surfaces a recovery path that preserves the golfer's entered value.
+An old offline edit therefore never silently overwrites a newer acknowledged correction.
+
+**4.4 Atomic persistence + deduplication.** Read-decide-write runs inside the single-threaded DO
+(serialized per round), so concurrent PUT/op/DELETE converge to one consistent state. Dedup is by
+`opId` against the durable applied-op map.
+
+**4.5 Authenticate before replay.** On (re)connect the client `identify`s (authenticates) FIRST;
+the DO sends current state (reconcile); THEN the client replays the pending ops for the current
+`authId`. Each op carries its own `basis`, so ordering/conflict resolution is correct regardless of
+reconcile timing. Revoked/rotated credentials fail the DO's `canEditWho` and the op is rejected.
+
+**4.6 Multi-tab & account-switch isolation.** The IndexedDB outbox is shared across tabs; `opId`
+dedup makes concurrent-tab replays idempotent. Replay scoping by `authId` prevents one identity's
+pending ops from being sent under another after a switch/logout; the ops remain durably stored and
+replay only when their own identity returns.
+
+**4.7 Honest sync feedback (four states, subtle).** Per the scoring header: **confirmed** (LIVE —
+no pending), **waiting to synchronize** (online, N pending), **saved on this device** (offline, N
+pending), **conflict/failure** (a newer server value exists, or a storage write failed). Feedback
+is unobtrusive during normal play and never requires manual sync management.
+
+**4.8 Offline application availability.** The app shell, the current round's scorecard, standings,
+and already-loaded course/hole/GPS data remain usable offline; scoring continues and persists to
+the outbox. **Honest limitations (stated, not hidden):** satellite **imagery** tiles are not
+promised offline (only already-cached data); and unsynchronized scores do **not** follow the golfer
+to another device until they have synchronized — no silent cross-device magic.
+
+**4.9 Local vs server-confirmed completion.** A golfer may finish and review a round locally while
+offline (the snapshot is the offline truth). It is **not** presented as fully synchronized/
+server-confirmed while ops remain pending. The completed local scorecard and the recoverable outbox
+are preserved across navigation, logout, completion and starting another round; history integration
+is idempotent (Package A `recordId`), so eventual convergence never duplicates.
+
+**Boundary:** casual-round scoring durability only. It does **not** implement the outing
+**authoritative managed projection** (Phase B) — managed rounds remain provisional (D-1), and the
+shared scoring components stay reusable for future managed formats without building Phase B here.
+
+**Why no new infra:** IndexedDB on the device; acks ride the existing WebSocket; dedup/revision is
 in-DO state. No new DO class, no queue service, no DB, no recurring cost.
 
 ---
@@ -252,7 +310,8 @@ parity or better, judged against the evidence filled in above — not against th
    join by code/QR reusing the managed pattern.
 4. **B-slice 4 — Hole experience** (J5) polish: GPS/yardage/map/shot toggles.
 5. **B-slice 5 — Completion & integration** (J9/J10/J11): summary, history landing, returning
-   golfer defaults.
+   golfer defaults, **and lifetime-History pagination** (server-side paging so records beyond the
+   client display cache remain browsable — the Package A retained obligation is closed here).
 
 Each slice: design + QA the whole slice journey up front; back-end tests **and** real-screen
 walkthroughs (golfer on mobile + desktop); no deploy/promotion without explicit owner
