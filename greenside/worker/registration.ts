@@ -963,6 +963,31 @@ export class RegStore {
     return result;
   }
 
+  // D4 — account-based device recovery eligibility. One authoritative read: is this signed-in account the
+  // owner of a scorable slot? Requires own_state='claimed' AND a matching account_id (ownership proven by a
+  // prior invitation redeem or staff claim), a LIVE 'registered' status (not cancelled/waitlisted), a pid,
+  // and a claim that is not revoked. Read-only — it mints and re-homes nothing. A reopened slot (own_state
+  // back to 'open', account cleared) or a staff-revoked claim fails here, so recovery cannot bypass staff.
+  resumeEligibility(golferId: RowId, accountId: string): { ok: true; pid: string } | { ok: false; error: "not_owner" | "not_eligible" | "revoked" | "no_pid" } {
+    const row = this.sql.exec(
+      "SELECT g.own_state AS st, g.account_id AS aid, r.status AS status, c.pid AS pid, c.revoked AS revoked " +
+      "FROM golfer g JOIN registration r ON r.id=g.reg_id LEFT JOIN claim c ON c.golfer_id=g.id WHERE g.id=?1", golferId).toArray()[0] as any;
+    if (!row || String(row.st) !== "claimed" || !row.aid || String(row.aid) !== accountId) return { ok: false, error: "not_owner" };
+    if (String(row.status) !== "registered") return { ok: false, error: "not_eligible" };
+    if (row.pid == null || String(row.pid) === "") return { ok: false, error: "no_pid" };
+    if (Number(row.revoked)) return { ok: false, error: "revoked" };
+    return { ok: true, pid: String(row.pid) };
+  }
+
+  // Re-home a slot's device binding to a NEW device's recovery secret. Called by account-based recovery ONLY
+  // after ownership is proven AND an existing scoring credential is being re-homed — never on a slot that was
+  // never scored (that would strand the real personal invitation, which expects an unbound claim). The old
+  // device's recovery secret no longer matches, so its copy can no longer recover.
+  async bindDevice(golferId: RowId, recoveryProof: string, now: number): Promise<void> {
+    const h = await sha256Hex(recoveryProof);
+    this.storage.transactionSync(() => { this.sql.exec("UPDATE claim SET bound_hash=?2, used=1, used_at=?3 WHERE golfer_id=?1", golferId, h, now); });
+  }
+
   // ---- purge (A.2 conditions 7 + 8) --------------------------------------------------------
   purgeContact(): number {
     let n = 0;

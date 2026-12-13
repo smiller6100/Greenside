@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Flag, MapPin, Check, AlertTriangle, ChevronRight, User } from "lucide-react";
+import { Flag, MapPin, Check, AlertTriangle, ChevronRight, User, RotateCcw } from "lucide-react";
 import { getAccount, authHeaders } from "../lib/account";
 
 // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR (#/gci/<orgId>/<pub>/<group>), sees
 // their foursome, and taps their name to check in. One person can check in the whole group. No login, no
 // scoring access — this only flips the registration check-in flag via the public, membership-scoped route.
 
-interface G { golferId: string; name: string; checkedIn: boolean; taken?: boolean; mine?: boolean }
+interface G { golferId: string; name: string; checkedIn: boolean; taken?: boolean; mine?: boolean; resumable?: boolean }
 
 function parseHash() {
   const m = location.hash.match(/^#\/gci\/([^/]+)\/([^/]+)\/(\d{1,3})/);
@@ -80,6 +80,31 @@ export default function GroupCheckin() {
     } catch { /* */ } finally { if (mounted.current) setBusy(null); }
   };
 
+  // D4 — a signed-in owner whose slot already has a scoring credential re-homes it to THIS device (lost /
+  // replaced phone), without staff. Ownership is the proof; the server rotates the credential (old device
+  // invalidated) and never mints scoring from ownership alone.
+  const resume = async (g: G) => {
+    if (!p) return;
+    setBusy(g.golferId);
+    try {
+      const recKey = `gs:claimrec:${p.orgId}:${g.golferId}`;
+      let recovery = "";
+      try { recovery = localStorage.getItem(recKey) || ""; } catch { /* */ }
+      if (!recovery) { const buf = new Uint8Array(32); crypto.getRandomValues(buf); recovery = Array.from(buf, (x) => x.toString(16).padStart(2, "0")).join(""); try { localStorage.setItem(recKey, recovery); } catch { /* */ } }
+      const r = await fetch(`/api/reg/resume`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ orgId: p.orgId, pub: p.pub, golferId: g.golferId, recovery }) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!mounted.current) return;
+      if (d.ok && d.scoring && d.sk && d.code) {
+        try { localStorage.setItem(`gs:me:${d.code}`, d.pid); localStorage.setItem(`gs:claimed:${d.code}`, "1"); localStorage.setItem(`gs:sk:${d.code}:${d.pid}`, d.sk); } catch { /* */ }
+        location.hash = `#/r/${d.code}` + (d.group ? `-${d.group}` : "");
+      } else if (d.ok && d.scoring === false) {
+        setNotice("You're recognized as the owner of this spot. To start scoring, open your personal scoring invitation.");
+      } else {
+        setNotice(d.error === "sign-in-required" ? "Sign in to resume your scorecard." : "Couldn't resume scoring just now. Ask the pro shop if it keeps happening.");
+      }
+    } catch { /* */ } finally { if (mounted.current) setBusy(null); }
+  };
+
   if (!p || state === "notfound") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> This check-in link isn't active. Please ask the starter or pro shop for help.</div></div>;
   if (state === "loading") return <div className="gci-wrap"><div className="gci-card gci-note">Loading your group…</div></div>;
   if (state === "error") return <div className="gci-wrap"><div className="gci-card gci-note"><AlertTriangle size={20} /> Couldn't load right now. <button className="gci-retry" onClick={load}>Try again</button></div></div>;
@@ -102,6 +127,7 @@ export default function GroupCheckin() {
               <span className="gci-left">
                 <span className="gci-name">{g.name}{g.mine && <span className="gci-you">You</span>}{g.taken && !g.mine && <span className="gci-taken">taken</span>}</span>
                 {signedIn && !g.mine && !g.taken && !iOwnOne && <button className="gci-me" disabled={busy === g.golferId} onClick={() => claimMine(g)}><User size={12} /> This is me</button>}
+                {g.mine && g.resumable && <button className="gci-resume" disabled={busy === g.golferId} onClick={() => resume(g)}><RotateCcw size={12} /> Resume scoring</button>}
               </span>
               <button className="gci-ci" disabled={busy === g.golferId} onClick={() => toggle(g)} aria-pressed={g.checkedIn}>{g.checkedIn ? <><Check size={15} /> Checked in</> : "Check in"}</button>
             </div>

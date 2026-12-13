@@ -207,8 +207,16 @@ export class GolfRound implements DurableObject {
         const golfers = (state.players || []).filter((p: any) => String(p.group ?? "") === g && p.gid)
           .map((p: any) => {
             const own = store.ownershipOf(String(p.gid));
-            return { golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn, taken: !!own && (own.state === "claimed" || own.state === "guest"), mine: !!(viewer && own && own.accountId === viewer) };
+            return { golferId: String(p.gid), name: reg.get(String(p.gid))?.name || String(p.name), checkedIn: !!reg.get(String(p.gid))?.checkedIn, taken: !!own && (own.state === "claimed" || own.state === "guest"), mine: !!(viewer && own && own.accountId === viewer), resumable: false };
           });
+        // D4 — for the viewer's OWN slot only, mark it resumable when a scoring credential already exists to
+        // re-home to this device (so a returning owner can recover scoring without staff). Never exposed for
+        // other golfers' slots, so no scoring-state of anyone else leaks.
+        if (viewer) for (const gg of golfers) {
+          if (!gg.mine) continue;
+          const ci = store.claimInfo(gg.golferId);
+          gg.resumable = !!(ci?.pid && (await this.ctx.storage.get<string>("sk:" + ci.pid)));
+        }
         if (!golfers.length) return Response.json({ ok: false, error: "empty-group" }, { status: 404, headers: ncs });
         return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, groupLabel: (state?.groupNames && state.groupNames[g]) || `Group ${g}`, groupNum: g, start: (state?.groupStarts && state.groupStarts[g]) || null, golfers }, { headers: ncs });
       }
@@ -255,6 +263,32 @@ export class GolfRound implements DurableObject {
           return Response.json({ ok: true, state: "claimed", golferId }, { headers: ncs });
         }
         return Response.json({ ok: false, error: "bad-action" }, { status: 400, headers: ncs });
+      }
+
+      // D4 — account-based scoring recovery. Reached ONLY through the Worker's account-authenticated,
+      // pub-resolved /api/reg/resume route, so accountId here is already verified. The signed-in account must
+      // OWN this claimed slot (resumeEligibility). Contract-preserving: ownership alone NEVER mints scoring —
+      // recovery only RE-HOMES an already-minted credential to a new device. A slot that was claimed but never
+      // scored returns scoring:false (the owner is recognized but must open their personal invitation to begin
+      // scoring). When a credential exists, it is rotated (fresh sk) and the old device is invalidated
+      // (last-writer-wins), and the claim is re-bound to this device so a later reload here recovers.
+      if (seg === "account-resume" && request.method === "POST") {
+        const ncs = { "cache-control": "no-store" } as const;
+        const b = await request.json<any>().catch(() => ({}));
+        const golferId = String(b.golferId || ""), accountId = String(b.accountId || ""), recovery = String(b.recovery || "");
+        if (!golferId || !accountId) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: ncs });
+        const el = store.resumeEligibility(golferId, accountId);
+        if (!el.ok) { const code = el.error === "not_owner" ? 403 : 409; return Response.json({ ok: false, error: el.error }, { status: code, headers: ncs }); }
+        const state = await this.ctx.storage.get<any>("state");
+        const player = (state?.players || []).find((p: any) => p.id === el.pid);
+        if (!player) return Response.json({ ok: false, error: "not-on-roster" }, { status: 409, headers: ncs });
+        const hadSk = !!(await this.ctx.storage.get<string>("sk:" + el.pid));
+        if (!hadSk) return Response.json({ ok: true, scoring: false, pid: el.pid, name: player.name, group: player.group ?? null, outingName: state?.name || null, courseName: state?.courseName || null }, { headers: ncs });
+        if (recovery.length >= 16) await store.bindDevice(golferId, recovery, Date.now()); // re-home the device binding
+        const sk = crypto.randomUUID().replace(/-/g, "");
+        await this.ctx.storage.put("sk:" + el.pid, sk);      // rotate the credential value
+        this.invalidateCred(el.pid);                          // kick the prior device's live sockets
+        return Response.json({ ok: true, scoring: true, sk, pid: el.pid, name: player.name, group: player.group ?? null, outingName: state?.name || null, courseName: state?.courseName || null }, { headers: ncs });
       }
 
       // Full config (internal; may include the signup hash) — only the Worker reads this.

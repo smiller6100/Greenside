@@ -1953,6 +1953,31 @@ export default {
       return Response.json(out, { status: rr.status, headers: nostore });
     }
 
+    // D4 — account-based scoring recovery. A SIGNED-IN golfer who already OWNS a claimed slot re-homes their
+    // scoring credential to this device (lost/replaced phone), without staff. Account headers are REQUIRED
+    // (ownership is the proof). Same public gating as claim/check-in: pub-resolved, env-gated, rate-limited.
+    // The DO enforces the contract — ownership alone never mints scoring; this only re-homes an existing
+    // credential, and returns scoring:false for a claimed-but-never-scored slot.
+    if (path === "/api/reg/resume" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if ((await rateLimited(env, [{ key: "regresume:ip:" + clientIp(request), windowMs: 900000, max: 120 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || ""), golferId = String(b?.golferId || ""), recovery = String(b?.recovery || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || !golferId || golferId.length > 80) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const acct = await accountAuth(env, request);
+      if (!acct) return Response.json({ ok: false, error: "sign-in-required" }, { status: 401, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok || !publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "regresume:code:" + pr.code, windowMs: 900000, max: 600 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const rr = await grStub.fetch("https://do/reg/account-resume", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ golferId, accountId: acct.id, recovery }) });
+      const out: any = await rr.json();
+      if (out && out.ok && out.scoring) out.code = pr.code; // the round code, handed back only on a proven re-home
+      return Response.json(out, { status: rr.status, headers: nostore });
+    }
+
     // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR and self-checks-in (and can check
     // in the rest of their foursome). Opaque {orgId, pub} + group number — never the scoring code, never a
     // secret, never a scoring credential. Same public gating as claim/signup: pub-resolved, env-gated (pilot

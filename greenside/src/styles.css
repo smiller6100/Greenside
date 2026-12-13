@@ -2006,6 +2006,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gci-you { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #0a5a2e; background: rgba(15,90,55,.1); border: 1px solid rgba(15,90,55,.3); border-radius: 20px; padding: 1px 7px; }
 .gci-taken { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--mut); background: #f1f5f9; border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
 .gci-me { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font: inherit; font-size: 12px; font-weight: 700; color: var(--pine); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+.gci-resume { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 4px; font: inherit; font-size: 12px; font-weight: 700; color: #fff; background: var(--pine); border: none; border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: .15s; }
+.gci-resume:hover { background: var(--pine-deep, #0b3d24); }
+.gci-resume:disabled { opacity: .55; cursor: default; }
 .gci-ci { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 13px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.05); border: 1px solid rgba(15,90,55,.22); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: .15s; }
 .gci-ci[aria-pressed="true"] { color: #fff; background: var(--pine); border-color: var(--pine); }
 .gci-ci:disabled { opacity: .6; }
