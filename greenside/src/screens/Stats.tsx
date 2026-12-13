@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
+import { getAccount, syncDown } from "../lib/account";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -46,10 +47,23 @@ const fmtPar = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `${Math.rou
 const fmtParF = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? n.toFixed(1) : "E");
 
 export default function Stats() {
-  // Package A — individual stats + handicap derive ONLY from format-eligible, finalized, prod-env records
-  // (scramble/team-ball rounds are participation only and never fabricate an individual gross/FIR/GIR/
-  // putts/differential). `played` counts all visible participation for the empty-state wording.
-  const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, []);
+  // Package A — Stats works on DIRECT navigation: if signed in, trigger the shared account sync on mount
+  // and reflect it, so a golfer's history appears without visiting Home first. While a first sync is
+  // pending with nothing cached, show a loading state — never a misleading "no rounds yet" empty state.
+  const [syncing, setSyncing] = useState(() => !!getAccount());
+  const [dataRev, setDataRev] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!getAccount()) { setSyncing(false); return; }
+    let done = false;
+    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setDataRev((v) => v + 1); });
+  }, []);
+
+  // Individual stats + handicap derive ONLY from format-eligible, finalized, prod-env, active records
+  // (scramble/team-ball are participation only and never fabricate an individual gross/FIR/GIR/putts/
+  // differential). `played` counts all visible participation for the empty-state wording.
+  const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, [dataRev]);
   const eligible = useMemo(() => eligibleForIndividualStats(rawRounds, "prod"), [rawRounds]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
@@ -106,10 +120,20 @@ export default function Stats() {
       </header>
 
       <div className="panel">
-        {!agg ? (
+        {!agg && syncing && played === 0 ? (
           <div className="st-empty">
             <BarChart3 size={30} />
-            <p>Play a round and your stats show up here — scoring, fairways, greens and putts, all from the rounds saved on this device.</p>
+            <p>Loading your rounds…</p>
+          </div>
+        ) : !agg && played > 0 ? (
+          <div className="st-empty">
+            <BarChart3 size={30} />
+            <p>Your rounds so far were team or scramble play, which count as participation but don't produce individual stats. Play an individual or best-ball round and your stats show up here.</p>
+          </div>
+        ) : !agg ? (
+          <div className="st-empty">
+            <BarChart3 size={30} />
+            <p>Play a round and your stats show up here — scoring, fairways, greens and putts.{getAccount() ? " Sign-in keeps them on every device." : ""}</p>
           </div>
         ) : (
           <>
