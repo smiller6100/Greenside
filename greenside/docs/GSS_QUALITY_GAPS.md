@@ -46,10 +46,10 @@ Net: Package A is **integration + projection work on an existing, sound store**,
 - **D — Statistics, insights & handicap depth.** Meaningful stats with minimal entry — scoring distributions, FIR/GIR, putting, par-specific, course performance, personal bests, trends; optional advanced (scrambling, up/downs, sand saves, penalties, miss direction, club distances). Derived vs entered distinguished; unknown-vs-zero and format eligibility preserved (EG-6, EG-2).
 - **E — Cross-platform integration & acceptance.** Validate everyday / outings / leagues / Ryder Cup share a familiar experience, coherent accounts, scoring components, GPS, history and appropriate statistics.
 
-## Genuine owner decisions (not routine; surfaced per charter §16, resolved separately from design)
-1. **Handicap strategy (Package D):** pursue a GHIN/WHS posting partnership (cost + compliance) vs ship an in-app WHS-method estimate clearly labeled "unofficial." Cost/scope decision.
-2. **Mapping investment (Package C):** confirm the course-mapping accuracy/coverage target and the compute budget (ties to the earlier ~$1k one-time decision) — accuracy vs cost tradeoff, with alternatives.
-3. **Package sequencing:** confirm A-first (co-designed with Phase B), then B; C and D after.
+## Owner decisions (resolved 2026-12-13)
+1. **Handicap (Package D):** DECIDED — the golfer enters their current GHIN/handicap index as a seed; GSS tracks forward from there in-app, honestly labeled "unofficial." No paid GHIN integration. (See `GSS_HISTORY_ARCHITECTURE.md` §6.)
+2. **Mapping (Package C):** DECIDED — prefer $0 solutions with minimal manual work at the target quality; retain the ~$1,000 one-time ceiling with per-expenditure approval; no new recurring mapping service. Ongoing effort; does not block Package A. A concrete low/zero-cost mapping approach is to be worked up as part of Package C.
+3. **Sequencing:** A first (co-designed with outing Phase B), then B, C, D, E — matches ChatGPT's recommendation; pending the owner's explicit go to implement Package A.
 
 Everything else (nav model, nearby/favorites UX, default-format disambiguation, stats presentation, completion summary design, visual/ergonomics passes) is resolved through design and professional judgment within the packages, not delegated individually.
 
