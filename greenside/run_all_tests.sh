@@ -12,6 +12,7 @@ npx esbuild worker/_rt_entry.ts     --bundle --format=esm --outfile=rt_bundle.mj
 npx esbuild src/lib/tz.ts           --bundle --format=esm --outfile=tz_bundle.mjs       >/dev/null 2>&1 && echo "  tz_bundle ok"
 npx esbuild src/lib/useRound.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=uc_bundle.mjs >/dev/null 2>&1 && echo "  uc_bundle ok"
 npx esbuild src/lib/account.ts      --bundle --format=esm --outfile=acct_bundle.mjs >/dev/null 2>&1 && echo "  acct_bundle ok"
+npx esbuild src/lib/outbox.ts       --bundle --format=esm --outfile=outbox_bundle.mjs >/dev/null 2>&1 && echo "  outbox_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -75,6 +76,8 @@ run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
 run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs
+run "package B1 scoring sync (DO)"   "node" worker/b1_scoring_sync_test.mjs
+run "package B1 durable outbox"      "node" worker/b1_outbox_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""

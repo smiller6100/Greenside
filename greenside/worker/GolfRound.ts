@@ -1536,6 +1536,12 @@ export class GolfRound implements DurableObject {
         }
         this.broadcast({ type: "state", state });
       }
+    } else if (data.type === "op") {
+      // Package B B-1 — durable, idempotent, revision-gated scoring op (score/clear/stat/teamScore). The
+      // client's outbox drives these so a weak-signal/offline edit is never lost; the DO dedupes by opId,
+      // gates by per-cell revision + authorship + sequence (so a stale offline edit can't overwrite a newer
+      // acknowledged correction), persists BEFORE acknowledging (durable ack), and broadcasts.
+      await this.applyOp(ws, state, data.op);
     } else if (data.type === "score") {
       const hole = Number(data.hole);
       const strokes = Number(data.strokes);
@@ -1966,6 +1972,131 @@ export class GolfRound implements DurableObject {
     }
     return a;
   }
+  // Package B B-1 — apply a durable, idempotent, revision-gated scoring op. Called for a `op` message.
+  // Protocol: each op carries { opId, kind, playerId, hole, value, key?, scorer, seq, basis }.
+  //  - opId     : globally-unique id -> at-most-once apply (idempotent replay after reconnect/restart).
+  //  - scorer   : the authorship identity (verified pid / account) the edit was made under.
+  //  - seq      : the client's per-cell monotonic counter -> the SAME author's newer edit supersedes theirs.
+  //  - basis    : the server cell revision the client last observed -> a stale edit (basis < current rev)
+  //               from a DIFFERENT author loses to the newer acknowledged correction (conflict, not clobber).
+  // The DO persists state + the applied-op record BEFORE sending the ack, so an ack means DURABLE storage
+  // (not mere receipt). On a loss it still records the opId (so the client stops retrying) and returns the
+  // authoritative value for a safe recovery path. Authorization reuses canEditWho (revoked/rotated creds fail).
+  async applyOp(ws: WebSocket, state: any, op: any): Promise<void> {
+    if (!op || typeof op !== "object" || !op.opId) return;
+    const opId = String(op.opId);
+    const kind = String(op.kind || "");
+    const playerId = String(op.player ?? op.playerId ?? "");   // outbox entries use `player`
+    const hole = Number(op.hole);
+    const scorer = op.scorer == null ? "" : String(op.scorer);
+    const seq = Number(op.seq) || 0;
+    const basis = Number(op.basis) || 0;
+    const ackBad = (error: string) => { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error })); } catch { /* */ } };
+    if (!["score", "clear", "stat", "teamScore"].includes(kind)) return ackBad("bad-kind");
+    if (!Number.isInteger(hole) || hole < 1 || hole > 18) return ackBad("bad-hole");
+
+    const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
+    // Idempotent replay: an op we already applied is acknowledged again with its recorded revision, and the
+    // state is NOT mutated. Safe after a reconnect, a reload, or a DO restart (appliedOps is durable).
+    if (applied[opId]) { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, dup: true, cellKey: applied[opId].cellKey, rev: applied[opId].rev })); } catch { /* */ } return; }
+
+    // Authorization — a teamScore targets the group; everything else targets a player cell.
+    const who = await this.identLive(ws);
+    if (kind === "teamScore") { if (!this.canEditGroupWho(who, state, String(op.group || ""))) return ackBad("forbidden"); }
+    else {
+      if (!state.players.some((p: any) => p.id === playerId)) return ackBad("no-player");
+      if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
+    }
+
+    const cellKey = kind === "teamScore" ? `team:${String(op.group || "")}:${hole}`
+      : kind === "stat" ? `stat:${String(op.key || "")}:${playerId}:${hole}`
+      : `score:${playerId}:${hole}`;   // score and clear share the same cell
+    state.cellMeta = state.cellMeta || {};
+    const meta = state.cellMeta[cellKey] || { rev: 0, scorer: "", seq: -1 };
+
+    // Win decision (deterministic, no client wall-clock): a fresh edit (basis at or beyond current rev)
+    // wins; otherwise only the SAME author's strictly-newer sequence wins (their own correction); a stale
+    // edit from a different author loses to the newer acknowledged value.
+    let win: boolean;
+    if (basis >= meta.rev) win = true;
+    else if (scorer && scorer === meta.scorer && seq > meta.seq) win = true;
+    else win = false;
+
+    const curValue = this.readCell(state, kind, playerId, hole, op);
+    if (!win) {
+      // Record the opId so the client stops retrying, and return the authoritative value for recovery.
+      applied[opId] = { rev: meta.rev, cellKey, ts: Date.now() };
+      await this.persistApplied(applied);
+      try { ws.send(JSON.stringify({ type: "opConflict", opId, cellKey, server: { value: curValue, rev: meta.rev } })); } catch { /* */ }
+      return;
+    }
+
+    // Validate + apply the value for the kind.
+    const err = this.writeCell(state, kind, playerId, hole, op);
+    if (err) return ackBad(err);
+    const rev = meta.rev + 1;
+    state.cellMeta[cellKey] = { rev, scorer, seq };
+    applied[opId] = { rev, cellKey, ts: Date.now() };
+    if (this.retiredNow) return;
+    await this.ctx.storage.put("state", state);
+    await this.persistApplied(applied);                 // durable BEFORE ack
+    try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey, rev })); } catch { /* */ }
+    this.broadcast({ type: "state", state });
+  }
+
+  // Bounded, durable applied-op record (dedupe survives DO hibernation/restart). Retention: keep the most
+  // recent ~1000 ops by timestamp — far more than a round's worth of edits — so replay after restart stays
+  // idempotent without unbounded growth.
+  async persistApplied(applied: Record<string, any>) {
+    const keys = Object.keys(applied);
+    if (keys.length > 1000) {
+      const sorted = keys.sort((a, b) => (applied[a].ts || 0) - (applied[b].ts || 0));
+      for (const k of sorted.slice(0, keys.length - 1000)) delete applied[k];
+    }
+    await this.ctx.storage.put("appliedOps", applied);
+  }
+
+  readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {
+    if (kind === "teamScore") return state.teamScores?.[String(op?.group || "")]?.[hole] ?? null;
+    if (kind === "stat") return state.stats?.[playerId]?.[hole]?.[String(op?.key || "")] ?? null;
+    return state.scores?.[playerId]?.[hole] ?? null;
+  }
+  // Apply a validated value; returns an error string on invalid input, else "".
+  writeCell(state: any, kind: string, playerId: string, hole: number, op: any): string {
+    if (kind === "score") {
+      const strokes = Number(op.value);
+      if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return "bad-strokes";
+      state.scores[playerId] = state.scores[playerId] || {};
+      state.scores[playerId][hole] = strokes;
+      return "";
+    }
+    if (kind === "clear") {
+      if (state.scores[playerId]) delete state.scores[playerId][hole];
+      return "";
+    }
+    if (kind === "stat") {
+      const key = String(op.key || "");
+      if (key !== "fir" && key !== "putts") return "bad-stat";
+      state.stats = state.stats || {}; state.stats[playerId] = state.stats[playerId] || {};
+      const cell = { ...(state.stats[playerId][hole] || {}) };
+      if (key === "fir") { if (op.value === null) delete cell.fir; else cell.fir = !!op.value; }
+      else { const n = Number(op.value); if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
+      if (Object.keys(cell).length) state.stats[playerId][hole] = cell; else delete state.stats[playerId][hole];
+      return "";
+    }
+    if (kind === "teamScore") {
+      const group = String(op.group || "");
+      const strokes = Number(op.value);
+      if (!group) return "bad-group";
+      if (op.value !== null && (!Number.isInteger(strokes) || strokes < 1 || strokes > 30)) return "bad-strokes";
+      state.teamScores = state.teamScores || {};
+      state.teamScores[group] = state.teamScores[group] || {};
+      if (op.value === null) delete state.teamScores[group][hole]; else state.teamScores[group][hole] = strokes;
+      return "";
+    }
+    return "bad-kind";
+  }
+
   // R2-F3 — read-only live credential check for a RECIPIENT at GPS delivery time. A revoked or rotated
   // credential (sk deleted or changed) fails here, so a passive socket that stays connected after revocation
   // receives NO further precise positions — without needing it to send another message. (Does not rewrite

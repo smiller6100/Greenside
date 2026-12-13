@@ -1,9 +1,32 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { RoundState } from "./golf";
+import { getAccount } from "./account";
+import * as outbox from "./outbox";
+
+// A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
+// distinct authors). Separate from the authorization identity (account+player), which scopes replay.
+function deviceId(): string {
+  try { let d = localStorage.getItem("gs:deviceId"); if (!d) { d = (crypto?.randomUUID?.() || `${Date.now()}.${Math.random().toString(36).slice(2)}`); localStorage.setItem("gs:deviceId", d); } return d; }
+  catch { return "dev-ephemeral"; }
+}
+
+export type SyncInfo = { pending: number; conflicts: outbox.OutboxEntry[]; storageError: boolean };
 
 export function useRound(code: string, me?: string | null, adminToken?: string) {
   const [state, setState] = useState<RoundState | null>(null);
   const [connected, setConnected] = useState(false);
+  // Package B B-1 — durable scoring sync state for the subtle on-screen indicator + recovery UI.
+  const [syncInfo, setSyncInfo] = useState<SyncInfo>({ pending: 0, conflicts: [], storageError: false });
+  const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
+  const devRef = useRef<string>(deviceId());
+  // The authorization identity a score is made under; replay is scoped to it so a pending op is never
+  // replayed under a different identity after an account switch / logout / credential rotation.
+  const authIdOf = () => `${getAccount()?.id || "guest"}:${meRef.current || ""}`;
+  const storageErrRef = useRef(false);
+  const refreshSync = async () => {
+    try { const [pending, conflicts] = await Promise.all([outbox.pendingCount(code, authIdOf()), outbox.conflicts(code)]); setSyncInfo({ pending, conflicts, storageError: storageErrRef.current }); }
+    catch { /* */ }
+  };
   const [missing, setMissing] = useState(false);
   const [positions, setPositions] = useState<Record<string, { lat: number; lng: number; acc?: number; ts: number }>>({});
   const wsRef = useRef<WebSocket | null>(null);
@@ -77,7 +100,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect`);
       wsRef.current = sock;
-      sock.onopen = () => { if (alive) { fails = 0; setConnected(true); identify(sock); } };
+      sock.onopen = () => { if (alive) { fails = 0; setConnected(true); identify(sock); replayOutbox(sock); } };
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
@@ -103,6 +126,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           else if (d.type === "posClear") setPositions((p) => { const n = { ...p }; delete n[d.id]; return n; });
           else if (d.type === "posClearAll") setPositions({});
           else if (d.type === "chatMsg") setState((s) => s ? { ...s, chat: [...((s.chat as any) || []), d.msg].slice(-80) } : s);
+          // Package B B-1 — durable scoring op acknowledgments.
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) outbox.markAcked(code, d.opId, Number(d.rev) || 0).then(refreshSync); else refreshSync(); }
+          else if (d.type === "opConflict" && d.opId) { outbox.markConflict(code, d.opId, Number(d.server?.rev) || 0).then(refreshSync); }
         } catch { /* ignore */ }
       };
       sock.onclose = (e) => {
@@ -139,14 +165,39 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, adminToken]);
 
-  const sendScore = useCallback((playerId: string, hole: number, strokes: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "score", playerId, hole, strokes }));
-    // optimistic local update for a snappy stepper
-    setState((s) => s ? {
-      ...s,
-      scores: { ...s.scores, [playerId]: { ...(s.scores[playerId] || {}), [hole]: strokes } },
-    } : s);
-  }, []);
+  // Package B B-1 — replay the durable outbox on (re)connect, AFTER identify (authenticate). Each op carries
+  // its own basis, so the server resolves ordering/conflicts regardless of reconcile timing; scoped to the
+  // current authorization identity so nothing replays under a different account.
+  const replayOutbox = async (sock: WebSocket) => {
+    try { const list = await outbox.pending(code, authIdOf()); for (const e of list) { try { sock.send(JSON.stringify({ type: "op", op: e })); } catch { /* */ } } refreshSync(); } catch { /* */ }
+  };
+
+  // Optimistic local echo so the UI is instant; the durable "saved" state is driven by the outbox/ack.
+  const applyOptimistic = (kind: string, player: string, hole: number, value: any, key?: string, group?: string) => {
+    setState((s) => {
+      if (!s) return s;
+      if (kind === "score") return { ...s, scores: { ...s.scores, [player]: { ...(s.scores[player] || {}), [hole]: value } } };
+      if (kind === "clear") { const sp = { ...(s.scores[player] || {}) }; delete sp[hole]; return { ...s, scores: { ...s.scores, [player]: sp } }; }
+      if (kind === "stat") { const st: any = { ...((s as any).stats || {}) }; const pp = { ...(st[player] || {}) }; const cell = { ...(pp[hole] || {}) }; if (value === null) delete cell[key as string]; else cell[key as string] = key === "fir" ? !!value : value; if (Object.keys(cell).length) pp[hole] = cell; else delete pp[hole]; st[player] = pp; return { ...s, stats: st } as any; }
+      if (kind === "teamScore") { const ts: any = { ...((s as any).teamScores || {}) }; const gg = { ...(ts[group as string] || {}) }; if (value === null) delete gg[hole]; else gg[hole] = value; ts[group as string] = gg; return { ...s, teamScores: ts } as any; }
+      return s;
+    });
+  };
+
+  // The one durable scoring entry point: persist to the outbox FIRST, then echo optimistically, then send if
+  // connected. A storage failure is surfaced (never presented as saved). Idempotent + revision-gated server-side.
+  const sendOp = useCallback(async (kind: outbox.OutboxEntry["kind"], player: string, hole: number, value: any, key?: string, group?: string) => {
+    const op = await outbox.makeOp({ code, env: String((stateRef.current as any)?.env || "prod"), scorer: devRef.current, authId: authIdOf(), kind, player, hole, value, key, group });
+    const saved = await outbox.enqueue(op);
+    storageErrRef.current = !saved;
+    applyOptimistic(kind, player, hole, value, key, group);
+    const s = wsRef.current;
+    if (saved && s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "op", op })); } catch { /* */ } }
+    refreshSync();
+  }, [code]);
+
+  const sendScore = useCallback((playerId: string, hole: number, strokes: number) => { void sendOp("score", playerId, hole, strokes); }, [sendOp]);
+  const sendClear = useCallback((playerId: string, hole: number) => { void sendOp("clear", playerId, hole, null); }, [sendOp]);
 
   const sendWolfPick = useCallback((hole: number, partner: string | null) => {
     wsRef.current?.send(JSON.stringify({ type: "wolfPick", hole, partner }));
@@ -194,13 +245,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       ? { ...s, players: [...s.players, player as any] } : s));
   }, []);
 
-  const sendTeamScore = useCallback((group: string, hole: number, strokes: number) => {
-    wsRef.current?.send(JSON.stringify({ type: "teamScore", group, hole, strokes }));
-    setState((s) => s ? {
-      ...s,
-      teamScores: { ...(s.teamScores || {}), [group]: { ...((s.teamScores || {})[group] || {}), [hole]: strokes } },
-    } : s);
-  }, []);
+  const sendTeamScore = useCallback((group: string, hole: number, strokes: number) => { void sendOp("teamScore", "", hole, strokes, undefined, group); }, [sendOp]);
 
   const sendTeamMode = useCallback((token: string, mode: "bestball" | "best2" | "scramble") => {
     wsRef.current?.send(JSON.stringify({ type: "setTeamMode", token, mode }));
@@ -249,12 +294,13 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const sendChat = useCallback((name: string, text: string) => {
     wsRef.current?.send(JSON.stringify({ type: "chat", name, text }));
   }, []);
-  const sendStat = useCallback((id: string, hole: number, key: "fir" | "putts", val: boolean | number | null) => {
-    wsRef.current?.send(JSON.stringify({ type: "stat", playerId: id, hole, key, val }));
-  }, []);
+  const sendStat = useCallback((id: string, hole: number, key: "fir" | "putts", val: boolean | number | null) => { void sendOp("stat", id, hole, val, key); }, [sendOp]);
   const sendContest = useCallback((kind: "ctp" | "long", hole: number, playerId: string, dist: number) => {
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);
 
-  return { state, connected, missing, positions, shareStatus, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest };
+  // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
+  useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);
+
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, resolveConflict: outbox.resolveConflict };
 }

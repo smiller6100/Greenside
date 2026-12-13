@@ -53,6 +53,22 @@ Net: Package A is **integration + projection work on an existing, sound store**,
 
 Everything else (nav model, nearby/favorites UX, default-format disambiguation, stats presentation, completion summary design, visual/ergonomics passes) is resolved through design and professional judgment within the packages, not delegated individually.
 
+## Package A — retained outstanding obligations (conditional milestone acceptance)
+Package A was conditionally accepted as a development milestone (NOT commercially complete, NOT
+deployment-approved). The following obligations remain open and are tracked here:
+1. **Authoritative managed projection** remains outing **Phase B** (not built). Managed personal
+   copies stay provisional; ownership is verified and unverified attachment refused.
+2. **Provisional managed scorecard detail must not imply verified individual scores** — provisional
+   rounds are excluded from verified stats/handicap (D-1) and labeled "Pending / official"; any
+   future detailed view of a provisional managed round must preserve that non-verified framing.
+3. **Lifetime History accessibility beyond the 2000-record client cache requires pagination** —
+   assigned to **Package B integration** (the 2000 figure is a display cache; full history is
+   server-side; no realistic golfer reaches it, but browsing beyond it needs server paging).
+4. **Pending/unsynchronized history must never be silently trimmed** — verified in tests; remains a
+   standing invariant for all future work.
+5. **Physical-device and deployed-pilot acceptance remain outstanding** (GATE 8 — never inferred
+   from source; see the pilot scenarios below).
+
 ## Pending pilot acceptance scenarios (GATE 8 — never inferred from source)
 - Offline scoring for N holes → reconnect → exact-once reconciliation, no loss/duplicate (EG-5, Critical).
 - Live score update visible to the group <2s (J6).

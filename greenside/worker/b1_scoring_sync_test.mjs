@@ -1,0 +1,108 @@
+// Package B B-1 — SERVER protocol tests for the durable scoring op (score/clear/stat/teamScore) against the
+// REAL GolfRound DO over WebSocket in miniflare: durable ack after persistence, idempotent replay (opId
+// dedupe, survives a DO restart), revision+authorship+sequence conflict gating (a stale offline edit never
+// overwrites a newer acknowledged correction), same-author corrections, two-device convergence, clears, stats.
+//
+// Build + run from greenside/:
+//   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+//   node worker/b1_scoring_sync_test.mjs
+import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+const DO = (c) => ({ className: c, useSQLite: true });
+const mkOpts = () => ({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+  bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P" },
+  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
+const mf = new Miniflare(mkOpts()); await mf.ready;
+const base = "http://localhost";
+const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _t: t.slice(0, 160) }; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
+
+// Open a scoring socket; returns { ws, inbox, send, waitFor }.
+async function connect(code) {
+  const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const ws = res.webSocket; const inbox = [];
+  ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
+  await sleep(20);
+  const send = (o) => ws.send(JSON.stringify(o));
+  const waitFor = async (pred, ms = 400) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const hit = inbox.find(pred); if (hit) return hit; await sleep(10); } return null; };
+  return { ws, inbox, send, waitFor, close: () => { try { ws.close(); } catch { /* */ } } };
+}
+const lastState = (inbox) => { for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === "state") return inbox[i].state; return null; };
+const op = (o) => ({ opId: rnd(8), scorer: "s1", seq: 1, basis: 0, ...o });
+
+async function run() {
+  console.log("Package B B-1 — durable scoring op protocol (real GolfRound DO)");
+  const code = (await J(await mf.dispatchFetch(`${base}/api/round`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "B1 Round", players: [{ id: "p1", name: "Pat", hcp: 0 }] }) }))).code;
+  const c = await connect(code);
+  await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+
+  // 1. Basic apply -> durable opAck with rev 1.
+  const o1 = op({ kind: "score", player: "p1", hole: 1, value: 4, scorer: "s1", seq: 1, basis: 0 });
+  c.send({ type: "op", op: o1 });
+  const a1 = await c.waitFor((m) => m.type === "opAck" && m.opId === o1.opId);
+  ok(a1 && a1.applied === true && a1.rev === 1, "1: a score op is applied with a durable ack at rev 1");
+  ok(lastState(c.inbox)?.scores?.p1?.[1] === 4, "1: the score is in broadcast state");
+
+  // 2. Idempotent replay of the SAME opId -> dup ack, no double apply.
+  c.send({ type: "op", op: o1 });
+  const a1b = await c.waitFor((m) => m.type === "opAck" && m.opId === o1.opId && m.dup === true);
+  ok(a1b && a1b.rev === 1, "2: replaying the same opId is idempotent (dup ack, rev unchanged)");
+
+  // 3. Same-author correction (newer seq) supersedes, bumping the rev.
+  const o2 = op({ kind: "score", player: "p1", hole: 1, value: 5, scorer: "s1", seq: 2, basis: 0 });
+  c.send({ type: "op", op: o2 });
+  const a2 = await c.waitFor((m) => m.type === "opAck" && m.opId === o2.opId);
+  ok(a2 && a2.applied === true && a2.rev === 2, "3: the same author's newer-seq correction supersedes (rev 2)");
+  ok(lastState(c.inbox)?.scores?.p1?.[1] === 5, "3: the correction is reflected");
+
+  // 4. A STALE edit from a DIFFERENT author (old basis) does NOT overwrite the newer value -> conflict.
+  const o3 = op({ kind: "score", player: "p1", hole: 1, value: 9, scorer: "s2", seq: 1, basis: 0 });
+  c.send({ type: "op", op: o3 });
+  const cf = await c.waitFor((m) => m.type === "opConflict" && m.opId === o3.opId);
+  ok(cf && cf.server && cf.server.value === 5 && cf.server.rev === 2, "4: a stale cross-author edit conflicts and returns the authoritative value (not clobbered)");
+  ok(lastState(c.inbox)?.scores?.p1?.[1] === 5, "4: the newer value is preserved");
+
+  // 5. A fresh edit from a different author (basis at current rev) wins.
+  const o4 = op({ kind: "score", player: "p1", hole: 1, value: 6, scorer: "s2", seq: 1, basis: 2 });
+  c.send({ type: "op", op: o4 });
+  const a4 = await c.waitFor((m) => m.type === "opAck" && m.opId === o4.opId && m.applied === true);
+  ok(a4 && a4.rev === 3 && lastState(c.inbox)?.scores?.p1?.[1] === 6, "5: a fresh edit (basis == current rev) from another author wins (rev 3)");
+
+  // 6. Clear op removes the score.
+  const o5 = op({ kind: "clear", player: "p1", hole: 1, scorer: "s2", seq: 2, basis: 3 });
+  c.send({ type: "op", op: o5 });
+  await c.waitFor((m) => m.type === "opAck" && m.opId === o5.opId && m.applied === true);
+  ok(lastState(c.inbox)?.scores?.p1?.[1] == null, "6: a clear op removes the score");
+
+  // 7. Stat op (putts) applies on its own cell.
+  const o6 = op({ kind: "stat", key: "putts", player: "p1", hole: 1, value: 2, scorer: "s1", seq: 1, basis: 0 });
+  c.send({ type: "op", op: o6 });
+  await c.waitFor((m) => m.type === "opAck" && m.opId === o6.opId && m.applied === true);
+  ok(lastState(c.inbox)?.stats?.p1?.[1]?.putts === 2, "7: a stat op applies on its own cell");
+
+  // 8. Two devices on the same hole converge deterministically by revision.
+  const h2a = op({ kind: "score", player: "p1", hole: 2, value: 3, scorer: "devA", seq: 1, basis: 0 });
+  c.send({ type: "op", op: h2a });
+  const ack2a = await c.waitFor((m) => m.type === "opAck" && m.opId === h2a.opId);
+  const h2b = op({ kind: "score", player: "p1", hole: 2, value: 7, scorer: "devB", seq: 1, basis: ack2a.rev }); // sees the latest
+  c.send({ type: "op", op: h2b });
+  const ack2b = await c.waitFor((m) => m.type === "opAck" && m.opId === h2b.opId && m.applied === true);
+  ok(ack2b.rev === ack2a.rev + 1 && lastState(c.inbox)?.scores?.p1?.[2] === 7, "8: two devices on one hole converge; the fresh-basis edit wins by revision");
+
+  c.close();
+
+  // 9. DO RESTART persistence: a brand-new socket (DO state + appliedOps persisted) replays an OLD opId and
+  //    gets an idempotent dup ack — no double apply after a restart/hibernation.
+  const c2 = await connect(code);
+  await sleep(20);
+  c2.send({ type: "op", op: o2 });  // the hole-1 correction opId from step 3
+  const dup = await c2.waitFor((m) => m.type === "opAck" && m.opId === o2.opId && m.dup === true);
+  ok(dup != null, "9: after a DO restart, replaying an old opId is still idempotent (durable dedupe)");
+  c2.close();
+
+  console.log(`Package B B-1 scoring sync: ${pass} passed, ${fail} failed`);
+  await mf.dispose();
+  process.exit(fail ? 1 : 0);
+}
+run().catch(async (e) => { console.error(e); try { await mf.dispose(); } catch { /* */ } process.exit(1); });

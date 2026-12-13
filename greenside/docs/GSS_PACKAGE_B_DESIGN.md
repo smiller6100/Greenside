@@ -221,15 +221,23 @@ in-DO state. No new DO class, no queue service, no DB, no recurring cost.
 
 ## 6. Competitive benchmarks (everyday scoring apps)
 
-| Capability | 18Birdies / TheGrint / GolfShot (typical) | GSS target |
-|---|---|---|
-| Offline scoring | Varies; some lose weak-signal edits | **0 loss** via durable outbox + replay |
-| Per-score save feedback | Often absent | Pending → saved state per hole |
-| Taps to score a hole | 1–2 | 1 |
-| Cross-device history | Account-based | Unified Package A store, verified-only stats |
-| Group + guest attribution | Supported | Supported + account migration (A-05) |
-| Handicap | WHS/GHIN integrations | Unofficial GSS estimate now; WHS = Package D |
+Per charter GATE 7, competitor ratings require **actual documented or hands-on evidence** — not
+assumption. The competitor column below is therefore marked UNVERIFIED and must be filled with
+dated, sourced evidence (hands-on testing or published documentation) before any rating is
+assigned. The GSS column states **engineering ACCEPTANCE TARGETS** for Package B (what B-slice
+acceptance must prove), NOT measured competitor results.
 
+| Capability | Competitor evidence (UNVERIFIED — needs dated hands-on/doc proof) | GSS acceptance TARGET |
+|---|---|---|
+| Offline scoring | TBD — test 18Birdies / TheGrint / GolfShot weak-signal behaviour | **0 lost scores** (durable outbox + replay), proven by the B1 matrix |
+| Per-score save feedback | TBD | Four honest states (device / waiting / confirmed / conflict) |
+| Taps to score a hole | TBD | 1 tap (engineering target) |
+| Cross-device history | TBD | Unified Package A store, verified-only stats |
+| Group + guest attribution | TBD | Supported + account migration (A-05) |
+| Handicap | TBD (WHS/GHIN integrations claimed) | Unofficial GSS estimate now; WHS = Package D |
+
+Charter requirement retained: every committed core capability must independently reach competitive
+parity or better, judged against the evidence filled in above — not against these targets alone.
 (Benchmarks maintained in `COMPETITIVE_BENCHMARKS.md`; this is the Package B delta.)
 
 ---

@@ -29,6 +29,16 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .live.on { color: var(--pine); }
 .live .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mut); }
 .live.on .dot { background: var(--under); box-shadow: 0 0 0 0 rgba(47,125,84,.5); animation: pulse 1.8s infinite; }
+/* Package B B-1 — durable-scoring sync states (subtle, letter-spacing relaxed for the short words). */
+.live.sync { letter-spacing: .04em; font-size: 10px; }
+.live.sync.wait { color: var(--pine); }
+.live.sync.wait .dot { background: var(--pine); }
+.live.sync.dev { color: #7a6a1f; }
+.live.sync.dev .dot { background: #b8860b; }
+.live.sync.warn { color: #8a5a00; }
+.live.sync.warn .dot { background: #d08700; }
+.live.sync.err { color: #b4432e; }
+.live.sync.err .dot { background: #b4432e; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(47,125,84,.5);} 70% { box-shadow: 0 0 0 7px rgba(47,125,84,0);} 100% { box-shadow: 0 0 0 0 rgba(47,125,84,0);} }
 
 .head { padding: 2px 22px 9px; border-bottom: 1px solid var(--line); }
