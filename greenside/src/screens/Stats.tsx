@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
+import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -45,17 +46,14 @@ const fmtPar = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `${Math.rou
 const fmtParF = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? n.toFixed(1) : "E");
 
 export default function Stats() {
-  const rms = useMemo(() => {
-    let raw: any[] = [];
-    try { raw = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { raw = []; }
-    return raw.map(roundMetrics).filter(Boolean) as RM[];
-  }, []);
-
-  const hcp = useMemo(() => {
-    let raw: any[] = [];
-    try { raw = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { raw = []; }
-    return estimateHandicap(roundDiffs(raw));
-  }, []);
+  // Package A — individual stats + handicap derive ONLY from format-eligible, finalized, prod-env records
+  // (scramble/team-ball rounds are participation only and never fabricate an individual gross/FIR/GIR/
+  // putts/differential). `played` counts all visible participation for the empty-state wording.
+  const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, []);
+  const eligible = useMemo(() => eligibleForIndividualStats(rawRounds, "prod"), [rawRounds]);
+  const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
+  const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
+  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligible)), [eligible]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
   const clubs = useMemo(() => {

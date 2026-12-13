@@ -1,6 +1,8 @@
 // Optional cross-device profile. Account = { id, secret, name } kept in localStorage; the id+secret
-// authenticate every call. Rounds sync both ways (merge by code, newest wins). Entry stays
-// account-free — nothing here runs unless the golfer chooses to create or link an account.
+// authenticate every call. Rounds sync both ways. Entry stays account-free — nothing here runs unless
+// the golfer chooses to create or link an account.
+
+import { mergeRecords } from "./history";
 
 export type Account = { id: string; secret: string; name: string; username?: string };
 
@@ -24,8 +26,14 @@ export function deleteRound(code: string) {
   if (getAccount()) fetch("/api/account/round", { method: "DELETE", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => {});
 }
 
-// Merge two round lists by code — the newer savedAt (then endedAt) wins. Cap to 60, newest first.
+// Package A — revision-safe, identity-keyed merge (recordId + authoritative revision; an older snapshot
+// never overwrites a newer corrected record). Replaces the old code-only/savedAt merge; backward
+// compatible (legacy casual snapshots resolve to a stable casual recordId).
 export function mergeRounds(local: any[], cloud: any[]): any[] {
+  return mergeRecords(local || [], cloud || [], 60);
+}
+// Legacy by-code merge kept for any caller that still needs it (unused by sync now).
+export function mergeRoundsByCode(local: any[], cloud: any[]): any[] {
   const map: Record<string, any> = {};
   for (const r of [...(cloud || []), ...(local || [])]) {
     if (!r || !r.code) continue;

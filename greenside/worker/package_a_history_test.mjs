@@ -1,0 +1,95 @@
+// Package A — unit tests for the shared history/attribution projection contract (src/lib/history.ts):
+// canonical record identity, revision-safe merge (older never overwrites newer), format eligibility
+// (scramble = participation only), finalized gating, and the eligible-stats / display filters.
+//
+// Build + run from greenside/:
+//   npx esbuild src/lib/history.ts --bundle --format=esm --outfile=/tmp/history.mjs && node worker/package_a_history_test.mjs
+import { execSync } from "node:child_process";
+execSync("npx esbuild src/lib/history.ts --bundle --format=esm --outfile=/tmp/gss_history.mjs", { cwd: process.cwd(), stdio: "ignore" });
+const H = await import("/tmp/gss_history.mjs");
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+
+console.log("Package A — history/attribution projection contract");
+
+// recordId — the played round + participant within its env is the identity; competition associations are
+// SEPARATE (so the same round in multiple competitions is ONE personal record, not duplicated)
+ok(H.recordId({ code: "AB12", me: "p1" }) === "prod:AB12:p1", "casual recordId = env:code:participant");
+ok(H.recordId({ code: "CD34", me: "g9", outing: true, eventId: "org1", env: "test" }) === "test:CD34:g9", "env isolates; eventId is NOT in the identity key");
+ok(H.recordId({ code: "X", me: "p1" }) !== H.recordId({ code: "X", me: "p2" }), "same round, different participant -> different records");
+// same played round associated with two competitions collapses to ONE record
+{
+  const league = { code: "MULTI", me: "g1", env: "prod", rev: 2, associations: ["league9"], lifecycle: "finalized", source: "league" };
+  const cup = { code: "MULTI", me: "g1", env: "prod", rev: 2, associations: ["cup7"], lifecycle: "finalized", source: "cup" };
+  const m = H.mergeRecords([league], [cup]);
+  ok(m.length === 1, "a round linked to a league AND a cup is one personal record, not two");
+}
+
+// revision-safe merge — an OLDER snapshot never overwrites a NEWER record
+{
+  const older = { code: "R1", me: "p1", savedAt: 100, endedAt: 0 };
+  const newer = { code: "R1", me: "p1", savedAt: 200, endedAt: 200 };
+  const m1 = H.mergeRecords([newer], [older]);
+  ok(m1.length === 1 && m1[0].savedAt === 200, "merge keeps the newer record (older cloud copy can't clobber it)");
+  // a managed revision outranks a later client savedAt
+  const managed = { code: "R2", me: "g1", rev: 5, savedAt: 100, outing: true, eventId: "o1" };
+  const clientLater = { code: "R2", me: "g1", rev: 3, savedAt: 999, outing: true, eventId: "o1" };
+  const m2 = H.mergeRecords([clientLater], [managed]);
+  ok(m2.length === 1 && m2[0].rev === 5, "a higher authoritative revision beats a later client savedAt");
+  // equal authoritative revision is idempotent — a conflicting same-rev copy does NOT silently overwrite
+  const v1 = { code: "R3", me: "g1", rev: 7, gross: 80, outing: true };
+  const v2 = { code: "R3", me: "g1", rev: 7, gross: 99, outing: true };
+  const m3 = H.mergeRecords([v1], [v2]);
+  ok(m3.length === 1 && m3[0].gross === 80, "equal authoritative revision is idempotent (first kept; no silent overwrite)");
+}
+
+// managed finalization — an outing round is finalized only by its authoritative lifecycle, not endedAt
+ok(H.isFinalized({ code: "a", outing: true, source: "outing", endedAt: 123 }) === false, "a managed round ended on the device is NOT finalized without the authoritative lifecycle");
+ok(H.isFinalized({ code: "a", outing: true, source: "outing", lifecycle: "finalized" }) === true, "a managed round is finalized by its lifecycle");
+ok(H.isFinalized({ code: "a", source: "casual", endedAt: 123 }) === true, "a casual round finalizes when the golfer ends it");
+
+// cancelled/superseded (authoritative) is excluded from display + stats, distinct from personal hide
+{
+  const rounds = [
+    { code: "1", me: "p1", savedAt: 1, endedAt: 1, teamMode: null, env: "prod", source: "casual" },
+    { code: "2", me: "p1", savedAt: 2, endedAt: 2, env: "prod", source: "outing", lifecycle: "cancelled" },
+  ];
+  ok(H.historyForDisplay(rounds, "prod").every((r) => r.code !== "2"), "a cancelled authoritative record is not shown");
+  ok(H.eligibleForIndividualStats(rounds, "prod").every((r) => r.code !== "2"), "a cancelled record never counts in stats");
+}
+
+// de-duplication — the same round across two lists collapses to one record
+{
+  const a = { code: "DUP", me: "p1", savedAt: 50 };
+  const b = { code: "DUP", me: "p1", savedAt: 60 };
+  ok(H.mergeRecords([a], [b]).length === 1, "same round de-duplicates to one record");
+  // but two participants in the same round are two records
+  ok(H.mergeRecords([{ code: "T", me: "p1" }], [{ code: "T", me: "p2" }]).length === 2, "two participants = two records");
+}
+
+// format eligibility — scramble is participation only; bestball/individual are eligible
+ok(H.isIndividualEligible({ code: "a", teamMode: "scramble" }) === false, "scramble is NOT eligible for individual stats");
+ok(H.isIndividualEligible({ code: "a", teamMode: "bestball" }) === true, "best-ball IS eligible (own ball)");
+ok(H.isIndividualEligible({ code: "a", teamMode: null }) === true, "individual is eligible");
+
+// finalized gating
+ok(H.isFinalized({ code: "a", endedAt: 123 }) === true, "an ended round is finalized");
+ok(H.isFinalized({ code: "a", endedAt: 0 }) === false, "an in-progress round is not finalized");
+ok(H.isFinalized({ code: "a", lifecycle: "corrected" }) === true, "a corrected record is finalized");
+
+// eligible-for-stats filter — excludes hidden, wrong env, scramble, and unfinalized
+{
+  const rounds = [
+    { code: "1", me: "p1", savedAt: 1, endedAt: 1, teamMode: null, env: "prod" },      // eligible
+    { code: "2", me: "p1", savedAt: 2, endedAt: 2, teamMode: "scramble", env: "prod" }, // participation only
+    { code: "3", me: "p1", savedAt: 3, endedAt: 0, teamMode: null, env: "prod" },        // provisional
+    { code: "4", me: "p1", savedAt: 4, endedAt: 4, teamMode: null, env: "test" },        // test env
+    { code: "5", me: "p1", savedAt: 5, endedAt: 5, teamMode: null, env: "prod", hidden: true }, // hidden
+  ];
+  const elig = H.eligibleForIndividualStats(rounds, "prod");
+  ok(elig.length === 1 && elig[0].code === "1", "eligible-for-stats excludes scramble, provisional, test-env and hidden");
+  const disp = H.historyForDisplay(rounds, "prod");
+  ok(disp.some((r) => r.code === "2") && !disp.some((r) => r.code === "4" || r.code === "5"), "display history includes scramble participation but not test-env or hidden");
+}
+
+console.log(`Package A history: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
