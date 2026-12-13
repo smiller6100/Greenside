@@ -1978,6 +1978,45 @@ export default {
       return Response.json(out, { status: rr.status, headers: nostore });
     }
 
+    // D-entry — unified Join flow, step 1: a golfer enters the outing CODE at greensidestrokes.com. Resolve
+    // whether that code is a managed outing and, if so, hand back the opaque {orgId, pub} locator so the
+    // client runs the SAME account-aware identify step as the group QR. A plain (non-managed) round returns
+    // managed:false and the client just opens it. PII-free; the scoring code still grants nothing.
+    {
+      const jm = path.match(/^\/api\/outing\/([A-Za-z0-9]{3,12})\/join-info$/);
+      if (jm && request.method === "GET") {
+        if ((await rateLimited(env, [{ key: "joininfo:ip:" + clientIp(request), windowMs: 900000, max: 300 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+        const code = jm[1].toUpperCase();
+        const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+        const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json().catch(() => ({}));
+        if (!pc || !pc.outing || !pc.orgId) return Response.json({ ok: true, managed: false }, { headers: nostore });
+        if (!publicEnvAllowed(String(pc.env))) return Response.json({ ok: true, managed: false }, { headers: nostore });
+        const cr: any = await (await orgStub(String(pc.orgId)).fetch("https://do/reg-code-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })).json().catch(() => ({}));
+        if (!cr.ok || !cr.pub) return Response.json({ ok: true, managed: false }, { headers: nostore });
+        return Response.json({ ok: true, managed: true, orgId: pc.orgId, pub: cr.pub, outingName: pc.outingName || null, courseName: pc.courseName || null }, { headers: nostore });
+      }
+    }
+
+    // D-entry — unified Join flow, step 2: candidate identification. The golfer searches for their own name
+    // across the field; matches carry their group so the client routes them to that group's account-aware
+    // check-in. Account-aware (mine/taken) when signed in. Same public gating as check-in.
+    if (path === "/api/reg/find" && request.method === "POST") {
+      if (!regEnabled()) return Response.json({ ok: false, error: "not-enabled" }, { status: 503 });
+      if ((await rateLimited(env, [{ key: "regfind:ip:" + clientIp(request), windowMs: 900000, max: 300 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || ""), pub = String(b?.pub || ""), name = String(b?.name || "");
+      if (!orgId || orgId.length > 64 || !pub || pub.length > 80 || name.length > 80) return Response.json({ ok: false, error: "bad-request" }, { status: 400, headers: nostore });
+      const pr: any = await (await orgStub(orgId).fetch("https://do/reg-pub-resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pub }) })).json();
+      if (!pr.ok || !publicEnvAllowed(String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      if ((await rateLimited(env, [{ key: "regfind:code:" + pr.code, windowMs: 900000, max: 1500 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429, headers: nostore });
+      const grStub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(pr.code));
+      const pc: any = await (await grStub.fetch("https://do/reg/public-config")).json();
+      if (!grOwns(pc, orgId, String(pr.env))) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: nostore });
+      const viewer = await accountAuth(env, request);
+      const rr = await grStub.fetch("https://do/reg/find-candidate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, viewerAccountId: viewer ? viewer.id : "" }) });
+      return Response.json(await rr.json(), { status: rr.status, headers: nostore });
+    }
+
     // A.3 Phase 2 — PUBLIC group check-in. A golfer scans the group's QR and self-checks-in (and can check
     // in the rest of their foursome). Opaque {orgId, pub} + group number — never the scoring code, never a
     // secret, never a scoring credential. Same public gating as claim/signup: pub-resolved, env-gated (pilot

@@ -118,6 +118,19 @@ export class Organization implements DurableObject {
       return ev ? Response.json({ ok: true, code: ev.code, env: meta.env, name: ev.name, startsAt: ev.startsAt ?? null, tz: ev.tz ?? null }) : Response.json({ ok: false });
     }
 
+    // D-entry — resolve a typed outing CODE to its opaque public locator (pub), so the unified Join flow
+    // (a golfer who enters the code at greensidestrokes.com) reaches the SAME account-aware identify step as
+    // the group QR. `pub` is already public (it rides every signup/check-in link), so this reveals nothing
+    // the QR doesn't; the scoring code still grants nothing without a secure claim. No actor required.
+    if (path.endsWith("/reg-code-resolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      if (!code) return Response.json({ ok: false });
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      const ev = events.find((e) => e.code === code && e.type === "outing");
+      return ev && ev.pub ? Response.json({ ok: true, pub: ev.pub, env: meta.env, name: ev.name }) : Response.json({ ok: false });
+    }
+
     // Accept an invitation: the code carries the role; validity is enforced here atomically.
     if (path.endsWith("/accept") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);

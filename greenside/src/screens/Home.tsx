@@ -596,7 +596,10 @@ export default function Home() {
     const c = joinCode.trim().toUpperCase();
     if (c.length < 3) { setErr("Enter the round code."); return; }
     localStorage.removeItem(`gs:ended:${c.split("-")[0]}`); // explicit re-entry clears the ended block
-    location.hash = `#/r/${c}`;
+    // D-entry — one front door. A bare outing code goes through the unified Join flow (which routes a
+    // managed outing to the account-aware identify step, or redirects a plain round to its scorecard). A
+    // group-specific link (CODE-1) is a direct scorecard link and opens straight away.
+    location.hash = c.includes("-") ? `#/r/${c}` : `#/join/${c}`;
   }
 
   return (

@@ -221,6 +221,36 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, groupLabel: (state?.groupNames && state.groupNames[g]) || `Group ${g}`, groupNum: g, start: (state?.groupStarts && state.groupStarts[g]) || null, golfers }, { headers: ncs });
       }
 
+      // D-entry — unified Join flow identify step. A golfer who entered the outing CODE (not a group QR)
+      // searches for their own name across the field (candidate identification only — no presence, no
+      // scoring). Returns PII-minimal matches (name + their group), account-aware (mine/taken) when signed
+      // in, so the golfer is routed to their group's account-aware check-in. Requires a search term (never
+      // dumps the roster), caps results, and leaks no account identity. Public: reached through the Worker's
+      // pub-resolved, env-gated, rate-limited /api/reg/find route.
+      if (seg === "find-candidate" && request.method === "POST") {
+        const ncs = { "cache-control": "no-store" } as const;
+        const b = await request.json<any>().catch(() => ({}));
+        const q = String(b.name || "").trim().toLowerCase();
+        if (q.length < 2) return Response.json({ ok: false, error: "need-name" }, { status: 400, headers: ncs });
+        const state = await this.ctx.storage.get<any>("state");
+        const viewer = String(b.viewerAccountId || "");
+        const groupOf = new Map<string, any>();
+        for (const p of (state?.players || [])) if (p.gid) groupOf.set(String(p.gid), p.group ?? null);
+        const matches: any[] = [];
+        for (const r of store.listRegistrations({ limit: 100000, offset: 0, status: "registered" }).registrations) {
+          for (const gg of r.golfers) {
+            const gid = String(gg.id);
+            if (!groupOf.has(gid)) continue;                    // only placed golfers can be joined to a group
+            if (!String(gg.name).toLowerCase().includes(q)) continue;
+            const own = store.ownershipOf(gid);
+            matches.push({ golferId: gid, name: String(gg.name), group: groupOf.get(gid), taken: !!own && (own.state === "claimed" || own.state === "guest"), mine: !!(viewer && own && own.accountId === viewer) });
+            if (matches.length >= 12) break;
+          }
+          if (matches.length >= 12) break;
+        }
+        return Response.json({ ok: true, outingName: state?.name || null, courseName: state?.courseName || null, matches }, { headers: ncs });
+      }
+
       // A.3 Phase A — account candidate selection / claim. Reached ONLY through the Worker's
       // account-authenticated, pub-resolved /api/reg/claim route, so accountId here is already verified.
       // "select" marks a candidate (pending) — candidate identification only, with NO ownership and NO

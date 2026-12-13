@@ -2006,6 +2006,16 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gci-you { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #0a5a2e; background: rgba(15,90,55,.1); border: 1px solid rgba(15,90,55,.3); border-radius: 20px; padding: 1px 7px; }
 .gci-taken { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--mut); background: #f1f5f9; border: 1px solid var(--line); border-radius: 20px; padding: 1px 7px; }
 .gci-me { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font: inherit; font-size: 12px; font-weight: 700; color: var(--pine); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+.join-search { position: relative; display: flex; gap: 8px; margin: 4px 0 12px; }
+.join-search-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #7a8a80; pointer-events: none; display: inline-flex; }
+.join-in { flex: 1; font: inherit; font-size: 16px; padding: 11px 12px 11px 38px; border: 1px solid rgba(15,90,55,.22); border-radius: 12px; background: #fff; color: #11231a; }
+.join-in:focus { outline: none; border-color: var(--pine); box-shadow: 0 0 0 3px rgba(15,90,55,.12); }
+.join-go { flex: 0 0 auto; font: inherit; font-size: 14px; font-weight: 700; color: #fff; background: var(--pine); border: none; border-radius: 12px; padding: 0 16px; cursor: pointer; }
+.join-go:disabled { opacity: .5; cursor: default; }
+.join-list { margin-top: 4px; }
+.join-match { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; font: inherit; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; padding: 13px 15px; cursor: pointer; color: #11231a; transition: .15s; }
+.join-match:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
+.join-grp { font-size: 13px; color: #5a6b61; margin-top: 2px; }
 .gci-resume { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 4px; font: inherit; font-size: 12px; font-weight: 700; color: #fff; background: var(--pine); border: none; border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: .15s; }
 .gci-resume:hover { background: var(--pine-deep, #0b3d24); }
 .gci-resume:disabled { opacity: .55; cursor: default; }
