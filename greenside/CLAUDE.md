@@ -10,9 +10,9 @@ systems. Follow the 8 quality gates and the §11 completion-report format (exact
 screenshots, walkthrough, tests, security, a11y, benchmark changes, known limitations, deferred scope,
 explicit release recommendation).
 
-Companion docs (maintain, don't duplicate): `docs/COMPETITIVE_BENCHMARKS.md` (exists),
-`docs/GSS_USER_JOURNEYS.md` and `docs/GSS_QUALITY_GAPS.md` (to be established by the owner-approved
-product-wide quality audit — do not stub them with placeholder content).
+Companion docs (maintain, don't duplicate): `docs/COMPETITIVE_BENCHMARKS.md`, `docs/GSS_USER_JOURNEYS.md`
+and `docs/GSS_QUALITY_GAPS.md`. The journeys + gaps docs are built up slice by slice as the owner approves
+each audit slice (everyday golf first); do not stub un-audited areas with placeholder content.
 
 ## Hard release guardrails (owner-gated — never self-authorize)
 - No production deploy, no live-branch promotion, no `main` merge, no new build phase without the owner's
