@@ -37,7 +37,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -865,6 +865,26 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             })()}
           </div>
         </div>
+
+        {(syncInfo?.conflicts?.length || 0) > 0 && (
+          <div className="conflictbar">
+            <div className="conflictbar-h">Review {syncInfo.conflicts.length} score{syncInfo.conflicts.length === 1 ? "" : "s"} changed elsewhere</div>
+            {syncInfo.conflicts.slice(0, 4).map((c) => {
+              const nm = state.players.find((p) => p.id === c.player)?.name?.split(" ")[0] || (c.kind === "teamScore" ? `Team ${c.group}` : "Player");
+              const label = c.kind === "stat" ? `${nm} H${c.hole} ${c.key}` : `${nm} · Hole ${c.hole}`;
+              return (
+                <div className="conflictrow" key={c.opId}>
+                  <span className="conflict-what">{label}</span>
+                  <span className="conflict-vals">yours <b>{String(c.value ?? "—")}</b> · theirs <b>{String(c.serverValue ?? "—")}</b></span>
+                  <span className="conflict-acts">
+                    <button className="cf-keep" onClick={() => keepMine(c)}>Keep mine</button>
+                    <button className="cf-use" onClick={() => useServer(c)}>Use theirs</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {settleOpen && settle && (() => {
           const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "Player";

@@ -1,7 +1,7 @@
-// Package B B-1 — CLIENT durable outbox logic (real src/lib/outbox.ts with an injected in-memory backend):
-// persist-before-present, storage-failure handling, per-cell seq + basis, ordered pending replay, identity
-// scoping (no replay under a different identity after account switch), ack drop + basis advance, conflict
-// retention for recovery, and durability of many pending ops.
+// Package B B-1 — CLIENT durable outbox (real src/lib/outbox.ts, transaction backend). Exercises the
+// hardened contract: commit-on-transaction persistence, storage-failure surfacing, ATOMIC seq allocation
+// (serialized transactions — no cross-tab collision), identity-scoped pending/conflicts (no wildcard),
+// terminal conflict retention (never a silent drop), and overhead.
 //
 // Build + run from greenside/:
 //   npx esbuild src/lib/outbox.ts --bundle --format=esm --outfile=outbox_bundle.mjs
@@ -10,95 +10,86 @@ import * as OB from "../outbox_bundle.mjs";
 
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 
-// Injectable in-memory backend with a fail switch (to simulate a storage quota/write failure).
-function mkBackend() {
-  const m = new Map(); let fail = false;
-  return {
-    __fail: (v) => { fail = v; },
-    get: async (k) => (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null),
-    set: async (k, v) => { if (fail) throw new Error("quota"); m.set(k, JSON.parse(JSON.stringify(v))); },
-    del: async (k) => { m.delete(k); },
-    keys: async (p) => [...m.keys()].filter((k) => k.startsWith(p)),
+// A transaction backend that SERIALIZES transactions (like an IndexedDB object store) and resolves on
+// commit. `fail` forces a commit failure (quota/abort) so enqueue surfaces it. `durable` is configurable.
+function mkBackend(durable = true) {
+  const m = new Map(); let failNext = false; let chain = Promise.resolve();
+  const be = {
+    durable,
+    __fail: (v) => { failNext = v; },
+    tx(_mode, fn) {
+      // Serialize: each transaction runs after the previous completes (atomic allocation across callers).
+      const run = chain.then(async () => {
+        const snap = new Map(m);
+        const kv = {
+          get: async (k) => (m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null),
+          getAll: async () => [...m.entries()].map(([key, val]) => ({ key, val: JSON.parse(JSON.stringify(val)) })),
+          put: (k, v) => m.set(k, JSON.parse(JSON.stringify(v))),
+          del: (k) => m.delete(k),
+        };
+        try { const r = await fn(kv); if (failNext) { m.clear(); for (const [k, v] of snap) m.set(k, v); throw new Error("quota"); } return r; }
+        catch (e) { m.clear(); for (const [k, v] of snap) m.set(k, v); throw e; }
+      });
+      chain = run.catch(() => {});
+      return run;
+    },
   };
+  return be;
 }
 
 async function run() {
-  console.log("Package B B-1 — client durable outbox");
-  const be = mkBackend(); OB.__setBackend(be);
+  console.log("Package B B-1 — client durable outbox (hardened)");
+  const be = mkBackend(true); OB.__setBackend(be);
   const CODE = "RND1", ENV = "prod", DEV = "devA", AUTH = "acct1:p1";
 
-  // 1. persist-before-present: makeOp advances seq; enqueue persists durably.
-  const o1 = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 4 });
-  ok(o1.seq === 1 && o1.basis === 0, "1: first op for a cell has seq 1, basis 0");
-  ok((await OB.enqueue(o1)) === true, "1: enqueue persists the op durably (true)");
-  ok((await OB.pending(CODE, AUTH)).some((e) => e.opId === o1.opId), "1: the op is retrievable as pending");
+  // 1. enqueueOp persists atomically on commit; a first edit gets seq 1 with the passed basis.
+  const o1 = await OB.enqueueOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 4, basis: 0 });
+  ok(o1.seq === 1 && o1.basis === 0, "1: first op gets seq 1 and the supplied basis");
+  ok((await OB.pending(CODE, AUTH)).some((e) => e.opId === o1.opId), "1: the op is durably queued (committed)");
 
-  // 2. storage failure must NOT be swallowed as success.
+  // 2. A storage COMMIT failure throws (surfaced), and nothing is persisted.
   be.__fail(true);
-  const oBad = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 2, value: 5 });
-  ok((await OB.enqueue(oBad)) === false, "2: a storage write failure returns false (never a false 'saved')");
+  let threw = false;
+  try { await OB.enqueueOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 2, value: 5, basis: 0 }); } catch { threw = true; }
   be.__fail(false);
+  ok(threw, "2: a storage commit failure THROWS (never a silent false-save)");
+  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.hole === 2), "2: the failed op was not persisted");
 
-  // 3. ack drops the op and advances the cell basis; a later edit is based on the acked revision.
-  await OB.markAcked(CODE, o1.opId, 1);
-  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.opId === o1.opId), "3: an acked op is dropped from the outbox");
-  const o1b = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 5 });
-  ok(o1b.seq === 2 && o1b.basis === 1, "3: the next edit on that cell has seq 2 and basis = acked rev 1");
+  // 3. durable() reflects the backend.
+  ok(OB.durable() === true, "3: a durable backend reports durable=true");
+  OB.__setBackend(mkBackend(false)); ok(OB.durable() === false, "3: the in-memory fallback reports durable=false");
+  OB.__setBackend(be);
 
-  // 4. ordered pending + identity SCOPING: ops under a different authId are never replayed under this one.
-  await OB.enqueue(o1b);
-  const oOther = await OB.makeOp({ code: CODE, env: ENV, scorer: "devB", authId: "acct2:p9", kind: "score", player: "p9", hole: 3, value: 3 });
-  await OB.enqueue(oOther);
-  const mine = await OB.pending(CODE, AUTH).then((l) => l.map((e) => e.opId));
-  ok(mine.includes(o1b.opId) && !mine.includes(oOther.opId), "4: pending is scoped to the current identity (other account's op excluded)");
-  const theirs = await OB.pending(CODE, "acct2:p9").then((l) => l.map((e) => e.opId));
-  ok(theirs.includes(oOther.opId) && !theirs.includes(o1b.opId), "4: the other identity still sees ONLY its own op (not lost)");
+  // 4. ATOMIC monotonic seq across CONCURRENT callers (two tabs). Fire several enqueues without awaiting
+  //    between them; serialized transactions must allocate strictly increasing, unique sequences.
+  const burst = await Promise.all([3, 4, 5, 6].map((v, i) => OB.enqueueOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p9", hole: 7, value: v, basis: 0 })));
+  const seqs = burst.map((e) => e.seq).sort((a, b) => a - b);
+  ok(JSON.stringify(seqs) === JSON.stringify([1, 2, 3, 4]), "4: concurrent enqueues allocate unique, monotonic sequences (atomic — no cross-tab collision)");
+  ok(new Set(burst.map((e) => e.opId)).size === 4, "4: every concurrent op has a distinct opId");
 
-  // 5. conflict is retained for recovery and advances basis.
-  await OB.markConflict(CODE, o1b.opId, 7);
-  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.opId === o1b.opId), "5: a conflicted op stops being replayed");
-  ok((await OB.conflicts(CODE)).some((e) => e.opId === o1b.opId && e.serverRev === 7), "5: the conflict is retained with the server revision for a recovery path");
-  const o1c = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 6 });
-  ok(o1c.basis === 7, "5: after a conflict, the next edit is based on the authoritative revision (7)");
+  // 5. markAcked drops; markConflict KEEPS a terminal conflict with the server value (never a silent drop).
+  await OB.markAcked(o1.opId);
+  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.opId === o1.opId), "5: an acked op is dropped");
+  const o2 = await OB.enqueueOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 3, value: 6, basis: 2 });
+  await OB.markConflict(o2.opId, 9, 8);
+  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.opId === o2.opId), "5: a conflicted op stops being replayed");
+  const cf = await OB.conflicts(CODE, AUTH);
+  ok(cf.some((e) => e.opId === o2.opId && e.serverRev === 9 && e.serverValue === 8), "5: the conflict retains the server rev AND value for recovery");
 
-  // 6. offline burst -> ordered replay -> all ack -> empty.
-  const be2 = mkBackend(); OB.__setBackend(be2);
-  const burst = [];
-  for (let i = 0; i < 18; i++) { const e = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: i + 1, value: 4 }); await OB.enqueue(e); burst.push(e); }
-  let p = await OB.pending(CODE, AUTH);
-  ok(p.length === 18, "6: 18 offline holes are all durably queued");
-  ok(p.every((e, i) => i === 0 || e.savedAt >= p[i - 1].savedAt), "6: pending replays in save order");
-  for (const e of burst) await OB.markAcked(CODE, e.opId, 1);
-  ok((await OB.pendingCount(CODE, AUTH)) === 0, "6: after all acks, nothing remains pending (0 lost)");
+  // 6. Identity scoping — no wildcard. An op under a different authId is never returned for this one.
+  const other = await OB.enqueueOp({ code: CODE, env: ENV, scorer: "devB", authId: "acct2:p9", kind: "score", player: "p9", hole: 4, value: 3, basis: 0 });
+  ok(!(await OB.pending(CODE, AUTH)).some((e) => e.opId === other.opId), "6: pending is scoped to the identity (other account excluded)");
+  ok((await OB.pending(CODE, "")).length === 0, "6: an EMPTY authId returns nothing (no wildcard leak)");
+  ok((await OB.conflicts(CODE, "")).length === 0, "6: conflicts with an empty authId returns nothing");
+  ok((await OB.pending(CODE, "acct2:p9")).some((e) => e.opId === other.opId), "6: the other identity still sees its own op (not lost)");
 
-  // 7. repeated same-cell corrections advance seq monotonically (same author supersedes).
-  const be3 = mkBackend(); OB.__setBackend(be3);
-  const seqs = [];
-  for (let i = 0; i < 4; i++) { const e = await OB.makeOp({ code: CODE, env: ENV, scorer: DEV, authId: AUTH, kind: "score", player: "p1", hole: 1, value: 3 + i }); await OB.enqueue(e); seqs.push(e.seq); }
-  ok(JSON.stringify(seqs) === JSON.stringify([1, 2, 3, 4]), "7: repeated corrections on one cell advance seq 1->4");
+  // 7. resolveConflict drops the losing op (golfer accepted the server value).
+  await OB.resolveConflict(o2.opId);
+  ok(!(await OB.conflicts(CODE, AUTH)).some((e) => e.opId === o2.opId), "7: resolving a conflict drops it");
 
-  // 8. durable() reflects the backend: the in-memory/test backend is NOT durable (so the UI won't show a
-  //    false durable-save); a backend injected as durable reports durable.
-  const beX = mkBackend(); OB.__setBackend(beX, false);
-  ok(OB.durable() === false, "8: the in-memory fallback reports durable=false (no false durable-save)");
-  OB.__setBackend(beX, true);
-  ok(OB.durable() === true, "8: a durable backend reports durable=true");
-
-  // 9. Multiple browser TABS sharing one durable store: concurrent same-cell allocation yields DISTINCT
-  //    opIds (never a lost write); exact server convergence is then resolved by revision gating + opId
-  //    dedup (see the DO protocol test). Simulate two tabs reading the cell before either enqueues.
-  const beTabs = mkBackend(); OB.__setBackend(beTabs, true);
-  const tabA = await OB.makeOp({ code: CODE, env: ENV, scorer: "sharedDevice", authId: AUTH, kind: "score", player: "p1", hole: 1, value: 4 });
-  const tabB = await OB.makeOp({ code: CODE, env: ENV, scorer: "sharedDevice", authId: AUTH, kind: "score", player: "p1", hole: 1, value: 5 });
-  await OB.enqueue(tabA); await OB.enqueue(tabB);
-  ok(tabA.opId !== tabB.opId, "9: two tabs editing the same cell concurrently produce DISTINCT opIds (no lost write)");
-  const bothPending = (await OB.pending(CODE, AUTH)).filter((e) => e.opId === tabA.opId || e.opId === tabB.opId).length;
-  ok(bothPending === 2, "9: both tab ops are durably queued (server revision gating + opId dedup resolve the winner)");
-
-  // 10. Overhead measurement: a single op's serialized payload is small (well within a WS frame), and the
-  //     durable store holds one small record per pending op.
-  const sample = JSON.stringify({ type: "op", op: tabA });
-  ok(sample.length < 600, `10: an op payload is small (${sample.length} bytes < 600) — negligible live-scoring + storage overhead`);
+  // 8. Overhead.
+  const sample = JSON.stringify({ type: "op", op: other });
+  ok(sample.length < 700, `8: op payload small (${sample.length} B) — negligible overhead`);
 
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

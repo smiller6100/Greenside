@@ -39,6 +39,17 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .live.sync.warn .dot { background: #d08700; }
 .live.sync.err { color: #b4432e; }
 .live.sync.err .dot { background: #b4432e; }
+/* B1-C07 conflict recovery bar — appears only for genuine conflicts; ordinary scoring stays uncluttered. */
+.conflictbar { margin: 10px 12px 0; border: 1px solid #e7cf9a; background: #fff9ec; border-radius: 12px; padding: 10px 12px; }
+.conflictbar-h { font-size: 13px; font-weight: 700; color: #7a5a00; margin-bottom: 8px; }
+.conflictrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #f0e6cf; }
+.conflictrow:first-of-type { border-top: 0; }
+.conflict-what { font-weight: 600; font-size: 13px; color: #3a2f12; flex: 1 1 auto; }
+.conflict-vals { font-size: 12px; color: #6b5a2a; }
+.conflict-acts { display: inline-flex; gap: 6px; }
+.conflict-acts button { font-size: 12px; font-weight: 700; border-radius: 8px; padding: 5px 10px; border: 1px solid #d9c38a; }
+.conflict-acts .cf-keep { background: #1f7a4d; color: #fff; border-color: #1f7a4d; }
+.conflict-acts .cf-use { background: #fff; color: #7a5a00; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(47,125,84,.5);} 70% { box-shadow: 0 0 0 7px rgba(47,125,84,0);} 100% { box-shadow: 0 0 0 0 rgba(47,125,84,0);} }
 
 .head { padding: 2px 22px 9px; border-bottom: 1px solid var(--line); }

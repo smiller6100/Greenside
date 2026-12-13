@@ -246,16 +246,15 @@ no pending), **waiting to synchronize** (online, N pending), **saved on this dev
 pending), **conflict/failure** (a newer server value exists, or a storage write failed). Feedback
 is unobtrusive during normal play and never requires manual sync management.
 
-**4.8 Offline application availability.** While the app stays loaded (no cold reload), the current
-round's scorecard, standings, and already-loaded course/hole/GPS data remain usable offline; scoring
-continues and persists to the durable outbox. The last round state is cached and the outbox's pending
-ops are overlaid on mount, so if the app re-opens (online, via back/forward cache, or — in a future
-slice — a cached shell) the round and its unsynced scores render immediately. **Honest limitations
-(stated, not hidden):**
-- A **cold reload with zero connectivity** will not load the app shell: GSS has **no service worker
-  yet**, so offline shell caching (a PWA enhancement) is **out of B1 scope** and noted for a later
-  slice. B1 guarantees DATA durability (the outbox + state cache survive reload/app-kill in
-  IndexedDB/localStorage and recover once the app loads), not offline cold-boot of the shell.
+**4.8 Offline application availability (service worker — implemented, B1-C09).** A minimal, privacy-safe
+service worker (`public/sw.js`) caches the application SHELL so an established round can be reopened
+after the app is terminated with **zero connectivity**. Navigations are network-FIRST (updates are
+picked up online; Vite's content-hashed asset URLs invalidate old assets); static assets are
+cache-first with runtime caching; and **`/api` responses are NEVER cached** (authenticated/private
+data — privacy). The last round state is cached PER IDENTITY (`gs:rstate:<code>:<authId>`) and the
+outbox's pending ops are overlaid on mount, so a real offline reload re-renders the round and its
+unsynced scores. **Honest limitations (stated, not hidden):**
+- A **first-ever offline visit** (before the shell has been cached by one online load) cannot load.
 - Satellite **imagery** tiles are not promised offline (only already-cached tiles).
 - Unsynchronized scores do **not** follow the golfer to another device until they have synchronized
   — no silent cross-device magic.

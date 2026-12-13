@@ -120,6 +120,40 @@ async function run() {
   await c.waitFor((m) => m.type === "opAck" && m.opId === reapply.opId && m.applied === true);
   ok(lastState(c.inbox)?.scores?.p1?.[5] === 7, "12: re-applying the same value under a new opId (post-expiry replay) is value-safe (no corruption)");
 
+  // 13. TERMINAL conflict dedup: replaying a CONFLICTED opId re-emits a CONFLICT (not a dup ack), so the
+  //  client never mistakes a repeated conflict for a successful apply and drops the golfer's value.
+  const before = c.inbox.length;
+  c.send({ type: "op", op: a5stale });   // a5stale conflicted in step 10a
+  const recon = await c.waitFor((m) => m.type === "opConflict" && m.opId === a5stale.opId);
+  ok(recon != null, "13: replaying a conflicted op re-emits a CONFLICT (terminal), never a dup ack");
+  ok(!c.inbox.slice(before).some((m) => m.type === "opAck" && m.opId === a5stale.opId), "13: no dup-ack is sent for a conflicted op");
+
+  // 14. A FUTURE basis (greater than the current server rev) is invalid and loses -> conflict (no future trust).
+  const future = op({ kind: "score", player: "p1", hole: 8, value: 4, scorer: "devZ", seq: 1, basis: 0 });
+  c.send({ type: "op", op: future });
+  await c.waitFor((m) => m.type === "opAck" && m.opId === future.opId && m.applied === true);   // sets hole 8 rev 1
+  const futureBad = op({ kind: "score", player: "p1", hole: 8, value: 9, scorer: "devY", seq: 1, basis: 999 }); // claims a future rev
+  c.send({ type: "op", op: futureBad });
+  const fc = await c.waitFor((m) => m.type === "opConflict" && m.opId === futureBad.opId);
+  ok(fc && lastState(c.inbox)?.scores?.p1?.[8] === 4, "14: an op claiming a FUTURE basis is rejected as a conflict (no future-revision trust)");
+
+  // 15. Malformed inputs are rejected (never applied).
+  const badSeq = op({ kind: "score", player: "p1", hole: 9, value: 4, scorer: "devA", seq: -1, basis: 0 });
+  c.send({ type: "op", op: badSeq });
+  const bs = await c.waitFor((m) => m.type === "opAck" && m.opId === badSeq.opId);
+  ok(bs && bs.applied === false && bs.error === "bad-seq", "15: a negative sequence is rejected (bad-seq)");
+
+  // 16. B1-C08 — a LEGACY write to an op-contracted cell PARTICIPATES: it advances the revision, so a later
+  //  stale-basis op conflicts instead of clobbering the legacy correction.
+  const h10 = op({ kind: "score", player: "p1", hole: 10, value: 4, scorer: "devA", seq: 1, basis: 0 });
+  c.send({ type: "op", op: h10 }); const h10rev = (await c.waitFor((m) => m.type === "opAck" && m.opId === h10.opId)).rev;
+  c.send({ type: "score", playerId: "p1", hole: 10, strokes: 5 });  // legacy write bumps the cell revision
+  await c.waitFor((m) => m.type === "state" && lastState(c.inbox)?.scores?.p1?.[10] === 5);
+  const staleAfterLegacy = op({ kind: "score", player: "p1", hole: 10, value: 8, scorer: "devB", seq: 1, basis: h10rev }); // stale: pre-legacy
+  c.send({ type: "op", op: staleAfterLegacy });
+  const cl = await c.waitFor((m) => m.type === "opConflict" && m.opId === staleAfterLegacy.opId);
+  ok(cl && lastState(c.inbox)?.scores?.p1?.[10] === 5, "16: a legacy write participates in the revision contract — a stale op conflicts, preserving the legacy correction");
+
   c.close();
 
   // 9. DO RESTART persistence: a brand-new socket (DO state + appliedOps persisted) replays an OLD opId and

@@ -51,7 +51,12 @@ await ctx.addInitScript(([c, tok]) => { localStorage.setItem(`gs:me:${c}`, "p1")
 const pg = await ctx.newPage();
 const shot = (f) => pg.screenshot({ path: join(ROOT, "ux/shots", f) });
 
-await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 });
+// Let the service worker install + cache the shell/assets (needed for a true offline reload), then reload
+// once online so runtime-cached assets are populated.
+await pg.waitForTimeout(1200);
+await pg.evaluate(() => navigator.serviceWorker?.ready).catch(() => {});
+await pg.reload({ waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1500);
 // Go to the Scorecard tab where the per-hole score steppers live.
 await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
@@ -71,18 +76,22 @@ if (await plus.count()) { await plus.first().click().catch(() => {}); await plus
 await pg.waitForTimeout(900);
 await shot("b1_offline_saved.png");
 
+// REAL offline reload (B1-C09/C10): with the network still DISABLED, reload the page. The service worker
+// serves the cached app shell, and the round reopens from the identity-scoped state cache + outbox overlay —
+// the unsynced offline scores are still shown. (No reconnect has happened.)
+await pg.reload({ waitUntil: "load", timeout: 20000 }).catch(() => {});
+await pg.waitForTimeout(2000);
+await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.waitForTimeout(1500);
+await shot("b1_offline_reload.png");
+
 // Reconnect: the outbox replays, scores flush, the indicator returns to LIVE.
 globalThis.__restoreWs();
 await ctx.setOffline(false);
-await pg.waitForTimeout(8000);
-await shot("b1_reconnected.png");
-
-// Reload recovery (#8): a full page reload re-opens the round from the cached state; all scores persist.
-await pg.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
-await pg.waitForTimeout(1500);
+await pg.waitForTimeout(9000);
 await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
-await pg.waitForTimeout(1500);
-await shot("b1_after_reload.png");
+await pg.waitForTimeout(1000);
+await shot("b1_reconnected.png");
 
 await browser.close();
 await new Promise((r) => server.close(r));
