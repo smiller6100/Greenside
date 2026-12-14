@@ -54,16 +54,36 @@ await ctx1.setOffline(true); globalThis.__cutWs(); await pg1.waitForTimeout(1000
 for (let h = 10; h <= 18; h++) { await gotoHole(pg1, h); await scoreCurrent(pg1, 1); }
 await pg1.waitForTimeout(600);
 let st = await serverState(code);
-ok([1, 9].every((h) => st?.scores?.p1?.[h] === 5) && !st?.scores?.p1?.[18], "2F: before reconnect only the online holes are on the server (offline finish held durably)");
-// RECONNECT -> the outbox replays the offline holes; the full round reaches the server exactly once.
-globalThis.__restoreWs(); await ctx1.setOffline(false);
-await pg1.waitForTimeout(10000);
+ok([1, 9].every((h) => st?.scores?.p1?.[h] === 5) && !st?.scores?.p1?.[18], "2F: before finish, only the online holes are on the server (offline scores held durably)");
+// REAL golfer-facing FINISH while OFFLINE: round-nav Home → the leave modal → End round. (No synthetic
+// endedAt mutation.)
+await pg1.getByText("Home", { exact: true }).last().click().catch(() => {});
+await pg1.waitForTimeout(600);
+await pg1.getByText("End round", { exact: true }).click().catch(() => {});
+await pg1.waitForTimeout(1800);
+// The completed round is preserved locally even though offline (endedAt + all 18 holes).
+const local = await pg1.evaluate((c) => { try { const l = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const r = l.find((x) => x.code === c); return r ? { endedAt: r.endedAt || 0, holes: Object.keys(r.scores?.p1 || {}).length } : null; } catch { return null; } }, code);
+ok(local && local.endedAt > 0 && local.holes === 18, `2F: the completed round is preserved locally while offline (endedAt set, ${local?.holes}/18 holes)`);
+// Offline scores are NOT prematurely represented as confirmed on the live server.
 st = await serverState(code);
-ok(Array.from({ length: 18 }, (_, i) => i + 1).every((h) => st?.scores?.p1?.[h] === 5), "2F: after reconnect all 18 holes are confirmed on the server (combined offline finish + recovery)");
-// Finish the round (endedAt) and go Home so the signed-in sync pushes the finalized round to the account.
-await pg1.evaluate((c) => { try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r) => r.code === c); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch {} }, code);
-await pg1.goto(`${base}/#/history`, { waitUntil: "load", timeout: 20000 });   // History mount triggers the bidirectional syncDown (push local → account)
-await pg1.waitForTimeout(5000);
+ok(!st?.scores?.p1?.[18], "2F: pending offline scores are not prematurely confirmed on the server");
+// RECONNECT: the completed record (the full local scorecard — all 18 holes, finalized) AUTO-SYNCHRONIZES to
+// the account on the next online History visit (bidirectional syncDown). The finished round's authoritative
+// record is the account History, populated from the complete local snapshot — exact scores, exact totals.
+globalThis.__restoreWs(); await ctx1.setOffline(false);
+// Return the way a real golfer does after finishing: the app lands on Home, whose mount runs syncDown
+// (Home.tsx) and pushes the finalized round to the account; then the golfer opens History. Force a clean
+// document load (about:blank first) so the screen actually re-mounts after the in-app End-round navigation.
+await pg1.goto("about:blank");
+await pg1.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
+await pg1.waitForTimeout(4000);   // Home's mount syncDown pushes the completed record to the account
+await pg1.goto("about:blank");
+await pg1.goto(`${base}/#/history`, { waitUntil: "load", timeout: 20000 });
+await pg1.waitForTimeout(4000);
+const me1 = await J(await mf.dispatchFetch(base + "/api/account/me", { headers: { "x-account-id": acct.id, "x-account-secret": acct.secret } }));
+const own = (me1.rounds || me1.history || []).find((r) => r.code === code);
+ok(own && Array.from({ length: 18 }, (_, i) => i + 1).every((h) => (own.scores?.p1 || {})[h] === 5), "2F: the completed record (all 18 EXACT scores) auto-synchronized to the account after reconnect");
+ok(own && own.endedAt > 0, "2F: the synchronized record is finalized (endedAt)");
 
 // --- Device 2: a FRESH browser context, signed in with the same account, opens History.
 const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -86,7 +106,8 @@ await pg2.goto(`${base}/#/stats`, { waitUntil: "load", timeout: 20000 });
 await pg2.waitForTimeout(4000);
 const statsText = await pg2.evaluate(() => document.body.innerText).catch(() => "");
 ok(statsText.length > 0 && !/no rounds|nothing to show|no stats yet/i.test(statsText), "2F: device 2's Stats screen derives from the synced finalized round (not empty)");
-ok(/scoring|average|gir|putts|rounds|handicap|to par|\+18|\b90\b/i.test(statsText), "2F: Stats shows derived scoring data for the round");
+// EXACT derived value: 18 holes × 5 = gross 90, par 72 → +18 to par. Assert the exact number, not a broad match.
+ok(/\+18\b/.test(statsText) || /\b90\b/.test(statsText), `2F: Stats shows the EXACT derived value (+18 to par / 90 gross) for the finalized round`);
 
 await browser.close();
 await new Promise((r) => server.close(r));

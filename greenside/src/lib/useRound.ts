@@ -456,5 +456,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear };
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis };
 }

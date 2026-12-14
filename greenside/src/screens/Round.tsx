@@ -38,7 +38,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -66,6 +66,57 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const spFileIn = useRef<HTMLInputElement>(null);
   const spTarget = useRef<"banner" | "hole">("hole");
   useEffect(() => { fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code]);
+
+  // ---- Desktop keyboard map (C): fast, mouse-free score entry on the Hole view. It mirrors the on-screen
+  // ScorePad exactly — it never does anything the buttons can't, and it defers to the SAME durable send path
+  // (sendScore / sendTeamScore / clear), so conflict-gating, undo and offline behaviour are identical. Ignored
+  // while typing in a field or when an edit popover/dialog is open. 1–9/0 enter a score (two-digit within a
+  // brief window for 10+), + / = / ↑ and − / ↓ adjust by one, Backspace/Delete/C clear, [ ] (or , .) change
+  // holes. Installed ONCE at mount — before any early return — so hook order is stable regardless of loading
+  // state; it reads the live hole/round through kbRef (refreshed every full render). The visible hint below
+  // the cards documents the map for desktop users.
+  const kbRef = useRef<any>(null);
+  const kbBufRef = useRef<{ digits: string; t: ReturnType<typeof setTimeout> | null }>({ digits: "", t: null });
+  useEffect(() => {
+    const commit = () => {
+      const s = kbRef.current; const b = kbBufRef.current;
+      if (b.t) { clearTimeout(b.t); b.t = null; }
+      const n = parseInt(b.digits, 10); b.digits = "";
+      if (!s || !Number.isFinite(n) || n < 1) return;
+      const v = Math.max(1, Math.min(30, n));
+      if (s.scramble) sendTeamScore(s.g, s.holeNum, v); else if (s.me) sendScore(s.me, s.holeNum, v);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const s = kbRef.current;
+      if (!s || s.scView !== "hole" || (!s.scramble && !s.me)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement as HTMLElement | null; const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      if (document.querySelector(".cellcard, [role=dialog]")) return;   // an edit popover owns the keyboard
+      const adj = (d: number) => {
+        if (s.scramble) { const cur = (s.teamScores?.[s.g] || {})[s.holeNum]; sendTeamScore(s.g, s.holeNum, Math.max(1, (cur ?? s.par) + d)); }
+        else { const cur = (s.scores?.[s.me] || {})[s.holeNum]; sendScore(s.me, s.holeNum, Math.max(1, (cur ?? s.par) + d)); }
+      };
+      const clear = () => { if (s.scramble) sendTeamClear(s.g, s.holeNum); else sendClear(s.me, s.holeNum); };
+      const k = e.key;
+      if (/^[0-9]$/.test(k)) {
+        const b = kbBufRef.current; b.digits = (b.digits + k).slice(-2);
+        if (b.t) clearTimeout(b.t);
+        const ext = b.digits.length === 1 && (b.digits === "1" || b.digits === "2" || b.digits === "3");
+        b.t = setTimeout(commit, ext ? 650 : 240);
+        e.preventDefault(); return;
+      }
+      if (k === "Enter") { commit(); e.preventDefault(); return; }
+      if (k === "+" || k === "=" || k === "ArrowUp") { commit(); adj(1); e.preventDefault(); return; }
+      if (k === "-" || k === "_" || k === "ArrowDown") { commit(); adj(-1); e.preventDefault(); return; }
+      if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { kbBufRef.current.digits = ""; clear(); e.preventDefault(); return; }
+      if (k === "[" || k === "," || k === "p" || k === "P") { setHoleIdx((i) => Math.max(0, i - 1)); e.preventDefault(); return; }
+      if (k === "]" || k === "." || k === "n" || k === "N") { setHoleIdx((i) => Math.min((kbRef.current?.nHoles || 1) - 1, i + 1)); e.preventDefault(); return; }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+
   const saveSponsors = async (next: any) => {
     setSponsors(next);
     try { await fetch(`/api/round/${code}/sponsors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: adminToken, sponsors: next }) }); } catch { /* */ }
@@ -683,6 +734,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     sendScore(pid, hole.num, Math.max(1, (cur ?? hole.par) + delta));
   };
   const setPar = (pid: string) => { if ((state.scores[pid] || {})[hole.num] == null) sendScore(pid, hole.num, hole.par); };
+
+  // Keep the desktop keyboard map (installed once at mount, before any early return — see kbRef effect near
+  // the top) pointed at the live hole + round state. A plain assignment, not a hook, so it never affects hook
+  // order; it refreshes on every full render so the key handler always acts on the current hole/scores.
+  kbRef.current = { scView, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
   const totalThru = Math.max(0, ...standings.map((r) => r.thru));
   const valueFor = (r: any) => {
     if (view === "net") return { txt: fmtToPar(r.toParNet), cls: toParClass(r.toParNet), unit: "" };
@@ -955,6 +1011,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   par={eh.par}
                   rel={erel}
                   status={cellStatus("score", editCell.pid, editCell.hole, ev != null)}
+                  rev={cellBasis("score", editCell.pid, editCell.hole)}
                   onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
                   onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
                   onClear={() => sendClear(editCell.pid, editCell.hole)}
@@ -1257,6 +1314,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                         par={hole.par}
                         rel={rel as number | null}
                         status={cellStatus("teamScore", "", hole.num, ts != null, undefined, g)}
+                        rev={cellBasis("teamScore", "", hole.num, undefined, g)}
                         onAdjust={(d) => adjustTeam(d)}
                         onSet={(v) => sendTeamScore(g, hole.num, v)}
                         onClear={() => sendTeamClear(g, hole.num)}
@@ -1296,6 +1354,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       par={hole.par}
                       rel={rel as number | null}
                       status={cellStatus("score", p.id, hole.num, val != null)}
+                      rev={cellBasis("score", p.id, hole.num)}
                       onAdjust={(d) => adjust(p.id, d)}
                       onSet={(v) => sendScore(p.id, hole.num, v)}
                       onClear={() => sendClear(p.id, hole.num)}
@@ -1337,7 +1396,15 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <span>Hole {hole.num} sponsored by <b>{sponsors.holes[hole.num].name || "our partner"}</b></span>
               </div>
             )}
+            <div className="kbd-hint" aria-hidden="true">
+              <span className="kbd-hint-lbl">Keyboard</span>
+              <span><kbd>1</kbd>–<kbd>9</kbd> score</span>
+              <span><kbd>+</kbd> <kbd>−</kbd> adjust</span>
+              <span><kbd>⌫</kbd> clear</span>
+              <span><kbd>[</kbd> <kbd>]</kbd> hole</span>
+            </div>
             <ContestCard />
+            <div className="hole-map-col">
             {(() => {
               if (geoLoading && (hmLat == null || hmLng == null)) return <div className="holemap-empty"><span className="spin sm" /> Finding {courseName || "this course"} on the map…</div>;
               if (holeMap == null) return <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>;
@@ -1451,6 +1518,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 </div>
               );
             })()}
+            </div>
             </div>
             {(state.games?.sixes || state.games?.nassau) && state.players.length === 4 && (() => {
               const blocks: any[] = [];

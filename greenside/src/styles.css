@@ -1312,7 +1312,36 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* Hole tab: map sits directly under the header; scoring/tracking drops below it. */
 .hole-body { display: flex; flex-direction: column; }
-.hole-body > .holemap-wrap, .hole-body > .holemap-empty { order: -1; margin-top: 4px; }
+/* Mobile: the hole map leads, scoring follows — a single column. */
+.hole-body > .hole-map-col { order: -1; margin-top: 4px; }
+
+/* Desktop (C): the scoring Hole view earns a wider frame and two columns — the map holds the left and stays
+   in view (sticky) while the scorecard cards, stats and contest stack down the right. The frame is widened
+   ONLY when the Hole view is on screen (:has(.hole-body)); every other screen, and the Full Card / Games
+   sub-views, keep the phone-width frame. Browsers without :has() fall back to the single mobile column —
+   still fully usable. The top chrome (tabs, hole header, progress) is capped and centered so it doesn't
+   stretch awkwardly across the wide frame. */
+@media (min-width: 1080px) {
+  .frame:has(.hole-body) { max-width: 1060px; }
+  .frame:has(.hole-body) .body > .seg.wrap,
+  .frame:has(.hole-body) .holehead,
+  .frame:has(.hole-body) .prog,
+  .frame:has(.hole-body) .grpswitch,
+  .frame:has(.hole-body) .rd-invite { max-width: 560px; margin-left: auto; margin-right: auto; }
+  .hole-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(360px, 460px); gap: 24px; align-items: start; }
+  .hole-body > * { grid-column: 2; min-width: 0; order: 0; }
+  .hole-body > .hole-map-col { grid-column: 1; grid-row: 1 / span 30; position: sticky; top: 8px; margin-top: 0; }
+  .hole-body > .hole-map-col .holemap-wrap { margin-top: 0; }
+  .hole-body > .hole-map-col .holemap, .hole-body > .hole-map-col .cm-gl { max-width: none; }
+}
+
+/* Keyboard map hint — documented for desktop (pointer-less) users; hidden on touch. */
+.kbd-hint { display: none; }
+@media (min-width: 900px) {
+  .kbd-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 12px 2px 2px; font-size: 12px; color: #6a7c6d; }
+  .kbd-hint-lbl { font-weight: 700; letter-spacing: .05em; text-transform: uppercase; font-size: 10px; color: #8a9a8c; }
+  .kbd-hint kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 18px; padding: 0 4px; margin: 0 1px; border: 1px solid #cdd8ce; border-bottom-width: 2px; border-radius: 4px; background: #f3f6f3; font: 600 11px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #415143; }
+}
 
 /* ---- Clubhouse satellite command-center map ---- */
 .cm-gl { width: 100%; height: 48vh; min-height: 320px; max-height: 580px; border-radius: 14px; overflow: hidden; background: #2a3a2c; }

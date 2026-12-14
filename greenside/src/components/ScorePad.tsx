@@ -16,6 +16,7 @@ export type ScorePadProps = {
   par: number;
   rel: number | null;                     // to-par delta for the entered value, or null
   status: CellStatus;
+  rev?: number;                           // authoritative cell revision — undo is bound to it (see below)
   onAdjust: (delta: number) => void;      // +/- by one (par when empty, per the parent)
   onSet: (value: number) => void;         // set an explicit value (quick-pick / tap-empty-for-par)
   onClear: () => void;                    // explicit clear
@@ -32,13 +33,19 @@ const STATUS: Record<CellStatus, { cls: string; label: string }> = {
   rejected: { cls: "sp-rejected", label: "rejected — needs attention" },
 };
 
-export default function ScorePad({ cellId, label, value, par, rel, status, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
+export default function ScorePad({ cellId, label, value, par, rel, status, rev, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
   const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expectedAfterRef = useRef<number | null>(null);   // 2B — the value this device's last change should leave on the cell
+  const expectedRevRef = useRef<number>(-1);              // B — the authoritative revision this device's change should produce
   const armUndo = (prev: number | null | undefined, expectedAfter: number | null) => {
     setUndoTo(prev ?? null);
     expectedAfterRef.current = expectedAfter;
+    // The originating op advances the cell's authoritative revision by exactly one. Undo is bound to THAT
+    // revision: if the cell's rev later exceeds it, an intervening authoritative correction occurred (even one
+    // that leaves or returns the cell to the same VALUE), and the undo is invalidated — it never uses the
+    // latest observed basis to overwrite a newer correction.
+    expectedRevRef.current = (typeof rev === "number" ? rev : 0) + 1;
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoTo(undefined), 4000);
   };
@@ -50,11 +57,12 @@ export default function ScorePad({ cellId, label, value, par, rel, status, onAdj
     // the cell enters a conflict/rejected state (an authoritative revision divergence was observed). Combined
     // with the server's basis/revision gate on the undo op itself, an old undo can never silently overwrite an
     // intervening authoritative correction — it is discarded here, or conflicts at the server.
-    if (undoTo !== undefined && ((value ?? null) !== expectedAfterRef.current || status === "conflict" || status === "rejected")) {
+    const revAdvanced = typeof rev === "number" && rev > expectedRevRef.current;   // B — an intervening authoritative correction
+    if (undoTo !== undefined && ((value ?? null) !== expectedAfterRef.current || status === "conflict" || status === "rejected" || revAdvanced)) {
       setUndoTo(undefined);
       if (undoTimer.current) { clearTimeout(undoTimer.current); undoTimer.current = null; }
     }
-  }, [value, status]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [value, status, rev]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Fix A — undo is bound to the exact cell: whenever cellId changes (hole navigation, player/team switch,
   // a remote correction that re-identifies the cell, or an account change that reloads the round) the
   // pending undo is discarded, so it can never overwrite a DIFFERENT cell. Undo itself goes through the

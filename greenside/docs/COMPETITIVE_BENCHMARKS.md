@@ -175,7 +175,7 @@ deployment. No competitive parity is claimed until those pass.
 | Substitutes | 0 | 3 | Not built; Phase 3 | Golf League Tracker [UNVERIFIED] |
 | League handicaps | 0 | 3 | Not built; Phase 3; define accuracy criteria | Squabbit (WHS) [verified], Golf Genius [UNVERIFIED] |
 | Season standings | 1 | 3 | Placing-points only; no FedEx/elimination/composite; Phase 3 | Squabbit (FedEx/sum/elimination) [verified] |
-| Tournament management | 0 | 3 | Deferred (post-launch); multi-round/bracket | Golf Genius (multi-round, bracket) |
+| Tournament management | 0 | 3 | **Design baseline only, not built** (`docs/GSS_TOURNAMENT_DESIGN.md`, audit & design only). Per-capability rows in the *GSS Tournaments* benchmark below. | Golf Genius (multi-round, bracket), VPAR |
 | Clubhouse displays | 2 | 4 | Live field board (Clubhouse.tsx + map); target TV leaderboard <2s updates | Golf Genius (TV leaderboards), VPAR [UNVERIFIED] |
 | Live course GPS monitoring | 2 | 4 | **Operational:** voluntary opt-in live GPS sharing (lat/lng/accuracy/hole/timestamp) relayed over WebSocket, never stored beyond a throttled latest fix; positions are staff/admin-gated (not public); `posClear` when a golfer stops; map components exist (`CourseMap`, `HoleMapGL`); org board already returns per-outing positions. **Built (Stage A, branch `stage-a-live-course`, NOT deployed):** course-wide multi-event staff Live Course map reusing `CourseMapGL` (full-course framing, zoom/pan, numbered holes, center-on-group, full-screen) + event/group/sharing filters + measured/estimated/stale marker states + group detail (roster, sharing N/total, scoring hole, completed holes, server freshness + age, accuracy); plus GPS security hardening (verified identity F1, persistent sharing-generation consent F2, org/env isolation F3). **Future:** casual non-event golfers (explicit consent only — Stage B). Opt-in, phone-based, staff-only-precise model is a deliberate privacy advantage over mandatory hardware trackers. **Pending runtime + real-device validation and the owner pilot — no competitive parity claimed yet.** | Tagmarshal (hardware tags, tracks all groups incl. walkers) [verified 2026-12-06]; VPAR [UNVERIFIED] |
 | Pace-of-play management | 1 | 4 | **Future development** — no pace engine today (only a basic board flag). Must be computed from real measured data and never fabricated; estimated positions stay labeled as estimates. Planned: groups-behind flags, bottlenecks, hole congestion, ranger-attention indicators, round-progress/field-flow. | Tagmarshal (proactive pace, bottleneck + geofence detection, ranger dispatch, Analytics Hub) [verified 2026-12-06] |
@@ -183,6 +183,38 @@ deployment. No competitive parity is claimed until those pass.
 | Branding | 0 | 3 | Not built; Phase 1/4 | Golf Genius (custom websites/sponsor content) |
 | Customer administration | 1 | 3 | Single shared admin key today (platform-only after Phase 1); replace with org-scoped auth | Golf Genius (facility admin) |
 | Pricing / value | — | 4 | TBD. Squabbit is free (organizer-friendly); Golf Genius charges (e.g. $200 onboarding on TM Club). GSS price point is a strategic decision | Squabbit (free) vs Golf Genius (paid) [verified] |
+
+---
+
+## GSS Tournaments — benchmark (DESIGN BASELINE ONLY, not built)
+
+Per-capability rows for the accepted tournament design baseline (`docs/GSS_TOURNAMENT_DESIGN.md` — audit &
+design only; no tournament code is authorized or written). "GSS now" is **0 (design only)** for every row;
+each is benchmarked independently (parity-or-better per capability, never averaged). The primary bar is
+**Golf Genius** (professional tournament ops, verified 2026-12-05 vendor docs); **Squabbit** (verified
+2026-12-05) sets the free breadth/ease bar; **VPAR / Golf GameBook** [UNVERIFIED] set the live-leaderboard /
+spectator bar. No parity is claimed until a phase is authorized, built, and validated.
+
+| Tournament capability | GSS now | Target | Design reference / acceptance criteria | Benchmark |
+|---|---|---|---|---|
+| Single-round stroke play (net/gross) + finalize→history | 0 (design) | 3 | T0 Foundation; authoritative finalize from a settled managed projection (design §11.4), reuse GolfRound/RegStore/UserProfile | Golf Genius, Squabbit [verified] |
+| Flights / divisions + per-division boards | 0 (design) | 3 | T1; per-division leaderboards + tie-breaks (design §1, §11.1) | Golf Genius (divisions/flights) [verified] |
+| Mixed formats per round/division | 0 (design) | 3 | Competitions-as-set, read-only over one scorecard (design §11.1), reuse `lib/golf.ts` | Squabbit (parallel formats on one card) [verified] |
+| Parallel competitions, one entry / one history | 0 (design) | 3 | One scorecard → many projections; one history record annotated per competition (design §11.2) | Squabbit (parallel formats) [verified] |
+| Side games across the field (Skins/Wolf/Vegas/Nassau/Sixes/Nines/BBB) | 0 (design) | 3 | Reuse everyday engine as parallel competitions; applicability matrix (design §11.7) | Squabbit (many games) [verified]; GSS everyday side-games already strong (self 3) |
+| Multi-round / multi-day / multi-course aggregate | 0 (design) | 3 | T2; aggregate standings computed from round DOs incrementally, not stored blobs (design §11.6) | Golf Genius (season/multi-round) [verified] |
+| Cuts / qualification / advancement / playoffs | 0 (design) | 3 | T2 | Golf Genius [verified] |
+| Match play / brackets | 0 (design) | 3 | T4; generalize existing `cup.ts` match engine (no parallel system) | Golf Genius (bracket) [verified] |
+| Pairings / tee times / shotgun / waves | 0 (design) | 3 | T3; reuse A.3 shotgun assignment; tee-sheet scheduling new | Golf Genius (tee sheets), Squabbit [verified] |
+| Operational flexibility (suspend/resume, shorten, cancel, DQ/WD/NC, penalties, subs) | 0 (design) | 3 | Staff-permissioned, audit-logged first-class states (design §11.3) | Golf Genius (event ops) [verified] |
+| Integrity & audit (identity, ownership, audit trail, immutable rules) | 0 (design) | 3 | Part of T0 Foundation, not a later phase (design §7, §11); reuse Package A identity + GolfRound ownership | Golf Genius (official scoring/audit) [UNVERIFIED detail] |
+| Live aggregate leaderboard / clubhouse-TV | 0 (design) | 3 | T5; reuse Clubhouse board; measured <2s incremental updates (design §11.6) | Golf Genius (TV boards), VPAR [UNVERIFIED] |
+| Results & exports (PDF/CSV) | 0 (design) | 3 | T0+; reuse registration CSV/export pattern | Squabbit (printable PDFs), Golf Genius (reports) [verified] |
+| Templates / duplication | 0 (design) | 3 | T3; reuse cup/league duplication intent | Squabbit (one-tap duplication) [verified] |
+
+Architecture limits governing these (storage per-value cap, concurrent events, aggregate board load, cross-DO
+consistency, no new DO/Firebase/paid service) are enumerated in design §11.6 and must be measured before any
+parity claim.
 
 ---
 

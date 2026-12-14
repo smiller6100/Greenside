@@ -2,7 +2,7 @@
 // authenticate every call. Rounds sync both ways. Entry stays account-free — nothing here runs unless
 // the golfer chooses to create or link an account.
 
-import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual } from "./history";
+import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 
 export type Account = { id: string; secret: string; name: string; username?: string };
 
@@ -327,8 +327,13 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
     for (const rr of merged) {
       if (rr.acct !== myId) continue;
       const c = cloudById[recordId(rr)];
+      const sameTier = authorityTier(rr) === authorityTier({ ...c, acct: myId });
       const higher = !c || authorityTier(rr) > authorityTier({ ...c, acct: myId }) ||
-        (authorityTier(rr) === authorityTier({ ...c, acct: myId }) && revisionOf(rr) > revisionOf(c));
+        (sameTier && revisionOf(rr) > revisionOf(c)) ||
+        // A FINALIZED local round always pushes over a non-finalized cloud copy at the same tier — so a round
+        // finished offline reliably synchronizes its completed record on reconnect, even if an earlier
+        // in-progress/empty snapshot was pushed first at a similar timestamp.
+        (sameTier && isFinalized(rr) && !isFinalized({ ...c, acct: myId }));
       if (higher) pushRoundConfirmed(rr, ctx);                                 // B-01 fixed-context push
     }
     // B-04/D-2 — re-send deletes ONLY for the KEPT account-scoped tombstones (never legacy guest ones),

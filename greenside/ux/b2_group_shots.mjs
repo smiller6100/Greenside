@@ -97,6 +97,38 @@ async function openRound(code, adminToken, width, outing) {
   await ctx.close();
 }
 
+// --- B (revision-bound undo): a remote correction that returns the cell to the SAME value still invalidates
+// undo (value + conflict guards would miss it; only the authoritative revision catches it).
+async function serverCell(code, ck) { const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } }); const ws = res.webSocket; ws.accept(); const got = await new Promise((r) => { const to = setTimeout(() => r(null), 1200); ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "state") { clearTimeout(to); r(d.state); } } catch {} }); }); try { ws.close(); } catch {} return got?.cellMeta?.[ck]?.rev ?? 0; }
+async function remoteOp(code, op) { const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } }); const ws = res.webSocket; ws.accept(); const done = new Promise((r) => { const to = setTimeout(() => r(null), 1200); ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.opId === op.opId && (d.type === "opAck" || d.type === "opConflict")) { clearTimeout(to); r(d); } } catch {} }); }); await new Promise((r) => setTimeout(r, 50)); ws.send(JSON.stringify({ type: "op", op })); const a = await done; try { ws.close(); } catch {} return a; }
+{
+  const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "UndoRev", players: [{ id: "p1", name: "You", hcp: 8 }], course, formats: { net: true } }) }));
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  await ctx.addInitScript(([c, tok]) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); localStorage.setItem(`gs:claimed:${c}`, "1"); }, [made.code, made.adminToken]);
+  const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/r/${made.code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
+  await pg.waitForTimeout(1600);
+  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+  await pg.waitForTimeout(600);
+  await pg.getByText("Full Card", { exact: true }).last().click().catch(() => {});
+  await pg.waitForTimeout(500);
+  await pg.locator("td.popcell.editable").first().click().catch(() => {});
+  await pg.waitForTimeout(400);
+  await pg.locator(".cellcard .sp-q", { hasText: "5" }).first().click().catch(() => {});   // golfer sets 5 -> Undo appears, rev -> 1
+  await pg.waitForTimeout(1200);
+  const undoBefore = await pg.locator(".cellcard .sp-undo").count();
+  ok(undoBefore > 0, "B: after the golfer's edit, Undo is offered");
+  // A REMOTE correction returns the same cell to the SAME value (5) — bumps the authoritative revision.
+  const rev = await serverCell(made.code, "score:p1:1");
+  const a = await remoteOp(made.code, { opId: "rmt-" + Math.random().toString(36).slice(2), kind: "score", player: "p1", hole: 1, value: 5, scorer: "REMOTE", seq: 1, basis: rev });
+  ok(a && a.applied, "B: a remote correction to the same value is applied (revision advances)");
+  await pg.waitForTimeout(1500);
+  const undoAfter = await pg.locator(".cellcard .sp-undo").count();
+  ok(undoAfter === 0, "B: undo is INVALIDATED by the intervening revision even though the value is unchanged (revision-bound undo)");
+  await ctx.close();
+}
+
 console.log(`B2 group/team shots -> ux/shots/b2_group_*.png, b2_team_390.png, b2_fullcard_edit_390.png  (${PASS} passed, ${FAIL} failed)`);
 await browser.close();
 await new Promise((r) => server.close(r));

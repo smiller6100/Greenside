@@ -156,6 +156,11 @@ Commercial acceptance requires parity-or-better on every committed core tourname
 ## 7. Phased implementation proposal (when/if authorized — NOT now)
 - **T0 Foundation** — Tournament record in Organization; single-round, single-course, net/gross stroke play;
   registration + check-in reuse; live standings; official finalize → history. (Highest reuse, lowest risk.)
+  **Integrity is part of the Foundation, not a later phase (refinement 4):** authoritative scoring identity +
+  score ownership (reuse GolfRound/Package A), staff-permissioned result actions, an append-only audit trail
+  of every official action (score override, DQ, penalty, finalize, reopen), and immutable competition rules
+  captured at start (format, allowances, tie-breaks) so results can't be silently re-based. No tournament
+  capability ships without its integrity controls.
 - **T1 Structure** — flights/divisions; per-division leaderboards; tie-breaks; parallel competitions/side
   games; handicap allowances.
 - **T2 Multi-round** — multi-round/multi-day/multi-course; aggregate standings; cuts/qualification/
@@ -193,3 +198,104 @@ Tournaments extend the managed-competition architecture that Package A (identity
 (everyday scoring experience) already established. Current B2 work continues unchanged; tournament design
 does not restart or abandon it. Implementation of any tournament phase is owner-gated and separate from B2
 acceptance.
+
+---
+
+## 11. Owner-accepted refinements (baseline accepted 2026-12-13 — design only, not implementation)
+These refine the accepted design baseline. They change the DESIGN; no tournament code is authorized.
+
+**11.1 Mixed formats per round and per division (refinement 1).** A tournament is not one format. The
+competition model is a set of *scored competitions*, each with its own format, field (whole field, a
+division/flight, or a named subset), scope (a single round, a subset of rounds, or the aggregate), and
+tie-break rules. One round can therefore run net stroke play for the field, gross for the championship
+flight, and Stableford for a senior division at the same time, each producing its own leaderboard from the
+same hole-by-hole scores. The derivation is read-only over the authoritative scores (reuse `lib/golf.ts`
+format math) — never a second score entry.
+
+**11.2 Parallel competitions without duplicate entry or duplicate history (refinement 2).** Every parallel
+competition (overall, flight, division, side game, team event) reads the SAME authoritative scorecard. A
+golfer enters a score once; they appear on every competition they are eligible for. History stores ONE round
+record per golfer per round; competition standings are projections keyed to that record, never copies of it.
+A golfer's History shows the round once, annotated with the competitions it counted toward — never the same
+round repeated per competition.
+
+**11.3 Operational flexibility (refinement 3).** The design carries first-class states for real-world event
+operations, all staff-permissioned and audit-logged: weather/delay **suspend** and **resume** (clock + field
+state preserved); **shorten** a round to N holes (standings recompute to holes actually played, labeled);
+**cancel** a round or the event (results void, history annotated, nothing silently deleted); per-golfer
+**DQ**, **WD** (withdraw), and **NC** (no-card/incomplete) that remove a golfer from standings without
+deleting their scores; **penalty strokes** applied as an auditable adjustment distinct from stroke entry; and
+**substitutions** (a sub inherits the slot, not the prior golfer's scores). Incomplete rounds never block the
+rest of the field's standings.
+
+**11.4 Finalization depends on an authoritative managed projection (refinement 6).** T0 "finalize → history"
+must read a single authoritative managed projection of the field's results at finalize time — NOT each
+device's provisional Package A client state, which is per-device and not field-authoritative. Finalization:
+(a) confirms the authoritative scores for every counted golfer are durably settled (reuse the B1 durable
+outbox/ack basis), (b) computes each competition's standings from those settled scores, (c) writes the
+official result, and (d) only then stamps each golfer's history record as official. If any counted score is
+still unsettled, finalize surfaces exactly which and blocks until resolved or explicitly overridden (audited).
+
+**11.5 Shared managed-event dependency & reuse matrix (refinement 5).** Tournaments, outings, leagues, and
+cups are facets of ONE managed-competition architecture; tournaments add no parallel system.
+
+| Shared capability | Owner | Outing | League | Cup (Ryder) | Tournament (designed) |
+|---|---|---|---|---|---|
+| Authoritative scoring | `GolfRound` DO | reuse | reuse | reuse | reuse |
+| Durable offline scoring (B1) | `GolfRound` outbox | reuse | reuse | reuse | reuse |
+| Identity / account ↔ slot (Pkg A) | `RegStore` + account | reuse | reuse | reuse | reuse |
+| Registration / check-in / QR | `RegStore` | reuse | reuse | reuse | reuse |
+| Format math | `lib/golf.ts` | reuse | reuse | reuse | reuse (+ per-competition) |
+| Match/bracket engine | `cup.ts` | — | — | owner | reuse (generalize) for match-play brackets |
+| Managed-event container | `Organization` DO | reuse | `League` DO | `CupEvent` DO | Tournament record in `Organization` (no new DO unless 11.6 proves need) |
+| Official result → history | `UserProfile` | reuse | reuse | reuse | reuse (official-stamped) |
+
+Rule: a tournament capability that duplicates any row above is a design defect — reuse the owner.
+
+**11.6 Architecture evaluation (refinement 7).** Explicit limits to respect before any build:
+- **Per-value storage (~128KB/DO key):** a tournament record stores configuration + light projections, never
+  every golfer's hole-by-hole scores (those stay in per-round `GolfRound` DOs). Aggregate leaderboards are
+  computed from round DOs on read / incremental update, not stored as one growing blob. Shard any list that
+  can exceed the cap (reuse the B1 `cmv:0..31` sharding pattern) rather than a single key.
+- **Concurrent events:** each round is its own `GolfRound` DO (independent concurrency domain); a 144-golfer
+  field is 36 group DOs, already exercised by the A.3 144/36 scale test. Multiple simultaneous tournaments are
+  independent Organization sub-records.
+- **Aggregate leaderboard load:** computing a field/aggregate board must not fan out unboundedly on every
+  update. Design: round DOs push settled-score deltas; the tournament projection updates incrementally and is
+  rate-limited/coalesced for display (reuse the live-board <2s target). Measure before claiming parity.
+- **Cross-DO consistency:** standings are a projection with a known basis (settled-score revision), not a
+  distributed transaction. A finalize reads a consistent settled snapshot (11.4). Provisional live boards are
+  labeled provisional until finalize.
+- **New DO class:** avoided unless a concrete aggregate-projection or fan-in need is proven; even then it adds
+  no new paid service and uses in-DO `addColumnIfMissing` (no Wrangler migration), per the guardrails.
+
+**11.7 Side-games inventory + applicability matrix (refinement 8).** Side games reuse the everyday engine
+(`lib/golf.ts`) and run as parallel competitions (11.2). Applicability within a tournament:
+
+| Side game | Basis | Field-wide | Per group/pairing | Per division/flight | Team event |
+|---|---|---|---|---|---|
+| Skins | per-hole, carry/validation | yes (field skins) | yes | yes | n/a |
+| Wolf | rotating partners, 4-player group | no | yes | n/a | n/a |
+| Vegas | 2v2 team pairing | no | yes | n/a | yes |
+| Nassau | front/back/total match | no | yes (match) | within flight | yes |
+| Sixes (6-6-6) | rotating 3 segments, 4-player | no | yes | n/a | yes |
+| Nines (9-pt) | 3-player per-hole points | no | yes | n/a | n/a |
+| BBB (bingo-bango-bongo) | per-hole 3 points | yes (sum) | yes | yes | n/a |
+| Best-ball / scramble | team ball | n/a | yes | yes | yes (team event) |
+
+Group-scoped games (Wolf, Nines, Sixes) attach to a pairing, not the whole field; field-wide games (skins,
+BBB totals) project across the field. Each is opt-in per tournament and never a second score entry.
+
+**11.8 Proposed layouts (mobile + desktop).** Reuse the everyday scoring surfaces; tournaments add selection
++ presentation, not a new scoring UI.
+- **Golfer, mobile:** the existing one-hole ScorePad (unchanged); a tournament banner (event name, my
+  flight, my competitions); a competition switcher to view "which board am I on"; standings read-only.
+- **Golfer, desktop:** the B2 two-column Hole view (map left, scoring right) unchanged; a right-rail
+  competition switcher + live position.
+- **Staff, desktop:** event dashboard (field status, groups in/through, suspend/resume + ops controls from
+  11.3), a competitions panel (add/configure parallel competitions + flights), and a live aggregate board
+  (clubhouse/TV mode) — all reusing the Course-Management responsive shell, not a new shell.
+- **Staff, mobile:** the same, condensed to field status + per-group detail + the critical ops actions
+  (suspend, DQ/WD, finalize), usable on-course.
+
+All layouts are design proposals to validate in GSS_USER_JOURNEYS.md when/if a tournament phase is authorized.
