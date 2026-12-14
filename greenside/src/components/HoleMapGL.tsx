@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity, Settings, Crosshair } from "lucide-react";
 import { recommendClub } from "../lib/clubrec";
 import type { Club } from "../lib/bag";
 import maplibregl from "maplibre-gl";
@@ -37,7 +37,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards, bag, clubRecOn, distLabel, distReliable }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards, bag, clubRecOn, distLabel, distReliable, menu }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -68,6 +68,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   clubRecOn?: boolean;
   distLabel?: string;
   distReliable?: boolean;
+  // §4 — extra controls (GPS, share, club tips, shots) live behind a gear menu ON the map so nothing scrolls
+  // below it. The parent supplies the menu items; the gear + dropdown + recenter are provided here.
+  menu?: ReactNode;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -76,6 +79,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const panelRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const fitRef = useRef<{ bounds: maplibregl.LngLatBounds; bearing: number; padding: any } | null>(null);
   const [target, setTarget] = useState<LL | null>(null);
   // Two-point capture: each endpoint carries its position, how it was placed, and whether the golfer
   // has actually confirmed it (a placeholder pin the golfer never touched is never saved). Which pin a
@@ -217,7 +222,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         // Pad by the actual panel widths so the hole always centers in the clear gap between them.
         const lw = panelRef.current?.offsetWidth ?? 120;
         const rw = rightRef.current?.offsetWidth ?? 96;
-        map.fitBounds(bounds, { bearing: teeLL ? initialBearing(teeLL, greenCLL) : 0, padding: { top: 54, bottom: 150, left: lw + 10, right: rw + 10 }, maxZoom: 18.5, animate: false });
+        const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
+        const bearing = teeLL ? initialBearing(teeLL, greenCLL) : 0;
+        fitRef.current = { bounds, bearing, padding }; // stored so the recenter control can re-fit the hole
+        map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
 
         // Draggable target, starting at the green center. Tap anywhere to move it too.
         const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
@@ -279,6 +287,13 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (which === "tee") setCapTee(e); else setCapGreen(e);
     setCapActive(which);
   };
+  // §4 — recenter/fit the hole (used by the gear menu). Re-applies the stored fit so the golfer can snap
+  // back after panning/zooming. Does not fight manual interaction — it only runs when tapped.
+  const recenter = () => {
+    const map = mapRef.current;
+    if (map && fitRef.current) map.fitBounds(fitRef.current.bounds, { bearing: fitRef.current.bearing, padding: fitRef.current.padding, maxZoom: 18.5, animate: true });
+    setMenuOpen(false);
+  };
   const saveHole = () => {
     const ends: any = {};
     if (capTee?.set) ends.tee = { lat: capTee.ll[1], lng: capTee.ll[0], src: capTee.src, acc: capTee.acc };
@@ -319,6 +334,22 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   return (
     <div className="glmap">
       <div ref={wrapRef} className="glmap-canvas" />
+
+      {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
+      {!capture && (
+        <div className="glmap-gear">
+          <button className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="map tools" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
+          {menuOpen && (
+            <>
+              <div className="glmap-gearback" onClick={() => setMenuOpen(false)} />
+              <div className="glmap-menu" role="menu" onClick={() => setMenuOpen(false)}>
+                <button className="glmenu-item" onClick={recenter}><Crosshair size={16} /> Recenter hole</button>
+                {menu}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Hole selector + par/yards/SI across the top. */}
       {nav && (

@@ -1627,6 +1627,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
                 ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0]
                 : null;
+              // §4 — gear-menu items for the satellite view: all secondary controls live here so NOTHING
+              // scrolls below the map. The gear + recenter are provided by HoleMapGL; these are the extras.
+              const holeToolsMenu = (
+                <>
+                  <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
+                  {gps && me && <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button>}
+                  {!(state as any)?.noClubAssist && (myBag.length === 0
+                    ? <a href="#/profile"><Target size={16} />Set up My Bag for club tips</a>
+                    : <button className={clubRecOn ? "on" : ""} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Hide club tips" : "Show club tips"}</button>)}
+                  {gps && <button className={shotsOpen ? "on" : ""} onClick={() => setShotsOpen((o) => !o)}><Target size={16} />{shotsOpen ? "Hide shot tracking" : "Track my shots"}{(shots[hole.num]?.length || 0) > 0 ? ` · ${shots[hole.num].length}` : ""}</button>}
+                </>
+              );
               return (
                 <div className="holemap-wrap">
                   {capture
@@ -1643,6 +1655,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               players={glPlayers}
                               bag={myBag} clubRecOn={clubRecOn && !(state as any)?.noClubAssist && myBag.length > 0}
                               distLabel={distanceModeLabel(dmode)} distReliable={dmode === "current"}
+                              menu={holeToolsMenu}
                               onAdjust={(id, d) => adjust(id, d)}
                               onScorePar={(id) => setPar(id)}
                               onOpenPad={(id) => openEditCell(id, hole.num)} /></Suspense>
@@ -1651,14 +1664,34 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {/* B-4 — GPS hole suggestion. Advisory only; the golfer taps to jump or dismisses (and it
                       won't be offered again this round). Manual prev/next always remain available. */}
                   {suggestedHole != null && !capture && (
-                    <div className="holenav-suggest" role="status">
+                    <div className={`holenav-suggest ${satView ? "sat" : ""}`} role="status">
                       <MapPin size={15} />
-                      <span>Looks like you're on <b>Hole {suggestedHole}</b></span>
-                      <button className="hns-go" onClick={() => { goToHole(suggestedHole); }}>Go there</button>
+                      <span>You're on <b>Hole {suggestedHole}</b></span>
+                      <button className="hns-go" onClick={() => { goToHole(suggestedHole); }}>Go</button>
                       <button className="hns-x" aria-label="dismiss" onClick={() => setDismissedHoles((d) => d.includes(suggestedHole) ? d : [...d, suggestedHole])}><X size={14} /></button>
                     </div>
                   )}
-                  {hasHole && !capture && (<>
+                  {/* §4 — in the satellite view EVERYTHING below lives in the on-map gear menu + the shots
+                      sheet, so the hole screen never scrolls. The diagram (nomap) view keeps the stacked
+                      controls below. */}
+                  {satView && gps && shotsOpen && (
+                    <div className="shots-sheet" role="dialog" aria-label="shot tracking">
+                      <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => setShotsOpen(false)} aria-label="close"><X size={16} /></button></div>
+                      <div className="clubrow">
+                        {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
+                      </div>
+                      <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
+                      {(shots[hole.num]?.length || 0) > 0 && (
+                        <div className="shotlist">
+                          {shots[hole.num].map((s: any, i: number) => (
+                            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
+                          ))}
+                          <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {hasHole && !capture && !satView && (<>
                   {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
                   {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{geoRow.mappedYds} yds vs card {geoRow.cardYds} yds. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
                   <div className="holemap-legend">
@@ -1712,7 +1745,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                     </div>
                   )}
                   </>)}
-                  {(capture || hasHole) && <div className="hm-note">{(satView || capture) ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
+                  {!satView && (capture || hasHole) && <div className="hm-note">{capture ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
                 </div>
               );
             })()}
@@ -1800,7 +1833,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 </div>
               );
             })()}
-            <p className="foot">Tap the number to log par · everyone sees it immediately</p>
+            {!satView && <p className="foot">Tap the number to log par · everyone sees it immediately</p>}
               </>
             )}
           </main>

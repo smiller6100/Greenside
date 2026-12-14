@@ -75,7 +75,7 @@ ok(/Hole 2\b/.test(suggTxt), `B4: GPS suggests the hole the golfer is standing o
 await pg.screenshot({ path: join(SHOTS, "01_suggestion_hole2.png") }).catch(() => {});
 
 // Manual override path 1 — "Go there" switches the scorecard to hole 2, and the suggestion clears.
-await sugg.getByRole("button", { name: /Go there/i }).click().catch(() => {});
+await sugg.getByRole("button", { name: /^Go$/ }).click().catch(() => {});
 await pg.waitForTimeout(1200);
 const nowHole = await pg.locator(".holemid .hnum, .gm-navmid b").first().innerText().catch(() => "");
 ok(/Hole 2\b/.test(nowHole), `B4: "Go there" moves the scorecard to hole 2 (saw "${nowHole}")`);
