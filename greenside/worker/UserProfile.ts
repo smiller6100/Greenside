@@ -128,6 +128,23 @@ export class UserProfile implements DurableObject {
           fav: !!c.fav, favAt: Number(c.favAt) || 0, played: Number(c.played) || 0,
         })).filter((c: any) => c.id && c.name);
       }
+      // B5 — My Bag: validate/cap club records. Distances are golfer-entered; the server never invents them.
+      if (Array.isArray(b.bag)) {
+        const clubTypes = ["driver", "wood", "hybrid", "iron", "wedge", "putter", "custom"];
+        next.bag = b.bag.slice(0, 60).map((c: any) => ({
+          id: String(c.id || "").slice(0, 40),
+          type: clubTypes.includes(c.type) ? c.type : "custom",
+          name: String(c.name || "").slice(0, 40),
+          loft: c.loft == null ? null : (Number(c.loft) || null),
+          brand: c.brand ? String(c.brand).slice(0, 40) : undefined,
+          model: c.model ? String(c.model).slice(0, 40) : undefined,
+          carry: c.carry == null ? null : (Number(c.carry) || null),
+          total: c.total == null ? null : (Number(c.total) || null),
+          order: Number(c.order) || 0,
+          updatedAt: Number(c.updatedAt) || 0,
+          removedAt: c.removedAt == null ? undefined : (Number(c.removedAt) || undefined),
+        })).filter((c: any) => c.id && c.name);
+      }
       if (b.formats && typeof b.formats === "object") next.formats = b.formats;
       if (typeof b.hcpMode === "string") next.hcpMode = b.hcpMode.slice(0, 16);
       if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp })).filter((p: any) => p.name);

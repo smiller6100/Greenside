@@ -4,15 +4,18 @@
 
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
+import { applyRemoteBag, setBagPusher } from "./bag";
 
-// B3 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
-// partners). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
-export function pushPrefs(prefs: { courses?: any[]; formats?: any; hcpMode?: string; recentPlayers?: any[] }): void {
+// B3/B5 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
+// partners, My Bag). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
+export function pushPrefs(prefs: { courses?: any[]; formats?: any; hcpMode?: string; recentPlayers?: any[]; bag?: any[] }): void {
   const ctx = opCtx(); if (!ctx) return;
   fetch("/api/account/prefs", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify(prefs) }).catch(() => {});
 }
-// Courses are pushed via the shared prefs endpoint; register the pusher so courses.ts stays account-free.
+// Courses + bag are pushed via the shared prefs endpoint; register the pushers so those files stay
+// account-free and there is ONE preference-sync path (no parallel system).
 setCoursePusher((courses) => pushPrefs({ courses }));
+setBagPusher((bag) => pushPrefs({ bag }));
 
 export type Account = { id: string; secret: string; name: string; username?: string };
 
@@ -378,6 +381,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
       const prefs = d.prefs || null;
       if (prefs && typeof prefs === "object") {
         if (Array.isArray(prefs.courses)) applyRemoteCourses(prefs.courses);
+        if (Array.isArray(prefs.bag)) applyRemoteBag(prefs.bag);
         // 1A — write synced prefs into THIS account's scoped profile (never the shared guest key), so a
         // returning golfer's defaults follow them without leaking to another account on a shared device.
         const pkey = `gs:profile:${myId}`;

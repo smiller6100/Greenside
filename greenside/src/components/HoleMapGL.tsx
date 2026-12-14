@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity } from "lucide-react";
+import { recommendClub } from "../lib/clubrec";
+import type { Club } from "../lib/bag";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import distance from "@turf/distance";
@@ -35,7 +37,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards, bag, clubRecOn, distLabel, distReliable }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -58,6 +60,14 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // and an in-map GPS icon. Reuses the same props/callbacks — purely a presentation gate.
   cupLayout?: boolean;
   gps?: { state: "off" | "locating" | "on" | "error" | "unavailable"; onToggle: () => void };
+  // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
+  // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
+  // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
+  // from stale/absent GPS.
+  bag?: Club[];
+  clubRecOn?: boolean;
+  distLabel?: string;
+  distReliable?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -273,6 +283,12 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = !capture && target != null && targetToGreen != null && targetToGreen > 12;
 
+  // B5 — personalized club suggestion. Default to the green-center distance; when the golfer drags the aim
+  // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
+  const [recOpen, setRecOpen] = useState(false);
+  const recDist = showTarget && toTarget != null ? toTarget : gd.center;
+  const rec = !capture && clubRecOn && bag && bag.length && recDist != null ? recommendClub(bag, recDist) : null;
+
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
   // The on-map stepper edits the "active" player — the viewer by default; when score-target selection
@@ -426,6 +442,24 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       )}
 
       {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
+
+      {/* B5 — suggested club (viewer's own bag). Compact and readable; tap for the alternative + note. Never
+          shown as confident when GPS is unreliable (distReliable=false adds an "approximate" caveat). */}
+      {rec && rec.club && (
+        <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"}`}>
+          <button className="gl-club-chip" onClick={() => setRecOpen((o) => !o)} aria-label="club suggestion">
+            <span className="glc-name">{rec.club.name}</span>
+            <span className="glc-dist">{rec.targetYds} yds{distReliable ? "" : " ~"}</span>
+          </button>
+          {recOpen && (
+            <div className="gl-club-pop" role="dialog">
+              <div className="glc-note">{rec.note}</div>
+              {rec.carryYds != null && <div className="glc-row">Your {rec.club.name} carries ~{rec.carryYds} yds</div>}
+              <div className="glc-row glc-src">{distLabel || "From the tee"}{distReliable ? "" : " — approximate, double-check"}</div>
+            </div>
+          )}
+        </div>
+      )}
 
       {capture && (
         <div className="cap-ui">

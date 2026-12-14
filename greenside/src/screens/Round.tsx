@@ -11,6 +11,7 @@ import { useRound } from "../lib/useRound";
 import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav";
 import { chooseMode, watchOptions, accuracyState, adoptFix, isValidFix, distanceMode, distanceModeLabel, type WatchMode } from "../lib/gpsPolicy";
 import { pushRound, getAccount } from "../lib/account";
+import { getBag } from "../lib/bag";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
@@ -346,6 +347,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // B-4 — holes the golfer dismissed from the GPS "you're on Hole N" suggestion (manual override wins:
   // a dismissed hole is never re-suggested this round).
   const [dismissedHoles, setDismissedHoles] = useState<number[]>([]);
+  // B5 My Bag — the viewer's own clubs + their on/off preference for the hole-view suggestion. Re-read on
+  // foreground so edits made in Profile during the round take effect. A competition can disable it via a
+  // round rule (noClubAssist); managed-event rule plumbing is NOT built here (that's an authorized phase).
+  const [myBag, setMyBag] = useState(() => getBag());
+  const [clubRecOn, setClubRecOn] = useState(() => { try { return localStorage.getItem("gs:clubrec") !== "off"; } catch { return true; } });
+  useEffect(() => { const on = () => { if (document.visibilityState !== "hidden") setMyBag(getBag()); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, []);
+  const toggleClubRec = () => setClubRecOn((v) => { const nv = !v; try { localStorage.setItem("gs:clubrec", nv ? "on" : "off"); } catch { /* */ } return nv; });
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
   // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
   // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
@@ -1615,6 +1623,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
                               track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
                               players={glPlayers}
+                              bag={myBag} clubRecOn={clubRecOn && !(state as any)?.noClubAssist && myBag.length > 0}
+                              distLabel={distanceModeLabel(dmode)} distReliable={dmode === "current"}
                               onAdjust={(id, d) => adjust(id, d)}
                               onScorePar={(id) => setPar(id)}
                               onOpenPad={(id) => openEditCell(id, hole.num)} /></Suspense>
@@ -1642,6 +1652,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                     <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
                   </button>
                   {gps && <div className={`gps-acc ${accSt}`}>{distanceModeLabel(dmode)}{gps.acc != null && dmode !== "last-known" ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
+                  {/* B5 — club suggestions: a one-tap set-up link when the bag is empty, or a show/hide toggle. */}
+                  {!(state as any)?.noClubAssist && (
+                    myBag.length === 0
+                      ? <a className="hm-baglink" href="#/profile">Set up My Bag for club tips</a>
+                      : <button className="clubrec-toggle" onClick={toggleClubRec}>{clubRecOn ? "Hide club tips" : "Show club tips"}</button>
+                  )}
                   {gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
                       <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}

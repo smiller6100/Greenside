@@ -2287,3 +2287,54 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gps-acc.weak { color:#b4432e; }
 .hm-offline { display:flex; align-items:center; gap:5px; justify-content:center; color:#8a6d3b; }
 .hm-conflict { display:flex; align-items:center; gap:5px; justify-content:center; color:#8a4b2b; background:#fdf1e7; border:1px solid #f0cba8; border-radius:8px; padding:6px 10px; }
+
+/* B5 — My Bag config */
+.mybag { margin-top:14px; }
+.mybag.emb { border-top:1px solid #e3e8e3; padding-top:14px; }
+.mybag-hd { display:flex; align-items:center; justify-content:space-between; }
+.mybag-hd h3 { margin:0; font-size:17px; }
+.mybag-unit { display:inline-flex; border:1px solid #cdd6ce; border-radius:8px; overflow:hidden; }
+.mybag-unit button { border:0; background:#fff; padding:4px 10px; font-size:13px; color:#5a6b5d; cursor:pointer; }
+.mybag-unit button.on { background:#2e8b57; color:#fff; }
+.mybag-sub { color:#6a7c6d; font-size:13px; margin:4px 0 10px; }
+.mybag-empty { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.mybag-starter { border:0; background:#2e8b57; color:#fff; font-weight:600; padding:8px 14px; border-radius:9px; cursor:pointer; }
+.mybag-empty span { color:#6a7c6d; font-size:13px; }
+.mybag-list { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; }
+.bagrow { display:flex; align-items:flex-start; gap:8px; background:#f6f9f6; border:1px solid #e3e8e3; border-radius:10px; padding:8px; }
+.bagrow-ord { display:flex; flex-direction:column; gap:2px; }
+.bagrow-ord button { border:0; background:#e3ece4; border-radius:5px; width:24px; height:20px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#3c5a43; }
+.bagrow-ord button:disabled { opacity:.35; }
+.bagrow-main { flex:1 1 auto; min-width:0; }
+.bagrow-name { width:100%; border:0; background:transparent; font-size:15px; font-weight:600; padding:2px 0; }
+.bagrow-dist { display:flex; align-items:center; gap:6px; margin-top:3px; }
+.bagrow-carry { width:70px; border:1px solid #cdd6ce; border-radius:7px; padding:5px 8px; font-size:14px; }
+.bagrow-u { color:#6a7c6d; font-size:13px; }
+.bagrow-more { margin-left:auto; border:0; background:transparent; color:#2e8b57; font-size:12px; cursor:pointer; }
+.bagrow-extra { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.bagrow-extra label { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:#5a6b5d; }
+.bagrow-extra input { width:62px; border:1px solid #cdd6ce; border-radius:6px; padding:4px 6px; font-size:13px; }
+.bagrow-x { border:0; background:transparent; color:#b4432e; cursor:pointer; padding:4px; align-self:center; }
+.bagadd { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bagadd select, .bagadd input { border:1px solid #cdd6ce; border-radius:7px; padding:6px 8px; font-size:14px; }
+.bagadd-name { flex:1 1 120px; }
+.bagadd-carry, .bagadd-loft { width:80px; }
+.bagadd-ok { border:0; background:#2e8b57; color:#fff; border-radius:7px; padding:6px 10px; cursor:pointer; }
+.bagadd-x { border:0; background:#e3ece4; color:#3c5a43; border-radius:7px; padding:6px 10px; cursor:pointer; }
+.mybag-add { border:1px dashed #9cc0a6; background:#f6f9f6; color:#2e8b57; font-weight:600; border-radius:9px; padding:8px 14px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.pf-bag { padding:0 16px 20px; }
+
+/* B5 — suggested club chip on the satellite hole view */
+.gl-club { position:absolute; left:50%; transform:translateX(-50%); bottom:14px; z-index:5; }
+.gl-club-chip { display:flex; align-items:center; gap:8px; background:rgba(20,40,25,.82); color:#fff; border:0;
+  border-radius:999px; padding:7px 14px; font-size:14px; cursor:pointer; backdrop-filter:blur(3px); box-shadow:0 2px 8px rgba(0,0,0,.3); }
+.gl-club.approx .gl-club-chip { background:rgba(120,80,20,.85); }
+.glc-name { font-weight:700; }
+.glc-dist { opacity:.9; }
+.gl-club-pop { position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); width:230px;
+  background:#fff; color:#20321f; border-radius:10px; padding:10px 12px; box-shadow:0 4px 16px rgba(0,0,0,.25); font-size:13px; }
+.glc-note { font-weight:600; margin-bottom:4px; }
+.glc-row { color:#5a6b5d; margin-top:2px; }
+.glc-src { font-size:12px; color:#8a6d3b; margin-top:5px; }
+.clubrec-toggle { border:0; background:transparent; color:#2e8b57; font-size:13px; cursor:pointer; margin-top:4px; }
+.hm-baglink { display:inline-block; color:#2e8b57; font-size:13px; margin-top:4px; text-decoration:none; }

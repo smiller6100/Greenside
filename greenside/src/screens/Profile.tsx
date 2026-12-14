@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, UserPlus, X, Lock, Check, ShieldCheck } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, addFriend, removeFriend, friendCard, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, pendingMigrationCount } from "../lib/account";
+import MyBag from "../components/MyBag";
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -225,6 +226,8 @@ export default function Profile() {
           </>
         )}
       </div>
+
+      <div className="pf-bag"><MyBag embedded /></div>
 
       {card && (
         <div className="modal" onClick={() => setCard(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>

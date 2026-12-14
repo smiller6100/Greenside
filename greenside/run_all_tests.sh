@@ -15,6 +15,8 @@ npx esbuild src/lib/account.ts      --bundle --format=esm --outfile=acct_bundle.
 npx esbuild src/lib/outbox.ts       --bundle --format=esm --outfile=outbox_bundle.mjs >/dev/null 2>&1 && echo "  outbox_bundle ok"
 npx esbuild src/lib/holeNav.ts      --bundle --format=esm --outfile=holenav_bundle.mjs >/dev/null 2>&1 && echo "  holenav_bundle ok"
 npx esbuild src/lib/gpsPolicy.ts    --bundle --format=esm --outfile=gpspolicy_bundle.mjs >/dev/null 2>&1 && echo "  gpspolicy_bundle ok"
+npx esbuild src/lib/bag.ts          --bundle --format=esm --outfile=bag_bundle.mjs >/dev/null 2>&1 && echo "  bag_bundle ok"
+npx esbuild src/lib/clubrec.ts      --bundle --format=esm --outfile=clubrec_bundle.mjs >/dev/null 2>&1 && echo "  clubrec_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -88,6 +90,7 @@ run "package B3 handicap (9-hole)" "node" worker/b3_handicap_test.mjs
 run "package B3 course integrity"  "node" worker/b3_integrity_test.mjs
 run "package B4 hole nav + QA/QC"  "node" worker/b4_holenav_test.mjs
 run "package B4 gps policy"        "node" worker/b4_gpspolicy_test.mjs
+run "package B5 my bag + club rec" "node" worker/b5_bag_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""
