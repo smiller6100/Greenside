@@ -237,6 +237,18 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .srow.muted { color: var(--mut); cursor: default; justify-content: center; font-size: 13px; border-radius: 11px; border-top: 1px solid var(--line); }
 .sr-name { display: flex; flex-direction: column; line-height: 1.25; }
 .sr-name em { font-style: normal; font-size: 11.5px; color: var(--mut); margin-top: 1px; }
+/* B3 — a course row with a star toggle (Favorites / Recent / Near you). The clickable name picks the course;
+   the star toggles favorite without picking it. */
+.srowx { display: flex; align-items: stretch; width: 100%; }
+.srowx .srow-main { flex: 1 1 auto; min-width: 0; border-right: none; border-radius: 0 !important; }
+.srowx:first-of-type .srow-main { border-top: 1px solid var(--line); border-top-left-radius: 11px !important; }
+.srowx:first-of-type .srow-star { border-top: 1px solid var(--line); border-top-right-radius: 11px; }
+.srowx:last-of-type .srow-main { border-bottom-left-radius: 11px !important; }
+.srowx:last-of-type .srow-star { border-bottom-right-radius: 11px; }
+.srow-star { flex: none; width: 46px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-top: none; border-left: none; background: var(--card); color: var(--mut); cursor: pointer; }
+.srow-star.on { color: var(--brass); }
+.srow-star svg { color: inherit !important; }
+.sr-fav-ic { color: var(--brass) !important; }
 .coursecard { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 10px; }
 .cc-info { flex: 1; min-width: 0; }
 .cc-name { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2142,6 +2154,10 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .rd-invite-btn svg { color: var(--brass); }
 .rd-invite-panel { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 10px 2px; }
 .rd-invite-cap { font-size: 12px; color: var(--mut); max-width: 240px; }
+/* B3 — casual-round join QR on the share sheet. */
+.rd-qr { display: flex; flex-direction: column; align-items: center; gap: 9px; margin-top: 14px; padding: 16px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.rd-qr svg { border-radius: 6px; }
+.rd-qr-cap { font-size: 12px; color: var(--mut); max-width: 250px; text-align: center; line-height: 1.35; }
 .sa-gname-num { font-style: normal; font-weight: 500; font-size: 11px; color: var(--mut); }
 .sa-gname-edit { display: inline-flex; align-items: center; gap: 4px; }
 .sa-gname-in { font: inherit; font-size: 13px; font-weight: 600; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; max-width: 170px; }

@@ -1714,6 +1714,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <h3>{roundTitle}</h3>
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
+            {!state.outing && (
+              <div className="rd-qr">
+                <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
+                <span className="rd-qr-cap">Playing partners scan this to join and score on the same card — no sign-in needed.</span>
+              </div>
+            )}
             {state.outing && isAdmin && (
               <button className="sharebig" onClick={() => { setLeaving(false); setSponsorsOpen(true); }} style={{ marginTop: 8 }}><Camera size={16} /> Manage sponsors</button>
             )}

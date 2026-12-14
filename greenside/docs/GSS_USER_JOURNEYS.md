@@ -19,16 +19,16 @@ Each journey below records: Current (with evidence) · Friction / missing transi
 - **Dependencies:** none blocking; nav model is a design decision (tab bar vs menu).
 
 ## J2 — Course discovery (nearby / recent / favorite, layouts, tees)
-- **Current (ev_01):** Course search box + "Scan a scorecard" (OCR, saved for everyone) + "leave blank for the demo Par 72." Recent course remembered in the profile.
-- **Friction:** no explicit **nearby** (geolocated) course list or **favorites** surfaced at the point of selection; an unmapped course silently becomes a generic/demo card (the review flags this as not substituting fictional data for a real course); tee/layout selection depth not verified in-harness.
+- **Current (ev_01; B3):** Course search box + geolocated **Near you** list + **Scan a scorecard** (OCR, 9/18/27, saved for everyone) + "leave blank for the demo Par 72." **B3 added:** a device-local courses store (`src/lib/courses.ts`), so the picker now surfaces **Favorites** (starred) and **Recent** (recently picked/played) sections at the point of selection, each row with a one-tap star toggle; a course is recorded when picked and bumped as most-recent when a round actually starts. Tee/layout selection + scorecard edit + S.I. validation exist in the loaded-course card.
+- **Friction (remaining):** courses store is device-local (not yet account-synced cross-device); an unmapped course is labeled but mapping depends on Package C; 9-of-18 play selection for a standard 18-hole course is designed but deferred within B3.
 - **Desired:** open → see nearby courses instantly (one tap to the home course), recent + favorites one tap away, scan as the graceful fallback, never a fake course presented as real.
 - **Competitor:** Golfshot/18Birdies lead with accurate nearby course + tee/layout selection and large verified course databases.
 - **Acceptance:** for a common local course a golfer starts a correctly-identified, correctly-mapped round in <1 min, or scans one; an unmapped course is clearly labeled "unmapped — scores only / help us map it," never dressed as mapped.
 - **Dependencies:** course catalog + OSM coverage; mapping pipeline (Package C). **Open decision:** nearby/favorites UX scope.
 
 ## J3 — Round creation (defaults, friends, invitations, formats)
-- **Current (ev_01, ev_04):** Players ("You" + Add player, handicap), scoring (Net/Gross + Advanced), optional Games, handicap mode (per-hole/course/off), "Create round" → short code. Recent-players remembered.
-- **Friction:** adding partners is manual typing of names; **friends** (which the account already stores) aren't offered as one-tap adds here; **invitations** are a post-create share rather than invite-at-setup; both Net and Gross appear pre-selected (ambiguous default).
+- **Current (ev_01, ev_04; B3):** Players ("You" + Add player, handicap) with **Recent-players** one-tap chips, scoring (Net/Gross + Advanced progressive disclosure), optional Games, handicap mode, "Create round" → short code. **B3 changed:** the default scoring is now unambiguous — **Net on, Gross a one-tap add** (was Net+Gross both pre-selected); a returning golfer's saved formats still override. Invitations: a **join QR** (plus code + native share) is on the round's share sheet so partners scan to join and score on the same card, no sign-in needed.
+- **Friction (remaining):** partner adds use device-recent chips; account-stored friends (UserProfile) as distinct one-tap adds, and invite-at-setup (vs post-create share), are deferred within B3.
 - **Desired:** sensible single default format; one-tap add from friends/recents; invite partners at creation (they join by code/link) — progressive disclosure for advanced games/handicap.
 - **Competitor:** GameBook/18Birdies make inviting friends and picking a format fast and social.
 - **Acceptance:** a group round is set up in <60s with friends added from the account; defaults are unambiguous; advanced options are discoverable but never required.

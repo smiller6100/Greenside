@@ -24,6 +24,8 @@ import { getAccount, syncDown, deleteRound } from "../lib/account";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
+import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav } from "../lib/courses";
+import { Star } from "lucide-react";
 
 const VERSION = "v168";
 
@@ -68,7 +70,9 @@ export default function Home() {
   const [advOpen, setAdvOpen] = useState(false);
   const [gamesOpen, setGamesOpen] = useState(false);
   const [groupCount, setGroupCount] = useState(4);
-  const [formats, setFormats] = useState<Record<string, boolean>>({ net: true, gross: true, stableford: false, chicago: false, skins: false });
+  // B3 (J3) — a single unambiguous default: Net on, Gross a one-tap add. (Was Net+Gross both pre-selected,
+  // which read as an ambiguous default.) A returning golfer's saved formats still override this below.
+  const [formats, setFormats] = useState<Record<string, boolean>>({ net: true, gross: false, stableford: false, chicago: false, skins: false });
   const [games, setGames] = useState<Record<string, boolean>>({ wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false });
   const [hcpMode, setHcpMode] = useState<"perHole" | "course" | "gross">("perHole");
   const [joinCode, setJoinCode] = useState((location.hash.match(/#\/r\/([A-Za-z0-9-]+)/) || [])[1] || "");
@@ -94,6 +98,8 @@ export default function Home() {
   const [nearby, setNearby] = useState<CourseHit[]>([]); // closest courses for the Start tab
   const [nearState, setNearState] = useState<"idle" | "locating" | "ok" | "off">("idle");
   const [searchOpen, setSearchOpen] = useState(false); // only surface nearby courses after tapping search
+  const [favTick, setFavTick] = useState(0); // bumps when a course is starred/unstarred so the picker re-renders
+  const toggleFav = (c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }) => { toggleFavorite(c); setFavTick((n) => n + 1); };
   const [autoHcp, setAutoHcp] = useState<number | null>(null); // estimated handicap from round history
   const posRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
   const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem("gs:profile") || "{}"); } catch { return {}; } };
@@ -236,6 +242,7 @@ export default function Home() {
 
   async function pickCourse(hit: CourseHit) {
     setSearching(true); setMsg(""); setResults([]); setQuery("");
+    recordCourse(hit);   // B3 — remember the courses this golfer picks, for one-tap re-selection (recent/favorites)
     try {
       let r = await fetch(`/api/courses/${hit.id}`);
       if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 700)); r = await fetch(`/api/courses/${hit.id}`); }
@@ -539,6 +546,8 @@ export default function Home() {
       const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const { code, adminToken } = await r.json();
       saveProfileFromPayload(payload);
+      // B3 — a real course the golfer actually started gets bumped as most-recently-played (one-tap re-pick).
+      if (payload.courseName) recordCourse({ name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
       localStorage.removeItem(`gs:ended:${code}`);
       if (adminToken) localStorage.setItem(`gs:admin:${code}`, adminToken);
       if (payload.outing) {
@@ -678,16 +687,47 @@ export default function Home() {
                   )}
                   {searchOpen && !query.trim() && !results.length && (
                     <div className="nearby">
+                      {(() => { void favTick; const favs = favCourses(); return favs.length > 0 && (
+                        <>
+                          <div className="nearby-h">Favorites</div>
+                          {favs.map((c) => (
+                            <div className="srowx" key={"f" + c.id}>
+                              <button className="srow srow-main" onClick={() => pickCourse({ id: /::/.test(c.id) ? "" : c.id, name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null } as any)}>
+                                <Star size={14} className="sr-fav-ic" fill="currentColor" />
+                                <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
+                              </button>
+                              <button className="srow-star on" aria-label="Unstar course" onClick={() => toggleFav(c)}><Star size={15} fill="currentColor" /></button>
+                            </div>
+                          ))}
+                        </>
+                      ); })()}
+                      {(() => { void favTick; const recents = recentsNonFav(5); return recents.length > 0 && (
+                        <>
+                          <div className="nearby-h">Recent</div>
+                          {recents.map((c) => (
+                            <div className="srowx" key={"r" + c.id}>
+                              <button className="srow srow-main" onClick={() => pickCourse({ id: /::/.test(c.id) ? "" : c.id, name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null } as any)}>
+                                <RotateCcw size={14} />
+                                <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
+                              </button>
+                              <button className="srow-star" aria-label="Star course" onClick={() => toggleFav(c)}><Star size={15} /></button>
+                            </div>
+                          ))}
+                        </>
+                      ); })()}
                       {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
                       {nearState === "ok" && nearby.length > 0 && (
                         <>
                           <div className="nearby-h">Near you</div>
-                          {nearby.map((c) => (
-                            <button className="srow" key={c.id} onClick={() => pickCourse(c)}>
-                              <MapPin size={14} />
-                              <span className="sr-name">{c.name}<em>{c.where}{(c as any).distance ? ` · ${miTxt((c as any).distance)} mi` : ""}</em></span>
-                            </button>
-                          ))}
+                          {nearby.map((c) => { void favTick; const fav = isFavorite(c); return (
+                            <div className="srowx" key={c.id}>
+                              <button className="srow srow-main" onClick={() => pickCourse(c)}>
+                                <MapPin size={14} />
+                                <span className="sr-name">{c.name}<em>{c.where}{(c as any).distance ? ` · ${miTxt((c as any).distance)} mi` : ""}</em></span>
+                              </button>
+                              <button className={`srow-star ${fav ? "on" : ""}`} aria-label={fav ? "Unstar course" : "Star course"} onClick={() => toggleFav(c)}><Star size={15} fill={fav ? "currentColor" : "none"} /></button>
+                            </div>
+                          ); })}
                         </>
                       )}
                       {nearState === "ok" && nearby.length === 0 && (
