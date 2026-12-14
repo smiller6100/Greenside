@@ -54,12 +54,24 @@ export function nearestHole(pos: LatLon, holes: MapHole[]): NearestResult {
 // hole the golfer is currently on, and hasn't been dismissed for this position. Never auto-switches — the
 // caller shows a chip the golfer taps (advance) or dismisses (adds to `dismissed`). Returns the suggested
 // hole number, or null.
-export function suggestAdvance(opts: { pos: LatLon; holes: MapHole[]; currentNum: number; dismissed?: number[] }): number | null {
+export function suggestAdvance(opts: { pos: LatLon; holes: MapHole[]; currentNum: number; dismissed?: number[]; layoutNums?: number[] }): number | null {
   const n = nearestHole(opts.pos, opts.holes);
   if (!n || !n.confident) return null;
   if (n.num === opts.currentNum) return null;
   if ((opts.dismissed || []).includes(n.num)) return null;
+  // Restrict to the actual selected layout (e.g. a front-nine round only plays holes 1–9, even if the map
+  // carries all 18). Never suggest a hole the golfer isn't playing.
+  if (opts.layoutNums && !opts.layoutNums.includes(n.num)) return null;
   return n.num;
+}
+
+// Repeated-observation confirmation (B4 correction): require the SAME confident nearest-hole on two
+// consecutive GPS reads before acting, so one noisy fix near an adjacent tee doesn't fire a suggestion.
+// Pure and testable: the caller keeps {candidate, count} between reads and passes them back in.
+export function confirmRepeat(prev: { candidate: number | null; count: number }, candidate: number | null, needed = 2): { candidate: number | null; count: number; confirmed: boolean } {
+  if (candidate == null) return { candidate: null, count: 0, confirmed: false };
+  const count = prev.candidate === candidate ? prev.count + 1 : 1;
+  return { candidate, count, confirmed: count >= needed };
 }
 
 // ---- Geometry QA/QC (owner priority #3) ---------------------------------------------------------------
@@ -98,17 +110,25 @@ export function geometryIntegrity(card: CardHole[], holes: MapHole[], verifiedNu
 export function siDistributionIssues(card: CardHole[]): string[] {
   const out: string[] = [];
   const n = (card || []).length;
-  if (n !== 9 && n !== 18) return out; // only standard cards have a canonical 1..n SI set
+  if (n !== 9 && n !== 18) return out; // only standard cards have a canonical SI set
+  // A nine-hole round carved from an 18-hole course KEEPS the original 1..18 stroke indexes (a front nine
+  // might be SI 7,3,15,1,…). Detect that (any SI > 9 on a 9-hole card) and validate it as a 9-of-18 layout:
+  // check only integer validity + duplicates, NOT the canonical 1..9 set — otherwise every such round would
+  // false-flag. A standalone 9-hole course uses 1..9 and is validated fully.
+  const maxValid = n === 18 ? 18 : (card.some((c) => (Number(c.si) || 0) > 9) ? 18 : 9);
+  const canonical = !(n === 9 && maxValid === 18); // only expect a full 1..n set for true 9- or 18-hole cards
   const seen = new Map<number, number[]>();
-  let anyMissing = false;
+  let anyInvalid = false;
   for (const c of card) {
-    const si = Number(c.si) || 0;
-    if (si < 1 || si > n) { anyMissing = true; continue; }
-    const arr = seen.get(si) || []; arr.push(c.num); seen.set(si, arr);
+    const raw = Number(c.si);
+    if (!Number.isInteger(raw) || raw < 1 || raw > maxValid) { anyInvalid = true; out.push(`Hole ${c.num} has an invalid stroke index (${c.si ?? "—"})`); continue; }
+    const arr = seen.get(raw) || []; arr.push(c.num); seen.set(raw, arr);
   }
   for (const [si, nums] of seen) if (nums.length > 1) out.push(`SI ${si} is used on holes ${nums.join(", ")} — each stroke index should appear once`);
-  const missing: number[] = [];
-  for (let i = 1; i <= n; i++) if (!seen.has(i)) missing.push(i);
-  if (missing.length && (out.length || anyMissing)) out.push(`Missing stroke index: ${missing.join(", ")}`);
+  if (canonical) {
+    const missing: number[] = [];
+    for (let i = 1; i <= n; i++) if (!seen.has(i)) missing.push(i);
+    if (missing.length && (out.length || anyInvalid)) out.push(`Missing stroke index: ${missing.join(", ")}`);
+  }
   return out;
 }

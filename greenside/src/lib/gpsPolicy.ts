@@ -46,14 +46,52 @@ export function accuracyLabel(st: AccuracyState): string {
   return "Locating…";
 }
 
+// Reject invalid / implausible coordinates before they ever become a distance. Guards against NaN, nulls,
+// out-of-range lat/lng, the null-island (0,0) placeholder, and a non-finite accuracy.
+export function isValidFix(lat: unknown, lng: unknown, accM?: unknown): boolean {
+  if (lat == null || lng == null) return false; // Number(null) is 0 — reject before coercion
+  const la = Number(lat), ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+  if (la < -90 || la > 90 || ln < -180 || ln > 180) return false;
+  if (la === 0 && ln === 0) return false; // null-island placeholder
+  if (accM != null && (!Number.isFinite(Number(accM)) || Number(accM) < 0)) return false;
+  return true;
+}
+
 // Weak-signal guard: decide whether to ADOPT a new fix or keep the last good one. A sudden low-accuracy
 // jump far from the last good fix is signal noise, not real movement — reject it so distances don't jump
 // around under tree cover. Accept when: no previous fix; the new fix is at least fair; or the move is small
-// enough to be real. `movedM` is the distance from the last adopted fix in meters.
-export function adoptFix(prev: { accM: number } | null, next: { accM: number }, movedM: number): boolean {
+// enough to be real. CRITICAL (B4 correction): weak-signal rejection must NEVER lock out recovery — if the
+// last adopted fix is older than RECOVERY_MS, adopt the next fix regardless, because by then the movement is
+// almost certainly real and staying on a stale point is worse than a rougher fresh one. `movedM` is the
+// distance from the last adopted fix in meters; `ageMs` is how long ago that fix was adopted.
+export const RECOVERY_MS = 12000;
+export function adoptFix(prev: { accM: number } | null, next: { accM: number }, movedM: number, ageMs = 0): boolean {
   if (!prev) return true;
   const st = accuracyState(next.accM);
   if (st === "good" || st === "fair") return true;
-  // next is weak: only accept if the implied move is plausible given the weak radius (not a teleport).
+  if (ageMs >= RECOVERY_MS) return true; // recovery: don't stay stuck on a stale fix
+  // next is weak and the last fix is recent: only accept if the implied move is plausible (not a teleport).
   return movedM <= Math.max(40, next.accM);
+}
+
+// How to characterize the distance a golfer is seeing, so the UI never presents a stale or absent fix as a
+// live GPS yardage. Drives the readout label and whether a "confident" club recommendation is allowed.
+export type DistanceMode = "current" | "approximate" | "last-known" | "tee-reference" | "unavailable";
+export function distanceMode(s: { hasGps: boolean; accM: number | null; ageMs: number | null }): DistanceMode {
+  if (!s.hasGps) return "tee-reference"; // no GPS at all — distances are measured from the tee
+  if (s.ageMs != null && s.ageMs > 30000) return "last-known"; // a fix we have, but it's gone stale
+  const st = accuracyState(s.accM);
+  if (st === "none") return "unavailable";
+  if (st === "weak") return "approximate";
+  return "current";
+}
+export function distanceModeLabel(m: DistanceMode): string {
+  switch (m) {
+    case "current": return "Live GPS";
+    case "approximate": return "Approximate (weak GPS)";
+    case "last-known": return "Last-known GPS";
+    case "tee-reference": return "From the tee";
+    default: return "GPS unavailable";
+  }
 }

@@ -57,9 +57,11 @@ await pg.waitForTimeout(1500);
 const onHole1 = await pg.locator(".holemid .hnum, .gm-navmid b").first().innerText().catch(() => "");
 ok(/Hole 1\b/.test(onHole1), `B4: scorecard opens on hole 1 (saw "${onHole1}")`);
 
-// Turn on distances — the mocked geolocation puts the golfer on hole 2's tee.
+// Turn on distances — the mocked geolocation puts the golfer on hole 2's tee. Deliver a few fixes (real GPS
+// streams; a static mock fires once) so the repeated-observation confirmation (2 consecutive reads) is met.
 await pg.getByRole("button", { name: /Show my distance/i }).first().click().catch(() => {});
-await pg.waitForTimeout(2500);
+const feedHole2 = async () => { for (let i = 0; i < 4; i++) { await ctx.setGeolocation({ latitude: H2_TEE[0] + i * 0.000008, longitude: H2_TEE[1], accuracy: 6 }); await pg.waitForTimeout(700); } };
+await feedHole2();
 
 // The accuracy readout appears (weak-signal surfacing).
 const accShown = await pg.locator(".gps-acc").first().isVisible().catch(() => false);
@@ -83,9 +85,10 @@ await pg.screenshot({ path: join(SHOTS, "02_after_go_there.png") }).catch(() => 
 
 // Manual override path 2 — go BACK to hole 1 manually; the suggestion returns; DISMISS it; it stays gone.
 await pg.locator(".holehead .nav").first().click().catch(() => {});
-await pg.waitForTimeout(1500);
+await pg.waitForTimeout(1000);
 const backHole1 = await pg.locator(".holemid .hnum").first().innerText().catch(() => "");
 ok(/Hole 1\b/.test(backHole1), `B4: manual prev returns to hole 1 (saw "${backHole1}")`);
+await feedHole2(); // re-stream fixes so the suggestion re-confirms on hole 1
 await sugg.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
 const reappeared = await sugg.first().isVisible().catch(() => false);
 ok(reappeared, "B4: back on hole 1 while standing on hole 2, the suggestion returns");
@@ -93,10 +96,10 @@ await sugg.getByRole("button", { name: /dismiss/i }).click().catch(() => {});
 await pg.waitForTimeout(1200);
 const goneAfterDismiss = await sugg.first().isVisible().catch(() => false);
 ok(!goneAfterDismiss, "B4: a dismissed suggestion disappears");
-// It must NOT come back on the same hole/position (manual override is sovereign).
-await pg.waitForTimeout(2500);
+// It must NOT come back on the same hole/position even with more GPS fixes (manual override is sovereign).
+await feedHole2();
 const stillGone = await sugg.first().isVisible().catch(() => false);
-ok(!stillGone, "B4: a dismissed suggestion does not re-nag on the same hole");
+ok(!stillGone, "B4: a dismissed suggestion does not re-nag on the same hole despite continued GPS fixes");
 await pg.screenshot({ path: join(SHOTS, "03_dismissed.png") }).catch(() => {});
 
 await browser.close();

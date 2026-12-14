@@ -2,7 +2,7 @@
 // is a physical-device acceptance gate; these verify the deterministic decisions: nearest-hole choice with
 // hysteresis, advance suggestion (never auto-switch, manual override wins), and geometry/SI integrity that
 // flags but never rewrites course data.
-import { nearestHole, suggestAdvance, geometryIntegrity, siDistributionIssues, metersToYds, metersBetween } from "../holenav_bundle.mjs";
+import { nearestHole, suggestAdvance, geometryIntegrity, siDistributionIssues, metersToYds, metersBetween, confirmRepeat } from "../holenav_bundle.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 
 // A small 3-hole map near Wanaki (Menomonee Falls, WI). [lat, lon]. Tees and greens ~150–400 yds apart;
@@ -68,6 +68,33 @@ ok(suggestAdvance({ pos: [43.038, -87.906], holes, currentNum: 1 }) === null, "s
 
 // 13) Distance helper sanity: ~111 m per 0.001 deg latitude.
 ok(Math.abs(metersToYds(metersBetween([43.178, -88.145], [43.179, -88.145])) - metersToYds(111)) < 3, "dist: 0.001 deg lat ~= 111 m");
+
+// 14) Restrict suggestions to the selected layout — a front-nine round (holes 1–9) never suggests hole 2
+//     if it isn't in the layout, and still suggests it when it is.
+ok(suggestAdvance({ pos: [43.184, -88.139], holes, currentNum: 1, layoutNums: [1, 3, 4, 5, 6, 7, 8, 9, 10] }) === null, "suggest: a hole outside the selected layout is not suggested");
+ok(suggestAdvance({ pos: [43.184, -88.139], holes, currentNum: 1, layoutNums: [1, 2, 3] }) === 2, "suggest: a hole inside the selected layout is suggested");
+
+// 15) Repeated-observation confirmation — a candidate must repeat before it's confirmed.
+{
+  let s = { candidate: null, count: 0 };
+  s = confirmRepeat(s, 2); ok(!s.confirmed && s.count === 1, "confirm: first observation of hole 2 is not yet confirmed");
+  s = confirmRepeat(s, 2); ok(s.confirmed && s.count === 2, "confirm: second consecutive observation confirms");
+  s = confirmRepeat(s, 5); ok(!s.confirmed && s.count === 1, "confirm: a different candidate resets the count");
+  s = confirmRepeat(s, null); ok(!s.confirmed && s.count === 0, "confirm: a null observation clears confirmation");
+}
+
+// 16) Nine-of-eighteen SI — a front nine keeps the original 18-hole stroke indexes and must NOT be flagged
+//     as missing 1..9; a true standalone nine uses 1..9; duplicates and non-integers are still caught.
+{
+  const frontNine = [7, 3, 15, 1, 11, 5, 17, 9, 13].map((si, i) => ({ num: i + 1, par: 4, yards: 400, si }));
+  ok(siDistributionIssues(frontNine).length === 0, "si: a front nine with original 18-hole SIs is NOT flagged");
+  const standaloneNine = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: 4, yards: 400, si: i + 1 }));
+  ok(siDistributionIssues(standaloneNine).length === 0, "si: a standalone nine using 1..9 is clean");
+  const dupNine = [7, 3, 15, 1, 11, 5, 17, 9, 7].map((si, i) => ({ num: i + 1, par: 4, yards: 400, si })); // two 7s
+  ok(siDistributionIssues(dupNine).some((s) => /SI 7 is used/.test(s)), "si: a duplicate SI on a nine-of-eighteen is still caught");
+  const badNine = [7, 3, 15, 1, 11, 5, 17, 9, 2.5].map((si, i) => ({ num: i + 1, par: 4, yards: 400, si }));
+  ok(siDistributionIssues(badNine).some((s) => /invalid stroke index/.test(s)), "si: a non-integer SI is caught");
+}
 
 console.log(`Package B B-4 hole nav + QA/QC: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -8,8 +8,8 @@ import ScorePad from "../components/ScorePad";
 // downloaded when a player actually opens a hole map.
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
-import { suggestAdvance } from "../lib/holeNav";
-import { chooseMode, watchOptions, accuracyState, accuracyLabel, adoptFix, type WatchMode } from "../lib/gpsPolicy";
+import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav";
+import { chooseMode, watchOptions, accuracyState, adoptFix, isValidFix, distanceMode, distanceModeLabel, type WatchMode } from "../lib/gpsPolicy";
 import { pushRound, getAccount } from "../lib/account";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -21,6 +21,25 @@ const GROUP_COLORS = ["#e8833a", "#1f9d6b", "#d24b6a", "#8b5cf6", "#0ea5a4", "#d
 // Shot tracking: distance between two lat/lng points in yards, and the club list.
 const havM = (a: number[], b: number[]) => { const R = 6371000, d = Math.PI / 180; const dLa = (b[0] - a[0]) * d, dLn = (b[1] - a[1]) * d; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * d) * Math.cos(b[0] * d) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
 const toYds = (m: number) => Math.round(m * 1.09361);
+
+// B-4 — bounded offline hole-map cache. Stores a loaded map under its stable key and keeps an LRU index so
+// at most CACHE_MAX courses are retained (a season of courses never fills storage). Prunes the oldest when
+// over the cap, and self-heals if storage is full by dropping the index.
+const HOLEMAP_CACHE_MAX = 8;
+function cacheHoleMap(key: string, data: any) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+    const idxKey = "gs:holemap:index";
+    let idx: string[] = [];
+    try { idx = JSON.parse(localStorage.getItem(idxKey) || "[]"); } catch { idx = []; }
+    idx = idx.filter((k) => k !== key); idx.push(key); // move-to-most-recent
+    while (idx.length > HOLEMAP_CACHE_MAX) { const old = idx.shift(); if (old) { try { localStorage.removeItem(old); } catch { /* */ } } }
+    localStorage.setItem(idxKey, JSON.stringify(idx));
+  } catch {
+    // Storage full — drop this map rather than throwing; the course just won't be available offline.
+    try { localStorage.removeItem(key); } catch { /* */ }
+  }
+}
 const CLUBS = ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"];
 
 // Resize an uploaded logo to a small PNG data URL (keeps transparency, stays out of the live state).
@@ -232,7 +251,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // `nomap` flag (query or hash) forces the diagram + ScorePad entry layer — a deterministic, testable
   // presentation of the SAME scoring controls that does NOT replace the satellite experience for real users.
   const [satView, setSatView] = useState(() => { try { return !(location.search + location.hash).includes("nomap"); } catch { return true; } });
-  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
+  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number; ts?: number } | null>(null);
   const [gpsErr, setGpsErr] = useState("");
   const [share, setShare] = useState(false);
   const watchId = useRef<number | null>(null);
@@ -244,7 +263,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [gpsOn, setGpsOn] = useState(false);
   const [appVisible, setAppVisible] = useState(() => { try { return document.visibilityState !== "hidden"; } catch { return true; } });
   const curMode = useRef<WatchMode>("paused");       // the mode the live watch is running in
-  const lastFix = useRef<{ lat: number; lng: number; accM: number } | null>(null); // for the weak-signal guard
+  const lastFix = useRef<{ lat: number; lng: number; accM: number; ts: number } | null>(null); // weak-signal guard + freshness
   useEffect(() => {
     const onVis = () => setAppVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", onVis);
@@ -269,12 +288,15 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     watchId.current = navigator.geolocation.watchPosition(
       (p) => {
         const accM = p.coords.accuracy;
+        if (!isValidFix(p.coords.latitude, p.coords.longitude, accM)) return; // reject NaN/out-of-range/null-island
+        const nowTs = Date.now();
         const movedM = lastFix.current ? havM([lastFix.current.lat, lastFix.current.lng], [p.coords.latitude, p.coords.longitude]) : 0;
-        if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM)) return; // reject signal-noise teleport
-        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM };
-        lastFix.current = { lat: c.lat, lng: c.lng, accM };
+        const ageMs = lastFix.current ? nowTs - lastFix.current.ts : 0;
+        if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM, ageMs)) return; // reject teleport, but recover after staleness
+        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM, ts: nowTs };
+        lastFix.current = { lat: c.lat, lng: c.lng, accM, ts: nowTs };
         setGpsErr(""); setGps(c);
-        if (shareRef.current && me) { const now = Date.now(); if (now - lastSent.current > 4000) { lastSent.current = now; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } }
+        if (shareRef.current && me) { if (nowTs - lastSent.current > 4000) { lastSent.current = nowTs; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } }
       },
       (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stopWatch(); setGpsOn(false); } },
       watchOptions(mode)
@@ -320,6 +342,25 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       localStorage.setItem(key, JSON.stringify(log.slice(-60)));
     } catch { /* storage unavailable */ }
   }, [curHoleNum, code]);
+
+  // B-4 — holes the golfer dismissed from the GPS "you're on Hole N" suggestion (manual override wins:
+  // a dismissed hole is never re-suggested this round).
+  const [dismissedHoles, setDismissedHoles] = useState<number[]>([]);
+  // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
+  // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
+  // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
+  const [confirmedSuggestion, setConfirmedSuggestion] = useState<number | null>(null);
+  const suggestObs = useRef<{ candidate: number | null; count: number }>({ candidate: null, count: 0 });
+  useEffect(() => {
+    const holes = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
+    const layoutNums = Array.isArray(state?.course) ? state!.course.map((h: any) => h.num) : undefined;
+    const cand = (gps && holes.length && curHoleNum != null)
+      ? suggestAdvance({ pos: [gps.lat, gps.lng], holes, currentNum: curHoleNum, dismissed: dismissedHoles, layoutNums })
+      : null;
+    const r = confirmRepeat(suggestObs.current, cand);
+    suggestObs.current = { candidate: r.candidate, count: r.count };
+    setConfirmedSuggestion(r.confirmed ? r.candidate : null);
+  }, [gps, holeMap, curHoleNum, dismissedHoles]);
 
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
@@ -409,18 +450,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (!state) return;
     if (hmLat == null || hmLng == null) { setHoleMap({ available: false, counts: null }); return; }
     setHoleMap(null);
+    let alive = true; // guard: a superseded (aborted/slow) fetch must never overwrite a newer map
     let done = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
     // Send the scorecard so the worker can number any unlabeled OSM holes from it.
     const card = Array.isArray((state as any).course) ? (state as any).course.map((h: any) => ({ num: h.num, par: h.par, yards: h.yards })) : [];
-    // B-4 — offline cache: a loaded hole map is kept in localStorage keyed by the course coords, so a
-    // signal drop or app reload mid-round still shows the course (marked offline) instead of a blank map.
-    const cacheKey = `gs:holemap:${hmLat.toFixed(4)},${hmLng.toFixed(4)}`;
+    // B-4 — offline cache with STABLE identity: keyed by course coords AND the hole count (layout), so a
+    // front-nine and an 18-hole map at the same course don't collide. A signal drop or reload mid-round
+    // shows the saved course (marked offline) instead of a blank map. Retention is bounded (see cacheHoleMap).
+    const cacheKey = `gs:holemap:${hmLat.toFixed(4)},${hmLng.toFixed(4)}:${hmN}`;
     fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat: hmLat, lng: hmLng, holes: hmN, card }) })
       .then((r) => r.json())
-      .then((d: any) => { done = true; setHoleMap(d); if (d && d.available) { try { localStorage.setItem(cacheKey, JSON.stringify(d)); } catch { /* full */ } } })
+      .then((d: any) => { if (!alive) return; done = true; setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKey, d); })
       .catch(() => {
+        if (!alive) return; // aborted because a newer fetch started — do NOT clobber it with cache/offline
         done = true;
         let cached: any = null;
         try { const raw = localStorage.getItem(cacheKey); if (raw) cached = JSON.parse(raw); } catch { /* */ }
@@ -428,16 +472,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         else setHoleMap({ available: false, error: "timeout", retry: true });
       })
       .finally(() => clearTimeout(timer));
-    return () => { clearTimeout(timer); ctrl.abort(); };
+    return () => { alive = false; clearTimeout(timer); ctrl.abort(); };
   }, [hmLat, hmLng, hmN, hmReload]);
 
   // Progressive assisted mapping: save one hole's green center (tap or GPS), banked for everyone.
   const [savingHole, setSavingHole] = useState(false);
   // Holes the golfer chose to skip mapping on (per hole number) — scoring is never blocked by mapping.
   const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set());
-  // B-4 — holes the golfer dismissed from the GPS "you're on Hole N" suggestion (manual override wins:
-  // a dismissed hole is never re-suggested this round).
-  const [dismissedHoles, setDismissedHoles] = useState<number[]>([]);
   // Save one or both confirmed endpoints for a hole (two-point mapping). Each endpoint already carries
   // its lat/lng, how it was placed (tap/gps) and GPS accuracy; the worker gates accuracy and separation.
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
@@ -1549,14 +1590,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
-              // B-4 — intelligent hole progression (suggest only; manual nav always wins). When GPS says the
-              // golfer is confidently on a different hole than the scorecard shows, offer to jump there.
-              const mapHoles = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
-              const suggestedHole = gps && mapHoles.length
-                ? suggestAdvance({ pos: [gps.lat, gps.lng], holes: mapHoles, currentNum: hole.num, dismissed: dismissedHoles })
-                : null;
+              // B-4 — intelligent hole progression (confirmed over two reads, suggest-only; manual nav always
+              // wins). The confirmation + layout restriction happen in the top-level effect; here we just show.
+              const suggestedHole = confirmedSuggestion;
               const goToHole = (num: number) => { const i = course.findIndex((h: any) => h.num === num); if (i >= 0) setHoleIdx(i); };
               const accSt = accuracyState(gps?.acc);
+              const dmode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: gps?.ts ? Date.now() - gps.ts : null });
+              // B-4 correction — golfer-facing QA/QC: flag (never auto-correct) when THIS hole's mapped
+              // geometry conflicts with the scorecard yardage, so a bad par/yardage or bad map is visible.
+              const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
+                ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0]
+                : null;
               return (
                 <div className="holemap-wrap">
                   {capture
@@ -1588,6 +1632,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   )}
                   {hasHole && !capture && (<>
                   {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
+                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Heads up: this hole's map ({geoRow.mappedYds} yds) doesn't match the card ({geoRow.cardYds} yds). Double-check the par and yardage on the Full Card.</div>}
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
@@ -1596,7 +1641,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
                     <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
                   </button>
-                  {gps && accSt !== "none" && <div className={`gps-acc ${accSt}`}>{accuracyLabel(accSt)}{gps.acc != null ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
+                  {gps && <div className={`gps-acc ${accSt}`}>{distanceModeLabel(dmode)}{gps.acc != null && dmode !== "last-known" ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
                   {gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
                       <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}

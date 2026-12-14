@@ -1,6 +1,6 @@
 // Package B B-4 — GPS power & signal policy (pure logic). Verifies the battery/weak-signal decisions that
 // Round.tsx applies to its single watch.
-import { watchOptions, chooseMode, accuracyState, accuracyLabel, adoptFix } from "../gpspolicy_bundle.mjs";
+import { watchOptions, chooseMode, accuracyState, accuracyLabel, adoptFix, isValidFix, distanceMode, distanceModeLabel, RECOVERY_MS } from "../gpspolicy_bundle.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 
 // 1) Watch options — measuring is high-accuracy; ambient is low-power with a longer tolerance.
@@ -27,6 +27,24 @@ ok(adoptFix(null, { accM: 50 }, 0) === true, "adopt: first fix is always taken")
 ok(adoptFix({ accM: 6 }, { accM: 8 }, 120) === true, "adopt: a good new fix is taken even after a big move");
 ok(adoptFix({ accM: 6 }, { accM: 60 }, 300) === false, "adopt: a weak fix implying a 300 yd teleport is rejected (signal noise)");
 ok(adoptFix({ accM: 6 }, { accM: 60 }, 20) === true, "adopt: a weak fix with a small plausible move is accepted");
+// 4b) Recovery — a weak fix that would normally be rejected IS adopted once the last fix is stale, so weak
+// signal can never lock out recovery after real movement.
+ok(adoptFix({ accM: 6 }, { accM: 60 }, 300, RECOVERY_MS + 1000) === true, "adopt: weak-signal rejection recovers after staleness (no permanent lockout)");
+ok(adoptFix({ accM: 6 }, { accM: 60 }, 300, 2000) === false, "adopt: still rejects a fresh weak teleport (recovery only after staleness)");
+
+// 5) Invalid-coordinate rejection.
+ok(isValidFix(43.1, -88.1, 6) === true, "valid: a normal fix passes");
+ok(isValidFix(NaN, -88.1) === false && isValidFix(43.1, null) === false, "valid: NaN/null coords rejected");
+ok(isValidFix(200, -88.1) === false && isValidFix(43.1, 999) === false, "valid: out-of-range lat/lng rejected");
+ok(isValidFix(0, 0) === false, "valid: null-island (0,0) placeholder rejected");
+ok(isValidFix(43.1, -88.1, -5) === false, "valid: negative accuracy rejected");
+
+// 6) Distance mode — never present stale/absent as live.
+ok(distanceMode({ hasGps: false, accM: null, ageMs: null }) === "tee-reference", "mode: no GPS -> tee-reference");
+ok(distanceMode({ hasGps: true, accM: 6, ageMs: 1000 }) === "current", "mode: fresh good fix -> current");
+ok(distanceMode({ hasGps: true, accM: 40, ageMs: 1000 }) === "approximate", "mode: weak fresh fix -> approximate");
+ok(distanceMode({ hasGps: true, accM: 6, ageMs: 45000 }) === "last-known", "mode: a good but stale fix -> last-known (not presented as live)");
+ok(/Last-known/.test(distanceModeLabel("last-known")) && /tee/i.test(distanceModeLabel("tee-reference")), "mode: labels read clearly");
 
 console.log(`Package B B-4 gps policy: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

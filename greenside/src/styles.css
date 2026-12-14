@@ -2286,3 +2286,4 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gps-acc.good { color:#2e8b57; }
 .gps-acc.weak { color:#b4432e; }
 .hm-offline { display:flex; align-items:center; gap:5px; justify-content:center; color:#8a6d3b; }
+.hm-conflict { display:flex; align-items:center; gap:5px; justify-content:center; color:#8a4b2b; background:#fdf1e7; border:1px solid #f0cba8; border-radius:8px; padding:6px 10px; }
