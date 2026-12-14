@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from "react";
+import { Minus, Plus, X, RotateCcw, Check, CloudOff, AlertTriangle } from "lucide-react";
+import type { CellStatus } from "../lib/useRound";
+
+// B2 — the unified ScorePad: one reusable score-entry control used by the personal hole view, group rows,
+// team-ball entry and the editable scorecard. It makes the per-cell state unmistakable (empty / entered /
+// pending / confirmed / needs-attention), keeps one-thumb entry fast WITHOUT ever silently overwriting an
+// entered score to par, exposes a DISCOVERABLE quick-pick (visible number row — no hidden long-press), and
+// offers an explicit clear plus a durable undo. Keyboard + assistive-tech accessible (labeled controls).
+export type ScorePadProps = {
+  label?: string;                         // for the aria-label / screen readers (e.g. the golfer's name)
+  value: number | null | undefined;       // current score, or null/undefined when empty
+  par: number;
+  rel: number | null;                     // to-par delta for the entered value, or null
+  status: CellStatus;
+  onAdjust: (delta: number) => void;      // +/- by one (par when empty, per the parent)
+  onSet: (value: number) => void;         // set an explicit value (quick-pick / tap-empty-for-par)
+  onClear: () => void;                    // explicit clear
+  scoreTone?: (rel: number) => string;    // optional tone class for the number
+  compact?: boolean;                      // scorecard popover variant
+  min?: number; max?: number;
+};
+
+const STATUS: Record<CellStatus, { cls: string; label: string }> = {
+  empty: { cls: "sp-empty", label: "not entered" },
+  pending: { cls: "sp-pending", label: "saved on this device, syncing" },
+  confirmed: { cls: "sp-confirmed", label: "confirmed" },
+  conflict: { cls: "sp-conflict", label: "needs review" },
+  rejected: { cls: "sp-rejected", label: "rejected — needs attention" },
+};
+
+export default function ScorePad({ label, value, par, rel, status, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 15 }: ScorePadProps) {
+  const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armUndo = (prev: number | null | undefined) => {
+    setUndoTo(prev ?? null);
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndoTo(undefined), 4000);
+  };
+  useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
+
+  const has = value != null;
+  const clamp = (v: number) => Math.max(min, Math.min(max, v));
+  const doAdjust = (d: number) => { armUndo(value); onAdjust(d); };
+  const doSet = (v: number) => { armUndo(value); onSet(clamp(v)); };
+  const doClear = () => { armUndo(value); onClear(); };
+  const doUndo = () => { const t = undoTo; setUndoTo(undefined); if (undoTimer.current) clearTimeout(undoTimer.current); if (t == null) onClear(); else onSet(t); };
+
+  const st = STATUS[status];
+  // A discoverable quick-pick: a visible row of the common scores for this hole (par-2 … par+3), no gesture needed.
+  const quick: number[] = [];
+  for (let v = clamp(par - 2); v <= clamp(par + 3); v++) if (!quick.includes(v)) quick.push(v);
+
+  return (
+    <div className={`scorepad ${compact ? "sp-compact" : ""} ${st.cls}`}>
+      <div className="sp-main">
+        <span className="sp-dot" title={st.label} aria-label={`Score ${st.label}`}>
+          {status === "pending" && <CloudOff size={11} strokeWidth={2.6} />}
+          {status === "confirmed" && <Check size={11} strokeWidth={3} />}
+          {(status === "conflict" || status === "rejected") && <AlertTriangle size={11} strokeWidth={2.6} />}
+        </span>
+        <button className="sp-step" onClick={() => doAdjust(-1)} aria-label={`${label ? label + ": " : ""}one stroke fewer`} disabled={has && (value as number) <= min}><Minus size={18} strokeWidth={2.4} /></button>
+        <button
+          className={`sp-num ${has && scoreTone && rel != null ? scoreTone(rel) : ""} ${has ? "" : "sp-ghost"}`}
+          // Tapping an EMPTY cell logs par (1-tap). Tapping an ENTERED cell never silently changes it — it
+          // just re-announces the value; corrections use +/- , the quick-pick, or clear.
+          onClick={() => { if (!has) doSet(par); }}
+          aria-label={has ? `${label ? label + " " : ""}score ${value}${rel != null ? `, ${rel === 0 ? "even" : rel > 0 ? rel + " over" : -rel + " under"}` : ""}` : `${label ? label + ": " : ""}tap to log par (${par})`}
+        >
+          <span className="sp-val">{has ? value : par}</span>
+          {has && rel != null && <small className="sp-rel">{rel === 0 ? "E" : rel > 0 ? `+${rel}` : rel}</small>}
+        </button>
+        <button className="sp-step" onClick={() => doAdjust(1)} aria-label={`${label ? label + ": " : ""}one stroke more`} disabled={has && (value as number) >= max}><Plus size={18} strokeWidth={2.4} /></button>
+        {undoTo !== undefined ? (
+          <button className="sp-undo" onClick={doUndo} aria-label="undo last change"><RotateCcw size={13} strokeWidth={2.6} />Undo</button>
+        ) : has ? (
+          <button className="sp-clear" onClick={doClear} aria-label={`${label ? label + ": " : ""}clear score`}><X size={13} strokeWidth={2.6} /></button>
+        ) : <span className="sp-clear-spacer" />}
+      </div>
+      <div className="sp-quick" role="group" aria-label="quick score">
+        {quick.map((v) => (
+          <button key={v} className={`sp-q ${value === v ? "on" : ""}`} onClick={() => doSet(v)} aria-label={`set score ${v}`}>{v}</button>
+        ))}
+      </div>
+    </div>
+  );
+}

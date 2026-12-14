@@ -123,6 +123,21 @@ async function run() {
     ok((await OB.pending(CODE2, A2)).some((e) => e.opId === repl.opId && e.value === 4 && e.basis === 2), "9: the replacement edit is durably queued with the golfer's value at the current rev");
   }
 
+  // 10. Obligation 3 — a TERMINAL rejection is kept (never silently dropped), stops being replayed (not
+  // pending), is surfaced for discard, and never masquerades as a pending/"saving" op.
+  {
+    OB.__setBackend(mkBackend(true));
+    const C3 = "REJ1", A3 = "acctZ:p1";
+    const r = await OB.enqueueOp({ code: C3, env: ENV, scorer: DEV, authId: A3, kind: "score", player: "p1", hole: 9, value: 4, basis: 0 });
+    ok((await OB.pending(C3, A3)).some((e) => e.opId === r.opId), "10: a fresh op is pending");
+    await OB.markRejected(r.opId, "forbidden");
+    ok(!(await OB.pending(C3, A3)).some((e) => e.opId === r.opId), "10: a rejected op stops being replayed (not pending)");
+    const rej = await OB.rejections(C3, A3);
+    ok(rej.some((e) => e.opId === r.opId && e.rejected === "forbidden"), "10: the rejection is retained with its reason for the recovery UI");
+    await OB.discardRejected(r.opId);
+    ok(!(await OB.rejections(C3, A3)).some((e) => e.opId === r.opId), "10: discarding a rejection clears it");
+  }
+
   console.log(`Package B B-1 outbox: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

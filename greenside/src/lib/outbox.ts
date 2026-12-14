@@ -17,6 +17,7 @@ export type OutboxEntry = {
   kind: "score" | "clear" | "stat" | "teamScore"; player: string; hole: number; key?: string; group?: string;
   value: any; seq: number; basis: number; savedAt: number;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
+  rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
 };
 
 // A backend runs a unit of work inside a single durable transaction and resolves on COMMIT.
@@ -140,6 +141,17 @@ export async function markConflict(opId: string, serverRev: number, serverValue?
   });
 }
 
+// Obligation 3 — a TERMINAL server rejection (forbidden, bad-strokes, opid-mismatch, wrong-round/env): the op
+// can never succeed, so stop replaying it (acked) but KEEP it, flagged, so the UI surfaces it for the golfer to
+// discard. Never silently dropped (that would hide a lost score) and never left perpetually "Saving".
+export async function markRejected(opId: string, error: string): Promise<void> {
+  await backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return;
+    e.acked = true; e.rejected = error || "rejected";
+    s.put(opKey(opId), e);
+  });
+}
+
 async function entries(code: string): Promise<OutboxEntry[]> {
   return backend.tx("readonly", async (s) => (await s.getAll()).filter((r) => r.key.startsWith("op:") && r.val && r.val.code === code).map((r) => r.val as OutboxEntry));
 }
@@ -159,6 +171,16 @@ export async function conflicts(code: string, authId: string): Promise<OutboxEnt
 
 export async function pendingCount(code: string, authId: string): Promise<number> {
   return (await pending(code, authId)).length;
+}
+
+// Terminally-rejected ops for this round AND identity (Obligation 3 — surfaced for discard; never replayed).
+export async function rejections(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => e.rejected != null && e.authId === authId);
+}
+// Discard a terminally-rejected op (the golfer acknowledged it can't be saved).
+export async function discardRejected(opId: string): Promise<void> {
+  try { await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); }); } catch { /* */ }
 }
 
 // Resolve a conflict: the golfer accepted the authoritative value — drop the losing op.

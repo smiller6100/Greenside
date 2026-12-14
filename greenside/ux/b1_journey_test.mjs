@@ -109,7 +109,7 @@ async function gotoHole(pg, target) {
 }
 // Score the current hole for player index `pIdx` (0 = p1) by tapping its plus stepper `times` times.
 async function scoreCurrent(pg, pIdx, times) {
-  const plus = pg.getByRole("button", { name: "plus" });
+  const plus = pg.locator("button[aria-label*='one stroke more']");
   const n = await plus.count(); if (!n) return;
   const btn = plus.nth(Math.min(pIdx, n - 1));
   for (let i = 0; i < times; i++) { await btn.click().catch(() => {}); await pg.waitForTimeout(90); }

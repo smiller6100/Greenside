@@ -3,6 +3,7 @@ import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, 
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import HoleMap from "../components/HoleMap";
+import ScorePad from "../components/ScorePad";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
@@ -37,7 +38,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -853,8 +854,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               // Package B B-1 — subtle, honest sync state: conflict/failure > saved-on-device (offline) >
               // waiting-to-sync (online) > confirmed. Never alarming during normal play.
               const conflictN = syncInfo?.conflicts?.length || 0;
+              const rejectN = syncInfo?.rejections?.length || 0;
               const pend = syncInfo?.pending || 0;
               if (syncInfo?.storageError) return <div className="live sync err" title="Couldn't save on this device"><span className="dot" />Save error</div>;
+              // Obligation 3 — a terminal rejection is unresolved work; never show LIVE while one is outstanding.
+              if (rejectN > 0) return <div className="live sync err" title="Some scores were rejected by the server and need attention"><span className="dot" />Fix {rejectN}</div>;
               if (conflictN > 0) return <div className="live sync warn" title="A newer score exists on the server"><span className="dot" />Review {conflictN}</div>;
               // Honest durability: on the in-memory fallback (no IndexedDB) an offline score is NOT durable
               // across a reload, so never show a "saved" indication for it.
@@ -879,6 +883,26 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   <span className="conflict-acts">
                     <button className="cf-keep" onClick={() => keepMine(c)}>Keep mine</button>
                     <button className="cf-use" onClick={() => useServer(c)}>Use theirs</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(syncInfo?.rejections?.length || 0) > 0 && (
+          <div className="conflictbar">
+            <div className="conflictbar-h">Fix {syncInfo.rejections.length} score{syncInfo.rejections.length === 1 ? "" : "s"} the server couldn't accept</div>
+            {syncInfo.rejections.slice(0, 4).map((r) => {
+              const nm = state.players.find((p) => p.id === r.player)?.name?.split(" ")[0] || (r.kind === "teamScore" ? `Team ${r.group}` : "Player");
+              const label = r.kind === "stat" ? `${nm} H${r.hole} ${r.key}` : `${nm} · Hole ${r.hole}`;
+              const why = r.rejected === "forbidden" ? "not allowed" : r.rejected === "bad-strokes" ? "invalid score" : r.rejected === "no-player" ? "player not in round" : "rejected";
+              return (
+                <div className="conflictrow" key={r.opId}>
+                  <span className="conflict-what">{label}</span>
+                  <span className="conflict-vals">tried <b>{String(r.value ?? "—")}</b> · {why}</span>
+                  <span className="conflict-acts">
+                    <button className="cf-use" onClick={() => discardRejected(r)}>Discard</button>
                   </span>
                 </div>
               );
@@ -1202,11 +1226,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                         </span>
                       )}</div>
                       <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? "scratch here" : "gross")}</span></div></div>
-                    <div className="stepper">
-                      <button onClick={() => adjust(p.id, -1)} aria-label="minus"><Minus size={18} strokeWidth={2.4} /></button>
-                      <button className={`num ${val != null ? scoreTone(rel as number) : ""}`} onClick={() => setPar(p.id)}><span className={val == null ? "ghost" : ""}>{val ?? hole.par}</span>{rel != null && <small className={toParClass(rel)}>{fmtToPar(rel)}</small>}</button>
-                      <button onClick={() => adjust(p.id, 1)} aria-label="plus"><Plus size={18} strokeWidth={2.4} /></button>
-                    </div>
+                    <ScorePad
+                      label={p.name}
+                      value={val ?? null}
+                      par={hole.par}
+                      rel={rel as number | null}
+                      status={cellStatus("score", p.id, hole.num, val != null)}
+                      onAdjust={(d) => adjust(p.id, d)}
+                      onSet={(v) => sendScore(p.id, hole.num, v)}
+                      onClear={() => sendClear(p.id, hole.num)}
+                      scoreTone={scoreTone}
+                    />
                     {trackStats && (() => {
                       const stc = (state.stats?.[p.id] || {})[hole.num] || {};
                       const firV = stc.fir as boolean | undefined;

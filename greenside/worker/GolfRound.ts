@@ -62,6 +62,17 @@ export class GolfRound implements DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
     this.env = env;
+    // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
+    // with no request concurrency), so the scoring write path reads them SYNCHRONOUSLY and adds no storage
+    // await between loading `state` and persisting it — matching the original single-put path's narrow
+    // read-modify-write window, so a 144-golfer burst cannot lose updates. One batched read.
+    if (typeof (ctx as any).blockConcurrencyWhile === "function") {
+      (ctx as any).blockConcurrencyWhile(async () => {
+        const keys = Array.from({ length: 32 }, (_, i) => "cmv:" + i);
+        try { const map: Map<string, any> = await ctx.storage.get(keys as any) as any; for (const k of keys) this._cmResolved[k] = (map && map.get(k)) || {}; }
+        catch { for (const k of keys) this._cmResolved[k] = {}; }
+      });
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -1557,19 +1568,14 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
-      state.scores[data.playerId] = state.scores[data.playerId] || {};
-      state.scores[data.playerId][hole] = strokes;
-      this.bumpLegacyCell(state, `score:${data.playerId}:${hole}`);   // B1-C08
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
+      if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.scores[data.playerId]) {
-        delete state.scores[data.playerId][hole];
-        this.bumpLegacyCell(state, `score:${data.playerId}:${hole}`);   // B1-C08
-        if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-        this.broadcast({ type: "state", state });
+        const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; });
+        if (s1) this.broadcast({ type: "state", state: s1 });
       }
     } else if (data.type === "stat") {
       // Per-hole stat capture: fairway hit (fir) and putts. Same edit-scoping as a score.
@@ -1579,19 +1585,14 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
-      state.stats = state.stats || {};
-      state.stats[data.playerId] = state.stats[data.playerId] || {};
-      const cell = { ...(state.stats[data.playerId][hole] || {}) };
-      if (key === "fir") {
-        if (data.val === null) delete cell.fir; else cell.fir = !!data.val;
-      } else {
-        const n = Number(data.val);
-        if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n;
-      }
-      if (Object.keys(cell).length) state.stats[data.playerId][hole] = cell; else delete state.stats[data.playerId][hole];
-      this.bumpLegacyCell(state, `stat:${key}:${data.playerId}:${hole}`);   // B1-C08
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
+        st.stats = st.stats || {}; st.stats[data.playerId] = st.stats[data.playerId] || {};
+        const cell = { ...(st.stats[data.playerId][hole] || {}) };
+        if (key === "fir") { if (data.val === null) delete cell.fir; else cell.fir = !!data.val; }
+        else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
+        if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
+      });
+      if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "contest") {
       // Field side-contests: closest-to-pin (ctp, lowest wins) and long drive (long, highest wins).
       const kind = String(data.kind); const hole = Number(data.hole); const pid = String(data.playerId || ""); const dist = Number(data.dist);
@@ -1654,12 +1655,8 @@ export class GolfRound implements DurableObject {
       if (!group || !Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!this.canEditGroupWho(await this.identLive(ws), state, group)) return;
-      state.teamScores = state.teamScores || {};
-      state.teamScores[group] = state.teamScores[group] || {};
-      state.teamScores[group][hole] = strokes;
-      this.bumpLegacyCell(state, `team:${group}:${hole}`);   // B1-C08
-      if (this.retiredNow) return; await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "state", state });
+      const s1 = await this.writeLegacyCell(`team:${group}:${hole}`, (st) => { st.teamScores = st.teamScores || {}; st.teamScores[group] = st.teamScores[group] || {}; st.teamScores[group][hole] = strokes; });
+      if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "setTeamMode") {
       if (!coordOK) return; // org-owned: fail closed; independent/casual: legacy
       if (data.mode === "bestball" || data.mode === "best2" || data.mode === "scramble") {
@@ -2027,15 +2024,6 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
     }
 
-    const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
-    // B1-C04 — idempotent replay PRESERVES THE TERMINAL OUTCOME (now only AFTER authorization).
-    const prev = applied[opId];
-    if (prev) {
-      if (prev.outcome === "conflict") emitConflict(prev.cellKey, prev.value, prev.rev);
-      else { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, dup: true, cellKey: prev.cellKey, rev: prev.rev })); } catch { /* */ } }
-      return;
-    }
-
     // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed
     // round) WITH the client device tag, so two DEVICES of the SAME participant are DISTINCT authors and
     // basis-gate each other (they conflict rather than one silently superseding the other via sequence). The
@@ -2045,39 +2033,101 @@ export class GolfRound implements DurableObject {
     const cellKey = kind === "teamScore" ? `team:${String(op.group || "")}:${hole}`
       : kind === "stat" ? `stat:${String(op.key || "")}:${playerId}:${hole}`
       : `score:${playerId}:${hole}`;
-    state.cellMeta = state.cellMeta || {};
-    const meta = state.cellMeta[cellKey] || { rev: 0, scorer: "", seq: -1 };
 
-    // B1-C04 — deterministic win decision with NO trust of a future basis. A fresh edit saw the CURRENT rev
-    // (basis === rev). Otherwise ONLY the same author's strictly-newer sequence wins (their own correction),
-    // and ONLY when the current writer is still that same author — so an intervening authoritative correction
-    // from a DIFFERENT author is never bypassed. A future basis (> rev) is invalid and loses (conflict).
-    let win: boolean;
-    if (basis === meta.rev) win = true;
-    else if (basis < meta.rev && author === meta.scorer && seq > meta.seq) win = true;
-    else win = false;
+    const cellKey2 = cellKey;
+    await this.withWriteLock(async () => {
+      const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
+      if (!st || st.retired || this.retiredNow) return;
+      const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
+      // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
+      // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
+      // same operation and must not receive another operation's outcome.
+      const prev = applied[opId];
+      if (prev) {
+        if (prev.cellKey !== cellKey2 || (prev.author != null && prev.author !== author)) return ackBad("opid-mismatch");
+        if (prev.outcome === "conflict") emitConflict(prev.cellKey, prev.value, prev.rev);
+        else { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, dup: true, cellKey: prev.cellKey, rev: prev.rev })); } catch { /* */ } }
+        return;
+      }
+      // Obligation 1 — the AUTHORITATIVE per-cell revision ({rev,scorer,seq}) lives in a PARTITIONED durable
+      // store (sharded keys `cmv:<n>`), NEVER evicted; the broadcast `state` carries only a compact {rev}.
+      const shardKey = this.cmShardKey(cellKey2);
+      const shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey);
+      const meta = shard[cellKey2] || { rev: 0, scorer: "", seq: -1 };
+      st.cellMeta = st.cellMeta || {};
 
-    const curValue = this.readCell(state, kind, playerId, hole, op);
-    if (!win) {
-      applied[opId] = { outcome: "conflict", rev: meta.rev, cellKey, value: curValue, ts: Date.now() };
-      await this.commitApplied(applied);
-      emitConflict(cellKey, curValue, meta.rev);
-      return;
-    }
+      // B1-C04 — deterministic win decision with NO trust of a future basis: a fresh edit saw the current rev;
+      // otherwise only the same author's strictly-newer sequence wins, and only while they are still the
+      // current author. A future basis (> rev) loses (conflict).
+      let win: boolean;
+      if (basis === meta.rev) win = true;
+      else if (basis < meta.rev && author === meta.scorer && seq > meta.seq) win = true;
+      else win = false;
 
-    const err = this.writeCell(state, kind, playerId, hole, op);
-    if (err) return ackBad(err);
-    const rev = meta.rev + 1;
-    state.cellMeta[cellKey] = { rev, scorer: author, seq, t: (state._cmT = (state._cmT || 0) + 1) };
-    this.boundCellMeta(state);
-    applied[opId] = { outcome: "applied", rev, cellKey, ts: Date.now() };
-    if (this.retiredNow) return;
-    // B1-C03 — persist the state AND the applied-op record in ONE atomic storage write (object form), so the
-    // two can never diverge; the ack is sent only after the commit, and it carries cellMeta so peers reconcile.
-    this.pruneApplied(applied);
-    await this.ctx.storage.put({ state, appliedOps: applied });
-    try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey, rev })); } catch { /* */ }
-    this.broadcast({ type: "state", state });
+      const curValue = this.readCell(st, kind, playerId, hole, op);
+      if (!win) {
+        applied[opId] = { outcome: "conflict", rev: meta.rev, cellKey: cellKey2, author, value: curValue, ts: Date.now() };
+        await this.commitApplied(applied);
+        emitConflict(cellKey2, curValue, meta.rev);
+        return;
+      }
+
+      const err = this.writeCell(st, kind, playerId, hole, op);
+      if (err) { ackBad(err); return; }
+      const rev = meta.rev + 1;
+      shard[cellKey2] = { rev, scorer: author, seq };
+      delete st.cellMeta[cellKey2]; st.cellMeta[cellKey2] = { rev };
+      this.capMirror(st);
+      applied[opId] = { outcome: "applied", rev, cellKey: cellKey2, author, ts: Date.now() };
+      if (this.retiredNow) return;
+      this.pruneApplied(applied);
+      await this.ctx.storage.put({ state: st, appliedOps: applied, [shardKey]: shard });
+      try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }
+      this.broadcast({ type: "state", state: st });
+    });
+  }
+
+  // Obligation 1 — partition the cell-revision metadata across a fixed set of durable keys so no single stored
+  // value approaches the DO per-value limit even for a 144-player / 36-group field, while retaining EVERY
+  // cell's revision permanently (no eviction). Deterministic shard from a stable string hash of the cell key.
+  cmShardKey(cellKey: string): string {
+    let h = 5381; for (let i = 0; i < cellKey.length; i++) h = ((h << 5) + h + cellKey.charCodeAt(i)) | 0;
+    return "cmv:" + (Math.abs(h) % 32);
+  }
+  // Obligation 1 — load a revision shard through a cached promise so it is read once and then shared. Score
+  // writes run inside the write mutex (withWriteLock), so there is no concurrent writer to race the shard or
+  // `state`; the shards stay durable, authoritative and never evicted.
+  // A shard is read from storage at most ONCE and then kept resolved in memory, so after its first touch the
+  // write path reads it SYNCHRONOUSLY (cmShardSync) — adding no storage await between loading `state` and
+  // persisting it. That keeps the read-modify-write window as narrow as the original single-put path (so a
+  // 144-golfer burst does not lose updates) while the shards stay durable, authoritative and never evicted.
+  _cmShards: Record<string, Promise<any>> = {};
+  _cmResolved: Record<string, any> = {};
+  cmShard(shardKey: string): Promise<any> {
+    if (this._cmResolved[shardKey]) return Promise.resolve(this._cmResolved[shardKey]);
+    if (!this._cmShards[shardKey]) this._cmShards[shardKey] = this.ctx.storage.get<any>(shardKey).then((v) => (this._cmResolved[shardKey] = v || {}));
+    return this._cmShards[shardKey];
+  }
+  cmShardSync(shardKey: string): any | undefined { return this._cmResolved[shardKey]; }
+  // A single-DO write mutex: serialize the read-modify-write of `state` (+ its revision shard / applied-op
+  // record) so concurrent writers — e.g. 144 golfers submitting a hole at once — can never load separate
+  // `state` copies and lose each other's updates. Each waiter runs to completion before the next starts.
+  // (Scoring is spread over a round in practice, so serialization adds no meaningful latency.)
+  _wlock: Promise<any> = Promise.resolve();
+  async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = this._wlock; let release: () => void = () => {};
+    this._wlock = new Promise<void>((r) => { release = r; });
+    await prev;
+    try { return await fn(); } finally { release(); }
+  }
+  // Bound the in-`state` revision mirror (a NON-AUTHORITATIVE client basis hint — the authoritative rev lives
+  // in the shards above and is NEVER evicted). Capping the mirror keeps the single `state` value well under the
+  // DO per-value limit for a 144-player field; evicting a hint is correctness-safe because the win decision
+  // reads the shard, so a stale op on an evicted cell still conflicts. Recency-ordered (just-written keys last).
+  capMirror(state: any) {
+    const cm = state.cellMeta; if (!cm) return;
+    const keys = Object.keys(cm); const CAP = 1200;
+    if (keys.length > CAP) for (const k of keys.slice(0, keys.length - CAP)) delete cm[k];
   }
 
   // Bounded dedupe record (survives DO hibernation/restart) — keep the most recent ~1000 by ts.
@@ -2088,26 +2138,26 @@ export class GolfRound implements DurableObject {
   }
   async commitApplied(applied: Record<string, any>) { this.pruneApplied(applied); await this.ctx.storage.put("appliedOps", applied); }
 
-  // B1-C08/D02 — a legacy (non-op) scoring write participates in the revision contract for EVERY cell,
-  // including one no op has touched: it advances the cell revision so a later stale-basis op conflicts
-  // instead of silently clobbering the legacy correction. cellMeta is BOUNDED (compact {rev,scorer,seq,t}
-  // pruned to a cap by touch order), so a large legacy-only field — e.g. a 144-player outing — never bloats
-  // state past the DO value limit; a cell whose meta was pruned simply re-establishes rev on its next write.
-  bumpLegacyCell(state: any, cellKey: string) {
-    state.cellMeta = state.cellMeta || {};
-    const m = state.cellMeta[cellKey] || { rev: 0, scorer: "", seq: -1 };
-    state.cellMeta[cellKey] = { rev: m.rev + 1, scorer: "legacy", seq: m.seq + 1, t: (state._cmT = (state._cmT || 0) + 1) };
-    this.boundCellMeta(state);
-  }
-  // D02 — keep cellMeta bounded (most-recently-touched CELL_META_CAP cells) so state stays well under the DO
-  // per-value storage limit even for a large field. Pruned cells lose rev tracking only until next written.
-  boundCellMeta(state: any) {
-    const cm = state.cellMeta; if (!cm) return;
-    const keys = Object.keys(cm);
-    const CAP = 700;
-    if (keys.length <= CAP) return;
-    keys.sort((a, b) => (cm[a].t || 0) - (cm[b].t || 0));
-    for (const k of keys.slice(0, keys.length - CAP)) delete cm[k];
+  // B1-C08/D02/Obligation 1 — a legacy (non-op) scoring write participates in the revision contract for EVERY
+  // cell, including one no op has touched: it advances the cell revision (in the PARTITIONED durable store, so
+  // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
+  // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
+  async writeLegacyCell(cellKey: string, mutate: (state: any) => void): Promise<any> {
+    return this.withWriteLock(async () => {
+      const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
+      if (!state || state.retired || this.retiredNow) return null;
+      mutate(state);
+      const shardKey = this.cmShardKey(cellKey);
+      const shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey);
+      const m = shard[cellKey] || { rev: 0, scorer: "", seq: -1 };
+      const rev = m.rev + 1;
+      shard[cellKey] = { rev, scorer: "legacy", seq: m.seq + 1 };
+      state.cellMeta = state.cellMeta || {};
+      delete state.cellMeta[cellKey]; state.cellMeta[cellKey] = { rev };
+      this.capMirror(state);
+      await this.ctx.storage.put({ state, [shardKey]: shard });
+      return state;
+    });
   }
 
   readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {

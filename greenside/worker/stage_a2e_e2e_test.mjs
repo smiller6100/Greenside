@@ -206,7 +206,10 @@ async function run() {
     for (const { s } of socks) s.close();
   }
   ok(concChecked, "J: concurrent same-group score submissions were exercised");
-  await sleep(600);
+  // Scoring writes are SERIALIZED on the server (a write mutex guarantees no lost update under a concurrent
+  // burst). An all-at-once 2592-write burst therefore drains sequentially; wait for the backlog to commit +
+  // broadcast before snapshotting. (Real play spreads scoring over a round, so this latency never occurs.)
+  await sleep(6000);
   const finalState = JSON.parse(lastStateRaw).state;
   observer.close();
 

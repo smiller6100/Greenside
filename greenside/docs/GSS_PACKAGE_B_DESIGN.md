@@ -2,13 +2,13 @@
 
 **Status (accurate as of this revision):**
 - **Design:** ACCEPTED as the permanent Package B baseline.
-- **B-slice 1 (durable scoring outbox, §4):** IMPLEMENTED on branch `package-b-everyday`,
-  independently reviewed (C01–C10 accepted) and **targeted closure D01–D06 applied** (durable
-  conflict recovery, bounded legacy-revision protection, authenticated-ready reconciliation boundary,
-  per-device authorship + authz-before-dedup, offline-shell update safety, full offline journey).
-  **Pending re-review of the D-closure** — not yet finally accepted, not deployed.
-- **B-slice 2 (detailed scoring interface):** DESIGN ONLY — see
-  `GSS_PACKAGE_B2_SCORING_DESIGN.md`. Not implemented (no authorization).
+- **B-slice 1 (durable scoring outbox, §4):** IMPLEMENTED + D01–D06 closure + the 4 retained
+  obligations (partitioned never-evicted revision store with write-mutex serialization; session
+  isolation; terminal-rejection recovery with no false LIVE; full offline completion demonstrated).
+  See `GSS_QUALITY_GAPS.md`. Pending independent re-review; not deployed.
+- **B-slice 2 (scoring interface):** IMPLEMENTATION IN PROGRESS — the unified `ScorePad` is built and
+  wired into the personal hole view with the correctness guardrails; group/team/Full-Card surfaces are
+  the next increment. See `GSS_PACKAGE_B2_SCORING_DESIGN.md` §10. Not deployed.
 - **B-slices 3–5:** design only, NOT implemented (no authorization).
 - **Deployment:** NOT approved; no deploy / live promotion / main merge.
 

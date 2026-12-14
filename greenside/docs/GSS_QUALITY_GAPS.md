@@ -89,6 +89,30 @@ reviewed (C01–C10 accepted); targeted closure **D01–D06 applied** and re-tes
   no duplicate/missing, measured ack latency, second device, concurrent tabs). Evidence screenshots in
   `ux/shots/b1_*.png` (amber "Saved · N offline" → green "LIVE" after flush).
 
+## Package B B-1 — retained obligations D-closure (Obligations 1–4) + B2 scoring (branch `package-b-everyday`)
+Closed during the B2 build, re-tested:
+- **Obligation 1 — revision retention (no eviction that forgets correctness-critical history).** The
+  authoritative per-cell revision now lives in **partitioned durable storage** (32 sharded keys, never
+  evicted); the in-`state` map is a bounded NON-authoritative client hint only. So a stale basis-0 op on a
+  cell whose hint was evicted still **conflicts** (the win decision reads the durable shard). Tested past
+  1200 cells with real mirror eviction (`worker/b1_dclosure_test.mjs` OBL1); 144/36 full-field e2e green.
+  Concurrency: scoring writes are **serialized by a single-DO write mutex** so a 144-golfer burst can never
+  lose updates; shards are pre-warmed at DO construction so the write path stays synchronous.
+- **Obligation 2 — session isolation.** "Authorized-ready" is bound to the exact socket + identity +
+  session generation; `sendOp`/replay/`keepMine`/`useServer` re-check it; conflict recovery requires
+  `entry.authId` to match the active identity; dedup outcomes are bound to the original op's target + author
+  (`opid-mismatch` on reuse). Tested (`b1_dclosure_test.mjs` OBL2).
+- **Obligation 3 — recovery, no false LIVE.** Terminal rejections (forbidden / bad-strokes / opid-mismatch
+  / wrong-round-or-env) are kept, stop replaying, and surface a **Fix N** recovery bar with Discard; the
+  indicator never shows LIVE while a conflict, rejection or storage error is outstanding
+  (`worker/b1_outbox_test.mjs` #10).
+- **Obligation 4 — full offline completion → confirmed completion → second device.** Demonstrated at the
+  scoring layer by a real-browser test (`ux/b1_completion_test.mjs`, 7/7): 18 holes finished offline →
+  terminate/reopen offline → reconnect → every hole flushes exactly once (no dup/clobber) → finalized local
+  history (endedAt, 18 holes) → second device sees the complete confirmed scorecard. The signed-in
+  cross-device **History + derived stats** portion is account/pilot-gated (EG-1/EG-9) and remains a Gate-8
+  manual/physical-device item.
+
 **Automation boundary (honest):** the automated browser journey drives the **single-player** per-hole
 stepper surface, which renders deterministically headless. The **multi-player map/GPS entry surface**
 (`HoleMapGL`) needs a live tile renderer and is **not** reliably automatable headless; its group/team

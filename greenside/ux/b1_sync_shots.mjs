@@ -68,7 +68,7 @@ await pg.waitForTimeout(1500);
 // Go to the Scorecard tab where the per-hole score steppers live.
 await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
 await pg.waitForTimeout(600);
-const plus = pg.getByRole("button", { name: "plus" });
+const plus = pg.locator("button[aria-label*='one stroke more']");
 // Online: score a hole — it acknowledges and stays LIVE.
 if (await plus.count()) { await plus.first().click().catch(() => {}); await plus.first().click().catch(() => {}); }
 await pg.waitForTimeout(700);

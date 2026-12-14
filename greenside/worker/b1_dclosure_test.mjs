@@ -147,6 +147,53 @@ async function run() {
     c.close();
   }
 
+  // ---- OBLIGATION 1: the AUTHORITATIVE cell revision is PARTITIONED and never evicted, so even after the
+  // in-state client-hint mirror is bounded away (> cap distinct cells), a stale basis-0 op on an early cell
+  // still CONFLICTS (the win decision reads the durable shard, not the evicted mirror). >1200 cells forces
+  // real mirror eviction. Keeps 144/36 compatibility (verified separately by the full-field e2e).
+  {
+    const players = Array.from({ length: 80 }, (_, i) => ({ id: "q" + (i + 1), name: "G" + (i + 1), hcp: 0 }));
+    const code = await mkRound(players);                 // 80 players × 18 holes = 1440 score cells > 1200 cap
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).length === 80, 1500);
+    // Establish the early cell q1/h1 at rev 1 (authoritative shard), then flood 1440 distinct cells so the
+    // in-state mirror evicts the early ones.
+    const first = op({ kind: "score", player: "q1", hole: 1, value: 4, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: first }); await c.waitFor((m) => m.opId === first.opId && m.type === "opAck");
+    let sent = 0;
+    for (const p of players) for (let h = 1; h <= 18; h++) { if (p.id === "q1" && h === 1) continue; c.send({ type: "op", op: op({ kind: "score", player: p.id, hole: h, value: 4, scorer: "A", seq: 1, basis: 0 }) }); sent++; }
+    // Wait until the flood has been applied (poll server score coverage).
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) { const st = lastState(c.inbox); const filled = st ? Object.values(st.scores || {}).reduce((n, byHole) => n + Object.keys(byHole).length, 0) : 0; if (filled >= 1440) break; await sleep(50); }
+    const mirrorKeys = Object.keys(lastState(c.inbox)?.cellMeta || {}).length;
+    ok(mirrorKeys <= 1200, `OBL1: in-state revision mirror is bounded (${mirrorKeys} ≤ 1200) — state stays under the DO value limit`);
+    ok(!lastState(c.inbox)?.cellMeta?.["score:q1:1"], "OBL1: the early cell's hint was evicted from the in-state mirror");
+    // A stale, DIFFERENT-author basis-0 op on the evicted early cell must still conflict (shard retained rev).
+    const stale = op({ kind: "score", player: "q1", hole: 1, value: 9, scorer: "STALE", seq: 1, basis: 0 });
+    c.send({ type: "op", op: stale });
+    const cf = await c.waitFor((m) => m.opId === stale.opId && m.type === "opConflict", 1500);
+    ok(cf && cf.server.value === 4, "OBL1: stale op on an evicted-from-mirror cell still CONFLICTS (authoritative revision never forgotten)");
+    ok(lastState(c.inbox)?.scores?.q1?.[1] === 4, "OBL1: the early cell's value (4) is not clobbered after mirror eviction");
+    c.close();
+  }
+
+  // ---- OBLIGATION 2: a dedup outcome is BOUND to the original operation's target/author — a replay that
+  // reuses an opId but carries a DIFFERENT target does NOT receive the original's recorded outcome.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    const o = op({ kind: "score", player: "p1", hole: 1, value: 4, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: o }); await c.waitFor((m) => m.opId === o.opId && m.type === "opAck" && m.applied);
+    // Same opId, different target (hole 2) — must be rejected, not dup-acked as hole 1.
+    const forged = { ...o, hole: 2 };
+    c.send({ type: "op", op: forged });
+    const bad = await c.waitFor((m) => m.opId === o.opId && m.type === "opAck" && m.applied === false && m.error === "opid-mismatch", 800);
+    ok(bad, "OBL2: replaying an opId with a different target is rejected (dedup bound to target), not echoed");
+    ok(!lastState(c.inbox)?.scores?.p1?.[2], "OBL2: the forged-target replay wrote nothing");
+    c.close();
+  }
+
   console.log(`Package B B-1 D-closure: ${PASS} passed, ${FAIL} failed`);
   if (FAIL) process.exit(1);
 }

@@ -1,10 +1,10 @@
 # GSS Package B — B-slice 2: Scoring Interface Design (DESIGN ONLY)
 
-**Status:** DESIGN ONLY. Not implemented, not authorized for build, not deployed. This document
-specifies the detailed scoring-interface design for Package B B-slice 2 (B2), expanding journeys
-**J6 (score entry / correction / stats)** and **J7 (scorecard & standings)** from
-`GSS_PACKAGE_B_DESIGN.md`. It changes no code and requests no authorization. Implementation of B2 is
-a separate, owner-gated step (charter "Hard release guardrails").
+**Status:** B2 IMPLEMENTATION IN PROGRESS on review branch `package-b-everyday` (owner-authorized build;
+NOT deployed, no live promotion). This document is the design baseline; the implementation status of each
+part is tracked in §10. The 4 retained B1 obligations are closed (see `GSS_QUALITY_GAPS.md`).
+Expands journeys **J6 (score entry / correction / stats)** and **J7 (scorecard & standings)** from
+`GSS_PACKAGE_B_DESIGN.md`.
 
 Governed by `GSS_PRODUCT_QUALITY_CHARTER.md`. Binding on this design: the five **§0.1 Permanent UX
 requirements** of the Package B baseline — preserve the satellite hole view, simplify by progressive
@@ -77,9 +77,11 @@ A single component drives **all** personal score entry; the three surfaces diffe
   by default behind a small "stats" affordance when the golfer has not opted into stats; expanded
   inline when they have. Never blocks advancing.
 
-**Tap-count budget (fast path, par-ish round):** 1 tap/hole to log (number=par) or 1–2 taps to adjust;
-**0** stat taps required; advance via the existing next chevron (1 tap) or auto-advance setting. Target:
-a full 18-hole personal round in **≤ ~20 deliberate taps** when scoring at/around par.
+**Tap-count budget (MEASURED in a real browser — `ux/b2_scorepad_shots.mjs`):** log par = **1 tap**
+(tap the number); a non-par score via the visible quick-pick = **1 tap**; adjust by one = **1 tap**;
+clear = **1 tap**; advance a hole = **1 tap** (next chevron). Stats add **0** required taps. (The earlier
+"~20 taps for 18 holes" figure was an estimate and is withdrawn; whole-round totals will be re-measured
+against the real end-to-end journey before any such claim is made.)
 
 **Correction & clear (uniform):**
 - Correct: adjust with +/-, or long-press → pick (1 tap). 
@@ -178,6 +180,24 @@ behavior against our format switcher design.
 6. Format switcher appears only when > 1 format is active; side games are disclosed, never default.
 7. a11y: 0 material violations; targets ≥ 44px; AA contrast; desktop keyboard operable.
 8. Competitive validation items in §7 closed with sourced evidence.
+
+## 10. Implementation status (review branch `package-b-everyday`)
+- **DONE — unified `ScorePad` component** (`src/components/ScorePad.tsx`), wired into the **personal hole
+  view** (`src/screens/Round.tsx`). Per-cell state is unmistakable (empty / confirmed / pending /
+  conflict / rejected), driven by `useRound.cellStatus`. Tap-the-number logs par on an EMPTY cell and
+  **never** silently overwrites an entered score. The quick-pick is a **visible number row** (par-2…par+3),
+  discoverable with no long-press. Explicit clear + durable 4-second undo. Keyboard/AT: every control
+  labeled; a11y audit shows 0 material violations. Measured tap counts per §3. Evidence:
+  `ux/shots/b2_*.png` (empty / entered / quick-pick / pending / undo on 360 & 390).
+- **DONE — correctness guardrails** (regression-locked, `worker/b2_scoring_correctness_test.mjs`): best
+  ball derives the team result from each golfer's INDIVIDUAL score (only scramble uses a team ball; no
+  substituted single team score); unknown stats stay unknown (excluded from denominators, not zeroed);
+  GIR derived from score + putts.
+- **REMAINING (next B2 increment):** extend the same `ScorePad` to the group/map entry surface
+  (`HoleMapGL`), team-ball entry, and the Full-Card popover; desktop two-column layout + keyboard map;
+  the full 8-state × 4-breakpoint screenshot matrix and whole-round measured tap journey; competitive
+  validation items in §7. The multi-player map surface is not reliably automatable headless and carries a
+  Gate-8 manual-walk requirement (golfer + course employee, mobile + desktop, real device).
 
 ## 9. Explicit boundaries / out of scope for B2
 - No new DO class, no Wrangler migration, no Firebase, no parallel scoring platform, no paid service,
