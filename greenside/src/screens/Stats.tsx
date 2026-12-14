@@ -3,7 +3,7 @@ import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
 import { eligibleForIndividualStats, eligibleForHandicapInput, historyForDisplay } from "../lib/history";
 import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
-import { pendingRoundCodes } from "../lib/outbox";
+import { unsettledRoundCodes } from "../lib/outbox";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -98,19 +98,20 @@ export default function Stats() {
   // (scramble/team-ball are participation only and never fabricate an individual gross/FIR/GIR/putts/
   // differential). `played` counts all visible participation for the empty-state wording.
   const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, [dataRev]);
-  // Correction 1 (part 2) — a round whose scores have NOT yet reached the authoritative GolfRound (un-sent
-  // outbox ops still pending, e.g. finished offline and not yet reconciled) is NOT promoted to eligible
-  // statistics or the handicap input: its gross isn't authoritative-confirmed yet. The app-level reconciler
-  // flushes it in the background; once settled it drops out of this set and counts normally. Polled so the
-  // screen updates live as reconciliation completes.
-  const [unsyncedCodes, setUnsyncedCodes] = useState<Set<string>>(() => new Set());
+  // Correction 1 (completion integrity) — a round that is NOT fully SETTLED is NOT promoted to eligible
+  // statistics or the handicap input: that means a round whose scores have not reached the authoritative
+  // GolfRound (un-sent, e.g. finished offline), AND a round with an UNRESOLVED CONFLICT or a REJECTED score
+  // (its value isn't authoritative-confirmed). The reconciler flushes un-sent ops in the background; conflicts
+  // and rejections are surfaced for the golfer to resolve. Once a round settles it drops out of this set and
+  // counts normally. Polled so the screen updates live as reconciliation/resolution completes.
+  const [unsettledCodes, setUnsettledCodes] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     let alive = true;
-    const scan = async () => { try { const rows = await pendingRoundCodes(); if (alive) setUnsyncedCodes(new Set(rows.map((r) => String(r.code)))); } catch { /* best-effort */ } };
+    const scan = async () => { try { const codes = await unsettledRoundCodes(); if (alive) setUnsettledCodes(new Set(codes.map((c) => String(c)))); } catch { /* best-effort */ } };
     scan(); const iv = setInterval(scan, 4000);
     return () => { alive = false; clearInterval(iv); };
   }, [dataRev]);
-  const settled = useMemo(() => rawRounds.filter((r: any) => !unsyncedCodes.has(String(r.code))), [rawRounds, unsyncedCodes]);
+  const settled = useMemo(() => rawRounds.filter((r: any) => !unsettledCodes.has(String(r.code))), [rawRounds, unsettledCodes]);
   const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);

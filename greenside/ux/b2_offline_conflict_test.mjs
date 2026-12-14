@@ -77,6 +77,10 @@ ok(confCount >= 1, `conflict: the stale hole-5 op is surfaced as a conflict for 
 // And nothing un-sent/non-conflicting is left silently stuck.
 const unsent = await pg.evaluate(async () => new Promise((resolve) => { try { const req = indexedDB.open("gss-outbox", 1); req.onsuccess = () => { const db = req.result; const g = db.transaction("kv", "readonly").objectStore("kv").getAll(); g.onsuccess = () => resolve((g.result || []).filter((v) => v && v.code && !v.acked && !v.conflict && !v.rejected).length); g.onerror = () => resolve(-1); }; req.onerror = () => resolve(-1); } catch { resolve(-1); } }));
 ok(unsent === 0, `conflict: no un-sent ops remain stuck after reconciliation (un-sent=${unsent})`);
+// Completion integrity (ChatGPT item 1) — a round with an UNRESOLVED conflict is reported UNSETTLED, so it is
+// held out of eligible statistics / handicap until the golfer resolves it (never promoted as confirmed).
+const unsettled = await pg.evaluate(async () => new Promise((resolve) => { try { const req = indexedDB.open("gss-outbox", 1); req.onsuccess = () => { const db = req.result; const g = db.transaction("kv", "readonly").objectStore("kv").getAll(); g.onsuccess = () => { const codes = [...new Set((g.result || []).filter((v) => v && v.code && (!v.acked || v.conflict || v.rejected != null)).map((v) => String(v.code)))]; resolve(codes); }; g.onerror = () => resolve([]); }; req.onerror = () => resolve([]); } catch { resolve([]); } }));
+ok(Array.isArray(unsettled) && unsettled.includes(code), `conflict: the round with the unresolved conflict is reported UNSETTLED (held out of stats/handicap)`);
 
 await browser.close();
 console.log(`Package B B-2 / Correction 1 offline-completion conflict: ${PASS} passed, ${FAIL} failed`);

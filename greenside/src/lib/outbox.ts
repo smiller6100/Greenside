@@ -191,6 +191,22 @@ export async function pendingRoundCodes(): Promise<{ code: string; authId: strin
   });
 }
 
+// Correction 1 (completion-integrity hardening) — every round code that is NOT fully SETTLED for ANY identity:
+// it still has an un-sent op, OR an UNRESOLVED CONFLICT, OR a terminally REJECTED op. Unlike pendingRoundCodes
+// (un-sent only, which drives the auto-reconciler), this is the stricter gate for statistical eligibility and
+// "confirmed" promotion: an unresolved conflict or a rejected score is NOT authoritative, so the round must not
+// count in stats/handicap or be treated as confirmed until the golfer resolves it.
+export async function unsettledRoundCodes(): Promise<string[]> {
+  return backend.tx("readonly", async (s) => {
+    const codes = new Set<string>();
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (r.key.startsWith("op:") && e && e.code && (!e.acked || e.conflict || e.rejected != null)) codes.add(String(e.code));
+    }
+    return [...codes];
+  });
+}
+
 // Terminally-rejected ops for this round AND identity (Obligation 3 — surfaced for discard; never replayed).
 export async function rejections(code: string, authId: string): Promise<OutboxEntry[]> {
   if (!authId) return [];
