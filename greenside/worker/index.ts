@@ -1144,12 +1144,21 @@ export default {
 
     // ---- Scan a scorecard photo with Cloudflare AI ----
     if (path === "/api/courses/scan" && request.method === "POST") {
-      ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "scan" }) }).catch(() => {}));
       try {
+        // P0 live-deploy safety: same per-IP rate limit + upload cap as the scorecard scanner (both hit Workers AI).
+        if ((await rateLimited(env, [
+          { key: "scan:ip:" + clientIp(request), windowMs: 600000, max: 40 },
+          { key: "scan:global", windowMs: 600000, max: 600 },
+        ], { required: true })).limited) return Response.json({ error: "rate-limited" }, { status: 429 });
+        const SCAN_MAX_BYTES = 8 * 1024 * 1024;
+        const clen = Number(request.headers.get("content-length") || 0);
+        if (clen && clen > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
+        ctx.waitUntil(catalog(env).fetch("https://do/bump", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "scan" }) }).catch(() => {}));
         const wantNines = !!url.searchParams.get("nines"); // ?nines=3 → read a 27-hole / three-nines card
         const want9 = url.searchParams.get("holes") === "9"; // ?holes=9 → a nine-hole course
         const HOLES = want9 ? 9 : 18;
         const buf = await request.arrayBuffer();
+        if (buf.byteLength > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
         const bytes = new Uint8Array(buf);
         const image = [...bytes]; // byte array for the small vision model
         let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -1353,8 +1362,19 @@ export default {
     // independently, and never fabricates a score. Handwriting accuracy is a real-photo acceptance gate.
     if (path === "/api/scorecard/scan" && request.method === "POST") {
       try {
+        // P0 live-deploy safety: bound AI cost + abuse. Per-IP rate limit (AI calls are the cost driver) and
+        // a hard upload-size cap; the vision fallback is already bounded to 3 models per request.
+        if ((await rateLimited(env, [
+          { key: "scan:ip:" + clientIp(request), windowMs: 600000, max: 40 },
+          { key: "scan:global", windowMs: 600000, max: 600 },
+        ], { required: true })).limited) return Response.json({ error: "rate-limited" }, { status: 429 });
+        const SCAN_MAX_BYTES = 8 * 1024 * 1024;
+        const clen = Number(request.headers.get("content-length") || 0);
+        if (clen && clen > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
         const holes = url.searchParams.get("holes") === "9" ? 9 : 18;
         const buf = await request.arrayBuffer();
+        if (buf.byteLength > SCAN_MAX_BYTES) return Response.json({ error: "too-large" }, { status: 413 });
+        if (buf.byteLength < 100) return Response.json({ error: "unreadable" }, { status: 422 });
         const bytes = new Uint8Array(buf);
         const image = [...bytes];
         let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
