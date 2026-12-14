@@ -256,6 +256,19 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .holesel-l { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); flex: none; }
 .holeseg { flex: 1; }
 .holeseg .seg-btn { padding: 9px 6px; font-size: 13px; }
+.cc-rs { font-size: 11.5px; color: var(--mut); margin-top: 1px; }
+.cc-rs em { font-style: normal; opacity: .8; }
+/* B3 — start-and-invite action at setup. */
+.invitebtn { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; padding: 10px 14px; width: 100%; justify-content: center; background: rgba(15,90,55,.06); border: 1px solid var(--line); border-radius: 11px; font: inherit; font-size: 14px; font-weight: 700; color: var(--pine); cursor: pointer; }
+.invitebtn:hover { background: rgba(15,90,55,.1); }
+.invitebtn svg { color: var(--pine); }
+/* B3 — explicit guest→account course migration consent prompt. */
+.migbanner { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 8px; padding: 11px 13px; background: rgba(15,90,55,.06); border: 1px solid var(--line); border-radius: 11px; }
+.migbanner-t { font-size: 13px; color: var(--ink); line-height: 1.35; }
+.migbanner-b { display: flex; gap: 8px; }
+.migbanner-b button { flex: 1; padding: 8px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.migyes { background: var(--pine); color: #fff; border: none; }
+.migno { background: var(--card); color: var(--mut); border: 1px solid var(--line); }
 .coursecard { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 10px; }
 .cc-info { flex: 1; min-width: 0; }
 .cc-name { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

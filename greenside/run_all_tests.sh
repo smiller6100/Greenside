@@ -82,6 +82,7 @@ run "package B1 D-closure (D02/D04)" "node" worker/b1_dclosure_test.mjs
 run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.mjs
 run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
+run "package B3 handicap (9-hole)" "node" worker/b3_handicap_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""

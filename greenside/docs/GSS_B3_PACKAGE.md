@@ -57,3 +57,34 @@ wider desktop Home layout.
 B3 entry increment is internally complete and green for the automatable scope; recommend owner review +
 push to the review branch for independent (ChatGPT) review. **Not** recommended for deploy/pilot until the
 physical-device and pilot gates above are satisfied.
+
+---
+
+## B3 consolidated completion addendum (2026-12-14)
+
+Closes ChatGPT's "complete B3" follow-up items on top of ba0e7f2.
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1 Rating/slope surfacing + correct nine-hole handicap inputs | **Done** | Rating/slope carried through `pickCourse` + surfaced in the course card; a front/back-9 round is labeled "18-hole rating (playing 9)" and carries **null** rating/slope (never a fabricated 9-hole rating). Nine-hole handicap differential normalizes by holes played (`18/hp`) — `worker/b3_handicap_test` 6/6 (front-9, back-9 holes 10–18, +4-over-9 → 8). Real hole numbers / SI / geometry / identity preserved. `ux/b3_selection_test` 8/8 |
+| 2 Invitations during round setup (friends/guests/QR/code) | **Done** | "Start & invite" at setup opens the invite sheet (QR + code + link) on the new round; integrates with friends/guests added at setup + the tested QR/code join. `ux/b3_entry_test` 9/9 |
+| 3 Migration consent, isolation, pref sync, favorite removal, concurrent changes | **Done** | Guest→account course migration is now **explicit consent** (no silent cross-pollination on a shared device) via a one-tap prompt; concurrent cross-device favorite changes **merge by union**. `ux/b3_account_sync_test` 8/8 (no-auto-migrate, consent prompt, on-consent migrate, isolation, concurrent merge); `worker/b3_prefs_test` 10/10 (favorite removal, validation, isolation) |
+| 4 Measured returning-group + incomplete-mapping journeys | **Done** | `ux/b3_journeys_measure` 6/6 — first-time solo 3/4.0s, returning solo 3/3.9s, resume 3/3.8s, guest-via-QR 3/4.6s, **returning group 4 taps/3.9s**, **incomplete-mapping 4 taps/12.7s** (deterministic catalog fixture; map off, scorecard present — reaches first score) |
+| QA/QC basic scorecard integrity (B3-applicable) | **Done** | `parReport` surfaces implausible par (e.g. a par-3 as a par-5) + unusual total in course selection, alongside `siReport`; no auto-correct/fabrication. Comprehensive QA/QC documented as committed B4/Package C (`docs/GSS_COURSE_DATA_QA.md`) |
+
+### Item 5 — B2 reliability obligations: specific evidence (not just regression passes)
+- **Authoritative cross-device History + Stats** → `worker/b2_account_history_test` (real account DOs; exact cross-device scores, duplicate-safe) + `ux/b2_history_journey_test` 15/15 (exact server scores/revisions, one account record, exact derived stats).
+- **Conflict / rejection protection** → `worker/b1_dclosure_test` C3 block (stale op conflicts, value preserved) + `ux/b2_offline_conflict_test` 6/6 (competing edit during offline completion conflicts, not overwritten; surfaced; unsettled round held out of stats).
+- **Definitive outbox-loaded confirmation** → `PendingReconciler` declares a worker drained only after it has observed its un-sent ops OR been connected past a dwell (`seenPending` + 2.5s), never on an empty first render; asserted via the empty-outbox check in `ux/b2_history_journey_test`.
+- **Identity/env/session-safe reconciliation** → `PendingReconciler` binds workers to `authId + identityKey()` (account + session gen), tears down stale workers on identity change, re-scans on storage/visibility/online, caps concurrency (3); exercised in `ux/b2_offline_conflict_test` + `ux/b2_history_journey_test`.
+- **Operation-specific undo acknowledgment** → `useRound.cellAckedRev` captures each cell's authoritative rev from its ack; ScorePad adopts it over the rev+1 prediction — `worker/b1_dclosure_test` C3.
+- **Strict expected-revision protection** → undo sends via `sendUndo` with the originating op's **explicit** acked rev as basis; a stale undo conflicts (never overwrites a newer authoritative edit) — `worker/b1_dclosure_test` C3 (incl. the contrast case).
+
+### Updated verification (2026-12-14)
+Worker suite **1389 passed / 0 failed (52 suites)**; a11y **0 material** (7/7); `b3_entry` 9/9, `b3_selection`
+8/8, `b3_account_sync` 8/8, `b3_qr_join` 7/7, `b3_journeys_measure` 6/6, `b3_prefs` 10/10, `b3_handicap` 6/6;
+B2 regression `b2_history_journey` 15/15, `b2_offline_conflict` 6/6, `b2_desktop_keyboard` 16/16.
+
+### New committed capabilities recorded (design/roadmap only — not implemented)
+Owner directives 2026-12-14: `docs/GSS_COURSE_DATA_QA.md`, `docs/GSS_COURSE_INTELLIGENCE.md`,
+`docs/GSS_ROUND_IMPORT.md`; pointers in charter, journeys, gaps, benchmarks. No implementation phase authorized.

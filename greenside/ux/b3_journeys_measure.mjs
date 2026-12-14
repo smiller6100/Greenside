@@ -101,6 +101,45 @@ async function scoreSelf(pg, t) {
   await ctx.close();
 }
 
+// ---------- 5) Returning group with a friend/partner — demo course + one-tap partner add ----------
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  await ctx.addInitScript(() => { localStorage.setItem("gs:profile", JSON.stringify({ recent: [{ name: "Alex", hcp: 12 }, { name: "Jordan", hcp: 8 }], formats: { net: true } })); localStorage.setItem("gs:hcpSeed", JSON.stringify({ index: 12, enteredAt: Date.now(), source: "entered" })); });
+  const pg = await ctx.newPage(); const t = tapper(pg); const t0 = Date.now();
+  await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1000);
+  await t.tap(() => pg.locator(".rc-chip", { hasText: "Jordan" }).first().click());  // one-tap partner add
+  await t.tap(() => pg.getByText("Create round", { exact: true }).first().click());
+  await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(1200);
+  await scoreSelf(pg, t);
+  const okScore = await firstScoreShowing(pg);
+  results.push({ persona: "Returning group", taps: t.n, secs: ((Date.now() - t0) / 1000).toFixed(1), reached: okScore });
+  ok(okScore, `measure: returning group (one-tap partner) reaches a first score (${t.n} taps)`);
+  await ctx.close();
+}
+
+// ---------- 6) Course with incomplete mapping — real scorecard, no GPS map; journey still reaches a score ----------
+{
+  // Deterministic fixture: a saved catalog course (scorecard present) played with the map off (nomap).
+  const holes18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1, yards: 350 }));
+  await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "seed", players: [{ id: "p1", name: "S", hcp: 0 }], course: holes18, courseName: "Unmapped Links", courseWhere: "Nowhere, WI", tees: [{ name: "White", total: 6300, holes: holes18 }], defaultTee: "White" }) });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  const pg = await ctx.newPage(); const t = tapper(pg); const t0 = Date.now();
+  await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1000);
+  await pg.locator(".searchbox input").first().fill("Unmapped Links"); await pg.waitForTimeout(1600);
+  await t.tap(() => pg.getByText("Unmapped Links", { exact: false }).first().click());
+  await pg.locator(".coursecard").first().waitFor({ timeout: 10000 }).catch(() => {});
+  await pg.locator(".pname").first().fill("Alex");
+  await t.tap(() => pg.getByText("Create round", { exact: true }).first().click());
+  await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {}); await pg.waitForTimeout(1200);
+  await scoreSelf(pg, t);
+  const okScore = await firstScoreShowing(pg);
+  results.push({ persona: "Incomplete-mapping", taps: t.n, secs: ((Date.now() - t0) / 1000).toFixed(1), reached: okScore });
+  ok(okScore, `measure: incomplete-mapping course still reaches a first score (${t.n} taps)`);
+  await ctx.close();
+}
+
 await browser.close();
 console.log("\n  Journey measurements (open GSS -> first score):");
 for (const r of results) console.log(`   - ${r.persona.padEnd(18)} ${String(r.taps).padStart(2)} taps   ${r.secs}s   ${r.reached ? "reached" : "NOT reached"}`);

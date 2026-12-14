@@ -123,3 +123,13 @@ personal/group scoring; spectator/clubhouse viewing; corrections/withdrawals/dis
 progression; official results → personal History/Stats/handicap; returning-club duplication) are specified
 in **`GSS_TOURNAMENT_DESIGN.md` §5** and are built up here as each tournament phase (T0–T5) is authorized.
 Design only at this stage — implementation is separately owner-gated.
+
+## Committed future journeys (owner directives 2026-12-14 — design/roadmap only, not built)
+- **Record a completed paper round** (`docs/GSS_ROUND_IMPORT.md`, target B5): photograph/upload a card for a
+  round not played on GSS → confidence course match → review/correct the editable scorecard → claim your row
+  (multiplayer) → saved into the same History/Stats/handicap. Never fabricates scores; duplicate-safe.
+- **Report incorrect course data** (`docs/GSS_COURSE_DATA_QA.md`): a golfer safely flags a wrong par/SI/
+  yardage from the round/course view → discrepancy record → authorized course-manager verification/correction
+  with audit + rollback. B3-basic: par/SI anomalies surfaced in course selection.
+- **Course operations + analytics** (`docs/GSS_COURSE_INTELLIGENCE.md`): ranger live pace/bottleneck view;
+  clubhouse/TV monitoring; course-manager historical pace + hole/course performance dashboards.

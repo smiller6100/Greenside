@@ -234,3 +234,19 @@ acceptance):**
 - **Competitive parity** — dated hands-on competitor validation (Golf Genius/Squabbit/VPAR). Open.
 - **Deployed-pilot acceptance** — the live-course pilot. Open (pilot).
 These remain GATE-8 items, never inferred from source or harness, and carry forward into B3 and beyond.
+
+## Committed future capabilities (owner directives 2026-12-14 — design/roadmap, not implemented)
+Recorded in dedicated design docs; implementation NOT authorized (documentation/audit/design only beyond B3).
+- **Course-data QA/QC** (`docs/GSS_COURSE_DATA_QA.md`) — triggered by a real defect (a par-3 displayed as a
+  par-5). Per-field provenance/confidence/verification/versioning, cross-source validation, anomaly +
+  discrepancy reporting, geometry-to-scorecard consistency, golfer reporting, authorized course-manager
+  correction with audit/rollback, automated revalidation. Never fabricate / never silently overwrite / never
+  auto-correct from estimated yardage. **B3-basic now:** `siReport` + new `parReport` surfaced in
+  course-selection. **Mandatory B4 / Package C** deliverable + permanent gate for mapping providers/AutoMapper.
+- **Course Intelligence** (`docs/GSS_COURSE_INTELLIGENCE.md`) — live pace-of-play ops, historical pace
+  analytics, hole/course performance, course-management dashboards. Derived from the shared ecosystem (no
+  separate stats system); dedupe across competitions; unknown ≠ zero; correct denominators (FIR excludes
+  par-3s); consent + org isolation; phone-GPS (no hardware tags). Benchmark vs Tagmarshal/Golf Genius.
+- **Completed scorecard import** (`docs/GSS_ROUND_IMPORT.md`) — photograph/upload a paper card for a round not
+  played on GSS; unified with live + manual entry into one authoritative History/Stats/handicap; reuse OCR;
+  confidence course match; multiplayer claim + duplicate prevention; never fabricate; **target B5**.

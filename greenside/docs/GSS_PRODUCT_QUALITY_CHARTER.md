@@ -317,3 +317,12 @@ GSS is one coherent ecosystem across everyday golf, leagues, outings, **tourname
 course management. Each committed capability must independently meet this charter and reach competitive
 parity-or-better (not an averaged score). Tournament capability audit, architecture, lifecycle, UX and
 phased plan: **`GSS_TOURNAMENT_DESIGN.md`** (audit & design only; implementation separately owner-gated).
+
+## Committed future capabilities (owner directives 2026-12-14 — permanent requirements, design/roadmap only)
+These are committed product requirements, governed by this charter's 8 gates and acceptance process; each must
+independently meet minimum competitive parity (target above-market), with dated evidence — no averaging away
+weak capabilities. Implementation beyond currently authorized B3 integrity work is NOT authorized.
+- **Course-data QA/QC** — `docs/GSS_COURSE_DATA_QA.md`. Basic par/SI integrity in B3; comprehensive QA/QC a
+  mandatory B4/Package C deliverable and a permanent acceptance gate for all mapping providers + AutoMapper.
+- **Course Intelligence** (pace-of-play + performance analytics) — `docs/GSS_COURSE_INTELLIGENCE.md`.
+- **Completed scorecard import** (unified round entry) — `docs/GSS_ROUND_IMPORT.md`, target B5.

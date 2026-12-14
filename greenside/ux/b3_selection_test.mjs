@@ -25,7 +25,7 @@ async function serverState(code) { const res = await mf.dispatchFetch(`${base}/a
 
 // Seed a real 18-hole course by creating a round with it (the create endpoint saves the course to the catalog).
 const holes18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i % 3 === 0 ? 5 : 4, si: i + 1, yards: 350 + i * 5 }));
-await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "seed", players: [{ id: "p1", name: "Seed", hcp: 0 }], course: holes18, courseName: "Harbor Dunes", courseWhere: "Kohler, WI", tees: [{ name: "White", total: 6200, holes: holes18 }], defaultTee: "White" }) }));
+await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "seed", players: [{ id: "p1", name: "Seed", hcp: 0 }], course: holes18, courseName: "Harbor Dunes", courseWhere: "Kohler, WI", tees: [{ name: "White", total: 6200, rating: 72.1, slope: 131, holes: holes18 }], defaultTee: "White" }) }));
 
 const browser = await chromium.launch();
 function chip(pg, label) { return pg.locator(".chip", { hasText: new RegExp("^" + label + "$") }).first(); }
@@ -73,8 +73,15 @@ function chip(pg, label) { return pg.locator(".chip", { hasText: new RegExp("^" 
   await pg.locator(".coursecard").first().waitFor({ timeout: 10000 }).catch(() => {});
   const segVisible = await pg.locator(".holeseg").first().isVisible().catch(() => false);
   ok(segVisible, "B3: the Full-18 / Front-9 / Back-9 selector appears on a loaded 18-hole course");
-  // Choose Back 9, create the round, and verify it is built from holes 10–18.
+  // Rating/slope is surfaced for the selected tee.
+  const rsText = await pg.locator(".cc-rs").first().innerText().catch(() => "");
+  ok(/CR\s*72\.1/.test(rsText) && /Slope\s*131/.test(rsText), `B3: the course rating/slope is surfaced (${rsText.replace(/\n/g, " ")})`);
+  ok(!/playing 9/i.test(rsText), "B3: at Full 18, no nine-hole caveat is shown");
+  // Choose Back 9: the round is built from holes 10–18, and the rating/slope is honestly labeled as 18-hole.
   await pg.getByText("Back 9", { exact: true }).first().click().catch(() => {});
+  await pg.waitForTimeout(400);
+  const rsText9 = await pg.locator(".cc-rs").first().innerText().catch(() => "");
+  ok(/playing 9/i.test(rsText9), "B3: for a Back-9 round the rating/slope is labeled 18-hole (playing 9) — never a fabricated 9-hole rating");
   await pg.locator(".pname").first().fill("You");
   await pg.getByText("Create round", { exact: true }).first().click().catch(() => {});
   await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {});

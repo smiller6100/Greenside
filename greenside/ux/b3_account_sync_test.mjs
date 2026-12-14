@@ -70,12 +70,39 @@ async function openPicker(pg) { await pg.locator(".searchbox input").first().cli
   await pg.locator('input[type="password"]').first().fill("pw123456");
   await pg.locator("button.primary", { hasText: "Sign in" }).first().click().catch(() => {});  // the submit, not the tab
   await pg.waitForTimeout(4000);
+  // Migration is NOT automatic (no silent cross-pollination). The account bucket must NOT yet contain the
+  // guest course until the golfer explicitly consents.
+  const beforeConsent = await pg.evaluate((id) => localStorage.getItem(`gs:courses:${id}`) || "", A.accountId);
+  ok(!/Guest Links/.test(beforeConsent), "B3: a guest's courses are NOT auto-migrated on sign-in (no silent cross-pollination)");
+  // The course picker shows a one-tap consent prompt; confirm it.
+  await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1500);
+  await pg.locator(".searchbox input").first().click(); await pg.waitForTimeout(500);
+  const promptVisible = await pg.getByText(/saved before signing in/i).first().isVisible().catch(() => false);
+  ok(promptVisible, "B3: an explicit guest→account migration CONSENT prompt is shown");
+  await pg.getByText("Add them", { exact: true }).first().click().catch(() => {});
+  await pg.waitForTimeout(800);
   const acctBucket = await pg.evaluate((id) => localStorage.getItem(`gs:courses:${id}`), A.accountId);
-  ok(acctBucket && /Guest Links/.test(acctBucket), "B3: a guest's course migrates into the account bucket on sign-in");
-  // And it reaches the server (pushed), so it will reach Ann's other devices too.
+  ok(acctBucket && /Guest Links/.test(acctBucket), "B3: on CONSENT, the guest course migrates into the account bucket");
   await pg.waitForTimeout(1500);
   const me = await J(await mf.dispatchFetch(base + "/api/account/me", { headers: authA }));
   ok((me.prefs?.courses || []).some((c) => c.name === "Guest Links"), "B3: the migrated guest course is pushed to the account (reaches other devices)");
+  await ctx.close();
+}
+
+// 4) CONCURRENT cross-device change — two devices favorite different courses; both survive the merge (last
+// write doesn't clobber the other's favorite).
+{
+  const authAx = { "x-account-id": A.accountId, "x-account-secret": A.secret };
+  // Device A1 pushes a favorite; device A2 (stale base) pushes a different favorite. syncDown merges by union.
+  await put("/api/account/prefs", { courses: [{ id: "x1", name: "Alpha GC", fav: true, played: 10 }] }, authAx);
+  await put("/api/account/prefs", { courses: [{ id: "x1", name: "Alpha GC", fav: true, played: 10 }, { id: "x2", name: "Beta GC", fav: true, played: 20 }] }, authAx);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  await ctx.addInitScript((a) => { localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem(`gs:courses:${a.id}`, JSON.stringify([{ id: "x3", name: "Gamma GC", fav: true, played: 30 }])); }, { id: A.accountId, secret: A.secret, name: "Ann", username: "sync_ann" });
+  const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(3000);
+  const merged = await pg.evaluate((id) => localStorage.getItem(`gs:courses:${id}`) || "", A.accountId);
+  ok(/Alpha GC/.test(merged) && /Beta GC/.test(merged) && /Gamma GC/.test(merged), "B3: concurrent cross-device favorite changes MERGE by union (no clobber)");
   await ctx.close();
 }
 

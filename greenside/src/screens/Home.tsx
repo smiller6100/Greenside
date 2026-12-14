@@ -20,12 +20,24 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
+// B3 (basic scorecard integrity) — flag implausible pars (e.g. a par-3 scanned as a par-5) and an unusual
+// total par, so a data error is obvious and one tap from a fix. Does NOT auto-correct or fabricate — it only
+// surfaces the anomaly for the golfer (or, later, an authorized course manager) to verify. Comprehensive
+// cross-source QA/QC is a committed B4 / Package C deliverable (see docs/GSS_COURSE_DATA_QA.md).
+function parReport(course: any[]): { bad: { num: number; par: number }[]; totalNote: string } {
+  const bad = course.map((h: any) => ({ num: h.num, par: Number(h.par) || 0 })).filter((h) => h.par < 3 || h.par > 6);
+  const total = course.reduce((s: number, h: any) => s + (Number(h.par) || 0), 0);
+  const n = course.length; let totalNote = "";
+  if (n === 18 && (total < 66 || total > 76)) totalNote = `Total par ${total} is unusual for 18 holes (typically 68–73) — double-check the pars.`;
+  else if (n === 9 && (total < 32 || total > 38)) totalNote = `Total par ${total} is unusual for 9 holes (typically 34–37) — double-check the pars.`;
+  return { bad, totalNote };
+}
 import { getAccount, syncDown, deleteRound, pushPrefs } from "../lib/account";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
-import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav } from "../lib/courses";
-import { Star } from "lucide-react";
+import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
+import { Star, QrCode } from "lucide-react";
 
 const VERSION = "v168";
 
@@ -90,6 +102,7 @@ export default function Home() {
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
+  const inviteOnStartRef = useRef(false);   // B3 — set when the host starts via "Start & invite" (opens the invite sheet on the round)
   const [recent, setRecent] = useState<{ name: string; hcp: any }[]>([]);
   type QState = "idle" | "locating" | "found" | "none" | "denied" | "error";
   const [qState, setQState] = useState<QState>("idle");
@@ -188,7 +201,7 @@ export default function Home() {
   const [loaded, setLoaded] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [course, setCourse] = useState<Hole[]>(DEFAULT_COURSE);
-  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[] }[]>([]);
+  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null }[]>([]);
   const [teeName, setTeeName] = useState("");
   const [playNine, setPlayNine] = useState<"18" | "front" | "back">("18"); // B3 — front/back/full-18 play
   useEffect(() => { if (course.length !== 18) setPlayNine("18"); }, [course.length]); // reset when a new course loads/clears
@@ -295,7 +308,7 @@ export default function Home() {
         return;
       }
       const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-      const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+      const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
       const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
       setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
       setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
@@ -339,7 +352,7 @@ export default function Home() {
           if (!nameTouched && data.name) setRoundName(data.name);
         } else {
         const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
         const base = holes.length ? holes : DEFAULT_COURSE;
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
@@ -539,6 +552,10 @@ export default function Home() {
       course: playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
       tees: playedTees, defaultTee: loaded ? teeName : "",
+      // B3 — the selected tee's published COURSE RATING / SLOPE travel with the round (for a future
+      // rating-based handicap). NEVER attach the full-18 rating/slope to a front/back-9 round — a 9-hole
+      // course rating is a separate published value we don't have, so a 9-hole round carries none.
+      rating: range ? null : (selTee?.rating ?? null), slope: range ? null : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
       players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}) })),
     };
@@ -568,6 +585,10 @@ export default function Home() {
     try {
       const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const { code, adminToken } = await r.json();
+      // B3 — invite-at-setup: if the host chose to invite, the round opens its invite sheet (QR + code + link)
+      // first thing, so partners can join (via the tested QR/code journey) as part of starting the round.
+      if (inviteOnStartRef.current && !payload.outing) { try { sessionStorage.setItem("gs:inviteOnOpen", code); } catch { /* */ } }
+      inviteOnStartRef.current = false;
       saveProfileFromPayload(payload);
       // B3 — a real course the golfer actually started gets bumped as most-recently-played (one-tap re-pick).
       if (payload.courseName) recordCourse({ name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
@@ -710,6 +731,21 @@ export default function Home() {
                   )}
                   {searchOpen && !query.trim() && !results.length && (
                     <div className="nearby">
+                      {(() => {
+                        // B3 — EXPLICIT guest→account course migration consent (never automatic): ask once
+                        // before folding courses saved before sign-in into this account.
+                        void favTick; if (!signedIn) return null;
+                        const cand = guestCourseCandidates();
+                        return cand.length > 0 ? (
+                          <div className="migbanner">
+                            <span className="migbanner-t">Add {cand.length} course{cand.length > 1 ? "s" : ""} you saved before signing in to your account?</span>
+                            <div className="migbanner-b">
+                              <button className="migyes" onClick={() => { confirmGuestCourseMigration(); setFavTick((n) => n + 1); }}>Add them</button>
+                              <button className="migno" onClick={() => { dismissGuestCourseMigration(); setFavTick((n) => n + 1); }}>No thanks</button>
+                            </div>
+                          </div>
+                        ) : null;
+                      })()}
                       {(() => { void favTick; const favs = favCourses(); return favs.length > 0 && (
                         <>
                           <div className="nearby-h">Favorites</div>
@@ -781,6 +817,15 @@ export default function Home() {
                     <div className="cc-info">
                       <input className="cc-nameinput" value={courseName} onChange={(e) => setCourseName(e.target.value)} placeholder="Course name" />
                       <div className="cc-meta">{course.length} holes · Par {parTotal}{teeName ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
+                      {(selTee?.rating != null || selTee?.slope != null) && (
+                        // B3 — surface the published COURSE RATING / SLOPE for the selected tee. These are the
+                        // full-18 figures; for a front/back-9 round we say so rather than halving them (a 9-hole
+                        // course rating is a separate published value we don't fabricate).
+                        <div className="cc-meta cc-rs">
+                          {selTee?.rating != null ? `CR ${selTee.rating}` : ""}{selTee?.rating != null && selTee?.slope != null ? " · " : ""}{selTee?.slope != null ? `Slope ${selTee.slope}` : ""}
+                          {playNine !== "18" && course.length === 18 ? <em> · 18-hole rating (playing 9)</em> : null}
+                        </div>
+                      )}
                       {!scanned && courseSrc?.source === "golfcore" && (
                         <div className="cc-meta" style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
                           Scorecard from {courseSrc.url ? <a href={courseSrc.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>GolfCore</a> : "GolfCore"}
@@ -827,6 +872,19 @@ export default function Home() {
                   </button>
                   {editing && (
                     <div className="cardgrid">
+                      {(() => {
+                        const pr = parReport(course);
+                        if (!pr.bad.length && !pr.totalNote) return null;
+                        return (
+                          <div className="si-check bad">
+                            <div className="si-check-h"><AlertTriangle size={14} /> Par looks off — please verify</div>
+                            {pr.bad.map((h, i) => (
+                              <div key={i} className="si-check-line">Hole {h.num}: par {h.par} is unusual — fix it below if the card differs.</div>
+                            ))}
+                            {pr.totalNote && <div className="si-check-line">{pr.totalNote}</div>}
+                          </div>
+                        );
+                      })()}
                       {(() => {
                         const issues = siReport(course);
                         if (!issues.length) return <div className="si-check ok"><Check size={14} /> Stroke index complete — every rank is there once.</div>;
@@ -941,6 +999,11 @@ export default function Home() {
                 ) : null;
               })()}
               {players.length < cap && <button className="addp" onClick={addP}><Plus size={15} strokeWidth={2.4} /> Add player</button>}
+              {!outing && (
+                <button className="invitebtn" onClick={() => { inviteOnStartRef.current = true; onCreatePress(); }}>
+                  <QrCode size={15} /> Start &amp; invite others by QR / code
+                </button>
+              )}
             </div>
             )}
 

@@ -364,3 +364,23 @@ defined and recorded with each result; revise upward when evidence establishes a
   audit are demonstrated, but **physical-device validation and a real-course pilot remain the open
   acceptance requirements** before 4/5, and all GSS ratings stay capped below 5 pending that pilot.
   Shotgun starts, tee sheets, flights and divisions remain outstanding; payments remain separate/deferred.
+
+---
+
+## Course Intelligence & completed-round import — benchmark (committed, DESIGN ONLY, not built)
+
+Per-capability targets for the owner-committed capabilities (`docs/GSS_COURSE_INTELLIGENCE.md`,
+`docs/GSS_ROUND_IMPORT.md`, `docs/GSS_COURSE_DATA_QA.md`). "GSS now" is **0 (design only)**; each benchmarked
+independently (parity-or-better, no averaging). Not built; no parity claimed until a phase is authorized.
+
+| Capability | GSS now | Target | Benchmark |
+|---|---|---|---|
+| Live pace-of-play / bottleneck ops | 0 (design) | 3 | **Tagmarshal** (GPS tags on bags/carts, real-time bottleneck alerts, 360° coverage, ranger + clubhouse/TV views — golf.com, thegolfwire, verified 2026-12-14) |
+| Historical pace analytics (9 vs 18, per-hole, trends) | 0 (design) | 3 | Tagmarshal historical dashboards [verified 2026-12-14] |
+| Hole/course performance (score dist, difficulty, FIR/GIR/putts) | 0 (design) | 3 | 18Birdies/TheGrint/Arccos-style analytics [UNVERIFIED detail] |
+| Course-manager analytics dashboard (filters, drill-down, export) | 0 (design) | 3 | Golf Genius / Tagmarshal operator dashboards [verified 2026-12-14] |
+| Course-data QA/QC (provenance, cross-source, discrepancy, audit) | 0 (design; B3 basic par/SI) | 3 | GHIN/USGA course DB, GolfCore/GolfCourseAPI data quality [UNVERIFIED detail] |
+| Completed paper-scorecard import (OCR, multiplayer claim, dedupe) | 0 (design) | 3 | 18Birdies/TheGrint scorecard scan; GHIN manual entry [UNVERIFIED detail] |
+
+GSS differentiator for Course Intelligence: **phone-GPS + existing scoring, no hardware tags** — lower cost,
+consent-gated — vs Tagmarshal's tag/cart hardware model. Dated hands-on competitor validation is an open gate.

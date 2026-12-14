@@ -3,7 +3,7 @@
 // the golfer chooses to create or link an account.
 
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
-import { applyRemoteCourses, migrateGuestCourses, setCoursePusher } from "./courses";
+import { applyRemoteCourses, setCoursePusher } from "./courses";
 
 // B3 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
 // partners). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
@@ -28,7 +28,10 @@ export function getAccount(): Account | null {
 // setAccount marks a session BOUNDARY (login/switch) and bumps the generation. A plain profile-field update
 // that is NOT a session change (e.g. a synced display-name) uses writeAccount, which does not bump.
 function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); } catch { /* */ } }
-export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); try { migrateGuestCourses(); } catch { /* */ } }
+// Note: guest courses are NOT auto-migrated on sign-in (that could fold a shared device's guest favorites
+// into whoever signs in). Migration is EXPLICIT — the golfer confirms it (see guestCourseCandidates /
+// confirmGuestCourseMigration, surfaced as a one-tap prompt in the course picker).
+export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while

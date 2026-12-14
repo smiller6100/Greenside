@@ -65,14 +65,25 @@ export function applyRemoteCourses(remote: any[]): void {
   writeTo(key, mergeLists(readFrom(key), remote.filter((c) => c && c.name)));
 }
 
-// On sign-in, fold the guest bucket into the new account bucket, then push. Safe guest→account migration.
-export function migrateGuestCourses(): void {
+// EXPLICIT guest→account migration (consent-based — never automatic on sign-in). guestCourseCandidates lists
+// the guest-bucket courses the signed-in golfer has NOT already got on their account, so the UI can ask once
+// before folding another session's courses into this account.
+export function guestCourseCandidates(): SavedCourse[] {
+  const id = currentAcctId(); if (!id) return [];
+  const have = new Set(readFrom(keyFor(id)).map((c) => courseKey(c)));
+  return readFrom(GUEST_KEY).filter((c) => c && c.name && !have.has(courseKey(c)));
+}
+// Fold the guest bucket into the account bucket and push — only when the golfer has confirmed. The guest
+// bucket is then cleared so the prompt doesn't reappear and the courses don't leak to the next signed-in user.
+export function confirmGuestCourseMigration(): void {
   const id = currentAcctId(); if (!id) return;
   const guest = readFrom(GUEST_KEY); if (!guest.length) return;
-  const key = keyFor(id);
-  writeTo(key, mergeLists(readFrom(key), guest));
+  writeTo(keyFor(id), mergeLists(readFrom(keyFor(id)), guest));
+  writeTo(GUEST_KEY, []);
   scheduleAccountPush();
 }
+// The golfer declined — forget the guest courses so we never ask again or leak them to this account.
+export function dismissGuestCourseMigration(): void { writeTo(GUEST_KEY, []); }
 // A stable key for a course even when it has no catalog id (scanned / unmapped): name + where, lowercased.
 export function courseKey(c: { id?: string | null; name?: string; where?: string }): string {
   if (c.id) return String(c.id);

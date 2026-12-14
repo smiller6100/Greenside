@@ -209,6 +209,16 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   }, [state]);
   const [copied, setCopied] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // B3 — invite-at-setup: when a round is started from the setup form with "invite others", open the invite
+  // sheet (QR + code + link) first thing, so inviting is part of starting the round.
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteFlag = useRef(false);
+  useEffect(() => {
+    if (state && !inviteFlag.current && sessionStorage.getItem("gs:inviteOnOpen") === code) {
+      inviteFlag.current = true; sessionStorage.removeItem("gs:inviteOnOpen");
+      if (!state.outing) setInviteOpen(true);
+    }
+  }, [state]);
   // self-join (outings)
   const [joinName, setJoinName] = useState("");
   const [joinHcp, setJoinHcp] = useState("12");
@@ -1722,6 +1732,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           </div></div>
         )}
 
+        {inviteOpen && !state.outing && (
+          <div className="modal"><div className="sheet">
+            <h3>Invite your group</h3>
+            <p>Partners scan this (or use the code) to join and score on the same card — no sign-in needed.</p>
+            <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
+              <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
+            </div>
+            <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
+            <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share join link</button>
+            <button className="primary" onClick={() => setInviteOpen(false)} style={{ marginTop: 10 }}>Start scoring</button>
+          </div></div>
+        )}
         {leaving && (
           <div className="modal"><div className="sheet">
             <h3>{roundTitle}</h3>

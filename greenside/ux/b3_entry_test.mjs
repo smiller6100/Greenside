@@ -30,6 +30,9 @@ await ctx.addInitScript(() => {
     { id: "c_fav", name: "Pine Valley GC", where: "Clementon, NJ", fav: true, played: 2000 },
     { id: "c_rec", name: "Harbor Links", where: "Port Washington, NY", played: 1000 },
   ]));
+  // A returning golfer with a handicap — so the intelligent default is Net (first-timers without a handicap
+  // default to Gross; that path is covered in b3_selection_test).
+  localStorage.setItem("gs:hcpSeed", JSON.stringify({ index: 12, enteredAt: Date.now(), source: "entered" }));
 });
 const pg = await ctx.newPage();
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1200);
@@ -73,6 +76,22 @@ const code = (startedUrl.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "";
 const qr = pg.locator(".rd-qr svg").first();
 const qrVisible = await qr.isVisible().catch(() => false);
 ok(qrVisible, "B3: the share sheet shows a join QR for the casual round");
+
+// --- Invite-at-setup: "Start & invite" opens the invite sheet on the new round ---
+{
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx2.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  const pg2 = await ctx2.newPage();
+  await pg2.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg2.waitForTimeout(1200);
+  await pg2.locator(".pname").first().fill("Host");
+  await pg2.getByText("Start & invite", { exact: false }).first().click().catch(() => {});
+  await pg2.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {});
+  await pg2.waitForTimeout(1800);
+  const invHeading = await pg2.getByText("Invite your group", { exact: true }).first().isVisible().catch(() => false);
+  const invQr = await pg2.locator(".rd-qr[data-join-url] svg").first().isVisible().catch(() => false);
+  ok(invHeading && invQr, "B3: starting with \"Start & invite\" opens the invite sheet (QR + code) on the new round");
+  await ctx2.close();
+}
 
 await browser.close();
 console.log(`Package B B-3 golfer-entry journey: ${PASS} passed, ${FAIL} failed`);
