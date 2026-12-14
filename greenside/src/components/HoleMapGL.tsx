@@ -87,6 +87,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // the canvas so the default world view is never shown while the style/tiles load. Set once, never reset —
   // subsequent hole switches re-fit instantly (tiles + WebGL context are reused), so no per-hole flicker.
   const [framed, setFramed] = useState(false);
+  // Honest unavailable/failure states (§2C/§2E): no usable hole geometry at all, or a style/tile/WebGL
+  // failure. Either shows a localized overlay (never world-scale imagery); scoring overlays stay usable.
+  const [unavailable, setUnavailable] = useState(false);
+  const [mapFail, setMapFail] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const fitRef = useRef<{ bounds: maplibregl.LngLatBounds; bearing: number; padding: any } | null>(null);
   const [target, setTarget] = useState<LL | null>(null);
@@ -116,36 +120,56 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const meLL: LL | null = me && okLL([me.lng, me.lat]) ? [me.lng, me.lat] : null;
   // A parent-supplied course center [lat,lon], validated the same way (used only to frame, never to measure).
   const centerLL: LL | null = Array.isArray(center) && center.length >= 2 && okLL([center[1], center[0]]) ? [center[1], center[0]] : null;
-  // Distances are measured from the golfer when we have GPS, otherwise from the tee (or the green
-  // center if the hole has no tee yet). originLL is always a valid point for the readouts below.
-  const originLL: LL = meLL || teeLL || greenCLL || [0, 0];
+  // Distances are measured from a REAL reference only: the golfer's GPS when we have it, otherwise the tee.
+  // Never the green itself (that would read as 0 to the green) and never [0,0]. Null = no valid reference,
+  // so the readouts honestly show "—" instead of a fabricated distance.
+  const originLL: LL | null = meLL || teeLL || null;
 
-  // Front / center / back of the green, relative to the current origin. Null until a green exists.
+  // A stable signature of THIS hole's identity + geometry. The per-hole update keys on this (not just
+  // hole.ref) so an in-place geometry correction with the same ref, OR a different course/layout that
+  // happens to reuse a ref, still forces a full re-frame — previous-hole geometry can never linger.
+  const holeSig = useMemo(
+    () => JSON.stringify([hole.ref, hole.par, hole.tee, hole.greenC, hole.line?.length ?? 0, hole.green?.length ?? 0, (hole.fairways || []).length, (hole.hazards || []).length]),
+    [hole]
+  );
+
+  // Front / center / back of the green, relative to the current origin. Null unless BOTH a green and a
+  // valid measuring origin exist — green-only geometry with no golfer position or tee stays unknown.
   const gd = useMemo(() => {
-    if (!greenCLL) return { front: null as number | null, center: null as number | null, back: null as number | null };
+    const none = { front: null as number | null, center: null as number | null, back: null as number | null };
+    if (!greenCLL || !originLL) return none;
     const center = yds(originLL, greenCLL);
     let front = center, back = center;
     // Endpoint-derived holes only know the green CENTER — don't present the synthetic patch as a
     // measured front/back. Detailed (OSM/surveyed) greens keep their real front/center/back spread.
     if (hole.green && hole.green.length && !hole.derived) {
       let mn = Infinity, mx = -Infinity;
-      for (const v of hole.green) { const d = yds(originLL, toLL(v)); if (d < mn) mn = d; if (d > mx) mx = d; }
-      front = mn; back = mx;
+      for (const v of hole.green) { const vl = toLL(v); if (!okLL(vl)) continue; const d = yds(originLL, vl); if (d < mn) mn = d; if (d > mx) mx = d; }
+      if (mn !== Infinity) { front = mn; back = mx; }
     }
     return { front, center, back };
-  }, [originLL[0], originLL[1], hole]);
+  }, [originLL?.[0], originLL?.[1], hole]);
 
   // Build the hole's GeoJSON (fairways, green, tees, hazards + the center line of play) for the "hole"
   // source. Rebuilt per hole and pushed via setData — no map teardown.
   const buildHoleFeatures = (): any => {
     const feats: any[] = [];
+    // Drop non-finite/out-of-range vertices and skip degenerate polygons (fewer than 3 valid points), so a
+    // single bad coordinate can't throw off rendering or stretch the map. Returns a closed ring or null.
+    const safeRing = (poly: number[][] | undefined): LL[] | null => {
+      const r = (poly || []).map(toLL).filter(okLL);
+      if (r.length < 3) return null;
+      if (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) r.push(r[0]);
+      return r;
+    };
     const addPolys = (polys: number[][][] | undefined, kind: string) =>
-      (polys || []).forEach((poly) => feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [ring(poly)] } }));
+      (polys || []).forEach((poly) => { const r = safeRing(poly); if (r) feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [r] } }); });
     addPolys(hole.fairways, "fairway");
-    if (hole.green) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [ring(hole.green)] } });
+    if (hole.green) { const r = safeRing(hole.green); if (r) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [r] } }); }
     addPolys(hole.tees, "tee");
-    (hole.hazards || []).forEach((h) => feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [ring(h.poly)] } }));
-    feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: hole.line.map(toLL) } });
+    (hole.hazards || []).forEach((h) => { const r = safeRing(h.poly); if (r) feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [r] } }); });
+    const line = (hole.line || []).map(toLL).filter(okLL);
+    if (line.length >= 2) feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: line } });
     return { type: "FeatureCollection", features: feats };
   };
 
@@ -197,7 +221,18 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     map.addControl(new maplibregl.AttributionControl({ compact: true }));
     // No zoom buttons — pinch to zoom keeps the hole view clean and large.
 
+    // §2E — localized failure handling. A watchdog surfaces a retry if the style never finishes loading
+    // (dead network / tile stall); WebGL context loss shows the same honest overlay and clears when the
+    // context is restored. Scoring stays usable throughout (the dock/chips are React overlays, not WebGL).
+    let loadTimer: any = setTimeout(() => { if (!mapRef.current?.isStyleLoaded()) setMapFail(true); }, 12000);
+    const canvas = map.getCanvas();
+    const onLost = (e: Event) => { e.preventDefault(); setMapFail(true); };
+    const onRestored = () => { setMapFail(false); const fr = fitRef.current; if (fr) map.fitBounds(fr.bounds, { bearing: fr.bearing, padding: fr.padding, maxZoom: 18.5, animate: false }); };
+    canvas.addEventListener("webglcontextlost", onLost as EventListener);
+    canvas.addEventListener("webglcontextrestored", onRestored as EventListener);
+
     map.on("load", () => {
+      clearTimeout(loadTimer); setMapFail(false);
       // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
       map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const fill = (id: string, kind: string, color: string, opacity: number) => {
@@ -233,9 +268,25 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       setReady(true);
     });
 
-    return () => { map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null; };
+    return () => {
+      clearTimeout(loadTimer);
+      canvas.removeEventListener("webglcontextlost", onLost as EventListener);
+      canvas.removeEventListener("webglcontextrestored", onRestored as EventListener);
+      map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // §2E — retry after a failure: clear the overlay and re-frame. If the failure was transient (tile stall,
+  // context restored) the map repaints; the style/tiles re-request on demand. No world-scale flash.
+  const retryMap = () => {
+    setMapFail(false);
+    const map = mapRef.current;
+    if (!map) return;
+    try { map.triggerRepaint(); } catch { /* ignore */ }
+    const fr = fitRef.current;
+    if (fr) map.fitBounds(fr.bounds, { bearing: fr.bearing, padding: fr.padding, maxZoom: 18.5, animate: false });
+  };
 
   // PER-HOLE UPDATE (normal view). Cheap: swap the GeoJSON, re-frame + orient the camera, reposition the
   // aim target. No map teardown, so satellite tiles and the WebGL context are reused between holes.
@@ -244,33 +295,44 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!map || !ready || capture) return;
     (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
 
+    const lw = panelRef.current?.offsetWidth ?? 120;
+    const rw = rightRef.current?.offsetWidth ?? 96;
+    const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
+
     if (greenCLL) {
+      setUnavailable(false);
       // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play (plus the green)
       // rather than the full fairway, so the hole fills the view and never the surrounding neighbourhood.
       const pts: LL[] = [greenCLL];
       if (teeLL) pts.unshift(teeLL);
-      if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
+      if (hole.green) hole.green.forEach((v) => { const vl = toLL(v); if (okLL(vl)) pts.push(vl); });
       const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-      // Pad by the actual panel widths so the hole always centers in the clear gap between them.
-      const lw = panelRef.current?.offsetWidth ?? 120;
-      const rw = rightRef.current?.offsetWidth ?? 96;
-      const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
       const bearing = teeLL ? initialBearing(teeLL, greenCLL) : 0;
       fitRef.current = { bounds, bearing, padding }; // stored so the recenter control can re-fit the hole
       map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
       ensureTarget(greenCLL);
       setTarget(greenCLL);
       setFramed(true);
-    } else {
-      // Unmapped/partial hole with no green: clear any stale target + aim line so nothing carries over.
+    } else if (teeLL) {
+      // Tee-only / partial hole: clear any stale target + aim line, frame on the tee, and REPLACE fitRef so
+      // "Recenter hole" can never snap back to the previous hole's bounds (§2A).
       targetMk.current?.remove(); targetMk.current = null; setTarget(null);
       (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
-      // Still frame on the tee if we have one, so a tee-only hole isn't left at the init camera.
-      if (teeLL) map.jumpTo({ center: teeLL, zoom: 15.5 });
+      const bounds = new maplibregl.LngLatBounds(teeLL, teeLL);
+      fitRef.current = { bounds, bearing: 0, padding };
+      map.jumpTo({ center: teeLL, zoom: 15.5 });
+      setUnavailable(false);
       setFramed(true);
+    } else {
+      // No usable geometry at all: don't leave the previous hole's camera/target behind, and don't expose
+      // world-scale imagery — show the honest unavailable overlay instead (§2C). Scoring still works.
+      targetMk.current?.remove(); targetMk.current = null; setTarget(null);
+      (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+      fitRef.current = null;
+      setUnavailable(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hole.ref, ready, capture]);
+  }, [holeSig, ready, capture]);
 
   // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
   // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two
@@ -308,23 +370,29 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
     return () => { gm.remove(); tm.remove(); greenMk.current = null; teeMk.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, capture, hole.ref]);
+  }, [ready, capture, holeSig]);
 
-  // Keep the aim line and the golfer dot in sync as GPS / target move.
+  // Keep the aim line and the golfer dot in sync as GPS / target move. §2B: the golfer dot tracks the
+  // VALIDATED position (meLL) and is removed when there's no valid current fix, so a stale dot can't linger
+  // on a persistent map after GPS is turned off or lost. The aim line needs a real origin to be meaningful.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     const src = map.getSource("aim") as maplibregl.GeoJSONSource | undefined;
-    if (src && target) src.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [originLL, target] } }] });
-    if (me) {
+    if (src) src.setData(originLL && target
+      ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [originLL, target] } }] }
+      : { type: "FeatureCollection", features: [] });
+    if (meLL) {
       if (!meMk.current) {
         const el = document.createElement("div");
         el.className = "gl-me";
-        meMk.current = new maplibregl.Marker({ element: el }).setLngLat([me.lng, me.lat]).addTo(map);
-      } else meMk.current.setLngLat([me.lng, me.lat]);
+        meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map);
+      } else meMk.current.setLngLat(meLL);
+    } else if (meMk.current) {
+      meMk.current.remove(); meMk.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [originLL[0], originLL[1], target, ready, me]);
+  }, [originLL?.[0], originLL?.[1], target, ready, meLL?.[0], meLL?.[1]]);
 
   // Capture: draw a faint dashed reference line only once BOTH endpoints are confirmed, and mark the
   // active pin so a map tap is unambiguous. Never a verified line of play — just a visual reference.
@@ -367,8 +435,13 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (ends.tee || ends.green) onSaveHole?.(ends);
   };
 
-  const toTarget = target ? yds(originLL, target) : null;
+  const toTarget = target && originLL ? yds(originLL, target) : null;
   const targetToGreen = target && greenCLL ? yds(target, greenCLL) : null;
+  // Honest distance display: "—" when there is no valid reference, never a fabricated number. The caption
+  // says what the distance is measured from (your GPS, the tee), or that there's no reference yet.
+  const dShow = (n: number | null) => (n == null ? "—" : n);
+  const distCap = meLL ? "From you" : teeLL ? "Tee approx." : "No reference yet";
+  const distCapShort = meLL ? "you" : teeLL ? "tee≈" : "—";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = !capture && target != null && targetToGreen != null && targetToGreen > 12;
@@ -403,14 +476,30 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     <div className="glmap">
       <div ref={wrapRef} className="glmap-canvas" />
 
-      {/* Localized loading state — covers the canvas until the first hole is framed, so the default world
-          view is never shown while the satellite style and tiles load. No per-hole flicker (set once). */}
-      {!framed && (
-        <div className="glmap-framing" role="status" aria-live="polite"
-          style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b3d2e", color: "#eafaf1", fontWeight: 600, zIndex: 5 }}>
-          <span className="spin sm" /> Loading hole…
-        </div>
-      )}
+      {/* Localized loading/failure/unavailable states — each covers the canvas so the default world view is
+          never shown. Scoring overlays below stay interactive throughout (they're React, not WebGL). */}
+      {(() => {
+        const base: any = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b3d2e", color: "#eafaf1", fontWeight: 600, textAlign: "center", padding: 20, zIndex: 5 };
+        if (mapFail) return (
+          <div className="glmap-fail" role="alert" style={base}>
+            <span>Couldn’t load the satellite map.</span>
+            <button onClick={retryMap} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid #eafaf1", background: "transparent", color: "#eafaf1", fontWeight: 700, minHeight: 44 }}>Retry</button>
+            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>Scoring still works below.</span>
+          </div>
+        );
+        if (unavailable && !capture) return (
+          <div className="glmap-unavail" role="status" style={base}>
+            <span>This hole isn’t mapped yet.</span>
+            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>You can still score below or on the Full Card.</span>
+          </div>
+        );
+        if (!framed) return (
+          <div className="glmap-framing" role="status" aria-live="polite" style={{ ...base, flexDirection: "row" }}>
+            <span className="spin sm" /> Loading hole…
+          </div>
+        );
+        return null;
+      })()}
 
       {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
       {!capture && (
@@ -442,9 +531,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {cupLayout ? (
         <div className="glmap-panel compact" ref={panelRef} style={capture ? { display: "none" } : undefined}>
           <div className="gpc-dist">
-            <b>{gd.center}</b>
-            <span className="gpc-cap">yds {me ? "you" : "tee≈"}</span>
-            <div className="gpc-bf"><span>B {gd.back}</span><span>F {gd.front}</span></div>
+            <b>{dShow(gd.center)}</b>
+            <span className="gpc-cap">yds {distCapShort}</span>
+            <div className="gpc-bf"><span>B {dShow(gd.back)}</span><span>F {dShow(gd.front)}</span></div>
           </div>
           <div className="gpc-tools">
             {gps && (
@@ -467,10 +556,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           block. Total sits upper-right; score/fairway/putts live in the full-width bottom dock. */}
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
-          <div className="dist-row"><span>B</span><b>{gd.back}</b></div>
-          <div className="dist-row hi"><span>C</span><b>{gd.center}</b></div>
-          <div className="dist-row"><span>F</span><b>{gd.front}</b></div>
-          <div className="dist-cap">{me ? "From you" : "Tee approx."}</div>
+          <div className="dist-row"><span>B</span><b>{dShow(gd.back)}</b></div>
+          <div className="dist-row hi"><span>C</span><b>{dShow(gd.center)}</b></div>
+          <div className="dist-row"><span>F</span><b>{dShow(gd.front)}</b></div>
+          <div className="dist-cap">{distCap}</div>
         </div>
         {rec && rec.club && (
           <div className="gp-club">
