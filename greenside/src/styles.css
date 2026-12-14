@@ -1192,13 +1192,15 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gm-navmid span { font-size: 10px; opacity: 0.82; white-space: nowrap; }
 
 /* LEFT: one caddie panel, cleanly sectioned (distances · tracking · score). */
+/* §2 — a NARROW distance/scoring panel anchored upper-left (was a wide, vertically-centered panel that ate
+   horizontal space). Target ~112px on mobile so the playable hole dominates. */
 .glmap-panel {
-  position: absolute; left: 10px; top: 50%; transform: translateY(-50%); z-index: 3;
-  pointer-events: auto; width: max-content; max-width: 48%;
+  position: absolute; left: 10px; top: calc(54px + env(safe-area-inset-top, 0px)); z-index: 3;
+  pointer-events: auto; width: 112px; max-width: 42%;
   background: rgba(16,24,18,0.82); backdrop-filter: blur(7px); color: #fff;
-  border-radius: 16px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,0.32);
+  border-radius: 14px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,0.32);
 }
-.gp-dist { padding: 7px 10px 6px; display: flex; flex-direction: column; gap: 0; min-width: 112px; }
+.gp-dist { padding: 7px 9px 6px; display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dist-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
 .dist-row > span { font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: rgba(255,255,255,0.52); }
 .dist-row > b { font-size: 19px; font-weight: 700; line-height: 1.22; font-variant-numeric: tabular-nums; color: rgba(255,255,255,0.92); }

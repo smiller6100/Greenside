@@ -114,11 +114,18 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Build the map once per hole.
   useEffect(() => {
     if (!wrapRef.current) return;
+    // ROOT-CAUSE FIX (satellite "whole world" flash): initialize the camera with VALID hole coordinates at
+    // creation, so the map never renders the default world view (center [0,0], zoom 0) while the style/tiles
+    // load or when bounds are momentarily unavailable. Order of preference: the golfer's GPS, the green, the
+    // tee, then the course center passed by the parent. Only if none exist do we leave MapLibre's default.
+    const initCenter: LL | null = me ? [me.lng, me.lat]
+      : (greenCLL || teeLL || (Array.isArray(center) && center.length >= 2 ? [center[1], center[0]] as LL : null));
     const map = new maplibregl.Map({
       container: wrapRef.current,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
+      ...(initCenter ? { center: initCenter, zoom: 15.5 } : {}),
       style: {
         version: 8,
         sources: {
@@ -198,22 +205,24 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           if (capActiveRef.current === "tee") { tm.setLngLat(e.lngLat); tEl.classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
           else { gm.setLngLat(e.lngLat); gEl.classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
         });
-      } else {
+      } else if (greenCLL) {
         // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
-        // (plus the green itself) rather than the full fairway, so the hole fills the view.
-        const pts: LL[] = [greenCLL!];
+        // (plus the green itself) rather than the full fairway, so the hole fills the view — and never the
+        // surrounding neighbourhood. Guarded by `greenCLL` so an unmapped hole can't fit to invalid bounds
+        // (which would snap the camera to the world); the valid init camera stays instead.
+        const pts: LL[] = [greenCLL];
         if (teeLL) pts.unshift(teeLL);
         if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
         const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
         // Pad by the actual panel widths so the hole always centers in the clear gap between them.
-        const lw = panelRef.current?.offsetWidth ?? 150;
-        const rw = rightRef.current?.offsetWidth ?? 110;
-        map.fitBounds(bounds, { bearing: teeLL ? initialBearing(teeLL, greenCLL!) : 0, padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
+        const lw = panelRef.current?.offsetWidth ?? 120;
+        const rw = rightRef.current?.offsetWidth ?? 96;
+        map.fitBounds(bounds, { bearing: teeLL ? initialBearing(teeLL, greenCLL) : 0, padding: { top: 54, bottom: 150, left: lw + 10, right: rw + 10 }, maxZoom: 18.5, animate: false });
 
         // Draggable target, starting at the green center. Tap anywhere to move it too.
-        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL!).addTo(map);
+        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
         targetMk.current = t;
-        setTarget(greenCLL!);
+        setTarget(greenCLL);
         const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
         t.on("drag", sync); t.on("dragend", sync);
         map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
