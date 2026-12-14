@@ -63,6 +63,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const cellBasis = (kind: string, player: string, hole: number, key?: string, group?: string): number => {
     try { const ck = outbox.cellKeyFor(kind, player, hole, key, group); return Number((stateRef.current as any)?.cellMeta?.[ck]?.rev) || 0; } catch { return 0; }
   };
+  // Correction 3 — the AUTHORITATIVE revision THIS device's own op produced for a cell, taken from the
+  // applied/dup opAck (which carries the resulting {cellKey, rev}). Unlike cellBasis (which drifts upward as
+  // OTHER devices edit the cell), this is a snapshot of the revision our originating op created, so undo can be
+  // bound to the op it is actually undoing — never to a newer authoritative edit that landed since.
+  const ackedRevRef = useRef<Record<string, number>>({});
+  const cellAckedRev = (kind: string, player: string, hole: number, key?: string, group?: string): number => {
+    try { const ck = outbox.cellKeyFor(kind, player, hole, key, group); return Number(ackedRevRef.current[ck]) || 0; } catch { return 0; }
+  };
   const [missing, setMissing] = useState(false);
   const [positions, setPositions] = useState<Record<string, { lat: number; lng: number; acc?: number; ts: number }>>({});
   const wsRef = useRef<WebSocket | null>(null);
@@ -183,7 +191,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // error) can never succeed, so flag it for discard rather than leaving it to replay forever as "Saving".
           // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued and is
           // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
           else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
@@ -278,13 +286,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
 
   // The one durable scoring entry point: persist to the outbox FIRST, then echo optimistically, then send if
   // connected. A storage failure is surfaced (never presented as saved). Idempotent + revision-gated server-side.
-  const sendOp = useCallback(async (kind: outbox.OutboxEntry["kind"], player: string, hole: number, value: any, key?: string, group?: string) => {
+  const sendOp = useCallback(async (kind: outbox.OutboxEntry["kind"], player: string, hole: number, value: any, key?: string, group?: string, explicitBasis?: number) => {
     // Echo optimistically FIRST so rapid +/- taps always reflect the latest intended value immediately
-    // (B1-C07), then persist atomically. basis = the authoritative server rev last seen for this cell (B1-C04).
+    // (B1-C07), then persist atomically. basis = the authoritative server rev last seen for this cell (B1-C04),
+    // UNLESS an explicit basis is given (Correction 3 undo): a basis-gated op conflicts if the cell has since
+    // advanced past that revision, so an undo carrying its originating op's acked rev can never silently
+    // overwrite a newer authoritative edit — it conflicts and enters the normal Keep-mine/Use-theirs recovery.
     applyOptimistic(kind, player, hole, value, key, group);
     const env = String((stateRef.current as any)?.env || "prod");
     const authId = authIdOf();
-    const basis = cellBasis(kind, player, hole, key, group);
+    const basis = explicitBasis != null ? explicitBasis : cellBasis(kind, player, hole, key, group);
     try {
       const op = await outbox.enqueueOp({ code, env, scorer: devRef.current, authId, kind, player, hole, value, key, group, basis });  // atomic persist-on-commit
       storageErrRef.current = false;
@@ -298,6 +309,10 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
 
   const sendScore = useCallback((playerId: string, hole: number, strokes: number) => { void sendOp("score", playerId, hole, strokes); }, [sendOp]);
   const sendClear = useCallback((playerId: string, hole: number) => { void sendOp("clear", playerId, hole, null); }, [sendOp]);
+  // Correction 3 — an undo carries the EXPLICIT expected revision of the op it reverses (the acked rev of the
+  // originating edit), so the server accepts it only while the cell is still at that revision; an intervening
+  // authoritative correction (even back to the same value) advances the rev and makes the undo conflict.
+  const sendUndo = useCallback((kind: outbox.OutboxEntry["kind"], player: string, hole: number, value: any, expectedRev: number, key?: string, group?: string) => { void sendOp(kind, player, hole, value, key, group, Number(expectedRev) || 0); }, [sendOp]);
 
   // B1-C07/D01 — actionable conflict recovery, DURABLE. "Keep mine": persist the replacement edit FIRST
   // (atomic enqueue), and only drop the old conflict record once the replacement is durably stored — so a
@@ -456,5 +471,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis };
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

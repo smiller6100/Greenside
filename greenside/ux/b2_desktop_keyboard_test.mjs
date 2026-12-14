@@ -92,6 +92,37 @@ const after = await selfVal(pg);
 const typed = await pg.evaluate(() => { const v = document.getElementById("__kbtest")?.value || ""; document.getElementById("__kbtest")?.remove(); return v; });
 ok(after === before && typed === "3", `C: scoring keys are ignored while a text field is focused (score stayed ${before}; field received '${typed}')`);
 
+// (5) Correction 2 — rapid score entry followed IMMEDIATELY by hole navigation must land the score on the
+// hole it was typed for, never bleed onto the hole navigated to.
+const scoreAt = async (hole) => { // navigate to a hole then read my score
+  for (let i = 0; i < 24; i++) { const c = await curHole(pg); if (c === hole) break; await pg.keyboard.press(c < hole ? "BracketRight" : "BracketLeft"); await pg.waitForTimeout(120); }
+  await pg.waitForTimeout(150); return { val: await selfVal(pg), has: await selfHas(pg) };
+};
+// go to hole 3, make sure it's empty, type 6 then immediately jump to hole 4 before the commit window elapses
+await scoreAt(3);
+await pg.keyboard.press("Backspace"); await pg.waitForTimeout(300);
+await pg.keyboard.press("Digit6"); await pg.keyboard.press("BracketRight"); // nav immediately after the digit
+await pg.waitForTimeout(800);
+const h4 = await scoreAt(4); const h3 = await scoreAt(3);
+ok(h3.val === "6" && !h4.has, `C: a score typed then immediately followed by hole-nav lands on its OWN hole (hole3=${h3.val}, hole4 empty=${!h4.has})`);
+
+// (6) Correction 2 — activation keys (Enter) reach a focused control instead of being hijacked.
+await pg.getByText("Full Card", { exact: true }).first().focus().catch(() => {});
+await pg.keyboard.press("Enter"); await pg.waitForTimeout(500);
+const onFullCard = await pg.evaluate(() => /Full Card/i.test(document.querySelector(".seg-btn.on")?.textContent || ""));
+ok(onFullCard, "C: Enter activates a focused control (Full Card tab) rather than being captured by the keyboard map");
+await pg.getByText("Hole", { exact: true }).first().click().catch(() => {}); await pg.waitForTimeout(500);
+
+// (7) Correction 2 — keys do nothing on the Leaderboard tab (not the scoring Hole view).
+const h1score = await scoreAt(1);
+if (!h1score.has) { await pg.locator(".hnum").first().click().catch(() => {}); await pg.keyboard.press("Digit5"); await pg.waitForTimeout(400); }
+const known = (await scoreAt(1)).val;
+await pg.getByText("Leaderboard", { exact: true }).last().click().catch(() => {}); await pg.waitForTimeout(500);
+await pg.keyboard.press("Digit9"); await pg.waitForTimeout(400);   // should be ignored on the board tab
+await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {}); await pg.waitForTimeout(600);
+const afterBoard = (await scoreAt(1)).val;
+ok(afterBoard === known, `C: scoring keys are ignored on the Leaderboard tab (hole1 stayed ${known}, got ${afterBoard})`);
+
 await dctx.close();
 
 // ---------- MOBILE: single column + no desktop key hint ----------

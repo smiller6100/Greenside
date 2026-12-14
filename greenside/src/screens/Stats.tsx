@@ -3,6 +3,7 @@ import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
 import { eligibleForIndividualStats, eligibleForHandicapInput, historyForDisplay } from "../lib/history";
 import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
+import { pendingRoundCodes } from "../lib/outbox";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -97,11 +98,25 @@ export default function Stats() {
   // (scramble/team-ball are participation only and never fabricate an individual gross/FIR/GIR/putts/
   // differential). `played` counts all visible participation for the empty-state wording.
   const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, [dataRev]);
-  const eligible = useMemo(() => eligibleForIndividualStats(rawRounds, "prod"), [rawRounds]);
+  // Correction 1 (part 2) — a round whose scores have NOT yet reached the authoritative GolfRound (un-sent
+  // outbox ops still pending, e.g. finished offline and not yet reconciled) is NOT promoted to eligible
+  // statistics or the handicap input: its gross isn't authoritative-confirmed yet. The app-level reconciler
+  // flushes it in the background; once settled it drops out of this set and counts normally. Polled so the
+  // screen updates live as reconciliation completes.
+  const [unsyncedCodes, setUnsyncedCodes] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let alive = true;
+    const scan = async () => { try { const rows = await pendingRoundCodes(); if (alive) setUnsyncedCodes(new Set(rows.map((r) => String(r.code)))); } catch { /* best-effort */ } };
+    scan(); const iv = setInterval(scan, 4000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [dataRev]);
+  const settled = useMemo(() => rawRounds.filter((r: any) => !unsyncedCodes.has(String(r.code))), [rawRounds, unsyncedCodes]);
+  const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
-  // Handicap uses the STRICTER eligible set (complete individual rounds only) — the shared contract.
-  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligibleForHandicapInput(rawRounds, "prod"))), [rawRounds]);
+  // Handicap uses the STRICTER eligible set (complete individual rounds only) — the shared contract — and the
+  // same settled-only gate, so an unconfirmed offline-finished round never shifts the index until it syncs.
+  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligibleForHandicapInput(settled, "prod"))), [settled]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
   const clubs = useMemo(() => {

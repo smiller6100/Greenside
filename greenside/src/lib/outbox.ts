@@ -173,6 +173,24 @@ export async function pendingCount(code: string, authId: string): Promise<number
   return (await pending(code, authId)).length;
 }
 
+// Correction 1 — every (round, identity) that still has UN-SENT ops (not acked, not a conflict awaiting the
+// golfer, not terminally rejected). Used by the app-level reconciler to flush a round's durable outbox to the
+// authoritative GolfRound after the golfer has left/finished it, WITHOUT reopening it manually. Conflicts and
+// rejections are excluded here (they need the golfer and are surfaced in History/Stats, never auto-promoted).
+export async function pendingRoundCodes(): Promise<{ code: string; authId: string }[]> {
+  return backend.tx("readonly", async (s) => {
+    const seen = new Set<string>(); const out: { code: string; authId: string }[] = [];
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId) {
+        const k = e.code + "|" + e.authId;
+        if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId) }); }
+      }
+    }
+    return out;
+  });
+}
+
 // Terminally-rejected ops for this round AND identity (Obligation 3 — surfaced for discard; never replayed).
 export async function rejections(code: string, authId: string): Promise<OutboxEntry[]> {
   if (!authId) return [];

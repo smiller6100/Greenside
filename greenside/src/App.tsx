@@ -12,6 +12,7 @@ import PublicSignup from "./screens/PublicSignup";
 import GroupCheckin from "./screens/GroupCheckin";
 import JoinOuting from "./screens/JoinOuting";
 import History from "./screens/History";
+import PendingReconciler from "./components/PendingReconciler";
 
 function parseHash(): { code: string; group: string | null } | null {
   const m = location.hash.match(/#\/r\/([A-Za-z0-9]+)(?:-(\d{1,2}))?/);
@@ -53,16 +54,22 @@ export default function App() {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
     }
   }, [route, dash, club, stats, profile, leagues]);
-  if (hist) return <History key={hash} />;
-  if (join) return <JoinOuting key={hash} />;
-  if (gci) return <GroupCheckin key={hash} />;
-  if (signup) return <PublicSignup key={hash} />;
-  if (org) return <CourseMgmt />;
-  if (cup) return <Cup />;
-  if (profile) return <Profile />;
-  if (leagues) return <Leagues />;
-  if (stats) return <Stats />;
-  if (club) return <Clubhouse />;
-  if (dash) return <OutingDash />;
-  return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
+  const screen = (() => {
+    if (hist) return <History key={hash} />;
+    if (join) return <JoinOuting key={hash} />;
+    if (gci) return <GroupCheckin key={hash} />;
+    if (signup) return <PublicSignup key={hash} />;
+    if (org) return <CourseMgmt />;
+    if (cup) return <Cup />;
+    if (profile) return <Profile />;
+    if (leagues) return <Leagues />;
+    if (stats) return <Stats />;
+    if (club) return <Clubhouse />;
+    if (dash) return <OutingDash />;
+    return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
+  })();
+  // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound
+  // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
+  // is excluded here to avoid a duplicate connection.
+  return <>{screen}<PendingReconciler currentCode={route?.code} /></>;
 }

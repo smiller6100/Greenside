@@ -38,7 +38,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -76,31 +76,43 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // state; it reads the live hole/round through kbRef (refreshed every full render). The visible hint below
   // the cards documents the map for desktop users.
   const kbRef = useRef<any>(null);
-  const kbBufRef = useRef<{ digits: string; t: ReturnType<typeof setTimeout> | null }>({ digits: "", t: null });
+  // The digit buffer captures its full target (round, subject, hole) at the FIRST keystroke (Correction 2),
+  // so a delayed multi-digit commit always lands on the hole/golfer it was typed for — never redirected by a
+  // hole change, player switch or view change during the commit window.
+  const kbBufRef = useRef<{ digits: string; t: ReturnType<typeof setTimeout> | null; ctx: any }>({ digits: "", t: null, ctx: null });
   useEffect(() => {
     const commit = () => {
-      const s = kbRef.current; const b = kbBufRef.current;
+      const b = kbBufRef.current;
       if (b.t) { clearTimeout(b.t); b.t = null; }
-      const n = parseInt(b.digits, 10); b.digits = "";
-      if (!s || !Number.isFinite(n) || n < 1) return;
-      const v = Math.max(1, Math.min(30, n));
-      if (s.scramble) sendTeamScore(s.g, s.holeNum, v); else if (s.me) sendScore(s.me, s.holeNum, v);
+      const n = parseInt(b.digits, 10); const ctx = b.ctx; b.digits = ""; b.ctx = null;
+      if (!ctx || !Number.isFinite(n) || n < 1) return;
+      const v = Math.max(1, Math.min(30, n));            // keyboard entry stays in the 1–30 scoring range
+      if (ctx.scramble) sendTeamScore(ctx.g, ctx.holeNum, v); else if (ctx.me) sendScore(ctx.me, ctx.holeNum, v);
     };
+    const cancelBuffer = () => { const b = kbBufRef.current; if (b.t) { clearTimeout(b.t); b.t = null; } b.digits = ""; b.ctx = null; };
     const onKey = (e: KeyboardEvent) => {
       const s = kbRef.current;
-      if (!s || s.scView !== "hole" || (!s.scramble && !s.me)) return;
+      // Only on the scoring Hole view of this round, with a scoring subject; never on the Leaderboard tab,
+      // the Full Card / Games sub-views, or any other screen.
+      if (!s || s.tab !== "score" || s.scView !== "hole" || (!s.scramble && !s.me)) { cancelBuffer(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const el = document.activeElement as HTMLElement | null; const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
-      if (document.querySelector(".cellcard, [role=dialog]")) return;   // an edit popover owns the keyboard
-      const adj = (d: number) => {
-        if (s.scramble) { const cur = (s.teamScores?.[s.g] || {})[s.holeNum]; sendTeamScore(s.g, s.holeNum, Math.max(1, (cur ?? s.par) + d)); }
-        else { const cur = (s.scores?.[s.me] || {})[s.holeNum]; sendScore(s.me, s.holeNum, Math.max(1, (cur ?? s.par) + d)); }
+      if (document.querySelector(".cellcard, [role=dialog]")) { cancelBuffer(); return; }   // a dialog owns the keyboard
+      const k = e.key;
+      // Never intercept activation keys (Enter / Space) when a real control is focused — let the button, link
+      // or tab the golfer tabbed to activate normally. Flush any pending score first so it isn't lost.
+      const interactive = !!el && (tag === "BUTTON" || tag === "A" || el.getAttribute?.("role") === "button" || el.hasAttribute?.("tabindex"));
+      if (interactive && (k === "Enter" || k === " " || k === "Spacebar")) { commit(); return; }
+      const adj = (d: number) => {   // adjust acts immediately on the CURRENT hole/subject, clamped to 1–30
+        if (s.scramble) { const cur = (s.teamScores?.[s.g] || {})[s.holeNum]; sendTeamScore(s.g, s.holeNum, Math.max(1, Math.min(30, (cur ?? s.par) + d))); }
+        else { const cur = (s.scores?.[s.me] || {})[s.holeNum]; sendScore(s.me, s.holeNum, Math.max(1, Math.min(30, (cur ?? s.par) + d))); }
       };
       const clear = () => { if (s.scramble) sendTeamClear(s.g, s.holeNum); else sendClear(s.me, s.holeNum); };
-      const k = e.key;
       if (/^[0-9]$/.test(k)) {
-        const b = kbBufRef.current; b.digits = (b.digits + k).slice(-2);
+        const b = kbBufRef.current;
+        if (!b.ctx) b.ctx = { scramble: s.scramble, g: s.g, me: s.me, holeNum: s.holeNum, par: s.par };   // bind to THIS hole/subject
+        b.digits = (b.digits + k).slice(-2);
         if (b.t) clearTimeout(b.t);
         const ext = b.digits.length === 1 && (b.digits === "1" || b.digits === "2" || b.digits === "3");
         b.t = setTimeout(commit, ext ? 650 : 240);
@@ -109,9 +121,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       if (k === "Enter") { commit(); e.preventDefault(); return; }
       if (k === "+" || k === "=" || k === "ArrowUp") { commit(); adj(1); e.preventDefault(); return; }
       if (k === "-" || k === "_" || k === "ArrowDown") { commit(); adj(-1); e.preventDefault(); return; }
-      if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { kbBufRef.current.digits = ""; clear(); e.preventDefault(); return; }
-      if (k === "[" || k === "," || k === "p" || k === "P") { setHoleIdx((i) => Math.max(0, i - 1)); e.preventDefault(); return; }
-      if (k === "]" || k === "." || k === "n" || k === "N") { setHoleIdx((i) => Math.min((kbRef.current?.nHoles || 1) - 1, i + 1)); e.preventDefault(); return; }
+      if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { cancelBuffer(); clear(); e.preventDefault(); return; }
+      // Hole navigation flushes the buffer to its captured hole FIRST, then moves — the score can never bleed
+      // onto the hole navigated to.
+      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); setHoleIdx((i) => Math.max(0, i - 1)); e.preventDefault(); return; }
+      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); setHoleIdx((i) => Math.min((kbRef.current?.nHoles || 1) - 1, i + 1)); e.preventDefault(); return; }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
@@ -738,7 +752,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // Keep the desktop keyboard map (installed once at mount, before any early return — see kbRef effect near
   // the top) pointed at the live hole + round state. A plain assignment, not a hook, so it never affects hook
   // order; it refreshes on every full render so the key handler always acts on the current hole/scores.
-  kbRef.current = { scView, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
+  kbRef.current = { tab, scView, me, holeNum: hole.num, par: hole.par, g: effGrp || "1", scramble: !!state.outing && state.teamMode === "scramble", nHoles: course.length, scores: state.scores, teamScores: state.teamScores };
   const totalThru = Math.max(0, ...standings.map((r) => r.thru));
   const valueFor = (r: any) => {
     if (view === "net") return { txt: fmtToPar(r.toParNet), cls: toParClass(r.toParNet), unit: "" };
@@ -1012,9 +1026,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   rel={erel}
                   status={cellStatus("score", editCell.pid, editCell.hole, ev != null)}
                   rev={cellBasis("score", editCell.pid, editCell.hole)}
+                  ackRev={cellAckedRev("score", editCell.pid, editCell.hole)}
                   onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
                   onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
                   onClear={() => sendClear(editCell.pid, editCell.hole)}
+                  onUndo={(val, exp) => val == null ? sendUndo("clear", editCell.pid, editCell.hole, null, exp) : sendUndo("score", editCell.pid, editCell.hole, val, exp)}
                   scoreTone={scoreTone}
                 />
                 <button className="primary cell-done" onClick={closeEditCell}>Done</button>
@@ -1315,9 +1331,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                         rel={rel as number | null}
                         status={cellStatus("teamScore", "", hole.num, ts != null, undefined, g)}
                         rev={cellBasis("teamScore", "", hole.num, undefined, g)}
+                        ackRev={cellAckedRev("teamScore", "", hole.num, undefined, g)}
                         onAdjust={(d) => adjustTeam(d)}
                         onSet={(v) => sendTeamScore(g, hole.num, v)}
                         onClear={() => sendTeamClear(g, hole.num)}
+                        onUndo={(v, exp) => sendUndo("teamScore", "", hole.num, v, exp, undefined, g)}
                         scoreTone={scoreTone}
                       />
                     </div>
@@ -1355,9 +1373,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       rel={rel as number | null}
                       status={cellStatus("score", p.id, hole.num, val != null)}
                       rev={cellBasis("score", p.id, hole.num)}
+                      ackRev={cellAckedRev("score", p.id, hole.num)}
                       onAdjust={(d) => adjust(p.id, d)}
                       onSet={(v) => sendScore(p.id, hole.num, v)}
                       onClear={() => sendClear(p.id, hole.num)}
+                      onUndo={(v, exp) => v == null ? sendUndo("clear", p.id, hole.num, null, exp) : sendUndo("score", p.id, hole.num, v, exp)}
                       scoreTone={scoreTone}
                     />
                     {trackStats && (() => {

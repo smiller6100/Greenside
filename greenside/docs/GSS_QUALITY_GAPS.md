@@ -199,3 +199,38 @@ finally accepted, not deployed.
 - Map-load <3s + green accuracy + 18-hole battery on a representative course (EG-3).
 - Completion → summary → history write → next action (EG-9).
 - Same history/stats on a second real device immediately after sign-in (EG-1).
+
+## B2 conditional acceptance (2026-12-13) — targeted corrections closed + retained release gates
+
+ChatGPT conditionally accepted B2 as a development milestone and required four targeted safety corrections
+before B3. All three code corrections are closed and tested; the fourth is this explicit gate-tracking.
+
+**Closed, tested this round (branch `package-b-everyday`):**
+1. **Offline-completion convergence (Correction 1).** Pending outbox ops now AUTO-reconcile to the
+   authoritative GolfRound after the golfer leaves/finishes a round — no manual reopen — via an app-level
+   reconciler (`PendingReconciler`) that reuses the proven `useRound` connect→identify→replay flow for each
+   round with un-sent ops. An unresolved (un-synced) finished round is NOT promoted to eligible statistics or
+   the handicap input (`Stats` settled-only gate) until its ops settle. Tests: `ux/b2_history_journey_test.mjs`
+   asserts exact server scores, positive server revisions, EMPTY durable outbox, one account record, exact
+   derived stats; `ux/b2_offline_conflict_test.mjs` asserts a competing authoritative edit during offline
+   completion makes the stale op CONFLICT (surfaced, not silently applied) while uncontested holes reconcile.
+2. **Keyboard scoring safety (Correction 2).** The numeric buffer binds to the hole/subject captured at the
+   FIRST keystroke, so a delayed commit never lands on a hole navigated to mid-entry; hole-nav flushes to the
+   captured hole first; activation keys (Enter/Space) reach a focused control instead of being hijacked; keys
+   do nothing off the scoring Hole view (Leaderboard tab, dialogs, fields); range stays 1–30.
+   `ux/b2_desktop_keyboard_test.mjs` (16/16).
+3. **Undo (Correction 3).** Undo binds to the originating op's ACKNOWLEDGED revision (from its ack), not a
+   rev+1 prediction, and the undo mutation carries that explicit expected revision so the server conflict-gates
+   it — a stale undo can never overwrite a newer authoritative edit, even a same-value correction.
+   `worker/b1_dclosure_test.mjs` C3 block (server contract) + client invalidation in `ux/b2_group_shots.mjs`.
+
+**Retained release gates (Correction 4 — explicitly OPEN until verified; NOT waived by conditional B2
+acceptance):**
+- **Team-scorecard (scramble card) inline editing** — not yet implemented/verified. Open.
+- **Production satellite usability** — the real `HoleMapGL` satellite ScorePad surface needs on-course,
+  real-device acceptance (headless cannot render maplibre). Open (pilot).
+- **Group/team authorization** — multi-golfer/scramble authorization on real devices. Open (pilot).
+- **Physical-device acceptance** — all surfaces on real phones, golfer + course employee. Open (pilot).
+- **Competitive parity** — dated hands-on competitor validation (Golf Genius/Squabbit/VPAR). Open.
+- **Deployed-pilot acceptance** — the live-course pilot. Open (pilot).
+These remain GATE-8 items, never inferred from source or harness, and carry forward into B3 and beyond.

@@ -80,6 +80,16 @@ await pg1.waitForTimeout(4000);   // Home's mount syncDown pushes the completed 
 await pg1.goto("about:blank");
 await pg1.goto(`${base}/#/history`, { waitUntil: "load", timeout: 20000 });
 await pg1.waitForTimeout(4000);
+// Correction 1 — the offline-scored holes (10–18) must AUTO-reconcile to the AUTHORITATIVE GolfRound via the
+// app-level reconciler, with no manual reopen, so personal History can't diverge from the shared scorecard.
+// Poll the DO until all 18 holes are present.
+let srv = null; const all18 = Array.from({ length: 18 }, (_, k) => k + 1);
+for (let i = 0; i < 15; i++) { srv = await serverState(code); if (srv && all18.every((h) => srv.scores?.p1?.[h] === 5)) break; await pg1.waitForTimeout(1000); }
+ok(srv && all18.every((h) => srv.scores?.p1?.[h] === 5), "2F: offline-scored holes auto-reconciled to the authoritative GolfRound (all 18 on the server, no manual reopen)");
+ok(srv && srv.cellMeta && all18.every((h) => Number(srv.cellMeta?.[`score:p1:${h}`]?.rev) > 0), "2F: every reconciled hole carries a positive authoritative server revision");
+// Device 1's durable outbox is EMPTY after reconciliation (nothing left un-sent).
+const pend1 = await pg1.evaluate(async () => new Promise((resolve) => { try { const req = indexedDB.open("gss-outbox", 1); req.onsuccess = () => { const db = req.result; const g = db.transaction("kv", "readonly").objectStore("kv").getAll(); g.onsuccess = () => resolve((g.result || []).filter((v) => v && v.code && !v.acked && !v.conflict && !v.rejected).length); g.onerror = () => resolve(-1); }; req.onerror = () => resolve(-1); } catch { resolve(-1); } }));
+ok(pend1 === 0, `2F: device 1's durable outbox is empty after reconciliation (un-sent pending=${pend1})`);
 const me1 = await J(await mf.dispatchFetch(base + "/api/account/me", { headers: { "x-account-id": acct.id, "x-account-secret": acct.secret } }));
 const own = (me1.rounds || me1.history || []).find((r) => r.code === code);
 ok(own && Array.from({ length: 18 }, (_, i) => i + 1).every((h) => (own.scores?.p1 || {})[h] === 5), "2F: the completed record (all 18 EXACT scores) auto-synchronized to the account after reconnect");

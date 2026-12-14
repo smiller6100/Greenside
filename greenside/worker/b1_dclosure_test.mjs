@@ -242,6 +242,36 @@ async function run() {
     c.close();
   }
 
+  // ---- Correction 3: an undo bound to the ORIGINATING op's ACKED revision (not the drifted current rev)
+  // conflicts after an intervening authoritative correction — even one to the SAME value — so a stale undo can
+  // never silently overwrite a newer authoritative edit. (The undo op's value is immaterial here; basis is.)
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    // A enters 5 on hole 4; the applied ack carries the resulting authoritative revision — the one the client
+    // binds its undo to.
+    const a = op({ kind: "score", player: "p1", hole: 4, value: 5, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: a }); const aAck = await c.waitFor((m) => m.opId === a.opId && m.type === "opAck");
+    ok(aAck && aAck.applied && aAck.rev === 1, "C3: A's score acks with its authoritative revision (1) — the undo's expected rev");
+    const ackedRev = aAck.rev;
+    // An intervening authoritative correction from another device sets the SAME value (5); the rev still advances.
+    const b = op({ kind: "score", player: "p1", hole: 4, value: 5, scorer: "B", seq: 1, basis: ackedRev });
+    c.send({ type: "op", op: b }); const bAck = await c.waitFor((m) => m.opId === b.opId && m.type === "opAck");
+    ok(bAck && bAck.applied && bAck.rev === 2, "C3: a same-value correction from another device still advances the revision (2)");
+    // A's undo carries A's ACKED rev (1) as its explicit expected revision -> CONFLICTS, never overwrites.
+    const undo = op({ kind: "score", player: "p1", hole: 4, value: 2, scorer: "A", seq: 2, basis: ackedRev });
+    c.send({ type: "op", op: undo }); const uConf = await c.waitFor((m) => m.opId === undo.opId && m.type === "opConflict");
+    ok(uConf && uConf.server.rev === 2 && uConf.server.value === 5, "C3: an undo bound to the originating acked rev CONFLICTS after an intervening correction (no silent overwrite)");
+    ok(lastState(c.inbox)?.scores?.p1?.[4] === 5, "C3: the authoritative value is preserved (the stale undo did not clobber the newer edit)");
+    // Contrast — an undo that used the DRIFTED CURRENT rev (2) as basis WOULD win: exactly the unsafe behaviour
+    // the acked-rev binding prevents.
+    const unsafe = op({ kind: "score", player: "p1", hole: 4, value: 2, scorer: "A", seq: 3, basis: 2 });
+    c.send({ type: "op", op: unsafe }); const unsafeAck = await c.waitFor((m) => m.opId === unsafe.opId && m.type === "opAck");
+    ok(unsafeAck && unsafeAck.applied, "C3: (contrast) an undo on the drifted current rev WOULD overwrite — why binding to the acked rev matters");
+    c.close();
+  }
+
   console.log(`Package B B-1 D-closure: ${PASS} passed, ${FAIL} failed`);
   if (FAIL) process.exit(1);
 }

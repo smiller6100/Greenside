@@ -16,10 +16,16 @@ export type ScorePadProps = {
   par: number;
   rel: number | null;                     // to-par delta for the entered value, or null
   status: CellStatus;
-  rev?: number;                           // authoritative cell revision — undo is bound to it (see below)
+  rev?: number;                           // authoritative cell revision last OBSERVED (drifts up with remote edits)
+  ackRev?: number;                        // Correction 3 — the authoritative rev THIS device's own op produced
+                                          // for this cell (from its ack). Undo binds to this once known, instead
+                                          // of the predicted rev+1, so it reverts exactly the op it came from.
   onAdjust: (delta: number) => void;      // +/- by one (par when empty, per the parent)
   onSet: (value: number) => void;         // set an explicit value (quick-pick / tap-empty-for-par)
   onClear: () => void;                    // explicit clear
+  onUndo?: (value: number | null, expectedRev: number) => void;  // Correction 3 — revert carrying the explicit
+                                          // expected revision (acked rev) so the server conflict-gates the undo;
+                                          // falls back to onSet/onClear when not provided.
   scoreTone?: (rel: number) => string;    // optional tone class for the number
   compact?: boolean;                      // scorecard popover variant
   min?: number; max?: number;             // supported scoring range (default 1..30, matching the server)
@@ -33,22 +39,32 @@ const STATUS: Record<CellStatus, { cls: string; label: string }> = {
   rejected: { cls: "sp-rejected", label: "rejected — needs attention" },
 };
 
-export default function ScorePad({ cellId, label, value, par, rel, status, rev, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
+export default function ScorePad({ cellId, label, value, par, rel, status, rev, ackRev, onAdjust, onSet, onClear, onUndo, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
   const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expectedAfterRef = useRef<number | null>(null);   // 2B — the value this device's last change should leave on the cell
   const expectedRevRef = useRef<number>(-1);              // B — the authoritative revision this device's change should produce
+  const armBaseRevRef = useRef<number>(-1);              // Correction 3 — the observed rev at arm time (pre-op baseline)
   const armUndo = (prev: number | null | undefined, expectedAfter: number | null) => {
     setUndoTo(prev ?? null);
     expectedAfterRef.current = expectedAfter;
-    // The originating op advances the cell's authoritative revision by exactly one. Undo is bound to THAT
-    // revision: if the cell's rev later exceeds it, an intervening authoritative correction occurred (even one
-    // that leaves or returns the cell to the same VALUE), and the undo is invalidated — it never uses the
-    // latest observed basis to overwrite a newer correction.
-    expectedRevRef.current = (typeof rev === "number" ? rev : 0) + 1;
+    // Until the originating op is acked, PREDICT the revision it will produce (observed rev + 1). Once the ack
+    // arrives, the prediction is REPLACED by the true acknowledged revision (adoptAckedRev effect below). Undo
+    // is bound to that revision: if the cell's rev later exceeds it, an intervening authoritative correction
+    // occurred (even one that returns the cell to the same VALUE), and the undo is invalidated — it never uses
+    // the latest observed basis to overwrite a newer correction.
+    armBaseRevRef.current = (typeof rev === "number" ? rev : 0);
+    expectedRevRef.current = armBaseRevRef.current + 1;
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoTo(undefined), 4000);
   };
+  // Correction 3 — when THIS device's originating op is acknowledged, adopt the server's true resulting
+  // revision in place of the rev+1 prediction, so both the undo's invalidation check and the undo op's own
+  // expected-revision (basis) are the exact revision that op produced — not a guess.
+  useEffect(() => {
+    if (undoTo === undefined) return;
+    if (typeof ackRev === "number" && ackRev > armBaseRevRef.current) expectedRevRef.current = ackRev;
+  }, [ackRev, undoTo]);
   // 2B — a remote correction to the SAME cell does not change cellId, so also invalidate undo the moment the
   // cell's value diverges from what this device's own change left (another device/scorer corrected it). This
   // prevents an old undo from silently overwriting an intervening authoritative correction.
@@ -76,7 +92,13 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
   const doAdjust = (d: number) => { armUndo(value, clamp((value ?? par) + d)); onAdjust(d); };
   const doSet = (v: number) => { const cv = clamp(v); armUndo(value, cv); onSet(cv); };
   const doClear = () => { armUndo(value, null); onClear(); };
-  const doUndo = () => { const t = undoTo; setUndoTo(undefined); if (undoTimer.current) clearTimeout(undoTimer.current); if (t == null) onClear(); else onSet(t); };
+  const doUndo = () => {
+    const t = undoTo; setUndoTo(undefined); if (undoTimer.current) clearTimeout(undoTimer.current);
+    // Correction 3 — revert through the explicit expected-revision path (the acked rev of the op being undone)
+    // so the server conflict-gates it. Fall back to plain set/clear where the parent doesn't wire onUndo.
+    if (onUndo) { onUndo(t ?? null, expectedRevRef.current); return; }
+    if (t == null) onClear(); else onSet(t);
+  };
 
   const st = STATUS[status];
   // A discoverable quick-pick: a visible row of the common scores for this hole (par-2 … par+3), no gesture needed.
