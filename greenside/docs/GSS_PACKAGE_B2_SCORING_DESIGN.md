@@ -182,22 +182,31 @@ behavior against our format switcher design.
 8. Competitive validation items in §7 closed with sourced evidence.
 
 ## 10. Implementation status (review branch `package-b-everyday`)
-- **DONE — unified `ScorePad` component** (`src/components/ScorePad.tsx`), wired into the **personal hole
-  view** (`src/screens/Round.tsx`). Per-cell state is unmistakable (empty / confirmed / pending /
-  conflict / rejected), driven by `useRound.cellStatus`. Tap-the-number logs par on an EMPTY cell and
-  **never** silently overwrites an entered score. The quick-pick is a **visible number row** (par-2…par+3),
-  discoverable with no long-press. Explicit clear + durable 4-second undo. Keyboard/AT: every control
-  labeled; a11y audit shows 0 material violations. Measured tap counts per §3. Evidence:
-  `ux/shots/b2_*.png` (empty / entered / quick-pick / pending / undo on 360 & 390).
-- **DONE — correctness guardrails** (regression-locked, `worker/b2_scoring_correctness_test.mjs`): best
-  ball derives the team result from each golfer's INDIVIDUAL score (only scramble uses a team ball; no
-  substituted single team score); unknown stats stay unknown (excluded from denominators, not zeroed);
-  GIR derived from score + putts.
-- **REMAINING (next B2 increment):** extend the same `ScorePad` to the group/map entry surface
-  (`HoleMapGL`), team-ball entry, and the Full-Card popover; desktop two-column layout + keyboard map;
-  the full 8-state × 4-breakpoint screenshot matrix and whole-round measured tap journey; competitive
-  validation items in §7. The multi-player map surface is not reliably automatable headless and carries a
-  Gate-8 manual-walk requirement (golfer + course employee, mobile + desktop, real device).
+**DONE — unified `ScorePad`** (`src/components/ScorePad.tsx`) across every testable surface, driven by one
+component and `useRound.cellStatus`:
+- **Personal hole view** — own score primary. **Group (multi-golfer)** — a ScorePad per golfer, the user's
+  own card first and highlighted, others below without clutter. **Team-ball (scramble)** — one team ScorePad.
+  **Editable Full-Card** — tap any cell → the SAME ScorePad in a popover (shared controls, not a divergent
+  editor). Evidence: `ux/shots/b2_group_390.png`, `b2_group_tablet.png`, `b2_team_390.png`,
+  `b2_fullcard_edit_390.png`, plus `b2_*_390/360.png` for the personal states.
+- Per-cell state unmistakable (empty / confirmed / pending / conflict / rejected). Tap-the-number logs par
+  on an EMPTY cell and **never** silently overwrites an entered score. Quick-pick is a **visible number row**
+  (par-2…par+3), discoverable with no long-press. Explicit clear + durable undo **bound to the exact cell**
+  (Fix A — hole nav / player switch / remote correction / account change can never misfire undo). Supported
+  score range restored to 1..30 to match the server (Fix B). Keyboard/AT labeled; a11y 0 material.
+- A production-safe `nomap` flag renders the **diagram entry layer** (the same ScorePad controls) for
+  deterministic headless testing, WITHOUT replacing the production satellite experience.
+- **Correctness guardrails** regression-locked (`b2_scoring_correctness_test.mjs`, 6): best ball derives
+  from INDIVIDUAL scores (only scramble uses a team ball); unknown stats stay unknown; GIR derived.
+- **Adjacent review fixes A–F** closed and tested (see `GSS_QUALITY_GAPS.md`).
+
+**REMAINING (next increment):** the **GL satellite overlay** keeps its compact on-map chips (unchanged, so
+the production satellite experience is preserved); adopting the ScorePad popover on a chip tap there is a
+progressive-disclosure refinement to finalize with on-course manual testing (the full ScorePad is already
+reachable from the diagram view and the Full-Card). Desktop **two-column** (card + hole side-by-side) +
+keyboard map. Whole-round measured-tap journey. Competitive-validation items in §7. The multi-player map
+surface is not reliably automatable headless → it stays a **Gate-8 manual-walk** item (golfer + course
+employee, mobile + desktop, real device).
 
 ## 9. Explicit boundaries / out of scope for B2
 - No new DO class, no Wrangler migration, no Firebase, no parallel scoring platform, no paid service,

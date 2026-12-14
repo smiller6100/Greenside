@@ -80,6 +80,7 @@ run "package B1 scoring sync (DO)"   "node" worker/b1_scoring_sync_test.mjs
 run "package B1 durable outbox"      "node" worker/b1_outbox_test.mjs
 run "package B1 D-closure (D02/D04)" "node" worker/b1_dclosure_test.mjs
 run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.mjs
+run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""

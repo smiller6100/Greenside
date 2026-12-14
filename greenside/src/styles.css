@@ -141,6 +141,15 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .sp-q.on { background: var(--pine); border-color: var(--pine); color: #f4f6f5; }
 .scorepad.sp-compact .sp-num { width: 46px; height: 40px; } .scorepad.sp-compact .sp-step { width: 36px; height: 36px; } .scorepad.sp-compact .sp-quick { display: none; }
 @media (min-width: 720px) { .sp-q { min-width: 36px; height: 34px; font-size: 15px; } }
+/* B2 — editable Full-Card cells + inline edit popover */
+.popcell.editable { cursor: pointer; transition: background .12s; }
+.popcell.editable:hover { background: rgba(21,57,42,.06); }
+.popcell.cell-pending { box-shadow: inset 0 0 0 2px var(--brass); }
+.popcell.cell-attn { box-shadow: inset 0 0 0 2px var(--over); }
+.cellcard { background: var(--card); border-radius: 18px; padding: 18px; width: min(380px, 92vw); box-shadow: 0 18px 50px rgba(15,58,40,.22); }
+.cellhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.cellhead b { font-size: 16px; color: var(--ink); } .cellhead span { color: var(--mut); font-size: 13px; }
+.cell-done { width: 100%; margin-top: 16px; }
 
 /* In-round stat capture: fairway + putts, on their own line under the stepper */
 .pcard { flex-wrap: wrap; }

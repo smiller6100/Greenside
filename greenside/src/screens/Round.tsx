@@ -43,6 +43,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
   const [holeIdx, setHoleIdx] = useState(0);
+  const [editCell, setEditCell] = useState<{ pid: string; hole: number } | null>(null); // Full-Card inline edit target
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking (device-local, personal): { holeNum: [{club, lat, lng, ts, dist}] }
@@ -147,7 +148,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [shareGrp, setShareGrp] = useState(1);
   const [gCopied, setGCopied] = useState(false);
   const [holeMap, setHoleMap] = useState<any>(null);
-  const [satView, setSatView] = useState(true); // satellite map vs. the vector diagram
+  // satellite map vs. the vector diagram. Defaults to satellite (the premium production experience). A
+  // `nomap` flag (query or hash) forces the diagram + ScorePad entry layer — a deterministic, testable
+  // presentation of the SAME scoring controls that does NOT replace the satellite experience for real users.
+  const [satView, setSatView] = useState(() => { try { return !(location.search + location.hash).includes("nomap"); } catch { return true; } });
   const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
   const [gpsErr, setGpsErr] = useState("");
   const [share, setShare] = useState(false);
@@ -723,8 +727,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {holes.map((h) => {
               const v = sp(p.id, h.num);
               const pops = useHcp ? strokesOn(p.hcp, h.si) : 0;
+              const cst = cellStatus("score", p.id, h.num, v != null);
               return (
-                <td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""}`}>
+                <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${cst === "pending" ? "cell-pending" : cst === "conflict" || cst === "rejected" ? "cell-attn" : ""}`}
+                  onClick={() => setEditCell({ pid: p.id, hole: h.num })} role="button" aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ""}`}>
                   {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
                   {v ?? ""}
                 </td>
@@ -909,6 +915,33 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             })}
           </div>
         )}
+
+        {editCell && (() => {
+          const ep = state.players.find((p) => p.id === editCell.pid);
+          const eh = course.find((h) => h.num === editCell.hole) || { num: editCell.hole, par: 4 };
+          const ev = (state.scores[editCell.pid] || {})[editCell.hole];
+          const erel = ev != null ? ev - eh.par : null;
+          return (
+            <div className="editwrap" onClick={() => setEditCell(null)}>
+              <div className="cellcard" onClick={(e) => e.stopPropagation()}>
+                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={() => setEditCell(null)} aria-label="Done"><X size={18} /></button></div>
+                <ScorePad
+                  cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
+                  label={ep?.name}
+                  value={ev ?? null}
+                  par={eh.par}
+                  rel={erel}
+                  status={cellStatus("score", editCell.pid, editCell.hole, ev != null)}
+                  onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
+                  onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
+                  onClear={() => sendClear(editCell.pid, editCell.hole)}
+                  scoreTone={scoreTone}
+                />
+                <button className="primary cell-done" onClick={() => setEditCell(null)}>Done</button>
+              </div>
+            </div>
+          );
+        })()}
 
         {settleOpen && settle && (() => {
           const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "Player";
@@ -1194,11 +1227,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           </span>
                         )}</div>
                         <div className="dots"><span className="ph">one ball · scramble</span></div></div>
-                      <div className="stepper">
-                        <button onClick={() => adjustTeam(-1)} aria-label="minus"><Minus size={18} strokeWidth={2.4} /></button>
-                        <button className={`num ${ts != null ? scoreTone(rel as number) : ""}`} onClick={setTeamPar}><span className={ts == null ? "ghost" : ""}>{ts ?? hole.par}</span>{rel != null && <small className={toParClass(rel)}>{fmtToPar(rel)}</small>}</button>
-                        <button onClick={() => adjustTeam(1)} aria-label="plus"><Plus size={18} strokeWidth={2.4} /></button>
-                      </div>
+                      <ScorePad
+                        cellId={`${code}:team:${g}:${hole.num}`}
+                        label={`Group ${g} team`}
+                        value={ts ?? null}
+                        par={hole.par}
+                        rel={rel as number | null}
+                        status={cellStatus("teamScore", "", hole.num, ts != null, undefined, g)}
+                        onAdjust={(d) => adjustTeam(d)}
+                        onSet={(v) => sendTeamScore(g, hole.num, v)}
+                        onClear={() => sendTeamScore(g, hole.num, hole.par)}
+                        scoreTone={scoreTone}
+                      />
                     </div>
                   );
                 })()}
@@ -1227,6 +1267,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       )}</div>
                       <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? "scratch here" : "gross")}</span></div></div>
                     <ScorePad
+                      cellId={`${code}:${p.id}:${hole.num}:score`}
                       label={p.name}
                       value={val ?? null}
                       par={hole.par}

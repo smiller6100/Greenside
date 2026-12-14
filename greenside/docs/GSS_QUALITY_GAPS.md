@@ -113,6 +113,29 @@ Closed during the B2 build, re-tested:
   cross-device **History + derived stats** portion is account/pilot-gated (EG-1/EG-9) and remains a Gate-8
   manual/physical-device item.
 
+## B2 review — adjacent fixes A–F (closed, tested)
+- **A Undo safety** — undo is bound to an immutable `cellId` (round:golfer-or-team:hole:kind); hole
+  navigation, player switch, remote correction or account change discards a pending undo, so it can never
+  modify the wrong cell. Undo applies through the durable outbox at the cell's current basis, so it
+  conflict-gates against a newer remote edit rather than clobbering it.
+- **B Score range** — ScorePad restored to the server-supported 1..30 range (was capped at 15); no
+  accidental feature restriction.
+- **C Revision reliability** — the shard pre-warm FAILS SAFE: a read failure leaves a shard UNRESOLVED
+  (not an empty authoritative map), and the write path DEFERS the op (transient, keeps it queued to retry)
+  rather than treating absent revision history as "never written". Tested with a forced-failure seam
+  (`b1_dclosure_test` FIXC); atomic persistence of state+rev+dedup verified; writes serialized.
+- **D Authorized readiness** — the client binds the server's `identified` response to the identity +
+  session that INITIATED the identify request; a delayed/mismatched response, logout/relogin, account
+  switch or credential change can never be mistaken for readiness of the new identity.
+- **E Recovery display** — discarding a rejected edit rebuilds from the authoritative server base +
+  remaining pending overlay, so the cell reverts to the server's value (the discarded optimistic value is
+  removed, not left on screen).
+- **F Completion** — the offline-completion test now asserts EXACT scores AND revisions (each hole rev = 1,
+  no duplicate apply). Signed-in cross-device History + convergence is exercised in the local DO env
+  against the REAL account DOs (`b2_account_history_test.mjs`, 9): device-2 sign-in sees the exact scores,
+  the round is finalized/stats-eligible, and a duplicate push reconciles to a single record. Full account
+  History UI on a second physical device remains a Gate-8 item.
+
 **Automation boundary (honest):** the automated browser journey drives the **single-player** per-hole
 stepper surface, which renders deterministically headless. The **multi-player map/GPS entry surface**
 (`HoleMapGL`) needs a live tile renderer and is **not** reliably automatable headless; its group/team

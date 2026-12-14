@@ -194,6 +194,27 @@ async function run() {
     c.close();
   }
 
+  // ---- FIX C: when the authoritative revision shard is UNREADABLE, the op is DEFERRED (transient) — not
+  // applied, not rejected, not clobbering — so the client keeps it queued to retry. Fail-safe, never assumes
+  // a cell was never written.
+  {
+    const code = await mkRound([{ id: "p1", name: "Pat", hcp: 0 }]);
+    const c = await connect(code);
+    await c.waitFor((m) => m.type === "state" && (lastState(c.inbox)?.players || []).some((p) => p.id === "p1"));
+    c.send({ type: "__test_fail_shard", on: true }); await sleep(20);
+    const o = op({ kind: "score", player: "p1", hole: 3, value: 4, scorer: "A", seq: 1, basis: 0 });
+    c.send({ type: "op", op: o });
+    const ack = await c.waitFor((m) => m.opId === o.opId && m.type === "opAck", 800);
+    ok(ack && ack.applied === false && ack.transient === true && ack.error === "unavailable", "FIXC: an unreadable revision shard DEFERS the op (transient), never applies or rejects it");
+    ok(!lastState(c.inbox)?.scores?.p1?.[3], "FIXC: nothing is written while the revision store is unavailable (no clobber)");
+    // Recover: shard readable again -> the same op now applies cleanly.
+    c.send({ type: "__test_fail_shard", on: false }); await sleep(20);
+    c.send({ type: "op", op: o });
+    const ok2 = await c.waitFor((m) => m.opId === o.opId && m.type === "opAck" && m.applied === true, 800);
+    ok(ok2 && lastState(c.inbox)?.scores?.p1?.[3] === 4, "FIXC: once the store recovers, the retried op applies normally");
+    c.close();
+  }
+
   console.log(`Package B B-1 D-closure: ${PASS} passed, ${FAIL} failed`);
   if (FAIL) process.exit(1);
 }

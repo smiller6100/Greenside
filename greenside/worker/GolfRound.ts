@@ -69,8 +69,12 @@ export class GolfRound implements DurableObject {
     if (typeof (ctx as any).blockConcurrencyWhile === "function") {
       (ctx as any).blockConcurrencyWhile(async () => {
         const keys = Array.from({ length: 32 }, (_, i) => "cmv:" + i);
-        try { const map: Map<string, any> = await ctx.storage.get(keys as any) as any; for (const k of keys) this._cmResolved[k] = (map && map.get(k)) || {}; }
-        catch { for (const k of keys) this._cmResolved[k] = {}; }
+        // Fix C — FAIL SAFE: only mark a shard resolved when it was actually read. A read failure leaves the
+        // shard UNRESOLVED (not an empty authoritative map), so the write path re-reads it on demand and, if
+        // it still cannot be read, DEFERS the write (transient) rather than treating absent revision history
+        // as "never written" — which would let a stale op win.
+        try { const map: Map<string, any> = await ctx.storage.get(keys as any) as any; if (map) for (const k of keys) this._cmResolved[k] = map.get(k) || {}; }
+        catch { /* leave unresolved; cmShard will read lazily, and a genuine failure defers the write */ }
       });
     }
   }
@@ -1326,6 +1330,8 @@ export class GolfRound implements DurableObject {
     // D04 — test-only seam: force the dedup-record cap small so a replay AFTER actual eviction can be
     // exercised deterministically (production never sets TEST_MODE, so this is inert there).
     if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
+    // Fix C test seam — force the revision shard to be unreadable, to exercise the fail-safe (transient) path.
+    if (data.type === "__test_fail_shard" && (this.env as any).TEST_MODE === "1") { this._failShard = !!data.on; return; }
 
     // Identity: a connection declares which player it is, and whether it holds the round's admin
     // token (coordinator). Stored on the socket so it survives hibernation. The scoping below uses
@@ -2052,7 +2058,11 @@ export class GolfRound implements DurableObject {
       // Obligation 1 — the AUTHORITATIVE per-cell revision ({rev,scorer,seq}) lives in a PARTITIONED durable
       // store (sharded keys `cmv:<n>`), NEVER evicted; the broadcast `state` carries only a compact {rev}.
       const shardKey = this.cmShardKey(cellKey2);
-      const shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey);
+      let shard: any;
+      // Fix C — if the authoritative revision shard cannot be read, DEFER (transient) rather than assuming the
+      // cell was never written; the client keeps the op durably queued and retries. Never clobber on unknown.
+      try { shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey); }
+      catch { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: "unavailable", transient: true })); } catch { /* */ } return; }
       const meta = shard[cellKey2] || { rev: 0, scorer: "", seq: -1 };
       st.cellMeta = st.cellMeta || {};
 
@@ -2103,12 +2113,18 @@ export class GolfRound implements DurableObject {
   // 144-golfer burst does not lose updates) while the shards stay durable, authoritative and never evicted.
   _cmShards: Record<string, Promise<any>> = {};
   _cmResolved: Record<string, any> = {};
+  _failShard = false;   // Fix C test seam (TEST_MODE only)
   cmShard(shardKey: string): Promise<any> {
+    if (this._failShard) return Promise.reject(new Error("shard-unavailable"));
     if (this._cmResolved[shardKey]) return Promise.resolve(this._cmResolved[shardKey]);
-    if (!this._cmShards[shardKey]) this._cmShards[shardKey] = this.ctx.storage.get<any>(shardKey).then((v) => (this._cmResolved[shardKey] = v || {}));
+    // Fix C — a read FAILURE is not cached as empty and does not poison the entry: it rejects (so the write
+    // path defers) and clears the in-flight promise so a later write retries the read.
+    if (!this._cmShards[shardKey]) this._cmShards[shardKey] = this.ctx.storage.get<any>(shardKey)
+      .then((v) => (this._cmResolved[shardKey] = v || {}))
+      .catch((e) => { delete this._cmShards[shardKey]; throw e; });
     return this._cmShards[shardKey];
   }
-  cmShardSync(shardKey: string): any | undefined { return this._cmResolved[shardKey]; }
+  cmShardSync(shardKey: string): any | undefined { return this._failShard ? undefined : this._cmResolved[shardKey]; }
   // A single-DO write mutex: serialize the read-modify-write of `state` (+ its revision shard / applied-op
   // record) so concurrent writers — e.g. 144 golfers submitting a hole at once — can never load separate
   // `state` copies and lose each other's updates. Each waiter runs to completion before the next starts.
@@ -2148,7 +2164,9 @@ export class GolfRound implements DurableObject {
       if (!state || state.retired || this.retiredNow) return null;
       mutate(state);
       const shardKey = this.cmShardKey(cellKey);
-      const shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey);
+      let shard: any;
+      try { shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey); }
+      catch { return null; }   // Fix C — revision shard unreadable: do not persist (no clobber); legacy client keeps its optimistic value
       const m = shard[cellKey] || { rev: 0, scorer: "", seq: -1 };
       const rev = m.rev + 1;
       shard[cellKey] = { rev, scorer: "legacy", seq: m.seq + 1 };

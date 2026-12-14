@@ -4,6 +4,16 @@
 **Owner directive:** Every committed GSS product area must meet or exceed its relevant established competitors. A working feature is not sufficient; see the completion standard below.
 **Last updated:** 2026-12-13 (Phase A golfer-identity: account linking, recovery, unified entry, walk-ups — review branch `stage-a3-identity`, pending independent review + pilot/physical-device acceptance).
 
+**2026-12-13 — Package B2 scoring interface (review branch `package-b-everyday`).** GSS self-assessed
+scoring-UX after the unified ScorePad: one-tap par/quick-pick/adjust/clear (measured in a real browser),
+per-cell empty/pending/confirmed/conflict/rejected states, durable undo bound to the cell, consistent entry
+across personal/group/team/Full-Card, durable offline scoring with exact-once reconnect. Self-rating **3
+(meets)** on entry ergonomics and **4 (exceeds)** on offline durability, pending independent validation.
+Competitor scoring-UI parity targets (18Birdies, TheGrint, Golf GameBook, VPAR; Squabbit's parallel-format
+single card is **Verified 2026-12-05**) remain **[UNVERIFIED]** for the per-interaction comparison — they
+require dated hands-on capture that the build environment cannot perform, and must be gathered before any
+measured-parity claim. Do not treat GSS self-ratings as competitive parity until validated.
+
 This file is maintained under version control and updated as capabilities ship and as competitor
 capabilities are validated. It does **not** authorize any deployment, development phase, paid service,
 competitor subscription, or expenditure. It records the standard and the current gap to it.

@@ -73,6 +73,10 @@ st = await serverState(code);
 const holes = Array.from({ length: 18 }, (_, i) => i + 1).filter((h) => (st?.scores?.p1?.[h] || 0) > 0);
 ok(holes.length === 18, `OBL4: after reconnect all 18 holes are confirmed on the server (${holes.length}/18)`);
 ok(Array.from({ length: 18 }, (_, i) => i + 1).every((h) => st?.scores?.p1?.[h] === 5), "OBL4: every hole is exactly par+1 = 5 (no duplicate/clobber on flush)");
+// Fix F — assert exact REVISIONS, not merely populated cells: each hole was written exactly once, so its
+// authoritative revision is exactly 1 (a duplicate apply would show rev 2+).
+const revs = Array.from({ length: 18 }, (_, i) => i + 1).map((h) => st?.cellMeta?.[`score:p1:${h}`]?.rev);
+ok(revs.every((r) => r === 1), `OBL4: every hole's authoritative revision is exactly 1 — applied once, no duplicate (${revs.join(",")})`);
 
 // FINISH the round (sets the local finalized history record) and verify endedAt.
 await openScoring(pg1).catch(() => {});

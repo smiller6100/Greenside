@@ -8,6 +8,9 @@ import type { CellStatus } from "../lib/useRound";
 // entered score to par, exposes a DISCOVERABLE quick-pick (visible number row — no hidden long-press), and
 // offers an explicit clear plus a durable undo. Keyboard + assistive-tech accessible (labeled controls).
 export type ScorePadProps = {
+  cellId: string;                         // immutable identity of THIS cell (round:golfer-or-team:hole:kind).
+                                          // Undo is bound to it: any change of cellId resets undo so it can
+                                          // never apply to the wrong cell after hole nav / player switch.
   label?: string;                         // for the aria-label / screen readers (e.g. the golfer's name)
   value: number | null | undefined;       // current score, or null/undefined when empty
   par: number;
@@ -18,7 +21,7 @@ export type ScorePadProps = {
   onClear: () => void;                    // explicit clear
   scoreTone?: (rel: number) => string;    // optional tone class for the number
   compact?: boolean;                      // scorecard popover variant
-  min?: number; max?: number;
+  min?: number; max?: number;             // supported scoring range (default 1..30, matching the server)
 };
 
 const STATUS: Record<CellStatus, { cls: string; label: string }> = {
@@ -29,7 +32,7 @@ const STATUS: Record<CellStatus, { cls: string; label: string }> = {
   rejected: { cls: "sp-rejected", label: "rejected — needs attention" },
 };
 
-export default function ScorePad({ label, value, par, rel, status, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 15 }: ScorePadProps) {
+export default function ScorePad({ cellId, label, value, par, rel, status, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
   const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armUndo = (prev: number | null | undefined) => {
@@ -37,6 +40,12 @@ export default function ScorePad({ label, value, par, rel, status, onAdjust, onS
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoTo(undefined), 4000);
   };
+  // Fix A — undo is bound to the exact cell: whenever cellId changes (hole navigation, player/team switch,
+  // a remote correction that re-identifies the cell, or an account change that reloads the round) the
+  // pending undo is discarded, so it can never overwrite a DIFFERENT cell. Undo itself goes through the
+  // durable outbox at the cell's current basis, so it is a deliberate correction that conflict-gates against
+  // another device's newer edit rather than silently clobbering it.
+  useEffect(() => { setUndoTo(undefined); if (undoTimer.current) { clearTimeout(undoTimer.current); undoTimer.current = null; } }, [cellId]);
   useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
   const has = value != null;

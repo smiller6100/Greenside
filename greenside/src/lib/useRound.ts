@@ -28,7 +28,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // D03 / Obligation 2 — "authorized-ready" is bound to the EXACT socket, identity and session generation it
   // became ready for; it is null until the server's `identified` ack and is re-checked (never just truthy)
   // before any send/replay/recovery, so a reconnect, account switch or session bump invalidates it.
-  const readyRef = useRef<{ sock: WebSocket; authId: string; gen: number } | null>(null);
+  const readyRef = useRef<{ sock: WebSocket; authId: string; gen: number; verified: boolean } | null>(null);
+  // Fix D — the identity + session that INITIATED the current identify request, captured at send time. The
+  // server's `identified` response is accepted only if it still matches this (same pid, same session, same
+  // identity), so a delayed response, a logout/relogin, an account switch or a credential rotation that
+  // happened after we asked can never be mistaken for readiness of the NEW identity.
+  const identifyReqRef = useRef<{ sock: WebSocket; pid: string; authId: string; gen: number } | null>(null);
   const sessionGen = () => { try { return parseInt(localStorage.getItem("gs:sessionGen") || "0", 10) || 0; } catch { return 0; } };
   const isReady = (sock: WebSocket | null) => { const r = readyRef.current; return !!(r && sock && r.sock === sock && sock.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen()); };
   const meRef = useRef(me); meRef.current = me;
@@ -38,6 +43,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const [state, setState] = useState<RoundState | null>(() => loadCachedState(code, `${guestAuthId()}:${me || ""}`));
   const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
   const storageErrRef = useRef(false);
+  const serverBaseRef = useRef<any>(null);   // Fix E — the last authoritative server state (base, before optimistic overlay)
   const refreshSync = async () => {
     try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, authIdOf()), outbox.conflicts(code, authIdOf()), outbox.rejections(code, authIdOf())]); setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable() }); }
     catch { /* */ }
@@ -81,6 +87,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   try { const mp = me || null; if (mp) { const sop = localStorage.getItem(`gs:stop:${code}:${mp}`); if (sop) { stopPidRef.current = mp; stopOpRef.current = sop; pendingStopRef.current = true; wantRef.current = false; } } } catch { /* */ }
   const [shareStatus, setShareStatus] = useState<"off" | "pending" | "active" | "error">("off");
   const identify = (sock: WebSocket) => {
+    identifyReqRef.current = { sock, pid: meRef.current || "", authId: authIdOf(), gen: sessionGen() };   // Fix D — bind the request
     try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
     // Coordinator-gated first-claim: if this device created/owns the round (holds the admin token) and
     // has a claimed identity but no GPS credential yet (its seeded roster id was never minted), ask the
@@ -125,7 +132,15 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
-          if (d.type === "identified") { readyRef.current = { sock, authId: authIdOf(), gen: sessionGen() }; replayOutbox(sock); }
+          if (d.type === "identified") {
+            // Fix D — accept readiness only if this response matches the identify request we actually sent on
+            // THIS socket and that identity/session is still current; a mismatched or stale response is ignored.
+            const req = identifyReqRef.current;
+            if (req && req.sock === sock && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
+              readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
+              replayOutbox(sock);
+            }
+          }
           else if (d.type === "state") {
             reconcile(d.state);                                    // B1-C07 — base + pending overlay (no erase)
           }
@@ -155,7 +170,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // silent drop), preserving the golfer's rejected value for recovery.
           // Obligation 3 — applied/dup drops the op; a TERMINAL rejection (applied:false, not a dup, carries an
           // error) can never succeed, so flag it for discard rather than leaving it to replay forever as "Saving".
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) outbox.markAcked(d.opId).then(refreshSync); else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
+          // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued to retry
+          // on the next replay — never a terminal rejection, never a false "saved".
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) outbox.markAcked(d.opId).then(refreshSync); else if (d.transient) refreshSync(); else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
           else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
@@ -219,6 +236,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // pending optimistic edits so an incoming broadcast never erases newer local edits. Cache (identity-scoped)
   // for offline reload. Runs async; the overlay is applied on top of the just-set base.
   const reconcile = (serverState: any) => {
+    serverBaseRef.current = serverState;   // Fix E — remember the authoritative base so a discard can restore it
     setState(serverState);
     try { localStorage.setItem(RSTATE(code, authIdOf()), JSON.stringify(serverState)); } catch { /* */ }
     outbox.pending(code, authIdOf()).then((list) => { for (const e of list) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); }).catch(() => {});
@@ -277,8 +295,15 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     refreshSync();
   }, [code]);
   const useServer = useCallback(async (entry: outbox.OutboxEntry) => { if (entry.authId !== authIdOf()) { refreshSync(); return; } await outbox.resolveConflict(entry.opId); refreshSync(); }, []);
-  // Obligation 3 — discard a terminally-rejected op the golfer has acknowledged cannot be saved.
-  const discardRejected = useCallback(async (entry: outbox.OutboxEntry) => { if (entry.authId !== authIdOf()) { refreshSync(); return; } await outbox.discardRejected(entry.opId); refreshSync(); }, []);
+  // Obligation 3 / Fix E — discard a terminally-rejected op the golfer has acknowledged cannot be saved, and
+  // RESTORE the authoritative display: rebuild from the server base + remaining pending overlay so the cell
+  // reverts to the server's value (the discarded optimistic value is removed, not left on screen).
+  const discardRejected = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    await outbox.discardRejected(entry.opId);
+    if (serverBaseRef.current) reconcile(serverBaseRef.current);
+    refreshSync();
+  }, []);
 
   // B2 — per-cell sync status for the ScorePad: empty / confirmed (acked) / pending (durably queued, not yet
   // acked) / conflict (needs Keep-mine/Use-theirs) / rejected (needs discard). Scoped to this identity.
