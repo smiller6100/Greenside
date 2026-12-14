@@ -13,3 +13,15 @@ golf_bundle.mjs
 acct_bundle.mjs
 outbox_bundle.mjs
 a2e_shots/
+holenav_bundle.mjs
+gpspolicy_bundle.mjs
+ux/b4_shots/
+STAGE_A2d_RESULTS.md
+STAGE_A2d_REVIEW_CORRECTIONS.md
+STAGE_A2d_REVIEW_R2.md
+STAGE_A2f_COMPLETION.md
+a1_shots.mjs
+a2b_shots.mjs
+a2c_shots.mjs
+overflow_test.mjs
+shot_real.mjs

@@ -13,6 +13,8 @@ npx esbuild src/lib/tz.ts           --bundle --format=esm --outfile=tz_bundle.mj
 npx esbuild src/lib/useRound.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=uc_bundle.mjs >/dev/null 2>&1 && echo "  uc_bundle ok"
 npx esbuild src/lib/account.ts      --bundle --format=esm --outfile=acct_bundle.mjs >/dev/null 2>&1 && echo "  acct_bundle ok"
 npx esbuild src/lib/outbox.ts       --bundle --format=esm --outfile=outbox_bundle.mjs >/dev/null 2>&1 && echo "  outbox_bundle ok"
+npx esbuild src/lib/holeNav.ts      --bundle --format=esm --outfile=holenav_bundle.mjs >/dev/null 2>&1 && echo "  holenav_bundle ok"
+npx esbuild src/lib/gpsPolicy.ts    --bundle --format=esm --outfile=gpspolicy_bundle.mjs >/dev/null 2>&1 && echo "  gpspolicy_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -83,6 +85,9 @@ run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.m
 run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
 run "package B3 handicap (9-hole)" "node" worker/b3_handicap_test.mjs
+run "package B3 course integrity"  "node" worker/b3_integrity_test.mjs
+run "package B4 hole nav + QA/QC"  "node" worker/b4_holenav_test.mjs
+run "package B4 gps policy"        "node" worker/b4_gpspolicy_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 
 echo ""

@@ -8,6 +8,8 @@ import ScorePad from "../components/ScorePad";
 // downloaded when a player actually opens a hole map.
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
+import { suggestAdvance } from "../lib/holeNav";
+import { chooseMode, watchOptions, accuracyState, accuracyLabel, adoptFix, type WatchMode } from "../lib/gpsPolicy";
 import { pushRound, getAccount } from "../lib/account";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -237,32 +239,64 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const shareRef = useRef(false);
   const lastSent = useRef(0);
   const holeNumRef = useRef(1); // current hole #, read by the GPS ping (kept fresh each render)
-  const startWatch = () => {
-    if (watchId.current != null) return;
+  // B-4 — the golfer's intent to see distances (separate from the latest fix in `gps`), so the watch can
+  // run in low-power "ambient" mode when the map isn't the focus, or pause when the app is backgrounded.
+  const [gpsOn, setGpsOn] = useState(false);
+  const [appVisible, setAppVisible] = useState(() => { try { return document.visibilityState !== "hidden"; } catch { return true; } });
+  const curMode = useRef<WatchMode>("paused");       // the mode the live watch is running in
+  const lastFix = useRef<{ lat: number; lng: number; accM: number } | null>(null); // for the weak-signal guard
+  useEffect(() => {
+    const onVis = () => setAppVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  const stopWatch = () => {
+    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
+    watchId.current = null; curMode.current = "paused";
+  };
+  // Run a single watch in `mode`, restarting it only when the accuracy tier actually changes (so we don't
+  // thrash the sensor). The success handler applies the weak-signal guard before adopting a fix, so
+  // distances don't jump under tree cover; errors are shown but keep the last good fix.
+  const runWatch = (mode: WatchMode) => {
+    if (mode === "paused") { stopWatch(); return; }
     if (!("geolocation" in navigator)) { setGpsErr("Location isn't available on this device."); return; }
-    setGpsErr("locating");
+    const tierChanged = curMode.current === "paused" ||
+      watchOptions(curMode.current).enableHighAccuracy !== watchOptions(mode).enableHighAccuracy;
+    if (watchId.current != null && !tierChanged) { curMode.current = mode; return; }
+    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
+    if (curMode.current === "paused") setGpsErr("locating");
+    curMode.current = mode;
     watchId.current = navigator.geolocation.watchPosition(
       (p) => {
-        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+        const accM = p.coords.accuracy;
+        const movedM = lastFix.current ? havM([lastFix.current.lat, lastFix.current.lng], [p.coords.latitude, p.coords.longitude]) : 0;
+        if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM)) return; // reject signal-noise teleport
+        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM };
+        lastFix.current = { lat: c.lat, lng: c.lng, accM };
         setGpsErr(""); setGps(c);
         if (shareRef.current && me) { const now = Date.now(); if (now - lastSent.current > 4000) { lastSent.current = now; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } }
       },
-      (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (watchId.current != null) { navigator.geolocation.clearWatch(watchId.current); watchId.current = null; } },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+      (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stopWatch(); setGpsOn(false); } },
+      watchOptions(mode)
     );
   };
-  const stopWatch = () => {
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null;
-  };
+  // Pick the right mode from app state and apply it. High accuracy only while actively measuring (map tab
+  // visible, foregrounded, GPS on); ambient while only sharing; paused otherwise — the core battery win.
+  useEffect(() => {
+    const mapVisible = tab === "score" && scView === "hole" && satView;
+    const mode = chooseMode({ gpsOn, mapVisible, appVisible, sharing: share });
+    if (mode === "paused") { if (!share) { /* keep last fix shown, stop updating */ } stopWatch(); }
+    else runWatch(mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gpsOn, share, appVisible, tab, scView, satView]);
   const toggleGps = () => {
-    if (gps || watchId.current != null) {
-      stopWatch(); setGps(null); setGpsErr("");
+    if (gpsOn || gps || watchId.current != null) {
+      stopWatch(); setGps(null); setGpsErr(""); setGpsOn(false); lastFix.current = null;
       if (shareRef.current && me) sendPosClear(me);
       shareRef.current = false; setShare(false);
       return;
     }
-    startWatch();
+    setGpsOn(true);
   };
   const toggleShare = () => {
     if (share) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); return; }
@@ -270,6 +304,22 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (me) sendShareStart(me); // authorize sharing — server bumps the generation; positions flow once acked
   };
   useEffect(() => () => { stopWatch(); if (shareRef.current && me) sendPosClear(me); }, []);
+
+  // B-4 — Course Intelligence seam (device-local, privacy-safe: hole number + timestamp only, no position,
+  // no identity). A lightweight log of when the golfer moved to each hole, capped, so future Course
+  // Intelligence can learn pace/timing without any new backend or data collection now. Placed in the top
+  // hook block (before any early return) so hook order is stable; reads the current hole from state.
+  const curHoleNum = state?.course?.[holeIdx]?.num ?? null;
+  useEffect(() => {
+    if (curHoleNum == null) return;
+    try {
+      const key = `gs:holetimes:${code}`;
+      const log = JSON.parse(localStorage.getItem(key) || "[]");
+      if (log.length && log[log.length - 1].num === curHoleNum) return; // same hole, no new transition
+      log.push({ num: curHoleNum, ts: Date.now() });
+      localStorage.setItem(key, JSON.stringify(log.slice(-60)));
+    } catch { /* storage unavailable */ }
+  }, [curHoleNum, code]);
 
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
@@ -364,10 +414,19 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
     // Send the scorecard so the worker can number any unlabeled OSM holes from it.
     const card = Array.isArray((state as any).course) ? (state as any).course.map((h: any) => ({ num: h.num, par: h.par, yards: h.yards })) : [];
+    // B-4 — offline cache: a loaded hole map is kept in localStorage keyed by the course coords, so a
+    // signal drop or app reload mid-round still shows the course (marked offline) instead of a blank map.
+    const cacheKey = `gs:holemap:${hmLat.toFixed(4)},${hmLng.toFixed(4)}`;
     fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat: hmLat, lng: hmLng, holes: hmN, card }) })
       .then((r) => r.json())
-      .then((d) => { done = true; setHoleMap(d); })
-      .catch(() => { done = true; setHoleMap({ available: false, error: "timeout", retry: true }); })
+      .then((d: any) => { done = true; setHoleMap(d); if (d && d.available) { try { localStorage.setItem(cacheKey, JSON.stringify(d)); } catch { /* full */ } } })
+      .catch(() => {
+        done = true;
+        let cached: any = null;
+        try { const raw = localStorage.getItem(cacheKey); if (raw) cached = JSON.parse(raw); } catch { /* */ }
+        if (cached && cached.available) setHoleMap({ ...cached, offline: true });
+        else setHoleMap({ available: false, error: "timeout", retry: true });
+      })
       .finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [hmLat, hmLng, hmN, hmReload]);
@@ -376,6 +435,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [savingHole, setSavingHole] = useState(false);
   // Holes the golfer chose to skip mapping on (per hole number) — scoring is never blocked by mapping.
   const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set());
+  // B-4 — holes the golfer dismissed from the GPS "you're on Hole N" suggestion (manual override wins:
+  // a dismissed hole is never re-suggested this round).
+  const [dismissedHoles, setDismissedHoles] = useState<number[]>([]);
   // Save one or both confirmed endpoints for a hole (two-point mapping). Each endpoint already carries
   // its lat/lng, how it was placed (tap/gps) and GPS accuracy; the worker gates accuracy and separation.
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
@@ -1487,6 +1549,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
+              // B-4 — intelligent hole progression (suggest only; manual nav always wins). When GPS says the
+              // golfer is confidently on a different hole than the scorecard shows, offer to jump there.
+              const mapHoles = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
+              const suggestedHole = gps && mapHoles.length
+                ? suggestAdvance({ pos: [gps.lat, gps.lng], holes: mapHoles, currentNum: hole.num, dismissed: dismissedHoles })
+                : null;
+              const goToHole = (num: number) => { const i = course.findIndex((h: any) => h.num === num); if (i >= 0) setHoleIdx(i); };
+              const accSt = accuracyState(gps?.acc);
               return (
                 <div className="holemap-wrap">
                   {capture
@@ -1506,7 +1576,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               onOpenPad={(id) => openEditCell(id, hole.num)} /></Suspense>
                           : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
                       : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
+                  {/* B-4 — GPS hole suggestion. Advisory only; the golfer taps to jump or dismisses (and it
+                      won't be offered again this round). Manual prev/next always remain available. */}
+                  {suggestedHole != null && !capture && (
+                    <div className="holenav-suggest" role="status">
+                      <MapPin size={15} />
+                      <span>Looks like you're on <b>Hole {suggestedHole}</b></span>
+                      <button className="hns-go" onClick={() => { goToHole(suggestedHole); }}>Go there</button>
+                      <button className="hns-x" aria-label="dismiss" onClick={() => setDismissedHoles((d) => d.includes(suggestedHole) ? d : [...d, suggestedHole])}><X size={14} /></button>
+                    </div>
+                  )}
                   {hasHole && !capture && (<>
+                  {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
@@ -1515,6 +1596,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
                     <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
                   </button>
+                  {gps && accSt !== "none" && <div className={`gps-acc ${accSt}`}>{accuracyLabel(accSt)}{gps.acc != null ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
                   {gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
                       <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}
