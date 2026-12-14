@@ -93,6 +93,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const [capActive, setCapActive] = useState<"tee" | "green">("tee");
   const capActiveRef = useRef<"tee" | "green">("tee");
   capActiveRef.current = capActive;
+  // The single persistent map click handler branches on this (capture places a pin; otherwise moves the aim
+  // target). Kept in a ref so the create-once handler always reads the current mode.
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
 
   // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe.
   const teeLL: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
@@ -116,13 +120,43 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     return { front, center, back };
   }, [originLL[0], originLL[1], hole]);
 
-  // Build the map once per hole.
+  // Build the hole's GeoJSON (fairways, green, tees, hazards + the center line of play) for the "hole"
+  // source. Rebuilt per hole and pushed via setData — no map teardown.
+  const buildHoleFeatures = (): any => {
+    const feats: any[] = [];
+    const addPolys = (polys: number[][][] | undefined, kind: string) =>
+      (polys || []).forEach((poly) => feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [ring(poly)] } }));
+    addPolys(hole.fairways, "fairway");
+    if (hole.green) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [ring(hole.green)] } });
+    addPolys(hole.tees, "tee");
+    (hole.hazards || []).forEach((h) => feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [ring(h.poly)] } }));
+    feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: hole.line.map(toLL) } });
+    return { type: "FeatureCollection", features: feats };
+  };
+
+  // Create/position the draggable aim target (normal view). Lazy: holes with no green have no target.
+  const ensureTarget = (ll: LL) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!targetMk.current) {
+      const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(ll).addTo(map);
+      targetMk.current = t;
+      const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
+      t.on("drag", sync); t.on("dragend", sync);
+    } else {
+      targetMk.current.setLngLat(ll);
+    }
+  };
+
+  // Create the MapLibre instance ONCE and reuse it across holes. Previously the map was rebuilt on every
+  // hole change (new WebGL context, fresh style load, re-fetched satellite tiles), which made switching
+  // holes slow. Now the base style, sources, layers and click handler are set up once; hole changes only
+  // swap the GeoJSON and re-frame the camera (per-hole effects below).
   useEffect(() => {
     if (!wrapRef.current) return;
     // ROOT-CAUSE FIX (satellite "whole world" flash): initialize the camera with VALID hole coordinates at
     // creation, so the map never renders the default world view (center [0,0], zoom 0) while the style/tiles
-    // load or when bounds are momentarily unavailable. Order of preference: the golfer's GPS, the green, the
-    // tee, then the course center passed by the parent. Only if none exist do we leave MapLibre's default.
+    // load. Order of preference: the golfer's GPS, the green, the tee, then the course center.
     const initCenter: LL | null = me ? [me.lng, me.lat]
       : (greenCLL || teeLL || (Array.isArray(center) && center.length >= 2 ? [center[1], center[0]] as LL : null));
     const map = new maplibregl.Map({
@@ -149,16 +183,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // No zoom buttons — pinch to zoom keeps the hole view clean and large.
 
     map.on("load", () => {
-      const feats: any[] = [];
-      const addPolys = (polys: number[][][] | undefined, kind: string) =>
-        (polys || []).forEach((poly) => feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [ring(poly)] } }));
-      addPolys(hole.fairways, "fairway");
-      if (hole.green) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [ring(hole.green)] } });
-      addPolys(hole.tees, "tee");
-      (hole.hazards || []).forEach((h) => feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [ring(h.poly)] } }));
-      feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: hole.line.map(toLL) } });
-      map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
-
+      // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
+      map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const fill = (id: string, kind: string, color: string, opacity: number) => {
         map.addLayer({ id, type: "fill", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "fill-color": color, "fill-opacity": opacity } });
         map.addLayer({ id: id + "-o", type: "line", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "line-color": color, "line-width": 1.3, "line-opacity": 0.9 } });
@@ -170,71 +196,23 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       fill("green", "green", "#2ecc71", 0.42);
       map.addLayer({ id: "center", type: "line", source: "hole", filter: ["==", ["get", "kind"], "center"], paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.5 } });
 
-      // Aim line from the golfer (or tee) to the movable target.
+      // Aim line (golfer/tee → movable target) and capture reference line — both start empty.
       map.addSource("aim", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "aim", type: "line", source: "aim", paint: { "line-color": "#ffd60a", "line-width": 2.5 } });
+      map.addSource("caplink", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "caplink", type: "line", source: "caplink", paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 } });
 
-      if (capture) {
-        // "Map this hole" — a Tee pin and a Green pin the golfer drags into place. Seed the tee from a
-        // trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED placeholders
-        // that are never saved until the golfer moves or GPS-confirms them. Course/GPS only frame the camera.
-        const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL || teeLL || [0, 0];
-        map.jumpTo({ center: cLL, zoom: 16.2 });
-
-        map.addSource("caplink", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-        map.addLayer({ id: "caplink", type: "line", source: "caplink", paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 } });
-
-        const tSet = !!teeLL;
-        const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
-        const teeStart: LL = teeLL || [cLL[0] - 0.0012, cLL[1]];
-        setCapGreen({ ll: greenStart, src: "tap", set: false });
-        setCapTee({ ll: teeStart, src: "tap", set: tSet });
-        setCapActive("green");
-        capActiveRef.current = "green";
-
-        const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
-        const gEl = mkEl("green"), tEl = mkEl("tee");
-        if (tSet) tEl.classList.add("set");
-        const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
-        const tm = new maplibregl.Marker({ element: tEl, draggable: true, anchor: "bottom" }).setLngLat(teeStart).addTo(map);
-        greenMk.current = gm; teeMk.current = tm;
-
-        const syncG = () => { const l = gm.getLngLat(); gEl.classList.add("set"); setCapGreen({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("green"); };
-        const syncT = () => { const l = tm.getLngLat(); tEl.classList.add("set"); setCapTee({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("tee"); };
-        gm.on("drag", syncG); gm.on("dragend", syncG); gEl.addEventListener("pointerdown", () => setCapActive("green"));
-        tm.on("drag", syncT); tm.on("dragend", syncT); tEl.addEventListener("pointerdown", () => setCapActive("tee"));
-
-        // A tap on the imagery moves whichever pin is active and confirms it.
-        map.on("click", (e) => {
-          const ll: LL = [e.lngLat.lng, e.lngLat.lat];
-          if (capActiveRef.current === "tee") { tm.setLngLat(e.lngLat); tEl.classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
-          else { gm.setLngLat(e.lngLat); gEl.classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
-        });
-      } else if (greenCLL) {
-        // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
-        // (plus the green itself) rather than the full fairway, so the hole fills the view — and never the
-        // surrounding neighbourhood. Guarded by `greenCLL` so an unmapped hole can't fit to invalid bounds
-        // (which would snap the camera to the world); the valid init camera stays instead.
-        const pts: LL[] = [greenCLL];
-        if (teeLL) pts.unshift(teeLL);
-        if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
-        const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-        // Pad by the actual panel widths so the hole always centers in the clear gap between them.
-        const lw = panelRef.current?.offsetWidth ?? 120;
-        const rw = rightRef.current?.offsetWidth ?? 96;
-        const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
-        const bearing = teeLL ? initialBearing(teeLL, greenCLL) : 0;
-        fitRef.current = { bounds, bearing, padding }; // stored so the recenter control can re-fit the hole
-        map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
-
-        // Draggable target, starting at the green center. Tap anywhere to move it too.
-        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL).addTo(map);
-        targetMk.current = t;
-        setTarget(greenCLL);
-        const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
-        t.on("drag", sync); t.on("dragend", sync);
-        map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
-      }
+      // ONE persistent click handler: in capture mode it moves/confirms the active pin; otherwise it moves
+      // the aim target. It reads the current mode from refs, so it stays correct across hole changes.
+      map.on("click", (e) => {
+        const ll: LL = [e.lngLat.lng, e.lngLat.lat];
+        if (captureRef.current) {
+          if (capActiveRef.current === "tee") { teeMk.current?.setLngLat(e.lngLat); teeMk.current?.getElement().classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
+          else { greenMk.current?.setLngLat(e.lngLat); greenMk.current?.getElement().classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
+        } else {
+          ensureTarget(ll); setTarget(ll);
+        }
+      });
 
       map.resize();
       setReady(true);
@@ -242,7 +220,75 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
     return () => { map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hole.ref]);
+  }, []);
+
+  // PER-HOLE UPDATE (normal view). Cheap: swap the GeoJSON, re-frame + orient the camera, reposition the
+  // aim target. No map teardown, so satellite tiles and the WebGL context are reused between holes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || capture) return;
+    (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
+
+    if (greenCLL) {
+      // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play (plus the green)
+      // rather than the full fairway, so the hole fills the view and never the surrounding neighbourhood.
+      const pts: LL[] = [greenCLL];
+      if (teeLL) pts.unshift(teeLL);
+      if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
+      const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+      // Pad by the actual panel widths so the hole always centers in the clear gap between them.
+      const lw = panelRef.current?.offsetWidth ?? 120;
+      const rw = rightRef.current?.offsetWidth ?? 96;
+      const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
+      const bearing = teeLL ? initialBearing(teeLL, greenCLL) : 0;
+      fitRef.current = { bounds, bearing, padding }; // stored so the recenter control can re-fit the hole
+      map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
+      ensureTarget(greenCLL);
+      setTarget(greenCLL);
+    } else {
+      // Unmapped/partial hole with no green: clear any stale target + aim line so nothing carries over.
+      targetMk.current?.remove(); targetMk.current = null; setTarget(null);
+      (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hole.ref, ready, capture]);
+
+  // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
+  // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two
+  // draggable Tee/Green pins. The map click handler (above) confirms whichever pin is active.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !capture) return;
+    (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
+
+    // Seed the tee from a trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED
+    // placeholders that are never saved until moved or GPS-confirmed. Course/GPS only frame the camera.
+    const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL || teeLL || [0, 0];
+    map.jumpTo({ center: cLL, zoom: 16.2 });
+
+    const tSet = !!teeLL;
+    const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
+    const teeStart: LL = teeLL || [cLL[0] - 0.0012, cLL[1]];
+    setCapGreen({ ll: greenStart, src: "tap", set: false });
+    setCapTee({ ll: teeStart, src: "tap", set: tSet });
+    setCapActive("green");
+    capActiveRef.current = "green";
+
+    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
+    const gEl = mkEl("green"), tEl = mkEl("tee");
+    if (tSet) tEl.classList.add("set");
+    const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
+    const tm = new maplibregl.Marker({ element: tEl, draggable: true, anchor: "bottom" }).setLngLat(teeStart).addTo(map);
+    greenMk.current = gm; teeMk.current = tm;
+
+    const syncG = () => { const l = gm.getLngLat(); gEl.classList.add("set"); setCapGreen({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("green"); };
+    const syncT = () => { const l = tm.getLngLat(); tEl.classList.add("set"); setCapTee({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("tee"); };
+    gm.on("drag", syncG); gm.on("dragend", syncG); gEl.addEventListener("pointerdown", () => setCapActive("green"));
+    tm.on("drag", syncT); tm.on("dragend", syncT); tEl.addEventListener("pointerdown", () => setCapActive("tee"));
+
+    return () => { gm.remove(); tm.remove(); greenMk.current = null; teeMk.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, capture, hole.ref]);
 
   // Keep the aim line and the golfer dot in sync as GPS / target move.
   useEffect(() => {
@@ -325,7 +371,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const activeP = selectable ? (players?.find((p) => p.id === selId) || myP) : myP;
   // On-demand stats sheet (Cup facelift) + a subtle "already recorded" indicator on its trigger.
   const [statsOpen, setStatsOpen] = useState(false);
-  useEffect(() => { setStatsOpen(false); }, [nav?.num]);
+  // The map instance persists across holes now, so transient on-map UI must be reset on hole change
+  // (previously the remount did this for free): close the stats sheet, the gear menu, and the club popover.
+  useEffect(() => { setStatsOpen(false); setMenuOpen(false); setRecOpen(false); }, [nav?.num]);
   const hasStat = !!track && (track.fir != null || track.putts != null);
   const aRel = activeP && activeP.val != null && par != null ? activeP.val - par : null;
   const aRelCls = aRel == null ? "" : aRel < 0 ? "under" : aRel > 0 ? "over" : "even";
