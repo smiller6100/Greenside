@@ -309,3 +309,11 @@ GSS is finished when the approved user experience is complete, intuitive, reliab
 We are building the best mousetrap, not simply another mousetrap.
 
 — Project Owner / ChatGPT
+
+---
+
+## Committed capabilities
+GSS is one coherent ecosystem across everyday golf, leagues, outings, **tournaments**, Ryder Cups and golf
+course management. Each committed capability must independently meet this charter and reach competitive
+parity-or-better (not an averaged score). Tournament capability audit, architecture, lifecycle, UX and
+phased plan: **`GSS_TOURNAMENT_DESIGN.md`** (audit & design only; implementation separately owner-gated).

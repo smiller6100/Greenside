@@ -113,3 +113,13 @@ A proposed end-to-end flow, anchored to current screenshots, improvements noted:
 9. **Account (ev_06)** → sign-in framed as "your golf follows you" (already well done).
 
 The objective: feature-rich but exceptionally simple — intelligent defaults, progressive disclosure, automation; advanced features never mandatory; the everyday golfer is a first-class customer.
+
+---
+
+## Tournaments (committed capability — journeys design-only)
+Tournaments are a committed first-class GSS capability. Their full user journeys (club admin creates a
+tournament; staff manage registration/pairings; golfer registers/checks in/enters their assigned round;
+personal/group scoring; spectator/clubhouse viewing; corrections/withdrawals/disputes; multi-round
+progression; official results → personal History/Stats/handicap; returning-club duplication) are specified
+in **`GSS_TOURNAMENT_DESIGN.md` §5** and are built up here as each tournament phase (T0–T5) is authorized.
+Design only at this stage — implementation is separately owner-gated.

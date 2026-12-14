@@ -44,6 +44,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
   const [holeIdx, setHoleIdx] = useState(0);
   const [editCell, setEditCell] = useState<{ pid: string; hole: number } | null>(null); // Full-Card inline edit target
+  const editOpenerRef = useRef<HTMLElement | null>(null); // 2C — element to restore focus to when the edit dialog closes
+  const openEditCell = (pid: string, hole: number) => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } setEditCell({ pid, hole }); };
+  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking (device-local, personal): { holeNum: [{club, lat, lng, ts, dist}] }
@@ -736,8 +739,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               return (
                 <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}
                   role="button" tabIndex={0} aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ", not entered"}`}
-                  onClick={() => setEditCell({ pid: p.id, hole: h.num })}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setEditCell({ pid: p.id, hole: h.num }); } }}>
+                  onClick={() => openEditCell(p.id, h.num)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEditCell(p.id, h.num); } }}>
                   {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
                   {v ?? ""}
                 </td>
@@ -929,12 +932,22 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           const ev = (state.scores[editCell.pid] || {})[editCell.hole];
           const erel = ev != null ? ev - eh.par : null;
           return (
-            <div className="editwrap" onClick={() => setEditCell(null)}>
+            <div className="editwrap" onClick={closeEditCell}>
               <div className="cellcard" role="dialog" aria-modal="true" aria-label={`Edit ${ep?.name || "player"} hole ${eh.num}`}
                 onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditCell(null); } }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") { e.preventDefault(); closeEditCell(); return; }
+                  // 2C — focus containment: Tab cycles only within the dialog's focusable controls.
+                  if (e.key === "Tab") {
+                    const root = e.currentTarget as HTMLElement;
+                    const f = Array.from(root.querySelectorAll<HTMLElement>('button, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.hasAttribute("disabled"));
+                    if (f.length) { const first = f[0], last = f[f.length - 1], act = document.activeElement as HTMLElement;
+                      if (e.shiftKey && act === first) { e.preventDefault(); last.focus(); }
+                      else if (!e.shiftKey && act === last) { e.preventDefault(); first.focus(); } }
+                  }
+                }}
                 ref={(el) => { if (el) { const b = el.querySelector("button"); (b as HTMLElement | null)?.focus(); } }}>
-                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={() => setEditCell(null)} aria-label="Close"><X size={18} /></button></div>
+                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={closeEditCell} aria-label="Close"><X size={18} /></button></div>
                 <ScorePad
                   cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
                   label={ep?.name}
@@ -947,7 +960,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   onClear={() => sendClear(editCell.pid, editCell.hole)}
                   scoreTone={scoreTone}
                 />
-                <button className="primary cell-done" onClick={() => setEditCell(null)}>Done</button>
+                <button className="primary cell-done" onClick={closeEditCell}>Done</button>
               </div>
             </div>
           );
@@ -1389,7 +1402,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               players={glPlayers}
                               onAdjust={(id, d) => adjust(id, d)}
                               onScorePar={(id) => setPar(id)}
-                              onOpenPad={(id) => setEditCell({ pid: id, hole: hole.num })} /></Suspense>
+                              onOpenPad={(id) => openEditCell(id, hole.num)} /></Suspense>
                           : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
                       : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
                   {hasHole && !capture && (<>

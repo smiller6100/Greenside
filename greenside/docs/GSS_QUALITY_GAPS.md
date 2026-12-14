@@ -159,6 +159,29 @@ Closed during the B2 build, re-tested:
   shows the round, with EXACT scores and a SINGLE record verified against the account. (Not a constructed
   snapshot upload.) Full account-History UI on a second PHYSICAL device remains a Gate-8 item.
 
+## B2 continuation (owner section 8) — closed/tested this round
+- **Undo ↔ revision** — undo now also invalidates when the cell enters a conflict/rejected state (an
+  authoritative revision divergence was observed), in addition to the value-divergence guard; and the undo
+  op is basis/revision-gated at the server, so it conflicts rather than silently overwriting an intervening
+  authoritative correction.
+- **Dialog keyboard a11y** — the Full-Card edit dialog now has real focus containment (Tab cycles within the
+  dialog) and focus restoration (focus returns to the triggering cell on close), plus Escape + initial focus.
+- **Combined offline-finish → History/Stats journey** — `ux/b2_history_journey_test` now scores the back nine
+  OFFLINE, finishes offline, reconnects (exact-once flush), then device 2 signs in and its History screen
+  shows the round with exact scores + single record AND its Stats screen derives from the finalized round
+  (9/9). This closes the "current History test is online" gap.
+
+**Still open (B2):** desktop two-column + full keyboard map across the app; actual satellite ScorePad +
+group/team-control manual verification (on-course); team-SCORECARD (scramble card) inline editing; dated
+hands-on competitor validation; physical-device/pilot acceptance.
+
+## Tournaments (owner directive) — AUDIT & DESIGN ONLY
+Tournaments are a committed first-class capability. The audit matrix, architecture (reuse-first: Organization
++ GolfRound + RegStore + golf.ts/cup.ts + UserProfile; no new DO class by default), lifecycle, setup wizard,
+user journeys, phased plan (T0–T5), acceptance matrix and cost assessment are in **`GSS_TOURNAMENT_DESIGN.md`**.
+Design only — implementation is separately owner-gated. Every existing scoring option/format/side-game/
+handicap/GPS/stat must carry forward when tournaments are built (no silent omissions).
+
 **Satellite expansion** — the HoleMapGL score-number tap opens the shared ScorePad popover (progressive
 disclosure; compact chips preserved). Headless Chromium can't render maplibre, so this carries an explicit
 Gate-8 manual-acceptance (on-course, real device); diagram screenshots are not accepted as satellite proof.

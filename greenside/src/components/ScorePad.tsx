@@ -46,11 +46,15 @@ export default function ScorePad({ cellId, label, value, par, rel, status, onAdj
   // cell's value diverges from what this device's own change left (another device/scorer corrected it). This
   // prevents an old undo from silently overwriting an intervening authoritative correction.
   useEffect(() => {
-    if (undoTo !== undefined && (value ?? null) !== expectedAfterRef.current) {
+    // Invalidate undo if the value diverges from what this device's change left (a remote correction), OR if
+    // the cell enters a conflict/rejected state (an authoritative revision divergence was observed). Combined
+    // with the server's basis/revision gate on the undo op itself, an old undo can never silently overwrite an
+    // intervening authoritative correction — it is discarded here, or conflicts at the server.
+    if (undoTo !== undefined && ((value ?? null) !== expectedAfterRef.current || status === "conflict" || status === "rejected")) {
       setUndoTo(undefined);
       if (undoTimer.current) { clearTimeout(undoTimer.current); undoTimer.current = null; }
     }
-  }, [value]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [value, status]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Fix A — undo is bound to the exact cell: whenever cellId changes (hole navigation, player/team switch,
   // a remote correction that re-identifies the cell, or an account change that reloads the round) the
   // pending undo is discarded, so it can never overwrite a DIFFERENT cell. Undo itself goes through the
