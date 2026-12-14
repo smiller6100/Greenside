@@ -1654,7 +1654,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   )}
                   {hasHole && !capture && (<>
                   {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Heads up: this hole's map ({geoRow.mappedYds} yds) doesn't match the card ({geoRow.cardYds} yds). Double-check the par and yardage on the Full Card.</div>}
+                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{geoRow.mappedYds} yds vs card {geoRow.cardYds} yds. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>

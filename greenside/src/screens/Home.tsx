@@ -138,8 +138,14 @@ export default function Home() {
     try { const raw = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const h = estimateHandicap(roundDiffs(raw)); if (h) auto = Math.max(0, Math.round(h.index)); } catch { /* */ }
     setAutoHcp(auto);
     if (Array.isArray(prof.recent)) setRecent(prof.recent);
-    // Prefill so a repeat visit needs no typing: your name, your estimated handicap, and last choices.
-    if (prof.recent && prof.recent[0]?.name) setPlayers([{ name: prof.recent[0].name, hcp: String(auto ?? prof.recent[0].hcp ?? "12"), group: "A" }]);
+    // §2 — the signed-in golfer is automatically included as player 1 from their ACCOUNT (name + saved
+    // handicap), so they never type their own name. A guest falls back to their last-used name. Their saved
+    // handicap is the history estimate or the entered index (hcpSeed). Non-playing scorekeeper stays a choice.
+    let seedTop: any = null; try { seedTop = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
+    const acctTop = getAccount();
+    const selfName = (acctTop?.name || "").trim() || (prof.recent && prof.recent[0]?.name) || "";
+    const selfHcp = String(auto ?? (seedTop && Number(seedTop.index) >= 0 ? Math.round(Number(seedTop.index)) : undefined) ?? prof.recent?.[0]?.hcp ?? "12");
+    if (selfName) setPlayers([{ name: selfName, hcp: selfHcp, group: "A" }]);
     if (prof.formats && Object.values(prof.formats).some(Boolean)) setFormats((f) => ({ ...f, ...prof.formats }));
     else {
       // B3 (J3) — intelligent default: Net needs a usable handicap. A golfer with an estimated handicap (from

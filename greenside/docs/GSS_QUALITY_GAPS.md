@@ -250,3 +250,31 @@ Recorded in dedicated design docs; implementation NOT authorized (documentation/
 - **Completed scorecard import** (`docs/GSS_ROUND_IMPORT.md`) — photograph/upload a paper card for a round not
   played on GSS; unified with live + manual entry into one authoritative History/Stats/handicap; reuse OCR;
   confidence course match; multiplayer claim + duplicate prevention; never fabricate; **target B5**.
+
+## Owner hands-on UX corrections (2026-12-14, from live mobile testing) — active in B5
+These are owner-directed, from Sam's hands-on testing of the deployed build. Overarching: ONE cohesive app,
+minimal friction, no unnecessary scrolling or duplicated info. Shared components across everyday/group/
+leagues/outings/Ryder Cup; no parallel scoring implementation or second theme; future Tournaments inherit.
+- **DONE (this pass):** §2 signed-in golfer auto-included as player 1 from the account (no typing own name);
+  §5 from-tee distances labeled as an **approximate mapped-tee reference** (OSM tee ≠ selected tee color) and
+  the geometry-conflict note reframed as a possible tee-reference difference (never force geometry to match
+  the card). Example to investigate with real data: Legends at Merrill Hills White tees — hole 1 card 374 vs
+  mapped 413, hole 6 card 301 vs mapped 383 (likely tee-reference/geometry, preserve separate provenance).
+- **OPEN — next major UX work:**
+  - §1 **Unified navigation + design tokens**: one reusable drawer built on the dark-green course-management
+    look; shared width/colors/type/icons/spacing/selected-states/account-footer/backdrop/safe-area/a11y;
+    context-appropriate items + role gating; direct access to My Bag + scorecard import; never show
+    unauthorized items as active.
+  - §2 (remainder) **Compact home/round setup**: smaller header, compact course/tee/hole controls,
+    single-line player rows, one full-width "Add players" row opening a unified picker (search → friends →
+    recents → discoverable golfers → guest → QR), multi-select without reopening, no duplicate self,
+    privacy-respecting search; non-playing scorekeeper an explicit choice.
+  - §3 **Single-screen personal hole view (no page scrolling)**: ONE authoritative scoring component in the
+    satellite viewport (remove the duplicated score/fairway/putt controls below the map); all primary info +
+    controls as compact dark translucent overlays; primary score controls anchored bottom for one-handed use;
+    full card / group / settings open as sheets.
+  - §4 **Overlay-aware camera fit**: fit real tee+green geometry + corridors, account for overlay dims +
+    safe-area + header + scoring dock so tees/greens aren't clipped; dynamic viewport height (no fixed map +
+    scroll); recenter/fit action; don't override intentional pan/zoom; recompute on hole/resize/orientation.
+  - §6 shared across everyday/group/leagues/outings/Ryder Cup; §7 acceptance = real screenshots + measured
+    scroll-height-vs-viewport + managed-event regression.

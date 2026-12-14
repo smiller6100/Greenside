@@ -326,7 +326,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         <div className="glmap-panel compact" ref={panelRef} style={capture ? { display: "none" } : undefined}>
           <div className="gpc-dist">
             <b>{gd.center}</b>
-            <span className="gpc-cap">yds {me ? "you" : "tee"}</span>
+            <span className="gpc-cap">yds {me ? "you" : "tee≈"}</span>
             <div className="gpc-bf"><span>B {gd.back}</span><span>F {gd.front}</span></div>
           </div>
           <div className="gpc-tools">
@@ -350,7 +350,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
           <div className="dist-row hi"><span>Center</span><b>{gd.center}</b></div>
           <div className="dist-row"><span>Front</span><b>{gd.front}</b></div>
-          <div className="dist-cap">yards {me ? "from you" : "from tee"}</div>
+          <div className="dist-cap">yards {me ? "from you" : "from tee (approx — mapped tee, not your exact tee)"}</div>
         </div>
         {track?.on && (
           <div className="gp-sec">
