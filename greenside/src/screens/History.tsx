@@ -54,6 +54,12 @@ export default function History() {
 
   const all = useMemo(() => historyForDisplay(loadRounds(), "prod"), [rev]);
   const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => sourceOf(r) === filter)), [all, filter]);
+  // B5 — lifetime history pagination: render a page at a time so a golfer with hundreds of rounds (a full
+  // playing history is retained, never truncated) doesn't render them all at once. Reset on filter change.
+  const PAGE = 20;
+  const [shown, setShown] = useState(PAGE);
+  useEffect(() => { setShown(PAGE); }, [filter]);
+  const pageRounds = useMemo(() => rounds.slice(0, shown), [rounds, shown]);
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length, casual: 0, outing: 0, league: 0, cup: 0 };
     for (const r of all) c[sourceOf(r)] = (c[sourceOf(r)] || 0) + 1;
@@ -120,7 +126,7 @@ export default function History() {
           <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet — play a round and it shows up here." : "No rounds of this type yet."}</p></div>
         ) : (
           <div className="hist-list">
-            {rounds.map((r) => {
+            {pageRounds.map((r) => {
               const res = rowResult(r);
               const s = sourceOf(r);
               return (
@@ -143,6 +149,11 @@ export default function History() {
                 </div>
               );
             })}
+            {rounds.length > shown && (
+              <button className="hist-more" onClick={() => setShown((n) => n + PAGE)}>
+                Show more ({rounds.length - shown} older)
+              </button>
+            )}
           </div>
         )}
         <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Hiding a round removes it from your history only — it never changes a competition's official record.</p>

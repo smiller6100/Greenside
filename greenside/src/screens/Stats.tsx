@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
 import { eligibleForIndividualStats, eligibleForHandicapInput, historyForDisplay } from "../lib/history";
+import { personalBests } from "../lib/highlights";
 import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
 import { unsettledRoundCodes } from "../lib/outbox";
 
@@ -118,6 +119,7 @@ export default function Stats() {
   // Handicap uses the STRICTER eligible set (complete individual rounds only) — the shared contract — and the
   // same settled-only gate, so an unconfirmed offline-finished round never shifts the index until it syncs.
   const hcp = useMemo(() => estimateHandicap(roundDiffs(eligibleForHandicapInput(settled, "prod"))), [settled]);
+  const pb = useMemo(() => personalBests(settled, "prod"), [settled]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
   const clubs = useMemo(() => {
@@ -204,6 +206,28 @@ export default function Stats() {
               <div className="st-tile"><b className={agg.best.toPar18 > 0 ? "over" : "under"}>{fmtPar(agg.best.toPar18)}</b><span>best round</span></div>
               <div className="st-tile"><b>{hasStats && agg.puttsN ? Math.round(agg.puttsPerRound) : "–"}</b><span>putts / round</span></div>
             </div>
+
+            {/* B5 — personal bests & highlights (eligible rounds only; nulls when there isn't data yet). */}
+            {(() => {
+              if (!pb || pb.rounds === 0) return null;
+              const fmtWhen = (t: number) => t ? new Date(t).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "";
+              const items: { label: string; val: string; sub: string }[] = [];
+              if (pb.bestGross18) items.push({ label: "Best 18", val: String(pb.bestGross18.gross), sub: `${pb.bestGross18.course || "—"} · ${fmtWhen(pb.bestGross18.when)}` });
+              if (pb.bestGross9) items.push({ label: "Best 9", val: String(pb.bestGross9.gross), sub: `${pb.bestGross9.course || "—"} · ${fmtWhen(pb.bestGross9.when)}` });
+              if (pb.mostBirdies) items.push({ label: "Most birdies+", val: String(pb.mostBirdies.birdies + pb.mostBirdies.eagles), sub: `${pb.mostBirdies.course || "—"} · ${fmtWhen(pb.mostBirdies.when)}` });
+              if (pb.firstEagle) items.push({ label: "First eagle", val: "★", sub: `${pb.firstEagle.course || "—"} · ${fmtWhen(pb.firstEagle.when)}` });
+              if (!items.length) return null;
+              return (
+                <div className="st-section">
+                  <div className="st-h">Personal bests</div>
+                  <div className="st-pbs">
+                    {items.map((it, i) => (
+                      <div className="st-pb" key={i}><b>{it.val}</b><span className="st-pb-l">{it.label}</span><span className="st-pb-s">{it.sub}</span></div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {hasStats ? (
               <div className="st-section">

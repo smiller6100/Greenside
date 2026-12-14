@@ -2374,3 +2374,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-cancel { border:0; background:transparent; color:#6a7c6d; font-size:13px; cursor:pointer; }
 .gl-club.edge .gl-club-chip { background:rgba(120,80,20,.9); }
 .glc-edge { font-size:11px; background:rgba(255,255,255,.25); padding:1px 6px; border-radius:999px; }
+
+/* B5 — personal bests + history pagination */
+.st-pbs { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+.st-pb { background:#f6f9f6; border:1px solid #e3e8e3; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:2px; }
+.st-pb b { font-size:22px; color:#2e8b57; line-height:1; }
+.st-pb-l { font-size:13px; font-weight:600; color:#20321f; }
+.st-pb-s { font-size:11px; color:#6a7c6d; }
+.hist-more { width:100%; border:1px solid #cdd6ce; background:#fff; color:#2e8b57; font-weight:600; border-radius:10px; padding:10px; margin-top:8px; cursor:pointer; }
