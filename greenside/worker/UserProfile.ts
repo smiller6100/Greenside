@@ -125,7 +125,7 @@ export class UserProfile implements DurableObject {
           id: String(c.id || "").slice(0, 200), name: String(c.name || "").slice(0, 120),
           where: String(c.where || "").slice(0, 120),
           lat: typeof c.lat === "number" ? c.lat : null, lng: typeof c.lng === "number" ? c.lng : null,
-          fav: !!c.fav, played: Number(c.played) || 0,
+          fav: !!c.fav, favAt: Number(c.favAt) || 0, played: Number(c.played) || 0,
         })).filter((c: any) => c.id && c.name);
       }
       if (b.formats && typeof b.formats === "object") next.formats = b.formats;

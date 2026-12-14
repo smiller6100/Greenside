@@ -378,11 +378,14 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
       const prefs = d.prefs || null;
       if (prefs && typeof prefs === "object") {
         if (Array.isArray(prefs.courses)) applyRemoteCourses(prefs.courses);
-        const prof = JSON.parse(localStorage.getItem("gs:profile") || "{}");
+        // 1A — write synced prefs into THIS account's scoped profile (never the shared guest key), so a
+        // returning golfer's defaults follow them without leaking to another account on a shared device.
+        const pkey = `gs:profile:${myId}`;
+        const prof = JSON.parse(localStorage.getItem(pkey) || "{}");
         if (prefs.formats && typeof prefs.formats === "object" && !prof.formats) prof.formats = prefs.formats;
         if (typeof prefs.hcpMode === "string" && !prof.hcpMode) prof.hcpMode = prefs.hcpMode;
         if (Array.isArray(prefs.recentPlayers) && !(Array.isArray(prof.recent) && prof.recent.length)) prof.recent = prefs.recentPlayers;
-        localStorage.setItem("gs:profile", JSON.stringify(prof));
+        localStorage.setItem(pkey, JSON.stringify(prof));
       }
     } catch { /* best-effort */ }
     return { name: d.name || getAccount()?.name || "", friends: d.friends || [], prefs: d.prefs || null };

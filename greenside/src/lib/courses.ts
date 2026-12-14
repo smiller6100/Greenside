@@ -10,6 +10,7 @@ export interface SavedCourse {
   lat?: number | null;
   lng?: number | null;
   fav?: boolean;         // starred by the golfer
+  favAt?: number;        // when fav was last CHANGED (ms) — so a removal isn't resurrected by a stale device
   played?: number;       // last-played/last-picked timestamp (ms)
 }
 
@@ -51,7 +52,12 @@ function mergeLists(a: SavedCourse[], b: SavedCourse[]): SavedCourse[] {
     if (!c || !c.name) continue;
     const k = courseKey(c); const prev = by.get(k);
     if (!prev) { by.set(k, { ...c }); continue; }
-    by.set(k, { ...prev, ...c, fav: !!(prev.fav || c.fav), played: Math.max(prev.played || 0, c.played || 0),
+    // VERSIONED fav reconciliation: the more-recently-CHANGED fav state wins (by favAt), so a device that
+    // removed a favorite is never overridden by a stale device that still has fav:true — and vice versa. Only
+    // on an equal/absent timestamp do we fall back to OR. `played` only moves forward, so max() is safe.
+    const pa = prev.favAt || 0, ca = c.favAt || 0;
+    const fav = ca > pa ? !!c.fav : ca < pa ? !!prev.fav : !!(prev.fav || c.fav);
+    by.set(k, { ...prev, ...c, fav, favAt: Math.max(pa, ca), played: Math.max(prev.played || 0, c.played || 0),
       where: c.where || prev.where, lat: c.lat ?? prev.lat ?? null, lng: c.lng ?? prev.lng ?? null });
   }
   return [...by.values()].sort((x, y) => (y.played || 0) - (x.played || 0)).slice(0, 80);
@@ -118,9 +124,9 @@ export function isFavorite(c: { id?: string | null; name?: string; where?: strin
 export function toggleFavorite(c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }): boolean {
   const name = (c.name || "").trim(); if (!name) return false;
   const k = courseKey(c); const list = read(); const i = list.findIndex((x) => courseKey(x) === k);
-  let fav: boolean;
-  if (i >= 0) { fav = !list[i].fav; list[i] = { ...list[i], fav, name, where: c.where ?? list[i].where }; }
-  else { fav = true; list.unshift({ id: k, name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null, fav: true }); }
+  let fav: boolean; const now = Date.now();
+  if (i >= 0) { fav = !list[i].fav; list[i] = { ...list[i], fav, favAt: now, name, where: c.where ?? list[i].where }; }
+  else { fav = true; list.unshift({ id: k, name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null, fav: true, favAt: now }); }
   write(list); return fav;
 }
 

@@ -20,20 +20,8 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-// B3 (basic scorecard integrity) — flag implausible pars (e.g. a par-3 scanned as a par-5) and an unusual
-// total par, so a data error is obvious and one tap from a fix. Does NOT auto-correct or fabricate — it only
-// surfaces the anomaly for the golfer (or, later, an authorized course manager) to verify. Comprehensive
-// cross-source QA/QC is a committed B4 / Package C deliverable (see docs/GSS_COURSE_DATA_QA.md).
-function parReport(course: any[]): { bad: { num: number; par: number }[]; totalNote: string } {
-  const bad = course.map((h: any) => ({ num: h.num, par: Number(h.par) || 0 })).filter((h) => h.par < 3 || h.par > 6);
-  const total = course.reduce((s: number, h: any) => s + (Number(h.par) || 0), 0);
-  const n = course.length; let totalNote = "";
-  if (n === 18 && (total < 66 || total > 76)) totalNote = `Total par ${total} is unusual for 18 holes (typically 68–73) — double-check the pars.`;
-  else if (n === 9 && (total < 32 || total > 38)) totalNote = `Total par ${total} is unusual for 9 holes (typically 34–37) — double-check the pars.`;
-  return { bad, totalNote };
-}
 import { getAccount, syncDown, deleteRound, pushPrefs } from "../lib/account";
-import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib/golf";
+import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
@@ -115,7 +103,11 @@ export default function Home() {
   const toggleFav = (c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }) => { toggleFavorite(c); setFavTick((n) => n + 1); };
   const [autoHcp, setAutoHcp] = useState<number | null>(null); // estimated handicap from round history
   const posRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
-  const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem("gs:profile") || "{}"); } catch { return {}; } };
+  // B3 (1A) — the device profile (recent partners, default formats, last course) is scoped PER ACCOUNT when
+  // signed in, so one golfer's recent players / preferences never leak to another account on a shared device.
+  // Guests use the shared key; a returning golfer's synced prefs land in their scoped profile via syncDown.
+  const profileKey = (): string => { try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id ? `gs:profile:${a.id}` : "gs:profile"; } catch { return "gs:profile"; } };
+  const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem(profileKey()) || "{}"); } catch { return {}; } };
   const miTxt = (m: number) => Math.max(0.1, Math.round(m / 160.9) / 10);
   // One shared location fix, cached briefly, so Quick and the Start suggestions share a single prompt.
   function getPos(): Promise<{ lat: number; lng: number }> {
@@ -575,7 +567,7 @@ export default function Home() {
       const next: any = { recent: recentNext, formats: payload.formats, hcpMode: payload.handicapMode };
       if (payload.courseName) next.course = { name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
       else if (prof.course) next.course = prof.course; // keep the last real course, don't overwrite with the demo
-      localStorage.setItem("gs:profile", JSON.stringify(next));
+      localStorage.setItem(profileKey(), JSON.stringify(next));
       // B3 — a signed-in golfer's defaults (format, handicap mode, recent partners) follow them across devices.
       if (getAccount()) pushPrefs({ formats: payload.formats, hcpMode: payload.handicapMode, recentPlayers: recentNext });
     } catch { /* */ }
@@ -873,13 +865,13 @@ export default function Home() {
                   {editing && (
                     <div className="cardgrid">
                       {(() => {
-                        const pr = parReport(course);
-                        if (!pr.bad.length && !pr.totalNote) return null;
+                        const pr = courseIntegrityReport(course);
+                        if (!pr.issues.length && !pr.totalNote) return null;
                         return (
                           <div className="si-check bad">
                             <div className="si-check-h"><AlertTriangle size={14} /> Par looks off — please verify</div>
-                            {pr.bad.map((h, i) => (
-                              <div key={i} className="si-check-line">Hole {h.num}: par {h.par} is unusual — fix it below if the card differs.</div>
+                            {pr.issues.map((h, i) => (
+                              <div key={i} className="si-check-line">Hole {h.num}: {h.reason} — fix it below if the card differs.</div>
                             ))}
                             {pr.totalNote && <div className="si-check-line">{pr.totalNote}</div>}
                           </div>

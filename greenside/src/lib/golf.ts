@@ -546,6 +546,35 @@ export function estimateHandicap(diffs: RoundDiff[]): { index: number; n: number
 }
 export const fmtIndex = (i: number) => (i < 0 ? `+${Math.abs(i).toFixed(1)}` : i.toFixed(1));
 
+// B3 basic course-data integrity (golfer-facing). Flags LIKELY scorecard errors so a data defect is obvious
+// and one tap from a fix — WITHOUT auto-correcting or fabricating. It uses only the scorecard itself (par +
+// the selected tee's yardage): a par that is out of range, OR a par that is grossly inconsistent with its
+// yardage (e.g. a 145-yard hole labeled par 5 — the owner's actual defect), OR an unusual total par. It never
+// changes par from distance alone; it only reports. Geometry/cross-source/catalog-wide QA/QC is B4/Package C
+// (docs/GSS_COURSE_DATA_QA.md). A hole with no yardage yet is not yardage-flagged (unknown, not conflicting).
+export type ParIssue = { num: number; reason: string };
+export function courseIntegrityReport(course: any[]): { issues: ParIssue[]; totalNote: string } {
+  const issues: ParIssue[] = [];
+  for (const h of course || []) {
+    const par = Number(h.par) || 0; const yds = Number(h.yards) || 0; const num = h.num;
+    if (par < 3 || par > 6) { issues.push({ num, reason: `par ${par || "—"} is out of range (3–6)` }); continue; }
+    if (yds > 0) {
+      // Yardage grossly inconsistent with par. Thresholds are deliberately conservative — they catch a
+      // mislabeled hole (a short "par 5", a long "par 3") without false-flagging legitimate short/long holes.
+      if (par === 5 && yds < 350) issues.push({ num, reason: `par 5 but only ${yds} yds — looks like a par 3/4` });
+      else if (par === 4 && yds < 200) issues.push({ num, reason: `par 4 but only ${yds} yds — check the par` });
+      else if (par === 3 && yds > 300) issues.push({ num, reason: `par 3 but ${yds} yds — looks like a par 4/5` });
+      else if (par === 6 && yds < 550) issues.push({ num, reason: `par 6 but only ${yds} yds — check the par` });
+    }
+  }
+  const n = (course || []).length;
+  const total = (course || []).reduce((s: number, h: any) => s + (Number(h.par) || 0), 0);
+  let totalNote = "";
+  if (n === 18 && (total < 66 || total > 76)) totalNote = `Total par ${total} is unusual for 18 holes (typically 68–73) — double-check the pars.`;
+  else if (n === 9 && (total < 32 || total > 38)) totalNote = `Total par ${total} is unusual for 9 holes (typically 34–37) — double-check the pars.`;
+  return { issues, totalNote };
+}
+
 // --- Field skins: lowest score on a hole wins across the WHOLE field; ties carry over. ---
 // Settles a hole only once every current player has a score on it (so live results are correct
 // as groups finish at different paces). useNet applies handicap strokes per hole.

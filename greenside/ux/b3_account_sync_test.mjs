@@ -106,6 +106,21 @@ async function openPicker(pg) { await pg.locator(".searchbox input").first().cli
   await ctx.close();
 }
 
+// 5) VERSIONED removal — a stale device that still has fav:true must NOT resurrect a favorite the golfer
+// removed on a newer device. The account bucket has the course REMOVED (fav:false, newer favAt); the server
+// still has it favorited (older favAt). After syncDown the merge keeps it removed.
+{
+  await put("/api/account/prefs", { courses: [{ id: "r1", name: "Removed GC", fav: true, favAt: 100, played: 50 }] }, { "x-account-id": A.accountId, "x-account-secret": A.secret });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
+  await ctx.addInitScript((a) => { localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem(`gs:courses:${a.id}`, JSON.stringify([{ id: "r1", name: "Removed GC", fav: false, favAt: 9999, played: 50 }])); }, { id: A.accountId, secret: A.secret, name: "Ann", username: "sync_ann" });
+  const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(3000);
+  const favNow = await pg.evaluate((id) => { try { return JSON.parse(localStorage.getItem(`gs:courses:${id}`) || "[]").find((c) => c.id === "r1")?.fav; } catch { return null; } }, A.accountId);
+  ok(favNow === false, "B3: a stale device does NOT resurrect a removed favorite (versioned fav wins by favAt)");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`Package B B-3 account course sync: ${PASS} passed, ${FAIL} failed`);
 await new Promise((r) => server.close(r)); await mf.dispose();
