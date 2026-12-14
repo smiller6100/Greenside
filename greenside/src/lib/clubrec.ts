@@ -32,7 +32,7 @@ export function recommendClub(bag: Club[], targetYds: number): ClubRec {
   // Beyond the longest club: never pretend a club reaches it.
   if (t > Number(longest.carry)) {
     return { kind: "beyond", club: longest, alt: null, targetYds: t, carryYds: Number(longest.carry),
-      note: `Past your longest club — ${longest.name} carries ~${Number(longest.carry)} yds. Lay up or swing hard.` };
+      note: `Past your longest club — ${longest.name} carries ~${Number(longest.carry)} yds. Consider laying up to a comfortable number.` };
   }
   // Shorter than a full shortest full-swing club: a partial/finesse shot, not a full swing.
   if (t < Number(shortest.carry)) {

@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2 } from "lucide-react";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
@@ -103,6 +103,9 @@ export default function History() {
         <h2>History</h2><span />
       </header>
       <div className="panel">
+        <button className="hist-import" onClick={() => { location.hash = "#/import"; }}>
+          <Plus size={16} /> Add a past round — scan a scorecard or enter it
+        </button>
         <div className="hist-filters">
           {chips.map((f) => ((f === "all" || counts[f] > 0) && (
             <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} onClick={() => setFilter(f)}>

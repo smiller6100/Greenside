@@ -28,3 +28,5 @@ shot_real.mjs
 bag_bundle.mjs
 clubrec_bundle.mjs
 ux/b5_shots/
+scimport_bundle.mjs
+ux/b5_import_shots/

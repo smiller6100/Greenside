@@ -2338,3 +2338,39 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .glc-src { font-size:12px; color:#8a6d3b; margin-top:5px; }
 .clubrec-toggle { border:0; background:transparent; color:#2e8b57; font-size:13px; cursor:pointer; margin-top:4px; }
 .hm-baglink { display:inline-block; color:#2e8b57; font-size:13px; margin-top:4px; text-decoration:none; }
+
+/* B5 — completed-scorecard import */
+.hist-import { display:flex; align-items:center; gap:8px; width:100%; justify-content:center; border:1px dashed #9cc0a6;
+  background:#f6f9f6; color:#2e8b57; font-weight:600; border-radius:10px; padding:10px; margin-bottom:12px; cursor:pointer; }
+.imp-choose { display:flex; flex-direction:column; gap:12px; }
+.imp-holes { display:flex; align-items:center; gap:8px; }
+.imp-holes span { color:#5a6b5d; font-size:14px; }
+.imp-holes button { border:1px solid #cdd6ce; background:#fff; border-radius:8px; padding:5px 14px; cursor:pointer; }
+.imp-holes button.on { background:#2e8b57; color:#fff; border-color:#2e8b57; }
+.imp-opt { display:flex; align-items:center; gap:12px; text-align:left; border:1px solid #e3e8e3; background:#fff; border-radius:12px; padding:14px; cursor:pointer; color:#20321f; }
+.imp-opt svg { color:#2e8b57; flex:0 0 auto; }
+.imp-opt b { display:block; font-size:15px; }
+.imp-opt span { color:#6a7c6d; font-size:13px; }
+.imp-note { color:#6a7c6d; font-size:12px; }
+.imp-err, .imp-warn, .imp-dup, .imp-gate { display:flex; align-items:center; gap:7px; border-radius:9px; padding:9px 12px; font-size:13px; }
+.imp-err { background:#fdecea; color:#b4432e; border:1px solid #f3c6bf; }
+.imp-warn { background:#fdf1e7; color:#8a4b2b; border:1px solid #f0cba8; }
+.imp-dup { background:#fef7e0; color:#7a5c12; border:1px solid #f0dca0; }
+.imp-gate { background:#f3f5f3; color:#5a6b5d; }
+.imp-scanning { display:flex; align-items:center; gap:10px; color:#5a6b5d; padding:24px 0; justify-content:center; }
+.imp-review { display:flex; flex-direction:column; gap:10px; }
+.imp-field { display:flex; flex-direction:column; gap:3px; font-size:13px; color:#5a6b5d; }
+.imp-field input { border:1px solid #cdd6ce; border-radius:8px; padding:8px 10px; font-size:15px; color:#20321f; }
+.imp-grid-wrap { overflow-x:auto; border:1px solid #e3e8e3; border-radius:10px; }
+.imp-grid { border-collapse:collapse; font-size:13px; }
+.imp-grid th, .imp-grid td { border:1px solid #eef2ee; padding:2px; text-align:center; }
+.imp-grid th { background:#f6f9f6; color:#5a6b5d; font-weight:600; min-width:26px; padding:5px 3px; }
+.imp-pname { width:84px; border:0; font-weight:600; padding:4px; font-size:13px; }
+.imp-cell { width:30px; border:0; text-align:center; padding:6px 0; font-size:14px; background:transparent; }
+.imp-cell.unc { background:#fdf1e7; outline:1px solid #e9b887; border-radius:4px; }
+.imp-tot { font-weight:700; background:#f6f9f6; min-width:34px; }
+.imp-save { border:0; background:#2e8b57; color:#fff; font-weight:600; border-radius:10px; padding:12px; font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px; }
+.imp-save:disabled { opacity:.5; }
+.imp-cancel { border:0; background:transparent; color:#6a7c6d; font-size:13px; cursor:pointer; }
+.gl-club.edge .gl-club-chip { background:rgba(120,80,20,.9); }
+.glc-edge { font-size:11px; background:rgba(255,255,255,.25); padding:1px 6px; border-radius:999px; }

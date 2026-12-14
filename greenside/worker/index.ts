@@ -1347,6 +1347,58 @@ export default {
       }
     }
 
+    // B5 — completed-scorecard import: read the HANDWRITTEN per-player hole scores from a photo of a finished
+    // card. Reuses the SAME Workers AI vision models as the course scanner (no new paid service). Returns a
+    // score-only result; the client (scorecardImport.ts) flags unreadable cells, recomputes totals
+    // independently, and never fabricates a score. Handwriting accuracy is a real-photo acceptance gate.
+    if (path === "/api/scorecard/scan" && request.method === "POST") {
+      try {
+        const holes = url.searchParams.get("holes") === "9" ? 9 : 18;
+        const buf = await request.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const image = [...bytes];
+        let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const dataUrl = `data:image/jpeg;base64,${btoa(bin)}`;
+        const prompt =
+          `You read COMPLETED golf scorecards with HANDWRITTEN scores. Return STRICT JSON only — no prose, no code fences — in exactly this shape: ` +
+          `{"course":"<course name or empty>","players":[{"name":"<player name>","scores":[${holes} numbers]}]}. ` +
+          `Each player is one row; "scores" are that player's gross strokes for holes 1 to ${holes} in order. ` +
+          `Read left to right, ${holes === 18 ? "front nine then back nine" : "holes 1 to 9"}. Ignore OUT, IN, TOTAL, HANDICAP/NET and PAR rows — give only the real per-hole strokes. ` +
+          `If a handwritten digit is unreadable or blank, use 0 for that hole (do NOT guess). Return every player row you can see. Return only the JSON.`;
+        const schema = { type: "object", properties: {
+          course: { type: "string" },
+          players: { type: "array", items: { type: "object", properties: { name: { type: "string" }, scores: { type: "array", items: { type: "number" } } }, required: ["name", "scores"] } },
+        }, required: ["players"] };
+        const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
+        const runScout = async () => asText((await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUrl } }] }], max_tokens: 2400, temperature: 0.1, guided_json: schema }) as any)?.response);
+        const runMoon = async () => asText((await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", { task: "query", image: dataUrl, question: prompt, max_tokens: 2400, temperature: 0.1 }) as any)?.answer);
+        const runSmall = async () => asText((await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { image, prompt }) as any)?.response);
+        // Normalize one reply; score by how many plausible cells were read (best-of across models).
+        const build = (parsed: any) => {
+          const playersIn = Array.isArray(parsed?.players) ? parsed.players : [];
+          const players = playersIn.slice(0, 8).map((p: any) => ({
+            name: String(p?.name || "").slice(0, 40).trim(),
+            scores: (Array.isArray(p?.scores) ? p.scores : []).slice(0, holes).map((v: any) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0; }),
+          })).filter((p: any) => p.scores.length);
+          if (!players.length) return null;
+          const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);
+          return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players } };
+        };
+        let best: any = null;
+        const target = holes * 0.8;
+        for (const run of [runScout, runMoon, runSmall]) {
+          let text = ""; try { text = await run(); } catch { continue; }
+          const r = build(extractJson(text));
+          if (r && (!best || r.score > best.score)) best = r;
+          if (best && best.score >= target) break;
+        }
+        if (!best || best.score === 0) return Response.json({ error: "unreadable" }, { status: 422 });
+        return Response.json(best.payload);
+      } catch (e: any) {
+        return Response.json({ error: "failed", detail: String(e?.message || e).slice(0, 300) }, { status: 500 });
+      }
+    }
+
     // ---- Admin (gated by the ADMIN_KEY secret set in the Cloudflare dashboard) ----
     if (path.startsWith("/api/admin/")) {
       const key = request.headers.get("x-admin-key") || "";

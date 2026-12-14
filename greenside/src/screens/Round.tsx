@@ -290,9 +290,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       (p) => {
         const accM = p.coords.accuracy;
         if (!isValidFix(p.coords.latitude, p.coords.longitude, accM)) return; // reject NaN/out-of-range/null-island
-        const nowTs = Date.now();
+        // Use the actual GPS fix time (GeolocationPosition.timestamp) for the fix, not wall-clock — a cached
+        // fix can be older than "now", and freshness must reflect when the satellite fix was actually taken.
+        const nowTs = Number.isFinite(p.timestamp) ? p.timestamp : Date.now();
         const movedM = lastFix.current ? havM([lastFix.current.lat, lastFix.current.lng], [p.coords.latitude, p.coords.longitude]) : 0;
-        const ageMs = lastFix.current ? nowTs - lastFix.current.ts : 0;
+        const ageMs = lastFix.current ? Date.now() - lastFix.current.ts : 0;
         if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM, ageMs)) return; // reject teleport, but recover after staleness
         const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM, ts: nowTs };
         lastFix.current = { lat: c.lat, lng: c.lng, accM, ts: nowTs };
@@ -312,6 +314,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     else runWatch(mode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gpsOn, share, appVisible, tab, scView, satView]);
+  // Stale-distance tick: re-render periodically while locating so the readout flips to "last-known" when no
+  // fresh fix has arrived (distanceMode is time-based), even though no new GPS callback fired.
+  const [, setGpsTick] = useState(0);
+  useEffect(() => {
+    if (!gpsOn && !share) return;
+    const id = setInterval(() => setGpsTick((t) => t + 1), 10000);
+    return () => clearInterval(id);
+  }, [gpsOn, share]);
   const toggleGps = () => {
     if (gpsOn || gps || watchId.current != null) {
       stopWatch(); setGps(null); setGpsErr(""); setGpsOn(false); lastFix.current = null;

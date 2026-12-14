@@ -446,10 +446,13 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {/* B5 — suggested club (viewer's own bag). Compact and readable; tap for the alternative + note. Never
           shown as confident when GPS is unreliable (distReliable=false adds an "approximate" caveat). */}
       {rec && rec.club && (
-        <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"}`}>
+        <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"} ${rec.kind === "beyond" || rec.kind === "partial" ? "edge" : ""}`}>
           <button className="gl-club-chip" onClick={() => setRecOpen((o) => !o)} aria-label="club suggestion">
             <span className="glc-name">{rec.club.name}</span>
             <span className="glc-dist">{rec.targetYds} yds{distReliable ? "" : " ~"}</span>
+            {/* Beyond-longest / partial-shot guidance is shown ON the chip, not hidden in the panel. */}
+            {rec.kind === "beyond" && <span className="glc-edge">lay up</span>}
+            {rec.kind === "partial" && <span className="glc-edge">partial</span>}
           </button>
           {recOpen && (
             <div className="gl-club-pop" role="dialog">
