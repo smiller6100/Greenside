@@ -125,13 +125,23 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // so the readouts honestly show "—" instead of a fabricated distance.
   const originLL: LL | null = meLL || teeLL || null;
 
-  // A stable signature of THIS hole's identity + geometry. The per-hole update keys on this (not just
-  // hole.ref) so an in-place geometry correction with the same ref, OR a different course/layout that
-  // happens to reuse a ref, still forces a full re-frame — previous-hole geometry can never linger.
-  const holeSig = useMemo(
-    () => JSON.stringify([hole.ref, hole.par, hole.tee, hole.greenC, hole.line?.length ?? 0, hole.green?.length ?? 0, (hole.fairways || []).length, (hole.hazards || []).length]),
-    [hole]
-  );
+  // A CONTENT signature of THIS hole's identity + geometry. The per-hole update keys on this (not just
+  // hole.ref) so an in-place geometry correction, OR a different course/layout that happens to reuse a ref,
+  // still forces a full re-frame — previous-hole geometry can never linger. Unlike a length/count signature,
+  // this folds every coordinate into a hash, so a same-ref edit that keeps the same vertex count (e.g. a
+  // nudged fairway/green/centerline/hazard point) is still detected (§4).
+  const holeSig = useMemo(() => {
+    let h = 2166136261 >>> 0; // FNV-1a style rolling hash over all coordinates
+    const mix = (n: number) => { h ^= (Math.round((Number.isFinite(n) ? n : 0) * 1e5) | 0) >>> 0; h = Math.imul(h, 16777619) >>> 0; };
+    const eat = (poly?: number[][]) => (poly || []).forEach((p) => { if (Array.isArray(p)) { mix(p[0]); mix(p[1]); } });
+    mix(hole.ref ?? -1); mix(hole.par ?? -1);
+    if (Array.isArray(hole.tee)) { mix(hole.tee[0]); mix(hole.tee[1]); }
+    if (Array.isArray(hole.greenC)) { mix(hole.greenC[0]); mix(hole.greenC[1]); }
+    eat(hole.line); eat(hole.green || undefined);
+    (hole.fairways || []).forEach(eat); (hole.tees || []).forEach(eat);
+    (hole.hazards || []).forEach((hz) => eat(hz.poly));
+    return h >>> 0;
+  }, [hole]);
 
   // Front / center / back of the green, relative to the current origin. Null unless BOTH a green and a
   // valid measuring origin exist — green-only geometry with no golfer position or tee stays unknown.
