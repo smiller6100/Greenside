@@ -58,5 +58,14 @@ const round = (code, when, scoreOf) => ({ code, me: "me", endedAt: when, env: "p
   ok(pb.rounds === 0, "pb: hidden/provisional/test rounds are excluded from bests");
 }
 
+// 7) A gross-only import (par null on every hole) is EXCLUDED from bests (no fabricated to-par).
+{
+  const noPar = { code: "imp1", me: "me", endedAt: 800, env: "prod", source: "import", lifecycle: "finalized", teamMode: "individual",
+    courseName: "Scanned", course: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: null })),
+    scores: { me: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
+  const pb = personalBests([noPar, round("b", 200, (h) => h.par)]);
+  ok(pb.rounds === 1 && pb.bestGross18.code === "b", "pb: a gross-only import (par null) is excluded from bests");
+}
+
 console.log(`Package B B-5 personal bests: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

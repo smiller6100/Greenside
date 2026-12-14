@@ -72,6 +72,25 @@ export function isIndividualEligible(r: RoundRecord): boolean {
   if (OWN_BALL.has(tm)) return true;            // individual / singles / best-ball / best2: own ball
   return false;                                  // unknown/unsupported -> fail closed
 }
+// B5 — a round can be counted toward par-dependent stats/handicap ONLY if it carries real par for every
+// scored hole. A gross-only imported round (unknown par) is shown in History but must never feed to-par or
+// a handicap differential (otherwise par is treated as 0 and the differential is garbage). Normal rounds
+// have valid par, so this changes nothing for them.
+export function hasUsablePar(r: RoundRecord): boolean {
+  const course: any[] = (r as any).course || [];
+  if (!course.length) return true; // no course detail to judge (legacy/minimal record) — don't block here
+  const sc = ((r as any).scores || {})[String((r as any).me)] || {};
+  let anyPar = false, anyScored = false;
+  for (const h of course) {
+    const par = Number(h.par);
+    const scored = sc[h.num] != null;
+    if (scored) anyScored = true;
+    if (par >= 3 && par <= 6) anyPar = true;
+    else if (scored) return false; // a scored hole with no real par — cannot compute to-par (gross-only import)
+  }
+  // Only a course that is present AND has scored holes must have usable par; otherwise don't block.
+  return anyScored ? anyPar : true;
+}
 // A complete round for stats/handicap purposes: finalized AND a full nine or eighteen scored for the golfer.
 export function isCompleteRound(r: RoundRecord): boolean {
   if (!isFinalized(r)) return false;
@@ -85,7 +104,7 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // requires a complete, active, non-hidden round. (Course rating/slope capture is a Package D refinement;
 // until then the GSS index is an explicitly UNofficial estimate — never presented as a posted differential.)
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r);
+  return !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
@@ -142,7 +161,7 @@ export function isProvisional(r: RoundRecord): boolean { return (r as any).provi
 // individually eligible, finalized, and NOT provisional. Participation-only (scramble) and provisional
 // managed records are excluded here but remain in the full history for display.
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
 }
 // The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
 export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {

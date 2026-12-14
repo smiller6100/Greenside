@@ -77,21 +77,27 @@ export function findDuplicate(cand: { course: string; whenTs: number; meName: st
 // Build a History-eligible round snapshot from the REVIEWED values. source:"import" so History/Stats/handicap
 // treat it under the normal eligibility rules; env:"prod"; a stable synthetic code so re-importing updates
 // rather than duplicates. Players get deterministic ids. Only entered holes are written (blanks stay absent).
-export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meName?: string; acct?: string | null }): any {
+export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meName?: string; acct?: string | null; coursePars?: (number | null)[] | null; env?: string }): any {
   const code = "imp_" + Math.abs(hashStr(`${looseName(review.course)}|${dayKey(opts.whenTs)}|${review.players.map((p) => p.name).join(",")}`)).toString(36).slice(0, 10);
   const players = review.players.map((p, i) => ({ id: `ip${i + 1}`, name: p.name }));
   const scores: Record<string, Record<number, number>> = {};
   review.players.forEach((p, i) => { const id = `ip${i + 1}`; scores[id] = {}; for (const c of p.cells) if (c.value != null) scores[id][c.hole] = c.value; });
-  const meName = looseName(opts.meName || review.players[0]?.name || "");
-  const me = players.find((p) => looseName(p.name) === meName)?.id || players[0]?.id || "ip1";
-  const course = Array.from({ length: review.holes }, (_, i) => ({ num: i + 1, par: 4 })); // par unknown from a score-only scan; review UI can set it
+  // Identity: the golfer's own row must be chosen explicitly (opts.meName), not assumed to be row 1. If no
+  // match, leave `me` unset rather than silently claiming another player's scores as the viewer's.
+  const meName = looseName(opts.meName || "");
+  const me = meName ? (players.find((p) => looseName(p.name) === meName)?.id || null) : null;
+  // Par is UNKNOWN from a score-only scan — never fabricate it. Holes carry the number only (par null), so
+  // the round shows in History as gross but is excluded from to-par/handicap until a real course is attached
+  // (hasUsablePar gates that). opts.coursePars, when the golfer picks/confirms a real course, supplies par.
+  const pars = opts.coursePars && opts.coursePars.length >= review.holes ? opts.coursePars : null;
+  const course = Array.from({ length: review.holes }, (_, i) => ({ num: i + 1, par: pars ? (pars[i] ?? null) : null }));
   return {
     code, savedAt: Date.now(), endedAt: opts.whenTs, me,
     name: review.course || "Imported round", courseName: review.course || "",
     course, players, scores, stats: {},
     formats: { gross: true }, handicapMode: "gross",
-    source: "import", outing: false, teamMode: null, env: "prod", eventId: "-", acct: opts.acct || undefined,
-    imported: true,
+    source: "import", outing: false, teamMode: "individual", env: opts.env || "prod", eventId: "-", acct: opts.acct || undefined,
+    imported: true, parKnown: !!pars,
   };
 }
 

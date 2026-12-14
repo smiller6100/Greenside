@@ -17,8 +17,12 @@ export default function ImportRound() {
   const [whenISO, setWhenISO] = useState(() => new Date().toISOString().slice(0, 10));
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const [meIdx, setMeIdx] = useState<number | null>(null);   // §1B — which row is the viewer (explicit)
+  const [dupChoice, setDupChoice] = useState<"" | "update" | "separate">(""); // §1C — what to do about a duplicate
   const fileRef = useRef<HTMLInputElement>(null);
   const back = () => { location.hash = "#/history"; };
+  const toReview = (rv: ReviewModel) => { setReview(rv); setMeIdx(rv.players.length === 1 ? 0 : null); setDupChoice(""); setStage("review"); };
 
   const onFile = async (f: File) => {
     setErr(""); setStage("scanning");
@@ -26,11 +30,10 @@ export default function ImportRound() {
       const r = await fetch(`/api/scorecard/scan?holes=${holes}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: await f.arrayBuffer() });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d as any).error === "unreadable" ? "Couldn't read that card — try a clearer, straight-on photo, or enter it by hand." : "Scan failed — try again or enter it by hand."); }
       const raw = await r.json() as any;
-      setReview(normalizeScan(raw, { holes }));
-      setStage("review");
+      toReview(normalizeScan(raw, { holes }));
     } catch (e: any) { setErr(String(e?.message || e)); setStage("choose"); }
   };
-  const startManual = () => { setReview(manualRoundTemplate(holes, ["You"])); setStage("review"); };
+  const startManual = () => toReview(manualRoundTemplate(holes, ["You"]));
 
   const setCell = (pi: number, hole: number, raw: string) => {
     setReview((rv) => { if (!rv) return rv; const v = raw.trim() === "" ? null : Math.max(1, Math.min(20, parseInt(raw) || 0)) || null;
@@ -39,18 +42,34 @@ export default function ImportRound() {
   };
   const setName = (pi: number, name: string) => setReview((rv) => rv ? { ...rv, players: rv.players.map((p, i) => i === pi ? { ...p, name } : p) } : rv);
 
-  const dupCode = review ? findDuplicate({ course: review.course, whenTs: new Date(whenISO).getTime(), meName: review.players[0]?.name || "", scores: (review.players[0]?.cells || []).map((c) => c.value) }, loadRounds()) : null;
-  const gate = review ? readyToImport(review) : { ready: false, reason: "" };
+  const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
+  const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
+  const dupCode = review && meIdx != null ? findDuplicate({ course: review.course, whenTs: new Date(whenISO).getTime(), meName, scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  const base = review ? readyToImport(review) : { ready: false, reason: "" };
+  // §1B + §1C gating: must pick the viewer's row, and must resolve a detected duplicate explicitly.
+  const gate = !base.ready ? base
+    : meIdx == null ? { ready: false, reason: "Tap “This is me” on your own row." }
+    : dupCode && !dupChoice ? { ready: false, reason: "Choose how to handle the possible duplicate below." }
+    : { ready: true, reason: "" };
 
   const doImport = () => {
-    if (!review) return;
-    const round = buildImportedRound(review, { whenTs: new Date(whenISO).getTime(), meName: review.players[0]?.name, acct: getAccount()?.id });
+    if (!review || meIdx == null) return;
+    setSaveErr("");
+    const round = buildImportedRound(review, { whenTs: new Date(whenISO).getTime(), meName, acct: getAccount()?.id });
+    // §1C — don't silently overwrite. "update" targets the existing round's code; "separate" gets a distinct
+    // id so two legitimate rounds on the same course+date can coexist.
+    if (dupCode && dupChoice === "update") round.code = dupCode;
+    else if (dupCode && dupChoice === "separate") round.code = round.code + "_" + Date.now().toString(36).slice(-4);
+    // §1D — honest save: only report success if the local write actually succeeded.
+    let ok = false;
     try {
       const list = loadRounds().filter((r) => r.code !== round.code);
       list.unshift(round);
       localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 2000)));
-    } catch { /* */ }
-    if (getAccount()) pushRound(round);
+      ok = true;
+    } catch { ok = false; }
+    if (!ok) { setSaveErr("Couldn't save on this device — storage may be full. Nothing was added."); return; }
+    if (getAccount()) pushRound(round); // syncs in the background; the on-device save is what we confirm here
     setSaved(true);
     setTimeout(() => { location.hash = "#/history"; }, 900);
   };
@@ -88,15 +107,25 @@ export default function ImportRound() {
             <label className="imp-field">Course<input value={review.course} onChange={(e) => setReview((rv) => rv ? { ...rv, course: e.target.value } : rv)} placeholder="Course name" /></label>
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
             {review.anyUncertain && <div className="imp-warn"><AlertTriangle size={15} /> Some scores couldn't be read clearly — the highlighted cells need a value (or leave blank).</div>}
-            {dupCode && <div className="imp-dup"><AlertTriangle size={15} /> This looks like a round you already have. Saving will update it, not add a duplicate.</div>}
+            {review.players.length > 1 && meIdx == null && <div className="imp-warn"><AlertTriangle size={15} /> Tap "This is me" on your own row — only your scores go to your stats.</div>}
+            {dupCode && (
+              <div className="imp-dup">
+                <AlertTriangle size={15} /> This looks like a round you already have.
+                <div className="imp-dupopts">
+                  <button className={dupChoice === "update" ? "on" : ""} onClick={() => setDupChoice("update")}>Update that round</button>
+                  <button className={dupChoice === "separate" ? "on" : ""} onClick={() => setDupChoice("separate")}>Save as separate</button>
+                </div>
+              </div>
+            )}
             <div className="imp-grid-wrap">
               <table className="imp-grid">
-                <thead><tr><th>Player</th>{Array.from({ length: review.holes }, (_, i) => <th key={i}>{i + 1}</th>)}<th>Tot</th></tr></thead>
+                <thead><tr><th>You?</th><th>Player</th>{Array.from({ length: review.holes }, (_, i) => <th key={i}>{i + 1}</th>)}<th>Tot</th></tr></thead>
                 <tbody>
                   {review.players.map((p, pi) => {
                     const t = recomputeTotal(p.cells);
                     return (
-                      <tr key={pi}>
+                      <tr key={pi} className={meIdx === pi ? "imp-me" : ""}>
+                        <td><button className={`imp-merow ${meIdx === pi ? "on" : ""}`} onClick={() => setMeIdx(pi)} aria-label={`${p.name} is me`} aria-pressed={meIdx === pi}>{meIdx === pi ? <Check size={14} /> : ""}</button></td>
                         <td><input className="imp-pname" value={p.name} onChange={(e) => setName(pi, e.target.value)} /></td>
                         {p.cells.map((c) => (
                           <td key={c.hole}><input className={`imp-cell ${c.uncertain ? "unc" : ""}`} inputMode="numeric" value={c.value ?? ""} onChange={(e) => setCell(pi, c.hole, e.target.value)} /></td>
@@ -109,6 +138,7 @@ export default function ImportRound() {
               </table>
             </div>
             {!gate.ready && gate.reason && <div className="imp-gate">{gate.reason}</div>}
+            {saveErr && <div className="imp-err"><AlertTriangle size={15} /> {saveErr}</div>}
             <button className="imp-save" disabled={!gate.ready || saved} onClick={doImport}>{saved ? <><Check size={16} /> Saved</> : "Save to my history"}</button>
             <button className="imp-cancel" onClick={() => { setReview(null); setStage("choose"); }}>Start over</button>
           </div>

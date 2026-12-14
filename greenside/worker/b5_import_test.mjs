@@ -66,6 +66,21 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
   const round = buildImportedRound(r, { whenTs: Date.now(), meName: "A" });
   ok(Object.keys(round.scores.ip1).length === 6 && round.scores.ip1[2] === undefined, "build: blank holes are left absent, not zero-filled");
 }
+// 7b) CRITICAL (data integrity): par is NOT fabricated — holes carry par null until a real course is attached.
+{
+  const r = normalizeScan({ course: "X", holes: 18, players: [{ name: "Sam", scores: Array(18).fill(4) }] });
+  const round = buildImportedRound(r, { whenTs: Date.now(), meName: "Sam" });
+  ok(round.course.every((h) => h.par === null) && round.parKnown === false, "build: par is NOT fabricated (null until a real course is attached)");
+  const withPar = buildImportedRound(r, { whenTs: Date.now(), meName: "Sam", coursePars: Array(18).fill(4) });
+  ok(withPar.course[0].par === 4 && withPar.parKnown === true, "build: a chosen course's pars ARE used when supplied");
+}
+// 7c) Identity: the viewer's row is NOT assumed — no meName match => me is null (never claims another's scores).
+{
+  const r = normalizeScan({ course: "X", holes: 9, players: [{ name: "Alice", scores: Array(9).fill(4) }, { name: "Bob", scores: Array(9).fill(5) }] });
+  ok(buildImportedRound(r, { whenTs: Date.now() }).me === null, "build: with no golfer-row chosen, me is null (not assumed row 1)");
+  ok(buildImportedRound(r, { whenTs: Date.now(), meName: "Bob" }).me === "ip2", "build: the explicitly chosen row becomes the viewer");
+}
+
 // 8) Manual template — blank, not uncertain (nothing was misread).
 {
   const m = manualRoundTemplate(18, ["You", "Chris"]);
