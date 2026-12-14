@@ -220,6 +220,8 @@ body { font-family: 'Libre Franklin', sans-serif; }
 @keyframes up { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
 .sheet h3 { font-family: 'Fraunces', serif; font-size: 24px; color: var(--pine); font-weight: 600; }
 .sheet > p { font-size: 13.5px; color: var(--mut); margin: 4px 0 18px; font-weight: 500; }
+/* B3 — add-yourself (guest) block in the casual join sheet. */
+.joinadd { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .claimlist { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .claimlist button { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 14px 16px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .claimlist button span { font-size: 12px; color: var(--mut); font-weight: 500; }
@@ -249,6 +251,11 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .srow-star.on { color: var(--brass); }
 .srow-star svg { color: inherit !important; }
 .sr-fav-ic { color: var(--brass) !important; }
+/* B3 — front/back/full-18 play selector on a loaded 18-hole course. */
+.holesel { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.holesel-l { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); flex: none; }
+.holeseg { flex: 1; }
+.holeseg .seg-btn { padding: 9px 6px; font-size: 13px; }
 .coursecard { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 10px; }
 .cc-info { flex: 1; min-width: 0; }
 .cc-name { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

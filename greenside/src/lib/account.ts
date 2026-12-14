@@ -3,6 +3,16 @@
 // the golfer chooses to create or link an account.
 
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
+import { applyRemoteCourses, migrateGuestCourses, setCoursePusher } from "./courses";
+
+// B3 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
+// partners). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
+export function pushPrefs(prefs: { courses?: any[]; formats?: any; hcpMode?: string; recentPlayers?: any[] }): void {
+  const ctx = opCtx(); if (!ctx) return;
+  fetch("/api/account/prefs", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify(prefs) }).catch(() => {});
+}
+// Courses are pushed via the shared prefs endpoint; register the pusher so courses.ts stays account-free.
+setCoursePusher((courses) => pushPrefs({ courses }));
 
 export type Account = { id: string; secret: string; name: string; username?: string };
 
@@ -18,7 +28,7 @@ export function getAccount(): Account | null {
 // setAccount marks a session BOUNDARY (login/switch) and bumps the generation. A plain profile-field update
 // that is NOT a session change (e.g. a synced display-name) uses writeAccount, which does not bump.
 function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSON.stringify(a)); } catch { /* */ } }
-export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); }
+export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); try { migrateGuestCourses(); } catch { /* */ } }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while
@@ -276,7 +286,7 @@ function mergeCups(local: any[], cloud: any[]): any[] {
 // (2) NO AUTO-ASSOCIATION — push up only rounds already associated with THIS account; untagged guest rounds
 // are never auto-uploaded (that is an explicit, confirmed choice via associateGuestRounds);
 // (3) STALE-RESPONSE GUARD — if the account changed while the request was in flight, discard the response.
-export async function syncDown(): Promise<{ name: string; friends: any[] } | null> {
+export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?: any } | null> {
   const ctx = opCtx(); if (!ctx) return null;
   const myId = ctx.id;
   const mySeq = ++syncSeq;                                                      // B-01 claim a sequence number
@@ -358,7 +368,21 @@ export async function syncDown(): Promise<{ name: string; friends: any[] } | nul
       }
     } catch { /* */ }
     if (d.name && d.name !== (getAccount()?.name)) { const cur = getAccount(); if (cur) writeAccount({ ...cur, name: d.name }); }  // not a session change — don't bump generation
-    return { name: d.name || getAccount()?.name || "", friends: d.friends || [] };
+    // B3 — apply cross-device preferences. Courses merge into this account's local bucket; the golfer's
+    // default formats / handicap mode / recent partners fold into the local profile the entry form reads,
+    // so a returning golfer's setup follows them across devices. Guests are unaffected.
+    try {
+      const prefs = d.prefs || null;
+      if (prefs && typeof prefs === "object") {
+        if (Array.isArray(prefs.courses)) applyRemoteCourses(prefs.courses);
+        const prof = JSON.parse(localStorage.getItem("gs:profile") || "{}");
+        if (prefs.formats && typeof prefs.formats === "object" && !prof.formats) prof.formats = prefs.formats;
+        if (typeof prefs.hcpMode === "string" && !prof.hcpMode) prof.hcpMode = prefs.hcpMode;
+        if (Array.isArray(prefs.recentPlayers) && !(Array.isArray(prof.recent) && prof.recent.length)) prof.recent = prefs.recentPlayers;
+        localStorage.setItem("gs:profile", JSON.stringify(prof));
+      }
+    } catch { /* best-effort */ }
+    return { name: d.name || getAccount()?.name || "", friends: d.friends || [], prefs: d.prefs || null };
   } catch { return null; }
 }
 

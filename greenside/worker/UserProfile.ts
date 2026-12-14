@@ -107,7 +107,33 @@ export class UserProfile implements DurableObject {
       // Package A — the golfer's entered handicap SEED (their current GHIN/index as a starting reference),
       // kept distinct from the evolving unofficial GSS estimate derived from eligible rounds.
       const hcpSeed = (await this.ctx.storage.get<any>("hcpSeed")) || null;
-      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed });
+      // B3 — cross-device golfer preferences: favorite/recent courses, default formats, handicap mode, recent
+      // playing partners. A convenience blob the golfer owns; never authoritative scoring data.
+      const prefs = (await this.ctx.storage.get<any>("prefs")) || null;
+      return Response.json({ ok: true, name, friends, rounds, testRounds, cups, username, orgs, hcpSeed, prefs });
+    }
+
+    // B3 — store the golfer's cross-device preferences. The client sends the full merged blob (it reconciles
+    // local + remote before pushing); the server validates shape and caps sizes. Never fabricates courses.
+    if (path.endsWith("/prefs") && request.method === "PUT") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (!b || typeof b !== "object") return Response.json({ ok: false, error: "bad-prefs" });
+      const prev = (await this.ctx.storage.get<any>("prefs")) || {};
+      const next: any = { ...prev };
+      if (Array.isArray(b.courses)) {
+        next.courses = b.courses.slice(0, 80).map((c: any) => ({
+          id: String(c.id || "").slice(0, 200), name: String(c.name || "").slice(0, 120),
+          where: String(c.where || "").slice(0, 120),
+          lat: typeof c.lat === "number" ? c.lat : null, lng: typeof c.lng === "number" ? c.lng : null,
+          fav: !!c.fav, played: Number(c.played) || 0,
+        })).filter((c: any) => c.id && c.name);
+      }
+      if (b.formats && typeof b.formats === "object") next.formats = b.formats;
+      if (typeof b.hcpMode === "string") next.hcpMode = b.hcpMode.slice(0, 16);
+      if (Array.isArray(b.recentPlayers)) next.recentPlayers = b.recentPlayers.slice(0, 16).map((p: any) => ({ name: String(p.name || "").slice(0, 40), hcp: p.hcp })).filter((p: any) => p.name);
+      next.updatedAt = Date.now();
+      await this.ctx.storage.put("prefs", next);
+      return Response.json({ ok: true, prefs: next });
     }
 
     // Package A — store/update the entered handicap seed with its date + provenance. Never fabricates

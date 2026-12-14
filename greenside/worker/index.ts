@@ -1625,6 +1625,12 @@ export default {
       const r = await a.stub.fetch("https://do/me", { headers: { "x-secret": a.secret } });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
+    if (path === "/api/account/prefs" && request.method === "PUT") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const body = await request.text();
+      const r = await a.stub.fetch("https://do/prefs", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+    }
     if (path === "/api/account/round" && request.method === "PUT") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const snap = await request.json<any>().catch(() => null);

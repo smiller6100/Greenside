@@ -13,13 +13,65 @@ export interface SavedCourse {
   played?: number;       // last-played/last-picked timestamp (ms)
 }
 
-const KEY = "gs:courses";
-
-function read(): SavedCourse[] {
-  try { const a = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
+// Identity-scoped storage so one golfer's courses never leak into another account on a shared device:
+// signed-in golfers use a per-account bucket, guests use the shared guest bucket. Read gs:account directly
+// (not via account.ts) to avoid an import cycle (account.ts imports from here).
+function currentAcctId(): string | null {
+  try { return JSON.parse(localStorage.getItem("gs:account") || "null")?.id || null; } catch { return null; }
 }
+const GUEST_KEY = "gs:courses";                               // legacy/guest bucket (kept for guest + migration)
+function keyFor(acctId: string | null): string { return acctId ? `gs:courses:${acctId}` : GUEST_KEY; }
+
+function readFrom(key: string): SavedCourse[] {
+  try { const a = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+function writeTo(key: string, list: SavedCourse[]) {
+  try { localStorage.setItem(key, JSON.stringify(list.slice(0, 80))); } catch { /* quota — best-effort */ }
+}
+function read(): SavedCourse[] { return readFrom(keyFor(currentAcctId())); }
 function write(list: SavedCourse[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(list.slice(0, 60))); } catch { /* quota — best-effort */ }
+  writeTo(keyFor(currentAcctId()), list);
+  if (currentAcctId()) scheduleAccountPush();                 // signed in → propagate to the account (debounced)
+}
+
+// ---- Account sync (B3) ---------------------------------------------------------------------------------
+// courses.ts stays free of account.ts; the actual PUT is injected by account.ts to avoid an import cycle.
+let _pusher: ((courses: SavedCourse[]) => void) | null = null;
+export function setCoursePusher(fn: (courses: SavedCourse[]) => void) { _pusher = fn; }
+let _pushT: ReturnType<typeof setTimeout> | null = null;
+function scheduleAccountPush() {
+  if (!_pusher) return;
+  if (_pushT) clearTimeout(_pushT);
+  _pushT = setTimeout(() => { _pushT = null; const id = currentAcctId(); if (id && _pusher) _pusher(readFrom(keyFor(id))); }, 1200);
+}
+
+function mergeLists(a: SavedCourse[], b: SavedCourse[]): SavedCourse[] {
+  const by = new Map<string, SavedCourse>();
+  for (const c of [...a, ...b]) {
+    if (!c || !c.name) continue;
+    const k = courseKey(c); const prev = by.get(k);
+    if (!prev) { by.set(k, { ...c }); continue; }
+    by.set(k, { ...prev, ...c, fav: !!(prev.fav || c.fav), played: Math.max(prev.played || 0, c.played || 0),
+      where: c.where || prev.where, lat: c.lat ?? prev.lat ?? null, lng: c.lng ?? prev.lng ?? null });
+  }
+  return [...by.values()].sort((x, y) => (y.played || 0) - (x.played || 0)).slice(0, 80);
+}
+
+// Merge the account's stored courses into the local account bucket (account is authoritative on conflict
+// for fav/played via max). Called from syncDown. No-op for guests.
+export function applyRemoteCourses(remote: any[]): void {
+  const id = currentAcctId(); if (!id || !Array.isArray(remote)) return;
+  const key = keyFor(id);
+  writeTo(key, mergeLists(readFrom(key), remote.filter((c) => c && c.name)));
+}
+
+// On sign-in, fold the guest bucket into the new account bucket, then push. Safe guest→account migration.
+export function migrateGuestCourses(): void {
+  const id = currentAcctId(); if (!id) return;
+  const guest = readFrom(GUEST_KEY); if (!guest.length) return;
+  const key = keyFor(id);
+  writeTo(key, mergeLists(readFrom(key), guest));
+  scheduleAccountPush();
 }
 // A stable key for a course even when it has no catalog id (scanned / unmapped): name + where, lowercased.
 export function courseKey(c: { id?: string | null; name?: string; where?: string }): string {

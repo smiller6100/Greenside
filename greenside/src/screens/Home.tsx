@@ -20,7 +20,7 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-import { getAccount, syncDown, deleteRound } from "../lib/account";
+import { getAccount, syncDown, deleteRound, pushPrefs } from "../lib/account";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
@@ -136,9 +136,20 @@ export default function Home() {
     // Prefill so a repeat visit needs no typing: your name, your estimated handicap, and last choices.
     if (prof.recent && prof.recent[0]?.name) setPlayers([{ name: prof.recent[0].name, hcp: String(auto ?? prof.recent[0].hcp ?? "12"), group: "A" }]);
     if (prof.formats && Object.values(prof.formats).some(Boolean)) setFormats((f) => ({ ...f, ...prof.formats }));
+    else {
+      // B3 (J3) — intelligent default: Net needs a usable handicap. A golfer with an estimated handicap (from
+      // history), an entered handicap seed, or a remembered handicap defaults to Net; a golfer with none
+      // defaults to Gross (which needs no handicap). An explicit saved preference (above) always wins, and
+      // every other format/side game stays one tap away under Advanced.
+      let seed: any = null; try { seed = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
+      const recHcp = Number(prof.recent?.[0]?.hcp);
+      const hasHcp = (auto != null && auto > 0) || (seed && Number(seed.index) > 0) || (Number.isFinite(recHcp) && recHcp > 0);
+      setFormats((f) => (hasHcp ? { ...f, net: true, gross: false } : { ...f, net: false, gross: true }));
+    }
     if (prof.hcpMode) setHcpMode(prof.hcpMode);
-    if (getAccount()) syncDown().then((d) => { if (d) loadMyRounds(); }); // pull cloud rounds if signed in
+    if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }); // pull cloud rounds + friends if signed in
   }, []);
+  const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]); // B3 — account friends for one-tap adds
   const deleteMyRound = (code: string) => {
     deleteRound(code); // removes locally, tombstones it so sync can't resurrect it, deletes in cloud
     setMyRounds((rs) => rs.filter((r) => r.code !== code)); setDelCode(""); if (viewRound?.code === code) setViewRound(null);
@@ -179,6 +190,8 @@ export default function Home() {
   const [course, setCourse] = useState<Hole[]>(DEFAULT_COURSE);
   const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[] }[]>([]);
   const [teeName, setTeeName] = useState("");
+  const [playNine, setPlayNine] = useState<"18" | "front" | "back">("18"); // B3 — front/back/full-18 play
+  useEffect(() => { if (course.length !== 18) setPlayNine("18"); }, [course.length]); // reset when a new course loads/clears
   const [courseName, setCourseName] = useState("");
   const [courseWhere, setCourseWhere] = useState("");
   const [courseSrc, setCourseSrc] = useState<{ source: string; url: string | null } | null>(null);
@@ -242,7 +255,7 @@ export default function Home() {
 
   async function pickCourse(hit: CourseHit) {
     setSearching(true); setMsg(""); setResults([]); setQuery("");
-    recordCourse(hit);   // B3 — remember the courses this golfer picks, for one-tap re-selection (recent/favorites)
+    try { recordCourse(hit); } catch { /* remembering a course must never block loading it */ }   // B3 — one-tap re-selection
     try {
       let r = await fetch(`/api/courses/${hit.id}`);
       if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 700)); r = await fetch(`/api/courses/${hit.id}`); }
@@ -509,15 +522,23 @@ export default function Home() {
         return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
       });
     }
+    // B3 — front-nine / back-nine play on a standard 18-hole course. The round uses the chosen 9 holes
+    // (keeping their real hole numbers, e.g. 10–18 for the back); multi-nine courses use the nine picker
+    // instead, and the saved catalog is never sliced (above).
+    const canSplit = loaded && course.length === 18 && !(ninesRaw && ninesRaw.length);
+    const range = canSplit && playNine === "front" ? [0, 9] : canSplit && playNine === "back" ? [9, 18] : null;
+    const playedCourse = range ? course.slice(range[0], range[1]) : course;
+    const playedTees = range && tees.length ? tees.map((t) => { const h = t.holes.slice(range[0], range[1]); return { ...t, holes: h, total: h.reduce((s, x) => s + (x.yards || 0), 0) }; }) : (loaded && tees.length ? tees : null);
     const typeLabel = roundType === "outing" ? "Outing" : roundType === "league" ? "League" : "Casual";
     const dateStr = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"} · ${dateStr} · ${typeLabel}`;
+    const nineLabel = range ? (playNine === "front" ? " · Front 9" : " · Back 9") : "";
+    const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"}${nineLabel} · ${dateStr} · ${typeLabel}`;
     const payload = {
       name: autoName, formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : games,
       outing, roundType, groupCount, handicapMode: hcpMode,
-      course, lat: loc.lat, lng: loc.lng,
+      course: playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
-      tees: loaded && tees.length ? tees : null, defaultTee: loaded ? teeName : "",
+      tees: playedTees, defaultTee: loaded ? teeName : "",
       catalogHoles, catalogTees,
       players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}) })),
     };
@@ -538,6 +559,8 @@ export default function Home() {
       if (payload.courseName) next.course = { name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
       else if (prof.course) next.course = prof.course; // keep the last real course, don't overwrite with the demo
       localStorage.setItem("gs:profile", JSON.stringify(next));
+      // B3 — a signed-in golfer's defaults (format, handicap mode, recent partners) follow them across devices.
+      if (getAccount()) pushPrefs({ formats: payload.formats, hcpMode: payload.handicapMode, recentPlayers: recentNext });
     } catch { /* */ }
   }
   async function submitPayload(payload: any) {
@@ -789,6 +812,16 @@ export default function Home() {
                   )}
                   {scanned && <p className="hint left warn">Scanned — tap a tee name to use it, and double-check the numbers (especially the S.I. row).</p>}
                   {siEstimated && !scanned && <p className="hint left warn">Stroke index was estimated — fine-tune below if needed.</p>}
+                  {course.length === 18 && !(ninesRaw && ninesRaw.length) && (
+                    <div className="holesel">
+                      <span className="holesel-l">Holes</span>
+                      <div className="seg holeseg">
+                        <button className={`seg-btn ${playNine === "18" ? "on" : ""}`} onClick={() => setPlayNine("18")}>Full 18</button>
+                        <button className={`seg-btn ${playNine === "front" ? "on" : ""}`} onClick={() => setPlayNine("front")}>Front 9</button>
+                        <button className={`seg-btn ${playNine === "back" ? "on" : ""}`} onClick={() => setPlayNine("back")}>Back 9</button>
+                      </div>
+                    </div>
+                  )}
                   <button className="addp" onClick={() => setEditing(!editing)}>
                     <ChevronDown size={15} style={{ transform: editing ? "rotate(180deg)" : "none", transition: ".2s" }} /> {editing ? "Hide scorecard" : "Select Tee / Edit Scorecard"}
                   </button>
@@ -882,7 +915,22 @@ export default function Home() {
                 ))}
               </div>
               {(() => {
-                const chips = recent.filter((r) => !players.some((p) => p.name.trim().toLowerCase() === r.name.toLowerCase()));
+                // B3 — account friends as DISTINCT one-tap adds (separate from device-recent partners). Shown
+                // when signed in; de-duplicated against players already added and against the Recent row.
+                const inRound = (nm: string) => players.some((p) => p.name.trim().toLowerCase() === nm.toLowerCase());
+                const fchips = friends.filter((f) => f.name && !inRound(f.name));
+                return fchips.length > 0 && players.length < cap ? (
+                  <div className="recentchips">
+                    <span className="rc-lbl">Friends</span>
+                    {fchips.slice(0, 8).map((f) => (
+                      <button key={f.id || f.name} className="rc-chip" onClick={() => addNamed(f.name, f.hcp)}><Plus size={12} strokeWidth={2.6} />{f.name}</button>
+                    ))}
+                  </div>
+                ) : null;
+              })()}
+              {(() => {
+                const friendNames = new Set(friends.map((f) => (f.name || "").toLowerCase()));
+                const chips = recent.filter((r) => !players.some((p) => p.name.trim().toLowerCase() === r.name.toLowerCase()) && !friendNames.has(r.name.toLowerCase()));
                 return chips.length > 0 && players.length < cap ? (
                   <div className="recentchips">
                     <span className="rc-lbl">Recent</span>

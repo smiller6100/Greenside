@@ -722,6 +722,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const doJoin = () => {
     const nm = joinName.trim();
     if (!nm) return;
+    // B3 — duplicate-player prevention: if a player with this name already exists (e.g. the host pre-entered
+    // the foursome), CLAIM that slot instead of adding a second "Dana" — so scoring ownership stays correct.
+    const dup = state.players.find((p) => (p.name || "").trim().toLowerCase() === nm.toLowerCase());
+    if (dup) { if (state.outing && joinGroup) setGrp(String(joinGroup)); claim(dup.id); return; }
     const id = "u" + Math.random().toString(36).slice(2, 9);
     const g = state.outing ? String(pickGroup || joinGroup || "1") : undefined;
     sendAddPlayer({ id, name: nm, hcp: Math.max(0, Math.min(54, parseInt(joinHcp) || 0)), group: g });
@@ -1656,8 +1660,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </>
             ) : (
               <>
-                <h3>Which player are you?</h3><p>So we can highlight you on the board.</p>
-                <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
+                <h3>Join this round</h3><p>Pick your name, or add yourself.</p>
+                {state.players.length > 0 && (
+                  <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
+                )}
+                <div className="joinadd">
+                  <input className="admin-pw" placeholder="Your name" value={joinName} onChange={(e) => setJoinName(e.target.value)} />
+                  <label className="joinrow">Handicap
+                    <input className="hcpin" type="number" inputMode="numeric" value={joinHcp} onChange={(e) => setJoinHcp(e.target.value)} />
+                  </label>
+                  <button className="primary" disabled={!joinName.trim()} onClick={doJoin}>Add me</button>
+                </div>
                 <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
               </>
             )}
@@ -1715,7 +1728,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
             {!state.outing && (
-              <div className="rd-qr">
+              <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                 <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
                 <span className="rd-qr-cap">Playing partners scan this to join and score on the same card — no sign-in needed.</span>
               </div>
