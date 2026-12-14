@@ -1820,8 +1820,9 @@ export default {
       if (rl.limited) return rlReject(rl);
       const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => null);
       if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: true, found: false });
-      const cr: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/card")).json().catch(() => null);
-      const name = cr && cr.name ? String(cr.name).slice(0, 40) : uname;
+      // Minimal identity lookup — just the display name, not the full card/history.
+      const idn: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/ident")).json().catch(() => null);
+      const name = idn && idn.name ? String(idn.name).slice(0, 40) : uname;
       return Response.json({ ok: true, found: true, id: rec.accountId, name, username: uname });
     }
 

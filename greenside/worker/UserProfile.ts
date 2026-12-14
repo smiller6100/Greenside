@@ -55,6 +55,13 @@ export class UserProfile implements DurableObject {
       return Response.json({ ok: true, name, rounds: rounds.slice(0, 10) });
     }
 
+    // Minimal identity: just the golf display name. Used by the player-picker username lookup so it never
+    // has to read the full card (rounds/history) merely to show a name.
+    if (path.endsWith("/ident")) {
+      const name = (await this.ctx.storage.get<string>("name")) || "";
+      return Response.json({ ok: true, name });
+    }
+
     // Worker-internal: return the authoritative secret. Used by the Worker to (a) reconcile a stale
     // AccountCred secret cache on login so a half-finished rotation never hands out a dead secret, and
     // (b) drive a recovery rotation. Reachable only by the Worker (DOs are not publicly addressable) —

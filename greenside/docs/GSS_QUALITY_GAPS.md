@@ -278,3 +278,31 @@ leagues/outings/Ryder Cup; no parallel scoring implementation or second theme; f
     scroll); recenter/fit action; don't override intentional pan/zoom; recompute on hole/resize/orientation.
   - §6 shared across everyday/group/leagues/outings/Ryder Cup; §7 acceptance = real screenshots + measured
     scroll-height-vs-viewport + managed-event regression.
+
+## Everyday round setup — players (owner UX, locked requirements)
+
+These are permanent product requirements for the everyday (non-outing) round setup screen:
+
+- **No signed-in self card.** The signed-in golfer participates IMPLICITLY. The setup screen must NOT
+  render a self card, chip, row, label, avatar or name confirmation for them. The section is headed
+  "Playing partners" and contains one full-width "Add golfers" control plus the selected additional
+  golfers only. (Guests — anonymous, no account — still enter their own name, since they have no identity.)
+- **Self handicap** is optional and lives under Advanced. It comes ONLY from the golfer's own
+  account/history estimate or their explicitly entered seed — never from recent partners. Unknown stays
+  blank and is distinct from an explicitly entered 0; a missing handicap is never treated as a verified
+  scratch index.
+- **One shared player picker** (`AddGolfers`) is reused across everyday/leagues/outings/Ryder Cup/future
+  tournaments: search, friends-first, recent partners, add-by-exact-username (privacy-safe, no directory),
+  guests, multi-select, dedup by stable account id (else normalized name), remove, 44px+ targets, dialog
+  semantics (Escape, focus containment + restoration).
+
+### Identity decision (§3 registered golfers) — current, deliberate
+
+Selecting a "registered golfer" in the picker adds them to the setup by **display name** (with their
+account id retained client-side only, for dedup). The round roster is created name-based; it does NOT
+attach account IDs to authoritative participant/ownership state. This is intentional: a round creator must
+never be able to claim another account's history, identity or scoring permissions simply by supplying an
+account ID. True account-linked participation stays with the existing server-validated claim/invite flow
+(QR / code), which distinguishes invited golfer vs verified participant vs authorized scorer. A fuller
+"invite this registered golfer directly from setup" association is tracked as a Package-C / shared-identity
+item, to be built on top of the existing claim pathway rather than by trusting a client-supplied id.

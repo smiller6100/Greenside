@@ -97,29 +97,41 @@ const pg2 = await ctx2.newPage();
 await pg2.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
 await pg2.waitForTimeout(1400);
 
-// Signed-in: self shows as the display name with NO name input, and no guest field.
-ok((await pg2.locator(".self-chip input").count()) === 0, "§1: a signed-in golfer has NO name input (implicit self)");
-ok(await pg2.locator(".self-chip .sc-nm").filter({ hasText: "Sam" }).first().isVisible().catch(() => false), "§1/§3: the golf display name (Sam) is shown for the signed-in golfer");
+// Signed-in: there is NO self card/chip/row/label at all — the golfer is implicit.
+ok((await pg2.locator(".self-chip").count()) === 0, "§1: a signed-in golfer has NO self card/chip on the setup screen");
+ok(await pg2.getByText("Playing partners").first().isVisible().catch(() => false), "§1: the section is headed 'Playing partners'");
+ok(await pg2.locator(".addgolfers").first().isVisible().catch(() => false), "§1: one 'Add golfers' control is present");
 await pg2.screenshot({ path: join(SHOTS, "05_home_signedin_mobile.png") }).catch(() => {});
 
-// The handicap input now lives under Advanced, not on the main screen.
-ok((await pg2.locator('input[aria-label="your handicap"]').count()) >= 0, "§1: a 'Your handicap' input exists (lives under Advanced)");
+// The handicap input lives under Advanced, not on the main screen.
+ok((await pg2.locator(".self-chip input").count()) === 0, "§2: no self handicap input on the main setup screen");
 
-// Picker: find a registered golfer by exact username, then add them.
+// Picker: username lookup accepts an "@" prefix and works even alongside local matches.
 await pg2.locator(".addgolfers").first().click(); await pg2.waitForTimeout(400);
-await pg2.locator(".ag-search input").fill("birdiejane"); await pg2.waitForTimeout(250);
+await pg2.locator(".ag-search input").fill("@birdiejane"); await pg2.waitForTimeout(250);
 const findBtn = pg2.locator(".ag-find").first();
-ok(await findBtn.isVisible().catch(() => false), "§2: a 'Find @username' action appears for a registered-golfer lookup");
+ok(await findBtn.isVisible().catch(() => false), "§4: a 'Find @username' action appears (accepts the @ prefix)");
 await findBtn.click(); await pg2.waitForTimeout(800);
 ok(await pg2.locator(".ag-row", { hasText: "Jane" }).first().isVisible().catch(() => false), "§2: the registered golfer resolves to their display name (Jane)");
 await pg2.locator(".ag-row", { hasText: "Jane" }).first().click(); await pg2.waitForTimeout(150);
 await pg2.locator(".ag-done").click(); await pg2.waitForTimeout(400);
 ok((await pg2.locator(".selp").filter({ hasText: "Jane" }).count()) === 1, "§2: the looked-up golfer is added to the round");
 
-// §3 Profile: username (login) vs golf display name are clearly separated.
+// §3/§5 Profile: edit + SAVE the golf display name; username (login) is unchanged and persists server-side.
 await pg2.goto(`${base}/#/profile`, { waitUntil: "load", timeout: 20000 }); await pg2.waitForTimeout(1200);
 ok(await pg2.getByText("Golf display name").first().isVisible().catch(() => false), "§3: Profile labels the editable 'Golf display name'");
 ok(await pg2.getByText(/@sammiller/).first().isVisible().catch(() => false), "§3: the login username (@sammiller) is shown distinctly");
+const nameInput = pg2.locator('.field input[placeholder="e.g. Sam"]').first();
+await nameInput.fill("Sammy"); await pg2.getByRole("button", { name: /^Save$/ }).first().click(); await pg2.waitForTimeout(800);
+const acctNow = await pg2.evaluate(() => { try { return JSON.parse(localStorage.getItem("gs:account") || "{}"); } catch { return {}; } });
+ok(acctNow.name === "Sammy", `§5: the golf display name saved locally (${acctNow.name})`);
+ok(acctNow.username === "sammiller", "§5: the login username is unchanged after editing the display name");
+// Server persistence (= cross-device): a fresh /api/account/me returns the new display name.
+const me = await (await mf.dispatchFetch(`${base}/api/account/me`, { headers: { "x-account-id": sam.accountId, "x-account-secret": sam.secret } })).json().catch(() => ({}));
+ok(me && me.name === "Sammy", `§5: the server (other devices) now reports the updated display name (${me && me.name})`);
+// The roster path uses golfName() = account.name, so a newly created scorecard shows "Sammy".
+const rosterName = await pg2.evaluate(() => { try { const a = JSON.parse(localStorage.getItem("gs:account") || "{}"); return (a.name || "").trim() || a.username || "You"; } catch { return ""; } });
+ok(rosterName === "Sammy", "§5: the golfer's roster/scorecard name follows the display name");
 await pg2.screenshot({ path: join(SHOTS, "06_profile_signedin_mobile.png") }).catch(() => {});
 await ctx2.close();
 

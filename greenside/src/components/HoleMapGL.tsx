@@ -131,15 +131,21 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // this folds every coordinate into a hash, so a same-ref edit that keeps the same vertex count (e.g. a
   // nudged fairway/green/centerline/hazard point) is still detected (§4).
   const holeSig = useMemo(() => {
-    let h = 2166136261 >>> 0; // FNV-1a style rolling hash over all coordinates
+    let h = 2166136261 >>> 0; // FNV-1a style rolling hash over identity + ALL geometry + feature metadata
     const mix = (n: number) => { h ^= (Math.round((Number.isFinite(n) ? n : 0) * 1e5) | 0) >>> 0; h = Math.imul(h, 16777619) >>> 0; };
-    const eat = (poly?: number[][]) => (poly || []).forEach((p) => { if (Array.isArray(p)) { mix(p[0]); mix(p[1]); } });
-    mix(hole.ref ?? -1); mix(hole.par ?? -1);
-    if (Array.isArray(hole.tee)) { mix(hole.tee[0]); mix(hole.tee[1]); }
-    if (Array.isArray(hole.greenC)) { mix(hole.greenC[0]); mix(hole.greenC[1]); }
-    eat(hole.line); eat(hole.green || undefined);
-    (hole.fairways || []).forEach(eat); (hole.tees || []).forEach(eat);
-    (hole.hazards || []).forEach((hz) => eat(hz.poly));
+    const mixStr = (s: string) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } };
+    const sep = (tag: number) => { h ^= (0xA5000000 | tag) >>> 0; h = Math.imul(h, 16777619) >>> 0; }; // structural boundary token
+    const eat = (poly?: number[][]) => { (poly || []).forEach((p) => { if (Array.isArray(p)) { mix(p[0]); mix(p[1]); } }); sep(1); };
+    mix(hole.ref ?? -1); mix(hole.par ?? -1); sep(0);
+    if (Array.isArray(hole.tee)) { mix(hole.tee[0]); mix(hole.tee[1]); } sep(2);
+    if (Array.isArray(hole.greenC)) { mix(hole.greenC[0]); mix(hole.greenC[1]); } sep(3);
+    eat(hole.line); sep(4); eat(hole.green || undefined); sep(5);
+    (hole.fairways || []).forEach(eat); sep(6);
+    (hole.tees || []).forEach(eat); sep(7);
+    // Hazards carry a kind (water/bunker/…) — fold the type in, with separators, so a kind change or a
+    // feature moved between arrays (same coords) still changes the signature.
+    (hole.hazards || []).forEach((hz) => { mixStr(String(hz?.kind || "")); eat(hz?.poly); });
+    sep(8);
     return h >>> 0;
   }, [hole]);
 

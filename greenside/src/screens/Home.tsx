@@ -150,9 +150,11 @@ export default function Home() {
     let seedTop: any = null; try { seedTop = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
     // Self handicap default from history estimate → entered seed → last remembered — but NEVER fabricated:
     // a golfer with no handicap starts blank, and a blank handicap plays as scratch rather than a made-up 12.
+    // ONLY the golfer's OWN handicap: the account/history estimate or their explicitly entered seed. Never
+    // prof.recent (those are now playing partners — using them could assign a partner's handicap to the
+    // golfer). Unknown stays blank — distinct from an explicitly entered 0, and never a fabricated scratch.
     const selfHcpDefault = auto != null ? String(auto)
-      : (seedTop && Number(seedTop.index) >= 0 ? String(Math.round(Number(seedTop.index)))
-      : (prof.recent?.[0]?.hcp != null ? String(prof.recent[0].hcp) : ""));
+      : (seedTop && Number(seedTop.index) >= 0 ? String(Math.round(Number(seedTop.index))) : "");
     setSelfHcp(selfHcpDefault);
     // A guest (no account) still needs a name for themselves. Pre-fill from a DEDICATED remembered key —
     // not from recent partners (which no longer include the golfer themselves), so a partner's name is
@@ -165,8 +167,8 @@ export default function Home() {
       // defaults to Gross (which needs no handicap). An explicit saved preference (above) always wins, and
       // every other format/side game stays one tap away under Advanced.
       let seed: any = null; try { seed = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
-      const recHcp = Number(prof.recent?.[0]?.hcp);
-      const hasHcp = (auto != null && auto > 0) || (seed && Number(seed.index) > 0) || (Number.isFinite(recHcp) && recHcp > 0);
+      // The net/gross default keys off the GOLFER'S OWN handicap only — never prof.recent (playing partners).
+      const hasHcp = (auto != null && auto > 0) || (seed && Number(seed.index) > 0);
       setFormats((f) => (hasHcp ? { ...f, net: true, gross: false } : { ...f, net: false, gross: true }));
     }
     if (prof.hcpMode) setHcpMode(prof.hcpMode);
@@ -993,15 +995,11 @@ export default function Home() {
 
             {!outing && (
             <div className="field">
-              <span>Players</span>
-              {/* The golfer is in the round implicitly — shown, never entered. Signed in, their golf display
-                  name is used; a guest types their own name. Handicap lives under Advanced, not here. */}
-              {signedIn ? (
-                <div className="self-chip">
-                  <span className="ag-av">{selfDisplay.slice(0, 1).toUpperCase()}</span>
-                  <span className="sc-nm">You<em>{selfDisplay}{selfHcp ? ` · hcp ${selfHcp}` : " · no handicap"}</em></span>
-                </div>
-              ) : (
+              <span>Playing partners</span>
+              {/* The signed-in golfer is in the round IMPLICITLY — no self card, chip, row, label or name
+                  confirmation on this screen (their handicap adjusts under Advanced). A guest has no account
+                  identity, so they still type their own name here. */}
+              {!signedIn && (
                 <div className="self-chip guest">
                   <span className="ag-av">{(selfNameGuest.trim() || "Y").slice(0, 1).toUpperCase()}</span>
                   <input className="sc-inp" value={selfNameGuest} onChange={(e) => setSelfNameGuest(e.target.value.slice(0, 40))} placeholder="Your name" aria-label="your name" />
