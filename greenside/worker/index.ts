@@ -1805,6 +1805,26 @@ export default {
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
 
+    // Add a registered golfer by EXACT username (the player picker). Deliberately not a fuzzy directory
+    // search — that would expose accounts. Signed-in only, rate-limited per account + IP so it can't be
+    // used to enumerate accounts or harvest names at scale, and it returns only an opaque id + the golf
+    // display name (never credentials, email, rounds or any private data).
+    if (path === "/api/account/find" && request.method === "GET") {
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const uname = normUser(url.searchParams.get("u"));
+      if (!USERNAME_RE.test(uname)) return Response.json({ ok: true, found: false });
+      const rl = await rateLimited(env, [
+        { key: "find:acct:" + a.id, windowMs: 600000, max: 60 },
+        { key: "find:ip:" + clientIp(request), windowMs: 600000, max: 120 },
+      ], { required: true });
+      if (rl.limited) return rlReject(rl);
+      const rec: any = await (await credStub(env, uname).fetch("https://do/record")).json().catch(() => null);
+      if (!rec || !rec.exists || !rec.accountId) return Response.json({ ok: true, found: false });
+      const cr: any = await (await env.USER_PROFILE.get(env.USER_PROFILE.idFromName(rec.accountId)).fetch("https://do/card")).json().catch(() => null);
+      const name = cr && cr.name ? String(cr.name).slice(0, 40) : uname;
+      return Response.json({ ok: true, found: true, id: rec.accountId, name, username: uname });
+    }
+
     // Rotate the account secret — a GLOBAL sign-out (every device on the old secret is signed out; this
     // is NOT individual-device revocation). Recoverable + idempotent: the Worker drives both writes with
     // one new secret; UserProfile (authoritative) first, then the AccountCred copy. On a partial failure

@@ -2495,3 +2495,52 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .shots-sheet .sr-n { width:18px; color:rgba(255,255,255,0.5); }
 .shots-sheet .sr-dist { margin-left:auto; font-weight:700; }
 .shots-sheet .shotundo { margin-top:6px; border:0; background:rgba(255,255,255,0.08); color:#cfe3d7; border-radius:8px; padding:7px; font-size:12px; cursor:pointer; }
+
+/* ---- Shared Add Golfers picker (AddGolfers.tsx) ---- */
+.ag-sheet { max-width: 420px; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; max-height: 88vh; }
+.ag-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.ag-head h3 { font-family: 'Fraunces', serif; font-size: 22px; color: var(--pine); font-weight: 600; }
+.ag-x { width: 40px; height: 40px; border: none; background: transparent; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; }
+.ag-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 0 12px; min-height: 48px; }
+.ag-search svg { color: var(--mut); flex: none; }
+.ag-search input { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; color: var(--pine); padding: 12px 0; outline: none; }
+.ag-clr { border: none; background: transparent; color: var(--mut); cursor: pointer; display: flex; padding: 6px; }
+.ag-staged { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.ag-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--pine); color: #fff; border: none; font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 10px 8px 13px; border-radius: 999px; cursor: pointer; min-height: 36px; }
+.ag-chip svg { opacity: .85; }
+.ag-note { margin-top: 10px; font-size: 12.5px; color: var(--mut); font-weight: 600; }
+.ag-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 6px -4px 0; padding: 6px 4px; }
+.ag-sec { margin-top: 10px; }
+.ag-lbl { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin: 6px 2px 6px; }
+.ag-row { display: flex; align-items: center; gap: 11px; width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 9px 12px; margin-bottom: 7px; cursor: pointer; min-height: 52px; font: inherit; transition: .15s; text-align: left; }
+.ag-row:disabled { opacity: .5; cursor: default; }
+.ag-row.on { border-color: var(--pine); background: rgba(21,57,42,.06); }
+.ag-av { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--brand-soft, #d7eadb); color: var(--pine); font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+.ag-nm { flex: 1; color: var(--pine); font-weight: 600; font-size: 15.5px; display: flex; flex-direction: column; }
+.ag-nm em { font-style: normal; font-size: 12px; color: var(--mut); font-weight: 600; }
+.ag-ck { color: var(--pine); flex: none; }
+.ag-pl { color: var(--brass); flex: none; }
+.ag-added { font-size: 12px; font-weight: 700; color: var(--mut); }
+.ag-find, .ag-guest { display: inline-flex; align-items: center; gap: 8px; width: 100%; justify-content: center; border: 1px dashed rgba(21,57,42,.3); background: transparent; color: var(--pine); font: inherit; font-size: 14px; font-weight: 600; padding: 13px; border-radius: 12px; cursor: pointer; min-height: 48px; margin-top: 4px; }
+.ag-find:disabled, .ag-guest:disabled { opacity: .5; cursor: default; }
+.ag-hint, .ag-empty { font-size: 12.5px; color: var(--mut); font-weight: 500; padding: 6px 2px; line-height: 1.4; }
+.ag-empty { text-align: center; padding: 20px 8px; }
+.ag-foot { display: flex; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ag-cancel { flex: none; min-width: 92px; min-height: 48px; border: 1px solid var(--line); background: transparent; color: var(--pine); font: inherit; font-weight: 600; border-radius: 12px; cursor: pointer; }
+.ag-done { flex: 1; min-height: 48px; border: none; background: var(--pine); color: #fff; font: inherit; font-weight: 700; font-size: 15px; border-radius: 12px; cursor: pointer; }
+.ag-done:disabled { opacity: .45; cursor: default; }
+
+/* ---- Home player setup: implicit self + single Add Golfers control ---- */
+.self-chip { display: flex; align-items: center; gap: 11px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 10px 12px; min-height: 56px; }
+.self-chip.guest { gap: 10px; }
+.sc-nm { display: flex; flex-direction: column; font-weight: 700; color: var(--pine); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.sc-nm em { font-style: normal; text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--pine); margin-top: 1px; }
+.sc-inp { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; font-weight: 600; color: var(--pine); outline: none; padding: 8px 0; }
+.selp { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 10px 8px 12px; min-height: 52px; margin-top: 8px; }
+.selp-nm { flex: 1; font-weight: 600; color: var(--pine); font-size: 15.5px; }
+.ag-av.sm { width: 30px; height: 30px; font-size: 13px; }
+.addgolfers { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--pine); background: transparent; color: var(--pine); font: inherit; font-size: 15px; font-weight: 700; padding: 13px; border-radius: 13px; cursor: pointer; min-height: 50px; }
+.addgolfers:active { transform: translateY(1px); }
+.adv-self-hcp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
+.adv-self-hcp label { font-size: 13.5px; font-weight: 600; color: var(--pine); }
+.adv-self-hcp .opt { color: var(--mut); font-weight: 500; font-style: normal; font-size: 12px; margin-left: 4px; }

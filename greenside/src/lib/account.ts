@@ -499,3 +499,21 @@ export async function removeFriend(id: string): Promise<any[]> {
 export async function friendCard(id: string): Promise<{ name: string; rounds: any[] } | null> {
   try { const r = await fetch(`/api/account/card/${encodeURIComponent(id)}`, { headers: authHeaders() }); if (!r.ok) return null; const d = await r.json(); return d.ok ? { name: d.name, rounds: d.rounds || [] } : null; } catch { return null; }
 }
+
+// Add a registered golfer to the picker by EXACT username (privacy-safe — see the worker route). Returns
+// their stable account id + golf display name, or null if no such username / not reachable.
+export async function findGolfer(username: string): Promise<{ id: string; name: string; username: string } | null> {
+  try {
+    const r = await fetch("/api/account/find?u=" + encodeURIComponent(username), { headers: authHeaders() });
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    return d.ok && d.found ? { id: String(d.id), name: String(d.name || username), username: String(d.username || username) } : null;
+  } catch { return null; }
+}
+
+// The name shown for the signed-in golfer on golfing screens: the golf display name, falling back to the
+// username and finally a safe generic — so a legacy account with no display name is never blank.
+export function golfName(): string {
+  const a = getAccount();
+  return (a?.name || "").trim() || (a?.username || "").trim() || "You";
+}

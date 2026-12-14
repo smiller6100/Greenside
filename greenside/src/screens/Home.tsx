@@ -20,7 +20,8 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-import { getAccount, syncDown, deleteRound, pushPrefs } from "../lib/account";
+import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/account";
+import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
@@ -64,7 +65,12 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
-  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string }[]>([{ name: "", hcp: "12", group: "A" }]);
+  // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
+  // account identity at round creation, so they never type their own name (and a solo round needs no entry).
+  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string; acctId?: string }[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [selfHcp, setSelfHcp] = useState("");        // self round handicap; blank = none (never fabricated)
+  const [selfNameGuest, setSelfNameGuest] = useState(""); // guests only (no account): their own name
   const [roundType, setRoundType] = useState<"casual" | "league" | "outing">("casual");
   const outing = roundType === "outing";
   const [advOpen, setAdvOpen] = useState(false);
@@ -142,10 +148,16 @@ export default function Home() {
     // handicap), so they never type their own name. A guest falls back to their last-used name. Their saved
     // handicap is the history estimate or the entered index (hcpSeed). Non-playing scorekeeper stays a choice.
     let seedTop: any = null; try { seedTop = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
-    const acctTop = getAccount();
-    const selfName = (acctTop?.name || "").trim() || (prof.recent && prof.recent[0]?.name) || "";
-    const selfHcp = String(auto ?? (seedTop && Number(seedTop.index) >= 0 ? Math.round(Number(seedTop.index)) : undefined) ?? prof.recent?.[0]?.hcp ?? "12");
-    if (selfName) setPlayers([{ name: selfName, hcp: selfHcp, group: "A" }]);
+    // Self handicap default from history estimate → entered seed → last remembered — but NEVER fabricated:
+    // a golfer with no handicap starts blank, and a blank handicap plays as scratch rather than a made-up 12.
+    const selfHcpDefault = auto != null ? String(auto)
+      : (seedTop && Number(seedTop.index) >= 0 ? String(Math.round(Number(seedTop.index)))
+      : (prof.recent?.[0]?.hcp != null ? String(prof.recent[0].hcp) : ""));
+    setSelfHcp(selfHcpDefault);
+    // A guest (no account) still needs a name for themselves. Pre-fill from a DEDICATED remembered key —
+    // not from recent partners (which no longer include the golfer themselves), so a partner's name is
+    // never mistaken for the golfer's own.
+    if (!getAccount()) { try { setSelfNameGuest(localStorage.getItem("gs:selfName") || ""); } catch { /* */ } }
     if (prof.formats && Object.values(prof.formats).some(Boolean)) setFormats((f) => ({ ...f, ...prof.formats }));
     else {
       // B3 (J3) — intelligent default: Net needs a usable handicap. A golfer with an estimated handicap (from
@@ -401,8 +413,24 @@ export default function Home() {
 
   const GL = (n: number) => String.fromCharCode(65 + n);
   const cap = outing ? 32 : 8;
-  const addP = () => players.length < cap && setPlayers([...players, { name: "", hcp: "12", group: GL(Math.floor(players.length / 4) % Math.max(1, groupCount)) }]);
-  const addNamed = (name: string, hcp: any) => { if (players.length >= cap) return; setPlayers([...players, { name, hcp: String(hcp ?? "12"), group: GL(Math.floor(players.length / 4) % Math.max(1, groupCount)) }]); };
+  // The signed-in golfer's identity for this round: stable account id + golf display name. A guest has no
+  // account, so they use the name they typed (falling back to "You"). This is who gets added implicitly.
+  const acct = getAccount();
+  const selfDisplay = (signedIn ? golfName() : selfNameGuest.trim() || "You");
+  const selfKey = acct ? acctKey(acct.id) : nameKey(selfDisplay);
+  // Keys already in the round (self + added partners) so the picker never adds a duplicate or the self.
+  const existingKeys = new Set<string>([selfKey, ...players.map((p) => (p.acctId ? acctKey(p.acctId) : nameKey(p.name)))]);
+  const maxAdd = Math.max(0, cap - 1 - players.length); // one slot is the implicit self
+  // The final roster for creation: self first (account identity), then the added partners. For an outing the
+  // creator is still p1, with partners coming from registration rather than this screen.
+  const buildRoster = () => [{ name: selfDisplay, hcp: selfHcp, group: "A" as string }, ...players];
+  const onPickGolfers = (picks: PickedGolfer[]) => {
+    setPlayers((ps) => {
+      const room = Math.max(0, cap - 1 - ps.length);
+      const add = picks.slice(0, room).map((p) => ({ name: p.name, hcp: p.hcp ?? "", group: "A", acctId: p.acctId }));
+      return [...ps, ...add];
+    });
+  };
   const rmP = (i: number) => setPlayers(players.filter((_, k) => k !== i));
   const setP = (i: number, key: "name" | "hcp", v: string) => setPlayers(players.map((p, k) => (k === i ? { ...p, [key]: v } : p)));
   const cycleGroup = (i: number) => setPlayers(players.map((p, k) => (k === i ? { ...p, group: GL((p.group.charCodeAt(0) - 65 + 1) % Math.max(1, groupCount)) } : p)));
@@ -505,8 +533,10 @@ export default function Home() {
 
   function onCreatePress() {
     setErr("");
-    const named = players.map((p) => p.name.trim()).filter(Boolean);
-    if (!outing && !named.length) { setErr("Add at least one player."); return; }
+    // The signed-in golfer (or the guest's own entry) is always in the roster, so a solo round is valid with
+    // no players added — the golfer never has to enter their own name to start.
+    const named = buildRoster().map((p) => p.name.trim()).filter(Boolean);
+    if (!named.length) { setErr("Add a name for your round first."); return; }
     if (!Object.values(formats).some(Boolean)) { setErr("Pick at least one format."); return; }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
@@ -519,7 +549,7 @@ export default function Home() {
   }
   async function doCreate() {
     setConfirmNew(false); setBusy(true);
-    const named = players.map((p) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group })).filter((p) => p.name);
+    const named = buildRoster().map((p) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group })).filter((p) => p.name);
     // For a three-nines course, save ALL nines to the catalog (raw, per-nine SI) so it stays a
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
@@ -564,7 +594,11 @@ export default function Home() {
   function saveProfileFromPayload(payload: any) {
     try {
       const prof = loadProfile();
-      const incoming = (payload.players || []).map((p: any) => ({ name: String(p.name || "").trim(), hcp: p.hcp })).filter((p: any) => p.name);
+      // Remember a guest's OWN name for next time in a dedicated key (not in recent partners).
+      if (!getAccount()) { try { const self = String((payload.players || [])[0]?.name || "").trim(); if (self) localStorage.setItem("gs:selfName", self); } catch { /* */ } }
+      // Recent PARTNERS only — the roster's first entry is the golfer themselves, so skip it (you're not your
+      // own recent partner).
+      const incoming = (payload.players || []).slice(1).map((p: any) => ({ name: String(p.name || "").trim(), hcp: p.hcp })).filter((p: any) => p.name);
       const seen = new Set<string>(); const recentNext: { name: string; hcp: any }[] = [];
       for (const p of [...incoming, ...((prof.recent as any[]) || [])]) {
         const k = p.name.toLowerCase(); if (!p.name || seen.has(k)) continue; seen.add(k);
@@ -960,52 +994,38 @@ export default function Home() {
             {!outing && (
             <div className="field">
               <span>Players</span>
-              <div className="players">
-                {players.map((p, i) => (
-                  <div className="prow" key={i}>
-                    {outing && <button className="grppill" onClick={() => cycleGroup(i)} aria-label="group">{p.group}</button>}
-                    <input className="pname" value={p.name} onChange={(e) => setP(i, "name", e.target.value)} placeholder={i === 0 ? "You" : `Player ${i + 1}`} />
-                    <div className="hcpbox">
-                      <input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, ""))} />
-                      <em>hcp</em>
-                    </div>
-                    {players.length > 1 && <button className="rm" onClick={() => rmP(i)} aria-label="remove"><X size={15} /></button>}
-                  </div>
-                ))}
-              </div>
-              {(() => {
-                // B3 — account friends as DISTINCT one-tap adds (separate from device-recent partners). Shown
-                // when signed in; de-duplicated against players already added and against the Recent row.
-                const inRound = (nm: string) => players.some((p) => p.name.trim().toLowerCase() === nm.toLowerCase());
-                const fchips = friends.filter((f) => f.name && !inRound(f.name));
-                return fchips.length > 0 && players.length < cap ? (
-                  <div className="recentchips">
-                    <span className="rc-lbl">Friends</span>
-                    {fchips.slice(0, 8).map((f) => (
-                      <button key={f.id || f.name} className="rc-chip" onClick={() => addNamed(f.name, f.hcp)}><Plus size={12} strokeWidth={2.6} />{f.name}</button>
-                    ))}
-                  </div>
-                ) : null;
-              })()}
-              {(() => {
-                const friendNames = new Set(friends.map((f) => (f.name || "").toLowerCase()));
-                const chips = recent.filter((r) => !players.some((p) => p.name.trim().toLowerCase() === r.name.toLowerCase()) && !friendNames.has(r.name.toLowerCase()));
-                return chips.length > 0 && players.length < cap ? (
-                  <div className="recentchips">
-                    <span className="rc-lbl">Recent</span>
-                    {chips.slice(0, 8).map((r) => (
-                      <button key={r.name} className="rc-chip" onClick={() => addNamed(r.name, r.hcp)}><Plus size={12} strokeWidth={2.6} />{r.name}</button>
-                    ))}
-                  </div>
-                ) : null;
-              })()}
-              {players.length < cap && <button className="addp" onClick={addP}><Plus size={15} strokeWidth={2.4} /> Add player</button>}
-              {!outing && (
-                <button className="invitebtn" onClick={() => { inviteOnStartRef.current = true; onCreatePress(); }}>
-                  <QrCode size={15} /> Start &amp; invite others by QR / code
-                </button>
+              {/* The golfer is in the round implicitly — shown, never entered. Signed in, their golf display
+                  name is used; a guest types their own name. Handicap lives under Advanced, not here. */}
+              {signedIn ? (
+                <div className="self-chip">
+                  <span className="ag-av">{selfDisplay.slice(0, 1).toUpperCase()}</span>
+                  <span className="sc-nm">You<em>{selfDisplay}{selfHcp ? ` · hcp ${selfHcp}` : " · no handicap"}</em></span>
+                </div>
+              ) : (
+                <div className="self-chip guest">
+                  <span className="ag-av">{(selfNameGuest.trim() || "Y").slice(0, 1).toUpperCase()}</span>
+                  <input className="sc-inp" value={selfNameGuest} onChange={(e) => setSelfNameGuest(e.target.value.slice(0, 40))} placeholder="Your name" aria-label="your name" />
+                </div>
               )}
+              {players.map((p, i) => (
+                <div className="selp" key={i}>
+                  <span className="ag-av sm">{(p.name || "?").slice(0, 1).toUpperCase()}</span>
+                  <span className="selp-nm">{p.name}</span>
+                  <div className="hcpbox"><input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label={`${p.name} handicap`} /><em>hcp</em></div>
+                  <button className="rm" onClick={() => rmP(i)} aria-label={`remove ${p.name}`}><X size={15} /></button>
+                </div>
+              ))}
+              {maxAdd > 0 && (
+                <button className="addgolfers" onClick={() => setPickerOpen(true)}><Search size={16} strokeWidth={2.2} /> Add golfers</button>
+              )}
+              <button className="invitebtn" onClick={() => { inviteOnStartRef.current = true; onCreatePress(); }}>
+                <QrCode size={15} /> Start &amp; invite others by QR / code
+              </button>
             </div>
+            )}
+            {!outing && (
+              <AddGolfers open={pickerOpen} onClose={() => setPickerOpen(false)} onConfirm={onPickGolfers}
+                friends={friends} recent={recent} existingKeys={existingKeys} maxAdd={maxAdd} signedIn={signedIn} />
             )}
 
             <div className="field">
@@ -1024,10 +1044,18 @@ export default function Home() {
                       <span>Advanced</span><span className="dl-r">{n ? `${n} on` : ""}<ChevronDown size={16} /></span>
                     </button>
                     {advOpen && (
-                      <div className="chips discl-body">
-                        {adv.map((f) => (
-                          <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
-                        ))}
+                      <div className="discl-body">
+                        {/* §1 — the golfer's own round handicap lives here, out of the main setup. Optional:
+                            left blank, the golfer plays scratch (no fabricated number). */}
+                        <div className="adv-self-hcp">
+                          <label>Your handicap <em className="opt">optional</em></label>
+                          <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label="your handicap" /><em>hcp</em></div>
+                        </div>
+                        <div className="chips">
+                          {adv.map((f) => (
+                            <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </>

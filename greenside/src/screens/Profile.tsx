@@ -187,12 +187,15 @@ export default function Profile() {
                 </div>
               )}
 
-            <div className="field"><span>Your name</span>
+            <div className="field"><span>Golf display name</span>
               <div className="pf-coderow">
-                <input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+                <input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" />
                 <button className="primary pf-codebtn" onClick={saveName}>Save</button>
               </div>
-              {msg && <p className="hint" style={{ margin: "6px 0 0" }}>{msg}</p>}
+              <p className="hint" style={{ margin: "6px 0 0" }}>
+                Shown on scorecards, leaderboards and events{acc.username ? <> — your login stays <b>@{acc.username}</b></> : ""}. Changing it won’t affect your login, history, handicap or friends.
+              </p>
+              {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
             </div>
 
             <div className="field"><span>Add this to another device</span>
