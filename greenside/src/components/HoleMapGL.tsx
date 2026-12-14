@@ -26,6 +26,10 @@ const ring = (poly: number[][]): LL[] => {
 };
 // Yards between two [lon,lat] points, computed on real geographic coordinates (not pixels).
 const yds = (a: LL, b: LL) => Math.round(distance(point(a), point(b), { units: "kilometers" }) * 1093.6133);
+// A usable map coordinate: finite and in range. Guards against garbage/NaN coords snapping the camera to
+// the default world view (center [0,0], zoom 0) — a bad coordinate is treated as "no coordinate" instead.
+const okLL = (p: LL | null | undefined): p is LL =>
+  !!p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 
 function initialBearing(a: LL, b: LL): number {
   const toR = Math.PI / 180, toD = 180 / Math.PI;
@@ -79,6 +83,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const panelRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  // True once the camera has been framed to the first hole. Until then a localized loading overlay covers
+  // the canvas so the default world view is never shown while the style/tiles load. Set once, never reset —
+  // subsequent hole switches re-fit instantly (tiles + WebGL context are reused), so no per-hole flicker.
+  const [framed, setFramed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const fitRef = useRef<{ bounds: maplibregl.LngLatBounds; bearing: number; padding: any } | null>(null);
   const [target, setTarget] = useState<LL | null>(null);
@@ -98,12 +106,19 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const captureRef = useRef(capture);
   captureRef.current = capture;
 
-  // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe.
-  const teeLL: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
-  const greenCLL: LL | null = Array.isArray(hole.greenC) ? toLL(hole.greenC) : null;
+  // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe, and
+  // reject any non-finite/out-of-range coordinate so it can never frame the camera to the world.
+  const teeRaw: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
+  const greenRaw: LL | null = Array.isArray(hole.greenC) ? toLL(hole.greenC) : null;
+  const teeLL: LL | null = okLL(teeRaw) ? teeRaw : null;
+  const greenCLL: LL | null = okLL(greenRaw) ? greenRaw : null;
+  // The golfer's GPS is only a valid camera/origin point when its coordinates are finite and in range.
+  const meLL: LL | null = me && okLL([me.lng, me.lat]) ? [me.lng, me.lat] : null;
+  // A parent-supplied course center [lat,lon], validated the same way (used only to frame, never to measure).
+  const centerLL: LL | null = Array.isArray(center) && center.length >= 2 && okLL([center[1], center[0]]) ? [center[1], center[0]] : null;
   // Distances are measured from the golfer when we have GPS, otherwise from the tee (or the green
   // center if the hole has no tee yet). originLL is always a valid point for the readouts below.
-  const originLL: LL = me ? [me.lng, me.lat] : (teeLL || greenCLL || [0, 0]);
+  const originLL: LL = meLL || teeLL || greenCLL || [0, 0];
 
   // Front / center / back of the green, relative to the current origin. Null until a green exists.
   const gd = useMemo(() => {
@@ -156,9 +171,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!wrapRef.current) return;
     // ROOT-CAUSE FIX (satellite "whole world" flash): initialize the camera with VALID hole coordinates at
     // creation, so the map never renders the default world view (center [0,0], zoom 0) while the style/tiles
-    // load. Order of preference: the golfer's GPS, the green, the tee, then the course center.
-    const initCenter: LL | null = me ? [me.lng, me.lat]
-      : (greenCLL || teeLL || (Array.isArray(center) && center.length >= 2 ? [center[1], center[0]] as LL : null));
+    // load. Prefer the HOLE geometry (green, then tee) over GPS — a fix can be anywhere, even far from the
+    // selected course, whereas the hole is where we want the camera. GPS/course center are last-resort only.
+    const initCenter: LL | null = greenCLL || teeLL || meLL || centerLL;
     const map = new maplibregl.Map({
       container: wrapRef.current,
       attributionControl: false,
@@ -245,10 +260,14 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
       ensureTarget(greenCLL);
       setTarget(greenCLL);
+      setFramed(true);
     } else {
       // Unmapped/partial hole with no green: clear any stale target + aim line so nothing carries over.
       targetMk.current?.remove(); targetMk.current = null; setTarget(null);
       (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+      // Still frame on the tee if we have one, so a tee-only hole isn't left at the init camera.
+      if (teeLL) map.jumpTo({ center: teeLL, zoom: 15.5 });
+      setFramed(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hole.ref, ready, capture]);
@@ -263,8 +282,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
     // Seed the tee from a trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED
     // placeholders that are never saved until moved or GPS-confirmed. Course/GPS only frame the camera.
-    const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL || teeLL || [0, 0];
+    const cLL: LL = centerLL || greenCLL || teeLL || meLL || [0, 0];
     map.jumpTo({ center: cLL, zoom: 16.2 });
+    setFramed(true);
 
     const tSet = !!teeLL;
     const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
@@ -382,6 +402,15 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   return (
     <div className="glmap">
       <div ref={wrapRef} className="glmap-canvas" />
+
+      {/* Localized loading state — covers the canvas until the first hole is framed, so the default world
+          view is never shown while the satellite style and tiles load. No per-hole flicker (set once). */}
+      {!framed && (
+        <div className="glmap-framing" role="status" aria-live="polite"
+          style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b3d2e", color: "#eafaf1", fontWeight: 600, zIndex: 5 }}>
+          <span className="spin sm" /> Loading hole…
+        </div>
+      )}
 
       {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
       {!capture && (
