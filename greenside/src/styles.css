@@ -611,6 +611,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .hm-hlabel-w { fill: #2f6da3; }
 .hm-hlabel-b { fill: #8a6d23; }
 .holemap-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 7px; }
+/* §4 — on mobile the color key is explanatory, not essential; hide it to cut below-map scroll height
+   (the map colors are self-evident). Shown on wider screens where there's room. */
+@media (max-width: 759px) { .holemap-legend { display: none; } }
 .holemap-legend .lg { font-size: 11px; font-weight: 700; color: var(--ink); opacity: .75; display: inline-flex; align-items: center; gap: 5px; }
 .holemap-legend .lg::before { content: ""; width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
 .lg-g::before { background: #57c878; }
