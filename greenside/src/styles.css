@@ -2390,3 +2390,19 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-merow.on { background:#2e8b57; border-color:#2e8b57; color:#fff; }
 
 .pf-build { text-align:center; color:#9aa89c; font-size:11px; padding:8px 0 16px; }
+
+/* §1 — unify the everyday drawer with the dark-green course-management look */
+.drawer { background: linear-gradient(180deg,#0f5a37,#0a3d26); color:#dceae1; }
+.drawer-head { border-bottom-color: rgba(255,255,255,.12); }
+.drawer-title { color:#fff; }
+.drawer-head .xbtn { color:#cfe3d7; background:transparent; }
+.drawer-head .xbtn:hover { color:#fff; }
+.drawer-nav button { color:#cfe3d7; }
+.drawer-nav button svg { color:#9ebfab; }
+.drawer-nav button:active, .drawer-nav button:hover { background:rgba(255,255,255,.08); color:#fff; }
+.dn-n { background: var(--gold); color:#0a3d26; }
+.drawer-sep { color:#7ea791; }
+.drawer-nav button.locked { color:#8aa89a; }
+.drawer-nav button.locked svg { color:#8aa89a; opacity:.7; }
+.dn-lock { color:#8aa89a; }
+.drawer-ver { color:#7ea791; }
