@@ -229,6 +229,8 @@ export default function Profile() {
 
       <div className="pf-bag"><MyBag embedded /></div>
 
+      <div className="pf-build">Build {typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev"}</div>
+
       {card && (
         <div className="modal" onClick={() => setCard(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>
           <h3>{card.name}</h3>

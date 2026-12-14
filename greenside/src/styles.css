@@ -2388,3 +2388,5 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-grid tr.imp-me { background:#eef6f0; }
 .imp-merow { width:24px; height:24px; border:1px solid #cdd6ce; border-radius:6px; background:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; color:#2e8b57; }
 .imp-merow.on { background:#2e8b57; border-color:#2e8b57; color:#fff; }
+
+.pf-build { text-align:center; color:#9aa89c; font-size:11px; padding:8px 0 16px; }
