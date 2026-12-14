@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { ChevronLeft, Camera, PenLine, AlertTriangle, Check } from "lucide-react";
 import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, type ReviewModel } from "../lib/scorecardImport";
 import { getAccount, pushRound } from "../lib/account";
@@ -45,27 +45,35 @@ export default function ImportRound() {
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
   const dupCode = review && meIdx != null ? findDuplicate({ course: review.course, whenTs: new Date(whenISO).getTime(), meName, scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  // §2B — only an existing IMPORTED round owned by this golfer may be UPDATED. A live/casual/managed round
+  // that happens to match must never be overwritten by an imported snapshot — those can only be saved separate.
+  const acctId = getAccount()?.id;
+  const dupRound = dupCode ? loadRounds().find((r: any) => r.code === dupCode) : null;
+  const dupUpdatable = !!(dupRound && dupRound.source === "import" && (dupRound.acct || undefined) === (acctId || undefined));
+  // Reset the duplicate decision whenever the candidate (course/date/row) changes, so a stale choice can't
+  // ride along to a different round.
+  useEffect(() => { setDupChoice(""); }, [dupCode, meIdx, whenISO, review?.course]);
   const base = review ? readyToImport(review) : { ready: false, reason: "" };
-  // §1B + §1C gating: must pick the viewer's row, and must resolve a detected duplicate explicitly.
+  const meHasScore = meCells.some((c) => c.value != null);
   const gate = !base.ready ? base
     : meIdx == null ? { ready: false, reason: "Tap “This is me” on your own row." }
-    : dupCode && !dupChoice ? { ready: false, reason: "Choose how to handle the possible duplicate below." }
+    : !meHasScore ? { ready: false, reason: "Your row needs at least one score." }
+    : dupCode && dupUpdatable && !dupChoice ? { ready: false, reason: "Choose how to handle the possible duplicate below." }
     : { ready: true, reason: "" };
 
   const doImport = () => {
     if (!review || meIdx == null) return;
     setSaveErr("");
-    const round = buildImportedRound(review, { whenTs: new Date(whenISO).getTime(), meName, acct: getAccount()?.id });
-    // §1C — don't silently overwrite. "update" targets the existing round's code; "separate" gets a distinct
-    // id so two legitimate rounds on the same course+date can coexist.
-    if (dupCode && dupChoice === "update") round.code = dupCode;
-    else if (dupCode && dupChoice === "separate") round.code = round.code + "_" + Date.now().toString(36).slice(-4);
+    // §2B — "update" reuses the existing id ONLY when it's an owned import; otherwise always a new id.
+    const reuse = dupCode && dupUpdatable && dupChoice === "update" ? dupCode : undefined;
+    const round = buildImportedRound(review, { whenTs: new Date(whenISO).getTime(), meIndex: meIdx, acct: acctId });
+    if (reuse) round.code = reuse;
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
     try {
       const list = loadRounds().filter((r) => r.code !== round.code);
       list.unshift(round);
-      localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 2000)));
+      localStorage.setItem("gs:rounds", JSON.stringify(list));
       ok = true;
     } catch { ok = false; }
     if (!ok) { setSaveErr("Couldn't save on this device — storage may be full. Nothing was added."); return; }
@@ -108,14 +116,17 @@ export default function ImportRound() {
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
             {review.anyUncertain && <div className="imp-warn"><AlertTriangle size={15} /> Some scores couldn't be read clearly — the highlighted cells need a value (or leave blank).</div>}
             {review.players.length > 1 && meIdx == null && <div className="imp-warn"><AlertTriangle size={15} /> Tap "This is me" on your own row — only your scores go to your stats.</div>}
-            {dupCode && (
+            {dupCode && dupUpdatable && (
               <div className="imp-dup">
-                <AlertTriangle size={15} /> This looks like a round you already have.
+                <AlertTriangle size={15} /> This looks like a past round you already imported.
                 <div className="imp-dupopts">
-                  <button className={dupChoice === "update" ? "on" : ""} onClick={() => setDupChoice("update")}>Update that round</button>
+                  <button className={dupChoice === "update" ? "on" : ""} onClick={() => setDupChoice("update")}>Update that import</button>
                   <button className={dupChoice === "separate" ? "on" : ""} onClick={() => setDupChoice("separate")}>Save as separate</button>
                 </div>
               </div>
+            )}
+            {dupCode && !dupUpdatable && (
+              <div className="imp-dup"><AlertTriangle size={15} /> You already have a round from this course and date. This import will be saved as a separate round — it won't change the existing one.</div>
             )}
             <div className="imp-grid-wrap">
               <table className="imp-grid">

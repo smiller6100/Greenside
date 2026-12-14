@@ -2,30 +2,34 @@
 // eligible rounds (the same stats-eligible set used elsewhere), so nothing here counts a scramble, a
 // provisional/hidden round, or another player's scores. Returns nulls when there isn't enough data — never
 // a fabricated "record".
-import { eligibleForIndividualStats, type RoundRecord, type Env } from "./history";
+import { eligibleForGrossStats, type RoundRecord, type Env } from "./history";
 
 export type RoundMetrics = {
   code: string; when: number; course: string;
   holesPlayed: number; gross: number; toPar: number;
   birdies: number; eagles: number; pars: number;
+  parKnown: boolean; // true only when EVERY scored hole has a real par — gates to-par/birdie/eagle use
 };
 
-// The viewer's own metrics for one round (viewer = r.me). Only holes with BOTH a score and a par count.
+// The viewer's own metrics for one round (viewer = r.me). GROSS counts every scored hole (par not required);
+// to-par/birdie/eagle are computed only from holes with a real par, and parKnown is false if ANY scored hole
+// lacks par (a gross-only import) — so a null par is never treated as zero.
 export function roundMetrics(r: RoundRecord): RoundMetrics | null {
   const me = (r as any).me as string | undefined;
   const scores = me ? ((r as any).scores || {})[me] : null;
   const course = Array.isArray((r as any).course) ? (r as any).course : [];
   if (!scores || !course.length) return null;
-  let gross = 0, toPar = 0, played = 0, birdies = 0, eagles = 0, pars = 0;
+  let gross = 0, toPar = 0, played = 0, birdies = 0, eagles = 0, pars = 0, parMissing = false;
   for (const h of course) {
-    const v = scores[h.num]; const par = Number(h.par) || 0;
-    if (v == null || !par) continue;
-    gross += v; played++; const rel = v - par; toPar += rel;
-    if (rel <= -2) eagles++; else if (rel === -1) birdies++; else if (rel === 0) pars++;
+    const v = scores[h.num]; if (v == null) continue;
+    const par = Number(h.par);
+    played++; gross += v;
+    if (par >= 3 && par <= 6) { const rel = v - par; toPar += rel; if (rel <= -2) eagles++; else if (rel === -1) birdies++; else if (rel === 0) pars++; }
+    else parMissing = true;
   }
   if (!played) return null;
   return { code: (r as any).code, when: (r as any).endedAt || (r as any).savedAt || 0, course: (r as any).courseName || (r as any).name || "",
-    holesPlayed: played, gross, toPar, birdies, eagles, pars };
+    holesPlayed: played, gross, toPar, birdies, eagles, pars, parKnown: !parMissing };
 }
 
 export type PersonalBests = {
@@ -38,18 +42,21 @@ export type PersonalBests = {
 };
 
 export function personalBests(rounds: RoundRecord[], env: Env = "prod"): PersonalBests {
-  const ms = eligibleForIndividualStats(rounds, env).map(roundMetrics).filter((m): m is RoundMetrics => !!m);
+  // Gross set includes completed gross-only imports; par-dependent metrics use only the parKnown subset.
+  const ms = eligibleForGrossStats(rounds, env).map(roundMetrics).filter((m): m is RoundMetrics => !!m);
+  const pk = ms.filter((m) => m.parKnown);
   const full18 = ms.filter((m) => m.holesPlayed === 18);
   const nine = ms.filter((m) => m.holesPlayed === 9);
+  const pk18 = pk.filter((m) => m.holesPlayed === 18);
   const minBy = <T>(arr: T[], val: (t: T) => number): T | null => arr.length ? arr.reduce((b, x) => (val(x) < val(b) ? x : b), arr[0]) : null;
   const maxBy = <T>(arr: T[], val: (t: T) => number): T | null => arr.length ? arr.reduce((b, x) => (val(x) > val(b) ? x : b), arr[0]) : null;
-  const eagleRounds = ms.filter((m) => m.eagles > 0).sort((a, b) => a.when - b.when);
+  const eagleRounds = pk.filter((m) => m.eagles > 0).sort((a, b) => a.when - b.when);
   return {
     rounds: ms.length,
-    bestGross18: minBy(full18, (m) => m.gross),
-    bestToPar18: minBy(full18, (m) => m.toPar),
-    bestGross9: minBy(nine, (m) => m.gross),
-    mostBirdies: maxBy(ms.filter((m) => m.birdies + m.eagles > 0), (m) => m.birdies + m.eagles),
+    bestGross18: minBy(full18, (m) => m.gross),   // gross — par not required
+    bestGross9: minBy(nine, (m) => m.gross),      // gross — par not required
+    bestToPar18: minBy(pk18, (m) => m.toPar),     // par-dependent — parKnown only
+    mostBirdies: maxBy(pk.filter((m) => m.birdies + m.eagles > 0), (m) => m.birdies + m.eagles),
     firstEagle: eagleRounds[0] || null,
   };
 }

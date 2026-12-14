@@ -54,9 +54,10 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
   const when = new Date(2026, 5, 10).getTime();
   const round = buildImportedRound(r, { whenTs: when, meName: "Sam" });
   ok(round.source === "import" && round.imported === true, "build: round is tagged source=import");
-  ok(round.me === "ip1" && round.players[0].name === "Sam", "build: the viewer is matched by name");
+  ok(round.me === "ip1" && round.players[0].name === "Sam", "build: the viewer is matched by name (legacy fallback)");
   ok(Object.keys(round.scores.ip1).length === 18 && round.scores.ip1[1] === 4, "build: entered scores are written");
-  ok(round.code === buildImportedRound(r, { whenTs: when, meName: "Sam" }).code, "build: the code is STABLE (re-import updates, not duplicates)");
+  ok(round.code !== buildImportedRound(r, { whenTs: when, meName: "Sam" }).code, "build: each build gets a UNIQUE id (no deterministic same-day collision)");
+  ok(buildImportedRound(r, { whenTs: when, meName: "Sam", code: "imp_fixed" }).code === "imp_fixed", "build: an explicit code is reused (for an owned-import update)");
   ok(round.env === "prod" && round.formats.gross === true, "build: eligible prod gross round");
 }
 // 7) Build writes ONLY entered holes (blanks stay absent — no fabricated scores).

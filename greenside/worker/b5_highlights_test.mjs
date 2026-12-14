@@ -58,13 +58,21 @@ const round = (code, when, scoreOf) => ({ code, me: "me", endedAt: when, env: "p
   ok(pb.rounds === 0, "pb: hidden/provisional/test rounds are excluded from bests");
 }
 
-// 7) A gross-only import (par null on every hole) is EXCLUDED from bests (no fabricated to-par).
+// 7) §2D — a gross-only import (par null) COUNTS for GROSS bests but NOT for par-dependent ones, and par is
+//    never treated as zero.
 {
-  const noPar = { code: "imp1", me: "me", endedAt: 800, env: "prod", source: "import", lifecycle: "finalized", teamMode: "individual",
+  const noPar = (code, perHole) => ({ code, me: "me", endedAt: 800, env: "prod", source: "import", lifecycle: "finalized", teamMode: "individual",
     courseName: "Scanned", course: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: null })),
-    scores: { me: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 4])) } };
-  const pb = personalBests([noPar, round("b", 200, (h) => h.par)]);
-  ok(pb.rounds === 1 && pb.bestGross18.code === "b", "pb: a gross-only import (par null) is excluded from bests");
+    scores: { me: Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, perHole])) } });
+  // Import gross 90 (5×18) vs an even-par 72 round "b": import is counted but is NOT the best gross or to-par.
+  const pb = personalBests([noPar("imp1", 5), round("b", 200, (h) => h.par)]);
+  ok(pb.rounds === 2, "pb: a gross-only import IS counted in the gross-eligible set");
+  ok(pb.bestToPar18 && pb.bestToPar18.code === "b", "pb: a gross-only import is excluded from to-par bests (no fabricated par)");
+  ok(pb.bestGross18 && pb.bestGross18.code === "b", "pb: best gross still reflects the real lower gross (72 < 90)");
+  // A LOWER gross-only import DOES win the gross record (par not required for a gross total).
+  const pb2 = personalBests([noPar("imp2", 3), round("b", 200, (h) => h.par)]); // import gross 54
+  ok(pb2.bestGross18 && pb2.bestGross18.code === "imp2", "pb: a lower gross-only import wins the GROSS best");
+  ok(pb2.bestToPar18 && pb2.bestToPar18.code === "b", "pb: ...but never the to-par best");
 }
 
 console.log(`Package B B-5 personal bests: ${PASS} passed, ${FAIL} failed`);

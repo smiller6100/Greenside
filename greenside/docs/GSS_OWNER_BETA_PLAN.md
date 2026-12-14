@@ -4,6 +4,19 @@ Prepared 2026-12-14 per ChatGPT B5 memo §5. **This is a plan for owner decision
 A deploy / live promotion / `main` merge / DNS change still needs Sam's explicit, per-action authorization
 (hard guardrail), and no new recurring expense is authorized.
 
+## OWNER DECISION (2026-12-14): Path A chosen
+Sam has explicitly chosen **Path A** — use the existing live site **greensidestrokes.com** as the ongoing
+development pilot, promoted through `stage-a-live-course` via the existing deploy workflow. This supersedes
+the Path B recommendation. Rationale the owner gave: he is essentially the only regular user; one or two
+friends are actively testing the **simulator league**; there is no significant existing business data to
+preserve; he accepts the reasonable risks of testing on the live site and wants hands-on access to all
+implemented features ASAP. Therefore: **do NOT** create a separate beta Worker, separate DO namespaces, or a
+beta subdomain, and do not spend time on duplicate infrastructure. No additional recurring expense.
+Guardrails that remain: the owner's risk tolerance is **not** authorization to delete data; preserve
+reasonable backward compatibility, security, existing data, and **especially the simulator-league
+functionality friends are testing**. Actual deployment still requires the owner's explicit per-action go
+after the consolidated release review.
+
 ## Goal
 Get Sam hands-on with the B5 everyday-golfer experience (GPS hole view, My Bag + club tips, scorecard
 import) on his own phone, on a real course, as fast and cheaply as possible — without risking the existing

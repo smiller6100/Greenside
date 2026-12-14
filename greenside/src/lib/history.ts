@@ -163,6 +163,13 @@ export function isProvisional(r: RoundRecord): boolean { return (r as any).provi
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
   return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
 }
+// B5 §2D — GROSS-score eligibility is BROADER than par-dependent eligibility: a completed gross-only import
+// (par unknown) still has a valid total, so it counts toward gross personal bests — but NOT to-par, birdie/
+// eagle or handicap metrics (those need par and use eligibleForIndividualStats / eligibleForHandicap). This
+// set is the same as individual-stats eligibility WITHOUT the usable-par requirement.
+export function eligibleForGrossStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
+  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+}
 // The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
 export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
   return (rounds || []).filter((r) => envOf(r) === env && eligibleForHandicap(r));

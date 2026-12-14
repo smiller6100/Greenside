@@ -33,12 +33,24 @@ Commits: `ef2fc2e` (B4 corr), `7f6f9cd` (My Bag), `427e1c8` (scanner), `2e6b759`
 - **Periodic "distinct fresh GPS" confirmation** for progression (currently confirms over consecutive reads;
   spacing by real fix time is a refinement).
 
-## Owner beta
-`docs/GSS_OWNER_BETA_PLAN.md` — ChatGPT's review: Path A (promote to the existing public env) is **not** an
-isolated beta and shares production state; prefer **Path B** (isolated Worker + separate DO namespaces, a
-workers.dev URL to avoid DNS). That is a real setup and a **deploy/cost decision for the owner** — not done.
-**No beta exposure until the data-integrity/identity items above are complete** (the critical ones — fabricated
-par, assumed identity, silent overwrite, false "saved" — are now fixed).
+## Owner beta — Path A (owner-chosen 2026-12-14)
+Sam chose **Path A**: use the existing live site (`greensidestrokes.com`) as the dev pilot via
+`stage-a-live-course`; no separate beta Worker/namespaces/subdomain; no new expense. See
+`docs/GSS_OWNER_BETA_PLAN.md`. Preserve existing data/security and especially the simulator-league
+functionality friends are testing. The critical pre-deploy data/identity defects (fabricated par, assumed
+identity, silent overwrite of a live round, false "saved") are now fixed. Actual deployment still needs Sam's
+explicit per-action authorization after a consolidated release review.
+
+### §2 source-level follow-ups (latest review)
+- **Done:** §2A identity by stable row index (not name) + require a score on the selected row; §2B "update"
+  restricted to an owned existing **import** (never overwrites a live/managed round) + duplicate decision
+  resets when the candidate changes + stable unique import ids (no deterministic same-day collision); §2C
+  import no longer truncates to 2,000; §2D gross-only imports count for **gross** bests but not to-par/birdie/
+  handicap (par never treated as zero) via `eligibleForGrossStats` + `parKnown`.
+- **Still open:** §2E full save-state model (saved-on-device / pending / synced / failed with durable retry +
+  account-switch protection) — currently honest on-device save + background push; date validation + removing
+  score-input clamping; server-side lifetime pagination/retention audit (client import cap removed, but the
+  2,000 cap elsewhere and server retention still to audit).
 
 ## Release recommendation
 Continue B5 to consolidated completion before any beta. The committed increments are review-ready at the
