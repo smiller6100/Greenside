@@ -364,6 +364,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [clubRecOn, setClubRecOn] = useState(() => { try { return localStorage.getItem("gs:clubrec") !== "off"; } catch { return true; } });
   useEffect(() => { const on = () => { if (document.visibilityState !== "hidden") setMyBag(getBag()); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, []);
   const toggleClubRec = () => setClubRecOn((v) => { const nv = !v; try { localStorage.setItem("gs:clubrec", nv ? "on" : "off"); } catch { /* */ } return nv; });
+  // Default the shot-tracking club to one in the golfer's bag (when configured) rather than the generic "Dr".
+  useEffect(() => { const list = myBag.filter((c) => c.type !== "putter").map((c) => c.name); if (list.length && !list.includes(club)) setClub(list[0]); }, [myBag]);
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
   // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
   // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
@@ -1683,8 +1685,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       </button>
                       {shotsOpen && (
                         <div className="shots-body">
+                          {/* B5 — shot tracking uses the golfer's own My Bag clubs when configured (so a marked
+                              shot ties to a real club), falling back to the generic list otherwise. The marked
+                              distance is a MEASURED displacement, kept separate from the bag's entered carry. */}
                           <div className="clubrow">
-                            {CLUBS.map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
+                            {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
                           </div>
                           <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
                           {(shots[hole.num]?.length || 0) > 0 && (
