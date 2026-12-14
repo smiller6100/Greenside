@@ -2415,3 +2415,34 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .drawer-nav button.locked svg { color:#8aa89a; opacity:.7; }
 .dn-lock { color:#8aa89a; }
 .drawer-ver { color:#7ea791; }
+
+/* §2 layout — suggested club + running totals in the narrow left panel */
+.gp-club { display:flex; flex-direction:column; align-items:flex-start; gap:1px; padding:6px 9px; border-top:1px solid rgba(255,255,255,0.1); }
+.gpcl-name { font-size:14px; font-weight:800; color:#ffd60a; line-height:1.1; }
+.gpcl-d { font-size:10.5px; font-weight:600; color:rgba(255,255,255,0.72); }
+.gp-strokes { font-size:9.5px; font-weight:700; color:#9ad7b4; padding:3px 9px 0; letter-spacing:.02em; }
+.gp-totals { display:flex; flex-direction:column; gap:2px; padding:6px 9px 7px; border-top:1px solid rgba(255,255,255,0.1); }
+.gp-tot { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.gp-tot > span { font-size:11px; font-weight:600; color:rgba(255,255,255,0.72); max-width:70px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gp-tot.self > span { color:#fff; font-weight:700; }
+.gp-tot > b { font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; }
+.gp-tot > b.under { color:#8ee6a8; } .gp-tot > b.over { color:#ff9e8a; } .gp-tot > b.even { color:rgba(255,255,255,0.9); }
+
+/* §2 — bottom-anchored scoring dock (score / fairway / putts), one-handed */
+.glmap-dock { position:absolute; left:50%; transform:translateX(-50%);
+  bottom:calc(10px + env(safe-area-inset-bottom, 0px)); z-index:4; display:flex; align-items:stretch; gap:8px;
+  background:rgba(16,24,18,0.86); backdrop-filter:blur(7px); border-radius:16px; padding:7px 10px;
+  box-shadow:0 6px 22px rgba(0,0,0,0.38); max-width:calc(100% - 20px); }
+.gdk-grp { display:flex; flex-direction:column; align-items:center; gap:3px; }
+.gdk-lbl { font-size:9px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,0.55); max-width:58px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gdk-scoregrp { border-right:1px solid rgba(255,255,255,0.14); padding-right:9px; }
+.gdk-score, .gdk-putts, .gdk-fir { display:flex; align-items:center; gap:4px; }
+.gdk-score button, .gdk-putts button { width:32px; height:32px; border-radius:9px; border:0; background:rgba(255,255,255,0.1); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.gdk-score button:active, .gdk-putts button:active { background:rgba(255,255,255,0.22); }
+.gdk-num { min-width:44px; height:34px; display:flex; align-items:center; justify-content:center; gap:3px; background:rgba(255,255,255,0.14)!important; border-radius:10px!important; }
+.gdk-num > b { font-size:20px; font-weight:800; color:#fff; } .gdk-num > b.ghost { color:rgba(255,255,255,0.4); }
+.gdk-num > small { font-size:10px; font-weight:800; } .gdk-num small.under { color:#8ee6a8; } .gdk-num small.over { color:#ff9e8a; } .gdk-num small.even { color:rgba(255,255,255,0.8); }
+.gdk-pn { min-width:20px; text-align:center; font-size:16px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; }
+.gdk-fir button { width:34px; height:32px; border-radius:9px; border:1.5px solid rgba(255,255,255,0.22); background:rgba(255,255,255,0.07); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.gdk-fir button.hit { background:#2ecc71; border-color:#2ecc71; color:#0c3320; }
+.gdk-fir button.miss { background:#e5563f; border-color:#e5563f; color:#fff; }

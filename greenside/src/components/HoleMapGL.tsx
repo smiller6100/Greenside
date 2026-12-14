@@ -354,43 +354,62 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           </div>
         </div>
       ) : (
+      <>
+      {/* §2 layout — narrow upper-left: distances → suggested club → handicap stroke → running totals.
+          Scoring (score/fairway/putts) lives in the bottom dock below, so nothing is cut off. */}
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
           <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
           <div className="dist-row hi"><span>Center</span><b>{gd.center}</b></div>
           <div className="dist-row"><span>Front</span><b>{gd.front}</b></div>
-          <div className="dist-cap">yards {me ? "from you" : "from tee (approx — mapped tee, not your exact tee)"}</div>
+          <div className="dist-cap">yds {me ? "from you" : "from tee"}</div>
         </div>
-        {track?.on && (
-          <div className="gp-sec">
-            {track.strokes > 0 && <div className="gp-strokes">{track.strokes} handicap stroke{track.strokes > 1 ? "s" : ""}</div>}
-            {par != null && par >= 4 && (
-              <div className="gp-row"><span className="gp-lbl">Fairway</span>
-                <div className="gp-ctrl">
-                  <button className={`fwb ${track.fir === true ? "hit" : ""}`} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={15} strokeWidth={3} /></button>
-                  <button className={`fwb ${track.fir === false ? "miss" : ""}`} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={15} strokeWidth={3} /></button>
-                </div>
-              </div>
-            )}
-            <div className="gp-row"><span className="gp-lbl">Putts</span>
-              <div className="gp-ctrl">
-                <button className="pbtn" onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={15} strokeWidth={2.6} /></button>
-                <span className="pnum">{track.putts ?? ""}</span>
-                <button className="pbtn" onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={15} strokeWidth={2.6} /></button>
-              </div>
-            </div>
+        {rec && rec.club && (
+          <div className="gp-club">
+            <span className="gpcl-name">{rec.club.name}</span>
+            <span className="gpcl-d">{rec.targetYds} yds{distReliable ? "" : " ≈"}</span>
           </div>
         )}
-        {activeP && (
-          <div className="gp-sec gp-row gp-scorerow"><span className="gp-lbl">{selectableScoreTarget ? (activeP.isMe ? "Your score" : `${activeP.name.split(" ")[0]}'s score`) : "Score"}</span>
-            <div className="gp-ctrl">
-              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={16} strokeWidth={2.6} /></button>
-              <button className="ghs-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
-              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={16} strokeWidth={2.6} /></button>
-            </div>
+        {track?.on && track.strokes > 0 && <div className="gp-strokes">{track.strokes} stroke{track.strokes > 1 ? "s" : ""}</div>}
+        {players && players.length > 0 && (
+          <div className="gp-totals">
+            {players.map((p) => (
+              <div key={p.id} className={`gp-tot ${p.isMe ? "self" : ""}`}><span>{p.isMe ? "You" : p.name.split(" ")[0]}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></div>
+            ))}
           </div>
         )}
       </div>
+      {/* Bottom-anchored scoring dock — one-handed; par entry via tapping the number opens the pad. */}
+      {activeP && (
+        <div className="glmap-dock" style={capture ? { display: "none" } : undefined}>
+          <div className="gdk-grp gdk-scoregrp">
+            <span className="gdk-lbl">{selectableScoreTarget && !activeP.isMe ? `${activeP.name.split(" ")[0]}` : "Score"}</span>
+            <div className="gdk-score">
+              <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
+              <button className="gdk-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
+              <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
+            </div>
+          </div>
+          {track?.on && par != null && par >= 4 && (
+            <div className="gdk-grp"><span className="gdk-lbl">Fwy</span>
+              <div className="gdk-fir">
+                <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={16} strokeWidth={3} /></button>
+                <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={16} strokeWidth={3} /></button>
+              </div>
+            </div>
+          )}
+          {track?.on && (
+            <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
+              <div className="gdk-putts">
+                <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
+                <span className="gdk-pn">{track.putts ?? "–"}</span>
+                <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      </>
       )}
 
       {/* On-demand stats sheet (Cup facelift) — anchored over the map, never reflows it. Personal to
@@ -418,7 +437,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
       {/* RIGHT: running totals (to par), you first. In the Cup facelift each chip is the one scoring
           surface — tap to select, and it expands inline to the current-hole gross stepper. */}
-      {players && players.length > 0 && !capture && (
+      {/* The right rail stays only where it is the scoring surface (Cup) or the tap-to-pick target (group
+          scoring). For a plain round the running totals now live in the compact left panel. */}
+      {players && players.length > 0 && !capture && (cupLayout || selectableScoreTarget) && (
         <div className={`glmap-right ${cupLayout ? "cup" : ""}`} ref={rightRef}>
           <div className="gm-ttl-hdr">{selectable && canScoreAny ? "Tap to score" : "Total"}</div>
           {players.map((p) => {
@@ -452,22 +473,17 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
       {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
 
-      {/* B5 — suggested club (viewer's own bag). Compact and readable; tap for the alternative + note. Never
-          shown as confident when GPS is unreliable (distReliable=false adds an "approximate" caveat). */}
-      {rec && rec.club && (
-        <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"} ${rec.kind === "beyond" || rec.kind === "partial" ? "edge" : ""}`}>
+      {/* Cup layout keeps the floating club chip (its compact panel has no club row); the plain round shows
+          the club in the left panel. Just the club + distance — no "how to play" (lay-up/partial) guidance. */}
+      {cupLayout && rec && rec.club && (
+        <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"}`}>
           <button className="gl-club-chip" onClick={() => setRecOpen((o) => !o)} aria-label="club suggestion">
             <span className="glc-name">{rec.club.name}</span>
-            <span className="glc-dist">{rec.targetYds} yds{distReliable ? "" : " ~"}</span>
-            {/* Beyond-longest / partial-shot guidance is shown ON the chip, not hidden in the panel. */}
-            {rec.kind === "beyond" && <span className="glc-edge">lay up</span>}
-            {rec.kind === "partial" && <span className="glc-edge">partial</span>}
+            <span className="glc-dist">{rec.targetYds} yds{distReliable ? "" : " ≈"}</span>
           </button>
-          {recOpen && (
+          {recOpen && rec.carryYds != null && (
             <div className="gl-club-pop" role="dialog">
-              <div className="glc-note">{rec.note}</div>
-              {rec.carryYds != null && <div className="glc-row">Your {rec.club.name} carries ~{rec.carryYds} yds</div>}
-              <div className="glc-row glc-src">{distLabel || "From the tee"}{distReliable ? "" : " — approximate, double-check"}</div>
+              <div className="glc-row">Your {rec.club.name} carries ~{rec.carryYds} yds{rec.alt ? `; or ${rec.alt.name}` : ""}</div>
             </div>
           )}
         </div>
