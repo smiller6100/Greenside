@@ -1172,7 +1172,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* ---- Satellite hole map (MapLibre) ---- */
 .glmap { position: relative; }
-.glmap-canvas { width: 100%; height: 62vh; min-height: 380px; max-height: 660px; border-radius: 14px; overflow: hidden; background: #2a3a2c; }
+/* §3/§4 — the satellite map uses the DYNAMIC viewport height (dvh adapts to mobile browser chrome) and
+   dominates the hole screen as the single map-first surface. Taller on mobile (controls overlay the map);
+   capped on desktop for sanity. */
+.glmap-canvas { width: 100%; height: 72dvh; min-height: 420px; max-height: 760px; border-radius: 14px; overflow: hidden; background: #2a3a2c; }
+@media (min-width: 760px) { .glmap-canvas { height: 68vh; } }
 .glmap-canvas .maplibregl-ctrl-group { border-radius: 8px; }
 /* Top hole selector + par/yds/SI. */
 .glmap-top {

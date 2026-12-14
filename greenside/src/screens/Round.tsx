@@ -1439,6 +1439,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </div>
             )}
             <div className="hole-body">
+            {/* §3 — ONE authoritative scoring surface. The below-map player scorecards render only in the
+                diagram/card view or while the map is still loading; in the satellite view the on-map controls
+                (score, fairway, putts, par entry, group chips) are the single scoring interface — no duplicate
+                scoring cards underneath, no long page scroll. */}
+            {(!satView || !holeMap?.available) && (<>
             {state.outing && state.teamMode === "scramble" ? (
               <div className="cards">
                 {(() => {
@@ -1547,6 +1552,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
             </>
             )}
+            </>)}
             {sponsors.holes?.[hole.num] && (
               <div className="sponsor-hole">
                 {sponsors.holes[hole.num].img && <img src={sponsors.holes[hole.num].img} alt="" />}
