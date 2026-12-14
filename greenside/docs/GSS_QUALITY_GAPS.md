@@ -136,6 +136,33 @@ Closed during the B2 build, re-tested:
   the round is finalized/stats-eligible, and a duplicate push reconciles to a single record. Full account
   History UI on a second physical device remains a Gate-8 item.
 
+## B2 source-review fixes 2A–2F (closed, tested)
+- **2A Team clear** — the team ScorePad clear now sends a durable `teamScore` op with value null; the server
+  REMOVES the cell (never records par). Tested (`b1_dclosure` 2A).
+- **2B Undo vs remote correction** — undo also invalidates the moment the cell's value diverges from what
+  this device's own change left (a remote correction to the same cell, which does not change cellId), so a
+  stale undo can never overwrite an intervening authoritative correction.
+- **2C Editable scorecard** — editing is exposed ONLY for an authorized scoring subject (casual: anyone;
+  managed: own cell or coordinator); other golfers' scores are read-only. The editor is a real accessible
+  dialog (role=dialog, aria-modal, Escape, focus management) reached by click OR keyboard (Enter/Space on
+  the cell). Best-ball individual scores are preserved (the card edits individual scores).
+- **2D Authorization-ready contract** — `isReady` requires server-VERIFIED identity for a MANAGED round
+  (casual guests unaffected); a failed managed verification is not treated as ready (ops queue). The
+  `identified` response carries a correlation nonce (rid) so an overlapping/stale identify is rejected.
+  Tested (`b1_dclosure` 2D).
+- **2E Retry/recovery** — a transient server defer now triggers automatic bounded exponential-backoff
+  replay while connected+authorized (no manual reconnect); reconcile/sync-info reads are guarded against
+  stale async results after an identity/session change; failed writes retain recoverable entered values.
+- **2F Full History journey** — the signed-in scoring→History journey is exercised in a real browser
+  (`ux/b2_history_journey_test.mjs`, 6): device 1 signs in, scores + finishes through the real ScorePad,
+  the round syncs via the app's own push; device 2 (separate context) signs in and its **History screen**
+  shows the round, with EXACT scores and a SINGLE record verified against the account. (Not a constructed
+  snapshot upload.) Full account-History UI on a second PHYSICAL device remains a Gate-8 item.
+
+**Satellite expansion** — the HoleMapGL score-number tap opens the shared ScorePad popover (progressive
+disclosure; compact chips preserved). Headless Chromium can't render maplibre, so this carries an explicit
+Gate-8 manual-acceptance (on-course, real device); diagram screenshots are not accepted as satellite proof.
+
 **Automation boundary (honest):** the automated browser journey drives the **single-player** per-hole
 stepper surface, which renders deterministically headless. The **multi-player map/GPS entry surface**
 (`HoleMapGL`) needs a live tile renderer and is **not** reliably automatable headless; its group/team

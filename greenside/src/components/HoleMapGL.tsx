@@ -35,13 +35,14 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
+  onOpenPad?: (id: string) => void;   // B2 — discoverable expansion: tap a score number to open the full ScorePad
   capture?: boolean; center?: number[]; saving?: boolean;
   // Two-point "Map this hole": the golfer confirms a tee and/or a green; only confirmed endpoints are
   // sent. onSkip dismisses mapping for this hole so scoring is never blocked.
@@ -359,7 +360,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           <div className="gp-sec gp-row gp-scorerow"><span className="gp-lbl">{selectableScoreTarget ? (activeP.isMe ? "Your score" : `${activeP.name.split(" ")[0]}'s score`) : "Score"}</span>
             <div className="gp-ctrl">
               <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={16} strokeWidth={2.6} /></button>
-              <button className="ghs-num" onClick={() => onScorePar?.(activeP.id)}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
+              <button className="ghs-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
               <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={16} strokeWidth={2.6} /></button>
             </div>
           </div>
@@ -408,7 +409,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
                   {sel && (
                     <div className="gmc-step">
                       <button className="gmc-b" onClick={() => onAdjust?.(p.id, -1)} aria-label="score down"><Minus size={17} strokeWidth={2.6} /></button>
-                      <button className="gmc-num" onClick={() => onScorePar?.(p.id)} aria-label="set to par">{p.val != null ? <b>{p.val}</b> : <b className="ghost">–</b>}</button>
+                      <button className="gmc-num" onClick={() => (onOpenPad ? onOpenPad(p.id) : onScorePar?.(p.id))} aria-label="open score pad">{p.val != null ? <b>{p.val}</b> : <b className="ghost">–</b>}</button>
                       <button className="gmc-b" onClick={() => onAdjust?.(p.id, 1)} aria-label="score up"><Plus size={17} strokeWidth={2.6} /></button>
                     </div>
                   )}

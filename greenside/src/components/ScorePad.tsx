@@ -35,11 +35,22 @@ const STATUS: Record<CellStatus, { cls: string; label: string }> = {
 export default function ScorePad({ cellId, label, value, par, rel, status, onAdjust, onSet, onClear, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
   const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const armUndo = (prev: number | null | undefined) => {
+  const expectedAfterRef = useRef<number | null>(null);   // 2B — the value this device's last change should leave on the cell
+  const armUndo = (prev: number | null | undefined, expectedAfter: number | null) => {
     setUndoTo(prev ?? null);
+    expectedAfterRef.current = expectedAfter;
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoTo(undefined), 4000);
   };
+  // 2B — a remote correction to the SAME cell does not change cellId, so also invalidate undo the moment the
+  // cell's value diverges from what this device's own change left (another device/scorer corrected it). This
+  // prevents an old undo from silently overwriting an intervening authoritative correction.
+  useEffect(() => {
+    if (undoTo !== undefined && (value ?? null) !== expectedAfterRef.current) {
+      setUndoTo(undefined);
+      if (undoTimer.current) { clearTimeout(undoTimer.current); undoTimer.current = null; }
+    }
+  }, [value]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Fix A — undo is bound to the exact cell: whenever cellId changes (hole navigation, player/team switch,
   // a remote correction that re-identifies the cell, or an account change that reloads the round) the
   // pending undo is discarded, so it can never overwrite a DIFFERENT cell. Undo itself goes through the
@@ -50,9 +61,9 @@ export default function ScorePad({ cellId, label, value, par, rel, status, onAdj
 
   const has = value != null;
   const clamp = (v: number) => Math.max(min, Math.min(max, v));
-  const doAdjust = (d: number) => { armUndo(value); onAdjust(d); };
-  const doSet = (v: number) => { armUndo(value); onSet(clamp(v)); };
-  const doClear = () => { armUndo(value); onClear(); };
+  const doAdjust = (d: number) => { armUndo(value, clamp((value ?? par) + d)); onAdjust(d); };
+  const doSet = (v: number) => { const cv = clamp(v); armUndo(value, cv); onSet(cv); };
+  const doClear = () => { armUndo(value, null); onClear(); };
   const doUndo = () => { const t = undoTo; setUndoTo(undefined); if (undoTimer.current) clearTimeout(undoTimer.current); if (t == null) onClear(); else onSet(t); };
 
   const st = STATUS[status];

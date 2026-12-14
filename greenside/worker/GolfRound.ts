@@ -1356,7 +1356,9 @@ export class GolfRound implements DurableObject {
       try { ws.serializeAttachment({ pid, coord, verified, skv: verified ? sk : "" }); } catch { /* */ }
       // D03 — positive authenticated-ready signal AFTER identify is processed. The client gates outbox replay
       // on THIS (not on the pre-auth initial state broadcast), so ops never replay before identity is set.
-      try { ws.send(JSON.stringify({ type: "identified", pid, verified })); } catch { /* */ }
+      // 2D — echo the client's request nonce (rid) so the client can correlate THIS response to the exact
+      // identify it sent, rejecting a stale/overlapping one.
+      try { ws.send(JSON.stringify({ type: "identified", pid, verified, rid: data.rid ?? null })); } catch { /* */ }
       return;
     }
 

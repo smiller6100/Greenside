@@ -33,9 +33,15 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   // server's `identified` response is accepted only if it still matches this (same pid, same session, same
   // identity), so a delayed response, a logout/relogin, an account switch or a credential rotation that
   // happened after we asked can never be mistaken for readiness of the NEW identity.
-  const identifyReqRef = useRef<{ sock: WebSocket; pid: string; authId: string; gen: number } | null>(null);
+  const identifyReqRef = useRef<{ sock: WebSocket; pid: string; authId: string; gen: number; rid: number } | null>(null);
+  const identifyNonceRef = useRef(0);               // 2D — correlation nonce for identify requests
+  const managedRef = useRef(false);                 // 2D — is this a managed (outing) round? (verification required to score)
   const sessionGen = () => { try { return parseInt(localStorage.getItem("gs:sessionGen") || "0", 10) || 0; } catch { return 0; } };
-  const isReady = (sock: WebSocket | null) => { const r = readyRef.current; return !!(r && sock && r.sock === sock && sock.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen()); };
+  // 2D — authorization-ready contract: ready requires the matched `identified` on the current socket/identity/
+  // session AND, for a MANAGED round, server-VERIFIED identity. A casual guest needs no verification; a managed
+  // participant whose verification FAILED is NOT treated as ready (ops stay queued until their claim resolves),
+  // never spamming the server with forbidden writes.
+  const isReady = (sock: WebSocket | null) => { const r = readyRef.current; return !!(r && sock && r.sock === sock && sock.readyState === 1 && r.authId === authIdOf() && r.gen === sessionGen() && (!managedRef.current || r.verified)); };
   const meRef = useRef(me); meRef.current = me;
   // The authorization identity a score is made under; replay is scoped to it so a pending op is never
   // replayed under a different identity after an account switch / logout / credential rotation.
@@ -44,8 +50,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const stateRef = useRef<RoundState | null>(state); stateRef.current = state;
   const storageErrRef = useRef(false);
   const serverBaseRef = useRef<any>(null);   // Fix E — the last authoritative server state (base, before optimistic overlay)
+  // 2E — automatic bounded retry/backoff for transiently-deferred ops, so the golfer never has to reconnect
+  // or manage sync by hand. Reset on any successful ack; cleared on disconnect (reconnect replays anyway).
+  const retryRef = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({ attempts: 0, timer: null });
   const refreshSync = async () => {
-    try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, authIdOf()), outbox.conflicts(code, authIdOf()), outbox.rejections(code, authIdOf())]); setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable() }); }
+    const who = authIdOf(), g = sessionGen();   // 2E — never apply a stale async read after an identity/session change
+    try { const [pendingList, conflicts, rejections] = await Promise.all([outbox.pending(code, who), outbox.conflicts(code, who), outbox.rejections(code, who)]); if (authIdOf() !== who || sessionGen() !== g) return; setSyncInfo({ pending: pendingList.length, pendingList, conflicts, rejections, storageError: storageErrRef.current, durable: outbox.durable() }); }
     catch { /* */ }
   };
   // The basis for a new edit is the AUTHORITATIVE server revision last observed for that cell (from broadcast
@@ -87,8 +97,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   try { const mp = me || null; if (mp) { const sop = localStorage.getItem(`gs:stop:${code}:${mp}`); if (sop) { stopPidRef.current = mp; stopOpRef.current = sop; pendingStopRef.current = true; wantRef.current = false; } } } catch { /* */ }
   const [shareStatus, setShareStatus] = useState<"off" | "pending" | "active" | "error">("off");
   const identify = (sock: WebSocket) => {
-    identifyReqRef.current = { sock, pid: meRef.current || "", authId: authIdOf(), gen: sessionGen() };   // Fix D — bind the request
-    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "" })); } catch { /* */ }
+    const rid = ++identifyNonceRef.current;   // 2D — correlate the response to THIS request
+    identifyReqRef.current = { sock, pid: meRef.current || "", authId: authIdOf(), gen: sessionGen(), rid };   // Fix D — bind the request
+    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "", rid })); } catch { /* */ }
     // Coordinator-gated first-claim: if this device created/owns the round (holds the admin token) and
     // has a claimed identity but no GPS credential yet (its seeded roster id was never minted), ask the
     // server to issue one. The server verifies the token and mints once; a tokenless device can't.
@@ -136,7 +147,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             // Fix D — accept readiness only if this response matches the identify request we actually sent on
             // THIS socket and that identity/session is still current; a mismatched or stale response is ignored.
             const req = identifyReqRef.current;
-            if (req && req.sock === sock && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
+            if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
               readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
               replayOutbox(sock);
             }
@@ -170,15 +181,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // silent drop), preserving the golfer's rejected value for recovery.
           // Obligation 3 — applied/dup drops the op; a TERMINAL rejection (applied:false, not a dup, carries an
           // error) can never succeed, so flag it for discard rather than leaving it to replay forever as "Saving".
-          // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued to retry
-          // on the next replay — never a terminal rejection, never a false "saved".
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) outbox.markAcked(d.opId).then(refreshSync); else if (d.transient) refreshSync(); else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
+          // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued and is
+          // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
           else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
       sock.onclose = (e) => {
         if (!alive) return;
         readyRef.current = null;   // D03 — a dropped socket is no longer authenticated-ready
+        if (retryRef.current.timer) { clearTimeout(retryRef.current.timer); retryRef.current.timer = null; }   // 2E — reconnect will replay
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
@@ -232,11 +244,21 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     } catch { /* */ }
   };
 
+  // 2E — schedule a bounded exponential-backoff replay after a transient server deferral, only while
+  // authorized-ready on the current socket. Capped attempts and delay; reset by any successful ack.
+  const scheduleRetry = () => {
+    const r = retryRef.current;
+    if (r.timer || r.attempts >= 6) return;
+    const delay = Math.min(8000, 800 * Math.pow(2, r.attempts));
+    r.timer = setTimeout(() => { r.timer = null; r.attempts++; const s = wsRef.current; if (isReady(s)) replayOutbox(s!); }, delay);
+  };
+
   // B1-C07 — reconcile: set the authoritative server state as the BASE, then re-overlay THIS identity's
   // pending optimistic edits so an incoming broadcast never erases newer local edits. Cache (identity-scoped)
   // for offline reload. Runs async; the overlay is applied on top of the just-set base.
   const reconcile = (serverState: any) => {
     serverBaseRef.current = serverState;   // Fix E — remember the authoritative base so a discard can restore it
+    managedRef.current = !!serverState?.outing;   // 2D — a managed round requires verified identity to be ready
     setState(serverState);
     try { localStorage.setItem(RSTATE(code, authIdOf()), JSON.stringify(serverState)); } catch { /* */ }
     outbox.pending(code, authIdOf()).then((list) => { for (const e of list) applyOptimistic(e.kind, e.player, e.hole, e.value, e.key, e.group); }).catch(() => {});
@@ -363,6 +385,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   }, []);
 
   const sendTeamScore = useCallback((group: string, hole: number, strokes: number) => { void sendOp("teamScore", "", hole, strokes, undefined, group); }, [sendOp]);
+  // 2A — a true team-score CLEAR through the durable mutation contract (teamScore op, value null → the server
+  // removes the cell); never silently records par.
+  const sendTeamClear = useCallback((group: string, hole: number) => { void sendOp("teamScore", "", hole, null, undefined, group); }, [sendOp]);
 
   const sendTeamMode = useCallback((token: string, mode: "bestball" | "best2" | "scramble") => {
     wsRef.current?.send(JSON.stringify({ type: "setTeamMode", token, mode }));
@@ -431,5 +456,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus };
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear };
 }

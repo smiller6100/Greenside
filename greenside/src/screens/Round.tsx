@@ -38,7 +38,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear } = useRound(code, me, adminToken);
   const [tab, setTab] = useState<"board" | "score">("board");
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
@@ -728,9 +728,16 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const v = sp(p.id, h.num);
               const pops = useHcp ? strokesOn(p.hcp, h.si) : 0;
               const cst = cellStatus("score", p.id, h.num, v != null);
+              // 2C — editing is exposed ONLY for an authorized scoring subject (casual: anyone; managed: the
+              // golfer's own cell or a coordinator). Other golfers' scores stay readable, not editable.
+              const canEdit = !state.outing || p.id === me || isAdmin;
+              const attn = cst === "pending" ? "cell-pending" : cst === "conflict" || cst === "rejected" ? "cell-attn" : "";
+              if (!canEdit) return (<td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}>{pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}{v ?? ""}</td>);
               return (
-                <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${cst === "pending" ? "cell-pending" : cst === "conflict" || cst === "rejected" ? "cell-attn" : ""}`}
-                  onClick={() => setEditCell({ pid: p.id, hole: h.num })} role="button" aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ""}`}>
+                <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}
+                  role="button" tabIndex={0} aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ", not entered"}`}
+                  onClick={() => setEditCell({ pid: p.id, hole: h.num })}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setEditCell({ pid: p.id, hole: h.num }); } }}>
                   {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
                   {v ?? ""}
                 </td>
@@ -923,8 +930,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           const erel = ev != null ? ev - eh.par : null;
           return (
             <div className="editwrap" onClick={() => setEditCell(null)}>
-              <div className="cellcard" onClick={(e) => e.stopPropagation()}>
-                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={() => setEditCell(null)} aria-label="Done"><X size={18} /></button></div>
+              <div className="cellcard" role="dialog" aria-modal="true" aria-label={`Edit ${ep?.name || "player"} hole ${eh.num}`}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditCell(null); } }}
+                ref={(el) => { if (el) { const b = el.querySelector("button"); (b as HTMLElement | null)?.focus(); } }}>
+                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={() => setEditCell(null)} aria-label="Close"><X size={18} /></button></div>
                 <ScorePad
                   cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
                   label={ep?.name}
@@ -1236,7 +1246,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                         status={cellStatus("teamScore", "", hole.num, ts != null, undefined, g)}
                         onAdjust={(d) => adjustTeam(d)}
                         onSet={(v) => sendTeamScore(g, hole.num, v)}
-                        onClear={() => sendTeamScore(g, hole.num, hole.par)}
+                        onClear={() => sendTeamClear(g, hole.num)}
                         scoreTone={scoreTone}
                       />
                     </div>
@@ -1378,7 +1388,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
                               players={glPlayers}
                               onAdjust={(id, d) => adjust(id, d)}
-                              onScorePar={(id) => setPar(id)} /></Suspense>
+                              onScorePar={(id) => setPar(id)}
+                              onOpenPad={(id) => setEditCell({ pid: id, hole: hole.num })} /></Suspense>
                           : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
                       : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
                   {hasHole && !capture && (<>

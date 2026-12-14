@@ -200,13 +200,27 @@ component and `useRound.cellStatus`:
   from INDIVIDUAL scores (only scramble uses a team ball); unknown stats stay unknown; GIR derived.
 - **Adjacent review fixes A–F** closed and tested (see `GSS_QUALITY_GAPS.md`).
 
-**REMAINING (next increment):** the **GL satellite overlay** keeps its compact on-map chips (unchanged, so
-the production satellite experience is preserved); adopting the ScorePad popover on a chip tap there is a
-progressive-disclosure refinement to finalize with on-course manual testing (the full ScorePad is already
-reachable from the diagram view and the Full-Card). Desktop **two-column** (card + hole side-by-side) +
-keyboard map. Whole-round measured-tap journey. Competitive-validation items in §7. The multi-player map
-surface is not reliably automatable headless → it stays a **Gate-8 manual-walk** item (golfer + course
-employee, mobile + desktop, real device).
+**Satellite (HoleMapGL) expansion — DONE (code), manual-acceptance for the visual.** The satellite view
+keeps its compact on-map +/- chips (unchanged — production experience preserved) AND now exposes a
+**discoverable ScorePad expansion**: tapping a golfer's score number opens the SAME ScorePad popover (the
+tested, accessible dialog). Chips stay for quick entry; the full pad (quick-pick / clear / undo / state) is
+one tap away. Because headless Chromium cannot render maplibre, this interaction carries an explicit
+**Gate-8 manual-acceptance** requirement (on-course, real device) — diagram screenshots are NOT accepted as
+proof of satellite usability.
+
+**Review fixes 2A–2F — DONE, tested** (see `GSS_QUALITY_GAPS.md`): team clear truly removes the cell; undo
+invalidates on an intervening remote correction; editable Full-Card gated to authorized subjects with a
+real accessible dialog; authorization-ready contract enforces verification for managed rounds with a
+correlated identify nonce; automatic bounded retry/backoff on transient defer; and the FULL signed-in
+scoring→History browser journey (device-2 sees exact scores + single record).
+
+**Measured UX** (`ux/b2_measure.mjs`, real browser + DO): a whole 18-hole par round = **35 taps** (18
+score taps at 1/hole + 17 hole-advance taps); acknowledgment latency p50 **3 ms** / p95 **4 ms** locally
+(add network RTT in the field); per-op frame **≤ 292 bytes**.
+
+**REMAINING:** desktop **two-column** (card + hole side-by-side) + full keyboard map; dated **hands-on
+competitor** scoring-UI validation (the build environment cannot browse competitor apps — see §7); and the
+standing **physical-device / pilot** acceptance, including the satellite manual-walk above.
 
 ## 9. Explicit boundaries / out of scope for B2
 - No new DO class, no Wrangler migration, no Firebase, no parallel scoring platform, no paid service,
