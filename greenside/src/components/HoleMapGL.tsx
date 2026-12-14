@@ -355,58 +355,63 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         </div>
       ) : (
       <>
-      {/* §2 layout — narrow upper-left: distances → suggested club → handicap stroke → running totals.
-          Scoring (score/fairway/putts) lives in the bottom dock below, so nothing is cut off. */}
+      {/* §2 layout (per owner-approved mockup) — narrow upper-left: B/C/F distances, then a Suggested club
+          block. Total sits upper-right; score/fairway/putts live in the full-width bottom dock. */}
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
-          <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
-          <div className="dist-row hi"><span>Center</span><b>{gd.center}</b></div>
-          <div className="dist-row"><span>Front</span><b>{gd.front}</b></div>
-          <div className="dist-cap">yds {me ? "from you" : "from tee"}</div>
+          <div className="dist-row"><span>B</span><b>{gd.back}</b></div>
+          <div className="dist-row hi"><span>C</span><b>{gd.center}</b></div>
+          <div className="dist-row"><span>F</span><b>{gd.front}</b></div>
+          <div className="dist-cap">{me ? "From you" : "Tee approx."}</div>
         </div>
         {rec && rec.club && (
           <div className="gp-club">
+            <span className="gpcl-hdr">Suggested</span>
             <span className="gpcl-name">{rec.club.name}</span>
             <span className="gpcl-d">{rec.targetYds} yds{distReliable ? "" : " ≈"}</span>
           </div>
         )}
-        {track?.on && track.strokes > 0 && <div className="gp-strokes">{track.strokes} stroke{track.strokes > 1 ? "s" : ""}</div>}
-        {players && players.length > 0 && (
-          <div className="gp-totals">
-            {players.map((p) => (
-              <div key={p.id} className={`gp-tot ${p.isMe ? "self" : ""}`}><span>{p.isMe ? "You" : p.name.split(" ")[0]}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></div>
-            ))}
-          </div>
-        )}
       </div>
-      {/* Bottom-anchored scoring dock — one-handed; par entry via tapping the number opens the pad. */}
+      {/* Total, upper-right (viewer prominent). A group round stacks everyone, you first. */}
+      {players && players.length > 0 && !selectableScoreTarget && (
+        <div className="glmap-tot">
+          {players.length === 1
+            ? <><span className="gmt-hdr">Total</span><b className={players[0].toParTxt ? players[0].toParCls : "even"}>{players[0].toParTxt || "E"}</b></>
+            : players.map((p) => <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}><span>{p.isMe ? "You" : p.name.split(" ")[0]}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></div>)}
+        </div>
+      )}
+      {/* Full-width bottom scoring dock — one-handed; tap the number to enter par / open the pad. */}
       {activeP && (
         <div className="glmap-dock" style={capture ? { display: "none" } : undefined}>
-          <div className="gdk-grp gdk-scoregrp">
-            <span className="gdk-lbl">{selectableScoreTarget && !activeP.isMe ? `${activeP.name.split(" ")[0]}` : "Score"}</span>
-            <div className="gdk-score">
-              <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
-              <button className="gdk-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
-              <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
+          <div className="gdk-row">
+            <div className="gdk-grp gdk-scoregrp">
+              <span className="gdk-lbl">{selectableScoreTarget && !activeP.isMe ? activeP.name.split(" ")[0] : "Score"}</span>
+              <div className="gdk-score">
+                <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
+                <button className="gdk-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
+                <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
+              </div>
             </div>
+            {track?.on && par != null && par >= 4 && (
+              <div className="gdk-grp"><span className="gdk-lbl">Fairway</span>
+                <div className="gdk-fir">
+                  <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={16} strokeWidth={3} /></button>
+                  <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={16} strokeWidth={3} /></button>
+                </div>
+              </div>
+            )}
+            {track?.on && (
+              <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
+                <div className="gdk-putts">
+                  <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
+                  <span className="gdk-pn">{track.putts ?? "–"}</span>
+                  <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
+                </div>
+              </div>
+            )}
           </div>
-          {track?.on && par != null && par >= 4 && (
-            <div className="gdk-grp"><span className="gdk-lbl">Fwy</span>
-              <div className="gdk-fir">
-                <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={16} strokeWidth={3} /></button>
-                <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={16} strokeWidth={3} /></button>
-              </div>
-            </div>
-          )}
-          {track?.on && (
-            <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
-              <div className="gdk-putts">
-                <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
-                <span className="gdk-pn">{track.putts ?? "–"}</span>
-                <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
-              </div>
-            </div>
-          )}
+          {(track?.on && track.strokes > 0) && <div className="gdk-cap">{track.strokes} handicap stroke{track.strokes > 1 ? "s" : ""} · tap the score to enter par</div>}
+          {!(track?.on && track.strokes > 0) && <div className="gdk-cap">tap the score to enter par</div>}
         </div>
       )}
       </>
