@@ -43,3 +43,21 @@ each audit slice (everyday golf first); do not stub un-audited areas with placeh
   building — don't solve one issue at a time.
 - He often works from his phone and relays memos between Claude and ChatGPT by copy-paste; when giving
   text to relay, provide one clean mobile-friendly block.
+
+## Flow & UX quality — MANDATORY acceptance gate (owner directive)
+"This didn't flow, it just worked" is a defect. Working code is NOT completion. Every feature/fix is also
+judged on flow, simplicity, organization, uniformity, visual quality, screen-space efficiency, performance
+and ecosystem integration — these are QA/QC, not optional polish. Full directive in
+`docs/GSS_QUALITY_GAPS.md` (Flow & UX directive). In short:
+- **Pre-implementation:** design the whole journey first — where the user enters, what GSS already knows
+  (never ask/display what it already has), what truly needs input, the natural next action, what to reuse,
+  and back/cancel/resume/error paths.
+- **Screen-space:** no duplicate info, redundant controls, repeated account info, oversized panels, awkward
+  truncation, clipped actions, inconsistent cards, unnecessary scrolling, or two menu items leading to the
+  same screen. Use progressive disclosure; primary action + essentials immediately accessible.
+- **Shared architecture:** reuse nav, cards, player selection, hole experience, satellite, GPS, scoring,
+  scorecards, stats capture, My Bag, settings, status/loading/error states, account identity. Formats differ
+  in rules, not in feeling like separate apps. Fix a reported defect AND audit its systemic siblings.
+- **Post-implementation (required):** inspect the ACTUAL running app (screenshots at mobile/tablet/desktop),
+  not just source + passing tests. A passing suite doesn't establish completion; tests must assert the
+  intended owner experience (e.g. require ZERO signed-in self-card, never require one to exist).

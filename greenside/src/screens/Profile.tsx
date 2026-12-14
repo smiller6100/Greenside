@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, User, Link2, LogOut, UserPlus, X, Lock, Check, ShieldCheck } from "lucide-react";
+import { ChevronLeft, User, Link2, LogOut, UserPlus, X, Lock, Check, ShieldCheck, Briefcase, ListChecks, BarChart3, ChevronRight } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, addFriend, removeFriend, friendCard, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, pendingMigrationCount } from "../lib/account";
-import MyBag from "../components/MyBag";
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -230,7 +229,13 @@ export default function Profile() {
         )}
       </div>
 
-      <div className="pf-bag"><MyBag embedded /></div>
+      {/* Distinct destinations — My Bag, Stats and History are their OWN screens (not embedded here), so the
+          account screen stays focused and the menu/profile don't lead to the same place. */}
+      <div className="pf-links">
+        <button className="pf-link" onClick={() => { location.hash = "#/bag"; }}><Briefcase size={18} /><span>My Bag</span><ChevronRight size={16} /></button>
+        <button className="pf-link" onClick={() => { location.hash = "#/history"; }}><ListChecks size={18} /><span>History</span><ChevronRight size={16} /></button>
+        {acc && <button className="pf-link" onClick={() => { location.hash = "#/stats"; }}><BarChart3 size={18} /><span>My stats</span><ChevronRight size={16} /></button>}
+      </div>
 
       <div className="pf-build">Build {typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev"}</div>
 

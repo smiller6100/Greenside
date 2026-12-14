@@ -579,9 +579,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         </div>
         {rec && rec.club && (
           <div className="gp-club">
+            <span className="gpcl-d">{rec.targetYds}<em>yds{distReliable ? "" : " ≈"}</em></span>
             <span className="gpcl-hdr">Suggested</span>
             <span className="gpcl-name">{rec.club.name}</span>
-            <span className="gpcl-d">{rec.targetYds} yds{distReliable ? "" : " ≈"}</span>
           </div>
         )}
       </div>
@@ -689,7 +689,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         </div>
       )}
 
-      {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
+      {/* Duplicate bottom yardage pill removed — the Suggested block (yardage on top) is the single readout. */}
 
       {/* Cup layout keeps the floating club chip (its compact panel has no club row); the plain round shows
           the club in the left panel. Just the club + distance — no "how to play" (lay-up/partial) guidance. */}

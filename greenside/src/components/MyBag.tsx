@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, X, ChevronUp, ChevronDown, Check } from "lucide-react";
+import { Plus, X, ChevronUp, ChevronDown, Check, ChevronLeft } from "lucide-react";
 import { getBag, addClub, updateClub, removeClub, reorderClubs, type Club, type ClubType } from "../lib/bag";
 
 // B5 — My Bag configuration. Identity-scoped (works for guests and signed-in golfers; syncs when signed in).
@@ -52,9 +52,15 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
   };
 
   return (
-    <div className={`mybag ${embedded ? "emb" : ""}`}>
+    <div className={`mybag ${embedded ? "emb" : "scr"}`}>
+      {!embedded && (
+        <header className="dash-head">
+          <button className="backbtn" onClick={() => { if (history.length > 1) history.back(); else location.hash = "#/"; }} aria-label="Back"><ChevronLeft size={20} /></button>
+          <h2>My Bag</h2><span />
+        </header>
+      )}
       <div className="mybag-hd">
-        <h3>My Bag</h3>
+        {embedded && <h3>My Bag</h3>}
         <div className="mybag-unit">
           <button className={unit === "yd" ? "on" : ""} onClick={() => setUnitPref("yd")}>yds</button>
           <button className={unit === "m" ? "on" : ""} onClick={() => setUnitPref("m")}>m</button>

@@ -16,12 +16,17 @@ function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds",
 
 // A compact, HONEST result for a row: individual rounds show gross vs par when computable; scramble shows
 // "Team round"; an unfinished round shows "In progress". Never fabricates an individual score for a team ball.
-function rowResult(r: RoundRecord): { label: string; sub?: string } {
+// A row's result is EITHER a numeric score (with to-par) or a non-numeric STATUS. The two render
+// differently (a big number vs. a compact status pill), so status text can never take the score styling.
+type RowResult =
+  | { kind: "score"; label: string; sub: string }
+  | { kind: "status"; label: string; tone: "live" | "done" | "team" | "pending" };
+function rowResult(r: RoundRecord): RowResult {
   // D-1 — a provisional managed round is the golfer's own captured copy, not an authoritative result. Show it
   // as pending so an unverified score is never presented as a confirmed outing result.
-  if ((r as any).provisional) return { label: "Pending", sub: "official" };
-  if (!isIndividualEligible(r)) return { label: "Team round" };
-  if (!isFinalized(r)) return { label: "In progress" };
+  if ((r as any).provisional) return { kind: "status", label: "Pending", tone: "pending" };
+  if (!isIndividualEligible(r)) return { kind: "status", label: "Team round", tone: "team" };
+  if (!isFinalized(r)) return { kind: "status", label: "In progress", tone: "live" };
   try {
     const sc = (r.scores || {})[String(r.me)] || {};
     const holes: any[] = Array.isArray(r.course) ? r.course : [];
@@ -30,10 +35,24 @@ function rowResult(r: RoundRecord): { label: string; sub?: string } {
       const s = sc[h.num] ?? sc[String(h.num)];
       if (s != null && s !== "") { gross += Number(s) || 0; par += Number(h.par) || 0; played++; }
     }
-    if (!played) return { label: "Finished" };
+    if (!played) return { kind: "status", label: "Finished", tone: "done" };
     const toPar = gross - par;
-    return { label: String(gross), sub: toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E" };
-  } catch { return { label: "Finished" }; }
+    return { kind: "score", label: String(gross), sub: toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E" };
+  } catch { return { kind: "status", label: "Finished", tone: "done" }; }
+}
+
+// Clean row title: the course name, never the composed "Course · date · type" string (which duplicates the
+// type badge and date shown in the meta row). Falls back gracefully.
+function rowTitle(r: RoundRecord): string {
+  if (r.courseName) return r.courseName;
+  if (r.name) return String(r.name).split(" · ")[0];
+  return "Round";
+}
+// Authoritative PLAY date — when the round ended, else when it was saved. NEVER r.rev (a sync revision that
+// bumps on every sync, which made a November round read as the December sync date).
+function rowDate(r: RoundRecord): string {
+  const when = r.endedAt || r.savedAt;
+  return when ? new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
 }
 
 const typeIcon = (s: string) => (s === "cup" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
@@ -133,16 +152,17 @@ export default function History() {
                 <div key={r.code + ":" + r.me} className="hist-row">
                   <button className="hist-main" onClick={() => open(r)}>
                     <span className="hist-row-l">
-                      <span className="hist-name">{r.name || r.courseName || "Round"}</span>
+                      <span className="hist-name">{rowTitle(r)}</span>
                       <span className="hist-meta">
                         <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
-                        {r.courseName ? <span className="hist-course">{r.courseName}</span> : null}
-                        {r.savedAt ? <span className="hist-date">{new Date(r.rev || r.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span> : null}
+                        {rowDate(r) ? <span className="hist-date">{rowDate(r)}</span> : null}
                       </span>
                     </span>
                     <span className="hist-row-r">
-                      <span className="hist-res"><b>{res.label}</b>{res.sub ? <em>{res.sub}</em> : null}</span>
-                      <ChevronRight size={18} />
+                      {res.kind === "score"
+                        ? <span className="hist-score"><b>{res.label}</b><em>{res.sub}</em></span>
+                        : <span className={"hist-status st-" + res.tone}>{res.label}</span>}
+                      <ChevronRight size={18} className="hist-chev" />
                     </span>
                   </button>
                   <button className="hist-hide" title="Hide from my history" onClick={() => hide(r)}><EyeOff size={14} /></button>

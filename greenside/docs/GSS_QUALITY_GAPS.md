@@ -306,3 +306,44 @@ account ID. True account-linked participation stays with the existing server-val
 (QR / code), which distinguishes invited golfer vs verified participant vs authorized scorer. A fuller
 "invite this registered golfer directly from setup" association is tracked as a Package-C / shared-identity
 item, to be built on top of the existing claim pathway rather than by trusting a client-supplied id.
+
+## Flow & UX directive (permanent — owner, mandatory for all current & future work)
+
+"This didn't flow, it just worked." Working functionality is not feature completion. Every feature,
+correction and enhancement is evaluated for its COMPLETE experience — flow, simplicity, organization,
+uniformity, visual quality, efficiency, performance, ecosystem integration — as part of QA/QC.
+
+- **Product standard:** GSS must feel like one professionally designed product. Everyday golf, group rounds,
+  leagues, outings, Ryder Cup, tournaments, course management, clubhouse, History, Stats, My Bag and account
+  share a common design language and interaction philosophy. Different competition rules must NOT feel like
+  separate apps. A shared improvement benefits every applicable surface.
+- **Pre-implementation review:** what is the user trying to do; where do they enter; what does GSS already
+  know; what truly needs display/input; the natural next action; what steps can be eliminated; what to
+  reuse; cross-surface impact; back/cancel/resume/error paths; how it compares to competitors. Design the
+  whole journey before building isolated functionality.
+- **Screen-space quality — avoid:** duplicate info, redundant controls, unnecessary labels, repeated account
+  info, oversized panels, excess empty space, awkward truncation, clipped actions, inconsistent cards,
+  unnecessary scrolling, repeated configuration, excessive confirmations, long explanatory text during a
+  primary task, and multiple nav destinations leading to indistinguishable screens. Use progressive
+  disclosure; don't hide essential functionality just to look clean.
+- **Flow is an acceptance gate:** intuitive, predictable, efficient, visually coherent, easy to navigate and
+  recover from mistakes, appropriate to device/environment. On-course: one-handed, outdoor-readable, large
+  targets, minimal interactions, responsive GPS, uninterrupted scoring. Management: efficient desktop
+  workflows, clear hierarchy, role-specific. Uniformity = consistent design/behavior, not identical layouts.
+- **Shared architecture first:** before a new component/screen/hook/service, check if it already exists;
+  prefer shared nav, tokens, cards, player selection, personal hole experience, satellite, GPS, scoring,
+  scorecards, stats capture, My Bag, settings, status/loading/error states, account identity, sync/recovery.
+  Format-specific adapters where needed; preserve authoritative scoring, permissions, ownership, integrity.
+- **Post-implementation self-review (required):** inspect and use the ACTUAL running app — rendered screens,
+  full journeys, navigation, hierarchy, spacing/alignment, touch targets, text overflow, scrolling, duplicate
+  info, loading/error recovery, responsiveness, cross-module integration. Correct related defects in scope
+  before presenting; don't wait for the owner to find obvious problems. A passing automated suite does not
+  establish completion; tests must validate the intended owner experience (e.g. require ZERO signed-in
+  self-card — never require one to exist).
+- **Learn from each defect:** audit its systemic siblings (duplicate yardage → all hole experiences; card
+  overflow → all shared cards/status/actions; wrong date → date provenance everywhere; two items → one
+  screen → navigation clarity). Fix the underlying design problem, not just the reported symptom.
+- **Definition of done:** not "compiles / tests pass / renders / primary action works / deployed." Done =
+  applicable quality gates satisfied and the experience is cohesive, intuitive, efficient, accurate, polished.
+  Distinguish: functionally implemented → UX refined → integration validated → real-world accepted → release
+  ready. Don't present an earlier stage as full completion.

@@ -2247,19 +2247,27 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .hist-chip.on .hist-n { background: rgba(255,255,255,.25); }
 .hist-list { display: flex; flex-direction: column; gap: 10px; }
 .hist-row { display: flex; align-items: stretch; gap: 8px; }
-.hist-main { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; padding: 12px 14px; cursor: pointer; color: #11231a; transition: .15s; }
+.hist-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; padding: 12px 14px; cursor: pointer; color: #11231a; transition: .15s; }
 .hist-main:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
-.hist-row-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.hist-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-row-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 auto; }
+.hist-name { font-size: 15px; font-weight: 700; font-family: 'Fraunces', serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hist-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #5a6b61; }
-.hist-badge { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.07); border-radius: 999px; padding: 2px 8px; }
+.hist-badge { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.07); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .hist-badge.t-cup { color: #8a6000; background: rgba(176,122,0,.1); }
 .hist-badge.t-outing, .hist-badge.t-league { color: #1b5e8a; background: rgba(27,94,138,.1); }
+.hist-date { white-space: nowrap; }
 .hist-row-r { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.hist-res { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
-.hist-res b { font-size: 17px; color: #11231a; }
-.hist-res em { font-style: normal; font-size: 12px; color: #5a6b61; }
-.hist-hide { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; border: 1px solid rgba(15,90,55,.14); border-radius: 12px; background: #fff; color: #7a8a80; cursor: pointer; }
+/* A numeric result: gross on top, to-par under it. */
+.hist-score { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+.hist-score b { font-size: 18px; font-weight: 800; color: #11231a; }
+.hist-score em { font-style: normal; font-size: 12px; font-weight: 600; color: #5a6b61; }
+/* A non-numeric status: a compact pill, never the big-number styling (which caused the overflow). */
+.hist-status { font-size: 12px; font-weight: 700; white-space: nowrap; padding: 4px 10px; border-radius: 999px; color: #5a6b61; background: rgba(15,90,55,.07); }
+.hist-status.st-live { color: #8a6000; background: rgba(176,122,0,.12); }
+.hist-status.st-done { color: var(--pine); background: rgba(15,90,55,.1); }
+.hist-status.st-pending { color: #1b5e8a; background: rgba(27,94,138,.1); }
+.hist-chev { color: #9aa8a0; flex: 0 0 auto; }
+.hist-hide { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; align-self: stretch; border: 1px solid rgba(15,90,55,.14); border-radius: 12px; background: #fff; color: #7a8a80; cursor: pointer; }
 .hist-hide:hover { color: var(--pine); border-color: rgba(15,90,55,.3); }
 .hist-empty { text-align: center; color: #5a6b61; padding: 30px 10px; }
 .hist-empty svg { color: #b0bdb4; margin-bottom: 8px; }
@@ -2418,10 +2426,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* §2 layout (owner-approved mockup) — single-letter distances + Suggested club block */
 .gp-dist .dist-row > span { min-width: 12px; }
-.gp-club { display:flex; flex-direction:column; align-items:flex-start; gap:0; padding:6px 9px 7px; border-top:1px solid rgba(255,255,255,0.12); }
-.gpcl-hdr { font-size:8.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,0.5); }
-.gpcl-name { font-size:16px; font-weight:800; color:#ffd60a; line-height:1.15; }
-.gpcl-d { font-size:10.5px; font-weight:600; color:rgba(255,255,255,0.72); }
+.gp-club { display:flex; flex-direction:column; align-items:flex-start; gap:0; padding:7px 9px 8px; border-top:1px solid rgba(255,255,255,0.12); }
+/* Yardage is now the headline of the block (big, on top), then "Suggested", then the club name. */
+.gpcl-d { font-size:22px; font-weight:800; color:#ffd60a; line-height:1.05; letter-spacing:-0.01em; }
+.gpcl-d em { font-style:normal; font-size:11px; font-weight:700; color:rgba(255,255,255,0.7); margin-left:3px; letter-spacing:0; }
+.gpcl-hdr { font-size:8.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,0.5); margin-top:3px; }
+.gpcl-name { font-size:14px; font-weight:700; color:#fff; line-height:1.15; }
 .gp-strokes { font-size:9.5px; font-weight:700; color:#9ad7b4; padding:3px 9px 0; letter-spacing:.02em; }
 
 /* Total chip, upper-right */
@@ -2544,3 +2554,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .adv-self-hcp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
 .adv-self-hcp label { font-size: 13.5px; font-weight: 600; color: var(--pine); }
 .adv-self-hcp .opt { color: var(--mut); font-weight: 500; font-style: normal; font-size: 12px; margin-left: 4px; }
+
+/* ---- My Bag as its own screen + Profile navigation links (distinct destinations) ---- */
+.mybag.scr { max-width: 640px; margin: 0 auto; padding: 0 16px calc(40px + env(safe-area-inset-bottom)); }
+.mybag.scr .mybag-hd { justify-content: flex-end; margin-top: 4px; }
+.pf-links { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 8px; }
+.pf-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 1px solid rgba(15,90,55,.14); border-radius: 13px; background: #fff; color: var(--pine); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; transition: .15s; }
+.pf-link:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
+.pf-link span { flex: 1; text-align: left; }
+.pf-link svg:last-child { color: #9aa8a0; }
