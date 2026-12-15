@@ -33,10 +33,14 @@ export function settledRounds(rounds: any[], unsettled: Set<string>): any[] {
 }
 
 // THE authoritative estimate. Given raw rounds + the unsettled-code set + env, returns the same value
-// everywhere. Never throws; returns null when there isn't enough eligible history.
+// everywhere. Never throws; returns null when there isn't enough eligible history. Enforces FINITE output at
+// the service boundary — a non-finite index is never surfaced (it becomes null).
 export function estimatedHandicap(rounds: any[], unsettled: Set<string>, env: Env = "prod"): HcpEstimate {
-  try { return estimateHandicap(roundDiffs(eligibleForHandicapInput(settledRounds(rounds, unsettled), env))); }
-  catch { return null; }
+  try {
+    const r = estimateHandicap(roundDiffs(eligibleForHandicapInput(settledRounds(rounds, unsettled), env)));
+    if (!r || typeof r.index !== "number" || !Number.isFinite(r.index)) return null;
+    return r;
+  } catch { return null; }
 }
 
 // Shared SEED input validation — identical rules in every screen (Account, Stats). Supports plus handicaps
@@ -71,28 +75,45 @@ export async function saveSeedInput(raw: string): Promise<SeedSave> {
 // Stats and Account both depend on — so both screens observe the SAME inputs and therefore the SAME
 // estimate. Exposes the settled set too, for the other individual-stats derivations in Stats.
 export function useHandicap(env: Env = "prod") {
+  const acctId = getAccount()?.id || null;
   const [syncing, setSyncing] = useState(() => !!getAccount());
+  const [unsettledReady, setUnsettledReady] = useState(false);
   const [dataRev, setDataRev] = useState(0);
   const [seed, setSeed] = useState<HcpSeed | null>(getHcpSeed());
   const [unsettled, setUnsettled] = useState<Set<string>>(() => new Set());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // Trigger the shared account sync on mount so history appears on direct navigation (no Home visit first).
+  // Re-sync whenever the signed-in account identity changes; reset first so no stale value from the previous
+  // account is ever shown, and drop a sync response that lands after the account has changed.
   useEffect(() => {
+    setSeed(getHcpSeed()); setUnsettled(new Set()); setUnsettledReady(false); setSyncing(!!getAccount());
     if (!getAccount()) { setSyncing(false); return; }
-    let done = false;
-    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1); });
-  }, []);
-  // Live settled-state poll so the figure updates as reconciliation/resolution completes.
+    const forId = acctId; let done = false;
+    syncDown().finally(() => {
+      if (!mounted.current || done) return; done = true;
+      if ((getAccount()?.id || null) !== forId) return;          // account switched mid-flight — discard
+      setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1);
+    });
+  }, [acctId]);
+  // Live settled-state poll so the figure updates as reconciliation/resolution completes; ignore results that
+  // arrive after an account switch. Readiness flips true on the first completed scan (even on error, so the
+  // UI never hangs on "calculating").
   useEffect(() => {
-    let alive = true;
-    const scan = async () => { try { const codes = await unsettledRoundCodes(); if (alive) setUnsettled(new Set(codes.map((c) => String(c)))); } catch { /* best-effort */ } };
+    let alive = true; const forId = getAccount()?.id || null;
+    const scan = async () => {
+      try { const codes = await unsettledRoundCodes(); if (alive && (getAccount()?.id || null) === forId) { setUnsettled(new Set(codes.map((c) => String(c)))); setUnsettledReady(true); } }
+      catch { if (alive) setUnsettledReady(true); }
+    };
     scan(); const iv = setInterval(scan, 4000);
     return () => { alive = false; clearInterval(iv); };
-  }, [dataRev]);
-  const rawRounds = useMemo(() => loadRawRounds(), [dataRev, syncing]);
+  }, [acctId, dataRev]);
+  const rawRounds = useMemo(() => loadRawRounds(), [dataRev, syncing, acctId]);
   const settled = useMemo(() => settledRounds(rawRounds, unsettled), [rawRounds, unsettled]);
-  const hcp = useMemo(() => estimatedHandicap(rawRounds, unsettled, env), [rawRounds, unsettled, env]);
+  // READINESS — do not present an authoritative estimate until the settlement scan has loaded and the account
+  // sync has settled; otherwise the figure could momentarily include not-yet-settled rounds. hcp is null until
+  // ready, so screens can show a "calculating" state instead of a wrong number.
+  const ready = unsettledReady && !syncing;
+  const hcp = useMemo(() => (ready ? estimatedHandicap(rawRounds, unsettled, env) : null), [ready, rawRounds, unsettled, env]);
   const refresh = () => setDataRev((v) => v + 1);
-  return { hcp, seed, setSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
+  return { hcp, ready, seed, setSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
 }

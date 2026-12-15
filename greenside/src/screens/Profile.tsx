@@ -21,7 +21,7 @@ export default function Profile() {
   const [section, setSection] = useState<Section>("");
   // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
   // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
-  const { hcp, seed, setSeed } = useHandicap("prod");
+  const { hcp, ready: hcpReady, seed, setSeed } = useHandicap("prod");
   const [seedInput, setSeedInput] = useState("");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedErr, setSeedErr] = useState("");
@@ -221,7 +221,7 @@ export default function Profile() {
 
             {section === "handicap" && (<>
               <div className="field"><span>Estimated handicap index</span>
-                <div className="pf-signedin"><Flag size={16} /> {estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
+                <div className="pf-signedin"><Flag size={16} /> {!hcpReady ? "Calculating…" : estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>
