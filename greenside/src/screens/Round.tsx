@@ -11,7 +11,7 @@ import { useRound } from "../lib/useRound";
 import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav";
 import { chooseMode, watchOptions, accuracyState, adoptFix, isValidFix, distanceMode, distanceModeLabel, type WatchMode } from "../lib/gpsPolicy";
 import { pushRound, getAccount } from "../lib/account";
-import { getBag } from "../lib/bag";
+import { useHoleExperience } from "../lib/useHoleExperience";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -361,10 +361,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // B5 My Bag — the viewer's own clubs + their on/off preference for the hole-view suggestion. Re-read on
   // foreground so edits made in Profile during the round take effect. A competition can disable it via a
   // round rule (noClubAssist); managed-event rule plumbing is NOT built here (that's an authorized phase).
-  const [myBag, setMyBag] = useState(() => getBag());
-  const [clubRecOn, setClubRecOn] = useState(() => { try { return localStorage.getItem("gs:clubrec") !== "off"; } catch { return true; } });
-  useEffect(() => { const on = () => { if (document.visibilityState !== "hidden") setMyBag(getBag()); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, []);
-  const toggleClubRec = () => setClubRecOn((v) => { const nv = !v; try { localStorage.setItem("gs:clubrec", nv ? "on" : "off"); } catch { /* */ } return nv; });
+  const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
   // Default the shot-tracking club to one in the golfer's bag (when configured) rather than the generic "Dr".
   useEffect(() => { const list = myBag.filter((c) => c.type !== "putter").map((c) => c.name); if (list.length && !list.includes(club)) setClub(list[0]); }, [myBag]);
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole

@@ -38,6 +38,17 @@ ok(recommendClub(bag, 150).club !== null, "a configured bag -> a club recommenda
 // Determinism: repeated calls give the same result (no per-call drift that could diverge between screens).
 ok(JSON.stringify(recommendClub(bag, 162)) === JSON.stringify(recommendClub(bag, 162)), "recommendation is deterministic");
 
+// S2 — single authoritative implementation (req 4): both formats drive the personal hole experience from
+// src/lib/useHoleExperience.ts; neither screen re-derives the bag/club-rec state locally. Guard against a
+// regression that forks the logic back into a screen.
+import { readFileSync } from "node:fs";
+const roundSrc = readFileSync(process.cwd() + "/src/screens/Round.tsx", "utf8");
+const cupSrc = readFileSync(process.cwd() + "/src/screens/Cup.tsx", "utf8");
+for (const [name, src] of [["Round", roundSrc], ["Cup", cupSrc]]) {
+  ok(src.includes("useHoleExperience"), `${name} consumes the shared useHoleExperience hook`);
+  ok(!/useState\(\s*\(\)\s*=>\s*getBag\(\)\s*\)/.test(src), `${name} does not re-derive its own bag state`);
+}
+
 try { unlinkSync(out); } catch {}
 console.log(`Format parity: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

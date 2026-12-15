@@ -8,7 +8,7 @@ const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
-import { getBag } from "../lib/bag";
+import { useHoleExperience } from "../lib/useHoleExperience";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -1321,12 +1321,9 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // GPS for personal distances (optional). Each phone tracks its own location independently.
   const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
   const [gpsErr, setGpsErr] = useState("");
-  // R-SHARED-1 S1 — give Cup golfers the SAME personal club recommendation as everyday golf (it was absent
-  // only because the bag was never passed to the shared map). Casual match play carries no distance-assistance
-  // restriction; a restricted format would gate this through its HoleFormatAdapter (S3).
-  const [myBag, setMyBag] = useState(() => getBag());
-  const [clubRecOn] = useState(() => { try { return localStorage.getItem("gs:clubrec") !== "off"; } catch { return true; } });
-  useEffect(() => { const on = () => { if (document.visibilityState !== "hidden") setMyBag(getBag()); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, []);
+  // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
+  // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
+  const { bag: myBag, clubRecOn } = useHoleExperience();
   const watch = useRef<number | null>(null);
   const toggleGps = () => {
     if (watch.current != null) { navigator.geolocation.clearWatch(watch.current); watch.current = null; setGps(null); return; }
