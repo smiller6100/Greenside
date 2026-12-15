@@ -2573,3 +2573,25 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* Account entry at the top of the grouped drawer. */
 .dn-acct { font-weight: 700 !important; }
+
+/* ---- Import: course selection + CoursePicker sheet ---- */
+.imp-course { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--pine); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left; }
+.imp-course svg { color: var(--mut); flex: none; }
+.imp-course-nm { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.imp-course-nm em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--mut); margin-top: 1px; }
+.imp-course-hint { display: block; margin-top: 6px; font-size: 12px; color: var(--mut); line-height: 1.4; }
+.cp-sheet { max-width: 440px; display: flex; flex-direction: column; max-height: 88vh; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); }
+.cp-picked { padding: 6px 2px 10px; }
+.cp-picked-nm { font-family: 'Fraunces', serif; font-size: 20px; font-weight: 600; color: var(--pine); }
+.cp-picked-wh { font-size: 13px; color: var(--mut); margin-top: 2px; }
+.cp-group { margin-top: 12px; }
+.cp-seg { display: flex; gap: 6px; }
+.cp-seg button { flex: 1; min-height: 44px; border: 1px solid var(--line); background: var(--card); border-radius: 11px; font: inherit; font-weight: 600; font-size: 14px; color: var(--pine); cursor: pointer; }
+.cp-seg button.on { background: var(--pine); color: #fff; border-color: var(--pine); }
+.cp-tees { display: flex; flex-wrap: wrap; gap: 7px; }
+.cp-tees button { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 14px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; font: inherit; font-weight: 600; font-size: 14px; color: var(--pine); cursor: pointer; }
+.cp-tees button.on { background: rgba(21,57,42,.08); border-color: var(--pine); }
+.cp-tees button em { font-style: normal; font-size: 11px; color: var(--mut); }
+.cp-foot { display: flex; gap: 10px; margin-top: 18px; }
+.cp-foot .ag-cancel { flex: none; min-width: 84px; }
+.cp-foot .ag-done { flex: 1; }

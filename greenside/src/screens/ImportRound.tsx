@@ -1,7 +1,27 @@
 import { useState, useRef, useEffect } from "react";
-import { ChevronLeft, Camera, PenLine, AlertTriangle, Check } from "lucide-react";
+import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight } from "lucide-react";
 import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, type ReviewModel } from "../lib/scorecardImport";
-import { getAccount, pushRound } from "../lib/account";
+import { getAccount, pushRound, golfName } from "../lib/account";
+import CoursePicker, { type CoursePick } from "../components/CoursePicker";
+
+// The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
+// to the next day). Returns YYYY-MM-DD in the device's own timezone.
+function localDateISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// Resize a review model's per-player cells to a new hole count (pad with blanks / trim), keeping entered
+// scores — used when a selected course layout (e.g. a 9-hole or front/back) differs from the chosen count.
+function withHoles(rv: ReviewModel, holes: number): ReviewModel {
+  return {
+    ...rv, holes,
+    players: rv.players.map((p) => ({
+      ...p,
+      cells: Array.from({ length: holes }, (_, i) => p.cells.find((c) => c.hole === i + 1) || { hole: i + 1, value: null, uncertain: false }),
+    })),
+    anyUncertain: rv.players.some((p) => p.cells.slice(0, holes).some((c) => c.uncertain)),
+  };
+}
 
 // B5 — completed-scorecard import. Two ways in: scan a photo of a finished card (handwriting read by the
 // existing Workers AI vision model, reused — no new service), or enter a past round by hand. Both land in the
@@ -14,15 +34,34 @@ export default function ImportRound() {
   const [stage, setStage] = useState<"choose" | "scanning" | "review">("choose");
   const [review, setReview] = useState<ReviewModel | null>(null);
   const [holes, setHoles] = useState<9 | 18>(18);
-  const [whenISO, setWhenISO] = useState(() => new Date().toISOString().slice(0, 10));
+  const [whenISO, setWhenISO] = useState(() => localDateISO());
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState(false);
   const [saveErr, setSaveErr] = useState("");
   const [meIdx, setMeIdx] = useState<number | null>(null);   // §1B — which row is the viewer (explicit)
   const [dupChoice, setDupChoice] = useState<"" | "update" | "separate">(""); // §1C — what to do about a duplicate
+  const [manual, setManual] = useState(false);               // manual entry vs scanned (affects the self UX)
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [coursePick, setCoursePick] = useState<CoursePick | null>(null); // catalog course + pars/SI, when chosen
   const fileRef = useRef<HTMLInputElement>(null);
+  const signedIn = !!getAccount();
   const back = () => { location.hash = "#/history"; };
-  const toReview = (rv: ReviewModel) => { setReview(rv); setMeIdx(rv.players.length === 1 ? 0 : null); setDupChoice(""); setStage("review"); };
+  const toReview = (rv: ReviewModel, isManual: boolean) => { setManual(isManual); setReview(rv); setMeIdx(rv.players.length === 1 ? 0 : null); setDupChoice(""); setCoursePick(null); setStage("review"); };
+  // For a signed-in golfer entering their OWN round by hand, the single row is implicitly the account owner —
+  // no name field, no "This is me" checkbox, no repeated account info. Scanned multi-player cards keep the
+  // explicit golfer-row selection to prevent misattribution.
+  const selfOnly = signedIn && manual && !!review && review.players.length === 1;
+
+  // Apply a catalog course selection: set the name, align the hole count to the chosen layout, and remember
+  // the authoritative pars/SI/identity so the round counts in stats and is tied to the course.
+  const applyCourse = (pick: CoursePick) => {
+    setCoursePick(pick);
+    setReview((rv) => {
+      if (!rv) return rv;
+      const next = pick.holes !== rv.holes ? withHoles(rv, pick.holes) : rv;
+      return { ...next, course: pick.name };
+    });
+  };
 
   const onFile = async (f: File) => {
     setErr(""); setStage("scanning");
@@ -30,10 +69,10 @@ export default function ImportRound() {
       const r = await fetch(`/api/scorecard/scan?holes=${holes}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: await f.arrayBuffer() });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d as any).error === "unreadable" ? "Couldn't read that card — try a clearer, straight-on photo, or enter it by hand." : "Scan failed — try again or enter it by hand."); }
       const raw = await r.json() as any;
-      toReview(normalizeScan(raw, { holes }));
+      toReview(normalizeScan(raw, { holes }), false);
     } catch (e: any) { setErr(String(e?.message || e)); setStage("choose"); }
   };
-  const startManual = () => toReview(manualRoundTemplate(holes, ["You"]));
+  const startManual = () => toReview(manualRoundTemplate(holes, [getAccount() ? golfName() : "You"]), true);
 
   const setCell = (pi: number, hole: number, raw: string) => {
     setReview((rv) => { if (!rv) return rv; const v = raw.trim() === "" ? null : Math.max(1, Math.min(20, parseInt(raw) || 0)) || null;
@@ -66,7 +105,13 @@ export default function ImportRound() {
     setSaveErr("");
     // §2B — "update" reuses the existing id ONLY when it's an owned import; otherwise always a new id.
     const reuse = dupCode && dupUpdatable && dupChoice === "update" ? dupCode : undefined;
-    const round = buildImportedRound(review, { whenTs: new Date(whenISO).getTime(), meIndex: meIdx, acct: acctId });
+    // Parse the local date as a LOCAL midnight (not UTC) so the stored played date matches the golfer's day.
+    const whenTs = (() => { const [y, m, d] = whenISO.split("-").map(Number); const dt = new Date(y, (m || 1) - 1, d || 1, 12, 0, 0); return dt.getTime(); })();
+    const round = buildImportedRound(review, {
+      whenTs, meIndex: meIdx, acct: acctId,
+      coursePars: coursePick?.pars ?? null, courseSI: coursePick?.si ?? null,
+      courseId: coursePick?.id ?? null, teeName: coursePick?.teeName ?? null, layout: coursePick?.layout ?? null,
+    });
     if (reuse) round.code = reuse;
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
@@ -112,10 +157,20 @@ export default function ImportRound() {
 
         {stage === "review" && review && (
           <div className="imp-review">
-            <label className="imp-field">Course<input value={review.course} onChange={(e) => setReview((rv) => rv ? { ...rv, course: e.target.value } : rv)} placeholder="Course name" /></label>
+            <div className="imp-field"><span>Course</span>
+              <button className="imp-course" onClick={() => setPickerOpen(true)}>
+                <MapPin size={16} />
+                <span className="imp-course-nm">{review.course ? review.course : "Search for the course"}
+                  {coursePick ? <em>{coursePick.id ? `${coursePick.layout === "front9" ? "Front 9" : coursePick.layout === "back9" ? "Back 9" : coursePick.holes + " holes"}${coursePick.teeName ? " · " + coursePick.teeName : ""}` : "Unmatched course"}</em> : null}
+                </span>
+                <ChevronRight size={16} />
+              </button>
+              {coursePick && !coursePick.pars && <span className="imp-course-hint">No par data for this course yet — the round saves and shows your gross, but won't count toward par stats or handicap until a course with pars is attached.</span>}
+            </div>
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
+            <CoursePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={applyCourse} />
             {review.anyUncertain && <div className="imp-warn"><AlertTriangle size={15} /> Some scores couldn't be read clearly — the highlighted cells need a value (or leave blank).</div>}
-            {review.players.length > 1 && meIdx == null && <div className="imp-warn"><AlertTriangle size={15} /> Tap "This is me" on your own row — only your scores go to your stats.</div>}
+            {!selfOnly && review.players.length > 1 && meIdx == null && <div className="imp-warn"><AlertTriangle size={15} /> Tap "This is me" on your own row — only your scores go to your stats.</div>}
             {dupCode && dupUpdatable && (
               <div className="imp-dup">
                 <AlertTriangle size={15} /> This looks like a past round you already imported.
@@ -130,14 +185,14 @@ export default function ImportRound() {
             )}
             <div className="imp-grid-wrap">
               <table className="imp-grid">
-                <thead><tr><th>You?</th><th>Player</th>{Array.from({ length: review.holes }, (_, i) => <th key={i}>{i + 1}</th>)}<th>Tot</th></tr></thead>
+                <thead><tr>{!selfOnly && <th>You?</th>}{!selfOnly && <th>Player</th>}{Array.from({ length: review.holes }, (_, i) => <th key={i}>{i + 1}</th>)}<th>Tot</th></tr></thead>
                 <tbody>
                   {review.players.map((p, pi) => {
                     const t = recomputeTotal(p.cells);
                     return (
                       <tr key={pi} className={meIdx === pi ? "imp-me" : ""}>
-                        <td><button className={`imp-merow ${meIdx === pi ? "on" : ""}`} onClick={() => setMeIdx(pi)} aria-label={`${p.name} is me`} aria-pressed={meIdx === pi}>{meIdx === pi ? <Check size={14} /> : ""}</button></td>
-                        <td><input className="imp-pname" value={p.name} onChange={(e) => setName(pi, e.target.value)} /></td>
+                        {!selfOnly && <td><button className={`imp-merow ${meIdx === pi ? "on" : ""}`} onClick={() => setMeIdx(pi)} aria-label={`${p.name} is me`} aria-pressed={meIdx === pi}>{meIdx === pi ? <Check size={14} /> : ""}</button></td>}
+                        {!selfOnly && <td><input className="imp-pname" value={p.name} onChange={(e) => setName(pi, e.target.value)} /></td>}
                         {p.cells.map((c) => (
                           <td key={c.hole}><input className={`imp-cell ${c.uncertain ? "unc" : ""}`} inputMode="numeric" value={c.value ?? ""} onChange={(e) => setCell(pi, c.hole, e.target.value)} /></td>
                         ))}

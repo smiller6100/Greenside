@@ -229,14 +229,8 @@ export default function Profile() {
         )}
       </div>
 
-      {/* Distinct destinations — My Bag, Stats and History are their OWN screens (not embedded here), so the
-          account screen stays focused and the menu/profile don't lead to the same place. */}
-      <div className="pf-links">
-        <button className="pf-link" onClick={() => { location.hash = "#/bag"; }}><Briefcase size={18} /><span>My Bag</span><ChevronRight size={16} /></button>
-        <button className="pf-link" onClick={() => { location.hash = "#/history"; }}><ListChecks size={18} /><span>History</span><ChevronRight size={16} /></button>
-        {acc && <button className="pf-link" onClick={() => { location.hash = "#/stats"; }}><BarChart3 size={18} /><span>My stats</span><ChevronRight size={16} /></button>}
-      </div>
-
+      {/* Account is for managing the account — navigation to My Bag / History / Stats lives in the main menu,
+          not here (those links were redundant). */}
       <div className="pf-build">Build {typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev"}</div>
 
       {card && (

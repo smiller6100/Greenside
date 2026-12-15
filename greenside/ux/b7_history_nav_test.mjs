@@ -93,7 +93,9 @@ await pg.locator(".menubtn").first().click(); await pg.waitForTimeout(300);
 await pg.locator(".drawer-nav button").first().click(); await pg.waitForTimeout(800); // first item = account/profile
 ok(/#\/profile/.test(pg.url()), `the username/account opens the profile route, a DIFFERENT destination (${pg.url().split("#")[1] || ""})`);
 ok((await pg.locator(".mybag.scr").count()) === 0, "the account screen is not the My Bag screen (destinations are distinct)");
-ok(await pg.locator(".pf-links .pf-link", { hasText: "My Bag" }).first().isVisible().catch(() => false), "the account screen links OUT to My Bag (not embeds it)");
+// Account is for managing the account — it must NOT carry redundant My Bag / History / Stats nav cards
+// (those live in the main menu).
+ok((await pg.locator(".pf-links").count()) === 0, "the account screen has no redundant My Bag/History/Stats nav cards");
 await pg.screenshot({ path: join(SHOTS, "04_profile_mobile.png") }).catch(() => {});
 
 await browser.close();

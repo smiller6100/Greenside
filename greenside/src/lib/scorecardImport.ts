@@ -77,7 +77,7 @@ export function findDuplicate(cand: { course: string; whenTs: number; meName: st
 // Build a History-eligible round snapshot from the REVIEWED values. source:"import" so History/Stats/handicap
 // treat it under the normal eligibility rules; env:"prod"; a stable synthetic code so re-importing updates
 // rather than duplicates. Players get deterministic ids. Only entered holes are written (blanks stay absent).
-export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; env?: string }): any {
+export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseId?: string | null; teeName?: string | null; layout?: string | null; env?: string }): any {
   // Stable unique import id (random), NOT a deterministic course/date/name hash — that collides for two
   // legitimate same-day rounds. The caller passes an existing id via opts.code only for an explicit "update".
   const code = opts.code || ("imp_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4));
@@ -98,10 +98,15 @@ export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; 
   // the round shows in History as gross but is excluded from to-par/handicap until a real course is attached
   // (hasUsablePar gates that). opts.coursePars, when the golfer picks/confirms a real course, supplies par.
   const pars = opts.coursePars && opts.coursePars.length >= review.holes ? opts.coursePars : null;
-  const course = Array.from({ length: review.holes }, (_, i) => ({ num: i + 1, par: pars ? (pars[i] ?? null) : null }));
+  const si = opts.courseSI && opts.courseSI.length >= review.holes ? opts.courseSI : null;
+  const course = Array.from({ length: review.holes }, (_, i) => ({ num: i + 1, par: pars ? (pars[i] ?? null) : null, si: si ? (si[i] ?? null) : null }));
   return {
     code, savedAt: Date.now(), endedAt: opts.whenTs, me,
     name: review.course || "Imported round", courseName: review.course || "",
+    // Stable catalog association (when a real course was selected) so the round is tied to the course, its
+    // play date is authoritative, and later corrections can target the same course version. Null stays null.
+    courseId: opts.courseId || undefined, teeName: opts.teeName || undefined, courseLayout: opts.layout || undefined,
+    playedAt: opts.whenTs,
     course, players, scores, stats: {},
     formats: { gross: true }, handicapMode: "gross",
     source: "import", outing: false, teamMode: "individual", env: opts.env || "prod", eventId: "-", acct: opts.acct || undefined,

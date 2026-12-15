@@ -1,0 +1,156 @@
+# GSS — Requirements Traceability Register
+
+Authoritative status of owner directives, ChatGPT review findings and approved designs. Companion to
+`docs/GSS_QUALITY_GAPS.md` (do not create conflicting sources of truth). A requirement is **Done** only when
+the whole experience is satisfied and verified on the running app — not because a related component changed,
+a commit message says so, or tests pass. Items are reconciled against the original request; a previously
+"closed" item that does not satisfy the request is reopened here.
+
+Status legend: **Done** (built + verified) · **Partial** (core built, gaps listed) · **Deferred** (documented,
+needs authorization/next slice) · **Open** (not started). Evidence paths are under `docs/ux-evidence/`.
+
+---
+
+### R-SAT-1 — Persistent satellite map (fast hole switching)
+- Request: hole switching was slow; map rebuilt per hole.
+- Expected: one persistent MapLibre instance; hole change only updates data + camera; no world flash.
+- Modules: everyday hole view, Ryder Cup (shared `HoleMapGL`).
+- Status: **Done** (device-verify of raw speed pending — WebGL not headless-renderable).
+- Source: `src/components/HoleMapGL.tsx`, `src/screens/Round.tsx`.
+- Tests: worker suite (nomap paths); on-device owner check. Deployed: live.
+
+### R-SAT-2 — Satellite correctness (init/validation/failure/holeSig)
+- Expected: finite/range coord validation; no world-scale fallback; localized loading + failure/retry;
+  hazard-type + structural content hash so same-vertex-count edits re-frame.
+- Status: **Done**. Source: `src/components/HoleMapGL.tsx`. Deployed: live.
+
+### R-SAT-3 — Hole-view yardage (single readout; target distance independent of My Bag)
+- Request: duplicate yardage; make suggested yardage big/above; don't lose dragged-target distance.
+- Expected: big target yardage + remaining-to-green shown whenever a target is dragged, independent of club
+  advice; Suggested label + club when available; no duplicated or repeated center-green distance.
+- Status: **Done** (device-verify of layout pending). Source: `src/components/HoleMapGL.tsx`, `src/styles.css`.
+- Known limitation: Ryder Cup's compact cup chip is a separate layout; full shared hole-experience unification
+  is R-SHARED-1. Deployed: live (as of f0327a1).
+
+### R-PLAYERS-1 — Everyday setup: implicit golfer + single Add Golfers control
+- Expected: no signed-in self card/chip/name/handicap on setup; "Playing partners" heading; one Add Golfers
+  control; solo start with no entry; self handicap under Advanced (own estimate/seed only, never partners').
+- Status: **Done**. Source: `src/screens/Home.tsx`. Tests: `ux/b6_players_test.mjs`. Evidence:
+  `home-signedin-mobile.png`. Deployed: live.
+
+### R-PLAYERS-2 — Shared AddGolfers picker
+- Expected: search, friends-first, recent, add-by-exact-username (privacy-safe, rate-limited, minimal identity
+  lookup), guests, multi-select, dedup by account id, remove, dialog a11y, 44px targets. Reusable across modes.
+- Status: **Done** for everyday. **Partial** on reuse: not yet wired into leagues/outings/Cup setup (R-SHARED-2).
+- Source: `src/components/AddGolfers.tsx`, `worker/index.ts` (`/api/account/find`), `worker/UserProfile.ts`
+  (`do/ident`). Tests: `ux/b6_players_test.mjs`. Evidence: `add-golfers-mobile.png`. Deployed: live.
+
+### R-IDENT-1 — Username (login) vs golf display name
+- Expected: username stays the login; display name editable in Personal information; used on golfer-facing
+  screens; safe legacy fallback; changing it never touches login/history/handicap/friends; cross-device sync.
+- Status: **Done** (editing currently on the account page; moves into a Personal-information subpage under
+  R-ACCT-1). Source: `src/screens/Profile.tsx`, `src/lib/account.ts`. Tests: `ux/b6_players_test.mjs`
+  (edit→save→server persist). Evidence: `account-mobile.png`. Deployed: live.
+
+### R-HIST-1 — History data correctness
+- Expected: to-par only when par reliable for every played hole (gross-only imports show gross, no fabricated
+  to-par); validate scores (ignore invalid, never coerce to 0); authoritative played date (never the sync
+  revision); no rewrite of stored historical data.
+- Status: **Done**. Source: `src/screens/History.tsx` (`rowResult`, `playedAt`), `src/lib/history.ts`.
+  Tests: `ux/b7_history_nav_test.mjs`. Deployed: live.
+
+### R-HIST-2 — History unified card
+- Expected: one consistent card; top = name (2-line) + date/format/hole-count + fixed in-card hide; bottom =
+  score (+to-par when valid) and/or compact status badge; in-progress shows holes played; team never faked.
+- Status: **Done**. Source: `src/screens/History.tsx`, `src/styles.css`. Tests: `ux/b7_history_nav_test.mjs`.
+  Evidence: `history-mobile.png`, `history-desktop.png`. Deployed: live.
+
+### R-IMPORT-1 — Manual/scanned import: catalog course association
+- Request (owner + B5): course-catalog association instead of a plain text input.
+- Expected: reuse course discovery (search by name, favorites/recents, registered selection); multiple layouts
+  (Full 18 / Front 9 / Back 9); tee selection; actual played date; auto-populate stable course/layout id,
+  hole numbers, par, SI (rating/slope where available) without fabricating; unmatched fallback.
+- Status: **Partial (core Done)**: manual import now has a real course search/pick (reusing `/api/courses/search`
+  + `/api/courses/{id}` + favorites/recents), Full 18 / Front 9 / Back 9 + tee selection, auto-populated
+  pars + SI + stable `courseId`, local played date, unmatched fallback — the round now counts in par stats.
+- Deferred within this requirement: scanner AUTO course identification (R-IMPORT-2); associate an already-saved
+  unmatched round to a course later without duplicating (R-IMPORT-3); full `CoursePicker` reuse by everyday
+  Home (currently Home has its own inline course UI — R-SHARED-3); rating/slope capture into handicap.
+- Source: `src/components/CoursePicker.tsx`, `src/screens/ImportRound.tsx`, `src/lib/scorecardImport.ts`.
+  Tests: `ux/b8_import_course_test.mjs`. Evidence: `import-course-confirm-mobile.png`, `import-scores-mobile.png`.
+  Deployed: **not yet** (pending independent review per §207).
+
+### R-IMPORT-2 — Scanner auto course identification
+- Expected: scanned cards attempt automatic catalog resolution; confirm when ambiguous; manual fallback.
+- Status: **Deferred** (next slice). Source: future. Tests: future.
+
+### R-IMPORT-3 — Associate an unmatched historical round later (no duplication)
+- Expected: a saved unmatched round can be linked to the correct course version later without duplicating it;
+  preserve original scorecard + appropriate historical course version.
+- Status: **Deferred** (next slice).
+
+### R-HIST-ENTRY-1 — Historical score-entry UX
+- Expected: reuse established scorecard interaction patterns in a historical-entry mode; signed-in self-entry
+  has no name field / no "You?" / no repeated account info; scanned multi-player keeps explicit golfer-row
+  selection; intuitive numeric entry, next-hole nav, progress, editable, final review; optional stats
+  progressively disclosed; NO horizontal scrolling on mobile; desktop full-card; local date; preserve dup
+  detection, validation, offline recovery, ownership, History/Stats/handicap eligibility.
+- Status: **Partial**: signed-in self-entry drops the name field + "You?" checkbox; date now uses the local
+  calendar date; scanned multi-player keeps golfer-row selection; dup detection/validation/ownership preserved.
+- Deferred within this requirement: replace the wide grid with a reused GSS scorecard-style hole-by-hole entry
+  so later holes need no horizontal scroll on mobile; progressive stats; desktop full-card layout (R-HIST-ENTRY-2).
+- Source: `src/screens/ImportRound.tsx`. Tests: `ux/b8_import_course_test.mjs`. Evidence:
+  `import-selfentry-mobile.png`. Deployed: **not yet** (pending review).
+
+### R-HIST-ENTRY-2 — No-horizontal-scroll scorecard-style entry (mobile) + desktop full-card
+- Status: **Deferred** (next slice; reuse shared scorecard components).
+
+### R-ACCT-1 — Account information architecture
+- Request: redundant Account content; redundant nav cards; wants a proper account landing with subpages.
+- Expected: compact display-name + username header; subpages — Personal information (display-name editing),
+  Handicap, Golf preferences, Security & devices (device-linking), Privacy & data (where supported), Sign out;
+  guest-round association moved to an account data/recovery destination with a compact "action needed" notice;
+  no long scroll; no placeholders; preserve auth/sync/privacy/permissions/preferences.
+- Status: **Partial**: redundant My Bag/History/Stats nav cards REMOVED from Account; My Bag is its own screen
+  (R-NAV-1); account header shows display name + @username.
+- Deferred within this requirement: the full subpage split (Personal info / Handicap / Golf prefs / Security &
+  devices / Privacy & data) and moving device-linking + guest-round association into them — substantial, and
+  must move EXISTING functionality into real subpages with no placeholders. Needs an authorized slice.
+- Source: `src/screens/Profile.tsx`. Deployed: live (removal) / rest **Deferred**.
+
+### R-NAV-1 — My Bag dedicated destination + grouped main menu
+- Expected: My Bag its own screen; main menu grouped (My golf / Competitions / Management); Friends its own
+  dedicated main-menu destination.
+- Status: **Partial**: My Bag is its own route/screen; menu grouped My golf / Competitions / Management.
+- Deferred: a dedicated **Friends** main-menu destination (friend management currently lives in the account
+  page) — part of the R-ACCT-1 slice. Source: `src/screens/Home.tsx`, `src/App.tsx`, `src/components/MyBag.tsx`.
+  Tests: `ux/b7_history_nav_test.mjs`. Deployed: live.
+
+### R-SHARED-1 — Shared personal hole experience across all golf formats (incl. Ryder Cup)
+- Expected: Ryder Cup and other formats share the map lifecycle, GPS, distance, bag, club rec, shot tracking,
+  hole nav, scoring, stats, settings, responsive layout — format adapters for rules only.
+- Status: **Open/Deferred** (large; Ryder Cup still uses `cupLayout` adapter paths). Tracked for a dedicated slice.
+
+### R-SHARED-2 — AddGolfers picker reuse in leagues/outings/Cup
+- Status: **Deferred**.
+
+### R-SHARED-3 — Extract a shared CoursePicker used by everyday Home too
+- Status: **Deferred** (Home currently has its own inline course UI; import uses the new `CoursePicker`).
+
+### R-CATALOG-1 — Contribute an imported card to the course catalog (anti-abuse limited)
+- Request (owner): push a scanned/entered card to the course's data, with limits so false cards can't help or
+  hinder a course.
+- Status: **Deferred** — sensitive shared-data write; needs a validated design (provenance, confidence,
+  rate-limits, verified-data protection) and explicit authorization; no unauthorized persistent data repair.
+
+### R-PROC-1 — Flow & UX directive integrated into permanent docs
+- Status: **Done**. Source: `CLAUDE.md`, `docs/GSS_QUALITY_GAPS.md`, `GSS_PRODUCT_QUALITY_CHARTER.md`,
+  `GSS_USER_JOURNEYS.md`, `COMPETITIVE_BENCHMARKS.md`.
+
+---
+
+## Reconciliation notes
+- Items marked Deferred are intentionally NOT represented as complete. They are the outstanding register the
+  owner should see in each review package (new / previously-outstanding / closed / remaining).
+- "Deployed: not yet" items (R-IMPORT-1, R-HIST-ENTRY-1) are pushed for independent review BEFORE deployment
+  per the owner's delivery process.
