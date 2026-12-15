@@ -30,6 +30,16 @@ export default function Profile() {
   const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
   const [appr, setAppr] = useState<Appearance>(() => getAppearance());
   const saveAppr = (a: Appearance) => setAppr(setAppearance(a));
+  // Accessible appearance picker (role=radiogroup + aria-checked). Device-level, so it works for guests too.
+  const apprPicker = (
+    <div className="pf-appr" role="radiogroup" aria-label="Appearance">
+      {(([["signature", "Signature", "The GS2 look — forest & lime", "sig"], ["daylight", "Daylight", "High contrast for bright sun", "day"], ["battery", "Battery Saver", "Near-black, minimal effects", "bat"]]) as [Appearance, string, string, string][]).map(([key, label, desc, sw]) => (
+        <button key={key} role="radio" aria-checked={appr === key} className={appr === key ? "on" : ""} onClick={() => saveAppr(key)}>
+          <span className={`pf-appr-sw ${sw}`} aria-hidden="true" /><b>{label}</b><em>{desc}</em>{appr === key && <Check size={15} className="pf-appr-ck" />}
+        </button>
+      ))}
+    </div>
+  );
 
   // Signed-out auth form
   const [authMode, setAuthMode] = useState<"in" | "create">("in");
@@ -171,6 +181,12 @@ export default function Profile() {
             ) : (
               <button className="linkbtn" onClick={() => setShowLink(true)}><Link2 size={14} /> Link with a code instead</button>
             )}
+
+            {/* Appearance is a device setting — available to guests without an account (P1 #6). */}
+            <div className="field" style={{ marginTop: 18 }}><span>Appearance</span>
+              {apprPicker}
+              <p className="hint" style={{ margin: "8px 0 0" }}>Choose how GS2 looks. Saved on this device — no account needed.</p>
+            </div>
           </>
         ) : section === "" ? (
           <>
@@ -235,17 +251,7 @@ export default function Profile() {
 
             {section === "appearance" && (
               <div className="field"><span>Appearance</span>
-                <div className="pf-appr">
-                  <button className={appr === "signature" ? "on" : ""} onClick={() => saveAppr("signature")}>
-                    <span className="pf-appr-sw sig" aria-hidden="true" /><b>Signature</b><em>The GS2 look — forest &amp; lime</em>{appr === "signature" && <Check size={15} className="pf-appr-ck" />}
-                  </button>
-                  <button className={appr === "daylight" ? "on" : ""} onClick={() => saveAppr("daylight")}>
-                    <span className="pf-appr-sw day" aria-hidden="true" /><b>Daylight</b><em>High contrast for bright sun</em>{appr === "daylight" && <Check size={15} className="pf-appr-ck" />}
-                  </button>
-                  <button className={appr === "battery" ? "on" : ""} onClick={() => saveAppr("battery")}>
-                    <span className="pf-appr-sw bat" aria-hidden="true" /><b>Battery Saver</b><em>Near-black, minimal effects</em>{appr === "battery" && <Check size={15} className="pf-appr-ck" />}
-                  </button>
-                </div>
+                {apprPicker}
                 <p className="hint" style={{ margin: "8px 0 0" }}>Changes how GS2 looks everywhere. Battery Saver only affects appearance — it never changes GPS accuracy or scoring.</p>
               </div>
             )}
