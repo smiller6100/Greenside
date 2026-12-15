@@ -41,15 +41,25 @@ for (const mode of modes) {
     shots++;
     await ctx.close();
   }
-  // Account Appearance picker (mobile) for each mode.
+  // Mobile deep screens per mode: Account landing (interactive rows), Appearance, History, My Stats, menu.
   const ctx = await ctxFor(mode, 390, 844);
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/profile`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(900);
+  await pg.screenshot({ path: join(SHOTS, `account_${mode}.png`) }).catch(() => {}); shots++;
   await pg.locator(".acct-list .pf-link", { hasText: "Appearance" }).click().catch(() => {});
   await pg.waitForTimeout(500);
-  await pg.screenshot({ path: join(SHOTS, `appearance_${mode}.png`) }).catch(() => {});
-  shots++;
+  await pg.screenshot({ path: join(SHOTS, `appearance_${mode}.png`) }).catch(() => {}); shots++;
+  for (const [route, label] of [["#/history", "history"], ["#/stats", "stats"]]) {
+    await pg.goto(`${base}/${route}`, { waitUntil: "load", timeout: 20000 });
+    await pg.waitForTimeout(900);
+    await pg.screenshot({ path: join(SHOTS, `${label}_${mode}.png`) }).catch(() => {}); shots++;
+  }
+  await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
+  await pg.waitForTimeout(900);
+  await pg.locator(".menubtn").first().click().catch(() => {});
+  await pg.waitForTimeout(500);
+  await pg.screenshot({ path: join(SHOTS, `menu_${mode}.png`) }).catch(() => {}); shots++;
   await ctx.close();
 }
 console.log(`GS2 appearance evidence: ${shots} screenshots written to docs/ux-evidence/gs2/`);

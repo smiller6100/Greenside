@@ -1052,7 +1052,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .drawer-nav button { display: flex; align-items: center; gap: 12px; width: 100%; border: none; background: transparent; color: var(--ink); font: inherit; font-size: 15.5px; font-weight: 600; text-align: left; padding: 13px 10px; border-radius: 11px; cursor: pointer; transition: .14s; }
 .drawer-nav button:active { background: rgba(21,57,42,.07); }
 .drawer-nav button svg { color: var(--pine); flex: none; }
-.dn-n { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--pine); color: #f4f6f5; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.dn-n { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .drawer-sep { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); padding: 16px 10px 6px; }
 .drawer-nav button.locked { color: var(--mut); }
 .drawer-nav button.locked svg { color: var(--mut); opacity: .6; }
@@ -1160,9 +1160,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .pf-hero p { max-width: 38ch; font-size: 14px; line-height: 1.5; margin: 0; }
 .pf-coderow { display: flex; gap: 8px; }
 .pf-coderow .dash-pw { flex: 1; }
-.pf-seg { display: flex; gap: 6px; background: rgba(21,57,42,.06); border-radius: 11px; padding: 4px; margin-bottom: 14px; }
+.pf-seg { display: flex; gap: 6px; background: var(--card-2); border-radius: 11px; padding: 4px; margin-bottom: 14px; }
 .pf-seg button { flex: 1; border: none; background: transparent; color: var(--mut); font: inherit; font-size: 14px; font-weight: 700; padding: 10px; border-radius: 8px; cursor: pointer; transition: .15s; }
-.pf-seg button.on { background: var(--pine); color: #f4f6f5; box-shadow: 0 2px 8px rgba(14,42,31,.22); }
+.pf-seg button.on { background: var(--pine); color: var(--cream); box-shadow: var(--elev-1); }
 .pf-uhint { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; margin: 6px 0 0; color: var(--mut); }
 .pf-uhint.free { color: var(--pine); }
 .pf-uhint.taken, .pf-uhint.bad { color: var(--over); }
@@ -2635,10 +2635,13 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mybag.scr { max-width: 640px; margin: 0 auto; padding: 0 16px calc(40px + env(safe-area-inset-bottom)); }
 .mybag.scr .mybag-hd { justify-content: flex-end; margin-top: 4px; }
 .pf-links { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 8px; }
-.pf-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; border: 1px solid rgba(15,90,55,.14); border-radius: 13px; background: #fff; color: var(--pine); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; transition: .15s; }
-.pf-link:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
+/* Interactive destination row — elevated + pressable so it reads as tappable (vs flat informational cards). */
+.pf-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: var(--elev-1), var(--elev-top); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.pf-link:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--line)); }
+.pf-link:active { transform: translateY(1px); box-shadow: none; }
+.pf-link > svg:first-child { color: var(--pine); flex: none; }
 .pf-link span { flex: 1; text-align: left; }
-.pf-link svg:last-child { color: #9aa8a0; }
+.pf-link svg:last-child { color: var(--mut); }
 
 /* Account entry at the top of the grouped drawer. */
 .dn-acct { font-weight: 700 !important; }
