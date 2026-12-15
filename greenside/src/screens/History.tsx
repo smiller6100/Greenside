@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
-import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, type RoundRecord } from "../lib/history";
+import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
@@ -67,15 +67,7 @@ function rowTitle(r: RoundRecord): string {
 // Authoritative PLAY date. Prefer a real played/started date when a record carries one (imports, managed
 // events may), then the finalized time, then the client save time. NEVER r.rev (a sync revision that bumps
 // on every sync — that made a November round read as its December sync date). No stored data is rewritten.
-function playedAt(r: RoundRecord): number | undefined {
-  const cand = [(r as any).playedAt, (r as any).startedAt, (r as any).datePlayed, (r as any).date, r.endedAt, r.savedAt];
-  for (const c of cand) { const n = typeof c === "string" ? Date.parse(c) : Number(c); if (Number.isFinite(n) && n > 0) return n; }
-  return undefined;
-}
-function rowDate(r: RoundRecord): string {
-  const when = playedAt(r);
-  return when ? new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-}
+function rowDate(r: RoundRecord): string { return fmtPlayedDate(r, "short"); }
 // Holes in this round's course layout (9 / 18), for the card metadata.
 function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.course.length : 0; }
 
@@ -133,7 +125,7 @@ export default function History() {
           <h2 className="rd-title">{detail.name || detail.courseName || "Round"}</h2><span />
         </header>
         <div className="panel">
-          <p className="hint left">{detail.courseName || "Course"}{detail.savedAt ? ` · ${new Date(detail.savedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}` : ""}{finished ? "" : " · in progress"}</p>
+          <p className="hint left">{detail.courseName || "Course"}{fmtPlayedDate(detail, "long") ? ` · ${fmtPlayedDate(detail, "long")}` : ""}{finished ? "" : " · in progress"}</p>
           <RoundSnapshot snap={detail} />
           <div className="hist-detail-acts">
             {finished

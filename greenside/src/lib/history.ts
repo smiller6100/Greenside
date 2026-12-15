@@ -31,6 +31,25 @@ export function sourceOf(r: RoundRecord): Source {
 export function envOf(r: RoundRecord): Env {
   return r.env === "test" ? "test" : "prod";
 }
+
+// Authoritative PLAYED date for a round — the single source every screen (History, Friends, Stats detail,
+// anywhere a round's date is shown) must use, so the same round reads the same date everywhere. Prefers an
+// explicit played time, then start, then the finalized time, then the client save time. NEVER r.rev (a sync
+// revision that bumps on every sync — that once made a November round read as its December sync date). No
+// stored data is rewritten.
+export function playedAtOf(r: RoundRecord): number | undefined {
+  const cand = [(r as any).playedAt, (r as any).startedAt, (r as any).datePlayed, (r as any).date, (r as any).endedAt, (r as any).savedAt];
+  for (const c of cand) { const n = typeof c === "string" ? Date.parse(c) : Number(c); if (Number.isFinite(n) && n > 0) return n; }
+  return undefined;
+}
+// Shared short/long played-date presentation, so no screen formats dates ad-hoc.
+export function fmtPlayedDate(r: RoundRecord, style: "short" | "long" = "short"): string {
+  const when = playedAtOf(r);
+  if (!when) return "";
+  return new Date(when).toLocaleDateString(undefined, style === "long"
+    ? { month: "long", day: "numeric", year: "numeric" }
+    : { month: "short", day: "numeric" });
+}
 export function participantOf(r: RoundRecord): string {
   return String(r.me || "-");
 }

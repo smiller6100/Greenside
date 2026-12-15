@@ -59,7 +59,16 @@ await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout
 // Handicap destination.
 await pg.locator(".acct-list .pf-link", { hasText: "Handicap" }).click(); await pg.waitForTimeout(400);
 ok(await pg.getByText(/handicap index/i).first().isVisible().catch(() => false), "Handicap destination shows the handicap index");
-ok(await pg.locator('.dash-pw[placeholder="e.g. 12"]').first().isVisible().catch(() => false), "Handicap destination lets you set a starting index");
+// Starting index: a reveal button opens the validated input (same pattern as Stats), then Save persists.
+await pg.getByRole("button", { name: /enter your index|update index/i }).first().click().catch(() => {});
+await pg.waitForTimeout(250);
+const seedIn = pg.locator('.pf-coderow input[inputmode="decimal"]').first();
+ok(await seedIn.isVisible().catch(() => false), "Handicap destination lets you set a starting index");
+// A blank/invalid entry must NOT silently save a 0 — it shows a validation error instead.
+await seedIn.fill(""); await pg.getByRole("button", { name: /^save$/i }).first().click().catch(() => {}); await pg.waitForTimeout(250);
+ok(await pg.getByText(/enter your index/i).first().isVisible().catch(() => false), "blank starting index is rejected (never a silent 0)");
+await seedIn.fill("12.4"); await pg.getByRole("button", { name: /^save$/i }).first().click().catch(() => {}); await pg.waitForTimeout(400);
+ok(await pg.getByText(/entered\s+12\.4/i).first().isVisible().catch(() => false), "a valid starting index saves and shows as entered");
 await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(300);
 
 // ---- Friends is its OWN main-menu destination ----

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, UserPlus, X, Users, Copy, Check } from "lucide-react";
 import { getAccount, syncDown, addFriend, removeFriend, friendCard } from "../lib/account";
+import { fmtPlayedDate } from "../lib/history";
 
 // Dedicated Friends destination (its own main-menu entry) — add by friend code, see a friend's recent
 // rounds, remove a friend, and share your own code. Uses the existing account friend architecture.
@@ -78,7 +79,7 @@ export default function Friends() {
           {card.rounds.length === 0 ? <p className="hint">No rounds yet.</p> : (
             <div className="pf-cardrounds">
               {card.rounds.map((r: any, i: number) => (
-                <div className="pf-cr" key={i}><span>{r.courseName || r.name || "Round"}</span><em>{new Date(r.endedAt || r.savedAt).toLocaleDateString([], { month: "short", day: "numeric" })}</em></div>
+                <div className="pf-cr" key={i}><span>{r.courseName || r.name || "Round"}</span><em>{fmtPlayedDate(r, "short")}</em></div>
               ))}
             </div>
           )}

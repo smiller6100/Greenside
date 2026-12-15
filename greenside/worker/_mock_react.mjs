@@ -6,4 +6,5 @@ export function useState(init) { const box = { v: init }; const set = (x) => { b
 export function useCallback(fn) { return fn; }
 export function useEffect(fn) { try { const c = fn(); if (typeof c === "function") useEffect._cleanups.push(c); } catch (e) { /* */ } }
 useEffect._cleanups = [];
-export default { useRef, useState, useCallback, useEffect };
+export function useMemo(fn) { return fn(); }
+export default { useRef, useState, useCallback, useEffect, useMemo };

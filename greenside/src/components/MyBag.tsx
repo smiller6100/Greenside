@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus, X, ChevronUp, ChevronDown, Check, ChevronLeft } from "lucide-react";
 import { getBag, addClub, updateClub, removeClub, reorderClubs, type Club, type ClubType } from "../lib/bag";
+import { getDistUnit, setDistUnit } from "../lib/prefs";
 
 // B5 — My Bag configuration. Identity-scoped (works for guests and signed-in golfers; syncs when signed in).
 // Distances are ALWAYS golfer-entered — nothing here fabricates one. A golfer can play with no bag at all;
@@ -23,11 +24,11 @@ const Y2M = 0.9144, M2Y = 1 / Y2M;
 
 export default function MyBag({ embedded }: { embedded?: boolean }) {
   const [bag, setBag] = useState<Club[]>(getBag());
-  const [unit, setUnit] = useState<"yd" | "m">(() => { try { return (localStorage.getItem("gs:bagunit") as any) === "m" ? "m" : "yd"; } catch { return "yd"; } });
+  const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
   const [adding, setAdding] = useState(false);
   const [more, setMore] = useState<Record<string, boolean>>({});
   const refresh = () => setBag(getBag());
-  const setUnitPref = (u: "yd" | "m") => { setUnit(u); try { localStorage.setItem("gs:bagunit", u); } catch { /* */ } };
+  const setUnitPref = (u: "yd" | "m") => setUnit(setDistUnit(u));
 
   // Display a stored-yards value in the chosen unit; parse an entered value back to yards.
   const showDist = (yd: number | null | undefined) => (yd == null ? "" : String(Math.round(unit === "m" ? yd * Y2M : yd)));

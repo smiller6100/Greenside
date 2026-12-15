@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
-import { estimateHandicap } from "../lib/golf";
+import { fmtIndex } from "../lib/golf";
+import { useHandicap, saveSeedInput } from "../lib/handicap";
+import { getDistUnit, setDistUnit } from "../lib/prefs";
+import { fmtPlayedDate } from "../lib/history";
 
 type Section = "" | "personal" | "handicap" | "prefs" | "security" | "data";
-function loadRounds(): any[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -17,11 +19,15 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [section, setSection] = useState<Section>("");
-  // Handicap destination: a starting index the golfer can set (gs:hcpSeed), shown alongside the estimate
-  // computed from their own history.
-  const [seedIdx, setSeedIdx] = useState<string>(() => { try { const s = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); return s && s.index != null ? String(s.index) : ""; } catch { return ""; } });
-  // Golf preferences destination: the distance unit used for My Bag + GPS (gs:bagunit) — a real stored pref.
-  const [unit, setUnit] = useState<"yd" | "m">(() => { try { return (localStorage.getItem("gs:bagunit") as any) === "m" ? "m" : "yd"; } catch { return "yd"; } });
+  // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
+  // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
+  const { hcp, seed, setSeed } = useHandicap("prod");
+  const [seedInput, setSeedInput] = useState("");
+  const [editingSeed, setEditingSeed] = useState(false);
+  const [seedErr, setSeedErr] = useState("");
+  const [seedBusy, setSeedBusy] = useState(false);
+  // Golf preferences destination: the distance unit used for My Bag (gs:bagunit) via the shared prefs store.
+  const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
 
   // Signed-out auth form
   const [authMode, setAuthMode] = useState<"in" | "create">("in");
@@ -86,10 +92,18 @@ export default function Profile() {
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
   const signOut = () => { clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
-  const saveSeed = () => { try { const v = seedIdx.trim(); if (v === "") localStorage.removeItem("gs:hcpSeed"); else localStorage.setItem("gs:hcpSeed", JSON.stringify({ index: Number(v) })); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); } catch { /* */ } };
-  const saveUnit = (val: "yd" | "m") => { setUnit(val); try { localStorage.setItem("gs:bagunit", val); } catch { /* */ } };
-  // Estimated handicap index from the golfer's OWN finished rounds (never fabricated — null when too few).
-  const estIndex = (() => { try { const e: any = estimateHandicap(loadRounds()); return e && typeof e.index === "number" && (e.used ?? e.n ?? 0) > 0 ? e.index : null; } catch { return null; } })();
+  // Seed save goes through the shared validated+synced path — strict validation (empty/blank/non-finite
+  // never becomes 0), honest status (never reports Saved without persistence), supports plus handicaps.
+  const saveSeed = async () => {
+    setSeedBusy(true); setSeedErr("");
+    const res = await saveSeedInput(seedInput);
+    setSeedBusy(false);
+    if (res.ok) { setSeed(res.seed); setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    else setSeedErr(res.error);
+  };
+  const saveUnit = (val: "yd" | "m") => setUnit(setDistUnit(val));
+  // Estimated index from the shared service — null when too few eligible rounds; never NaN/fabricated.
+  const estIndex = (hcp && typeof hcp.index === "number" && isFinite(hcp.index) && (hcp.used ?? hcp.n ?? 0) > 0) ? hcp.index : null;
   // Explicit guest-round migration (Package A / A-05): only offered, never automatic; only the selected
   // rounds move, and a round is counted "added" ONLY after the server confirms it persisted. Anything not
   // confirmed stays a local round and can be retried. "Not now" preserves all local rounds and dismisses.
@@ -188,20 +202,31 @@ export default function Profile() {
 
             {section === "handicap" && (<>
               <div className="field"><span>Estimated handicap index</span>
-                <div className="pf-signedin"><Flag size={16} /> {estIndex != null ? estIndex.toFixed(1) : "Not enough rounds yet"}</div>
+                <div className="pf-signedin"><Flag size={16} /> {estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>
-                <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} inputMode="decimal" value={seedIdx} onChange={(e) => setSeedIdx(e.target.value.replace(/[^0-9.]/g, "").slice(0, 4))} placeholder="e.g. 12" /><button className="primary pf-codebtn" onClick={saveSeed}>Save</button></div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Leave blank to play scratch.</p>
-                {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
+                <div className="pf-signedin" style={{ marginBottom: 8 }}>
+                  {seed ? <><ShieldCheck size={16} /> Entered <b>{fmtIndex(seed.index)}</b> <em className="opt">golfer-reported{seed.synced === false ? " · not yet synced" : ""}</em></> : <>No starting index set</>}
+                </div>
+                {editingSeed ? (
+                  <div className="pf-coderow">
+                    <input className="dash-pw" style={{ margin: 0 }} inputMode="decimal" value={seedInput} onChange={(e) => { setSeedInput(e.target.value.replace(/[^0-9.+\-]/g, "").slice(0, 5)); setSeedErr(""); }} placeholder="e.g. 12.4" autoFocus />
+                    <button className="primary pf-codebtn" disabled={seedBusy} onClick={saveSeed}>Save</button>
+                    <button className="pf-codebtn" onClick={() => { setEditingSeed(false); setSeedErr(""); }}>Cancel</button>
+                  </div>
+                ) : (
+                  <button className="primary pf-codebtn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setSeedErr(""); setEditingSeed(true); }}>{seed ? "Update index" : "Enter your index"}</button>
+                )}
+                <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Supports plus handicaps (e.g. +2.1).</p>
+                {seedErr && <p className="hint" style={{ margin: "4px 0 0", color: "var(--danger, #b00020)" }}>{seedErr}</p>}
               </div>
             </>)}
 
             {section === "prefs" && (
               <div className="field"><span>Distance units</span>
                 <div className="pf-seg"><button className={unit === "yd" ? "on" : ""} onClick={() => saveUnit("yd")}>Yards</button><button className={unit === "m" ? "on" : ""} onClick={() => saveUnit("m")}>Meters</button></div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Used for My Bag distances and on-course yardages.</p>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Used for your My Bag club distances.</p>
               </div>
             )}
 
@@ -227,14 +252,13 @@ export default function Profile() {
               {migCount > 0
                 ? <div className="field"><span>Device rounds</span>
                     <p className="hint" style={{ margin: "0 0 8px" }}>Rounds played on this device before signing in — choose which to add to your account.</p>
-                    <ul className="pf-mig-list">{migCands.map((r) => (<li key={r.code}><label className="pf-mig-row"><input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} /><span className="pf-mig-name">{r.courseName || r.name || "Round"}</span><span className="pf-mig-date">{r.savedAt ? new Date(r.savedAt).toLocaleDateString() : ""}</span></label></li>))}</ul>
+                    <ul className="pf-mig-list">{migCands.map((r) => (<li key={r.code}><label className="pf-mig-row"><input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} /><span className="pf-mig-name">{r.courseName || r.name || "Round"}</span><span className="pf-mig-date">{fmtPlayedDate(r, "short")}</span></label></li>))}</ul>
                     <div className="pf-mig-acts"><button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount} selected</button><button className="linkbtn" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button></div>
                     {migMsg && <p className="hint" style={{ margin: "6px 0 0" }}>{migMsg}</p>}
                   </div>
                 : <div className="field"><span>Device rounds</span><div className="pf-signedin"><Check size={16} /> No unassociated device rounds.</div></div>}
-              <div className="field"><span>Your identifiers</span>
-                <div className="pf-friendcode">Friend code: <code>{acc.id}</code></div>
-                <p className="hint" style={{ margin: "6px 0 0" }}>Share your friend code so others can add you. Your rounds and data stay private to your account.</p>
+              <div className="field"><span>Privacy</span>
+                <p className="hint" style={{ margin: 0 }}>Your rounds and data stay private to your account. Your friend code (for others to add you) lives on the <button className="linkbtn" style={{ padding: 0, font: "inherit" }} onClick={() => { location.hash = "#/friends"; }}>Friends</button> page.</p>
               </div>
             </>)}
           </>

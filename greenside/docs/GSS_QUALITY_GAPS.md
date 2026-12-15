@@ -20,6 +20,7 @@
 | EG-6 | J10 Stats depth | FIR/putts only; below the shot-intelligence bar | Serious golfers out-grow it | **Med–High** (raised) | Stats scope intentionally lean | A meaningful derived stat set with minimal entry; derived vs entered distinguished; unknown-vs-zero preserved | Open |
 | EG-2 | J10 Handicap | No WHS-grade engine; no posting | Can't be an "official" handicap home | Med | WHS + posting deferred (product/cost decision) | Documented method + honest labeling, or a posting path; accuracy stated | Open (owner decision) |
 | EG-8 | J1/J10 Gate consistency | Menu shows locked items vs direct-nav empty state | Minor inconsistency | Low | Two independent gate checks | One consistent signed-out treatment everywhere | Open |
+| EG-9 | J5/J10 Unit consistency | Distance-unit pref (yd/m) applies to My Bag only; on-course GPS + club-rec are hard-coded yards | Metric golfers still see yards on course | Med | Unit pref not threaded through HoleMapGL/clubrec; shared store now exists (`src/lib/prefs.ts`) | Unit flows to every distance display via the shared store | Open |
 
 New observations from the expanded walkthrough (design-judgment items, not individually delegated to the owner): J1 lacks a persistent everyday nav / foregrounded resume; J2 lacks nearby/favorites at selection; J3 doesn't offer one-tap friends or invite-at-setup though the account stores friends; J3 shows an ambiguous Net+Gross default. These are folded into the packages below and resolved by design.
 

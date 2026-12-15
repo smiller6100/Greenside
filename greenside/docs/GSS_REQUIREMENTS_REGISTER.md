@@ -238,7 +238,42 @@ Follow-up corrections from independent review of 17c765c (all in `ux/b8_import_c
 - **§1A scanned columns** — a SCANNED card associated with a renumbering layout (e.g. back nine) now requires
   confirmation of the column→hole mapping (manual entry at a chosen count maps positionally without a prompt).
 
-Still outstanding (authorized, continuing in this consolidated package): no-horizontal-scroll historical
-score entry (shared GSS scoring components); one shared CoursePicker used by everyday Home too; scanner
-automatic course identification + later association; Ryder Cup shared personal hole experience; reuse of the
-established course QA/QC architecture for import validation; real-endpoint/downstream IV for import + account.
+- **R-IMP-ENTRY No-horizontal-scroll historical entry** (delivered) — the wide 18-column grid is replaced by
+  a mobile-first VERTICAL hole-by-hole list (hole + par + a [−]/score/[+] stepper per player), sticky progress
+  + running total, self-entry hides name columns, scanned multi-player keeps golfer-row select + name editing,
+  desktop widens to 2 columns. Stepper correctness: **minus on an empty cell records nothing** (disabled when
+  empty), stepping below 1 clears (honest correction), blank is never 0, Enter advances to the next field,
+  OCR-uncertain values stay visibly flagged, original hole numbering preserved. IMP/FT/VV ✓
+  (`ux/b8_import_course_test.mjs` 28/0, incl. a no-horizontal-scroll assertion; evidence
+  `import-entry-mobile.png`).
+
+## P0/P1 correction pass (review of 917441a — authoritative shared services)
+- **R-HCP-1 One authoritative handicap service** (P0, fixed) — `src/lib/handicap.ts` is now THE estimated-
+  handicap source: `estimatedHandicap(rounds, unsettled, env)` = settled-gate → `eligibleForHandicapInput` →
+  `roundDiffs` → `estimateHandicap`, plus a `useHandicap()` hook (sync-on-mount + unsettled poll + raw-rounds
+  load) and shared seed validate/save (`parseSeedInput`/`saveSeedInput`). **Account** (Profile) and **Stats**
+  both consume it, so the same golfer + eligible history gives an IDENTICAL value; Profile no longer recomputes
+  from raw `loadRounds()` (which produced NaN) and no longer writes `gs:hcpSeed` directly. Seed: plus handicaps,
+  decimals, WHS range, empty/malformed rejected (never a silent 0), honest "saved but not yet synced" status.
+  IMP/FT/VV ✓ (`worker/xscreen_consistency_test.mjs` 17/0 incl. a NaN-regression guard; `b9` 23/0). IV
+  (real cross-device agreement) pending the next integration pass.
+- **R-PREF-1 Shared distance-unit store** (P1, fixed) — `src/lib/prefs.ts` (`getDistUnit`/`setDistUnit`/
+  `fromYards`) is the single store; My Bag and Account both use it (no parallel inline copies). Stored club/GPS
+  distances stay in yards; the pref changes DISPLAY only. KNOWN GAP (tracked below): on-course GPS/club-rec
+  displays don't yet honor the unit — they're hard-coded yards — so the Account copy now says "My Bag" only.
+- **R-DATE-1 Shared played-date presentation** (P1, fixed) — `playedAtOf`/`fmtPlayedDate` in `history.ts` is the
+  one played-date source; History, Friends, the migration list and the round detail all use it (no ad-hoc
+  `new Date(endedAt||savedAt)` formatting), so a round reads the same date everywhere.
+- **R-NAV-2 Friend-code single home** (P1, fixed) — the friend code now lives ONLY on the Friends page; the
+  Account → Privacy & data duplicate is replaced by a pointer, removing the redundant identifier destination.
+
+## PERMANENT QA/QC — cross-screen consistency gate (owner directive)
+Whenever the same information appears in multiple destinations (handicap, scores, played dates, display names,
+course metadata, club yardages, preferences, competition results) those destinations MUST consume the same
+authoritative data + business logic — never an independent per-screen recompute or store. New consistency
+tests live in `worker/xscreen_consistency_test.mjs` and are part of the standing suite.
+
+Still outstanding (authorized, continuing in this consolidated package): one shared CoursePicker used by
+everyday Home too; scanner automatic course identification + later association; Ryder Cup shared personal hole
+experience; reuse of the established course QA/QC architecture for import validation; real-endpoint/downstream
+IV for import + account; **unit preference flowing to GPS/club-rec displays** (currently My Bag only).

@@ -120,6 +120,19 @@ export default function ImportRound() {
       return { ...rv, players, anyUncertain: players.some((p) => p.cells.some((c) => c.uncertain)) }; });
   };
   const setName = (pi: number, name: string) => setReview((rv) => rv ? { ...rv, players: rv.players.map((p, i) => i === pi ? { ...p, name } : p) } : rv);
+  // Stepper step: minus on an EMPTY cell records NOTHING (an un-played hole stays blank, never a 0 or 1);
+  // stepping below 1 CLEARS the score (honest correction); plus on empty starts at 1; both clamp to 1..20.
+  const step = (pi: number, hole: number, cur: number | null | undefined, delta: number) => {
+    if (delta < 0) { if (cur == null) return; const nv = Number(cur) - 1; setCell(pi, hole, nv < 1 ? "" : String(nv)); }
+    else { const nv = cur == null ? 1 : Math.min(20, Number(cur) + 1); setCell(pi, hole, String(nv)); }
+  };
+  // Keyboard advancement: Enter moves to the next score field (then dismisses the keyboard on the last).
+  const onEntryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return; e.preventDefault();
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>(".ihe-step input"));
+    const idx = inputs.indexOf(e.currentTarget); const next = inputs[idx + 1];
+    if (next) next.focus(); else e.currentTarget.blur();
+  };
 
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
@@ -282,9 +295,9 @@ export default function ImportRound() {
                                 <div className={`ihe-cell ${selfOnly ? "solo" : ""} ${!selfOnly && meIdx === pi ? "me" : ""}`} key={pi}>
                                   {!selfOnly && <span className="ihe-pl">{meIdx === pi ? "You" : (p.name || `P${pi + 1}`).split(" ")[0]}</span>}
                                   <div className="ihe-step">
-                                    <button type="button" onClick={() => setCell(pi, num, String(Math.max(1, (Number(cell.value) || 0) - 1)))} aria-label={`hole ${num} minus`}>−</button>
-                                    <input className={cell.uncertain ? "unc" : ""} inputMode="numeric" value={cell.value ?? ""} onChange={(e) => setCell(pi, num, e.target.value)} placeholder="–" aria-label={`hole ${num} score${selfOnly ? "" : " for " + (p.name || "player")}`} />
-                                    <button type="button" onClick={() => setCell(pi, num, String((Number(cell.value) || 0) + 1))} aria-label={`hole ${num} plus`}>+</button>
+                                    <button type="button" className="ihe-dec" disabled={cell.value == null} onClick={() => step(pi, num, cell.value, -1)} aria-label={`hole ${num} minus`}>−</button>
+                                    <input className={cell.uncertain ? "unc" : ""} inputMode="numeric" enterKeyHint="next" value={cell.value ?? ""} onChange={(e) => setCell(pi, num, e.target.value)} onKeyDown={onEntryKey} placeholder="–" aria-label={`hole ${num} score${selfOnly ? "" : " for " + (p.name || "player")}`} />
+                                    <button type="button" onClick={() => step(pi, num, cell.value, +1)} aria-label={`hole ${num} plus`}>+</button>
                                   </div>
                                 </div>
                               );

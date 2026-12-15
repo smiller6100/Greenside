@@ -18,6 +18,8 @@ npx esbuild src/lib/gpsPolicy.ts    --bundle --format=esm --outfile=gpspolicy_bu
 npx esbuild src/lib/bag.ts          --bundle --format=esm --outfile=bag_bundle.mjs >/dev/null 2>&1 && echo "  bag_bundle ok"
 npx esbuild src/lib/clubrec.ts      --bundle --format=esm --outfile=clubrec_bundle.mjs >/dev/null 2>&1 && echo "  clubrec_bundle ok"
 npx esbuild src/lib/scorecardImport.ts --bundle --format=esm --outfile=scimport_bundle.mjs >/dev/null 2>&1 && echo "  scimport_bundle ok"
+npx esbuild src/lib/history.ts      --bundle --format=esm --outfile=hist_bundle.mjs >/dev/null 2>&1 && echo "  hist_bundle ok"
+npx esbuild src/lib/handicap.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=hcp_bundle.mjs >/dev/null 2>&1 && echo "  hcp_bundle ok"
 npx esbuild src/lib/highlights.ts    --bundle --format=esm --outfile=highlights_bundle.mjs >/dev/null 2>&1 && echo "  highlights_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
@@ -96,6 +98,7 @@ run "package B5 my bag + club rec" "node" worker/b5_bag_test.mjs
 run "package B5 scorecard import"  "node" worker/b5_import_test.mjs
 run "package B5 personal bests"    "node" worker/b5_highlights_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
+run "x-screen consistency (hcp)"   "node" worker/xscreen_consistency_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

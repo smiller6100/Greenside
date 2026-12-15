@@ -1,9 +1,10 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
-import { roundDiffs, estimateHandicap, fmtIndex } from "../lib/golf";
-import { eligibleForIndividualStats, eligibleForHandicapInput, historyForDisplay } from "../lib/history";
+import { fmtIndex } from "../lib/golf";
+import { estimatedHandicap, saveSeedInput } from "../lib/handicap";
+import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 import { personalBests } from "../lib/highlights";
-import { getAccount, syncDown, getHcpSeed, setHcpSeed } from "../lib/account";
+import { getAccount, syncDown, getHcpSeed } from "../lib/account";
 import { unsettledRoundCodes } from "../lib/outbox";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
@@ -59,18 +60,14 @@ export default function Stats() {
   const [seedInput, setSeedInput] = useState("");
   const [seedErr, setSeedErr] = useState("");
   const [seedBusy, setSeedBusy] = useState(false);
-  // A-07 — strict validation (empty/blank never becomes 0) and honest sync status (only after confirmation).
+  // A-07 — validation + persistence go through the ONE shared seed service (src/lib/handicap.ts), the same
+  // path Account uses: strict validation (empty/blank never becomes 0), plus handicaps, honest sync status.
   const saveSeed = async () => {
-    const t = seedInput.trim();
-    if (t === "" || t === "-" || t === "." || t === "-.") { setSeedErr("Enter your index, e.g. 12.4"); return; }
-    const v = Number(t);
-    if (!isFinite(v)) { setSeedErr("Enter a number, e.g. 12.4"); return; }
-    if (v < -10 || v > 54) { setSeedErr("Index must be between -10 and 54"); return; }
     setSeedBusy(true); setSeedErr("");
-    const s = await setHcpSeed(v);
+    const res = await saveSeedInput(seedInput);
     setSeedBusy(false);
-    if (s) { setSeed(s); setEditingSeed(false); setSeedInput(""); if (getAccount() && !s.synced) setSeedErr("Saved on this device — will sync when back online."); }
-    else setSeedErr("Couldn't save that index.");
+    if (res.ok) { setSeed(res.seed); setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    else setSeedErr(res.error);
   };
   const renderSeed = () => (
     <div className="st-seed">
@@ -116,9 +113,11 @@ export default function Stats() {
   const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
-  // Handicap uses the STRICTER eligible set (complete individual rounds only) — the shared contract — and the
-  // same settled-only gate, so an unconfirmed offline-finished round never shifts the index until it syncs.
-  const hcp = useMemo(() => estimateHandicap(roundDiffs(eligibleForHandicapInput(settled, "prod"))), [settled]);
+  // Handicap goes through the ONE authoritative shared service (src/lib/handicap.ts) so Account, Stats,
+  // everyday golf and competition setup always agree for the same golfer + eligible history. It applies the
+  // same settled-only gate + stricter complete-rounds eligibility, so an unconfirmed offline-finished round
+  // never shifts the index until it syncs.
+  const hcp = useMemo(() => estimatedHandicap(rawRounds, unsettledCodes, "prod"), [rawRounds, unsettledCodes]);
   const pb = useMemo(() => personalBests(settled, "prod"), [settled]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
