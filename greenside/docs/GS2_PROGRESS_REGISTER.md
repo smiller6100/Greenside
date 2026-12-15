@@ -115,6 +115,27 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
   previews on purpose.
 - **GS2-E physical acceptance** — **blocked on owner**: on-device iPhone/PWA sign-off.
 
+## Milestone distinction (per owner directive)
+Each capability is tracked across seven states — `✓` met, `—` not yet, `n/a`:
+**Des** Designed · **Imp** Implemented · **FV** Functionally verified (automated) · **IV** Integration
+verified (real endpoints/journey) · **IR** Independently reviewed (ChatGPT) · **Dep** Deployed · **PA**
+Physically accepted (owner on device). A capability is **not** "complete" while any applicable state is `—`.
+On-device acceptance uses `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
+
+| Capability | Des | Imp | FV | IV | IR | Dep | PA | Build | Blockers / next |
+|---|---|---|---|---|---|---|---|---|---|
+| GS2 theme + logo + appearance modes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (Journey A) |
+| Shared NavDrawer + responsive + a11y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (Journeys B/C) |
+| GSS→GS2 branding | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (C3) |
+| GPS/satellite hole view (R-SAT-1/2/3) | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | fcf7044 | IV+PA (Journey D; WebGL not headless) |
+| Account/History/Stats/handicap display | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | fcf7044 | IV+PA (Journey E) |
+| Handicap starting-index integrity | ✓ | ✓ | ✓ | — | — | — | — | f7e9489 (gs2-design) | IR → Dep → IV → PA |
+| Import + course association (R-IMPORT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
+| Account IA subpages + Friends (R-ACCT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
+| Historical scorecard entry (R-HIST-ENTRY) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
+| Shared hole experience / Ryder Cup (R-SHARED-1) | ✓ | — | — | — | — | — | — | — | large; P2 |
+| Leagues full system | ✓ | — | — | — | — | — | — | — | P4; shell only today |
+
 ## Top outstanding items (priority order)
 1. On-device (iPhone/PWA) physical acceptance — the single most common blocker across areas (PA).
 2. Deploy/independent-review of import + account IA slices (R-IMPORT-1, R-ACCT-1) — built, awaiting review.
