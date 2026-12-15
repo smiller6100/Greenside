@@ -134,7 +134,9 @@ On-device acceptance uses `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
 | Import + course association (R-IMPORT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
 | Account IA subpages + Friends (R-ACCT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
 | Historical scorecard entry (R-HIST-ENTRY) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
-| Shared hole experience / Ryder Cup (R-SHARED-1) | ✓ | — | — | — | — | — | — | — | large; P2 |
+| R-SHARED-1 S1: Cup club recommendation | ✓ | ✓ | ✓ | — | — | — | — | 27cb0b0 (gs2-design) | IV+PA (Journey D; WebGL not headless) |
+| R-SHARED-1 S2: useHoleExperience() shared source | ✓ | ✓ | ✓ | — | — | — | — | ffd7a7b (gs2-design) | IR → Dep |
+| R-SHARED-1 S3–S5: adapter + layout unification | ✓ | — | — | — | — | — | — | — | GATED: fork removal needs on-device parity (WebGL) |
 | Leagues full system | ✓ | — | — | — | — | — | — | — | P4; shell only today |
 
 ## Top outstanding items (priority order)

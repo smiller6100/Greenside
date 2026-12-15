@@ -74,5 +74,20 @@ and permission gates (who can edit/score).
   the visual hole view is covered by on-device acceptance (checklist Journey D) per slice.
 
 ## Status
-Design (this doc). Implementation begins at **S1** on owner go. Tracked as R-SHARED-1 (register area 9 /
-Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse) and R-SHARED-3 (shared CoursePicker).
+- **S1 — DONE** (27cb0b0, gs2-design): Cup golfers now get the shared personal club recommendation via the
+  one `recommendClub`. New permanent format-parity gate (`worker/format_parity_test.mjs`).
+- **S2 — DONE** (ffd7a7b, gs2-design): `useHoleExperience()` is the single authoritative source of the
+  viewer's bag + club-rec preference; Round and Cup both consume it, neither re-derives it. Parity gate
+  extended with a structural single-source guard. Suite 1634/0.
+- **S3–S5 — GATED, not self-authorized.** S4 removes the `cupLayout` fork and routes both formats through a
+  single `<HoleExperience>` layout. The owner requirement is explicit: "retire duplicated components and
+  cupLayout branches ONLY after replacement parity is demonstrated," and "a personal hole-view refactor
+  must not change official competition results, score ownership or locked competition rules." `HoleMapGL`
+  is WebGL and does not render in the headless test harness, so layout parity between the old cup/everyday
+  views and the unified one cannot be demonstrated by automated tests here — it requires on-device visual
+  review (checklist Journey D). Proceeding would be an unverifiable, hard-to-reverse change to the scoring
+  surface. S3+ therefore waits for: (a) independent review of S1/S2, and (b) an on-device parity pass that
+  can confirm the unified layout matches the current cup and everyday hole views before any fork removal.
+
+Tracked as R-SHARED-1 (register area 9 / Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse)
+and R-SHARED-3 (shared CoursePicker).
