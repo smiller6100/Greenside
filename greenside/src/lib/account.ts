@@ -48,14 +48,22 @@ function seedStashKey(id: string) { return "gs:seedstash:" + id; }
 // re-sent until the server clears it. A server seed NEWER than `basis` (re-entered on another device after
 // our delete) reconciles the tombstone away, so a legitimate re-entry still wins.
 function seedTombKey(id: string) { return "gs:seedtomb:" + id; }
-type SeedTomb = { at: number; basis: number; rev: number | null; op: string };
+// Per-account MUTATION GENERATION — a monotonic local counter bumped on EVERY local seed mutation (save or
+// remove). Used instead of a wall clock for snapshot-freshness decisions: it is immune to same-millisecond
+// collisions and backwards clock changes. A snapshot is stale for an intent iff the intent's gen is greater
+// than the generation captured before the snapshot was requested.
+function seedGenKey(id: string) { return "gs:seedmutgen:" + id; }
+function seedMutGen(id: string): number { try { const n = parseInt(localStorage.getItem(seedGenKey(id)) || "0", 10); return Number.isFinite(n) ? n : 0; } catch { return 0; } }
+function bumpSeedMutGen(id: string): number { const n = seedMutGen(id) + 1; try { localStorage.setItem(seedGenKey(id), String(n)); } catch { /* */ } return n; }
+type SeedTomb = { at: number; basis: number; rev: number | null; op: string; gen: number };
 function loadSeedTomb(id: string): SeedTomb | null { try { return JSON.parse(localStorage.getItem(seedTombKey(id)) || "null"); } catch { return null; } }
 function genOp(): string { try { const c: any = (globalThis as any).crypto; if (c && c.randomUUID) return c.randomUUID(); } catch { /* */ } return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); }
 // Persist the deletion intent and CONFIRM it landed (read it back). Returns false if storage failed, so the
-// caller can refuse to clear local data on an unpersisted intent.
-function setSeedTomb(id: string, basis: number, rev: number | null, op: string): boolean {
+// caller can refuse to clear local data on an unpersisted intent. `gen` is the mutation generation of this
+// deletion (set by the caller after bumping), used for snapshot-freshness decisions in syncDown.
+function setSeedTomb(id: string, basis: number, rev: number | null, op: string, gen: number): boolean {
   try {
-    localStorage.setItem(seedTombKey(id), JSON.stringify({ at: Date.now(), basis: basis || 0, rev: (typeof rev === "number" ? rev : null), op }));
+    localStorage.setItem(seedTombKey(id), JSON.stringify({ at: Date.now(), basis: basis || 0, rev: (typeof rev === "number" ? rev : null), op, gen }));
     const back = loadSeedTomb(id);
     return !!back && back.op === op;
   } catch { return false; }
@@ -108,7 +116,8 @@ export async function setHcpSeed(index: number): Promise<HcpSeed | null> {
   try { localStorage.setItem("gs:hcpSeed", JSON.stringify(seed)); } catch { /* */ }
   const ctx = opCtx();
   // Re-entering a seed cancels any pending deletion — drop the tombstone so sync won't suppress the new value.
-  if (ctx) clearSeedTomb(ctx.id);
+  // Bump the mutation generation so any in-flight syncDown treats its snapshot as stale for this change.
+  if (ctx) { clearSeedTomb(ctx.id); bumpSeedMutGen(ctx.id); }
   if (ctx) {
     try {
       const r = await fetch("/api/account/hcp", { method: "PUT", headers: { ...headersFor(ctx), "content-type": "application/json" }, body: JSON.stringify({ index: seed.index }) });
@@ -147,8 +156,9 @@ export async function removeHcpSeed(): Promise<RemoveSeedResult> {
   const rev = cur && typeof cur.rev === "number" ? cur.rev : null;   // the authoritative revision we intend to delete
   if (!ctx) { try { localStorage.removeItem("gs:hcpSeed"); const a = getAccount(); if (a) localStorage.removeItem(seedStashKey(a.id)); } catch { /* */ } return "removed"; }
   const op = genOp();
+  const gen = bumpSeedMutGen(ctx.id);   // this deletion's mutation generation (immune to clock issues)
   // Persist the deletion INTENT first and confirm it landed; if it didn't, keep local data and fail honestly.
-  if (!setSeedTomb(ctx.id, basis, rev, op)) return "failed";
+  if (!setSeedTomb(ctx.id, basis, rev, op, gen)) return "failed";
   try { localStorage.removeItem("gs:hcpSeed"); localStorage.removeItem(seedStashKey(ctx.id)); } catch { /* */ }
   try {
     const q = rev != null ? ("?rev=" + rev) : "";   // compare-and-delete: server deletes only this revision
@@ -380,7 +390,11 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     if (!curSeed && !loadSeedTomb(myId)) { const ss = localStorage.getItem(seedStashKey(myId)); if (ss) localStorage.setItem("gs:hcpSeed", ss); }
     localStorage.removeItem(seedStashKey(myId));
   } catch { /* keep stash on any failure */ }
-  const snapStart = Date.now();   // freshness marker: anything mutated locally AFTER this is newer than this snapshot
+  // Freshness marker: the account's seed mutation generation BEFORE this snapshot is requested. Any local
+  // seed mutation after this (a newer save/remove) bumps the generation, so its tombstone's gen exceeds this
+  // captured value and a stale snapshot can't acknowledge it. Generation is monotonic — unaffected by
+  // same-millisecond operations or a backwards wall-clock change.
+  const genAtStart = seedMutGen(ctx.id);
   try {
     const r = await fetch("/api/account/me", { headers: headersFor(ctx) });
     if (!r.ok) return null;
@@ -446,11 +460,14 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
         const srvRev = d.hcpSeed && typeof d.hcpSeed.rev === "number" ? d.hcpSeed.rev : null;
         const newer = !!d.hcpSeed && ((srvRev != null && tomb.rev != null) ? srvRev > tomb.rev : (d.hcpSeed.enteredAt || 0) > (tomb.basis || 0));
         if (newer) {
-          if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId);         // re-entered elsewhere — honor it
-          localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true }));
-        } else if (!d.hcpSeed && (tomb.at || 0) <= snapStart) {
-          // Null snapshot that is at least as FRESH as the deletion intent -> the delete is genuinely honored.
-          // A stale null (snapshot captured before this newer intent) must NOT acknowledge it; it falls through
+          // PERSIST the replacement value BEFORE clearing the deletion intent; if the write throws, keep the
+          // tombstone so the reconciliation is retried (never clear intent without a durable replacement).
+          try { localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true })); if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId); }
+          catch { /* keep the tombstone */ }
+        } else if (!d.hcpSeed && (tomb.gen || 0) <= genAtStart) {
+          // Null snapshot that is at least as FRESH as the deletion intent (by mutation generation) -> the
+          // delete is genuinely honored. A stale null (snapshot requested before this newer intent) must NOT
+          // acknowledge it; it falls through
           // to the re-send path below, which resolves against fresh server state.
           if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId);
           try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }

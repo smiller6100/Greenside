@@ -31,6 +31,7 @@ let deferPush = false;               // when true, every round PUT returns 503 d
 let meRounds = () => [];             // what /me returns for the current account
 let meDelay = 0;                     // artificial /me latency (ms) to force out-of-order responses
 let onPush = null;                   // hook invoked DURING a round PUT (to simulate a mid-flight account switch)
+let onMe = null;                     // hook invoked DURING a /me fetch (race-condition simulation)
 let onHcp = null;                    // hook invoked DURING an hcp PUT
 let onHcpDelete = null;              // hook invoked DURING an hcp DELETE (concurrency / account-switch simulation)
 let failHcpDelete = false;           // when true, the hcp DELETE fails (simulates offline / server error)
@@ -41,7 +42,7 @@ globalThis.fetch = async (url, opt = {}) => {
   const u = String(url); const m = (opt.method || "GET").toUpperCase();
   const acct = (opt.headers && (opt.headers["x-account-id"])) || null;
   const body = opt.body ? JSON.parse(opt.body) : {};
-  if (u.includes("/api/account/me")) { if (meDelay) await sleep(meDelay); return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(acct), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null }); }
+  if (u.includes("/api/account/me")) { if (meDelay) await sleep(meDelay); if (onMe) { const h = onMe; onMe = null; await h(); } return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(acct), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null }); }
   if (u.includes("/api/account/round") && m === "PUT") { if (onPush) { const h = onPush; onPush = null; await h(); } if (deferPush) return resJson(503, { ok: false, error: "defer", retryable: true }); if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
   if (u.includes("/api/account/round") && m === "DELETE") { if (server[acct]) delete server[acct].rounds[body.code]; (server[acct] ||= { rounds: {} }).lastDelete = body.code; return resJson(200, { ok: true }); }
   if (u.includes("/api/account/hcp") && m === "PUT") {
@@ -71,7 +72,7 @@ const realFetch = globalThis.fetch;   // the in-memory mock server; restore afte
 
 const setAcct = (id) => A.setAccount({ id, secret: "s-" + id, name: id });
 const rounds = () => JSON.parse(localStorage.getItem("gs:rounds") || "[]");
-const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; failStorageMatch = null; onHcpDelete = null; conflictNoBody = false; meRounds = () => []; store.clear(); };
+const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; failStorageMatch = null; onHcpDelete = null; onMe = null; conflictNoBody = false; meRounds = () => []; store.clear(); };
 
 async function run() {
   console.log("Package A — client correction behavior (real account.ts)");
@@ -511,6 +512,54 @@ async function run() {
   conflictNoBody = false;
   ok(c4 === "pending", "C4: an unparseable/empty 409 conflict body reports pending, not removed");
   ok(!!localStorage.getItem("gs:seedtomb:A"), "C4: the pending deletion intent is retained after an unparseable conflict");
+
+  // ======= MUTATION-GENERATION freshness (replaces wall-clock snapshot freshness) =======
+  const realNow = Date.now;
+
+  // (G1) SAME-MILLISECOND: two seed operations share a wall-clock timestamp; the mutation generation still
+  //      increments and the tombstone records it.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  globalThis.Date.now = () => 1000;                         // frozen clock
+  await A.setHcpSeed(10);
+  const g1 = parseInt(localStorage.getItem("gs:seedmutgen:A") || "0", 10);
+  failHcpDelete = true; await A.removeHcpSeed();
+  const g2 = parseInt(localStorage.getItem("gs:seedmutgen:A") || "0", 10);
+  globalThis.Date.now = realNow;
+  ok(g2 === g1 + 1, "G1: the mutation generation increments even when the wall clock is frozen (same-ms)");
+  ok(JSON.parse(localStorage.getItem("gs:seedtomb:A")).gen === g2, "G1: the deletion tombstone records the current generation");
+
+  // (G2) CLOCK MOVES BACKWARDS: generation still advances and reconciliation uses it, not timestamps.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(8);                                    // rev 1 on server + local
+  globalThis.Date.now = () => 1;                            // clock jumps far backwards
+  failHcpDelete = true; await A.removeHcpSeed();            // tombstone.at is now EARLIER than the prior ops
+  globalThis.Date.now = realNow;
+  ok(JSON.parse(localStorage.getItem("gs:seedtomb:A")).gen === 2, "G2: generation advances even when the wall clock moves backwards");
+  failHcpDelete = false;
+  await A.syncDown();                                       // server still has the seed -> re-send -> delete completes
+  ok(!server["A"].hcpSeed && !localStorage.getItem("gs:seedtomb:A"), "G2: reconciliation uses generation (not timestamps) and completes the delete");
+
+  // (G3) STALE SNAPSHOT via a race: a newer deletion intent is created DURING the /me fetch (gen bumped after
+  //      genAtStart was captured). A null snapshot must NOT clear it; with the re-send also failing, the
+  //      tombstone must REMAIN (a wall-clock check could have wrongly cleared it on a same-ms snapshot).
+  reset(); setAcct("A"); globalThis.fetch = realFetch;     // server has NO seed for A (null snapshot)
+  onMe = async () => { localStorage.setItem("gs:seedmutgen:A", "5"); localStorage.setItem("gs:seedtomb:A", JSON.stringify({ at: Date.now(), basis: Date.now(), rev: 1, op: "OP-RACE", gen: 5 })); };
+  failHcpDelete = true;                                     // the fresh re-send will fail
+  await A.syncDown();
+  ok(!!localStorage.getItem("gs:seedtomb:A") && JSON.parse(localStorage.getItem("gs:seedtomb:A")).op === "OP-RACE", "G3: a stale null snapshot does NOT clear a newer-generation intent (kept for retry)");
+  failHcpDelete = false;
+
+  // (G4) PERSIST-BEFORE-CLEAR on the adopt path: if writing the replacement seed fails, the deletion intent is
+  //      NOT cleared (no intent lost without a durable replacement).
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(9);                                    // rev 1 local
+  localStorage.setItem("gs:seedtomb:A", JSON.stringify({ at: Date.now(), basis: Date.now(), rev: 1, op: "OP-ADOPT", gen: parseInt(localStorage.getItem("gs:seedmutgen:A") || "1", 10) }));
+  localStorage.removeItem("gs:hcpSeed");
+  server["A"].hcpSeed = { index: 2, enteredAt: Date.now() + 50, source: "entered", rev: 9 };  // newer server seed -> adopt path
+  failStorageMatch = "gs:hcpSeed";                          // the replacement write will throw
+  await A.syncDown();
+  failStorageMatch = null;
+  ok(!!localStorage.getItem("gs:seedtomb:A"), "G4: a failed replacement write leaves the deletion intent intact (persist-before-clear)");
 
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
