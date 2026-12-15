@@ -16,33 +16,42 @@
   --font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Shell behind the centered content frame */
   --shell: radial-gradient(120% 80% at 50% -10%, #1b7a4e 0%, #0d4b31 52%, #062e24 100%);
-  /* SIGNATURE (default) = the approved GS2 look: DEEP FOREST GREEN surfaces, elevated evergreen cards, warm
-     ivory/white text, electric-lime primary, flag-yellow accents. (Daylight is the light outdoor mode.) */
+  /* SIGNATURE (default) = approved GS2 identity: deep-forest base, FAIRWAY-green raised cards, WARM IVORY for
+     inputs/secondary surfaces (contrast — not everything green), ELECTRIC LIME primary/active, flag-yellow
+     accents, tactile elevation. (Daylight = ivory-dominant outdoor mode; Battery = black.) */
   color-scheme: dark;
-  --cream: #07321f;            /* frame / sheet background — deep forest */
-  --card: #124a34;             /* raised evergreen card */
-  --card-2: #0e3f2c;           /* secondary surface */
-  /* Text (light on the forest surfaces) */
-  --ink: #eef5ef;              /* primary text — warm ivory/white */
-  --mut: #9ebfac;              /* muted text */
-  --line: rgba(255,255,255,.12); /* borders / hairlines */
+  --cream: #102a21;            /* base background — deep forest */
+  --card: #214b38;             /* raised fairway-green card (secondary surface) */
+  --card-2: #1a3f2f;           /* lower fairway surface for gradients/edges */
+  /* Warm-ivory contrasting surfaces (inputs, selected secondary cards) + dark text for them */
+  --ivory: #f4f2e8;
+  --ivory-2: #e7e4d4;
+  --ivory-ink: #12271f;        /* dark forest text on ivory */
+  --ivory-mut: #51635a;        /* muted text on ivory */
+  /* Text on the forest/fairway surfaces (light) */
+  --ink: #f4f2e8;              /* primary text — warm ivory */
+  --mut: #a7c3b3;              /* muted text */
+  --line: rgba(244,242,232,.14); /* borders / hairlines */
   /* Brand accents */
-  --pine: #8fe3ac;             /* headings / brand green — light on dark */
-  --pine2: #0a3d26;
-  --brass: #e0b64f; --gold: #ffd43b;
+  --pine: #cfe9d8;             /* headings / icon accent — light on dark */
+  --pine2: #0c2018;
+  --brass: #e3bd56; --gold: #f4ce46;
   /* Actions */
-  --primary: #a3e635;          /* electric lime — primary action */
-  --primary-press: #8fce23;
-  --on-primary: #06281a;       /* dark text on lime */
-  --select: #ffd43b;           /* flag yellow — selected / highlight */
-  --accent: #39843c;           /* fairway — secondary accent */
+  --primary: #c4f34b;          /* ELECTRIC lime — primary action / active selection */
+  --primary-press: #aadf33;
+  --on-primary: #10281b;       /* dark forest text on lime */
+  --select: #f4ce46;           /* flag yellow — highlight */
+  --accent: #214b38;           /* fairway — secondary accent */
   /* Score tones + status (tuned for dark surfaces) */
-  --under: #4fd98a; --over: #ff6a57; --even: #ffd43b;
-  /* Focus + elevation (elevated 3D cards: drop shadow + subtle top highlight) */
-  --focus: #a3e635;
-  --elev-1: 0 2px 8px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.05);
-  --elev-2: 0 10px 26px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.07);
-  --elev-top: inset 0 1px 0 rgba(255,255,255,.07);
+  --under: #7ef0a2; --over: #ff7a66; --even: #f4ce46;
+  /* Focus + tactile elevation (gradient surfaces get a top highlight + darker lower edge + soft shadow) */
+  --focus: #c4f34b;
+  --elev-1: 0 3px 8px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 3px rgba(0,0,0,.22);
+  --elev-2: 0 6px 16px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.10), inset 0 -3px 5px rgba(0,0,0,.25);
+  --elev-top: inset 0 1px 0 rgba(255,255,255,.10);
+  /* Raised-card surface gradient (fairway): lighter top edge -> darker bottom edge. */
+  --card-grad: linear-gradient(180deg, #27573f 0%, #1c4230 100%);
+  --card-grad-2: linear-gradient(180deg, #2a5c43 0%, #1f4734 100%);
   /* Map overlays sit on SATELLITE PHOTOS — always high-contrast dark glass + light text,
      independent of the content theme, so yardages stay readable on grass/sand/water. */
   --map-overlay: rgba(16,24,18,.90);
@@ -57,15 +66,21 @@
    contrast, solid CTA (lime glare is hard to read in direct sun). */
 :root[data-appearance="daylight"] {
   color-scheme: light;
-  --shell: linear-gradient(180deg, #e6ede3 0%, #d6e2d3 100%);
-  --cream: #fbfbf5; --card: #ffffff; --card-2: #f1f4ee;
-  --ink: #0b2a1c; --mut: #3b5244; --line: rgba(6,46,36,.24);
-  --pine: #0b3f28; --pine2: #072a1b;
-  --primary: #2f7a3a; --primary-press: #245f2e; --on-primary: #ffffff;
-  --select: #b07d0c; --accent: #2f7a3a;
-  --focus: #0b3f28;
-  --elev-1: 0 1px 3px rgba(6,46,36,.2); --elev-2: 0 3px 10px rgba(6,46,36,.24);
-  --elev-top: none;
+  --shell: linear-gradient(180deg, #efeee1 0%, #e2e0d0 100%);
+  --cream: #f4f2e8; --card: #ffffff; --card-2: #eceadd;
+  --ivory: #ffffff; --ivory-2: #f1efe3; --ivory-ink: #102a21; --ivory-mut: #51635a;
+  --ink: #102a21; --mut: #45584e; --line: rgba(16,42,33,.20);
+  --pine: #1a4531; --pine2: #0c2018;
+  --brass: #b8860b; --gold: #d9a81f;
+  --primary: #9ad52a; --primary-press: #83bf1f; --on-primary: #10281b;
+  --select: #c89a14; --accent: #214b38;
+  --under: #1a9a55; --over: #d83f2f; --even: #b07d0c;
+  --focus: #1a4531;
+  --elev-1: 0 1px 3px rgba(16,42,33,.18), inset 0 1px 0 rgba(255,255,255,.7);
+  --elev-2: 0 4px 12px rgba(16,42,33,.2), inset 0 1px 0 rgba(255,255,255,.8);
+  --elev-top: inset 0 1px 0 rgba(255,255,255,.7);
+  --card-grad: linear-gradient(180deg, #ffffff 0%, #f4f2e8 100%);
+  --card-grad-2: linear-gradient(180deg, #ffffff 0%, #eceadd 100%);
   /* Daylight: more opaque overlays + lighter blur for direct-sun readability. */
   --map-overlay: rgba(10,16,11,.95); --map-overlay-2: rgba(14,28,17,.92);
   --map-overlay-text: #ffffff; --map-overlay-line: rgba(255,255,255,.16);
@@ -77,15 +92,17 @@
 :root[data-appearance="battery"] {
   color-scheme: dark;
   --shell: #000000;
-  --cream: #101412; --card: #161b18; --card-2: #1b211d;
-  --ink: #e9efe9; --mut: #9fb0a4; --line: rgba(255,255,255,.14);
-  --pine: #7fe3a0; --pine2: #0a3d26;
-  --brass: #d8b15a; --gold: #e7b53a;
-  --primary: #a3e635; --primary-press: #8fce23; --on-primary: #0b1b10;
-  --select: #ffd43b; --accent: #4fae57;
-  --under: #39d07e; --over: #ff6a57; --even: #d8b15a;
-  --focus: #a3e635;
-  --elev-1: none; --elev-2: 0 0 0 1px rgba(255,255,255,.06); --elev-top: none;
+  --cream: #070a08; --card: #141a16; --card-2: #0f1411;
+  --ivory: #1a211c; --ivory-2: #232b25; --ivory-ink: #eef3ee; --ivory-mut: #9fb0a4;
+  --ink: #eef3ee; --mut: #9fb0a4; --line: rgba(255,255,255,.14);
+  --pine: #9fe6b4; --pine2: #0a3d26;
+  --brass: #d8b15a; --gold: #f4ce46;
+  --primary: #c4f34b; --primary-press: #aadf33; --on-primary: #0b1b10;
+  --select: #f4ce46; --accent: #4fae57;
+  --under: #5fe08a; --over: #ff7a66; --even: #f4ce46;
+  --focus: #c4f34b;
+  --elev-1: 0 0 0 1px rgba(255,255,255,.07); --elev-2: 0 0 0 1px rgba(255,255,255,.09); --elev-top: none;
+  --card-grad: var(--card); --card-grad-2: var(--card-2);
   /* Battery Saver: solid overlays, NO blur (avoid GPU-intensive rendering during rounds). */
   --map-overlay: #0b0f0c; --map-overlay-2: #141a16;
   --map-overlay-text: #eef3ee; --map-overlay-line: rgba(255,255,255,.14);
@@ -154,12 +171,12 @@ body { font-family: var(--font-sans); }
 
 .body { flex: 1; padding: 8px 16px 74px; }
 
-.seg { display: flex; gap: 4px; background: rgba(21,57,42,.06); padding: 4px; border-radius: 13px; }
+.seg { display: flex; gap: 4px; background: rgba(0,0,0,.22); padding: 4px; border-radius: 13px; box-shadow: inset 0 1px 3px rgba(0,0,0,.3); }
 .seg.big { margin: 4px 22px 0; }
 .seg.sub { margin: 0; }
 .body .seg { margin-bottom: 10px; }
 .seg-btn { flex: 1; border: none; background: transparent; padding: 12px 6px; border-radius: 9px; font: inherit; font-size: 15px; font-weight: 700; color: var(--mut); cursor: pointer; transition: .22s; }
-.seg-btn.on { background: var(--pine); color: var(--cream); box-shadow: 0 2px 8px rgba(14,42,31,.25); }
+.seg-btn.on { background: var(--primary); color: var(--on-primary); box-shadow: var(--elev-1); }
 
 /* leaderboard */
 .board { display: flex; flex-direction: column; gap: 8px; }
@@ -285,9 +302,10 @@ body { font-family: var(--font-sans); }
 .hero .lede { font-size: 13.5px; color: var(--mut); font-weight: 500; max-width: 42ch; line-height: 1.4; }
 .panel { padding: 22px 18px 40px; }
 .field { display: block; margin-bottom: 20px; }
-.field > span { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--brass); margin-bottom: 10px; }
-.field input { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 13px 14px; font: inherit; font-size: 16px; color: var(--ink); }
-.field input:focus { outline: none; border-color: var(--pine); box-shadow: 0 0 0 3px rgba(21,57,42,.08); }
+.field > span { display: block; font-size: 12.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; }
+.field input { width: 100%; border: 1px solid rgba(0,0,0,.14); background: var(--ivory); border-radius: 12px; padding: 13px 14px; font: inherit; font-size: 16px; color: var(--ivory-ink); box-shadow: inset 0 1px 2px rgba(0,0,0,.12); }
+.field input::placeholder { color: var(--ivory-mut); opacity: 1; }
+.field input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 40%, transparent); }
 .players { display: flex; flex-direction: column; gap: 8px; }
 .prow { display: flex; align-items: center; gap: 8px; }
 .prow .pname { flex: 1; }
@@ -297,10 +315,11 @@ body { font-family: var(--font-sans); }
 .rm { width: 38px; height: 38px; flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 11px; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .addp { margin-top: 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px dashed rgba(21,57,42,.25); background: transparent; color: var(--pine); font: inherit; font-size: 13px; font-weight: 600; padding: 9px 14px; border-radius: 11px; cursor: pointer; }
 .chips { display: flex; flex-wrap: wrap; gap: 9px; }
-.chip { border: 1.5px solid var(--line); background: var(--card); color: var(--mut); font: inherit; font-size: 15px; font-weight: 600; padding: 12px 18px; border-radius: 999px; cursor: pointer; transition: .18s; }
-.chip.on { background: var(--pine); color: var(--cream); border-color: var(--pine); box-shadow: 0 2px 9px rgba(14,42,31,.22); }
+.chip { border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; padding: 12px 18px; border-radius: 999px; cursor: pointer; transition: transform .12s, box-shadow .12s; box-shadow: var(--elev-1); }
+.chip:active { transform: translateY(1px); box-shadow: none; }
+.chip.on { background: var(--primary); color: var(--on-primary); border-color: transparent; box-shadow: var(--elev-1); }
 .code-in { text-align: center; font-family: var(--font-display); font-size: 30px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--pine); }
-.primary { width: 100%; border: none; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 17px; font-weight: 700; padding: 18px; border-radius: 15px; cursor: pointer; transition: transform .12s, box-shadow .12s, background .12s; box-shadow: var(--elev-2), var(--elev-top); }
+.primary { width: 100%; border: none; background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 85%, white) 0%, var(--primary) 55%, var(--primary-press) 100%); color: var(--on-primary); font: inherit; font-size: 17px; font-weight: 800; padding: 18px; border-radius: 15px; cursor: pointer; transition: transform .1s, box-shadow .1s; box-shadow: 0 6px 16px color-mix(in srgb, var(--primary) 30%, transparent), inset 0 1px 0 rgba(255,255,255,.5), inset 0 -3px 4px rgba(0,0,0,.14); }
 .primary:hover { background: var(--primary-press); }
 .primary:active { transform: translateY(1px); box-shadow: var(--elev-1); } .primary:disabled { opacity: .5; box-shadow: none; }
 .hint { text-align: center; font-size: 12px; color: var(--mut); margin-top: 12px; font-weight: 500; }
@@ -330,9 +349,10 @@ body { font-family: var(--font-sans); }
 
 /* ---- course search ---- */
 .searchbox { position: relative; }
-.searchbox .si { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--mut); }
-.searchbox input { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 13px 14px 13px 40px; font: inherit; font-size: 16px; color: var(--ink); }
-.searchbox input:focus { outline: none; border-color: var(--pine); box-shadow: 0 0 0 3px rgba(21,57,42,.08); }
+.searchbox .si { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--ivory-mut); }
+.searchbox input { width: 100%; border: 1px solid rgba(0,0,0,.14); background: var(--ivory); border-radius: 12px; padding: 13px 14px 13px 40px; font: inherit; font-size: 16px; color: var(--ivory-ink); box-shadow: inset 0 1px 2px rgba(0,0,0,.12); }
+.searchbox input::placeholder { color: var(--ivory-mut); opacity: 1; }
+.searchbox input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 40%, transparent); }
 .srow { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-top: none; background: var(--card); padding: 12px 14px; font: inherit; font-size: 14.5px; color: var(--ink); cursor: pointer; }
 .srow:first-of-type { border-top: 1px solid var(--line); margin-top: 6px; border-radius: 11px 11px 0 0; }
 .srow:last-of-type { border-radius: 0 0 11px 11px; }
@@ -390,9 +410,9 @@ body { font-family: var(--font-sans); }
 
 
 /* ---- scan + saved badge ---- */
-.scanbtn { width: 100%; margin-top: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--pine); background: rgba(21,57,42,.05); color: var(--pine); font: inherit; font-size: 14.5px; font-weight: 600; padding: 13px; border-radius: 12px; cursor: pointer; transition: .15s; }
-.scanbtn:active { transform: translateY(1px); } .scanbtn:disabled { opacity: .6; }
-.scanbtn svg { color: var(--brass); }
+.scanbtn { width: 100%; margin-top: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 700; padding: 13px; border-radius: 12px; cursor: pointer; transition: transform .1s, box-shadow .1s; box-shadow: var(--elev-1); }
+.scanbtn:active { transform: translateY(1px); box-shadow: none; } .scanbtn:disabled { opacity: .5; }
+.scanbtn svg { color: var(--select); }
 .badge { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--brass); padding: 3px 7px; border-radius: 6px; margin-left: auto; flex: none; }
 .badge svg { color: #fff; }
 .cc-nameinput { width: 100%; border: none; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); padding: 0; }
@@ -947,9 +967,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .uchart-d { font-size:9px; color:#9aab9c; margin-top:3px; }
 
 /* Disclosure dropdowns (Advanced scoring, Games) */
-.disclose { display:flex; align-items:center; justify-content:space-between; width:100%; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:15px; font-weight:600; padding:13px 14px; border-radius:12px; cursor:pointer; margin-top:2px; }
-.disclose .dl-r { display:flex; align-items:center; gap:8px; color:var(--mut); font-size:13px; font-weight:700; }
-.disclose svg { transition:transform .2s; color:var(--mut); }
+.disclose { display:flex; align-items:center; justify-content:space-between; width:100%; border:1px solid rgba(0,0,0,.14); background:var(--ivory); color:var(--ivory-ink); font:inherit; font-size:15px; font-weight:700; padding:13px 14px; border-radius:12px; cursor:pointer; margin-top:2px; box-shadow: inset 0 1px 2px rgba(0,0,0,.1); }
+.disclose .dl-r { display:flex; align-items:center; gap:8px; color:var(--ivory-mut); font-size:13px; font-weight:700; }
+.disclose svg { transition:transform .2s; color:var(--ivory-mut); }
 .disclose.open svg { transform:rotate(180deg); }
 .discl-body { margin-top:11px; }
 
@@ -2652,16 +2672,18 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ag-done:disabled { opacity: .45; cursor: default; }
 
 /* ---- Home player setup: implicit self + single Add Golfers control ---- */
-.self-chip { display: flex; align-items: center; gap: 11px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 10px 12px; min-height: 56px; }
+.self-chip { display: flex; align-items: center; gap: 11px; border: 1px solid rgba(0,0,0,.14); background: var(--ivory); border-radius: 13px; padding: 10px 12px; min-height: 56px; box-shadow: inset 0 1px 2px rgba(0,0,0,.1); }
 .self-chip.guest { gap: 10px; }
 .sc-nm { display: flex; flex-direction: column; font-weight: 700; color: var(--pine); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .sc-nm em { font-style: normal; text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--pine); margin-top: 1px; }
-.sc-inp { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; font-weight: 600; color: var(--pine); outline: none; padding: 8px 0; }
+.sc-inp { flex: 1; border: none; background: transparent; font: inherit; font-size: 16px; font-weight: 600; color: var(--ivory-ink); outline: none; padding: 8px 0; }
+.sc-inp::placeholder { color: var(--ivory-mut); opacity: 1; }
 .selp { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 10px 8px 12px; min-height: 52px; margin-top: 8px; }
 .selp-nm { flex: 1; font-weight: 600; color: var(--pine); font-size: 15.5px; }
 .ag-av.sm { width: 30px; height: 30px; font-size: 13px; }
-.addgolfers { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--pine); background: transparent; color: var(--pine); font: inherit; font-size: 15px; font-weight: 700; padding: 13px; border-radius: 13px; cursor: pointer; min-height: 50px; }
-.addgolfers:active { transform: translateY(1px); }
+.addgolfers { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; padding: 13px; border-radius: 13px; cursor: pointer; min-height: 50px; box-shadow: var(--elev-1); transition: transform .1s, box-shadow .1s; }
+.addgolfers svg { color: var(--select); }
+.addgolfers:active { transform: translateY(1px); box-shadow: none; }
 .adv-self-hcp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
 .adv-self-hcp label { font-size: 13.5px; font-weight: 600; color: var(--pine); }
 .adv-self-hcp .opt { color: var(--mut); font-weight: 500; font-style: normal; font-size: 12px; margin-left: 4px; }
@@ -2781,3 +2803,14 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gs-brand-2 { color: #a3e635; }
 /* Tabs sit directly under the forest bar now (no floating menu button to clear). */
 .gs2home .seg.big { margin: 0 16px 4px; }
+
+/* GS2 background depth — subtle forest gradient + low-opacity topographic contours (decorative only;
+   does not change layout). Applied to the app frame. */
+.gs2home { background:
+  radial-gradient(135% 55% at 50% -8%, color-mix(in srgb, var(--primary) 7%, var(--cream)) 0%, var(--cream) 48%),
+  var(--cream); }
+.gs2home::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+  background:
+    radial-gradient(60% 40% at 80% 12%, rgba(196,243,75,.05), transparent 70%),
+    repeating-radial-gradient(120% 90% at 15% 100%, transparent 0 22px, rgba(244,242,232,.022) 22px 23px); }
+.gs2home > * { position: relative; z-index: 1; }
