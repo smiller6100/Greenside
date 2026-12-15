@@ -27,8 +27,9 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
   (R-SAT-2); single big target yardage independent of My Bag, no duplicated center-green readout (R-SAT-3).
 - **Blocked:** on-device verification of raw hole-switch speed + yardage layout (PA; WebGL isn't
   headless-renderable, so this can only be signed off on a phone).
-- **Known gap (in progress):** distance-unit preference does not yet flow to on-course GPS/club-rec displays
-  (hard-coded yards) — tracked under R-PREF-1.
+- **In review (this session):** distance-unit preference now flows to on-course GPS/club-rec displays
+  (R-PREF-1 gap closed — HoleMapGL + Round hole view convert through the shared store; `worker/
+  unit_display_test.mjs` 10/0). The published scorecard table + closest-to-pin (feet) remain as-is.
 
 ## 3. Course discovery & mapping quality
 - **In review (not deployed):** manual/scanned import now uses real course-catalog association (search,
