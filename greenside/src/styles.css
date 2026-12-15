@@ -1111,26 +1111,54 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .st-spark-dot { stroke: var(--card); stroke-width: 1.5; }
 .st-spark-dot.over { fill: #b3372a; } .st-spark-dot.under { fill: var(--pine); }
 
+/* ---- SHARED NAVIGATION DRAWER FOUNDATION ----
+   One visual + interaction language for every module's nav drawer (everyday golf, course management, and
+   future modules). The golf drawer (.drawer*) and the course-management drawer (.cm-side) both consume
+   these tokens so width, overlay/backdrop, surface, row metrics, icon/heading styling, selected + pressed
+   states, transitions and safe-area handling are identical. Only the CONTENTS (destinations) differ. */
+:root {
+  --drawer-w: min(84vw, 300px);
+  --drawer-backdrop: rgba(8,24,16,.42);
+  --drawer-surface: linear-gradient(180deg,#0f5a37,#0a3d26);
+  --drawer-shadow: 8px 0 40px rgba(0,0,0,.3);
+  --drawer-radius: 11px;
+  --drawer-row-pad: 12px 11px;
+  --drawer-row-gap: 12px;
+  --drawer-row-font: 15px;
+  --drawer-row-min: 46px;
+  --drawer-ink: #eaf3ec;
+  --drawer-icon: #bfe6cf;
+  --drawer-sep: 10.5px;
+  --drawer-sep-color: #8fb7a1;
+  --drawer-selected-bg: color-mix(in srgb, var(--primary) 20%, transparent);
+  --drawer-selected-ink: #ffffff;
+  --drawer-press: rgba(255,255,255,.09);
+  --drawer-trans: .22s cubic-bezier(.2,.7,.3,1);
+  --drawer-pad-top: calc(14px + env(safe-area-inset-top));
+  --drawer-pad-bottom: calc(16px + env(safe-area-inset-bottom));
+  --drawer-pad-left: calc(13px + env(safe-area-inset-left));
+}
+
 /* ---- Hamburger menu + slide-in drawer ---- */
 .menubtn { position: fixed; top: 14px; left: max(12px, calc(50vw - 208px)); z-index: 15; width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--elev-1); color: var(--pine); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: .15s; }
 .menubtn:active { transform: scale(.92); background: var(--card-2); }
-.drawer-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(8,24,16,.42); display: flex; animation: fade .18s ease; overscroll-behavior: contain; }
+.drawer-wrap { position: fixed; inset: 0; z-index: 60; background: var(--drawer-backdrop); display: flex; animation: fade .18s ease; overscroll-behavior: contain; }
 /* The panel fills the viewport height (incl. safe areas), caps its own height, and scrolls its nav
    INTERNALLY so the background never scrolls and nothing clips. */
-.drawer { width: 82%; max-width: 300px; height: 100%; max-height: 100%; background: var(--cream); box-shadow: 8px 0 40px rgba(0,0,0,.3); display: flex; flex-direction: column; overflow: hidden; padding: calc(14px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom)); padding-left: calc(14px + env(safe-area-inset-left)); animation: slidein .2s cubic-bezier(.2,.7,.3,1); }
+.drawer { width: var(--drawer-w); max-width: 300px; height: 100%; max-height: 100%; background: var(--drawer-surface); box-shadow: var(--drawer-shadow); display: flex; flex-direction: column; overflow: hidden; padding: var(--drawer-pad-top) 14px var(--drawer-pad-bottom); padding-left: var(--drawer-pad-left); animation: slidein .2s cubic-bezier(.2,.7,.3,1); }
 @keyframes slidein { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 14px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
-.drawer-title { font-family: var(--font-display); font-weight: 600; font-size: 19px; color: var(--pine); }
-.drawer-head .xbtn { border: none; background: none; color: var(--ink); opacity: .5; cursor: pointer; display: flex; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 14px; border-bottom: 1px solid rgba(255,255,255,.12); margin-bottom: 10px; }
+.drawer-title { font-family: var(--font-display); font-weight: 600; font-size: 19px; color: #fff; }
+.drawer-head .xbtn { border: none; background: none; color: var(--drawer-ink); opacity: .6; cursor: pointer; display: flex; }
 .drawer-nav { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.drawer-nav button { display: flex; align-items: center; gap: 12px; width: 100%; border: none; background: transparent; color: var(--ink); font: inherit; font-size: 15.5px; font-weight: 600; text-align: left; padding: 13px 10px; border-radius: 11px; cursor: pointer; transition: .14s; }
-.drawer-nav button:active { background: rgba(21,57,42,.07); }
-.drawer-nav button svg { color: var(--pine); flex: none; }
+.drawer-nav button { display: flex; align-items: center; gap: var(--drawer-row-gap); width: 100%; min-height: var(--drawer-row-min); border: none; background: transparent; color: var(--drawer-ink); font: inherit; font-size: var(--drawer-row-font); font-weight: 600; text-align: left; padding: var(--drawer-row-pad); border-radius: var(--drawer-radius); cursor: pointer; transition: background .14s; }
+.drawer-nav button:active, .drawer-nav button:hover { background: var(--drawer-press); color: #fff; }
+.drawer-nav button svg { color: var(--drawer-icon); flex: none; }
 .dn-n { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
-.drawer-sep { font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); padding: 16px 10px 6px; }
-.drawer-nav button.locked { color: var(--mut); }
-.drawer-nav button.locked svg { color: var(--mut); opacity: .6; }
+.drawer-sep { font-size: var(--drawer-sep); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--drawer-sep-color); padding: 16px 10px 6px; }
+.drawer-nav button.locked { color: color-mix(in srgb, var(--drawer-ink) 55%, transparent); }
+.drawer-nav button.locked svg { color: var(--drawer-sep-color); opacity: .7; }
 .dn-lock { margin-left: auto; }
 .drawer-ver { margin-top: auto; padding: 12px 10px 0; font-size: 12px; color: var(--mut); font-weight: 600; }
 
@@ -1891,21 +1919,23 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* ===================== Course Management shell (Stage A) ===================== */
 .cm { --cm-side:230px; min-height:100vh; background:var(--cream); color:var(--ink); }
 .cm-shell { display:flex; min-height:100vh; }
-.cm-side { width:var(--cm-side); flex:0 0 var(--cm-side); background:linear-gradient(180deg,#0f5a37,#0a3d26); color:#dceae1; display:flex; flex-direction:column; padding:14px 11px; position:sticky; top:0; height:100vh; height:100dvh; overflow-y:auto; }
+.cm-side { width:var(--cm-side); flex:0 0 var(--cm-side); background:var(--drawer-surface); color:var(--drawer-ink); display:flex; flex-direction:column; padding:14px 11px; position:sticky; top:0; height:100vh; height:100dvh; overflow-y:auto; }
 .cm-brand { display:flex; align-items:center; gap:10px; padding:4px 7px 12px; }
 .cm-brand .mk { width:32px; height:32px; border-radius:9px; background:rgba(231,181,58,.16); display:flex; align-items:center; justify-content:center; color:var(--gold); flex:0 0 32px; }
 .cm-brand .bn { font-family:var(--font-display); font-weight:600; font-size:14px; color:#fff; line-height:1.1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cm-brand .bm { font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:#9ebfab; font-weight:700; margin-top:1px; }
 .cm-nav { display:flex; flex-direction:column; gap:2px; margin-top:2px; overflow-y:auto; flex:1 1 auto; min-height:0; }
-.cm-navlbl { font-size:9.5px; letter-spacing:.16em; text-transform:uppercase; color:#7ea791; font-weight:700; padding:11px 9px 4px; }
-.cm-nav button { display:flex; align-items:center; gap:10px; padding:9px 9px; border-radius:9px; color:#cfe3d7; font:inherit; font-size:13px; font-weight:500; cursor:pointer; border:0; background:transparent; width:100%; text-align:left; transition:.14s; }
-.cm-nav button:hover { background:rgba(255,255,255,.07); color:#fff; }
-.cm-nav button.on { background:rgba(231,181,58,.15); color:#fff; font-weight:600; }
-.cm-nav button svg { flex:0 0 18px; }
+/* Course-management nav rows consume the SHARED DRAWER FOUNDATION tokens — identical to the golf drawer. */
+.cm-navlbl { font-size:var(--drawer-sep); letter-spacing:.12em; text-transform:uppercase; color:var(--drawer-sep-color); font-weight:800; padding:14px 10px 5px; }
+.cm-nav button { display:flex; align-items:center; gap:var(--drawer-row-gap); min-height:var(--drawer-row-min); padding:var(--drawer-row-pad); border-radius:var(--drawer-radius); color:var(--drawer-ink); font:inherit; font-size:var(--drawer-row-font); font-weight:600; cursor:pointer; border:0; background:transparent; width:100%; text-align:left; transition:background .14s; }
+.cm-nav button:active, .cm-nav button:hover { background:var(--drawer-press); color:#fff; }
+.cm-nav button.on { background:var(--drawer-selected-bg); color:var(--drawer-selected-ink); font-weight:700; }
+.cm-nav button svg { flex:none; color:var(--drawer-icon); }
+.cm-nav button.on svg { color:var(--drawer-selected-ink); }
 .cm-nav .pl { margin-left:auto; font-size:8.5px; letter-spacing:.06em; text-transform:uppercase; font-weight:700; color:var(--gold); border:1px dashed rgba(231,181,58,.5); padding:1px 5px; border-radius:5px; }
 .cm-side-foot { margin-top:auto; flex-shrink:0; border-top:1px solid rgba(255,255,255,.1); padding-top:10px; display:flex; flex-direction:column; gap:8px; }
-.cm-backgolf { display:flex; align-items:center; gap:8px; color:#cfe3d7; font-size:12px; font-weight:600; background:rgba(255,255,255,.06); border:0; border-radius:9px; padding:9px; cursor:pointer; width:100%; }
-.cm-backgolf:hover { background:rgba(255,255,255,.12); color:#fff; }
+.cm-backgolf { display:flex; align-items:center; gap:8px; color:var(--drawer-ink); font-size:13px; font-weight:600; background:var(--drawer-press); border:0; border-radius:var(--drawer-radius); padding:11px; cursor:pointer; width:100%; min-height:44px; }
+.cm-backgolf:hover, .cm-backgolf:active { background:rgba(255,255,255,.14); color:#fff; }
 .cm-whoami { display:flex; align-items:center; gap:8px; padding:0 2px; }
 .cm-whoami .av { width:28px; height:28px; border-radius:50%; background:var(--gold); color:#3a2a00; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; }
 .cm-whoami .nm { font-size:12px; color:#eaf2ec; font-weight:600; } .cm-whoami .rl { font-size:10px; color:#9ebfab; }
@@ -1974,8 +2004,10 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cm-drawer-back { display:none; }
 @media (max-width:1000px){ .cm-qa{grid-template-columns:repeat(2,1fr)} .cm-stats{grid-template-columns:repeat(2,1fr)} .cm-grid2{grid-template-columns:1fr} .cm-lcgrid{grid-template-columns:1fr} }
 @media (max-width:720px){
-  .cm-side{ position:fixed; left:0; top:0; z-index:60; transform:translateX(-100%); transition:transform .22s; box-shadow:0 0 40px rgba(0,0,0,.3); }
-  .cm.drawer .cm-side{ transform:translateX(0); } .cm.drawer .cm-drawer-back{ display:block; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:55; }
+  /* Mobile = overlay drawer, identical interaction to the golf drawer (width, shadow, transition, safe-area,
+     backdrop, overscroll containment). */
+  .cm-side{ position:fixed; left:0; top:0; z-index:60; width:var(--drawer-w); flex-basis:var(--drawer-w); transform:translateX(-100%); transition:transform var(--drawer-trans); box-shadow:var(--drawer-shadow); padding:var(--drawer-pad-top) 11px var(--drawer-pad-bottom); padding-left:var(--drawer-pad-left); overscroll-behavior:contain; }
+  .cm.cm-open .cm-side{ transform:translateX(0); } .cm.cm-open .cm-drawer-back{ display:block; position:fixed; inset:0; background:var(--drawer-backdrop); z-index:55; overscroll-behavior:contain; animation:fade .18s ease; }
   .cm-hamb{ display:inline-flex; } .cm-botnav{ display:flex; } .cm-content{ padding:14px; padding-bottom:70px; }
   .cm-qa{grid-template-columns:1fr 1fr} .cm-stats{grid-template-columns:1fr 1fr} .cm-lctabs{width:100%} .cm-lctabs button{flex:1;justify-content:center;padding:8px 4px} .cm-share{margin-left:0;width:100%;justify-content:center;margin-top:4px}
   .cm-top h1{font-size:16px} .cm-mapwrap{min-height:260px}
@@ -2559,21 +2591,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 .pf-build { text-align:center; color:#9aa89c; font-size:11px; padding:8px 0 16px; }
 
-/* §1 — unify the everyday drawer with the dark-green course-management look */
-.drawer { background: linear-gradient(180deg,#0f5a37,#0a3d26); color:#dceae1; }
-.drawer-head { border-bottom-color: rgba(255,255,255,.12); }
-.drawer-title { color:#fff; }
-.drawer-head .xbtn { color:#cfe3d7; background:transparent; }
-.drawer-head .xbtn:hover { color:#fff; }
-.drawer-nav button { color:#cfe3d7; }
-.drawer-nav button svg { color:#9ebfab; }
-.drawer-nav button:active, .drawer-nav button:hover { background:rgba(255,255,255,.08); color:#fff; }
+/* §1 — drawer surface + rows are defined once in the SHARED NAVIGATION DRAWER FOUNDATION (tokens above).
+   Only the everyday-drawer-specific accents live here. */
 .dn-n { background: var(--gold); color:#0a3d26; }
-.drawer-sep { color:#7ea791; }
-.drawer-nav button.locked { color:#8aa89a; }
-.drawer-nav button.locked svg { color:#8aa89a; opacity:.7; }
-.dn-lock { color:#8aa89a; }
-.drawer-ver { color:#7ea791; }
+.dn-lock { color: var(--drawer-sep-color); }
+.drawer-ver { color: var(--drawer-sep-color); }
 
 /* §2 layout (owner-approved mockup) — single-letter distances + Suggested club block */
 .gp-dist .dist-row > span { min-width: 12px; }

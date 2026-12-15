@@ -69,11 +69,13 @@ export default function Home() {
   useEffect(() => {
     if (!menuOpen) return;
     const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const sbw = window.innerWidth - document.documentElement.clientWidth;   // compensate a classic scrollbar
     const b = document.body;
-    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width };
+    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width, pr: b.style.paddingRight };
     b.style.position = "fixed"; b.style.top = `-${y}px`; b.style.left = "0"; b.style.right = "0"; b.style.width = "100%";
+    if (sbw > 0) b.style.paddingRight = `${sbw}px`;
     return () => {
-      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width;
+      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width; b.style.paddingRight = prev.pr;
       window.scrollTo(0, y);
     };
   }, [menuOpen]);

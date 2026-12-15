@@ -116,6 +116,21 @@ export default function CourseMgmt() {
   const acct = getAccount();
   const [section, setSection] = useState<Section>("overview");
   const [drawer, setDrawer] = useState(false);
+  // Lock background scroll while the mobile nav drawer overlay is open (iOS-safe body-pin; exact scroll
+  // position restored on close) — identical behavior to the everyday-golf drawer.
+  useEffect(() => {
+    if (!drawer) return;
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const sbw = window.innerWidth - document.documentElement.clientWidth;   // compensate a classic scrollbar
+    const b = document.body;
+    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width, pr: b.style.paddingRight };
+    b.style.position = "fixed"; b.style.top = `-${y}px`; b.style.left = "0"; b.style.right = "0"; b.style.width = "100%";
+    if (sbw > 0) b.style.paddingRight = `${sbw}px`;
+    return () => {
+      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width; b.style.paddingRight = prev.pr;
+      window.scrollTo(0, y);
+    };
+  }, [drawer]);
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
@@ -553,8 +568,8 @@ export default function CourseMgmt() {
 
   const SettingsSec = () => (
     <>
-      <div className="cm-sec"><div className="sh">GSS Golf</div>
-        <div className="cm-roster"><span className="av"><ChevronLeft size={15} /></span><div style={{ flex: 1 }}><div className="nm">Back to GSS Golf</div><div className="sub">Return to the main app and your rounds</div></div><button className="cm-btn primary sm" onClick={goGolf}>Go</button></div></div>
+      <div className="cm-sec"><div className="sh">GS2 Golf</div>
+        <div className="cm-roster"><span className="av"><ChevronLeft size={15} /></span><div style={{ flex: 1 }}><div className="nm">Back to GS2 Golf</div><div className="sub">Return to the main app and your rounds</div></div><button className="cm-btn primary sm" onClick={goGolf}>Go</button></div></div>
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
           <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
@@ -580,7 +595,7 @@ export default function CourseMgmt() {
 
 
   return (
-    <div className={"cm" + (drawer ? " drawer" : "")}>
+    <div className={"cm" + (drawer ? " cm-open" : "")}>
       <div className="cm-drawer-back" onClick={() => setDrawer(false)} />
       <div className="cm-shell">
         <aside className="cm-side">
@@ -593,7 +608,7 @@ export default function CourseMgmt() {
           </div>
           <div className="cm-side-foot">
             <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
-            <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GSS Golf</button>
+            <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>
           </div>
         </aside>
 
@@ -602,7 +617,7 @@ export default function CourseMgmt() {
             <button className="cm-hamb" onClick={() => setDrawer(true)}><Menu size={22} /></button>
             <div><h1>{t}</h1><div className="sub">{sub}</div></div>
             <div className="right">{myOrgs.length > 1 && <select className="cm-input" style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
-              <button className="cm-btn ghost sm" onClick={goGolf} style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GSS Golf</button></div>
+              <button className="cm-btn ghost sm" onClick={goGolf} style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button></div>
           </div>
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
