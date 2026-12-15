@@ -10,16 +10,22 @@ function localDateISO(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-// Resize a review model's per-player cells to a new hole count (pad with blanks / trim), keeping entered
-// scores — used when a selected course layout (e.g. a 9-hole or front/back) differs from the chosen count.
-function withHoles(rv: ReviewModel, holes: number): ReviewModel {
+// Parse a YYYY-MM-DD as LOCAL noon (not UTC midnight) so the stored/compared played date is the golfer's own
+// calendar day regardless of timezone. Used consistently for duplicate detection AND storage.
+function isoToLocalTs(iso: string): number {
+  const [y, m, d] = (iso || "").split("-").map(Number);
+  return new Date(y || 1970, (m || 1) - 1, d || 1, 12, 0, 0).getTime();
+}
+// Relayout a review's cells to a set of ORIGINAL hole numbers (e.g. 10..18 for a back nine), PRESERVING
+// entered scores by hole identity (never by position) and dropping only holes not in the new layout.
+function relayout(rv: ReviewModel, holeNums: number[]): ReviewModel {
   return {
-    ...rv, holes,
+    ...rv, holes: holeNums.length,
     players: rv.players.map((p) => ({
       ...p,
-      cells: Array.from({ length: holes }, (_, i) => p.cells.find((c) => c.hole === i + 1) || { hole: i + 1, value: null, uncertain: false }),
+      cells: holeNums.map((num) => p.cells.find((c) => c.hole === num) || { hole: num, value: null, uncertain: false }),
     })),
-    anyUncertain: rv.players.some((p) => p.cells.slice(0, holes).some((c) => c.uncertain)),
+    anyUncertain: rv.players.some((p) => holeNums.some((num) => { const c = p.cells.find((x) => x.hole === num); return !!(c && c.uncertain); })),
   };
 }
 
@@ -43,6 +49,7 @@ export default function ImportRound() {
   const [manual, setManual] = useState(false);               // manual entry vs scanned (affects the self UX)
   const [pickerOpen, setPickerOpen] = useState(false);
   const [coursePick, setCoursePick] = useState<CoursePick | null>(null); // catalog course + pars/SI, when chosen
+  const [pendingPick, setPendingPick] = useState<CoursePick | null>(null); // a course change that would drop scores
   const fileRef = useRef<HTMLInputElement>(null);
   const signedIn = !!getAccount();
   const back = () => { location.hash = "#/history"; };
@@ -52,15 +59,22 @@ export default function ImportRound() {
   // explicit golfer-row selection to prevent misattribution.
   const selfOnly = signedIn && manual && !!review && review.players.length === 1;
 
-  // Apply a catalog course selection: set the name, align the hole count to the chosen layout, and remember
-  // the authoritative pars/SI/identity so the round counts in stats and is tied to the course.
+  // Would selecting this course/layout drop any score the golfer has already entered (a hole not in the new
+  // layout)? If so we confirm before changing; otherwise apply directly. Scores are preserved by hole identity.
+  const wouldDrop = (pick: CoursePick): number[] => {
+    if (!review) return [];
+    const set = new Set(pick.holeNums);
+    const lost = new Set<number>();
+    review.players.forEach((p) => p.cells.forEach((c) => { if (c.value != null && !set.has(c.hole)) lost.add(c.hole); }));
+    return [...lost].sort((a, b) => a - b);
+  };
+  const commitCourse = (pick: CoursePick) => {
+    setCoursePick(pick); setPendingPick(null);
+    setReview((rv) => (rv ? { ...relayout(rv, pick.holeNums), course: pick.name } : rv));
+  };
   const applyCourse = (pick: CoursePick) => {
-    setCoursePick(pick);
-    setReview((rv) => {
-      if (!rv) return rv;
-      const next = pick.holes !== rv.holes ? withHoles(rv, pick.holes) : rv;
-      return { ...next, course: pick.name };
-    });
+    if (wouldDrop(pick).length > 0) { setPendingPick(pick); return; } // destructive — require confirmation
+    commitCourse(pick);
   };
 
   const onFile = async (f: File) => {
@@ -83,7 +97,7 @@ export default function ImportRound() {
 
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
-  const dupCode = review && meIdx != null ? findDuplicate({ course: review.course, whenTs: new Date(whenISO).getTime(), meName, scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  const dupCode = review && meIdx != null ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
   // §2B — only an existing IMPORTED round owned by this golfer may be UPDATED. A live/casual/managed round
   // that happens to match must never be overwritten by an imported snapshot — those can only be saved separate.
   const acctId = getAccount()?.id;
@@ -105,12 +119,13 @@ export default function ImportRound() {
     setSaveErr("");
     // §2B — "update" reuses the existing id ONLY when it's an owned import; otherwise always a new id.
     const reuse = dupCode && dupUpdatable && dupChoice === "update" ? dupCode : undefined;
-    // Parse the local date as a LOCAL midnight (not UTC) so the stored played date matches the golfer's day.
-    const whenTs = (() => { const [y, m, d] = whenISO.split("-").map(Number); const dt = new Date(y, (m || 1) - 1, d || 1, 12, 0, 0); return dt.getTime(); })();
+    const whenTs = isoToLocalTs(whenISO);
     const round = buildImportedRound(review, {
       whenTs, meIndex: meIdx, acct: acctId,
-      coursePars: coursePick?.pars ?? null, courseSI: coursePick?.si ?? null,
-      courseId: coursePick?.id ?? null, teeName: coursePick?.teeName ?? null, layout: coursePick?.layout ?? null,
+      coursePars: coursePick?.pars ?? null, courseSI: coursePick?.si ?? null, courseYards: coursePick?.yards ?? null,
+      courseId: coursePick?.id ?? null, version: coursePick?.version ?? null, teeName: coursePick?.teeName ?? null,
+      rating: coursePick?.rating ?? null, slope: coursePick?.slope ?? null, layout: coursePick?.layout ?? null,
+      parsComplete: coursePick?.parsComplete ?? false,
     });
     if (reuse) round.code = reuse;
     // §1D — honest save: only report success if the local write actually succeeded.
@@ -165,10 +180,19 @@ export default function ImportRound() {
                 </span>
                 <ChevronRight size={16} />
               </button>
-              {coursePick && !coursePick.pars && <span className="imp-course-hint">No par data for this course yet — the round saves and shows your gross, but won't count toward par stats or handicap until a course with pars is attached.</span>}
+              {coursePick && !coursePick.parsComplete && <span className="imp-course-hint">{coursePick.pars ? "This layout is missing par for some holes" : "No par data for this course yet"} — the round saves and shows your gross, but won't count toward par stats or handicap until complete pars are attached.</span>}
             </div>
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
-            <CoursePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={applyCourse} />
+            <CoursePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={applyCourse} defaultHoles={review.holes} initialQuery={review.course || ""} />
+            {pendingPick && (
+              <div className="imp-confirm">
+                <AlertTriangle size={15} /> Changing to {pendingPick.name}{pendingPick.layout === "front9" ? " (Front 9)" : pendingPick.layout === "back9" ? " (Back 9)" : ""} removes scores you entered for holes {wouldDrop(pendingPick).join(", ")}. Continue?
+                <div className="imp-dupopts">
+                  <button className="on" onClick={() => commitCourse(pendingPick)}>Change &amp; remove those scores</button>
+                  <button onClick={() => setPendingPick(null)}>Keep my scores</button>
+                </div>
+              </div>
+            )}
             {review.anyUncertain && <div className="imp-warn"><AlertTriangle size={15} /> Some scores couldn't be read clearly — the highlighted cells need a value (or leave blank).</div>}
             {!selfOnly && review.players.length > 1 && meIdx == null && <div className="imp-warn"><AlertTriangle size={15} /> Tap "This is me" on your own row — only your scores go to your stats.</div>}
             {dupCode && dupUpdatable && (
@@ -185,7 +209,7 @@ export default function ImportRound() {
             )}
             <div className="imp-grid-wrap">
               <table className="imp-grid">
-                <thead><tr>{!selfOnly && <th>You?</th>}{!selfOnly && <th>Player</th>}{Array.from({ length: review.holes }, (_, i) => <th key={i}>{i + 1}</th>)}<th>Tot</th></tr></thead>
+                <thead><tr>{!selfOnly && <th>You?</th>}{!selfOnly && <th>Player</th>}{(review.players[0]?.cells || []).map((c) => <th key={c.hole}>{c.hole}</th>)}<th>Tot</th></tr></thead>
                 <tbody>
                   {review.players.map((p, pi) => {
                     const t = recomputeTotal(p.cells);

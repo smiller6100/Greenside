@@ -2595,3 +2595,8 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cp-foot { display: flex; gap: 10px; margin-top: 18px; }
 .cp-foot .ag-cancel { flex: none; min-width: 84px; }
 .cp-foot .ag-done { flex: 1; }
+
+/* Import: destructive layout-change confirmation + 9-hole note */
+.imp-confirm { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border: 1px solid rgba(176,122,0,.4); background: rgba(176,122,0,.08); border-radius: 12px; color: #6b4e00; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.imp-confirm svg { color: #8a6000; }
+.cp-note { font-size: 13px; color: var(--mut); font-weight: 600; padding: 2px 2px; }

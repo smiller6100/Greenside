@@ -55,21 +55,29 @@ export function readyToImport(review: ReviewModel): { ready: boolean; reason: st
 // viewer's hole-by-hole scores substantially overlap. Returns the matching round's code, or null.
 const dayKey = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const looseName = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-export function findDuplicate(cand: { course: string; whenTs: number; meName: string; scores: (number | null)[] }, rounds: any[]): string | null {
+export function findDuplicate(cand: { courseId?: string | null; course: string; layout?: string | null; whenTs: number; meName: string; holeNums?: number[]; scores: (number | null)[] }, rounds: any[]): string | null {
   const cn = looseName(cand.course), ck = dayKey(cand.whenTs);
+  // Candidate scores compared by their REAL hole numbers (a back nine is 10..18, never 1..9).
+  const cNums = cand.holeNums && cand.holeNums.length === cand.scores.length ? cand.holeNums : cand.scores.map((_, i) => i + 1);
   for (const r of rounds || []) {
     if (!r) continue;
-    const rn = looseName(r.courseName || r.name || "");
-    const rk = dayKey(r.endedAt || r.savedAt || 0);
+    // Consistent LOCAL played-date for the day comparison (playedAt is authoritative when present).
+    const rk = dayKey(r.playedAt || r.endedAt || r.savedAt || 0);
     if (ck !== rk) continue;
-    if (cn && rn && cn !== rn && !cn.includes(rn) && !rn.includes(cn)) continue;
-    // Compare the viewer's scores where both have them.
+    // Authoritative course identity when BOTH have a catalog id; otherwise fall back to a loose name match.
+    if (cand.courseId && r.courseId) { if (String(cand.courseId) !== String(r.courseId)) continue; }
+    else { const rn = looseName(r.courseName || r.name || ""); if (cn && rn && cn !== rn && !cn.includes(rn) && !rn.includes(cn)) continue; }
+    // A front nine and a back nine of the same course on the same day are DIFFERENT rounds.
+    if (cand.layout && r.courseLayout && String(cand.layout) !== String(r.courseLayout)) continue;
+    // Compare the viewer's scores by real hole number — non-overlapping hole sets never match.
     const meId = Object.keys(r.scores || {}).find((id) => (r.players || []).find((p: any) => p.id === id && looseName(p.name) === looseName(cand.meName))) || (r.players || [])[0]?.id;
     const rs = (r.scores || {})[meId] || {};
     let same = 0, compared = 0;
-    for (let h = 0; h < cand.scores.length; h++) { const cv = cand.scores[h], rv = rs[h + 1]; if (cv != null && rv != null) { compared++; if (cv === rv) same++; } }
+    for (let i = 0; i < cNums.length; i++) { const cv = cand.scores[i], rv = rs[cNums[i]]; if (cv != null && rv != null) { compared++; if (cv === rv) same++; } }
     if (compared >= 3 && same / compared >= 0.8) return r.code;
-    if (!cn && !rn && compared === 0) return r.code; // same day, no names/scores to tell apart → treat as dup
+    // Same day + same authoritative course id, nothing to compare → the same round.
+    if (compared === 0 && cand.courseId && r.courseId && String(cand.courseId) === String(r.courseId)) return r.code;
+    if (compared === 0 && !cand.courseId && !r.courseId && !cn && !looseName(r.courseName || r.name || "")) return r.code;
   }
   return null;
 }
@@ -77,11 +85,14 @@ export function findDuplicate(cand: { course: string; whenTs: number; meName: st
 // Build a History-eligible round snapshot from the REVIEWED values. source:"import" so History/Stats/handicap
 // treat it under the normal eligibility rules; env:"prod"; a stable synthetic code so re-importing updates
 // rather than duplicates. Players get deterministic ids. Only entered holes are written (blanks stay absent).
-export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseId?: string | null; teeName?: string | null; layout?: string | null; env?: string }): any {
+export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseYards?: (number | null)[] | null; courseId?: string | null; version?: string | null; teeName?: string | null; rating?: number | null; slope?: number | null; layout?: string | null; parsComplete?: boolean; env?: string }): any {
   // Stable unique import id (random), NOT a deterministic course/date/name hash — that collides for two
   // legitimate same-day rounds. The caller passes an existing id via opts.code only for an explicit "update".
   const code = opts.code || ("imp_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4));
   const players = review.players.map((p, i) => ({ id: `ip${i + 1}`, name: p.name }));
+  // Authoritative hole numbers come from the review cells themselves (a back nine keeps 10..18, never 1..9).
+  const holeNums = (review.players[0]?.cells || []).map((c) => c.hole);
+  const n = holeNums.length;
   const scores: Record<string, Record<number, number>> = {};
   review.players.forEach((p, i) => { const id = `ip${i + 1}`; scores[id] = {}; for (const c of p.cells) if (c.value != null) scores[id][c.hole] = c.value; });
   // Identity by the EXPLICIT selected row INDEX (stable), never by matching a name (which breaks on blank or
@@ -97,20 +108,28 @@ export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; 
   // Par is UNKNOWN from a score-only scan — never fabricate it. Holes carry the number only (par null), so
   // the round shows in History as gross but is excluded from to-par/handicap until a real course is attached
   // (hasUsablePar gates that). opts.coursePars, when the golfer picks/confirms a real course, supplies par.
-  const pars = opts.coursePars && opts.coursePars.length >= review.holes ? opts.coursePars : null;
-  const si = opts.courseSI && opts.courseSI.length >= review.holes ? opts.courseSI : null;
-  const course = Array.from({ length: review.holes }, (_, i) => ({ num: i + 1, par: pars ? (pars[i] ?? null) : null, si: si ? (si[i] ?? null) : null }));
+  // Par/SI/yardage arrays align to the layout order (holeNums). parKnown requires COMPLETE, reliable par for
+  // EVERY hole in the layout — partial par coverage does NOT make a round par-eligible for to-par/handicap.
+  const pars = opts.coursePars && opts.coursePars.length === n ? opts.coursePars : null;
+  const si = opts.courseSI && opts.courseSI.length === n ? opts.courseSI : null;
+  const yards = opts.courseYards && opts.courseYards.length === n ? opts.courseYards : null;
+  // COMPLETE par = a reliable par for EVERY hole in the layout (partial coverage is not par-eligible). This
+  // is computed from the pars array itself, so it is correct regardless of whether a caller passes the flag.
+  const parComplete = !!pars && pars.length === n && pars.every((p) => typeof p === "number");
+  const course = holeNums.map((num, i) => ({ num, par: pars ? (pars[i] ?? null) : null, si: si ? (si[i] ?? null) : null, yards: yards ? (yards[i] ?? null) : null }));
   return {
     code, savedAt: Date.now(), endedAt: opts.whenTs, me,
     name: review.course || "Imported round", courseName: review.course || "",
-    // Stable catalog association (when a real course was selected) so the round is tied to the course, its
-    // play date is authoritative, and later corrections can target the same course version. Null stays null.
-    courseId: opts.courseId || undefined, teeName: opts.teeName || undefined, courseLayout: opts.layout || undefined,
-    playedAt: opts.whenTs,
+    // Stable catalog association + the historical snapshot that identifies the version actually played: the
+    // course id/version plus the per-hole par/SI/yardage stored in `course` (a mutable id alone is NOT the
+    // historical version). The played date is authoritative. Null stays null for an unmatched course.
+    courseId: opts.courseId || undefined, courseVersion: opts.version || undefined, courseLayout: opts.layout || undefined,
+    teeName: opts.teeName || undefined, teeRating: opts.rating ?? undefined, teeSlope: opts.slope ?? undefined,
+    holeNums, playedAt: opts.whenTs,
     course, players, scores, stats: {},
     formats: { gross: true }, handicapMode: "gross",
     source: "import", outing: false, teamMode: "individual", env: opts.env || "prod", eventId: "-", acct: opts.acct || undefined,
-    imported: true, parKnown: !!pars,
+    imported: true, parKnown: parComplete,
   };
 }
 

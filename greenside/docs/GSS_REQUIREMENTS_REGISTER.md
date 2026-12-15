@@ -6,8 +6,15 @@ the whole experience is satisfied and verified on the running app — not becaus
 a commit message says so, or tests pass. Items are reconciled against the original request; a previously
 "closed" item that does not satisfy the request is reopened here.
 
-Status legend: **Done** (built + verified) · **Partial** (core built, gaps listed) · **Deferred** (documented,
-needs authorization/next slice) · **Open** (not started). Evidence paths are under `docs/ux-evidence/`.
+### Milestone tracking (a requirement is "complete" only when ALL applicable milestones are met)
+Each requirement is tracked across these milestones — `✓` met, `—` not yet, `n/a`:
+`IMP` Implemented · `FT` Functionally tested · `VV` Visually verified (running-app screenshot) · `IV` Integration
+verified (real endpoints/journey) · `PA` Physical acceptance (owner on device) · `IR` Independently reviewed
+(ChatGPT) · `DEP` Deployed. "Done" is NOT used while any applicable milestone is outstanding.
+
+"Authorized — in progress" means the requirement is owner-authorized and being delivered in sequenced slices
+(NOT postponed as if it needed new authorization). "Next slice" names work scheduled immediately after the
+current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`.
 
 ---
 
@@ -154,3 +161,48 @@ needs authorization/next slice) · **Open** (not started). Evidence paths are un
   owner should see in each review package (new / previously-outstanding / closed / remaining).
 - "Deployed: not yet" items (R-IMPORT-1, R-HIST-ENTRY-1) are pushed for independent review BEFORE deployment
   per the owner's delivery process.
+
+---
+
+## Milestone status grid (current correction package)
+
+| Req | IMP | FT | VV | IV | PA | IR | DEP | Notes |
+|-----|-----|----|----|----|----|----|-----|-------|
+| R-SAT-1 persistent map | ✓ | ✓ | — | — | — | ✓ | ✓ | device speed PA pending |
+| R-SAT-2 sat correctness | ✓ | ✓ | — | — | — | ✓ | ✓ | |
+| R-SAT-3 yardage (target indep.) | ✓ | — | — | — | — | — | ✓ | device VV pending |
+| R-PLAYERS-1 implicit golfer | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | |
+| R-PLAYERS-2 AddGolfers | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | reuse in Cup/leagues = R-SHARED-2 |
+| R-IDENT-1 username/display | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | editing moves to subpage R-ACCT-1 |
+| R-HIST-1 history data | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | |
+| R-HIST-2 history card | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | |
+| R-IMPORT-1 course association | ✓ | ✓ | ✓ | ✓ | — | — | — | integrity fixes below; **not deployed** |
+| R-HIST-ENTRY-1 self-entry UX | ✓ | ✓ | ✓ | ✓ | — | — | — | no-h-scroll entry = R-HIST-ENTRY-2; **not deployed** |
+| R-ACCT-1 account IA | partial | ✓ | ✓ | — | — | — | — | **redundant-cards removal is in 7121c05 — NOT deployed**; subpages in progress |
+| R-NAV-1 My Bag + grouped menu | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | Friends destination pending (R-ACCT-1 slice) |
+| R-PROC-1 directive in docs | ✓ | n/a | n/a | n/a | n/a | ✓ | ✓ | |
+
+## Course-association data-integrity fixes (this package — correctness, deploy-blocking)
+These corrected defects in the first course-association cut (R-IMPORT-1); all verified by
+`ux/b8_import_course_test.mjs` (25/0, outcome assertions on stored data):
+- **Original hole numbers preserved** — a back nine stores holes 10–18 (not renumbered 1–9) through the
+  pick, review cells, and score storage; the grid shows the real numbers. (was: i+1 renumbering)
+- **No silent score loss** — review cells are keyed by hole identity; a layout change that would drop entered
+  scores requires explicit confirmation.
+- **Unmatched fallback honors the chosen hole count** — a 9-hole unmatched round stays 9 holes (was: forced 18).
+- **Complete-par eligibility** — `parKnown` is true only when every hole in the layout has a reliable par;
+  partial coverage is not par-eligible and is never fabricated.
+- **Native 9-hole + front/back/18 layouts** — a 9-hole course is not treated as layout "18".
+- **Course metadata + snapshot** — selected tee name, per-hole yardages, rating/slope, and a course version
+  are stored, plus the per-hole par/SI/yardage snapshot (a mutable course id alone does not identify the
+  historical version).
+- **Duplicate detection** — uses authoritative course id, layout, original hole numbers and the local played
+  date, so a front nine never matches a back nine; same-day legitimate rounds are allowed.
+- **Picker reliability** — stale search/detail responses are dropped on query change / short query / close /
+  reselect; distinct no-result vs failure vs rate-limit messaging; Escape + focus containment/restoration;
+  seeds from a scanned course name.
+
+Still open under R-IMPORT / R-HIST-ENTRY (authorized, next slice — NOT postponed as needing authorization):
+scanner automatic course identification; associate an already-saved unmatched round later without
+duplication; a single shared CoursePicker also used by everyday Home (currently Home keeps its inline course
+UI); the no-horizontal-scroll scorecard-style entry + desktop full-card; rating/slope into unofficial handicap.
