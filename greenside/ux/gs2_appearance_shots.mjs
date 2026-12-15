@@ -57,7 +57,7 @@ for (const mode of modes) {
   }
   await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(900);
-  await pg.locator(".menubtn").first().click().catch(() => {});
+  await pg.locator(".gs-topbar-btn").first().click().catch(() => {});
   await pg.waitForTimeout(500);
   await pg.screenshot({ path: join(SHOTS, `menu_${mode}.png`) }).catch(() => {}); shots++;
   await ctx.close();

@@ -69,11 +69,19 @@ await seedIn.fill(""); await pg.getByRole("button", { name: /^save$/i }).first()
 ok(await pg.getByText(/enter your index/i).first().isVisible().catch(() => false), "blank starting index is rejected (never a silent 0)");
 await seedIn.fill("12.4"); await pg.getByRole("button", { name: /^save$/i }).first().click().catch(() => {}); await pg.waitForTimeout(400);
 ok(await pg.getByText(/entered\s+12\.4/i).first().isVisible().catch(() => false), "a valid starting index saves and shows as entered");
+// Removal: a Remove control appears once a seed exists, asks to confirm, then clears the seed (never a silent 0).
+await pg.getByRole("button", { name: /^remove$/i }).first().click().catch(() => {}); await pg.waitForTimeout(200);
+ok(await pg.getByText(/remove your starting index\?/i).first().isVisible().catch(() => false), "Remove asks for confirmation before clearing the starting index");
+await pg.getByRole("button", { name: /^keep$/i }).first().click().catch(() => {}); await pg.waitForTimeout(200);
+ok(await pg.getByText(/entered\s+12\.4/i).first().isVisible().catch(() => false), "declining the confirm keeps the starting index intact");
+await pg.getByRole("button", { name: /^remove$/i }).first().click().catch(() => {}); await pg.waitForTimeout(200);
+await pg.locator(".pf-coderow button", { hasText: /^Remove$/ }).first().click().catch(() => {}); await pg.waitForTimeout(500);
+ok(await pg.getByText(/no starting index set/i).first().isVisible().catch(() => false), "confirming Remove clears the starting index back to none");
 await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(300);
 
 // ---- Friends is its OWN main-menu destination ----
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
-await pg.locator(".menubtn").first().click(); await pg.waitForTimeout(300);
+await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
 ok(await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().isVisible().catch(() => false), "the main menu has a dedicated Friends destination");
 await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
 ok(/#\/friends/.test(pg.url()), `Friends opens its own route (${pg.url().split("#")[1] || ""})`);

@@ -104,6 +104,20 @@ export async function setHcpSeed(index: number): Promise<HcpSeed | null> {
   }
   return getHcpSeed() || seed;
 }
+
+// Explicit, synchronized starting-index REMOVAL. Clears the local seed AND the per-account stash (so it
+// can't be restored on the next sync), then tells the server to clear it. Account-context captured at call
+// time, so a mid-flight account switch can't clear the wrong account. Returns whether the server confirmed.
+export async function removeHcpSeed(): Promise<boolean> {
+  try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }
+  try { const a = getAccount(); if (a) localStorage.removeItem(seedStashKey(a.id)); } catch { /* */ }
+  const ctx = opCtx();
+  if (!ctx) return true; // guest: local removal is authoritative
+  try {
+    const r = await fetch("/api/account/hcp", { method: "DELETE", headers: headersFor(ctx) });
+    return ctxValid(ctx) && r.ok;
+  } catch { return false; } // offline: local is cleared; a later re-entry/sync reconciles
+}
 // Count of untagged guest CASUAL rounds this device could associate with the current account (for the
 // explicit migration prompt). 0 when signed out.
 export function unassociatedGuestCount(): number {

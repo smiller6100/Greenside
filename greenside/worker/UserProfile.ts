@@ -175,6 +175,12 @@ export class UserProfile implements DurableObject {
       await this.ctx.storage.put("hcpSeed", seed);
       return Response.json({ ok: true, hcpSeed: seed });
     }
+    // Explicit, validated starting-index REMOVAL: clear the stored seed authoritatively (a later syncDown
+    // sees hcpSeed:null and clears the local copy, so it never resurrects).
+    if (path.endsWith("/hcp") && request.method === "DELETE") {
+      await this.ctx.storage.delete("hcpSeed");
+      return Response.json({ ok: true, hcpSeed: null });
+    }
 
     if (path.endsWith("/cup") && request.method === "PUT") {
       const b = await request.json<any>().catch(() => ({}));

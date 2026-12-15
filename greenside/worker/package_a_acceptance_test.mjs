@@ -60,6 +60,11 @@ async function run() {
   ok((await J(await put("/api/account/hcp", A, { index: null }))).ok === false, "B-05: a null index is rejected server-side (never coerced to 0)");
   ok((await J(await put("/api/account/hcp", A, { index: "" }))).ok === false, "B-05: an empty index is rejected server-side");
   ok((await me(A)).hcpSeed?.index === 12.4, "B-05: a rejected payload leaves the prior seed intact (not zeroed)");
+  // §5 — explicit, synchronized starting-index REMOVAL (done last so the seed is present for the checks above).
+  const rm = await J(await del("/api/account/hcp", A));
+  ok(rm.ok && rm.hcpSeed === null, "seed-removal: DELETE clears the seed and returns hcpSeed:null");
+  ok(!(await me(A)).hcpSeed, "seed-removal: the seed is gone from the account (won't resurrect on sync)");
+  ok((await J(await del("/api/account/hcp", A))).ok === true, "seed-removal: removing an already-empty seed is a safe no-op");
 
   // B-02 — server-side authority/ordering at the persistence boundary.
   const S = await mkAccount("Sol");
