@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
-import { useHandicap, saveSeedInput } from "../lib/handicap";
+import { useHandicap } from "../lib/handicap";
 import { getDistUnit, setDistUnit, getAppearance, setAppearance, type Appearance } from "../lib/prefs";
 import { fmtPlayedDate } from "../lib/history";
 
@@ -21,7 +21,7 @@ export default function Profile() {
   const [section, setSection] = useState<Section>("");
   // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
   // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
-  const { hcp, ready: hcpReady, seed, setSeed } = useHandicap("prod");
+  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded } = useHandicap("prod");
   const [seedInput, setSeedInput] = useState("");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedErr, setSeedErr] = useState("");
@@ -108,9 +108,9 @@ export default function Profile() {
   // never becomes 0), honest status (never reports Saved without persistence), supports plus handicaps.
   const saveSeed = async () => {
     setSeedBusy(true); setSeedErr("");
-    const res = await saveSeedInput(seedInput);
+    const res = await saveSeedGuarded(seedInput);   // account-guarded: a late save can't update another account
     setSeedBusy(false);
-    if (res.ok) { setSeed(res.seed); setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    if (res.ok) { setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
     else setSeedErr(res.error);
   };
   const saveUnit = (val: "yd" | "m") => setUnit(setDistUnit(val));
@@ -221,7 +221,7 @@ export default function Profile() {
 
             {section === "handicap" && (<>
               <div className="field"><span>Estimated handicap index</span>
-                <div className="pf-signedin"><Flag size={16} /> {!hcpReady ? "Calculating…" : estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
+                <div className="pf-signedin"><Flag size={16} /> {hcpStatus === "unavailable" ? "Unavailable — retrying" : !hcpReady ? "Calculating…" : estIndex != null ? fmtIndex(estIndex) : "Not enough rounds yet"}</div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
               </div>
               <div className="field"><span>Starting index <em className="opt">optional</em></span>

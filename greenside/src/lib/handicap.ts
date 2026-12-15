@@ -74,19 +74,22 @@ export async function saveSeedInput(raw: string): Promise<SeedSave> {
 // Shared hook: owns the account sync-on-mount, the live unsettled-code poll, and the raw-rounds load that
 // Stats and Account both depend on — so both screens observe the SAME inputs and therefore the SAME
 // estimate. Exposes the settled set too, for the other individual-stats derivations in Stats.
+export type HcpStatus = "loading" | "ready" | "unavailable";
 export function useHandicap(env: Env = "prod") {
   const acctId = getAccount()?.id || null;
   const [syncing, setSyncing] = useState(() => !!getAccount());
-  const [unsettledReady, setUnsettledReady] = useState(false);
+  const [scanOk, setScanOk] = useState(false);     // a settlement scan has SUCCEEDED (authoritative)
+  const [scanTried, setScanTried] = useState(false); // at least one scan attempt has completed (ok or failed)
   const [dataRev, setDataRev] = useState(0);
   const [seed, setSeed] = useState<HcpSeed | null>(getHcpSeed());
   const [unsettled, setUnsettled] = useState<Set<string>>(() => new Set());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // Re-sync whenever the signed-in account identity changes; reset first so no stale value from the previous
-  // account is ever shown, and drop a sync response that lands after the account has changed.
+  // account is ever shown (covers switching away from, and back to, the same account), and drop a sync
+  // response that lands after the account has changed.
   useEffect(() => {
-    setSeed(getHcpSeed()); setUnsettled(new Set()); setUnsettledReady(false); setSyncing(!!getAccount());
+    setSeed(getHcpSeed()); setUnsettled(new Set()); setScanOk(false); setScanTried(false); setSyncing(!!getAccount());
     if (!getAccount()) { setSyncing(false); return; }
     const forId = acctId; let done = false;
     syncDown().finally(() => {
@@ -95,25 +98,36 @@ export function useHandicap(env: Env = "prod") {
       setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1);
     });
   }, [acctId]);
-  // Live settled-state poll so the figure updates as reconciliation/resolution completes; ignore results that
-  // arrive after an account switch. Readiness flips true on the first completed scan (even on error, so the
-  // UI never hangs on "calculating").
+  // Live settlement poll; ignore results that arrive after an account switch. A FAILED scan must NOT establish
+  // authoritative readiness — only a successful scan sets scanOk. scanTried records that an attempt finished,
+  // so the UI can distinguish "loading" from "unavailable, retrying" (the poll keeps retrying).
   useEffect(() => {
     let alive = true; const forId = getAccount()?.id || null;
     const scan = async () => {
-      try { const codes = await unsettledRoundCodes(); if (alive && (getAccount()?.id || null) === forId) { setUnsettled(new Set(codes.map((c) => String(c)))); setUnsettledReady(true); } }
-      catch { if (alive) setUnsettledReady(true); }
+      try {
+        const codes = await unsettledRoundCodes();
+        if (alive && (getAccount()?.id || null) === forId) { setUnsettled(new Set(codes.map((c) => String(c)))); setScanOk(true); setScanTried(true); }
+      } catch { if (alive && (getAccount()?.id || null) === forId) setScanTried(true); }
     };
     scan(); const iv = setInterval(scan, 4000);
     return () => { alive = false; clearInterval(iv); };
   }, [acctId, dataRev]);
   const rawRounds = useMemo(() => loadRawRounds(), [dataRev, syncing, acctId]);
   const settled = useMemo(() => settledRounds(rawRounds, unsettled), [rawRounds, unsettled]);
-  // READINESS — do not present an authoritative estimate until the settlement scan has loaded and the account
-  // sync has settled; otherwise the figure could momentarily include not-yet-settled rounds. hcp is null until
-  // ready, so screens can show a "calculating" state instead of a wrong number.
-  const ready = unsettledReady && !syncing;
+  // READINESS — authoritative ONLY after a SUCCESSFUL settlement scan AND a settled account sync; otherwise
+  // the figure could include not-yet-settled rounds. status: loading (still syncing / no scan yet),
+  // unavailable (a scan finished but failed — retrying), or ready.
+  const ready = scanOk && !syncing;
+  const status: HcpStatus = ready ? "ready" : (scanTried && !scanOk && !syncing ? "unavailable" : "loading");
   const hcp = useMemo(() => (ready ? estimatedHandicap(rawRounds, unsettled, env) : null), [ready, rawRounds, unsettled, env]);
+  // Guarded seed save — an async save that resolves after an account switch must NOT update the new account's
+  // displayed seed. Applies setSeed only if the account is unchanged; always returns the result for UI.
+  const saveSeed = async (raw: string) => {
+    const forId = getAccount()?.id || null;
+    const res = await saveSeedInput(raw);
+    if (res.ok && mounted.current && (getAccount()?.id || null) === forId) setSeed(res.seed);
+    return res;
+  };
   const refresh = () => setDataRev((v) => v + 1);
-  return { hcp, ready, seed, setSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
+  return { hcp, ready, status, seed, setSeed, saveSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
 }

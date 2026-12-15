@@ -1,11 +1,10 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { useMemo, useState } from "react";
 import { ChevronLeft, BarChart3 } from "lucide-react";
 import { fmtIndex } from "../lib/golf";
-import { estimatedHandicap, saveSeedInput } from "../lib/handicap";
+import { useHandicap } from "../lib/handicap";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 import { personalBests } from "../lib/highlights";
-import { getAccount, syncDown, getHcpSeed } from "../lib/account";
-import { unsettledRoundCodes } from "../lib/outbox";
+import { getAccount } from "../lib/account";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
@@ -53,20 +52,20 @@ export default function Stats() {
   // Package A — Stats works on DIRECT navigation: if signed in, trigger the shared account sync on mount
   // and reflect it, so a golfer's history appears without visiting Home first. While a first sync is
   // pending with nothing cached, show a loading state — never a misleading "no rounds yet" empty state.
-  const [syncing, setSyncing] = useState(() => !!getAccount());
-  const [dataRev, setDataRev] = useState(0);
-  const [seed, setSeed] = useState(getHcpSeed());
+  // Account + Stats consume the ONE shared handicap service — same authoritative inputs AND readiness state,
+  // so the two screens can never disagree or show a figure built on not-yet-settled/not-yet-loaded data.
+  const { hcp, ready: hcpReady, seed, saveSeed: saveSeedGuarded, syncing, rawRounds, settled } = useHandicap("prod");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedInput, setSeedInput] = useState("");
   const [seedErr, setSeedErr] = useState("");
   const [seedBusy, setSeedBusy] = useState(false);
-  // A-07 — validation + persistence go through the ONE shared seed service (src/lib/handicap.ts), the same
-  // path Account uses: strict validation (empty/blank never becomes 0), plus handicaps, honest sync status.
+  // Validation + persistence go through the shared seed service; the save is account-guarded (a late save
+  // can't update another account's displayed seed).
   const saveSeed = async () => {
     setSeedBusy(true); setSeedErr("");
-    const res = await saveSeedInput(seedInput);
+    const res = await saveSeedGuarded(seedInput);
     setSeedBusy(false);
-    if (res.ok) { setSeed(res.seed); setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    if (res.ok) { setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
     else setSeedErr(res.error);
   };
   const renderSeed = () => (
@@ -84,40 +83,13 @@ export default function Stats() {
       {seedErr && <span className="st-seed-err">{seedErr}</span>}
     </div>
   );
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    if (!getAccount()) { setSyncing(false); return; }
-    let done = false;
-    syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1); });
-  }, []);
-
-  // Individual stats + handicap derive ONLY from format-eligible, finalized, prod-env, active records
-  // (scramble/team-ball are participation only and never fabricate an individual gross/FIR/GIR/putts/
-  // differential). `played` counts all visible participation for the empty-state wording.
-  const rawRounds = useMemo(() => { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }, [dataRev]);
-  // Correction 1 (completion integrity) — a round that is NOT fully SETTLED is NOT promoted to eligible
-  // statistics or the handicap input: that means a round whose scores have not reached the authoritative
-  // GolfRound (un-sent, e.g. finished offline), AND a round with an UNRESOLVED CONFLICT or a REJECTED score
-  // (its value isn't authoritative-confirmed). The reconciler flushes un-sent ops in the background; conflicts
-  // and rejections are surfaced for the golfer to resolve. Once a round settles it drops out of this set and
-  // counts normally. Polled so the screen updates live as reconciliation/resolution completes.
-  const [unsettledCodes, setUnsettledCodes] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    let alive = true;
-    const scan = async () => { try { const codes = await unsettledRoundCodes(); if (alive) setUnsettledCodes(new Set(codes.map((c) => String(c)))); } catch { /* best-effort */ } };
-    scan(); const iv = setInterval(scan, 4000);
-    return () => { alive = false; clearInterval(iv); };
-  }, [dataRev]);
-  const settled = useMemo(() => rawRounds.filter((r: any) => !unsettledCodes.has(String(r.code))), [rawRounds, unsettledCodes]);
+  // Individual stats derive ONLY from format-eligible, finalized, prod-env, active, SETTLED records (the hook
+  // applies the settled-only gate); scramble/team-ball are participation only and never fabricate an
+  // individual gross/FIR/GIR/putts/differential. `played` counts all visible participation for the empty-state
+  // wording. rawRounds/settled/hcp all come from the shared handicap hook so Stats and Account agree.
   const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
   const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
-  // Handicap goes through the ONE authoritative shared service (src/lib/handicap.ts) so Account, Stats,
-  // everyday golf and competition setup always agree for the same golfer + eligible history. It applies the
-  // same settled-only gate + stricter complete-rounds eligibility, so an unconfirmed offline-finished round
-  // never shifts the index until it syncs.
-  const hcp = useMemo(() => estimatedHandicap(rawRounds, unsettledCodes, "prod"), [rawRounds, unsettledCodes]);
   const pb = useMemo(() => personalBests(settled, "prod"), [settled]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
@@ -195,8 +167,8 @@ export default function Stats() {
         ) : (
           <>
             <div className="st-hcp">
-              <div className="st-hcp-v">{hcp ? fmtIndex(hcp.index) : "–"}</div>
-              <div className="st-hcp-l"><b>GSS estimate</b><span>{hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
+              <div className="st-hcp-v">{!hcpReady ? "…" : hcp ? fmtIndex(hcp.index) : "–"}</div>
+              <div className="st-hcp-l"><b>GS2 estimate</b><span>{!hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
             </div>
             {renderSeed()}
             <div className="st-tiles">
