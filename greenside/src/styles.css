@@ -16,31 +16,33 @@
   --font-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   /* Shell behind the centered content frame */
   --shell: radial-gradient(120% 80% at 50% -10%, #1b7a4e 0%, #0d4b31 52%, #062e24 100%);
-  /* Content surfaces (the frame is a light card on the forest shell) */
-  --cream: #f5f5ed;            /* frame / sheet background — warm ivory */
-  --card: #ffffff;             /* raised card on ivory */
-  --card-2: #eef2ec;           /* secondary surface */
-  /* Text (dark on the light frame) */
-  --ink: #13241a;              /* primary text */
-  --mut: #586860;              /* muted text */
-  --line: rgba(6,46,36,.14);   /* borders / hairlines */
+  /* SIGNATURE (default) = the approved GS2 look: DEEP FOREST GREEN surfaces, elevated evergreen cards, warm
+     ivory/white text, electric-lime primary, flag-yellow accents. (Daylight is the light outdoor mode.) */
+  color-scheme: dark;
+  --cream: #07321f;            /* frame / sheet background — deep forest */
+  --card: #124a34;             /* raised evergreen card */
+  --card-2: #0e3f2c;           /* secondary surface */
+  /* Text (light on the forest surfaces) */
+  --ink: #eef5ef;              /* primary text — warm ivory/white */
+  --mut: #9ebfac;              /* muted text */
+  --line: rgba(255,255,255,.12); /* borders / hairlines */
   /* Brand accents */
-  --pine: #0f5a37;             /* headings / brand green */
+  --pine: #8fe3ac;             /* headings / brand green — light on dark */
   --pine2: #0a3d26;
-  --brass: #b07d0c; --gold: #e7b53a;
+  --brass: #e0b64f; --gold: #ffd43b;
   /* Actions */
   --primary: #a3e635;          /* electric lime — primary action */
   --primary-press: #8fce23;
-  --on-primary: #0b1b10;       /* dark text on lime */
+  --on-primary: #06281a;       /* dark text on lime */
   --select: #ffd43b;           /* flag yellow — selected / highlight */
   --accent: #39843c;           /* fairway — secondary accent */
-  /* Score tones + status (functional colors — preserved) */
-  --under: #1a9a55; --over: #d83f2f; --even: #b07d0c;
-  /* Focus + elevation */
-  --focus: #1b7a4e;
-  --elev-1: 0 2px 6px rgba(6,46,36,.12);
-  --elev-2: 0 8px 22px rgba(6,46,36,.16);
-  --elev-top: inset 0 1px 0 rgba(255,255,255,.6);
+  /* Score tones + status (tuned for dark surfaces) */
+  --under: #4fd98a; --over: #ff6a57; --even: #ffd43b;
+  /* Focus + elevation (elevated 3D cards: drop shadow + subtle top highlight) */
+  --focus: #a3e635;
+  --elev-1: 0 2px 8px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.05);
+  --elev-2: 0 10px 26px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.07);
+  --elev-top: inset 0 1px 0 rgba(255,255,255,.07);
   /* Map overlays sit on SATELLITE PHOTOS — always high-contrast dark glass + light text,
      independent of the content theme, so yardages stay readable on grass/sand/water. */
   --map-overlay: rgba(16,24,18,.90);
@@ -49,7 +51,7 @@
   --map-overlay-line: rgba(255,255,255,.12);
   --map-overlay-blur: blur(8px);
   --map-select: #ffd60a;        /* flag-yellow target highlight */
-  --lead-bg: linear-gradient(100deg, #0c4a2e, #15663d); --lead-text: #f5f7f6;
+  --lead-bg: linear-gradient(100deg, #a3e635, #83c71f); --lead-text: #06281a;
 }
 /* DAYLIGHT — outdoor sunlight: light neutral frame, dark-green text, strong
    contrast, solid CTA (lime glare is hard to read in direct sun). */
@@ -272,7 +274,7 @@ body { font-family: var(--font-sans); }
 .num small.under { color: #15a85a; } .num small.over { color: #d83f2f; } .num small.even { color: var(--mut); }
 
 /* tabs */
-.tabs { position: sticky; bottom: 0; display: flex; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding: 3px 12px calc(3px + env(safe-area-inset-bottom)); }
+.tabs { position: sticky; bottom: 0; display: flex; background: color-mix(in srgb, var(--cream) 92%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding: 3px 12px calc(3px + env(safe-area-inset-bottom)); }
 .tabs button { flex: 1; border: none; background: transparent; cursor: pointer; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 8px; color: var(--mut); font-size: 10px; font-weight: 600; transition: .2s; }
 .tabs button.on { color: var(--pine); }
 .tabs button.on svg { color: var(--brass); }

@@ -9,7 +9,7 @@ function ratio(a,b){const l1=L(a),l2=L(b);return ((Math.max(l1,l2)+0.05)/(Math.m
 function mix(fg,pct,bg){const h=x=>[parseInt(x.slice(1,3),16),parseInt(x.slice(3,5),16),parseInt(x.slice(5,7),16)];const[a,b,c]=h(fg),[d,e,f]=h(bg);const p=pct/100,q=1-p;const t=(u,v)=>Math.round(u*p+v*q).toString(16).padStart(2,'0');return '#'+t(a,d)+t(b,e)+t(c,f);}
 
 const modes = {
-  signature: { bg:'#f5f5ed', card:'#ffffff', ink:'#13241a', mut:'#586860', pine:'#0f5a37', primary:'#a3e635', onPrimary:'#0b1b10', cream:'#f5f5ed', under:'#1a9a55', over:'#d83f2f', even:'#b07d0c', leadBg:'#15663d', leadText:'#f5f7f6', mapBg:'#101812', mapText:'#ffffff' },
+  signature: { bg:'#07321f', card:'#124a34', ink:'#eef5ef', mut:'#9ebfac', pine:'#8fe3ac', primary:'#a3e635', onPrimary:'#06281a', cream:'#07321f', under:'#4fd98a', over:'#ff6a57', even:'#ffd43b', leadBg:'#a3e635', leadText:'#06281a', mapBg:'#101812', mapText:'#ffffff' },
   daylight:  { bg:'#fbfbf5', card:'#ffffff', ink:'#0b2a1c', mut:'#3b5244', pine:'#0b3f28', primary:'#2f7a3a', onPrimary:'#ffffff', cream:'#fbfbf5', under:'#1a9a55', over:'#d83f2f', even:'#b07d0c', leadBg:'#2f7a3a', leadText:'#ffffff', mapBg:'#0a100b', mapText:'#ffffff' },
   battery:   { bg:'#101412', card:'#161b18', ink:'#e9efe9', mut:'#9fb0a4', pine:'#7fe3a0', primary:'#a3e635', onPrimary:'#0b1b10', cream:'#101412', under:'#39d07e', over:'#ff6a57', even:'#d8b15a', leadBg:'#2f7a3a', leadText:'#eef3ee', mapBg:'#0b0f0c', mapText:'#eef3ee' },
 };
