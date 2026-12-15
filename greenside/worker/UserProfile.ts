@@ -176,7 +176,13 @@ export class UserProfile implements DurableObject {
       // read-modify-write of the counter can't interleave with a concurrent compare-and-delete. (Deliveries to
       // a single Durable Object are already serialized; the transaction makes the invariant explicit.)
       const seed = await this.ctx.storage.transaction(async (txn) => {
-        const counter = ((await txn.get<number>("hcpSeedRev")) || 0) + 1;
+        // MIGRATION-SAFE init: seed the counter from the MAX of the persisted counter and any existing seed's
+        // revision, so an account that already has a rev'd seed but no persisted counter (or a counter behind
+        // the seed) can never reissue a revision the seed already used.
+        const storedCounter = (await txn.get<number>("hcpSeedRev")) || 0;
+        const existing = (await txn.get<any>("hcpSeed")) || null;
+        const existingRev = existing && typeof existing.rev === "number" ? existing.rev : 0;
+        const counter = Math.max(storedCounter, existingRev) + 1;
         await txn.put("hcpSeedRev", counter);
         const s = { index: Math.round(idx * 10) / 10, enteredAt: Date.now(), source: "entered", rev: counter };
         await txn.put("hcpSeed", s);

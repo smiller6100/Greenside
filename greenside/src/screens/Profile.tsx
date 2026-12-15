@@ -36,6 +36,12 @@ export default function Profile() {
       setSeedErr("Couldn't remove your starting index — please try again.");
       return;
     }
+    if (result === "superseded") {
+      // A newer starting index was set on another device; it was kept, so nothing was removed here.
+      setConfirmRemoveSeed(false); setEditingSeed(false);
+      setSeedErr("A newer starting index was set on another device, so it was kept.");
+      return;
+    }
     setConfirmRemoveSeed(false); setEditingSeed(false);
     if (result === "pending") setSeedErr("Removed on this device — will sync when back online.");
   };

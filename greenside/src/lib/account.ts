@@ -130,7 +130,7 @@ export async function setHcpSeed(index: number): Promise<HcpSeed | null> {
   return getHcpSeed() || seed;
 }
 
-export type RemoveSeedResult = "removed" | "pending" | "failed";
+export type RemoveSeedResult = "removed" | "superseded" | "pending" | "failed";
 // Explicit, DURABLE starting-index REMOVAL. Records a deletion tombstone (unique op id + the authoritative
 // revision) and asks the server to clear the seed via compare-and-delete. Ordering and honesty guarantees:
 //  - the intent is persisted (and read back) BEFORE any local data is cleared; if it can't be persisted we do
@@ -157,13 +157,16 @@ export async function removeHcpSeed(): Promise<RemoveSeedResult> {
     if (r.ok) { clearSeedTombIfOp(ctx.id, op); return "removed"; }    // confirmed delete of the intended revision
     if (r.status === 409) {
       // A NEWER seed replaced the one we deleted (set on another device). Adopt it and drop THIS operation's
-      // tombstone — the delayed deletion must NOT wipe the newer value.
+      // tombstone — the delayed deletion must NOT wipe the newer value. This is NOT a confirmed removal: a
+      // handicap remains, so it reports "superseded", never "removed".
       const body: any = await r.json().catch(() => null);
       if (!ctxValid(ctx)) return "pending";          // re-validate AFTER parsing, BEFORE mutating local state
       if (loadSeedTomb(ctx.id)?.op !== op) return "pending";   // a newer deletion intent superseded ours — don't touch it
-      if (body && body.hcpSeed) { try { localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...body.hcpSeed, synced: true })); } catch { /* */ } }
+      if (!body || !body.hcpSeed) return "pending";  // unparseable/empty conflict body -> keep the tombstone, retry later
+      try { localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...body.hcpSeed, synced: true })); }
+      catch { return "pending"; }                    // failed reconciliation write -> keep the tombstone, don't clear intent
       clearSeedTombIfOp(ctx.id, op);
-      return "removed";                              // resolved: the newer seed stands, nothing pending
+      return "superseded";                           // a newer seed stands; the removal did NOT take effect
     }
     return "pending";                                // transient failure: keep the tombstone; syncDown retries
   } catch { return "pending"; }                      // offline: tombstone persists and reconciles on next sync
@@ -377,6 +380,7 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     if (!curSeed && !loadSeedTomb(myId)) { const ss = localStorage.getItem(seedStashKey(myId)); if (ss) localStorage.setItem("gs:hcpSeed", ss); }
     localStorage.removeItem(seedStashKey(myId));
   } catch { /* keep stash on any failure */ }
+  const snapStart = Date.now();   // freshness marker: anything mutated locally AFTER this is newer than this snapshot
   try {
     const r = await fetch("/api/account/me", { headers: headersFor(ctx) });
     if (!r.ok) return null;
@@ -444,8 +448,11 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
         if (newer) {
           if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId);         // re-entered elsewhere — honor it
           localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true }));
-        } else if (!d.hcpSeed) {
-          if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId);         // server already clear — delete honored
+        } else if (!d.hcpSeed && (tomb.at || 0) <= snapStart) {
+          // Null snapshot that is at least as FRESH as the deletion intent -> the delete is genuinely honored.
+          // A stale null (snapshot captured before this newer intent) must NOT acknowledge it; it falls through
+          // to the re-send path below, which resolves against fresh server state.
+          if (loadSeedTomb(myId)?.op === tomb.op) clearSeedTomb(myId);
           try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }
         } else {
           try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }       // suppress — deletion still stands
@@ -457,9 +464,11 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
               if (rr.ok) clearSeedTomb(myId);                                   // confirmed
               else if (rr.status === 409) {                                     // a newer seed exists — adopt it
                 const body: any = await rr.json().catch(() => null);
-                if (ctxValid(ctx) && loadSeedTomb(myId)?.op === tomb.op) {
-                  if (body && body.hcpSeed) localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...body.hcpSeed, synced: true }));
-                  clearSeedTomb(myId);
+                // Only clear the intent if we successfully parsed AND wrote the newer seed; an unparseable
+                // conflict body or a failed reconciliation write keeps the tombstone for the next retry.
+                if (ctxValid(ctx) && loadSeedTomb(myId)?.op === tomb.op && body && body.hcpSeed) {
+                  try { localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...body.hcpSeed, synced: true })); clearSeedTomb(myId); }
+                  catch { /* failed write -> keep the tombstone */ }
                 }
               }
               // any other status: keep the tombstone and retry on the next sync

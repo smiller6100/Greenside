@@ -34,6 +34,7 @@ let onPush = null;                   // hook invoked DURING a round PUT (to simu
 let onHcp = null;                    // hook invoked DURING an hcp PUT
 let onHcpDelete = null;              // hook invoked DURING an hcp DELETE (concurrency / account-switch simulation)
 let failHcpDelete = false;           // when true, the hcp DELETE fails (simulates offline / server error)
+let conflictNoBody = false;          // when true, a 409 conflict omits hcpSeed (simulates an unparseable/empty conflict body)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const resJson = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 globalThis.fetch = async (url, opt = {}) => {
@@ -46,7 +47,8 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.includes("/api/account/hcp") && m === "PUT") {
     if (onHcp) { const h = onHcp; onHcp = null; await h(); }
     const s = (server[acct] ||= { rounds: {} });
-    s.hcpSeedRev = (typeof s.hcpSeedRev === "number" ? s.hcpSeedRev : 0) + 1;   // DURABLE counter, independent of the seed
+    const existingRev = s.hcpSeed && typeof s.hcpSeed.rev === "number" ? s.hcpSeed.rev : 0;
+    s.hcpSeedRev = Math.max((typeof s.hcpSeedRev === "number" ? s.hcpSeedRev : 0), existingRev) + 1;   // migration-safe durable counter
     s.hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered", rev: s.hcpSeedRev };
     return resJson(200, { ok: true, hcpSeed: s.hcpSeed });
   }
@@ -58,7 +60,7 @@ globalThis.fetch = async (url, opt = {}) => {
     const revParam = new URL(u, "http://x").searchParams.get("rev");
     const wantRev = (revParam != null && revParam.trim() !== "") ? Number(revParam) : null;
     if (typeof existing.rev === "number") {   // rev-bearing seed: require an exact matching rev (legacy-safe)
-      if (wantRev == null || !Number.isFinite(wantRev) || existing.rev !== wantRev) return resJson(409, { ok: false, error: "stale-rev", hcpSeed: existing });
+      if (wantRev == null || !Number.isFinite(wantRev) || existing.rev !== wantRev) return resJson(409, conflictNoBody ? { ok: false, error: "stale-rev" } : { ok: false, error: "stale-rev", hcpSeed: existing });
     }
     server[acct].hcpSeed = null; return resJson(200, { ok: true, hcpSeed: null });
   }
@@ -69,7 +71,7 @@ const realFetch = globalThis.fetch;   // the in-memory mock server; restore afte
 
 const setAcct = (id) => A.setAccount({ id, secret: "s-" + id, name: id });
 const rounds = () => JSON.parse(localStorage.getItem("gs:rounds") || "[]");
-const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; failStorageMatch = null; onHcpDelete = null; meRounds = () => []; store.clear(); };
+const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; failStorageMatch = null; onHcpDelete = null; conflictNoBody = false; meRounds = () => []; store.clear(); };
 
 async function run() {
   console.log("Package A — client correction behavior (real account.ts)");
@@ -377,7 +379,7 @@ async function run() {
   server["A"].hcpSeed = { index: 9.9, enteredAt: Date.now() + 1000, source: "entered", rev: 2 };  // newer seed on server
   const res = await A.removeHcpSeed();                       // local seed is still rev 1 -> sends ?rev=1
   ok(server["A"].hcpSeed && server["A"].hcpSeed.index === 9.9 && server["A"].hcpSeed.rev === 2, "REV: a stale (rev 1) delete does NOT wipe the newer (rev 2) server seed");
-  ok(res === "removed" && A.getHcpSeed() && A.getHcpSeed().index === 9.9, "REV: the client adopts the newer server seed instead of deleting it");
+  ok(res === "superseded" && A.getHcpSeed() && A.getHcpSeed().index === 9.9, "REV: a stale delete reports superseded (not removed) and adopts the newer server seed");
   ok(!localStorage.getItem("gs:seedtomb:A"), "REV: the stale deletion tombstone is dropped after reconciling");
 
   // Offline delete then server advances: syncDown's retry carries the revision; a newer server rev reconciles
@@ -412,8 +414,8 @@ async function run() {
   reset(); setAcct("A"); globalThis.fetch = realFetch;
   await A.setHcpSeed(8);
   onHcpDelete = async () => { server["A"].hcpSeedRev = 2; server["A"].hcpSeed = { index: 3, enteredAt: Date.now() + 10, source: "entered", rev: 2 }; };
-  await A.removeHcpSeed();
-  ok(server["A"].hcpSeed.index === 3 && A.getHcpSeed() && A.getHcpSeed().index === 3, "S2: a concurrent PUT during DELETE is preserved; the client adopts it");
+  const s2r = await A.removeHcpSeed();
+  ok(s2r === "superseded" && server["A"].hcpSeed.index === 3 && A.getHcpSeed() && A.getHcpSeed().index === 3, "S2: a concurrent PUT during DELETE is preserved; client reports superseded and adopts it");
 
   // (3) Missing / malformed revision on a rev-bearing seed is refused.
   reset(); setAcct("A"); globalThis.fetch = realFetch;
@@ -470,6 +472,45 @@ async function run() {
   server["A"].hcpSeed = { index: 4, enteredAt: Date.now() + 100, source: "entered", rev: 2 };  // device-1 re-enters
   await A.syncDown();
   ok(A.getHcpSeed() && A.getHcpSeed().index === 4, "S9: multi-device — a newer re-entry (rev 2) reconciles over a completed delete");
+
+  // ======= FOLLOW-UP CORRECTIONS (migration counter, stale-snapshot, superseded, unparseable conflict) =======
+
+  // (C1) Migration: a seed already carries rev 5 but the durable counter is behind/absent. A new PUT must take
+  //      max(counter, existingRev)+1 and NEVER reuse a previously issued revision.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  server["A"] = { rounds: {}, hcpSeed: { index: 18, enteredAt: Date.now(), source: "entered", rev: 5 } };  // counter absent
+  await A.setHcpSeed(19);
+  ok(server["A"].hcpSeed.rev === 6, "C1: a PUT migrates the counter to max(counter, existing rev)+1 (6, not a reuse)");
+
+  // (C2) Stale snapshot: a null /me snapshot captured BEFORE a newer deletion intent must NOT clear the
+  //      tombstone. Simulate by planting a tombstone whose timestamp is in the FUTURE relative to the snapshot,
+  //      with the server still holding the seed — syncDown must re-send (not clear) and resolve on fresh state.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(12);                                     // rev 1 on server + local
+  const t2 = { at: Date.now() + 60000, basis: Date.now(), rev: 1, op: "OP-FUTURE" };  // intent "newer" than any snapshot
+  localStorage.setItem("gs:seedtomb:A", JSON.stringify(t2));
+  localStorage.removeItem("gs:hcpSeed");                      // local suppressed (as removeHcpSeed would leave it)
+  // The server STILL holds the seed; a correct syncDown re-sends the compare-and-delete and clears on the ok ack.
+  await A.syncDown();
+  ok(!server["A"].hcpSeed && !localStorage.getItem("gs:seedtomb:A"), "C2: a newer deletion intent is resolved by a fresh re-send, not a stale snapshot");
+
+  // (C2b) The reverse: a FRESH null snapshot (tomb older than the snapshot) with the server already clear DOES
+  //       honor the deletion (clears the tombstone).
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  localStorage.setItem("gs:seedtomb:A", JSON.stringify({ at: Date.now() - 60000, basis: Date.now() - 60000, rev: 1, op: "OP-OLD" }));
+  // server has no seed for A; a fresh snapshot shows null -> delete honored
+  await A.syncDown();
+  ok(!localStorage.getItem("gs:seedtomb:A"), "C2b: a fresh null snapshot honors an older deletion intent (clears the tombstone)");
+
+  // (C4) Unparseable/empty conflict body: a 409 without a seed must NOT clear the pending intent.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(14);                                     // rev 1 local
+  server["A"].hcpSeed = { index: 6, enteredAt: Date.now() + 10, source: "entered", rev: 2 };  // server newer
+  conflictNoBody = true;                                      // the 409 omits hcpSeed
+  const c4 = await A.removeHcpSeed();
+  conflictNoBody = false;
+  ok(c4 === "pending", "C4: an unparseable/empty 409 conflict body reports pending, not removed");
+  ok(!!localStorage.getItem("gs:seedtomb:A"), "C4: the pending deletion intent is retained after an unparseable conflict");
 
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
