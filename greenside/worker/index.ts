@@ -1756,7 +1756,8 @@ export default {
     // Package A — set the entered handicap seed (follows the account across devices).
     if (path === "/api/account/hcp" && (request.method === "PUT" || request.method === "DELETE")) {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await a.stub.fetch("https://do/hcp", { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body: request.method === "DELETE" ? undefined : await request.text() });
+      // Forward the query string (e.g. ?rev=<n> on DELETE) so the DO can do a compare-and-delete.
+      const r = await a.stub.fetch("https://do/hcp" + (new URL(request.url).search || ""), { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body: request.method === "DELETE" ? undefined : await request.text() });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/cup" && (request.method === "PUT" || request.method === "DELETE")) {

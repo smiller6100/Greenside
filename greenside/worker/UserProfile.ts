@@ -170,14 +170,26 @@ export class UserProfile implements DurableObject {
       if (raw == null || (typeof raw !== "number" && typeof raw !== "string") || (typeof raw === "string" && raw.trim() === "")) return Response.json({ ok: false, error: "bad-index" });
       const idx = Number(raw);
       if (!Number.isFinite(idx) || idx < -10 || idx > 54) return Response.json({ ok: false, error: "bad-index" });
-      // B-05 — the server stamps the authoritative date/provenance; the client uses THIS, not a local date.
-      const seed = { index: Math.round(idx * 10) / 10, enteredAt: Date.now(), source: "entered" };
+      // B-05 — the server stamps the authoritative date/provenance AND a monotonic revision; the client uses
+      // THESE, not local values. rev makes deletion safe against delayed requests (compare-and-delete below).
+      const existing = (await this.ctx.storage.get<any>("hcpSeed")) || null;
+      const seed = { index: Math.round(idx * 10) / 10, enteredAt: Date.now(), source: "entered", rev: ((existing && typeof existing.rev === "number" ? existing.rev : 0) + 1) };
       await this.ctx.storage.put("hcpSeed", seed);
       return Response.json({ ok: true, hcpSeed: seed });
     }
-    // Explicit, validated starting-index REMOVAL: clear the stored seed authoritatively (a later syncDown
-    // sees hcpSeed:null and clears the local copy, so it never resurrects).
+    // Explicit starting-index REMOVAL, guarded by the authoritative revision. The client sends ?rev=<n> = the
+    // revision it intends to delete. We delete ONLY if that matches the stored revision; if a NEWER seed has
+    // replaced it (higher rev, e.g. re-entered on another device), we refuse with 409 and return the current
+    // seed so the client reconciles instead of wiping a newer value. A delayed/stale DELETE can't remove a
+    // newer seed. No stored seed → already gone (idempotent ok).
     if (path.endsWith("/hcp") && request.method === "DELETE") {
+      const existing = (await this.ctx.storage.get<any>("hcpSeed")) || null;
+      if (!existing) return Response.json({ ok: true, hcpSeed: null });
+      const revParam = url.searchParams.get("rev");               // absent (legacy/no-rev) -> unconditional delete
+      const wantRev = revParam != null ? Number(revParam) : NaN;
+      if (Number.isFinite(wantRev) && typeof existing.rev === "number" && existing.rev !== wantRev) {
+        return Response.json({ ok: false, error: "stale-rev", hcpSeed: existing }, { status: 409 });
+      }
       await this.ctx.storage.delete("hcpSeed");
       return Response.json({ ok: true, hcpSeed: null });
     }

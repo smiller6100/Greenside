@@ -48,9 +48,12 @@ function seedStashKey(id: string) { return "gs:seedstash:" + id; }
 // re-sent until the server clears it. A server seed NEWER than `basis` (re-entered on another device after
 // our delete) reconciles the tombstone away, so a legitimate re-entry still wins.
 function seedTombKey(id: string) { return "gs:seedtomb:" + id; }
-function loadSeedTomb(id: string): { at: number; basis: number } | null { try { return JSON.parse(localStorage.getItem(seedTombKey(id)) || "null"); } catch { return null; } }
-function setSeedTomb(id: string, basis: number) { try { localStorage.setItem(seedTombKey(id), JSON.stringify({ at: Date.now(), basis: basis || 0 })); } catch { /* */ } }
+function loadSeedTomb(id: string): { at: number; basis: number; rev: number | null } | null { try { return JSON.parse(localStorage.getItem(seedTombKey(id)) || "null"); } catch { return null; } }
+function setSeedTomb(id: string, basis: number, rev: number | null) { try { localStorage.setItem(seedTombKey(id), JSON.stringify({ at: Date.now(), basis: basis || 0, rev: (typeof rev === "number" ? rev : null) })); } catch { /* */ } }
 function clearSeedTomb(id: string) { try { localStorage.removeItem(seedTombKey(id)); } catch { /* */ } }
+// Clear the tombstone ONLY if it still refers to the revision we acted on — so a stale/delayed acknowledgment
+// can't clear a newer pending deletion intent recorded since.
+function clearSeedTombIfRev(id: string, rev: number | null) { const t = loadSeedTomb(id); if (t && (t.rev == null || rev == null || t.rev === rev)) clearSeedTomb(id); }
 export function clearAccount() {
   const a = getAccount();
   try {
@@ -81,7 +84,7 @@ export function clearAccount() {
 
 // Package A — the entered handicap SEED (the golfer's current GHIN/index as a starting reference), kept
 // DISTINCT from the evolving GSS estimate. Stored locally and synced to the account so it follows devices.
-export type HcpSeed = { index: number; enteredAt: number; source: string; synced?: boolean };
+export type HcpSeed = { index: number; enteredAt: number; source: string; synced?: boolean; rev?: number };
 export function getHcpSeed(): HcpSeed | null {
   try { return JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { return null; }
 }
@@ -127,15 +130,27 @@ export async function removeHcpSeed(): Promise<boolean> {
   const ctx = opCtx();
   const cur = getHcpSeed();
   const basis = cur && isFinite(cur.enteredAt as any) ? (cur.enteredAt as number) : Date.now();
-  try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }
-  if (!ctx) { try { const a = getAccount(); if (a) localStorage.removeItem(seedStashKey(a.id)); } catch { /* */ } return true; }
-  try { localStorage.removeItem(seedStashKey(ctx.id)); } catch { /* */ }
-  setSeedTomb(ctx.id, basis);                    // record intent FIRST, so a crash/offline can't lose the deletion
+  const rev = cur && typeof cur.rev === "number" ? cur.rev : null;   // the authoritative revision we intend to delete
+  if (!ctx) { try { localStorage.removeItem("gs:hcpSeed"); const a = getAccount(); if (a) localStorage.removeItem(seedStashKey(a.id)); } catch { /* */ } return true; }
+  // Persist the deletion INTENT (tombstone, carrying the revision) BEFORE clearing local data, so a crash or
+  // offline moment between the two can never lose the deletion.
+  setSeedTomb(ctx.id, basis, rev);
+  try { localStorage.removeItem("gs:hcpSeed"); localStorage.removeItem(seedStashKey(ctx.id)); } catch { /* */ }
   try {
-    const r = await fetch("/api/account/hcp", { method: "DELETE", headers: headersFor(ctx) });
-    if (ctxValid(ctx) && r.ok) { clearSeedTomb(ctx.id); return true; }  // confirmed — nothing left to suppress/retry
-    return false;                                // keep the tombstone; syncDown suppresses + retries
-  } catch { return false; }                      // offline: tombstone persists and reconciles on next sync
+    const q = rev != null ? ("?rev=" + rev) : "";   // compare-and-delete: server deletes only this revision
+    const r = await fetch("/api/account/hcp" + q, { method: "DELETE", headers: headersFor(ctx) });
+    if (!ctxValid(ctx)) return false;
+    if (r.ok) { clearSeedTombIfRev(ctx.id, rev); return true; }       // confirmed delete of the intended revision
+    if (r.status === 409) {
+      // A NEWER seed replaced the one we deleted (set on another device). Adopt it and drop the stale
+      // tombstone — the delayed deletion must NOT wipe the newer value.
+      const body: any = await r.json().catch(() => null);
+      if (body && body.hcpSeed) { try { localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...body.hcpSeed, synced: true })); } catch { /* */ } }
+      clearSeedTombIfRev(ctx.id, rev);
+      return true;                                                   // resolved: the newer seed stands, nothing pending
+    }
+    return false;                                                    // other failure: keep the tombstone; syncDown retries
+  } catch { return false; }                                          // offline: tombstone persists and reconciles on next sync
 }
 // Count of untagged guest CASUAL rounds this device could associate with the current account (for the
 // explicit migration prompt). 0 when signed out.
@@ -404,12 +419,16 @@ export async function syncDown(): Promise<{ name: string; friends: any[]; prefs?
     try {
       const tomb = loadSeedTomb(myId);
       if (tomb) {
-        if (d.hcpSeed && (d.hcpSeed.enteredAt || 0) > (tomb.basis || 0)) {
+        // "Newer than the tombstone" is judged by the authoritative revision when both have one, else by the
+        // server-stamped enteredAt. A newer server seed (re-entered elsewhere) reconciles the deletion away.
+        const srvRev = d.hcpSeed && typeof d.hcpSeed.rev === "number" ? d.hcpSeed.rev : null;
+        const newer = !!d.hcpSeed && ((srvRev != null && tomb.rev != null) ? srvRev > tomb.rev : (d.hcpSeed.enteredAt || 0) > (tomb.basis || 0));
+        if (newer) {
           clearSeedTomb(myId);                                                 // re-entered elsewhere — honor it
           localStorage.setItem("gs:hcpSeed", JSON.stringify({ ...d.hcpSeed, synced: true }));
         } else {
           try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ }       // suppress — deletion still stands
-          if (d.hcpSeed) fetch("/api/account/hcp", { method: "DELETE", headers: headersFor(ctx) }).catch(() => {});  // retry
+          if (d.hcpSeed) { const q = tomb.rev != null ? ("?rev=" + tomb.rev) : ""; fetch("/api/account/hcp" + q, { method: "DELETE", headers: headersFor(ctx) }).catch(() => {}); }  // retry (compare-and-delete)
           else clearSeedTomb(myId);                                            // server already clear — delete honored
         }
       } else {
