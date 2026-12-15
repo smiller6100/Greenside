@@ -63,6 +63,20 @@ export default function Home() {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
   const [mode, setMode] = useState<"create" | "quick" | "join">("create");
   const [menuOpen, setMenuOpen] = useState(false);
+  // Lock background scroll while the drawer overlay is open (iOS-safe). The scroller here is the document
+  // element, so overflow:hidden on it would reset scroll to 0; instead pin the body at its current offset and
+  // restore the exact scroll position on close. Non-sticky content stays visually put; nothing is pushed.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const b = document.body;
+    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width };
+    b.style.position = "fixed"; b.style.top = `-${y}px`; b.style.left = "0"; b.style.right = "0"; b.style.width = "100%";
+    return () => {
+      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width;
+      window.scrollTo(0, y);
+    };
+  }, [menuOpen]);
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
   // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
@@ -696,14 +710,7 @@ export default function Home() {
         <header className="gs-topbar">
           <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
           <div className="gs-brand" aria-label="GS2 — Green Side Strokes">
-            <svg className="gs2mark" viewBox="0 0 118 34" role="img" aria-label="GS2">
-              <path d="M5 27 Q58 13 112 21" stroke="#c4f34b" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity=".92" />
-              <line x1="97" y1="4" x2="97" y2="19" stroke="#eef3ee" strokeWidth="1.8" strokeLinecap="round" />
-              <path d="M97 4 L108 7.5 L97 11 Z" fill="#f4ce46" />
-              <text x="1" y="26" fontFamily="var(--font-display)" fontSize="27" fontWeight="800" fontStyle="italic" letterSpacing="-1.5">
-                <tspan fill="#ffffff">GS</tspan><tspan fill="#c4f34b">2</tspan>
-              </text>
-            </svg>
+            <img className="gs2mark" src="/gs2-logo.png" width="2144" height="724" alt="GS2" decoding="async" />
           </div>
           <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
         </header>
