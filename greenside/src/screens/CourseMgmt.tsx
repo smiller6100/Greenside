@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { useScrollLock, useDrawerA11y } from "../lib/useScrollLock";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
@@ -116,21 +117,9 @@ export default function CourseMgmt() {
   const acct = getAccount();
   const [section, setSection] = useState<Section>("overview");
   const [drawer, setDrawer] = useState(false);
-  // Lock background scroll while the mobile nav drawer overlay is open (iOS-safe body-pin; exact scroll
-  // position restored on close) — identical behavior to the everyday-golf drawer.
-  useEffect(() => {
-    if (!drawer) return;
-    const y = window.scrollY || document.documentElement.scrollTop || 0;
-    const sbw = window.innerWidth - document.documentElement.clientWidth;   // compensate a classic scrollbar
-    const b = document.body;
-    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width, pr: b.style.paddingRight };
-    b.style.position = "fixed"; b.style.top = `-${y}px`; b.style.left = "0"; b.style.right = "0"; b.style.width = "100%";
-    if (sbw > 0) b.style.paddingRight = `${sbw}px`;
-    return () => {
-      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width; b.style.paddingRight = prev.pr;
-      window.scrollTo(0, y);
-    };
-  }, [drawer]);
+  const cmSideRef = useRef<HTMLElement>(null);
+  useScrollLock(drawer);   // shared iOS-safe background scroll lock (same as the everyday-golf drawer)
+  useDrawerA11y(drawer, () => setDrawer(false), cmSideRef);   // Escape-to-close + focus restoration
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
@@ -598,7 +587,7 @@ export default function CourseMgmt() {
     <div className={"cm" + (drawer ? " cm-open" : "")}>
       <div className="cm-drawer-back" onClick={() => setDrawer(false)} />
       <div className="cm-shell">
-        <aside className="cm-side">
+        <aside className="cm-side" role={drawer ? "dialog" : "navigation"} aria-modal={drawer ? true : undefined} aria-label="Course management menu" tabIndex={-1} ref={cmSideRef}>
           <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
             <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
           <div className="cm-nav">

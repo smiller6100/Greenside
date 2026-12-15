@@ -120,6 +120,9 @@
   --ivory-grad: var(--ivory); --ivory-elev: 0 0 0 1px rgba(255,255,255,.09); --ivory-line: rgba(255,255,255,.14);
   --ivory-accent: var(--pine);
   --brand-soft: #232b25;
+  /* Battery Saver: the nav drawer drops its gradient + glow for a flat solid fill and a hairline edge
+     (no GPU-heavy gradients/shadows during a round). Slide/press animations are already disabled above. */
+  --drawer-surface: #0c241a; --drawer-shadow: 0 0 0 1px rgba(255,255,255,.08);
   /* Battery Saver: solid overlays, NO blur (avoid GPU-intensive rendering during rounds). */
   --map-overlay: #0b0f0c; --map-overlay-2: #141a16;
   --map-overlay-text: #eef3ee; --map-overlay-line: rgba(255,255,255,.14);
