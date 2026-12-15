@@ -15,9 +15,10 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); 
 
 // ---- browser shim ----
 let store = new Map();
+let failStorageMatch = null;   // when set to a substring, localStorage.setItem throws for matching keys (storage failure)
 globalThis.localStorage = {
   getItem: (k) => (store.has(k) ? store.get(k) : null),
-  setItem: (k, v) => store.set(k, String(v)),
+  setItem: (k, v) => { if (failStorageMatch && String(k).includes(failStorageMatch)) throw new Error("QuotaExceeded"); store.set(k, String(v)); },
   removeItem: (k) => store.delete(k),
   clear: () => store.clear(),
 };
@@ -31,6 +32,7 @@ let meRounds = () => [];             // what /me returns for the current account
 let meDelay = 0;                     // artificial /me latency (ms) to force out-of-order responses
 let onPush = null;                   // hook invoked DURING a round PUT (to simulate a mid-flight account switch)
 let onHcp = null;                    // hook invoked DURING an hcp PUT
+let onHcpDelete = null;              // hook invoked DURING an hcp DELETE (concurrency / account-switch simulation)
 let failHcpDelete = false;           // when true, the hcp DELETE fails (simulates offline / server error)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const resJson = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
@@ -41,14 +43,23 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.includes("/api/account/me")) { if (meDelay) await sleep(meDelay); return resJson(200, { ok: true, name: "T", friends: [], rounds: meRounds(acct), testRounds: [], cups: [], hcpSeed: server[acct]?.hcpSeed || null }); }
   if (u.includes("/api/account/round") && m === "PUT") { if (onPush) { const h = onPush; onPush = null; await h(); } if (deferPush) return resJson(503, { ok: false, error: "defer", retryable: true }); if (failPush) return resJson(200, { ok: false }); (server[acct] ||= { rounds: {} }).rounds[body.code] = body; return resJson(200, { ok: true }); }
   if (u.includes("/api/account/round") && m === "DELETE") { if (server[acct]) delete server[acct].rounds[body.code]; (server[acct] ||= { rounds: {} }).lastDelete = body.code; return resJson(200, { ok: true }); }
-  if (u.includes("/api/account/hcp") && m === "PUT") { if (onHcp) { const h = onHcp; onHcp = null; await h(); } const prev = server[acct]?.hcpSeed; (server[acct] ||= { rounds: {} }).hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered", rev: ((prev && typeof prev.rev === "number" ? prev.rev : 0) + 1) }; return resJson(200, { ok: true, hcpSeed: server[acct].hcpSeed }); }
+  if (u.includes("/api/account/hcp") && m === "PUT") {
+    if (onHcp) { const h = onHcp; onHcp = null; await h(); }
+    const s = (server[acct] ||= { rounds: {} });
+    s.hcpSeedRev = (typeof s.hcpSeedRev === "number" ? s.hcpSeedRev : 0) + 1;   // DURABLE counter, independent of the seed
+    s.hcpSeed = { index: body.index, enteredAt: Date.now(), source: "entered", rev: s.hcpSeedRev };
+    return resJson(200, { ok: true, hcpSeed: s.hcpSeed });
+  }
   if (u.includes("/api/account/hcp") && m === "DELETE") {
+    if (onHcpDelete) { const h = onHcpDelete; onHcpDelete = null; await h(); }
     if (failHcpDelete) return resJson(503, { ok: false });
     const existing = server[acct]?.hcpSeed;
     if (!existing) return resJson(200, { ok: true, hcpSeed: null });
     const revParam = new URL(u, "http://x").searchParams.get("rev");
-    const wantRev = revParam != null ? Number(revParam) : NaN;
-    if (Number.isFinite(wantRev) && typeof existing.rev === "number" && existing.rev !== wantRev) return resJson(409, { ok: false, error: "stale-rev", hcpSeed: existing });  // compare-and-delete: refuse a stale/delayed delete
+    const wantRev = (revParam != null && revParam.trim() !== "") ? Number(revParam) : null;
+    if (typeof existing.rev === "number") {   // rev-bearing seed: require an exact matching rev (legacy-safe)
+      if (wantRev == null || !Number.isFinite(wantRev) || existing.rev !== wantRev) return resJson(409, { ok: false, error: "stale-rev", hcpSeed: existing });
+    }
     server[acct].hcpSeed = null; return resJson(200, { ok: true, hcpSeed: null });
   }
   if (u.includes("/api/account/cup")) return resJson(200, { ok: true });
@@ -58,7 +69,7 @@ const realFetch = globalThis.fetch;   // the in-memory mock server; restore afte
 
 const setAcct = (id) => A.setAccount({ id, secret: "s-" + id, name: id });
 const rounds = () => JSON.parse(localStorage.getItem("gs:rounds") || "[]");
-const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; meRounds = () => []; store.clear(); };
+const reset = () => { store = new Map(); globalThis.localStorage.clear || (store = new Map()); server = {}; failPush = false; failHcpDelete = false; failStorageMatch = null; onHcpDelete = null; meRounds = () => []; store.clear(); };
 
 async function run() {
   console.log("Package A — client correction behavior (real account.ts)");
@@ -279,7 +290,7 @@ async function run() {
   await A.setHcpSeed(12.4);
   ok(A.getHcpSeed() && A.getHcpSeed().index === 12.4 && server["A"].hcpSeed, "SR: a seed is set locally and on the server");
   let rm = await A.removeHcpSeed();
-  ok(rm === true, "SR: a confirmed removal reports success");
+  ok(rm === "removed", "SR: a confirmed removal reports success");
   ok(!A.getHcpSeed(), "SR: a confirmed removal clears the local seed");
   ok(!server["A"].hcpSeed, "SR: a confirmed removal clears the server seed");
   ok(!localStorage.getItem("gs:seedtomb:A"), "SR: a confirmed removal leaves no pending tombstone");
@@ -293,7 +304,7 @@ async function run() {
   await A.setHcpSeed(8.1);
   failHcpDelete = true;
   rm = await A.removeHcpSeed();
-  ok(rm === false, "SR: an unconfirmed (offline) removal is NOT reported as synchronized");
+  ok(rm === "pending", "SR: an unconfirmed (offline) removal is reported pending, NOT synchronized");
   ok(!A.getHcpSeed(), "SR: an offline removal still clears the local seed immediately");
   ok(!!localStorage.getItem("gs:seedtomb:A"), "SR: an offline removal records a durable deletion tombstone");
   ok(!!server["A"].hcpSeed, "SR: the server still holds the seed after a failed delete (nothing lost)");
@@ -355,7 +366,7 @@ async function run() {
   await A.setHcpSeed(11.0);
   ok(server["A"].hcpSeed.rev === 2 && A.getHcpSeed().rev === 2, "REV: a re-save bumps the revision (rev 2)");
   const okDel = await A.removeHcpSeed();
-  ok(okDel === true && !A.getHcpSeed() && !server["A"].hcpSeed, "REV: a confirmed delete of the current revision clears both sides");
+  ok(okDel === "removed" && !A.getHcpSeed() && !server["A"].hcpSeed, "REV: a confirmed delete of the current revision clears both sides");
 
   // STALE/DELAYED delete must not remove a NEWER seed. Simulate: a device holds rev 1, but the server has
   // advanced to rev 2 (re-entered elsewhere). The device's delete carries rev 1 -> server refuses (409) and
@@ -366,7 +377,7 @@ async function run() {
   server["A"].hcpSeed = { index: 9.9, enteredAt: Date.now() + 1000, source: "entered", rev: 2 };  // newer seed on server
   const res = await A.removeHcpSeed();                       // local seed is still rev 1 -> sends ?rev=1
   ok(server["A"].hcpSeed && server["A"].hcpSeed.index === 9.9 && server["A"].hcpSeed.rev === 2, "REV: a stale (rev 1) delete does NOT wipe the newer (rev 2) server seed");
-  ok(res === true && A.getHcpSeed() && A.getHcpSeed().index === 9.9, "REV: the client adopts the newer server seed instead of deleting it");
+  ok(res === "removed" && A.getHcpSeed() && A.getHcpSeed().index === 9.9, "REV: the client adopts the newer server seed instead of deleting it");
   ok(!localStorage.getItem("gs:seedtomb:A"), "REV: the stale deletion tombstone is dropped after reconciling");
 
   // Offline delete then server advances: syncDown's retry carries the revision; a newer server rev reconciles
@@ -382,6 +393,83 @@ async function run() {
   await A.syncDown();
   ok(A.getHcpSeed() && A.getHcpSeed().index === 5.5, "REV: syncDown reconciles a newer server revision over a stale pending delete");
   ok(!localStorage.getItem("gs:seedtomb:A"), "REV: the stale tombstone is cleared once the newer revision is adopted");
+
+  // ================= REQUIRED REGRESSION SCENARIOS (server-validated revision deletion) =================
+  const H = { "x-account-id": "A", "x-account-secret": "s-A", "content-type": "application/json" };
+
+  // (1) PUT -> DELETE -> PUT -> delayed ORIGINAL delete. The stale delete must not remove the newer seed.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(10);
+  const s1rev1 = A.getHcpSeed().rev;
+  await A.removeHcpSeed();                                   // delete rev 1 (confirmed)
+  await A.setHcpSeed(12);                                    // rev 2 (durable counter: never reuses rev 1)
+  ok(A.getHcpSeed().rev > s1rev1, "S1: a re-PUT after delete gets a HIGHER revision (durable counter, no reuse)");
+  const s1del = await realFetch("/api/account/hcp?rev=" + s1rev1, { method: "DELETE", headers: H });
+  ok(s1del.status === 409 && server["A"].hcpSeed && server["A"].hcpSeed.index === 12, "S1: the delayed original (rev 1) delete is refused; the newer seed survives");
+
+  // (2) Concurrent PUT and DELETE: a PUT lands WHILE the delete is in flight; the stale delete is refused and
+  //     the client adopts the newer seed.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(8);
+  onHcpDelete = async () => { server["A"].hcpSeedRev = 2; server["A"].hcpSeed = { index: 3, enteredAt: Date.now() + 10, source: "entered", rev: 2 }; };
+  await A.removeHcpSeed();
+  ok(server["A"].hcpSeed.index === 3 && A.getHcpSeed() && A.getHcpSeed().index === 3, "S2: a concurrent PUT during DELETE is preserved; the client adopts it");
+
+  // (3) Missing / malformed revision on a rev-bearing seed is refused.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(20);
+  ok((await realFetch("/api/account/hcp", { method: "DELETE", headers: H })).status === 409 && server["A"].hcpSeed, "S3: a no-rev DELETE of a rev-bearing seed is refused");
+  ok((await realFetch("/api/account/hcp?rev=abc", { method: "DELETE", headers: H })).status === 409 && server["A"].hcpSeed, "S3: a malformed-rev DELETE is refused");
+
+  // (4) Legacy client compatibility: a legacy seed WITHOUT a rev accepts an unconditional no-rev delete.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  server["A"] = { rounds: {}, hcpSeed: { index: 15, enteredAt: Date.now(), source: "entered" } };  // legacy (no rev)
+  ok((await realFetch("/api/account/hcp", { method: "DELETE", headers: H })).status === 200 && !server["A"].hcpSeed, "S4: a legacy no-rev seed is deletable by a no-rev request");
+
+  // (5) Local storage failure: the intent can't be persisted -> "failed", local data NOT cleared.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(11);
+  failStorageMatch = "seedtomb";
+  const s5 = await A.removeHcpSeed();
+  failStorageMatch = null;
+  ok(s5 === "failed", "S5: removal reports 'failed' when the deletion intent can't be persisted");
+  ok(A.getHcpSeed() && A.getHcpSeed().index === 11, "S5: the local seed is NOT cleared on an unpersisted intent");
+
+  // (6) Offline deletion then re-entry: re-entry cancels the pending deletion; the new seed wins.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(9); failHcpDelete = true;
+  await A.removeHcpSeed();
+  ok(!!localStorage.getItem("gs:seedtomb:A"), "S6: offline delete leaves a tombstone");
+  failHcpDelete = false;
+  await A.setHcpSeed(13);
+  ok(!localStorage.getItem("gs:seedtomb:A"), "S6: re-entry clears the pending-deletion tombstone");
+  await A.syncDown();
+  ok(A.getHcpSeed() && A.getHcpSeed().index === 13, "S6: the re-entered seed survives sync (not suppressed)");
+
+  // (7) Stale acknowledgment after a NEWER operation: op1's late ack must not clear op2's tombstone.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(7);
+  onHcpDelete = async () => { localStorage.setItem("gs:seedtomb:A", JSON.stringify({ at: Date.now(), basis: Date.now(), rev: 1, op: "OP-NEWER" })); };  // a newer op replaces the tombstone mid-flight
+  await A.removeHcpSeed();                                   // op1 confirms, tries clearSeedTombIfOp(op1)
+  const s7 = localStorage.getItem("gs:seedtomb:A");
+  ok(!!s7 && JSON.parse(s7).op === "OP-NEWER", "S7: a stale ack (op1) does NOT clear a newer operation's tombstone");
+
+  // (8) Account A -> B -> A during response parsing: a stale response must not mutate the wrong account.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(14);
+  onHcpDelete = async () => { setAcct("B"); };              // switch to B mid-delete
+  const s8 = await A.removeHcpSeed();
+  ok(s8 === "pending", "S8: a delete whose account switched mid-flight reports 'pending', not removed");
+  setAcct("A");
+  ok(!!localStorage.getItem("gs:seedtomb:A"), "S8: A's deletion tombstone is retained for A's own next sync");
+
+  // (9) Multiple-device sync: device 2 deletes (rev 1); device 1 later re-enters (rev 2) -> rev 2 wins on sync.
+  reset(); setAcct("A"); globalThis.fetch = realFetch;
+  await A.setHcpSeed(10);
+  await A.removeHcpSeed();                                   // device-2 deletes rev 1
+  server["A"].hcpSeed = { index: 4, enteredAt: Date.now() + 100, source: "entered", rev: 2 };  // device-1 re-enters
+  await A.syncDown();
+  ok(A.getHcpSeed() && A.getHcpSeed().index === 4, "S9: multi-device — a newer re-entry (rev 2) reconciles over a completed delete");
 
   console.log(`Package A client: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

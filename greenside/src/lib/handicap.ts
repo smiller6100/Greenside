@@ -142,9 +142,9 @@ export function useHandicap(env: Env = "prod") {
   // clear the new account's displayed seed.
   const removeSeed = async () => {
     const myGen = gen.current;
-    const ok = await removeHcpSeed();
+    const result = await removeHcpSeed();   // "removed" | "pending" | "failed"
     if (mounted.current && gen.current === myGen) setSeedState(getHcpSeed());
-    return ok;
+    return result;
   };
   const refresh = () => setDataRev((v) => v + 1);
   return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, removeSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };

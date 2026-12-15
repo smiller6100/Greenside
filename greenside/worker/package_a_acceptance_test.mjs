@@ -61,10 +61,19 @@ async function run() {
   ok((await J(await put("/api/account/hcp", A, { index: "" }))).ok === false, "B-05: an empty index is rejected server-side");
   ok((await me(A)).hcpSeed?.index === 12.4, "B-05: a rejected payload leaves the prior seed intact (not zeroed)");
   // §5 — explicit, synchronized starting-index REMOVAL (done last so the seed is present for the checks above).
-  const rm = await J(await del("/api/account/hcp", A));
-  ok(rm.ok && rm.hcpSeed === null, "seed-removal: DELETE clears the seed and returns hcpSeed:null");
+  // A rev-bearing seed requires the matching revision to delete (legacy-safe compare-and-delete).
+  const curRev = (await me(A)).hcpSeed?.rev;
+  ok(typeof curRev === "number", "seed-removal: the stored seed carries a server revision");
+  ok((await J(await del("/api/account/hcp", A))).ok === false, "seed-removal: a no-rev DELETE of a rev-bearing seed is refused (no unconditional bypass)");
+  ok((await me(A)).hcpSeed?.index === 12.4, "seed-removal: the refused no-rev DELETE left the seed intact");
+  const rm = await J(await del("/api/account/hcp?rev=" + curRev, A));
+  ok(rm.ok && rm.hcpSeed === null, "seed-removal: DELETE with the matching revision clears the seed and returns hcpSeed:null");
   ok(!(await me(A)).hcpSeed, "seed-removal: the seed is gone from the account (won't resurrect on sync)");
   ok((await J(await del("/api/account/hcp", A))).ok === true, "seed-removal: removing an already-empty seed is a safe no-op");
+  // Durable revision: after deletion, a fresh PUT must NOT reuse an earlier revision.
+  const re = await J(await put("/api/account/hcp", A, { index: 7.2 }));
+  ok(re.ok && typeof re.hcpSeed.rev === "number" && re.hcpSeed.rev > curRev, "seed-removal: a re-saved seed gets a HIGHER revision (no reuse after delete)");
+  await J(await del("/api/account/hcp?rev=" + re.hcpSeed.rev, A));  // clean up so later assertions see no seed
 
   // B-02 — server-side authority/ordering at the persistence boundary.
   const S = await mkAccount("Sol");

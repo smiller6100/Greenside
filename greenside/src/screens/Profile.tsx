@@ -29,9 +29,15 @@ export default function Profile() {
   const [confirmRemoveSeed, setConfirmRemoveSeed] = useState(false);
   const doRemoveSeed = async () => {
     setSeedBusy(true); setSeedErr("");
-    const ok = await removeSeed();
-    setSeedBusy(false); setConfirmRemoveSeed(false); setEditingSeed(false);
-    if (!ok) setSeedErr("Removed on this device — will sync when back online.");
+    const result = await removeSeed();
+    setSeedBusy(false);
+    if (result === "failed") {
+      // The deletion intent couldn't be persisted — the seed is NOT removed. Keep the editor open and say so.
+      setSeedErr("Couldn't remove your starting index — please try again.");
+      return;
+    }
+    setConfirmRemoveSeed(false); setEditingSeed(false);
+    if (result === "pending") setSeedErr("Removed on this device — will sync when back online.");
   };
   // Golf preferences destination: the distance unit used for My Bag (gs:bagunit) via the shared prefs store.
   const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
