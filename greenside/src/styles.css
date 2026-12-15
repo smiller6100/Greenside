@@ -38,6 +38,14 @@
   --elev-1: 0 2px 6px rgba(6,46,36,.12);
   --elev-2: 0 8px 22px rgba(6,46,36,.16);
   --elev-top: inset 0 1px 0 rgba(255,255,255,.6);
+  /* Map overlays sit on SATELLITE PHOTOS — always high-contrast dark glass + light text,
+     independent of the content theme, so yardages stay readable on grass/sand/water. */
+  --map-overlay: rgba(16,24,18,.90);
+  --map-overlay-2: rgba(20,40,25,.82);
+  --map-overlay-text: #ffffff;
+  --map-overlay-line: rgba(255,255,255,.12);
+  --map-overlay-blur: blur(8px);
+  --map-select: #ffd60a;        /* flag-yellow target highlight */
 }
 /* DAYLIGHT — outdoor sunlight: light neutral frame, dark-green text, strong
    contrast, solid CTA (lime glare is hard to read in direct sun). */
@@ -52,6 +60,10 @@
   --focus: #0b3f28;
   --elev-1: 0 1px 3px rgba(6,46,36,.2); --elev-2: 0 3px 10px rgba(6,46,36,.24);
   --elev-top: none;
+  /* Daylight: more opaque overlays + lighter blur for direct-sun readability. */
+  --map-overlay: rgba(10,16,11,.95); --map-overlay-2: rgba(14,28,17,.92);
+  --map-overlay-text: #ffffff; --map-overlay-line: rgba(255,255,255,.16);
+  --map-overlay-blur: blur(3px); --map-select: #ffd60a;
 }
 /* BATTERY SAVER — near-black, high contrast, no gradients/imagery/animation.
    Appearance only; never changes GPS or scoring behaviour. */
@@ -67,6 +79,10 @@
   --under: #39d07e; --over: #ff6a57; --even: #d8b15a;
   --focus: #a3e635;
   --elev-1: none; --elev-2: 0 0 0 1px rgba(255,255,255,.06); --elev-top: none;
+  /* Battery Saver: solid overlays, NO blur (avoid GPU-intensive rendering during rounds). */
+  --map-overlay: #0b0f0c; --map-overlay-2: #141a16;
+  --map-overlay-text: #eef3ee; --map-overlay-line: rgba(255,255,255,.14);
+  --map-overlay-blur: none; --map-select: #ffe14d;
 }
 /* Visible keyboard focus everywhere (a11y). */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
@@ -1317,7 +1333,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   background: rgba(20,30,22,0.74); backdrop-filter: blur(4px); color: #fff;
   border-radius: 10px; padding: 5px 11px;
 }
-.glmap-tgt b { color: #ffd60a; font-size: 16px; font-weight: 700; }
+.glmap-tgt b { color: var(--map-select); font-size: 16px; font-weight: 700; }
 .glmap-tgt small { opacity: 0.8; font-size: 11px; }
 .gl-me { width: 16px; height: 16px; border-radius: 50%; background: #2d9cff; border: 2.5px solid #fff; box-shadow: 0 0 0 4px rgba(45,156,255,0.3); }
 
@@ -1341,7 +1357,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .spin.xs { width: 15px; height: 15px; border-width: 2px; border-color: rgba(255,255,255,0.3); border-top-color: #fff; }
 
 /* On-demand stats sheet — anchored over the map's bottom-left, never reflows the satellite view. */
-.glmap-stats { position: absolute; left: 8px; bottom: 10px; z-index: 5; width: max-content; max-width: 72%; background: rgba(16,24,18,0.93); backdrop-filter: blur(8px); color: #fff; border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,0.42); padding: 9px 11px; display: flex; flex-direction: column; gap: 9px; }
+.glmap-stats { position: absolute; left: 8px; bottom: 10px; z-index: 5; width: max-content; max-width: 72%; background: var(--map-overlay); backdrop-filter: var(--map-overlay-blur); color: var(--map-overlay-text); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,0.42); padding: 9px 11px; display: flex; flex-direction: column; gap: 9px; }
 .gst-hd { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,255,255,0.7); }
 .gst-x { width: 24px; height: 24px; border: none; background: rgba(255,255,255,0.1); color: #fff; border-radius: 7px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: 0 0 auto; }
 .gst-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
@@ -2416,7 +2432,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* B5 — suggested club chip on the satellite hole view */
 .gl-club { position:absolute; left:50%; transform:translateX(-50%); bottom:14px; z-index:5; }
-.gl-club-chip { display:flex; align-items:center; gap:8px; background:rgba(20,40,25,.82); color:#fff; border:0;
+.gl-club-chip { display:flex; align-items:center; gap:8px; background:var(--map-overlay-2); color:var(--map-overlay-text); border:0;
   border-radius:999px; padding:7px 14px; font-size:14px; cursor:pointer; backdrop-filter:blur(3px); box-shadow:0 2px 8px rgba(0,0,0,.3); }
 .gl-club.approx .gl-club-chip { background:rgba(120,80,20,.85); }
 .glc-name { font-weight:700; }
@@ -2549,7 +2565,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* §4 — on-map gear menu (keeps all secondary controls off the page, no scroll) */
 .glmap-gear { position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); right:10px; z-index:6; }
-.glmap-gearbtn { width:38px; height:38px; border-radius:11px; border:0; background:rgba(16,24,18,0.82); backdrop-filter:blur(7px); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.3); }
+.glmap-gearbtn { width:38px; height:38px; border-radius:11px; border:0; background:var(--map-overlay); backdrop-filter:var(--map-overlay-blur); color:var(--map-overlay-text); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.3); }
 .glmap-gearback { position:fixed; inset:0; z-index:7; }
 .glmap-menu { position:absolute; top:44px; right:0; z-index:8; min-width:210px; max-width:min(78vw,260px);
   background:rgba(20,30,23,0.97); backdrop-filter:blur(10px); border-radius:14px; padding:6px; display:flex; flex-direction:column; gap:2px;
@@ -2558,7 +2574,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   border:0 !important; background:transparent !important; color:#dceae1 !important; font:inherit; font-size:14px !important; font-weight:600 !important;
   text-align:left; padding:11px 12px !important; border-radius:9px !important; cursor:pointer; text-decoration:none; justify-content:flex-start !important; }
 .glmap-menu button:hover, .glmap-menu a:hover, .glmenu-item:hover { background:rgba(255,255,255,0.08) !important; color:#fff !important; }
-.glmap-menu button.on { color:#ffd60a !important; }
+.glmap-menu button.on { color:var(--map-select) !important; }
 .glmap-menu button svg, .glmenu-item svg { flex:0 0 16px; color:#9ebfab; }
 
 /* §4 — satellite overlays (keep everything on the map; no page scroll) */
