@@ -1,0 +1,57 @@
+import { useEffect, RefObject } from "react";
+
+// Shared keyboard/focus behavior for an overlay drawer: when it opens, move focus into the panel; Escape
+// closes it; and on close, focus is restored to whatever was focused before (the trigger). One implementation
+// for every nav drawer so accessibility behaves identically. `panel` is the drawer panel element.
+export function useDrawerA11y(active: boolean, onClose: () => void, panel: RefObject<HTMLElement>): void {
+  useEffect(() => {
+    if (!active) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const el = panel.current;
+    // Focus the first focusable control in the panel, else the panel itself.
+    const focusable = el?.querySelector<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    (focusable || el)?.focus?.();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      // Restore focus to the trigger if it's still in the document.
+      if (prevFocus && document.contains(prevFocus)) prevFocus.focus?.();
+    };
+  }, [active, onClose, panel]);
+}
+
+// Shared background-scroll lock for overlay drawers/modals. One implementation used by every nav drawer so
+// the behavior is identical everywhere. iOS-safe: the scroller here is the document element, so overflow:hidden
+// on it would reset scroll to 0; instead we pin the body at its current offset (compensating a classic
+// scrollbar's width so nothing reflows) and restore the EXACT scroll position on release. Non-sticky content
+// stays visually put; nothing is pushed.
+export function useScrollLock(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const sbw = window.innerWidth - document.documentElement.clientWidth;
+    const b = document.body;
+    const prev = {
+      position: b.style.position, top: b.style.top, left: b.style.left,
+      right: b.style.right, width: b.style.width, paddingRight: b.style.paddingRight,
+    };
+    b.style.position = "fixed";
+    b.style.top = `-${y}px`;
+    b.style.left = "0";
+    b.style.right = "0";
+    b.style.width = "100%";
+    if (sbw > 0) b.style.paddingRight = `${sbw}px`;
+    return () => {
+      b.style.position = prev.position;
+      b.style.top = prev.top;
+      b.style.left = prev.left;
+      b.style.right = prev.right;
+      b.style.width = prev.width;
+      b.style.paddingRight = prev.paddingRight;
+      window.scrollTo(0, y);
+    };
+  }, [active]);
+}

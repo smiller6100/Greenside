@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useScrollLock, useDrawerA11y } from "../lib/useScrollLock";
 import { Plus, X, Search, Camera, MapPin, ChevronDown, Bookmark, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
@@ -63,20 +64,9 @@ export default function Home() {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
   const [mode, setMode] = useState<"create" | "quick" | "join">("create");
   const [menuOpen, setMenuOpen] = useState(false);
-  // Lock background scroll while the drawer overlay is open (iOS-safe). The scroller here is the document
-  // element, so overflow:hidden on it would reset scroll to 0; instead pin the body at its current offset and
-  // restore the exact scroll position on close. Non-sticky content stays visually put; nothing is pushed.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const y = window.scrollY || document.documentElement.scrollTop || 0;
-    const b = document.body;
-    const prev = { position: b.style.position, top: b.style.top, left: b.style.left, right: b.style.right, width: b.style.width };
-    b.style.position = "fixed"; b.style.top = `-${y}px`; b.style.left = "0"; b.style.right = "0"; b.style.width = "100%";
-    return () => {
-      b.style.position = prev.position; b.style.top = prev.top; b.style.left = prev.left; b.style.right = prev.right; b.style.width = prev.width;
-      window.scrollTo(0, y);
-    };
-  }, [menuOpen]);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useScrollLock(menuOpen);   // shared iOS-safe background scroll lock (same as the course-management drawer)
+  useDrawerA11y(menuOpen, () => setMenuOpen(false), drawerRef);   // Escape-to-close + focus restoration
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
   // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
@@ -717,7 +707,7 @@ export default function Home() {
 
         {menuOpen && (
           <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
-            <div className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer" role="dialog" aria-modal="true" aria-label="Menu" tabIndex={-1} ref={drawerRef} onClick={(e) => e.stopPropagation()}>
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
               {/* Grouped navigation (shared nav): the account at top, then My golf / Competitions / Management. */}
               <nav className="drawer-nav">
