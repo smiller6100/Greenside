@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 180" preserveAspectRatio="none" width="390" height="180">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f5a3e"/>
+      <stop offset="1" stop-color="#153f2c"/>
+    </linearGradient>
+    <linearGradient id="h1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6a46"/>
+      <stop offset="1" stop-color="#1c4a32"/>
+    </linearGradient>
+    <linearGradient id="h2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#357a52"/>
+      <stop offset="1" stop-color="#245a3c"/>
+    </linearGradient>
+    <linearGradient id="fw" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f9a63"/>
+      <stop offset="1" stop-color="#357a4c"/>
+    </linearGradient>
+  </defs>
+  <rect width="390" height="180" fill="url(#sky)"/>
+  <path d="M0,96 Q90,60 180,80 T390,66 L390,180 L0,180 Z" fill="url(#h1)"/>
+  <path d="M0,120 Q120,92 230,110 T390,100 L390,180 L0,180 Z" fill="url(#h2)"/>
+  <path d="M-10,150 Q130,120 250,140 Q330,152 400,138 L400,180 L-10,180 Z" fill="url(#fw)"/>
+  <path d="M110,140 Q180,118 250,138 Q210,150 170,150 Q140,150 110,140 Z" fill="#6fb97e" opacity=".5"/>
+  <g>
+    <rect x="300" y="96" width="2.4" height="40" rx="1" fill="#e9eee6"/>
+    <path d="M302.4,97 L318,101 L302.4,106 Z" fill="#f4ce46"/>
+    <ellipse cx="301" cy="137" rx="12" ry="3.4" fill="#2a6a46" opacity=".5"/>
+  </g>
+</svg>
