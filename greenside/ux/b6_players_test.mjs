@@ -30,6 +30,9 @@ await ctx.addInitScript(() => { try { localStorage.setItem("gs:profile", JSON.st
 const pg = await ctx.newPage();
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1200);
+// GS2 Home is a launcher — open "New Round" to reach the round-setup form.
+await pg.locator(".gs2card-primary").first().click().catch(() => {});
+await pg.waitForTimeout(700);
 
 // The main setup has ONE Add Golfers control and NONE of the old clutter.
 ok(await pg.locator(".addgolfers").first().isVisible().catch(() => false), "§1: a single 'Add golfers' control is on the main setup");
@@ -96,6 +99,8 @@ await ctx2.addInitScript((acc) => { try { localStorage.setItem("gs:account", JSO
 const pg2 = await ctx2.newPage();
 await pg2.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 });
 await pg2.waitForTimeout(1400);
+await pg2.locator(".gs2card-primary").first().click().catch(() => {}); // open New Round -> setup
+await pg2.waitForTimeout(700);
 
 // Signed-in: there is NO self card/chip/row/label at all — the golfer is implicit.
 ok((await pg2.locator(".self-chip").count()) === 0, "§1: a signed-in golfer has NO self card/chip on the setup screen");

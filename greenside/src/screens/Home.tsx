@@ -26,7 +26,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegri
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
-import { Star, QrCode, Briefcase, Users } from "lucide-react";
+import { Star, QrCode, Briefcase, Users, Play } from "lucide-react";
 
 const VERSION = "v168";
 
@@ -62,6 +62,9 @@ async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
 export default function Home() {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
   const [mode, setMode] = useState<"create" | "quick" | "join">("create");
+  // GS2 Home: a launcher of elevated cards (the approved standard) is the landing; "New Round" / "Join Round"
+  // open the existing round-setup flow. A pasted/linked join code jumps straight to setup.
+  const [view, setView] = useState<"launch" | "setup">(() => (location.hash.match(/#\/r\//) ? "setup" : "launch"));
   const [menuOpen, setMenuOpen] = useState(false);
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
@@ -689,42 +692,90 @@ export default function Home() {
     location.hash = c.includes("-") ? `#/r/${c}` : `#/join/${c}`;
   }
 
+  // Shared GS2 top bar + slide-in menu, reused by both the launcher and the setup view.
+  const gsTopBar = (
+    <header className="gs-topbar">
+      <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
+      <div className="gs-brand" aria-label="Green Side Strokes"><span className="gs-brand-mark"><Flag size={16} /></span><span className="gs-brand-gs">GS</span><span className="gs-brand-2">2</span></div>
+      <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
+    </header>
+  );
+  const gsDrawer = menuOpen && (
+    <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+        <nav className="drawer-nav">
+          <button className="dn-acct" onClick={() => { setMenuOpen(false); location.hash = "#/profile"; }}><User size={18} /> {signedIn ? (getAccount()!.name || "Account") : "Sign in / Account"}</button>
+          <div className="drawer-sep">My golf</div>
+          <button onClick={() => { setMenuOpen(false); location.hash = "#/history"; }}><ListChecks size={18} /> History{myRounds.length ? <span className="dn-n">{myRounds.length}</span> : null}</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button onClick={() => { setMenuOpen(false); location.hash = "#/bag"; }}><Briefcase size={18} /> My Bag</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); location.hash = signedIn ? "#/friends" : "#/profile"; }}><Users size={18} /> Friends{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button onClick={() => { setMenuOpen(false); location.hash = "#/import"; }}><Camera size={18} /> Import a scorecard</button>
+          <div className="drawer-sep">Competitions</div>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <div className="drawer-sep">Management</div>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/outing"; }}><Flag size={18} /> Outing dashboard{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/clubhouse"; }}><Building2 size={18} /> Clubhouse board{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/org"; }}><Shield size={18} /> Course management{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+          <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } setAdminOpen(true); }}><Settings size={18} /> Admin{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+        </nav>
+        <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
+      </div>
+    </div>
+  );
+
+  // GS2 LAUNCHER — the approved standard's Home: big brand, elevated tappable cards, lime primary action.
+  if (view === "launch") {
+    return (
+      <div className="gs">
+        <div className="frame home gs2home gs2launch-frame">
+          {gsTopBar}
+          {gsDrawer}
+          <div className="gs2launch">
+            <div className="gs2wave gs2wave-top" aria-hidden="true" />
+            <div className="gs2logo" aria-label="GS2 — Green Side Strokes">
+              <span className="gs2logo-flag"><Flag size={30} /></span><span className="gs2logo-gs">GS</span><span className="gs2logo-2">2</span>
+            </div>
+            <div className="gs2cards">
+              {last.code && (
+                <button className="gs2card gs2card-resume" onClick={() => { location.hash = `#/r/${last.code}`; }}>
+                  <span className="gs2card-ic"><RotateCcw size={20} /></span><span className="gs2card-lbl">Resume round<em>{last.name || last.code}</em></span><ChevronRight size={20} className="gs2card-chev" />
+                </button>
+              )}
+              <button className="gs2card gs2card-primary" onClick={() => { setMode("create"); setView("setup"); }}>
+                <span className="gs2card-ic"><Play size={20} /></span><span className="gs2card-lbl">New Round</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+              <button className="gs2card" onClick={() => { setMode("join"); setView("setup"); }}>
+                <span className="gs2card-ic"><Users size={20} /></span><span className="gs2card-lbl">Join Round</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+              <button className="gs2card" onClick={() => { if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}>
+                <span className="gs2card-ic"><Trophy size={20} /></span><span className="gs2card-lbl">Events / League</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+              <button className="gs2card" onClick={() => { if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}>
+                <span className="gs2card-ic"><Flag size={20} /></span><span className="gs2card-lbl">Ryder Cup</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+              <button className="gs2card" onClick={() => { location.hash = "#/import"; }}>
+                <span className="gs2card-ic"><MapPin size={20} /></span><span className="gs2card-lbl">Courses</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+              <button className="gs2card" onClick={() => { location.hash = "#/profile"; }}>
+                <span className="gs2card-ic"><User size={20} /></span><span className="gs2card-lbl">Account</span><ChevronRight size={20} className="gs2card-chev" />
+              </button>
+            </div>
+            <div className="gs2wave gs2wave-bottom" aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="gs">
       <div className="frame home gs2home">
-        {/* GS2 top bar — forest-green brand band with safe-area handling; menu no longer floats over the tabs. */}
-        <header className="gs-topbar">
-          <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
-          <div className="gs-brand" aria-label="Green Side Strokes"><span className="gs-brand-mark"><Flag size={16} /></span><span className="gs-brand-gs">GS</span><span className="gs-brand-2">2</span></div>
-          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
-        </header>
-
-        {menuOpen && (
-          <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
-            <div className="drawer" onClick={(e) => e.stopPropagation()}>
-              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
-              {/* Grouped navigation (shared nav): the account at top, then My golf / Competitions / Management. */}
-              <nav className="drawer-nav">
-                <button className="dn-acct" onClick={() => { setMenuOpen(false); location.hash = "#/profile"; }}><User size={18} /> {signedIn ? (getAccount()!.name || "Account") : "Sign in / Account"}</button>
-                <div className="drawer-sep">My golf</div>
-                <button onClick={() => { setMenuOpen(false); location.hash = "#/history"; }}><ListChecks size={18} /> History{myRounds.length ? <span className="dn-n">{myRounds.length}</span> : null}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button onClick={() => { setMenuOpen(false); location.hash = "#/bag"; }}><Briefcase size={18} /> My Bag</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); location.hash = signedIn ? "#/friends" : "#/profile"; }}><Users size={18} /> Friends{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button onClick={() => { setMenuOpen(false); location.hash = "#/import"; }}><Camera size={18} /> Import a scorecard</button>
-                <div className="drawer-sep">Competitions</div>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <div className="drawer-sep">Management</div>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/outing"; }}><Flag size={18} /> Outing dashboard{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/clubhouse"; }}><Building2 size={18} /> Clubhouse board{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/org"; }}><Shield size={18} /> Course management{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } setAdminOpen(true); }}><Settings size={18} /> Admin{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-              </nav>
-              <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
-            </div>
-          </div>
-        )}
+        {gsTopBar}
+        {gsDrawer}
+        <button className="gs2back" onClick={() => setView("launch")} aria-label="Back to home"><ChevronLeft size={18} /> Home</button>
 
         {last.code && (
           <div className="resume-wrap">
