@@ -1,26 +1,54 @@
-import { useEffect, RefObject } from "react";
+import { useEffect, useRef, useState, RefObject } from "react";
+
+// Reactive media query. Re-renders when the match changes, so a component can swap between a persistent
+// desktop layout and a mobile overlay live — including while a drawer is open (responsive-while-open).
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    setMatches(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
 
 // Shared keyboard/focus behavior for an overlay drawer: when it opens, move focus into the panel; Escape
 // closes it; and on close, focus is restored to whatever was focused before (the trigger). One implementation
 // for every nav drawer so accessibility behaves identically. `panel` is the drawer panel element.
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function useDrawerA11y(active: boolean, onClose: () => void, panel: RefObject<HTMLElement>): void {
+  // Keep onClose in a ref so re-renders that pass a fresh closure don't re-run the effect (which would
+  // steal/reset focus). The effect depends ONLY on `active`, so it runs once per open/close.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!active) return;
     const prevFocus = document.activeElement as HTMLElement | null;
     const el = panel.current;
-    // Focus the first focusable control in the panel, else the panel itself.
-    const focusable = el?.querySelector<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    (focusable || el)?.focus?.();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    const list = () => Array.from(el?.querySelectorAll<HTMLElement>(FOCUSABLE) || []).filter((n) => n.offsetParent !== null);
+    (list()[0] || el)?.focus?.();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onCloseRef.current(); return; }
+      // Focus containment: Tab/Shift+Tab stay within the open panel (no reaching background controls).
+      if (e.key === "Tab" && el) {
+        const f = list();
+        if (!f.length) { e.preventDefault(); el.focus?.(); return; }
+        const first = f[0], last = f[f.length - 1], a = document.activeElement;
+        if (!el.contains(a)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+      }
+    };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      // Restore focus to the trigger if it's still in the document.
       if (prevFocus && document.contains(prevFocus)) prevFocus.focus?.();
     };
-  }, [active, onClose, panel]);
+  }, [active, panel]);
 }
 
 // Shared background-scroll lock for overlay drawers/modals. One implementation used by every nav drawer so

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useScrollLock, useDrawerA11y } from "../lib/useScrollLock";
+import { NavDrawer } from "../components/NavDrawer";
 import { Plus, X, Search, Camera, MapPin, ChevronDown, Bookmark, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
@@ -64,9 +64,6 @@ export default function Home() {
   const signedIn = !!getAccount(); // account features (stats, leagues, rounds, cup, organizer tabs) require this
   const [mode, setMode] = useState<"create" | "quick" | "join">("create");
   const [menuOpen, setMenuOpen] = useState(false);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  useScrollLock(menuOpen);   // shared iOS-safe background scroll lock (same as the course-management drawer)
-  useDrawerA11y(menuOpen, () => setMenuOpen(false), drawerRef);   // Escape-to-close + focus restoration
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
   // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
@@ -706,8 +703,7 @@ export default function Home() {
         </header>
 
         {menuOpen && (
-          <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
-            <div className="drawer" role="dialog" aria-modal="true" aria-label="Menu" tabIndex={-1} ref={drawerRef} onClick={(e) => e.stopPropagation()}>
+          <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
               {/* Grouped navigation (shared nav): the account at top, then My golf / Competitions / Management. */}
               <nav className="drawer-nav">
@@ -728,8 +724,7 @@ export default function Home() {
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } setAdminOpen(true); }}><Settings size={18} /> Admin{!signedIn && <Lock size={14} className="dn-lock" />}</button>
               </nav>
               <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
-            </div>
-          </div>
+          </NavDrawer>
         )}
 
         {last.code && (

@@ -1937,6 +1937,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cm-nav button.on svg { color:var(--drawer-selected-ink); }
 .cm-nav .pl { margin-left:auto; font-size:8.5px; letter-spacing:.06em; text-transform:uppercase; font-weight:700; color:var(--gold); border:1px dashed rgba(231,181,58,.5); padding:1px 5px; border-radius:5px; }
 .cm-side-foot { margin-top:auto; flex-shrink:0; border-top:1px solid rgba(255,255,255,.1); padding-top:10px; display:flex; flex-direction:column; gap:8px; }
+/* Course-management nav content rendered inside the shared NavDrawer panel (mobile): header fixed, nav
+   scrolls internally, foot pinned to the bottom — same structure as the golf drawer. */
+.drawer.cm-drawer-panel { padding-top: var(--drawer-pad-top); }
+.drawer .cm-brand { flex: none; }
+.drawer .cm-nav { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.drawer .cm-side-foot { flex: none; }
 .cm-backgolf { display:flex; align-items:center; gap:8px; color:var(--drawer-ink); font-size:13px; font-weight:600; background:var(--drawer-press); border:0; border-radius:var(--drawer-radius); padding:11px; cursor:pointer; width:100%; min-height:44px; }
 .cm-backgolf:hover, .cm-backgolf:active { background:rgba(255,255,255,.14); color:#fff; }
 .cm-whoami { display:flex; align-items:center; gap:8px; padding:0 2px; }
@@ -2007,10 +2013,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .cm-drawer-back { display:none; }
 @media (max-width:1000px){ .cm-qa{grid-template-columns:repeat(2,1fr)} .cm-stats{grid-template-columns:repeat(2,1fr)} .cm-grid2{grid-template-columns:1fr} .cm-lcgrid{grid-template-columns:1fr} }
 @media (max-width:720px){
-  /* Mobile = overlay drawer, identical interaction to the golf drawer (width, shadow, transition, safe-area,
-     backdrop, overscroll containment). */
-  .cm-side{ position:fixed; left:0; top:0; z-index:60; width:var(--drawer-w); flex-basis:var(--drawer-w); transform:translateX(-100%); transition:transform var(--drawer-trans); box-shadow:var(--drawer-shadow); padding:var(--drawer-pad-top) 11px var(--drawer-pad-bottom); padding-left:var(--drawer-pad-left); overscroll-behavior:contain; }
-  .cm.cm-open .cm-side{ transform:translateX(0); } .cm.cm-open .cm-drawer-back{ display:block; position:fixed; inset:0; background:var(--drawer-backdrop); z-index:55; overscroll-behavior:contain; animation:fade .18s ease; }
+  /* Mobile: the course-management nav renders through the shared NavDrawer overlay (.drawer) — no bespoke
+     cm-side overlay rules here. The nav content lays out inside the shared panel (header fixed, nav scrolls,
+     foot pinned). */
   .cm-hamb{ display:inline-flex; } .cm-botnav{ display:flex; } .cm-content{ padding:14px; padding-bottom:70px; }
   .cm-qa{grid-template-columns:1fr 1fr} .cm-stats{grid-template-columns:1fr 1fr} .cm-lctabs{width:100%} .cm-lctabs button{flex:1;justify-content:center;padding:8px 4px} .cm-share{margin-left:0;width:100%;justify-content:center;margin-top:4px}
   .cm-top h1{font-size:16px} .cm-mapwrap{min-height:260px}

@@ -90,10 +90,10 @@ for (const mode of ["signature", "daylight", "battery"]) {
   // Course-management drawer — sample + multi-scroll.
   const c = await ctx.newPage();
   await openCm(c);
-  const cmSample = await c.evaluate(SAMPLE, { panelSel: ".cm-side", rowSel: ".cm-nav button", sepSel: ".cm-navlbl", backSel: ".cm-drawer-back" });
+  const cmSample = await c.evaluate(SAMPLE, { panelSel: ".cm-drawer-panel", rowSel: ".cm-nav button", sepSel: ".cm-navlbl", backSel: ".drawer-wrap" });
   await c.screenshot({ path: join(SHOTS, `parity_cm_${mode}.png`) }).catch(() => {});
   await c.goto(`${base}/#/org`, { waitUntil: "load" }); await c.waitForTimeout(1600);
-  for (const sp of ["top", "middle", "bottom"]) await overlayAtScroll(c, sp, mode, "cm", ".cm-side", ".cm-hamb", ".cm-drawer-back", ".cm-main", true);
+  for (const sp of ["top", "middle", "bottom"]) await overlayAtScroll(c, sp, mode, "cm", ".cm-drawer-panel", ".cm-hamb", ".drawer-wrap", ".cm-main", true);
   await c.close();
 
   samples[mode] = { golf: golfSample, cm: cmSample };
@@ -149,6 +149,13 @@ for (const mode of ["signature", "daylight", "battery"]) {
   await k.locator(".gs-topbar-btn").first().focus();
   await k.keyboard.press("Enter"); await k.waitForTimeout(300);
   ok(await k.locator(".drawer").first().isVisible().catch(() => false), `[kbd] golf drawer opens from the keyboard`);
+  // Focus containment: Tab repeatedly and confirm focus never leaves the open panel.
+  let trapped = true;
+  for (let i = 0; i < 12; i++) { await k.keyboard.press("Tab"); if (!(await k.evaluate(() => { const d = document.querySelector(".drawer"); return !!d && d.contains(document.activeElement); }))) { trapped = false; break; } }
+  ok(trapped, `[kbd] Tab focus stays trapped within the open golf drawer`);
+  await k.evaluate(() => { const f = document.querySelector(".drawer button"); f && f.focus(); });
+  await k.keyboard.down("Shift"); await k.keyboard.press("Tab"); await k.keyboard.up("Shift");
+  ok(await k.evaluate(() => document.querySelector(".drawer")?.contains(document.activeElement)), `[kbd] Shift+Tab from first control wraps inside the panel`);
   await k.keyboard.press("Escape"); await k.waitForTimeout(300);
   ok(!(await k.locator(".drawer-wrap").count()), `[kbd] Escape closes the golf drawer`);
   ok(await k.evaluate(() => document.activeElement?.classList.contains("gs-topbar-btn")), `[kbd] focus restored to the golf menu trigger`);
@@ -157,9 +164,9 @@ for (const mode of ["signature", "daylight", "battery"]) {
   await kc.goto(`${base}/#/org`, { waitUntil: "load" }); await kc.waitForTimeout(2000); await kc.waitForSelector(".cm-hamb", { timeout: 6000 }).catch(() => {});
   await kc.locator(".cm-hamb").first().focus();
   await kc.keyboard.press("Enter"); await kc.waitForTimeout(300);
-  ok(await kc.evaluate(() => !!document.querySelector(".cm.cm-open")), `[kbd] course-mgmt drawer opens from the keyboard`);
+  ok(await kc.evaluate(() => !!document.querySelector(".cm-drawer-panel")), `[kbd] course-mgmt drawer opens from the keyboard`);
   await kc.keyboard.press("Escape"); await kc.waitForTimeout(300);
-  ok(await kc.evaluate(() => !document.querySelector(".cm.cm-open")), `[kbd] Escape closes the course-mgmt drawer`);
+  ok(await kc.evaluate(() => !document.querySelector(".cm-drawer-panel")), `[kbd] Escape closes the course-mgmt drawer`);
   ok(await kc.evaluate(() => document.activeElement?.classList.contains("cm-hamb")), `[kbd] focus restored to the course-mgmt trigger`);
   await kc.close();
   await ctx.close();
