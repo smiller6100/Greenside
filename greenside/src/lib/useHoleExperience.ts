@@ -9,6 +9,15 @@ import { getBag, type Club } from "./bag";
 const CLUBREC_KEY = "gs:clubrec";
 function readClubRecPref(): boolean { try { return localStorage.getItem(CLUBREC_KEY) !== "off"; } catch { return true; } }
 
+// Club-recommendation ELIGIBILITY — ONE rule for every format (req 4). A format supplies only whether its
+// own competition rules restrict distance assistance on this round/hole; the rest is identical. Everyday
+// stroke play has no restriction; Ryder Cup (casual match play) has none; a future restricted tournament
+// would pass restricted=true and the SAME rule hides club tips. This is the authoritative gate both the
+// hole view's map prop and the club-tips toggle consult, so eligibility can never diverge between screens.
+export function clubRecEligible(opts: { clubRecOn: boolean; bagSize: number; restricted?: boolean }): boolean {
+  return !!opts.clubRecOn && opts.bagSize > 0 && !opts.restricted;
+}
+
 export interface HoleExperience {
   bag: Club[];                 // the viewer's configured clubs (live; refreshed when the app regains focus)
   clubRecOn: boolean;          // whether the viewer wants club tips shown
@@ -18,11 +27,21 @@ export interface HoleExperience {
 export function useHoleExperience(): HoleExperience {
   const [bag, setBag] = useState<Club[]>(() => getBag());
   const [clubRecOn, setClubRecOn] = useState<boolean>(readClubRecPref);
-  // Clubs can be edited on another screen (the bag editor) while a round/match is open; re-read on refocus.
+  // Stay in step with changes made elsewhere while a round/match is open:
+  //  - refocus (visibilitychange): the golfer edited My Bag, switched account, or changed the pref on another
+  //    screen and came back. getBag() is account-scoped, so a re-read reflects the active account's bag.
+  //  - another tab (storage event): same edits made in a second tab. Fires only in OTHER documents, which is
+  //    exactly the cross-tab case; same-document navigation already remounts and re-reads.
   useEffect(() => {
-    const on = () => { if (document.visibilityState !== "hidden") setBag(getBag()); };
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
+    const refresh = () => { setBag(getBag()); setClubRecOn(readClubRecPref()); };
+    const onVis = () => { if (document.visibilityState !== "hidden") refresh(); };
+    const onStorage = (e: StorageEvent) => {
+      // null key = storage cleared (sign-out). Otherwise react to bag, club-tip pref, or account changes.
+      if (e.key == null || e.key.startsWith("gs:bag") || e.key === CLUBREC_KEY || e.key === "gs:account") refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("storage", onStorage);
+    return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("storage", onStorage); };
   }, []);
   const toggleClubRec = useCallback(() => setClubRecOn((v) => {
     const nv = !v;

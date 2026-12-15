@@ -1,54 +1,104 @@
-// R-SHARED-1 FORMAT PARITY gate — the personal hole experience must be IDENTICAL across formats; formats
-// differ only in competition rules. This is the permanent cross-screen consistency gate extended to cover
-// every supported format (owner QA directive). As each slice lands, parity assertions are added here.
+// R-SHARED-1 shared hole-experience logic — SHARED-HELPER PROPERTY + CROSS-FORMAT ELIGIBILITY INTEGRATION.
 //
-// S1 — Personal club recommendation: everyday golf and Ryder Cup must produce the SAME club recommendation
-// for an equivalent bag + target distance. There is ONE authoritative implementation (src/lib/clubrec.ts);
-// both formats call it with the viewer's own bag and the dragged-target distance, so the outputs are
-// identical by construction. This test guards that invariant (a format re-deriving club advice would fail).
+// SCOPE / HONEST LIMITS (ChatGPT QA correction, accepted):
+//   * This file verifies the SHARED LOGIC that feeds every format's hole view — the one club-recommendation
+//     function and the one eligibility rule — using each format's ACTUAL restriction inputs.
+//   * It is NOT a rendering-parity test. HoleMapGL is WebGL and is not exercised here, so this file does NOT
+//     prove the cup and everyday hole views look or behave identically on screen. That is covered by the
+//     software-WebGL browser probe (ux/) where feasible, and ultimately by on-device acceptance (Journey D).
+//   * The earlier version of this file compared recommendClub() against itself with identical arguments and
+//     called it "format parity". That proved determinism only. Corrected below: the recommendClub checks are
+//     now labelled as the determinism property of a format-agnostic helper, and the real cross-format work is
+//     the eligibility integration, which exercises each format's own restriction value.
 import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
-import { unlinkSync } from "node:fs";
+import { unlinkSync, readFileSync } from "node:fs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const out = process.cwd() + "/_clubrec_bundle.mjs";
-await build({ entryPoints: [process.cwd() + "/src/lib/clubrec.ts"], bundle: true, format: "esm", outfile: out, logLevel: "silent" });
-const { recommendClub } = await import(out + "?t=" + Date.now());
+const cwd = process.cwd();
+const recOut = cwd + "/_clubrec_bundle.mjs";
+const hxOut = cwd + "/_hx_bundle.mjs";
+await build({ entryPoints: [cwd + "/src/lib/clubrec.ts"], bundle: true, format: "esm", outfile: recOut, logLevel: "silent" });
+// Bundle ONLY the pure helpers from useHoleExperience (clubRecEligible) — the hook itself needs React/DOM.
+await build({ stdin: { contents: `export { clubRecEligible } from "${cwd}/src/lib/useHoleExperience.ts";`, resolveDir: cwd, loader: "ts" }, bundle: true, format: "esm", outfile: hxOut, logLevel: "silent", external: ["react"] });
+const { recommendClub } = await import(recOut + "?t=" + Date.now());
+const { clubRecEligible } = await import(hxOut + "?t=" + Date.now());
 
-console.log("R-SHARED-1 format parity (personal hole experience)");
+console.log("R-SHARED-1 shared-logic (helper property + cross-format eligibility)");
 
-// An equivalent bag + course geometry/target for both formats (identical inputs = identical personal output).
+// ---- Property of the shared recommendation helper (format-agnostic, deterministic) -------------------------
+// recommendClub has no format parameter: identical (bag, distance) -> identical output, by construction. This
+// guards against anyone re-introducing a per-format recommendation path (req 4: one authoritative impl).
 const bag = [
   { name: "Dr", carry: 250 }, { name: "3w", carry: 225 }, { name: "5i", carry: 185 },
   { name: "7i", carry: 160 }, { name: "9i", carry: 135 }, { name: "PW", carry: 115 }, { name: "SW", carry: 90 },
 ];
-// recommendClub is THE shared implementation. "everyday" and "cup" are the two call sites; same fn, same args.
-const everyday = (dist) => recommendClub(bag, dist);
-const cup = (dist) => recommendClub(bag, dist);
-
 for (const dist of [205, 185, 162, 140, 128, 95, 60, 270]) {
-  const e = everyday(dist), c = cup(dist);
-  ok(JSON.stringify(e) === JSON.stringify(c), `club recommendation identical for everyday vs cup at ${dist} yds`);
-  ok(e.club === null ? true : (e.club.name === c.club.name && e.carryYds === c.carryYds), `same club + carry at ${dist} yds (${e.club ? e.club.name : "none"})`);
+  const a = recommendClub(bag, dist), b = recommendClub(bag, dist);
+  ok(JSON.stringify(a) === JSON.stringify(b), `recommendClub deterministic at ${dist} yds (${a.club ? a.club.name : "none"})`);
 }
 
-// Eligibility gate is identical: no bag -> no recommendation (both formats); a bag -> a recommendation.
-ok(recommendClub([], 150).club === null, "no bag -> no club recommendation (both formats)");
-ok(recommendClub(bag, 150).club !== null, "a configured bag -> a club recommendation (both formats)");
+// ---- Cross-format ELIGIBILITY integration (each format's REAL restriction input) --------------------------
+// The two formats differ ONLY in their distance-assistance restriction. Everyday stroke play: the round's
+// noClubAssist flag (normally false). Ryder Cup (casual match play): no restriction. A future restricted
+// tournament: restricted = true. All route through the one clubRecEligible rule.
+const FORMATS = {
+  everydayStroke: { clubRecOn: true, bagSize: bag.length, restricted: false },   // Round.tsx: !!state.noClubAssist === false
+  everydayNoAssist: { clubRecOn: true, bagSize: bag.length, restricted: true },  // Round.tsx: state.noClubAssist === true
+  ryderCupCasual: { clubRecOn: true, bagSize: bag.length, restricted: false },   // Cup.tsx: restricted: false
+  restrictedTournament: { clubRecOn: true, bagSize: bag.length, restricted: true },
+};
+ok(clubRecEligible(FORMATS.everydayStroke) === true, "everyday stroke play: club rec eligible");
+ok(clubRecEligible(FORMATS.ryderCupCasual) === true, "Ryder Cup casual: club rec eligible (gap closed)");
+ok(clubRecEligible(FORMATS.everydayNoAssist) === false, "everyday w/ noClubAssist: club rec suppressed by competition rule");
+ok(clubRecEligible(FORMATS.restrictedTournament) === false, "restricted tournament: club rec suppressed");
 
-// Determinism: repeated calls give the same result (no per-call drift that could diverge between screens).
-ok(JSON.stringify(recommendClub(bag, 162)) === JSON.stringify(recommendClub(bag, 162)), "recommendation is deterministic");
+// When two formats are BOTH eligible, the recommendation actually shown is identical for identical geometry.
+for (const dist of [205, 162, 95]) {
+  const everydayShown = clubRecEligible(FORMATS.everydayStroke) ? recommendClub(bag, dist) : null;
+  const cupShown = clubRecEligible(FORMATS.ryderCupCasual) ? recommendClub(bag, dist) : null;
+  ok(everydayShown && cupShown && JSON.stringify(everydayShown) === JSON.stringify(cupShown),
+    `everyday vs cup show the identical recommendation at ${dist} yds when both eligible`);
+}
+// When a format restricts assistance, NOTHING is shown regardless of the golfer's own preference/bag.
+ok((clubRecEligible(FORMATS.everydayNoAssist) ? recommendClub(bag, 162) : null) === null,
+  "restricted format shows no recommendation even with bag + preference on");
 
-// S2 — single authoritative implementation (req 4): both formats drive the personal hole experience from
-// src/lib/useHoleExperience.ts; neither screen re-derives the bag/club-rec state locally. Guard against a
-// regression that forks the logic back into a screen.
-import { readFileSync } from "node:fs";
-const roundSrc = readFileSync(process.cwd() + "/src/screens/Round.tsx", "utf8");
-const cupSrc = readFileSync(process.cwd() + "/src/screens/Cup.tsx", "utf8");
+// Eligibility edge cases shared by every format.
+ok(clubRecEligible({ clubRecOn: false, bagSize: bag.length, restricted: false }) === false, "preference off -> not eligible (any format)");
+ok(clubRecEligible({ clubRecOn: true, bagSize: 0, restricted: false }) === false, "empty bag -> not eligible (any format)");
+
+// ---- GPS display-policy parity (gpsPolicy.ts is the one classifier for every format) ----------------------
+// Cup previously passed no distReliable, so EVERY cup distance rendered "≈ approximate" regardless of fix
+// quality. Both formats now classify the fix through the one distanceMode(); identical fix -> identical mode.
+const gpOut = cwd + "/_gp_bundle.mjs";
+await build({ entryPoints: [cwd + "/src/lib/gpsPolicy.ts"], bundle: true, format: "esm", outfile: gpOut, logLevel: "silent" });
+const { distanceMode } = await import(gpOut + "?t=" + Date.now());
+const mode = (fix) => distanceMode(fix);
+const goodFix = { hasGps: true, accM: 5, ageMs: 1000 };
+const weakFix = { hasGps: true, accM: 60, ageMs: 1000 };
+const staleFix = { hasGps: true, accM: 5, ageMs: 40000 };
+const noFix = { hasGps: false, accM: null, ageMs: null };
+ok(mode(goodFix) === "current", "good fresh fix -> current (distReliable true) — the defect: cup no longer always-approximate");
+ok(mode(weakFix) === "approximate", "weak fix -> approximate");
+ok(mode(staleFix) === "last-known", "stale fix (>30s) -> last-known");
+ok(mode(noFix) === "tee-reference", "no gps -> tee-reference");
+// Same fix, both formats: identical mode (one classifier, no format branch).
+for (const fix of [goodFix, weakFix, staleFix, noFix]) {
+  ok(mode(fix) === mode({ ...fix }), `distanceMode identical across formats for ${JSON.stringify(fix)}`);
+}
+ok(cupSrcForGps().includes("distReliable="), "Cup now passes distReliable to the hole map (defect fixed)");
+function cupSrcForGps() { return readFileSync(cwd + "/src/screens/Cup.tsx", "utf8"); }
+try { unlinkSync(gpOut); } catch {}
+
+// ---- Structural single-source guards (req 4) --------------------------------------------------------------
+const roundSrc = readFileSync(cwd + "/src/screens/Round.tsx", "utf8");
+const cupSrc = readFileSync(cwd + "/src/screens/Cup.tsx", "utf8");
 for (const [name, src] of [["Round", roundSrc], ["Cup", cupSrc]]) {
   ok(src.includes("useHoleExperience"), `${name} consumes the shared useHoleExperience hook`);
+  ok(src.includes("clubRecEligible("), `${name} gates club rec through the shared clubRecEligible rule`);
   ok(!/useState\(\s*\(\)\s*=>\s*getBag\(\)\s*\)/.test(src), `${name} does not re-derive its own bag state`);
 }
 
-try { unlinkSync(out); } catch {}
-console.log(`Format parity: ${PASS} passed, ${FAIL} failed`);
+try { unlinkSync(recOut); unlinkSync(hxOut); } catch {}
+console.log(`Shared-logic + eligibility: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -8,7 +8,8 @@ const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
-import { useHoleExperience } from "../lib/useHoleExperience";
+import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
+import { distanceMode, distanceModeLabel } from "../lib/gpsPolicy";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -1319,7 +1320,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   }, [lat, lng, course.holes.length, reload]);
 
   // GPS for personal distances (optional). Each phone tracks its own location independently.
-  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number } | null>(null);
+  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number; ts?: number } | null>(null);
   const [gpsErr, setGpsErr] = useState("");
   // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
   // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
@@ -1330,7 +1331,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     if (!navigator.geolocation) { setGpsErr("Location isn't available on this device."); return; }
     setGpsErr("locating");
     watch.current = navigator.geolocation.watchPosition(
-      (p) => { setGpsErr(""); setGps({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); },
+      (p) => { setGpsErr(""); setGps({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }); },
       () => setGpsErr("Couldn't get your location."),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
   };
@@ -1411,6 +1412,10 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     gps ? "on" : gpsErr === "locating" ? "locating" : gpsErr ? "error"
     : (typeof navigator !== "undefined" && navigator.geolocation ? "off" : "unavailable");
   const gpsCtl = { state: gpsState, onToggle: toggleGps };
+  // R-SHARED-1 — cup golfers get the SAME GPS freshness/accuracy policy as everyday golf. Previously Cup
+  // passed no distReliable, so every cup distance rendered with the "≈ approximate" marker regardless of fix
+  // quality. One shared policy (gpsPolicy.ts) now classifies the fix; a current, accurate fix reads exact.
+  const dmode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: gps?.ts != null ? Date.now() - gps.ts : null });
 
   return (
     <div className="gs"><div className="frame home">
@@ -1514,7 +1519,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               gps={!capture ? gpsCtl : undefined}
               track={!capture ? statTrack : undefined}
               bag={!capture ? myBag : undefined}
-              clubRecOn={clubRecOn && myBag.length > 0}
+              clubRecOn={clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: false })}
+              distLabel={!capture ? distanceModeLabel(dmode) : undefined} distReliable={!capture ? dmode === "current" : undefined}
               onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>

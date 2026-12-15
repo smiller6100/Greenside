@@ -91,7 +91,8 @@ run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.m
 run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
 run "unit display propagation"      "node" worker/unit_display_test.mjs
-run "format parity (R-SHARED-1)"    "node" worker/format_parity_test.mjs
+run "shared hole logic + eligibility" "node" worker/format_parity_test.mjs
+run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
 run "package B3 handicap (9-hole)" "node" worker/b3_handicap_test.mjs
 run "package B3 course integrity"  "node" worker/b3_integrity_test.mjs
 run "package B4 hole nav + QA/QC"  "node" worker/b4_holenav_test.mjs

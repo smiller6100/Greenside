@@ -89,5 +89,19 @@ and permission gates (who can edit/score).
   surface. S3+ therefore waits for: (a) independent review of S1/S2, and (b) an on-device parity pass that
   can confirm the unified layout matches the current cup and everyday hole views before any fork removal.
 
+## WebGL test-coverage finding (R-SHARED-1 QA)
+Probed this environment's headless Chromium (Playwright): a software WebGL context IS available (ANGLE/Mesa
+llvmpipe), and MapLibre GL reaches its `load` state even when satellite tiles are network-blocked. So the
+long-standing "HoleMapGL is not headless-testable" assumption is only partly true:
+- **Feasible headlessly now:** mounting the hole view in a real browser and asserting its DOM overlays — the
+  club-tip chip, the distance figures, the `≈` (approximate) marker driven by `distReliable`, hole-nav — and
+  the distance math behind them. This is genuine running-app coverage, distinct from the pure-helper tests.
+- **Still device-only:** the actual satellite imagery (Esri tiles need network the sandbox blocks) and true
+  pixel rendering/interaction feel. On-device acceptance (Journey D) remains mandatory before retiring the
+  old presentation paths.
+- **Next-package task:** build a `ux/` harness that serves the app, seeds a round + a Ryder Cup match at a
+  mapped hole with a configured bag, and asserts the overlay parity between everyday and cup (same geometry →
+  same club chip, same distances, same reliability marker). This is the "actual running-app parity" coverage.
+
 Tracked as R-SHARED-1 (register area 9 / Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse)
 and R-SHARED-3 (shared CoursePicker).
