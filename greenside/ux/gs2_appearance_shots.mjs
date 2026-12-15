@@ -7,7 +7,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8897, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "ux-evidence", "gs2"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+const SHOTS = process.env.GS2_SHOTS_DIR || join(ROOT, "docs", "ux-evidence", "gs2"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });

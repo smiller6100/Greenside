@@ -52,6 +52,12 @@
   /* Raised-card surface gradient (fairway): lighter top edge -> darker bottom edge. */
   --card-grad: linear-gradient(180deg, #27573f 0%, #1c4230 100%);
   --card-grad-2: linear-gradient(180deg, #2a5c43 0%, #1f4734 100%);
+  /* Warm-ivory RAISED control: a tactile "scorecard paper" surface for secondary interactive elements
+     (menu rows, score readouts, secondary buttons) — a physical highlight on top, soft contact shadow below. */
+  --ivory-grad: linear-gradient(180deg, #faf8ef 0%, #ece9da 100%);
+  --ivory-elev: 0 3px 8px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -2px 4px rgba(16,42,33,.12);
+  --ivory-accent: #2b6a49;
+  --ivory-line: #d9d4c0;
   /* Map overlays sit on SATELLITE PHOTOS — always high-contrast dark glass + light text,
      independent of the content theme, so yardages stay readable on grass/sand/water. */
   --map-overlay: rgba(16,24,18,.90);
@@ -81,6 +87,11 @@
   --elev-top: inset 0 1px 0 rgba(255,255,255,.7);
   --card-grad: linear-gradient(180deg, #ffffff 0%, #f4f2e8 100%);
   --card-grad-2: linear-gradient(180deg, #ffffff 0%, #eceadd 100%);
+  /* Daylight ivory-raised: on an already-ivory canvas, keep a crisp white-topped tactile surface. */
+  --ivory-grad: linear-gradient(180deg, #ffffff 0%, #f1efe2 100%);
+  --ivory-elev: 0 2px 6px rgba(16,42,33,.16), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -2px 3px rgba(16,42,33,.06);
+  --ivory-accent: #2b6a49;
+  --ivory-line: #ded9c6;
   /* Daylight: more opaque overlays + lighter blur for direct-sun readability. */
   --map-overlay: rgba(10,16,11,.95); --map-overlay-2: rgba(14,28,17,.92);
   --map-overlay-text: #ffffff; --map-overlay-line: rgba(255,255,255,.16);
@@ -103,6 +114,9 @@
   --focus: #c4f34b;
   --elev-1: 0 0 0 1px rgba(255,255,255,.07); --elev-2: 0 0 0 1px rgba(255,255,255,.09); --elev-top: none;
   --card-grad: var(--card); --card-grad-2: var(--card-2);
+  /* Battery Saver: ivory-raised controls go flat (solid fill, hairline border) — no gradients/glows. */
+  --ivory-grad: var(--ivory); --ivory-elev: 0 0 0 1px rgba(255,255,255,.09); --ivory-line: rgba(255,255,255,.14);
+  --ivory-accent: var(--pine);
   /* Battery Saver: solid overlays, NO blur (avoid GPU-intensive rendering during rounds). */
   --map-overlay: #0b0f0c; --map-overlay-2: #141a16;
   --map-overlay-text: #eef3ee; --map-overlay-line: rgba(255,255,255,.14);
@@ -315,7 +329,8 @@ body { font-family: var(--font-sans); }
 .rm { width: 38px; height: 38px; flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 11px; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .addp { margin-top: 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px dashed rgba(21,57,42,.25); background: transparent; color: var(--pine); font: inherit; font-size: 13px; font-weight: 600; padding: 9px 14px; border-radius: 11px; cursor: pointer; }
 .chips { display: flex; flex-wrap: wrap; gap: 9px; }
-.chip { border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; padding: 12px 18px; border-radius: 999px; cursor: pointer; transition: transform .12s, box-shadow .12s; box-shadow: var(--elev-1); }
+.chip { border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-size: 15px; font-weight: 700; padding: 12px 18px; border-radius: 999px; cursor: pointer; transition: transform .12s, box-shadow .12s; box-shadow: var(--ivory-elev); }
+.chip:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 .chip:active { transform: translateY(1px); box-shadow: none; }
 .chip.on { background: var(--primary); color: var(--on-primary); border-color: transparent; box-shadow: var(--elev-1); }
 .code-in { text-align: center; font-family: var(--font-display); font-size: 30px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--pine); }
@@ -410,7 +425,9 @@ body { font-family: var(--font-sans); }
 
 
 /* ---- scan + saved badge ---- */
-.scanbtn { width: 100%; margin-top: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 700; padding: 13px; border-radius: 12px; cursor: pointer; transition: transform .1s, box-shadow .1s; box-shadow: var(--elev-1); }
+.scanbtn { width: 100%; margin-top: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-size: 14.5px; font-weight: 700; padding: 13px; border-radius: 12px; cursor: pointer; transition: transform .1s, box-shadow .1s; box-shadow: var(--ivory-elev); }
+.scanbtn:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.scanbtn > svg { color: var(--ivory-accent); }
 .scanbtn:active { transform: translateY(1px); box-shadow: none; } .scanbtn:disabled { opacity: .5; }
 .scanbtn svg { color: var(--select); }
 .badge { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--brass); padding: 3px 7px; border-radius: 6px; margin-left: auto; flex: none; }
@@ -2681,7 +2698,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .selp { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 10px 8px 12px; min-height: 52px; margin-top: 8px; }
 .selp-nm { flex: 1; font-weight: 600; color: var(--pine); font-size: 15.5px; }
 .ag-av.sm { width: 30px; height: 30px; font-size: 13px; }
-.addgolfers { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; padding: 13px; border-radius: 13px; cursor: pointer; min-height: 50px; box-shadow: var(--elev-1); transition: transform .1s, box-shadow .1s; }
+.addgolfers { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-size: 15px; font-weight: 700; padding: 13px; border-radius: 13px; cursor: pointer; min-height: 50px; box-shadow: var(--ivory-elev); transition: transform .1s, box-shadow .1s; }
+.addgolfers:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.addgolfers > svg { color: var(--ivory-accent); }
 .addgolfers svg { color: var(--select); }
 .addgolfers:active { transform: translateY(1px); box-shadow: none; }
 .adv-self-hcp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
@@ -2693,12 +2712,12 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .mybag.scr .mybag-hd { justify-content: flex-end; margin-top: 4px; }
 .pf-links { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 8px; }
 /* Interactive destination row — elevated + pressable so it reads as tappable (vs flat informational cards). */
-.pf-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: var(--elev-1), var(--elev-top); transition: transform .12s, box-shadow .12s, border-color .12s; }
-.pf-link:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--line)); }
-.pf-link:active { transform: translateY(1px); box-shadow: none; }
-.pf-link > svg:first-child { color: var(--pine); flex: none; }
+.pf-link { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 14px; border: 1px solid var(--ivory-line); border-radius: 13px; background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; box-shadow: var(--ivory-elev); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.pf-link:hover { border-color: color-mix(in srgb, var(--primary) 55%, var(--ivory-line)); }
+.pf-link:active { transform: translateY(1px); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.pf-link > svg:first-child { color: var(--ivory-accent); flex: none; }
 .pf-link span { flex: 1; text-align: left; }
-.pf-link svg:last-child { color: var(--mut); }
+.pf-link svg:last-child { color: var(--ivory-mut); }
 
 /* Account entry at the top of the grouped drawer. */
 .dn-acct { font-weight: 700 !important; }
@@ -2817,11 +2836,13 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
     radial-gradient(70% 36% at 72% 6%, rgba(196,243,75,.06), transparent 70%),
     repeating-linear-gradient(115deg, transparent 0 26px, rgba(244,242,232,.014) 26px 27px); }
 .gs2home > * { position: relative; z-index: 1; }
-/* Daylight/Battery keep the atmosphere subtle/flat. */
+/* Daylight keeps the atmosphere subtle. */
 :root[data-appearance="daylight"] .gs2home { background: radial-gradient(120% 55% at 50% -8%, #ffffff 0%, var(--cream) 60%), var(--cream); }
-:root[data-appearance="daylight"] .gs2home::before, :root[data-appearance="battery"] .gs2home::before,
-:root[data-appearance="battery"] .gs2home::after { opacity: .14; }
+:root[data-appearance="daylight"] .gs2home::before { opacity: .14; }
+:root[data-appearance="daylight"] .gs2home::after { opacity: .3; }
+/* Battery Saver REMOVES all decorative layers (gradients, landscape graphic, lighting glow, contour lines). */
 :root[data-appearance="battery"] .gs2home { background: var(--cream); }
+:root[data-appearance="battery"] .gs2home::before, :root[data-appearance="battery"] .gs2home::after { display: none; content: none; }
 
 /* GS2 SVG wordmark in the top bar (placeholder rendition pending the official logo asset). */
 .gs2mark { height: 27px; width: auto; display: block; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); overflow: visible; }
