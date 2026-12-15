@@ -1,0 +1,124 @@
+# GS2 — Consolidated Progress Report (outstanding requirements register)
+
+Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
+(requirement detail + milestone grid) and `docs/GSS_QUALITY_GAPS.md`. Status legend:
+
+- **Complete** — delivered, verified on the running app, and **live** in production.
+- **In review** — delivered + tested, pushed for independent review, **not yet deployed**.
+- **In progress** — owner-authorized, being delivered in slices.
+- **Blocked** — needs an owner decision, an asset, or on-device acceptance.
+- **Unstarted** — authorized in principle but not begun.
+
+A requirement is never "Complete" while a mandatory milestone (esp. **PA** = physical on-device acceptance)
+is outstanding; those are flagged. Live production baseline at this report: `fcf7044` (GS2 nav + theme).
+
+---
+
+## 1. Everyday golf
+- **Complete (live):** implicit signed-in golfer + single Add Golfers control; "Playing partners" setup;
+  solo start; self handicap under Advanced (R-PLAYERS-1). Grouped main menu + My Bag destination (R-NAV-1).
+- **In progress:** shared personal hole experience across every format (R-SHARED-1) — everyday is the
+  reference; Ryder Cup still on an adapter.
+- **Blocked:** on-device acceptance of the full setup→round→scorecard journey (PA).
+
+## 2. GPS & satellite hole views
+- **Complete (live):** one persistent MapLibre instance, hole change updates data+camera only, no world
+  flash (R-SAT-1); coord validation + localized loading/failure/retry + structural hole-signature reframe
+  (R-SAT-2); single big target yardage independent of My Bag, no duplicated center-green readout (R-SAT-3).
+- **Blocked:** on-device verification of raw hole-switch speed + yardage layout (PA; WebGL isn't
+  headless-renderable, so this can only be signed off on a phone).
+- **Known gap (in progress):** distance-unit preference does not yet flow to on-course GPS/club-rec displays
+  (hard-coded yards) — tracked under R-PREF-1.
+
+## 3. Course discovery & mapping quality
+- **In review (not deployed):** manual/scanned import now uses real course-catalog association (search,
+  favorites/recents, Full 18 / Front 9 / Back 9, tee selection, auto-populated par/SI + stable courseId,
+  unmatched fallback), with the data-integrity + picker-reliability corrections from two review passes
+  (R-IMPORT-1; `ux/b8_import_course_test.mjs`).
+- **Unstarted/deferred:** a single shared CoursePicker also used by everyday Home (Home keeps its inline
+  course UI today — R-SHARED-3); contributing an imported card back to the catalog (R-CATALOG-1 — sensitive
+  shared-data write, needs an authorized anti-abuse design).
+- Course-data QA architecture exists (`docs/GSS_COURSE_DATA_QA.md`); reuse for import validation is open.
+
+## 4. Historical scorecard entry & scanning
+- **In review (not deployed):** historical self-entry UX (no name field / "You?" for signed-in self; local
+  played date; scanned multi-player keeps golfer-row selection; dup detection/validation/ownership preserved)
+  and the no-horizontal-scroll vertical hole-by-hole entry + desktop 2-col (R-HIST-ENTRY-1/2, R-IMP-ENTRY).
+- **Unstarted/deferred:** scanner **automatic** course identification (R-IMPORT-2); associating an
+  already-saved unmatched round to a course later without duplication (R-IMPORT-3); rating/slope capture
+  into the unofficial handicap.
+
+## 5. My Bag & club recommendations
+- **Complete (live):** My Bag is its own destination/screen (R-NAV-1); shared distance-unit store
+  (`src/lib/prefs.ts`) consumed by My Bag + Account (R-PREF-1).
+- **In progress:** club recommendation is part of the shared hole experience (R-SHARED-1); the unit pref
+  reaching club-rec/GPS displays is the open R-PREF-1 gap.
+
+## 6. Account, History, Stats & handicap integration
+- **Complete (live):** username vs golf display name (R-IDENT-1); History data correctness + unified card
+  (R-HIST-1/2); one authoritative handicap service consumed by Account + Stats, identical value, no NaN,
+  honest seed validation (R-HCP-1); shared played-date presentation (R-DATE-1).
+- **In review (not deployed):** Account information architecture — compact landing + focused subpages
+  (Personal info / Handicap / Golf prefs / Security & devices / Privacy & data) holding real functionality;
+  Friends as its own destination (R-ACCT-1, R-NAV-1 Friends; `ux/b9_account_friends_test.mjs`).
+- **In review (this session):** **handicap starting-index integrity** — server-validated durable revision
+  basis, legacy-safe compare-and-delete, unique-op durable deletion intent, account-generation revalidation,
+  explicit syncDown reconciliation, and the migration/stale-snapshot/superseded/unparseable corrections.
+  9 required regression scenarios + follow-ups green (client 90/0, acceptance 37/0, suite 1595/0).
+- **Blocked:** cross-device integration verification (IV) + on-device acceptance (PA) for account + handicap.
+
+## 7. Outings
+- **Complete (live):** outing dashboard + live course flows run in the course-management module (now on the
+  shared GS2 drawer). Scoring/registration engines are in the backend suite (stage_a2* green).
+- **Unstarted/deferred:** AddGolfers picker reuse in outing setup (R-SHARED-2).
+
+## 8. Leagues
+- **Unstarted (planned shell):** Leagues is a labelled "Planned" destination in course management; season
+  structure/standings/flights/substitutes are designed (`docs/GSS_TOURNAMENT_DESIGN.md`) but not built.
+
+## 9. Ryder Cup
+- **In progress / deferred:** functional via a `cupLayout` adapter; it does NOT yet share the everyday
+  personal hole experience (map lifecycle, GPS, bag, club-rec, shot tracking, scoring, stats) — that
+  unification is R-SHARED-1, tracked for a dedicated slice.
+
+## 10. Course management & course intelligence
+- **Complete (live):** course-management dashboard (overview, outings, live course, staff, settings),
+  org/role/permissions, GSS Test Golf Club sandbox isolation; now on the **shared GS2 nav drawer** (desktop
+  sidebar / mobile overlay) with GSS→GS2 branding.
+- **In progress:** course-intelligence surfacing (`docs/GSS_COURSE_INTELLIGENCE.md`) — partial; Clubhouse
+  and Reports are labelled "Planned".
+
+## 11. Shared application components
+- **Complete (live, this session):** shared **NavDrawer** component + shared scroll-lock/keyboard-focus
+  hooks + responsive `useMediaQuery`, used by both the golf and course-management drawers.
+- **Complete (live):** shared handicap service (R-HCP-1), distance-unit store (R-PREF-1), played-date
+  presentation (R-DATE-1); AddGolfers picker (everyday).
+- **Unstarted/deferred:** AddGolfers reuse in leagues/outings/Cup (R-SHARED-2); shared CoursePicker for Home
+  (R-SHARED-3); shared personal hole experience (R-SHARED-1).
+
+## 12. Competitive benchmarking & outstanding QA/QC
+- **Complete (standing):** cross-screen consistency gate — shared-data destinations must consume one
+  authoritative source (`worker/xscreen_consistency_test.mjs`); permanent in the suite. Competitive
+  benchmark + quality-gaps docs maintained (`docs/COMPETITIVE_BENCHMARKS.md`, `docs/GSS_QUALITY_GAPS.md`).
+- **Complete (this session):** drawer parity + a11y regression (`ux/gs2_drawer_parity.mjs`, 150/0), drawer
+  overlay regression (72/0), handicap integrity regression (90/0).
+- **Blocked (standing):** on-device (iPhone/PWA) physical acceptance across journeys — the recurring PA gap.
+
+---
+
+## GS2 rebrand status (supersedes the register's "GS2-B…E not started")
+- **GS2-A audit/plan** — done, reviewed.
+- **GS2-B/C/D theme + components + app-wide nav** — **delivered and DEPLOYED live** (`fcf7044`): forest/ivory
+  design tokens, 3 appearance modes (Signature/Daylight/Battery), real GS2 logo, warm-ivory raised surfaces,
+  unified shared-component nav drawers, contrast fixes, GSS→GS2 branding.
+- **Handicap integrity** — **in review** (`gs2-design` @ `5ac9123`), not deployed; kept OFF the visual
+  previews on purpose.
+- **GS2-E physical acceptance** — **blocked on owner**: on-device iPhone/PWA sign-off.
+
+## Top outstanding items (priority order)
+1. On-device (iPhone/PWA) physical acceptance — the single most common blocker across areas (PA).
+2. Deploy/independent-review of import + account IA slices (R-IMPORT-1, R-ACCT-1) — built, awaiting review.
+3. Shared personal hole experience / Ryder Cup unification (R-SHARED-1).
+4. Unit preference → GPS/club-rec displays (R-PREF-1 gap).
+5. Scanner auto course-ID + later association (R-IMPORT-2/3); shared CoursePicker for Home (R-SHARED-3).
+6. Leagues build-out; course-intelligence + Clubhouse/Reports.
