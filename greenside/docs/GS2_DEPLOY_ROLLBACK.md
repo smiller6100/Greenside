@@ -6,20 +6,28 @@ conditions on owner authorization is not itself the authorization.
 
 ## Candidate
 - **Branch:** `gs2-design`
-- **Candidate SHA:** `68b2aee737bdd625ec19fee409ada89f7fd13eac` (+ this doc/SW-bump commit — the exact SHA to
-  deploy is the reviewed tip at go time; cite it in the deploy request).
+- **Candidate SHA:** cite the reviewed tip of `gs2-design` at deploy time in the deploy request (latest work
+  is committed there; this plan is updated alongside it).
 - **Current live baseline (rollback target):** `stage-a-live-course` @ `f0327a1291e723e4f4aa294b4d04aaaf9182b705`.
 
 ## What the candidate changes (scope of risk)
-- **Presentation only.** CSS tokens + 3 appearance modes, shared-component styling, user-facing GS2 wording,
-  a new Account→Appearance setting, and the hole-view overlay tokens. No worker, API, Durable Object, schema,
-  scoring, GPS, or course-geometry changes. No new dependencies, no recurring costs.
-- **New stored key:** `gs:appearance` (local preference, default Signature). Additive; absence = Signature.
+- **Presentation (the bulk):** CSS tokens + 3 appearance modes, shared-component styling, user-facing GS2
+  wording, a new Account→Appearance setting, hole-view overlay tokens, system-font architecture (removed the
+  external Google Fonts dependency). Fixed a P0 (leaderboard rows visible without animation) and a WCAG AA
+  contrast failure (leader row). No course-geometry or map-rendering change.
+- **Client-side handicap integrity (no backend):** `src/lib/handicap.ts`, `Stats.tsx`, `Profile.tsx` — finite
+  guard, readiness gating (never show a figure on not-yet-loaded/failed-scan data), account-identity safety,
+  account-guarded seed saves, and Stats reconciled onto the shared service. **Pure client logic — no worker,
+  API, Durable Object, schema, scoring-rule or GPS change.** No new dependencies, no recurring costs.
+- **New stored key:** `gs:appearance` (local device preference, default Signature). Additive; absence =
+  Signature. (Deferred, NOT in this candidate: validated+synced starting-index REMOVAL, which needs a server
+  DELETE endpoint — kept off this candidate so it stays free of backend changes; it lands on the integrity
+  branch.)
 - **Service worker:** cache version bumped `gss-b1-v2` → `gss-gs2-v1` (gss- scope preserved) so installed PWAs
   fetch the new assets on update. Install identity / scope / start_url unchanged — no second PWA, existing
   round + QR links unaffected.
 - **Branding:** user-facing only (GREENSIDE→GS2, title/theme-color/boot). Internal identifiers, storage keys,
-  domain, repo, endpoints unchanged.
+  domain, repo, endpoints, and the `gss-` cache scope unchanged.
 
 ## Deploy steps (only on explicit owner "deploy")
 1. Confirm the reviewed candidate SHA and that `gs2-design` is green (tsc 189, worker 1536/0).
@@ -39,14 +47,23 @@ conditions on owner authorization is not itself the authorization.
 - Offline: previously cached shell still loads; offline round recovery unaffected.
 - No material performance regression vs baseline (load, score-entry responsiveness, satellite init, GPS).
 
-## Rollback
+## Rollback (non-destructive — no force-push, no shared-history rewrite)
 - **Trigger:** any critical regression — sign-in/data loss, scoring/GPS defect, broken PWA update, or a
   severely broken appearance mode.
-- **Action:** re-point `stage-a-live-course` to the baseline `f0327a1291e723e4f4aa294b4d04aaaf9182b705`
-  (revert the promotion commit or reset-and-push the baseline), which redeploys the prior live build. Because
-  the candidate is presentation-only with an additive local pref, rollback restores the prior UI with no data
-  migration. After rollback, bump the SW version again on the baseline if needed so clients leave `gss-gs2-v1`.
-- **Data:** nothing to undo server-side (no schema/data changes). `gs:appearance` can remain harmlessly.
+- **Action:** add a NEW commit on `stage-a-live-course` that restores the baseline tree — `git revert` of the
+  promotion merge, or a forward commit that resets the tree to `f0327a1291e723e4f4aa294b4d04aaaf9182b705` —
+  then push. This redeploys the prior live build WITHOUT rewriting shared history or force-pushing. The
+  candidate is presentation + client-side-only with an additive local pref, so rollback restores the prior UI
+  with no data migration.
+- **Service-worker rollback compatibility:** the rollback build carries the baseline SW (`gss-b1-v2`). Clients
+  on `gss-gs2-v1` will see the older SW on next update and activate it; the SW cleanup keys on the `gss-`
+  prefix (unchanged across both versions), so old caches are pruned and no client is stranded on incompatible
+  assets. To force a clean re-fetch, bump the baseline SW version forward (e.g. `gss-b1-v3`) rather than
+  reusing an old string.
+- **Pending offline scores are preserved:** unsent scores live in the outbox (localStorage/IndexedDB), which
+  is independent of the SW asset cache and of `gs:rounds`. Neither the SW version change nor the rollback
+  touches the outbox, so queued offline scores survive the rollback and still flush/reconcile afterward.
+- **Data:** nothing to undo server-side (no schema/data/scoring changes). `gs:appearance` can remain harmlessly.
 
 ## Known limitations carried into the preview (disclose at review)
 - Competition screens (Ryder Cup, Clubhouse, live leaderboards) share the themed building blocks but lack
