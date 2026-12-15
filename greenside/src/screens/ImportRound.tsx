@@ -242,26 +242,61 @@ export default function ImportRound() {
             {dupCode && !dupUpdatable && (
               <div className="imp-dup"><AlertTriangle size={15} /> You already have a round from this course and date. This import will be saved as a separate round — it won't change the existing one.</div>
             )}
-            <div className="imp-grid-wrap">
-              <table className="imp-grid">
-                <thead><tr>{!selfOnly && <th>You?</th>}{!selfOnly && <th>Player</th>}{(review.players[0]?.cells || []).map((c) => <th key={c.hole}>{c.hole}</th>)}<th>Tot</th></tr></thead>
-                <tbody>
-                  {review.players.map((p, pi) => {
-                    const t = recomputeTotal(p.cells);
-                    return (
-                      <tr key={pi} className={meIdx === pi ? "imp-me" : ""}>
-                        {!selfOnly && <td><button className={`imp-merow ${meIdx === pi ? "on" : ""}`} onClick={() => setMeIdx(pi)} aria-label={`${p.name} is me`} aria-pressed={meIdx === pi}>{meIdx === pi ? <Check size={14} /> : ""}</button></td>}
-                        {!selfOnly && <td><input className="imp-pname" value={p.name} onChange={(e) => setName(pi, e.target.value)} /></td>}
-                        {p.cells.map((c) => (
-                          <td key={c.hole}><input className={`imp-cell ${c.uncertain ? "unc" : ""}`} inputMode="numeric" value={c.value ?? ""} onChange={(e) => setCell(pi, c.hole, e.target.value)} /></td>
-                        ))}
-                        <td className="imp-tot">{t.total}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            {/* Multi-player (scanned) cards keep an explicit golfer-row selection + name editing. */}
+            {!selfOnly && (
+              <div className="ihe-players">
+                <span className="ihe-players-lbl">Players — tap the check to mark yourself</span>
+                {review.players.map((p, pi) => (
+                  <div className={`ihe-phd ${meIdx === pi ? "on" : ""}`} key={pi}>
+                    <button className={`imp-merow ${meIdx === pi ? "on" : ""}`} onClick={() => setMeIdx(pi)} aria-label={`${p.name || "player"} is me`} aria-pressed={meIdx === pi}>{meIdx === pi ? <Check size={14} /> : ""}</button>
+                    <input className="imp-pname" value={p.name} onChange={(e) => setName(pi, e.target.value)} placeholder={`Player ${pi + 1}`} />
+                    <span className="ihe-ptot">{recomputeTotal(p.cells).total || ""}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Mobile-friendly hole-by-hole entry — a VERTICAL list, no horizontal scrolling. Reuses the GSS
+                score-stepper pattern; par shows when a course is attached; the running total is always visible. */}
+            {(() => {
+              const meP = review.players[meIdx ?? 0];
+              const entered = meP ? meP.cells.filter((c) => c.value != null).length : 0;
+              const total = selfOnly && meP ? recomputeTotal(meP.cells).total : 0;
+              return (
+                <div className="ihe">
+                  <div className="ihe-prog">
+                    <span>{entered} of {review.holes} holes{selfOnly && total ? ` · ${total}` : ""}</span>
+                    <div className="ihe-bar"><div style={{ width: `${Math.round((entered / Math.max(1, review.holes)) * 100)}%` }} /></div>
+                  </div>
+                  <div className="ihe-list">
+                    {(review.players[0]?.cells || []).map((c0, i) => {
+                      const num = c0.hole;
+                      const par = coursePick?.pars?.[i] ?? null;
+                      return (
+                        <div className="ihe-row" key={num}>
+                          <div className="ihe-hd"><b>{num}</b>{par != null ? <em>Par {par}</em> : null}</div>
+                          <div className="ihe-inputs">
+                            {review.players.map((p, pi) => {
+                              const cell = p.cells[i];
+                              return (
+                                <div className={`ihe-cell ${selfOnly ? "solo" : ""} ${!selfOnly && meIdx === pi ? "me" : ""}`} key={pi}>
+                                  {!selfOnly && <span className="ihe-pl">{meIdx === pi ? "You" : (p.name || `P${pi + 1}`).split(" ")[0]}</span>}
+                                  <div className="ihe-step">
+                                    <button type="button" onClick={() => setCell(pi, num, String(Math.max(1, (Number(cell.value) || 0) - 1)))} aria-label={`hole ${num} minus`}>−</button>
+                                    <input className={cell.uncertain ? "unc" : ""} inputMode="numeric" value={cell.value ?? ""} onChange={(e) => setCell(pi, num, e.target.value)} placeholder="–" aria-label={`hole ${num} score${selfOnly ? "" : " for " + (p.name || "player")}`} />
+                                    <button type="button" onClick={() => setCell(pi, num, String((Number(cell.value) || 0) + 1))} aria-label={`hole ${num} plus`}>+</button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
             {!gate.ready && gate.reason && <div className="imp-gate">{gate.reason}</div>}
             {saveErr && <div className="imp-err"><AlertTriangle size={15} /> {saveErr}</div>}
             <button className="imp-save" disabled={!gate.ready || saved} onClick={doImport}>{saved ? <><Check size={16} /> Saved</> : "Save to my history"}</button>

@@ -2612,3 +2612,34 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .acct-list { display: flex; flex-direction: column; gap: 8px; }
 .acct-list .pf-link { min-height: 54px; }
 .pf-link-badge { flex: none; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; background: #b07a00; border-radius: 999px; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+
+/* ---- Import: mobile-friendly hole-by-hole entry (no horizontal scrolling) ---- */
+.ihe { margin-top: 4px; }
+.ihe-prog { position: sticky; top: 0; z-index: 2; background: var(--cream, #f7f4ec); padding: 6px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.ihe-prog span { font-size: 13px; font-weight: 700; color: var(--pine); }
+.ihe-bar { height: 5px; border-radius: 999px; background: rgba(15,90,55,.12); overflow: hidden; }
+.ihe-bar > div { height: 100%; background: var(--pine); border-radius: 999px; transition: width .2s; }
+.ihe-list { display: flex; flex-direction: column; gap: 7px; }
+.ihe-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 7px 10px; }
+.ihe-hd { flex: none; width: 56px; display: flex; flex-direction: column; line-height: 1.05; }
+.ihe-hd b { font-family: 'Fraunces', serif; font-size: 18px; color: var(--pine); }
+.ihe-hd em { font-style: normal; font-size: 11px; color: var(--mut); }
+.ihe-inputs { flex: 1; display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ihe-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ihe-cell.solo { flex: 1; align-items: flex-end; }
+.ihe-pl { font-size: 10.5px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
+.ihe-cell.me .ihe-pl { color: var(--pine); }
+.ihe-step { display: flex; align-items: center; gap: 4px; }
+.ihe-step button { width: 36px; height: 40px; border: 1px solid var(--line); background: #fff; border-radius: 9px; font-size: 20px; font-weight: 700; color: var(--pine); cursor: pointer; line-height: 1; display: flex; align-items: center; justify-content: center; }
+.ihe-step input { width: 44px; height: 40px; text-align: center; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 18px; font-weight: 700; color: var(--pine); background: #fff; }
+.ihe-step input.unc { border-color: #d08a00; background: rgba(208,138,0,.08); }
+.ihe-players { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.ihe-players-lbl { font-size: 12px; color: var(--mut); font-weight: 600; }
+.ihe-phd { display: flex; align-items: center; gap: 9px; border: 1px solid var(--line); border-radius: 11px; padding: 5px 9px; background: var(--card); }
+.ihe-phd.on { border-color: var(--pine); background: rgba(15,90,55,.05); }
+.ihe-phd .imp-pname { flex: 1; border: none; background: transparent; font: inherit; font-weight: 600; color: var(--pine); outline: none; }
+.ihe-ptot { font-weight: 800; color: var(--pine); min-width: 24px; text-align: right; }
+/* Desktop: lay holes out in an efficient multi-column full card. */
+@media (min-width: 720px) {
+  .ihe-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+}

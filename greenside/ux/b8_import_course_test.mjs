@@ -66,7 +66,7 @@ async function pick(pg, name, layout, tee) {
   await pg.locator(".cp-foot .ag-done").click(); await pg.waitForTimeout(500);
 }
 async function fillAndSave(pg) {
-  const cells = pg.locator(".imp-cell"); const n = await cells.count();
+  const cells = pg.locator(".ihe-step input"); const n = await cells.count();
   for (let i = 0; i < n; i++) await cells.nth(i).fill(String(4 + (i % 2)));
   await pg.waitForTimeout(200); await pg.locator(".imp-save").click(); await pg.waitForTimeout(1200);
   return n;
@@ -83,6 +83,9 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
   ok(dateVal === localToday, `A date defaults to the local calendar date (${dateVal})`);
   await pick(pg, "Wanaki", "Full 18", "Blue");
   await pg.screenshot({ path: join(SHOTS, "01_import_full18.png") }).catch(() => {});
+  // No HORIZONTAL scrolling on mobile: the hole-entry list fits the viewport width.
+  const scroll = await pg.locator(".ihe-list").first().evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth })).catch(() => null);
+  ok(scroll && scroll.sw <= scroll.cw + 1, `A hole entry has no horizontal scroll (scrollWidth ${scroll ? scroll.sw : "?"} ≤ clientWidth ${scroll ? scroll.cw : "?"})`);
   await fillAndSave(pg);
   const r = (await rounds(pg)).find((x) => x.source === "import");
   ok(r && r.courseId === "wanaki1", "A round associated with the catalog course id");
@@ -114,7 +117,7 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
 {
   const { ctx, pg } = await newPage(18);
   await pick(pg, "Wanaki", "Full 18");
-  await pg.locator(".imp-cell").first().fill("4"); await pg.waitForTimeout(150);
+  await pg.locator(".ihe-step input").first().fill("4"); await pg.waitForTimeout(150);
   await pick(pg, "Partial", "Full 18"); // different course, same 1..18 numbers
   ok(await pg.locator(".imp-confirm").first().isVisible().catch(() => false), "G changing to a different course asks for confirmation (no silent reassociation)");
   await pg.locator(".imp-confirm button", { hasText: "Use this course" }).first().click(); await pg.waitForTimeout(200);
@@ -168,12 +171,12 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
 {
   const { ctx, pg } = await newPage(18);
   await pick(pg, "Wanaki", "Full 18");
-  const cells = pg.locator(".imp-cell"); for (let i = 0; i < 18; i++) await cells.nth(i).fill("4");
+  const cells = pg.locator(".ihe-step input"); for (let i = 0; i < 18; i++) await cells.nth(i).fill("4");
   await pg.waitForTimeout(200);
   await pick(pg, "Wanaki", "Back 9"); // would drop holes 1..9
   ok(await pg.locator(".imp-confirm").first().isVisible().catch(() => false), "F changing to a layout that drops entered scores asks for confirmation (no silent loss)");
   await pg.locator(".imp-confirm button", { hasText: "Keep my scores" }).first().click(); await pg.waitForTimeout(200);
-  ok((await pg.locator(".imp-cell").count()) === 18, "F declining keeps the full 18-hole entry intact");
+  ok((await pg.locator(".ihe-step input").count()) === 18, "F declining keeps the full 18-hole entry intact");
   await ctx.close();
 }
 
