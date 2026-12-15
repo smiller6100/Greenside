@@ -1714,7 +1714,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}
                     </button>
                   )}
-                  {gps && !me && <div className="loc-err" style={{ color: "#6a7c6d" }}>Claim your name on the scorecard to share your spot with the group.</div>}
+                  {gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
                   {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
                   {groupOthers.length > 0 && <div className="hm-note">{groupOthers.length} other{groupOthers.length > 1 ? "s" : ""} sharing position live</div>}
                   {gps && (
@@ -1920,7 +1920,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "#62756a", margin: "0 0 10px" }}>Credits this round's net scores to the league. Members are matched by the names on the scorecard.</p>
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Credits this round's net scores to the league. Members are matched by the names on the scorecard.</p>
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}

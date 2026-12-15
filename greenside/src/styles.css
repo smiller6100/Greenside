@@ -49,7 +49,7 @@
   --map-overlay-line: rgba(255,255,255,.12);
   --map-overlay-blur: blur(8px);
   --map-select: #ffd60a;        /* flag-yellow target highlight */
-  --lead-bg: linear-gradient(100deg, #0f5a37, #1f9457); --lead-text: #f5f7f6;
+  --lead-bg: linear-gradient(100deg, #0c4a2e, #15663d); --lead-text: #f5f7f6;
 }
 /* DAYLIGHT — outdoor sunlight: light neutral frame, dark-green text, strong
    contrast, solid CTA (lime glare is hard to read in direct sun). */
