@@ -77,57 +77,67 @@ export async function saveSeedInput(raw: string): Promise<SeedSave> {
 export type HcpStatus = "loading" | "ready" | "unavailable";
 export function useHandicap(env: Env = "prod") {
   const acctId = getAccount()?.id || null;
+  // Session GENERATION — bumps on every identity change. Comparing account ids alone can't protect an
+  // A → B → A transition (the id is equal again, so a stale A-response would be wrongly accepted); the
+  // generation is unique per transition, so any sync/scan/seed-save response from an older generation is
+  // discarded even when the id matches again.
+  const gen = useRef(0);
   const [syncing, setSyncing] = useState(() => !!getAccount());
-  const [scanOk, setScanOk] = useState(false);     // a settlement scan has SUCCEEDED (authoritative)
+  const [scanOk, setScanOk] = useState(false);      // the MOST RECENT settlement scan SUCCEEDED
   const [scanTried, setScanTried] = useState(false); // at least one scan attempt has completed (ok or failed)
   const [dataRev, setDataRev] = useState(0);
-  const [seed, setSeed] = useState<HcpSeed | null>(getHcpSeed());
+  const [seed, setSeedState] = useState<HcpSeed | null>(getHcpSeed());
   const [unsettled, setUnsettled] = useState<Set<string>>(() => new Set());
+  const [loadedFor, setLoadedFor] = useState<string | null>(acctId); // which account the current state is for
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // Re-sync whenever the signed-in account identity changes; reset first so no stale value from the previous
-  // account is ever shown (covers switching away from, and back to, the same account), and drop a sync
-  // response that lands after the account has changed.
+  // Reset + re-sync on identity change. Reset is synchronous-in-effect; the render-time guard below prevents
+  // any stale value from showing before this runs.
   useEffect(() => {
-    setSeed(getHcpSeed()); setUnsettled(new Set()); setScanOk(false); setScanTried(false); setSyncing(!!getAccount());
+    const myGen = ++gen.current;
+    setSeedState(getHcpSeed()); setUnsettled(new Set()); setScanOk(false); setScanTried(false); setSyncing(!!getAccount()); setLoadedFor(acctId);
     if (!getAccount()) { setSyncing(false); return; }
-    const forId = acctId; let done = false;
+    let done = false;
     syncDown().finally(() => {
-      if (!mounted.current || done) return; done = true;
-      if ((getAccount()?.id || null) !== forId) return;          // account switched mid-flight — discard
-      setSyncing(false); setSeed(getHcpSeed()); setDataRev((v) => v + 1);
+      if (!mounted.current || done || gen.current !== myGen) return;   // stale generation — discard
+      done = true; setSyncing(false); setSeedState(getHcpSeed()); setDataRev((v) => v + 1);
     });
   }, [acctId]);
-  // Live settlement poll; ignore results that arrive after an account switch. A FAILED scan must NOT establish
-  // authoritative readiness — only a successful scan sets scanOk. scanTried records that an attempt finished,
-  // so the UI can distinguish "loading" from "unavailable, retrying" (the poll keeps retrying).
+  // Live settlement poll. A FAILED scan — including one that follows a successful scan — must NOT retain
+  // authoritative readiness: scanOk reflects the MOST RECENT result. Generation-guarded against stale results.
   useEffect(() => {
-    let alive = true; const forId = getAccount()?.id || null;
+    const myGen = gen.current; let alive = true;
     const scan = async () => {
       try {
         const codes = await unsettledRoundCodes();
-        if (alive && (getAccount()?.id || null) === forId) { setUnsettled(new Set(codes.map((c) => String(c)))); setScanOk(true); setScanTried(true); }
-      } catch { if (alive && (getAccount()?.id || null) === forId) setScanTried(true); }
+        if (alive && gen.current === myGen) { setUnsettled(new Set(codes.map((c) => String(c)))); setScanOk(true); setScanTried(true); }
+      } catch { if (alive && gen.current === myGen) { setScanOk(false); setScanTried(true); } }
     };
     scan(); const iv = setInterval(scan, 4000);
     return () => { alive = false; clearInterval(iv); };
   }, [acctId, dataRev]);
+  // RENDER-TIME staleness guard: if the state belongs to a different account than the one now signed in, treat
+  // everything as loading until the reset effect runs — the previous account's seed/estimate never flashes.
+  const idMatches = loadedFor === acctId;
   const rawRounds = useMemo(() => loadRawRounds(), [dataRev, syncing, acctId]);
   const settled = useMemo(() => settledRounds(rawRounds, unsettled), [rawRounds, unsettled]);
-  // READINESS — authoritative ONLY after a SUCCESSFUL settlement scan AND a settled account sync; otherwise
-  // the figure could include not-yet-settled rounds. status: loading (still syncing / no scan yet),
-  // unavailable (a scan finished but failed — retrying), or ready.
-  const ready = scanOk && !syncing;
-  const status: HcpStatus = ready ? "ready" : (scanTried && !scanOk && !syncing ? "unavailable" : "loading");
+  // READINESS — authoritative ONLY when the account matches, the MOST RECENT scan succeeded, and the account
+  // sync has settled. status: loading (syncing / no scan yet / identity transitioning), unavailable (a scan
+  // finished but failed — retrying), or ready.
+  const ready = idMatches && scanOk && !syncing;
+  const status: HcpStatus = ready ? "ready" : (idMatches && scanTried && !scanOk && !syncing ? "unavailable" : "loading");
   const hcp = useMemo(() => (ready ? estimatedHandicap(rawRounds, unsettled, env) : null), [ready, rawRounds, unsettled, env]);
-  // Guarded seed save — an async save that resolves after an account switch must NOT update the new account's
-  // displayed seed. Applies setSeed only if the account is unchanged; always returns the result for UI.
+  const seedShown = idMatches ? seed : null;   // never show the previous account's seed during a transition
+  const setSeed = (s: HcpSeed | null) => setSeedState(s);
+  // Guarded seed save — generation-checked so a save that resolves after an identity transition can neither
+  // update the new account's displayed seed nor be mistaken for it. setHcpSeed itself captures the account
+  // context at call time, so the PUT persists to the account the value was entered for.
   const saveSeed = async (raw: string) => {
-    const forId = getAccount()?.id || null;
+    const myGen = gen.current;
     const res = await saveSeedInput(raw);
-    if (res.ok && mounted.current && (getAccount()?.id || null) === forId) setSeed(res.seed);
+    if (res.ok && mounted.current && gen.current === myGen) setSeedState(res.seed);
     return res;
   };
   const refresh = () => setDataRev((v) => v + 1);
-  return { hcp, ready, status, seed, setSeed, saveSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
+  return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
 }

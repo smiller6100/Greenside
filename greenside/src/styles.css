@@ -2762,3 +2762,4 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .pf-appr-sw.sig { background: radial-gradient(120% 120% at 30% 20%, #1b7a4e, #062e24 70%); box-shadow: inset 0 0 0 3px #a3e635; }
 .pf-appr-sw.day { background: #fbfbf5; box-shadow: inset 0 0 0 3px #2f7a3a; }
 .pf-appr-sw.bat { background: #101412; box-shadow: inset 0 0 0 3px #a3e635; }
+.st-unavail { background: color-mix(in srgb, var(--even) 15%, var(--card)); border: 1px solid color-mix(in srgb, var(--even) 34%, var(--line)); color: color-mix(in srgb, var(--even) 62%, var(--ink)); border-radius: 11px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px; }

@@ -54,7 +54,7 @@ export default function Stats() {
   // pending with nothing cached, show a loading state — never a misleading "no rounds yet" empty state.
   // Account + Stats consume the ONE shared handicap service — same authoritative inputs AND readiness state,
   // so the two screens can never disagree or show a figure built on not-yet-settled/not-yet-loaded data.
-  const { hcp, ready: hcpReady, seed, saveSeed: saveSeedGuarded, syncing, rawRounds, settled } = useHandicap("prod");
+  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, syncing, rawRounds, settled } = useHandicap("prod");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedInput, setSeedInput] = useState("");
   const [seedErr, setSeedErr] = useState("");
@@ -166,9 +166,12 @@ export default function Stats() {
           </>
         ) : (
           <>
+            {hcpStatus === "unavailable" && (
+              <div className="st-unavail">Can’t confirm which rounds are settled right now — these figures may update once it reconciles. Retrying…</div>
+            )}
             <div className="st-hcp">
-              <div className="st-hcp-v">{!hcpReady ? "…" : hcp ? fmtIndex(hcp.index) : "–"}</div>
-              <div className="st-hcp-l"><b>GS2 estimate</b><span>{!hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
+              <div className="st-hcp-v">{hcpStatus === "unavailable" ? "n/a" : !hcpReady ? "…" : hcp ? fmtIndex(hcp.index) : "–"}</div>
+              <div className="st-hcp-l"><b>GS2 estimate</b><span>{hcpStatus === "unavailable" ? "unavailable — retrying" : !hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
             </div>
             {renderSeed()}
             <div className="st-tiles">

@@ -26,23 +26,30 @@ const course = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i
 // Create a real 4-golfer round.
 const made = await J(await mf.dispatchFetch(base + "/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "GS2 Smoke", players: [{ id: "p1", name: "You", hcp: 8 }, { id: "p2", name: "Pat", hcp: 12 }, { id: "p3", name: "Dana", hcp: 4 }, { id: "p4", name: "Lee", hcp: 16 }], course, formats: { net: true, skins: true } }) }));
 
-// Seed real scores over the websocket op protocol (9 holes, varied so standings actually differ).
+// Seed real scores over the websocket op protocol (9 holes, varied so standings actually differ), and VERIFY
+// each op is ACCEPTED (opAck) — a silently-dropped op would mean the smoke test proved nothing.
 const scoreOf = { p1: [4,4,5,4,3,4,4,5,4], p2: [5,5,4,6,5,5,4,5,6], p3: [4,3,4,3,4,3,4,4,3], p4: [6,5,6,5,7,5,6,6,5] };
+let sent = 0, acked = 0;
 {
   const res = await mf.dispatchFetch(`${base}/api/round/${made.code}/connect`, { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket; ws.accept();
+  const ackedIds = new Set();
+  ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "opAck" && d.opId) ackedIds.add(d.opId); } catch {} });
   await new Promise((r) => setTimeout(r, 60));
-  let seq = 1;
+  let seq = 1; const ids = [];
   for (const [player, arr] of Object.entries(scoreOf)) {
     for (let h = 0; h < arr.length; h++) {
       const opId = `${made.code}:prod:seed:score:${player}:${h + 1}:seed:${seq}:${Math.random().toString(36).slice(2, 7)}`;
+      ids.push(opId); sent++;
       ws.send(JSON.stringify({ type: "op", op: { opId, code: made.code, env: "prod", scorer: "seed", authId: "seed", kind: "score", player, hole: h + 1, value: arr[h], basis: 0, seq: seq++ } }));
       await new Promise((r) => setTimeout(r, 8));
     }
   }
-  await new Promise((r) => setTimeout(r, 600));
+  await new Promise((r) => setTimeout(r, 900));
+  acked = ids.filter((id) => ackedIds.has(id)).length;
   try { ws.close(); } catch {}
 }
+ok(sent === 36 && acked === sent, `all ${sent} seeded score ops were accepted by the server (acked ${acked})`);
 
 const browser = await chromium.launch();
 for (const mode of ["signature", "daylight", "battery"]) {
@@ -57,9 +64,17 @@ for (const mode of ["signature", "daylight", "battery"]) {
   await pg.waitForTimeout(1600);
   await pg.getByText("Leaderboard", { exact: true }).last().click().catch(() => {});
   await pg.waitForTimeout(900);
-  const rows = await pg.locator(".row").evaluateAll((els) => els.map((e) => ({ op: getComputedStyle(e).opacity, vis: getComputedStyle(e).visibility, h: e.getBoundingClientRect().height })));
+  const rows = await pg.locator(".row").evaluateAll((els) => els.map((e) => ({ text: e.innerText.replace(/\s+/g, " ").trim(), op: getComputedStyle(e).opacity, vis: getComputedStyle(e).visibility, h: e.getBoundingClientRect().height })));
   const populated = rows.length >= 2 && rows.every((r) => parseFloat(r.op) >= 0.99 && r.vis !== "hidden" && r.h > 0);
   ok(populated, `live leaderboard populated + visible in ${mode} (${rows.length} rows, opacities ${rows.map((r) => r.op).join(",")})`);
+  // Assert the ACTUAL computed standings, not merely that rows exist: Dana leads, order Dana>You>Pat>Lee,
+  // and the net to-par the app computed for this exact seeded data (-8 / -7 / E / +6).
+  const names = rows.map((r) => (r.text.match(/\b(Dana|You|Pat|Lee)\b/) || [])[1]);
+  ok(JSON.stringify(names) === JSON.stringify(["Dana", "You", "Pat", "Lee"]), `standings order is Dana>You>Pat>Lee in ${mode} (got ${names.join(">")})`);
+  ok(/(^|\D)-8(\D|$)/.test(rows[0].text), `leader Dana shows -8 in ${mode} (row: "${rows[0].text}")`);
+  ok(/(^|\D)-7(\D|$)/.test(rows[1].text) && /\bYou\b/.test(rows[1].text), `You shows -7 in ${mode}`);
+  ok(/\bE\b/.test(rows[2].text), `Pat shows E (level) in ${mode}`);
+  ok(/\+6\b/.test(rows[3].text), `Lee shows +6 in ${mode}`);
   await pg.screenshot({ path: join(SHOTS, `live_leaderboard_${mode}.png`) }).catch(() => {});
   await ctx.close();
 }
