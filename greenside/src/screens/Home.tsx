@@ -701,16 +701,18 @@ export default function Home() {
           <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
             <div className="drawer" onClick={(e) => e.stopPropagation()}>
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+              {/* Grouped navigation (shared nav): the account at top, then My golf / Competitions / Management. */}
               <nav className="drawer-nav">
-                <button onClick={() => { setMenuOpen(false); location.hash = "#/profile"; }}><User size={18} /> {signedIn ? (getAccount()!.name || "Profile") : "Sign in / Profile"}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+                <button className="dn-acct" onClick={() => { setMenuOpen(false); location.hash = "#/profile"; }}><User size={18} /> {signedIn ? (getAccount()!.name || "Account") : "Sign in / Account"}</button>
+                <div className="drawer-sep">My golf</div>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/history"; }}><ListChecks size={18} /> History{myRounds.length ? <span className="dn-n">{myRounds.length}</span> : null}</button>
-                {/* §1 — direct, discoverable access to My Bag and completed-scorecard import (both work for guests). */}
+                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/bag"; }}><Briefcase size={18} /> My Bag</button>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/import"; }}><Camera size={18} /> Import a scorecard</button>
-                <div className="drawer-sep">Organizers &amp; courses</div>
+                <div className="drawer-sep">Competitions</div>
+                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
+                <div className="drawer-sep">Management</div>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/outing"; }}><Flag size={18} /> Outing dashboard{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/clubhouse"; }}><Building2 size={18} /> Clubhouse board{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/org"; }}><Shield size={18} /> Course management{!signedIn && <Lock size={14} className="dn-lock" />}</button>

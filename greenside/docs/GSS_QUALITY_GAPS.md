@@ -347,3 +347,21 @@ uniformity, visual quality, efficiency, performance, ecosystem integration — a
   applicable quality gates satisfied and the experience is cohesive, intuitive, efficient, accurate, polished.
   Distinguish: functionally implemented → UX refined → integration validated → real-world accepted → release
   ready. Don't present an earlier stage as full completion.
+
+## Account / menu IA — status and deferred scope
+
+Done (this slice): My Bag is its own route/screen; the account page links OUT to My Bag / History / Stats
+(no embedded bag); the main drawer is grouped into **My golf / Competitions / Management** (shared nav);
+the account landing shows the golf display name + @username header.
+
+Deferred (substantial scope — needs explicit owner authorization before building, per the directive's
+"document rather than silently expand" rule): a full account-landing split into focused SUBPAGES — personal
+information, handicap, golf preferences, security & devices, privacy/data — plus a dedicated **Friends**
+destination. These must move EXISTING functionality into real subpages/sheets (no nonfunctional
+placeholders), reuse the shared navigation design system, and preserve auth, sync, privacy, permissions and
+saved preferences. To verify on build: My Bag back-navigation from an ACTIVE round restores the correct
+round and hole. Not started to avoid empty placeholder screens; proposed for a dedicated slice.
+
+## Visual acceptance evidence
+Representative running-app screenshots are committed under `docs/ux-evidence/` (mobile + desktop) so they
+are available in the tree for independent review, in addition to the generated `ux/*_shots/` (gitignored).

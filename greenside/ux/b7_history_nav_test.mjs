@@ -27,6 +27,9 @@ const rounds = [
     course: [{ num: 1, par: 4 }, { num: 2, par: 4 }, { num: 3, par: 3 }], scores: { p1: { 1: 5, 2: 4, 3: 4 } }, endedAt: nov3, savedAt: nov3, rev: dec13 },
   { code: "Rprog", me: "p1", courseName: "Wanaki Golf Course", name: "Wanaki Golf Course · Dec 14 · Casual",
     course: [{ num: 1, par: 4 }, { num: 2, par: 4 }], scores: { p1: { 1: 4 } }, savedAt: dec14 },
+  // A gross-only IMPORT (no reliable par): must show the gross but NO fabricated to-par.
+  { code: "Rimport", me: "p1", courseName: "Blackwolf Run", name: "Blackwolf Run",
+    source: "casual", course: [{ num: 1, par: null }, { num: 2, par: null }, { num: 3, par: null }], scores: { p1: { 1: 5, 2: 6, 3: 4 } }, endedAt: dec13, savedAt: dec13 },
 ];
 
 const browser = await chromium.launch();
@@ -38,29 +41,38 @@ const pg = await ctx.newPage();
 // ---- History redesign ----
 await pg.goto(`${base}/#/history`, { waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1200);
-ok((await pg.locator(".hist-row").count()) >= 2, "History lists the seeded rounds");
+ok((await pg.locator(".hist-card").count()) >= 3, "History lists the seeded rounds as unified cards");
 await pg.screenshot({ path: join(SHOTS, "01_history_mobile.png") }).catch(() => {});
 
-const legends = pg.locator(".hist-row", { hasText: "Merrill Hills" }).first();
-ok(await legends.locator(".hist-score").first().isVisible().catch(() => false), "a finished round shows a numeric score (not a status pill)");
+const legends = pg.locator(".hist-card", { hasText: "Merrill Hills" }).first();
+ok(await legends.locator(".hist-score").first().isVisible().catch(() => false), "a finished round shows a numeric score");
 const scoreB = (await legends.locator(".hist-score b").first().textContent().catch(() => "")) || "";
 ok(scoreB.trim() === "13", `the gross score is correct (${scoreB.trim()} = 5+4+4)`);
+const toParTxt = (await legends.locator(".hist-score em").first().textContent().catch(() => "")) || "";
+ok(toParTxt.trim() === "+2", `to-par is shown when par is valid (${toParTxt.trim()})`);
 const dateTxt = (await legends.locator(".hist-date").first().textContent().catch(() => "")) || "";
 ok(/Nov\s*3/.test(dateTxt), `the row shows the PLAY date Nov 3, not the Dec 13 sync revision (got "${dateTxt.trim()}")`);
 const nameTxt = (await legends.locator(".hist-name").first().textContent().catch(() => "")) || "";
 ok(!nameTxt.includes("·"), `the title is the clean course name, no duplicated "· date · type" (got "${nameTxt.trim()}")`);
+ok(await legends.locator(".hist-holes-meta").first().isVisible().catch(() => false), "the card shows the hole count in its meta");
 
-const prog = pg.locator(".hist-row", { hasText: "Wanaki" }).first();
+// P0 — a gross-only import shows the gross but NEVER a fabricated to-par.
+const imp = pg.locator(".hist-card", { hasText: "Blackwolf" }).first();
+const impB = (await imp.locator(".hist-score b").first().textContent().catch(() => "")) || "";
+ok(impB.trim() === "15", `the gross-only import shows its gross (${impB.trim()} = 5+6+4)`);
+ok((await imp.locator(".hist-score em").count()) === 0, "the gross-only import shows NO to-par (par unreliable — not fabricated)");
+
+const prog = pg.locator(".hist-card", { hasText: "Wanaki" }).first();
 ok(await prog.locator(".hist-status.st-live").first().isVisible().catch(() => false), "an unfinished round shows a compact 'In progress' status pill");
 ok((await prog.locator(".hist-score").count()) === 0, "the in-progress row has no numeric score");
+ok(await prog.locator(".hist-holes").first().isVisible().catch(() => false), "the in-progress round shows recorded progress (holes played), not merely 'In progress'");
 
 // The hide action must be fully on-screen (not clipped at the right edge).
 const vw = pg.viewportSize().width;
 const hideBox = await prog.locator(".hist-hide").first().boundingBox().catch(() => null);
 ok(hideBox && hideBox.x + hideBox.width <= vw + 1, `the hide action is not clipped (right edge ${hideBox ? Math.round(hideBox.x + hideBox.width) : "?"} ≤ ${vw})`);
-// No row overflows its card horizontally.
 const rowBox = await prog.boundingBox().catch(() => null);
-ok(rowBox && rowBox.width <= vw + 1, "the row fits within the viewport width (no overflow)");
+ok(rowBox && rowBox.width <= vw + 1, "the card fits within the viewport width (no overflow)");
 
 // Desktop width screenshot.
 await pg.setViewportSize({ width: 1280, height: 900 }); await pg.waitForTimeout(300);

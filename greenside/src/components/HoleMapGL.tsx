@@ -577,9 +577,18 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           <div className="dist-row"><span>F</span><b>{dShow(gd.front)}</b></div>
           <div className="dist-cap">{distCap}</div>
         </div>
+        {/* Target distance — shown whenever a target is dragged, INDEPENDENT of My Bag / club advice (its
+            removal had hidden it for golfers without a bag). Big yardage to the target + remaining-to-green. */}
+        {showTarget && toTarget != null && (
+          <div className="gp-tgt">
+            <span className="gpcl-d">{toTarget}<em>yds{distReliable ? "" : " ≈"}</em></span>
+            {targetToGreen != null && <span className="gp-tgt-sub">{targetToGreen} to green</span>}
+          </div>
+        )}
+        {/* Suggested club — when advice is available. The yardage is NOT repeated here: it's the target
+            distance above when a target is set, otherwise the center-green distance already shown as C. */}
         {rec && rec.club && (
           <div className="gp-club">
-            <span className="gpcl-d">{rec.targetYds}<em>yds{distReliable ? "" : " ≈"}</em></span>
             <span className="gpcl-hdr">Suggested</span>
             <span className="gpcl-name">{rec.club.name}</span>
           </div>

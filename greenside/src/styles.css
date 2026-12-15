@@ -2246,28 +2246,32 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .hist-n { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: rgba(0,0,0,.12); font-size: 11px; }
 .hist-chip.on .hist-n { background: rgba(255,255,255,.25); }
 .hist-list { display: flex; flex-direction: column; gap: 10px; }
-.hist-row { display: flex; align-items: stretch; gap: 8px; }
-.hist-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font: inherit; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; padding: 12px 14px; cursor: pointer; color: #11231a; transition: .15s; }
-.hist-main:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
-.hist-row-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 auto; }
-.hist-name { font-size: 15px; font-weight: 700; font-family: 'Fraunces', serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* One unified history card: a top row (name + meta) and a bottom row (result), with a fixed hide action
+   inside the card. The whole card opens the round; the hide button sits above it and never clips. */
+.hist-card { position: relative; background: #fff; border: 1px solid rgba(15,90,55,.14); border-radius: 14px; transition: .15s; }
+.hist-card:hover { border-color: rgba(15,90,55,.4); }
+.hist-open { display: flex; flex-direction: column; gap: 10px; width: 100%; text-align: left; font: inherit; background: transparent; border: 0; border-radius: 14px; padding: 12px 14px; cursor: pointer; color: #11231a; }
+.hist-card-top { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding-right: 44px; } /* room for the hide action */
+.hist-name { font-size: 15.5px; font-weight: 700; font-family: 'Fraunces', serif; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hist-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #5a6b61; }
 .hist-badge { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--pine); background: rgba(15,90,55,.07); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .hist-badge.t-cup { color: #8a6000; background: rgba(176,122,0,.1); }
 .hist-badge.t-outing, .hist-badge.t-league { color: #1b5e8a; background: rgba(27,94,138,.1); }
-.hist-date { white-space: nowrap; }
-.hist-row-r { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-/* A numeric result: gross on top, to-par under it. */
-.hist-score { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
-.hist-score b { font-size: 18px; font-weight: 800; color: #11231a; }
-.hist-score em { font-style: normal; font-size: 12px; font-weight: 600; color: #5a6b61; }
-/* A non-numeric status: a compact pill, never the big-number styling (which caused the overflow). */
+.hist-date, .hist-holes-meta { white-space: nowrap; }
+.hist-card-bot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid rgba(15,90,55,.08); padding-top: 9px; }
+.hist-result { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+/* A numeric result: gross with to-par beside it (to-par only present when valid). */
+.hist-score { display: flex; align-items: baseline; gap: 6px; }
+.hist-score b { font-size: 20px; font-weight: 800; color: #11231a; line-height: 1; }
+.hist-score em { font-style: normal; font-size: 13px; font-weight: 700; color: #5a6b61; }
+/* A compact status badge — never the big-number styling (which caused the overflow). */
 .hist-status { font-size: 12px; font-weight: 700; white-space: nowrap; padding: 4px 10px; border-radius: 999px; color: #5a6b61; background: rgba(15,90,55,.07); }
 .hist-status.st-live { color: #8a6000; background: rgba(176,122,0,.12); }
 .hist-status.st-done { color: var(--pine); background: rgba(15,90,55,.1); }
 .hist-status.st-pending { color: #1b5e8a; background: rgba(27,94,138,.1); }
+.hist-holes { font-size: 12px; font-weight: 600; color: #5a6b61; white-space: nowrap; }
 .hist-chev { color: #9aa8a0; flex: 0 0 auto; }
-.hist-hide { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; align-self: stretch; border: 1px solid rgba(15,90,55,.14); border-radius: 12px; background: #fff; color: #7a8a80; cursor: pointer; }
+.hist-hide { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid rgba(15,90,55,.14); border-radius: 11px; background: #fff; color: #7a8a80; cursor: pointer; z-index: 1; }
 .hist-hide:hover { color: var(--pine); border-color: rgba(15,90,55,.3); }
 .hist-empty { text-align: center; color: #5a6b61; padding: 30px 10px; }
 .hist-empty svg { color: #b0bdb4; margin-bottom: 8px; }
@@ -2426,6 +2430,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* §2 layout (owner-approved mockup) — single-letter distances + Suggested club block */
 .gp-dist .dist-row > span { min-width: 12px; }
+/* Dragged-target distance: big yardage + remaining-to-green, independent of club advice. */
+.gp-tgt { display:flex; flex-direction:column; align-items:flex-start; gap:0; padding:7px 9px 6px; border-top:1px solid rgba(255,255,255,0.12); }
+.gp-tgt-sub { font-size:10.5px; font-weight:600; color:rgba(255,255,255,0.7); margin-top:1px; }
 .gp-club { display:flex; flex-direction:column; align-items:flex-start; gap:0; padding:7px 9px 8px; border-top:1px solid rgba(255,255,255,0.12); }
 /* Yardage is now the headline of the block (big, on top), then "Suggested", then the club name. */
 .gpcl-d { font-size:22px; font-weight:800; color:#ffd60a; line-height:1.05; letter-spacing:-0.01em; }
@@ -2563,3 +2570,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .pf-link:hover { border-color: rgba(15,90,55,.4); background: rgba(15,90,55,.03); }
 .pf-link span { flex: 1; text-align: left; }
 .pf-link svg:last-child { color: #9aa8a0; }
+
+/* Account entry at the top of the grouped drawer. */
+.dn-acct { font-weight: 700 !important; }

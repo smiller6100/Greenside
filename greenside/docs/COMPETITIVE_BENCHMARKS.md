@@ -384,3 +384,11 @@ independently (parity-or-better, no averaging). Not built; no parity claimed unt
 
 GSS differentiator for Course Intelligence: **phone-GPS + existing scoring, no hardware tags** — lower cost,
 consent-gated — vs Tagmarshal's tag/cart hardware model. Dated hands-on competitor validation is an open gate.
+
+
+## Flow & UX directive (permanent, mandatory)
+The owner's permanent Flow & UX / QA-QC directive applies to all work in scope here: flow, simplicity,
+organization, uniformity, visual quality, screen-space efficiency, performance and ecosystem consistency are
+mandatory acceptance criteria — working code is not completion. Full text in `docs/GSS_QUALITY_GAPS.md`
+(Flow & UX directive); summary in `CLAUDE.md`. Evaluate every feature against it (pre-implementation journey
+design, shared architecture, real running-app self-review, systemic audit of each reported defect).

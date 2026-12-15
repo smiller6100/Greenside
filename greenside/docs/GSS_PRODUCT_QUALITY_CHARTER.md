@@ -326,3 +326,11 @@ weak capabilities. Implementation beyond currently authorized B3 integrity work 
   mandatory B4/Package C deliverable and a permanent acceptance gate for all mapping providers + AutoMapper.
 - **Course Intelligence** (pace-of-play + performance analytics) — `docs/GSS_COURSE_INTELLIGENCE.md`.
 - **Completed scorecard import** (unified round entry) — `docs/GSS_ROUND_IMPORT.md`, target B5.
+
+
+## Flow & UX directive (permanent, mandatory)
+The owner's permanent Flow & UX / QA-QC directive applies to all work in scope here: flow, simplicity,
+organization, uniformity, visual quality, screen-space efficiency, performance and ecosystem consistency are
+mandatory acceptance criteria — working code is not completion. Full text in `docs/GSS_QUALITY_GAPS.md`
+(Flow & UX directive); summary in `CLAUDE.md`. Evaluate every feature against it (pre-implementation journey
+design, shared architecture, real running-app self-review, systemic audit of each reported defect).

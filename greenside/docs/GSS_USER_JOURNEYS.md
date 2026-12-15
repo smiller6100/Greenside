@@ -133,3 +133,11 @@ Design only at this stage — implementation is separately owner-gated.
   with audit + rollback. B3-basic: par/SI anomalies surfaced in course selection.
 - **Course operations + analytics** (`docs/GSS_COURSE_INTELLIGENCE.md`): ranger live pace/bottleneck view;
   clubhouse/TV monitoring; course-manager historical pace + hole/course performance dashboards.
+
+
+## Flow & UX directive (permanent, mandatory)
+The owner's permanent Flow & UX / QA-QC directive applies to all work in scope here: flow, simplicity,
+organization, uniformity, visual quality, screen-space efficiency, performance and ecosystem consistency are
+mandatory acceptance criteria — working code is not completion. Full text in `docs/GSS_QUALITY_GAPS.md`
+(Flow & UX directive); summary in `CLAUDE.md`. Evaluate every feature against it (pre-implementation journey
+design, shared architecture, real running-app self-review, systemic audit of each reported defect).

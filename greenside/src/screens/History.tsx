@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
-import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, type RoundRecord } from "../lib/history";
+import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
@@ -16,29 +16,45 @@ function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds",
 
 // A compact, HONEST result for a row: individual rounds show gross vs par when computable; scramble shows
 // "Team round"; an unfinished round shows "In progress". Never fabricates an individual score for a team ball.
-// A row's result is EITHER a numeric score (with to-par) or a non-numeric STATUS. The two render
-// differently (a big number vs. a compact status pill), so status text can never take the score styling.
-type RowResult =
-  | { kind: "score"; label: string; sub: string }
-  | { kind: "status"; label: string; tone: "live" | "done" | "team" | "pending" };
+// A row result can carry BOTH a numeric score AND a status (they are not mutually exclusive): a finished
+// round shows its score; an in-progress round shows its recorded progress (holes) with an "In progress"
+// badge, never a fabricated figure. To-par is shown ONLY when par is reliable for every played hole.
+type RowResult = {
+  gross?: string;                                            // valid gross, when individual-eligible with played holes
+  toPar?: string;                                            // only when par is reliable for the played holes
+  status?: { label: string; tone: "live" | "done" | "team" | "pending" };
+  holes?: number;                                            // holes recorded (progress for unfinished rounds)
+};
 function rowResult(r: RoundRecord): RowResult {
-  // D-1 — a provisional managed round is the golfer's own captured copy, not an authoritative result. Show it
-  // as pending so an unverified score is never presented as a confirmed outing result.
-  if ((r as any).provisional) return { kind: "status", label: "Pending", tone: "pending" };
-  if (!isIndividualEligible(r)) return { kind: "status", label: "Team round", tone: "team" };
-  if (!isFinalized(r)) return { kind: "status", label: "In progress", tone: "live" };
-  try {
-    const sc = (r.scores || {})[String(r.me)] || {};
-    const holes: any[] = Array.isArray(r.course) ? r.course : [];
-    let gross = 0, par = 0, played = 0;
-    for (const h of holes) {
-      const s = sc[h.num] ?? sc[String(h.num)];
-      if (s != null && s !== "") { gross += Number(s) || 0; par += Number(h.par) || 0; played++; }
-    }
-    if (!played) return { kind: "status", label: "Finished", tone: "done" };
-    const toPar = gross - par;
-    return { kind: "score", label: String(gross), sub: toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E" };
-  } catch { return { kind: "status", label: "Finished", tone: "done" }; }
+  // D-1 — a provisional managed round is the golfer's own captured copy, not an authoritative result.
+  if ((r as any).provisional) return { status: { label: "Pending", tone: "pending" } };
+  // Never fabricate an individual score from a team ball.
+  if (!isIndividualEligible(r)) return { status: { label: "Team round", tone: "team" } };
+
+  const sc = (r.scores || {})[String(r.me)] || {};
+  const holes: any[] = Array.isArray(r.course) ? r.course : [];
+  // Validate every value: ignore blanks AND invalid entries (never silently coerce an invalid score to 0).
+  let gross = 0, par = 0, played = 0, parHoles = 0;
+  for (const h of holes) {
+    const raw = sc[h.num] ?? sc[String(h.num)];
+    if (raw == null || raw === "") continue;
+    const sv = Number(raw);
+    if (!Number.isFinite(sv) || sv <= 0) continue;
+    gross += sv; played++;
+    const pv = Number(h.par);
+    if (Number.isFinite(pv) && pv > 0) { par += pv; parHoles++; }
+  }
+  // To-par is valid only when par is usable for this round AND known for every played hole.
+  const parReliable = hasUsablePar(r) && played > 0 && parHoles === played && par > 0;
+  const toPar = parReliable ? gross - par : null;
+  const toParTxt = toPar == null ? undefined : toPar > 0 ? `+${toPar}` : toPar < 0 ? String(toPar) : "E";
+
+  if (isFinalized(r)) {
+    if (played > 0) return { gross: String(gross), toPar: toParTxt };         // gross; to-par only when valid
+    return { status: { label: "Finished", tone: "done" } };                    // finished with no recorded score
+  }
+  // Unfinished: show recorded progress (holes), not merely "In progress".
+  return { status: { label: "In progress", tone: "live" }, holes: played > 0 ? played : undefined };
 }
 
 // Clean row title: the course name, never the composed "Course · date · type" string (which duplicates the
@@ -48,12 +64,20 @@ function rowTitle(r: RoundRecord): string {
   if (r.name) return String(r.name).split(" · ")[0];
   return "Round";
 }
-// Authoritative PLAY date — when the round ended, else when it was saved. NEVER r.rev (a sync revision that
-// bumps on every sync, which made a November round read as the December sync date).
+// Authoritative PLAY date. Prefer a real played/started date when a record carries one (imports, managed
+// events may), then the finalized time, then the client save time. NEVER r.rev (a sync revision that bumps
+// on every sync — that made a November round read as its December sync date). No stored data is rewritten.
+function playedAt(r: RoundRecord): number | undefined {
+  const cand = [(r as any).playedAt, (r as any).startedAt, (r as any).datePlayed, (r as any).date, r.endedAt, r.savedAt];
+  for (const c of cand) { const n = typeof c === "string" ? Date.parse(c) : Number(c); if (Number.isFinite(n) && n > 0) return n; }
+  return undefined;
+}
 function rowDate(r: RoundRecord): string {
-  const when = r.endedAt || r.savedAt;
+  const when = playedAt(r);
   return when ? new Date(when).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
 }
+// Holes in this round's course layout (9 / 18), for the card metadata.
+function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.course.length : 0; }
 
 const typeIcon = (s: string) => (s === "cup" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
 const typeLabel = (s: string) => (s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : "Casual");
@@ -149,23 +173,26 @@ export default function History() {
               const res = rowResult(r);
               const s = sourceOf(r);
               return (
-                <div key={r.code + ":" + r.me} className="hist-row">
-                  <button className="hist-main" onClick={() => open(r)}>
-                    <span className="hist-row-l">
+                <div key={r.code + ":" + r.me} className="hist-card">
+                  <button className="hist-open" onClick={() => open(r)}>
+                    <span className="hist-card-top">
                       <span className="hist-name">{rowTitle(r)}</span>
                       <span className="hist-meta">
                         <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
                         {rowDate(r) ? <span className="hist-date">{rowDate(r)}</span> : null}
+                        {holeCount(r) ? <span className="hist-holes-meta">{holeCount(r)} holes</span> : null}
                       </span>
                     </span>
-                    <span className="hist-row-r">
-                      {res.kind === "score"
-                        ? <span className="hist-score"><b>{res.label}</b><em>{res.sub}</em></span>
-                        : <span className={"hist-status st-" + res.tone}>{res.label}</span>}
+                    <span className="hist-card-bot">
+                      <span className="hist-result">
+                        {res.gross ? <span className="hist-score"><b>{res.gross}</b>{res.toPar ? <em>{res.toPar}</em> : null}</span> : null}
+                        {res.status ? <span className={"hist-status st-" + res.status.tone}>{res.status.label}</span> : null}
+                        {res.holes ? <span className="hist-holes">{res.holes} holes played</span> : null}
+                      </span>
                       <ChevronRight size={18} className="hist-chev" />
                     </span>
                   </button>
-                  <button className="hist-hide" title="Hide from my history" onClick={() => hide(r)}><EyeOff size={14} /></button>
+                  <button className="hist-hide" title="Hide from my history" onClick={() => hide(r)} aria-label="Hide from my history"><EyeOff size={15} /></button>
                 </div>
               );
             })}
