@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
-import { useScrollLock, useDrawerA11y } from "../lib/useScrollLock";
+import { useMediaQuery } from "../lib/useScrollLock";
+import { NavDrawer } from "../components/NavDrawer";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
@@ -117,9 +118,9 @@ export default function CourseMgmt() {
   const acct = getAccount();
   const [section, setSection] = useState<Section>("overview");
   const [drawer, setDrawer] = useState(false);
-  const cmSideRef = useRef<HTMLElement>(null);
-  useScrollLock(drawer);   // shared iOS-safe background scroll lock (same as the everyday-golf drawer)
-  useDrawerA11y(drawer, () => setDrawer(false), cmSideRef);   // Escape-to-close + focus restoration
+  // At >=720px the nav is a persistent sidebar; below, it's the shared NavDrawer overlay. Reacting to this
+  // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).
+  const isDesktop = useMediaQuery("(min-width: 720px)");
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
   const [orgId, setOrgId] = useState<string>("");
   const orgRef = useRef("");
@@ -583,23 +584,30 @@ export default function CourseMgmt() {
   );
 
 
+  // The navigation contents — identical whether shown as the persistent desktop sidebar or the mobile
+  // NavDrawer overlay. Only the container differs.
+  const navContent = (
+    <>
+      <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
+        <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
+      <div className="cm-nav">
+        {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
+          <button key={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.planned && <span className="pl">Planned</span>}</button>
+        ))}
+      </div>
+      <div className="cm-side-foot">
+        <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
+        <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>
+      </div>
+    </>
+  );
+
   return (
-    <div className={"cm" + (drawer ? " cm-open" : "")}>
-      <div className="cm-drawer-back" onClick={() => setDrawer(false)} />
+    <div className="cm">
       <div className="cm-shell">
-        <aside className="cm-side" role={drawer ? "dialog" : "navigation"} aria-modal={drawer ? true : undefined} aria-label="Course management menu" tabIndex={-1} ref={cmSideRef}>
-          <div className="cm-brand"><div className="mk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z" /></svg></div>
-            <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
-          <div className="cm-nav">
-            {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
-              <button key={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.planned && <span className="pl">Planned</span>}</button>
-            ))}
-          </div>
-          <div className="cm-side-foot">
-            <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
-            <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>
-          </div>
-        </aside>
+        {isDesktop
+          ? <aside className="cm-side" role="navigation" aria-label="Course management menu">{navContent}</aside>
+          : <NavDrawer open={drawer} onClose={() => setDrawer(false)} label="Course management menu" panelClassName="cm-drawer-panel">{navContent}</NavDrawer>}
 
         <div className="cm-main">
           <div className="cm-top">

@@ -1,4 +1,19 @@
-import { useEffect, useRef, RefObject } from "react";
+import { useEffect, useRef, useState, RefObject } from "react";
+
+// Reactive media query. Re-renders when the match changes, so a component can swap between a persistent
+// desktop layout and a mobile overlay live — including while a drawer is open (responsive-while-open).
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    setMatches(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
 
 // Shared keyboard/focus behavior for an overlay drawer: when it opens, move focus into the panel; Escape
 // closes it; and on close, focus is restored to whatever was focused before (the trigger). One implementation
