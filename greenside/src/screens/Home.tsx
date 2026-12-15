@@ -719,7 +719,7 @@ export default function Home() {
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/org"; }}><Shield size={18} /> Course management{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } setAdminOpen(true); }}><Settings size={18} /> Admin{!signedIn && <Lock size={14} className="dn-lock" />}</button>
               </nav>
-              <div className="drawer-ver">Greenside {VERSION}</div>
+              <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
             </div>
           </div>
         )}

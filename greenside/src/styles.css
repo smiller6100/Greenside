@@ -2,18 +2,86 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
+/* ============================================================================
+   GS2 design tokens — one source of truth, three appearance modes.
+   Appearance is set via document.documentElement[data-appearance]:
+   (default)=Signature, "daylight", "battery". Existing variable names are kept
+   (so the whole app re-themes) and GS2 tokens are added. Raw palette hexes live
+   ONLY here; components reference semantic tokens. (GS2_DESIGN_SYSTEM.md)
+   ============================================================================ */
 :root {
-  --pine: #0f5a37; --pine2: #0a3d26; --cream: #f1f5f1; --card: #ffffff;
-  --brass: #b07d0c; --gold: #e7b53a; --ink: #13241a; --mut: #586860; --line: rgba(15,58,40,.13);
+  color-scheme: light;
+  /* Shell behind the centered content frame */
+  --shell: radial-gradient(120% 80% at 50% -10%, #1b7a4e 0%, #0d4b31 52%, #062e24 100%);
+  /* Content surfaces (the frame is a light card on the forest shell) */
+  --cream: #f5f5ed;            /* frame / sheet background — warm ivory */
+  --card: #ffffff;             /* raised card on ivory */
+  --card-2: #eef2ec;           /* secondary surface */
+  /* Text (dark on the light frame) */
+  --ink: #13241a;              /* primary text */
+  --mut: #586860;              /* muted text */
+  --line: rgba(6,46,36,.14);   /* borders / hairlines */
+  /* Brand accents */
+  --pine: #0f5a37;             /* headings / brand green */
+  --pine2: #0a3d26;
+  --brass: #b07d0c; --gold: #e7b53a;
+  /* Actions */
+  --primary: #a3e635;          /* electric lime — primary action */
+  --primary-press: #8fce23;
+  --on-primary: #0b1b10;       /* dark text on lime */
+  --select: #ffd43b;           /* flag yellow — selected / highlight */
+  --accent: #39843c;           /* fairway — secondary accent */
+  /* Score tones + status (functional colors — preserved) */
   --under: #1a9a55; --over: #d83f2f; --even: #b07d0c;
+  /* Focus + elevation */
+  --focus: #1b7a4e;
+  --elev-1: 0 2px 6px rgba(6,46,36,.12);
+  --elev-2: 0 8px 22px rgba(6,46,36,.16);
+  --elev-top: inset 0 1px 0 rgba(255,255,255,.6);
 }
+/* DAYLIGHT — outdoor sunlight: light neutral frame, dark-green text, strong
+   contrast, solid CTA (lime glare is hard to read in direct sun). */
+:root[data-appearance="daylight"] {
+  color-scheme: light;
+  --shell: linear-gradient(180deg, #e6ede3 0%, #d6e2d3 100%);
+  --cream: #fbfbf5; --card: #ffffff; --card-2: #f1f4ee;
+  --ink: #0b2a1c; --mut: #3b5244; --line: rgba(6,46,36,.24);
+  --pine: #0b3f28; --pine2: #072a1b;
+  --primary: #2f7a3a; --primary-press: #245f2e; --on-primary: #ffffff;
+  --select: #b07d0c; --accent: #2f7a3a;
+  --focus: #0b3f28;
+  --elev-1: 0 1px 3px rgba(6,46,36,.2); --elev-2: 0 3px 10px rgba(6,46,36,.24);
+  --elev-top: none;
+}
+/* BATTERY SAVER — near-black, high contrast, no gradients/imagery/animation.
+   Appearance only; never changes GPS or scoring behaviour. */
+:root[data-appearance="battery"] {
+  color-scheme: dark;
+  --shell: #000000;
+  --cream: #101412; --card: #161b18; --card-2: #1b211d;
+  --ink: #e9efe9; --mut: #9fb0a4; --line: rgba(255,255,255,.14);
+  --pine: #7fe3a0; --pine2: #0a3d26;
+  --brass: #d8b15a; --gold: #e7b53a;
+  --primary: #a3e635; --primary-press: #8fce23; --on-primary: #0b1b10;
+  --select: #ffd43b; --accent: #4fae57;
+  --under: #39d07e; --over: #ff6a57; --even: #d8b15a;
+  --focus: #a3e635;
+  --elev-1: none; --elev-2: 0 0 0 1px rgba(255,255,255,.06); --elev-top: none;
+}
+/* Visible keyboard focus everywhere (a11y). */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px;
+}
+/* Respect reduced-motion and strip animation in Battery Saver. */
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+:root[data-appearance="battery"] * { animation: none !important; }
 
 html, body, #root { height: 100%; }
 body { font-family: 'Libre Franklin', sans-serif; }
 
 .gs {
   min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
-  background: radial-gradient(120% 80% at 50% -10%, #1e8a55 0%, #0f5836 55%, #0a3d28 100%);
+  background: var(--shell);
   color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.4;
 }
 .frame {
@@ -200,8 +268,9 @@ body { font-family: 'Libre Franklin', sans-serif; }
 .chip { border: 1.5px solid var(--line); background: var(--card); color: var(--mut); font: inherit; font-size: 15px; font-weight: 600; padding: 12px 18px; border-radius: 999px; cursor: pointer; transition: .18s; }
 .chip.on { background: var(--pine); color: #f4f6f5; border-color: var(--pine); box-shadow: 0 2px 9px rgba(14,42,31,.22); }
 .code-in { text-align: center; font-family: 'Fraunces', serif; font-size: 30px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--pine); }
-.primary { width: 100%; border: none; background: var(--pine); color: #f4f6f5; font: inherit; font-size: 17px; font-weight: 700; padding: 18px; border-radius: 15px; cursor: pointer; transition: .18s; box-shadow: 0 6px 18px rgba(14,42,31,.25); }
-.primary:active { transform: translateY(1px); } .primary:disabled { opacity: .6; }
+.primary { width: 100%; border: none; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 17px; font-weight: 700; padding: 18px; border-radius: 15px; cursor: pointer; transition: transform .12s, box-shadow .12s, background .12s; box-shadow: var(--elev-2), var(--elev-top); }
+.primary:hover { background: var(--primary-press); }
+.primary:active { transform: translateY(1px); box-shadow: var(--elev-1); } .primary:disabled { opacity: .5; box-shadow: none; }
 .hint { text-align: center; font-size: 12px; color: var(--mut); margin-top: 12px; font-weight: 500; }
 .err { color: var(--over); font-size: 13px; font-weight: 600; margin-bottom: 12px; text-align: center; }
 
@@ -970,8 +1039,8 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .st-spark-dot.over { fill: #b3372a; } .st-spark-dot.under { fill: var(--pine); }
 
 /* ---- Hamburger menu + slide-in drawer ---- */
-.menubtn { position: fixed; top: 14px; left: max(12px, calc(50vw - 208px)); z-index: 15; width: 42px; height: 42px; border-radius: 12px; border: none; background: rgba(255,255,255,.72); backdrop-filter: blur(6px); box-shadow: 0 1px 5px rgba(0,0,0,.1); color: var(--pine); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: .15s; }
-.menubtn:active { transform: scale(.92); background: rgba(240,238,232,.9); }
+.menubtn { position: fixed; top: 14px; left: max(12px, calc(50vw - 208px)); z-index: 15; width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--elev-1); color: var(--pine); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: .15s; }
+.menubtn:active { transform: scale(.92); background: var(--card-2); }
 .drawer-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(8,24,16,.42); display: flex; animation: fade .18s ease; }
 .drawer { width: 82%; max-width: 300px; height: 100%; background: var(--cream); box-shadow: 8px 0 40px rgba(0,0,0,.3); display: flex; flex-direction: column; padding: 14px 14px 18px; animation: slidein .2s cubic-bezier(.2,.7,.3,1); }
 @keyframes slidein { from { transform: translateX(-100%); } to { transform: translateX(0); } }
@@ -2644,3 +2713,16 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   .ihe-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 }
 .ihe-step button:disabled { opacity: .3; cursor: default; }
+
+/* ---- Account: GS2 appearance picker ---- */
+.pf-appr { display: flex; flex-direction: column; gap: 9px; }
+.pf-appr button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 11px 13px; cursor: pointer; box-shadow: var(--elev-1); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.pf-appr button:active { transform: translateY(1px); }
+.pf-appr button.on { border-color: var(--primary); box-shadow: var(--elev-2), 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
+.pf-appr b { font-size: 14.5px; color: var(--ink); font-weight: 700; }
+.pf-appr em { font-style: normal; font-size: 12px; color: var(--mut); margin-left: auto; }
+.pf-appr .pf-appr-ck { color: var(--primary); flex: none; }
+.pf-appr-sw { flex: none; width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line); }
+.pf-appr-sw.sig { background: radial-gradient(120% 120% at 30% 20%, #1b7a4e, #062e24 70%); box-shadow: inset 0 0 0 3px #a3e635; }
+.pf-appr-sw.day { background: #fbfbf5; box-shadow: inset 0 0 0 3px #2f7a3a; }
+.pf-appr-sw.bat { background: #101412; box-shadow: inset 0 0 0 3px #a3e635; }

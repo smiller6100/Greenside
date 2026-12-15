@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database } from "lucide-react";
+import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap, saveSeedInput } from "../lib/handicap";
-import { getDistUnit, setDistUnit } from "../lib/prefs";
+import { getDistUnit, setDistUnit, getAppearance, setAppearance, type Appearance } from "../lib/prefs";
 import { fmtPlayedDate } from "../lib/history";
 
-type Section = "" | "personal" | "handicap" | "prefs" | "security" | "data";
+type Section = "" | "personal" | "handicap" | "prefs" | "appearance" | "security" | "data";
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -28,6 +28,8 @@ export default function Profile() {
   const [seedBusy, setSeedBusy] = useState(false);
   // Golf preferences destination: the distance unit used for My Bag (gs:bagunit) via the shared prefs store.
   const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
+  const [appr, setAppr] = useState<Appearance>(() => getAppearance());
+  const saveAppr = (a: Appearance) => setAppr(setAppearance(a));
 
   // Signed-out auth form
   const [authMode, setAuthMode] = useState<"in" | "create">("in");
@@ -125,7 +127,7 @@ export default function Profile() {
     <div className="gs"><div className="frame home">
       <header className="dash-head">
         <button className="backbtn" onClick={() => (acc && section ? setSection("") : goHome())}><ChevronLeft size={20} /></button>
-        <h2>{!acc ? "Sign in" : section === "personal" ? "Personal info" : section === "handicap" ? "Handicap" : section === "prefs" ? "Golf preferences" : section === "security" ? "Security & devices" : section === "data" ? "Privacy & data" : "Account"}</h2><span />
+        <h2>{!acc ? "Sign in" : section === "personal" ? "Personal info" : section === "handicap" ? "Handicap" : section === "prefs" ? "Golf preferences" : section === "appearance" ? "Appearance" : section === "security" ? "Security & devices" : section === "data" ? "Privacy & data" : "Account"}</h2><span />
       </header>
 
       <div className="panel">
@@ -184,6 +186,7 @@ export default function Profile() {
               <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{migCount > 0 && <em className="pf-link-badge">{migCount}</em>}<ChevronRight size={16} /></button>
             </div>
@@ -227,6 +230,23 @@ export default function Profile() {
               <div className="field"><span>Distance units</span>
                 <div className="pf-seg"><button className={unit === "yd" ? "on" : ""} onClick={() => saveUnit("yd")}>Yards</button><button className={unit === "m" ? "on" : ""} onClick={() => saveUnit("m")}>Meters</button></div>
                 <p className="hint" style={{ margin: "6px 0 0" }}>Used for your My Bag club distances.</p>
+              </div>
+            )}
+
+            {section === "appearance" && (
+              <div className="field"><span>Appearance</span>
+                <div className="pf-appr">
+                  <button className={appr === "signature" ? "on" : ""} onClick={() => saveAppr("signature")}>
+                    <span className="pf-appr-sw sig" aria-hidden="true" /><b>Signature</b><em>The GS2 look — forest &amp; lime</em>{appr === "signature" && <Check size={15} className="pf-appr-ck" />}
+                  </button>
+                  <button className={appr === "daylight" ? "on" : ""} onClick={() => saveAppr("daylight")}>
+                    <span className="pf-appr-sw day" aria-hidden="true" /><b>Daylight</b><em>High contrast for bright sun</em>{appr === "daylight" && <Check size={15} className="pf-appr-ck" />}
+                  </button>
+                  <button className={appr === "battery" ? "on" : ""} onClick={() => saveAppr("battery")}>
+                    <span className="pf-appr-sw bat" aria-hidden="true" /><b>Battery Saver</b><em>Near-black, minimal effects</em>{appr === "battery" && <Check size={15} className="pf-appr-ck" />}
+                  </button>
+                </div>
+                <p className="hint" style={{ margin: "8px 0 0" }}>Changes how GS2 looks everywhere. Battery Saver only affects appearance — it never changes GPS accuracy or scoring.</p>
               </div>
             )}
 

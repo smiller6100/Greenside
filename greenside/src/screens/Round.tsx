@@ -1066,7 +1066,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     <div className="gs">
       <div className="frame">
         <div className="topbar">
-          <div className="mark"><LogoMark size={22} /><span>GREENSIDE</span></div>
+          <div className="mark"><LogoMark size={22} /><span>GS2</span></div>
           <div className="topbar-right">
             <button className="gearbtn" onClick={shareRound} aria-label="Share scorecard"><Share2 size={18} /></button>
             <button className="gearbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat">
@@ -2016,7 +2016,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="gs"><div className="frame">
-      <div className="topbar"><div className="mark"><LogoMark size={22} /><span>GREENSIDE</span></div></div>
+      <div className="topbar"><div className="mark"><LogoMark size={22} /><span>GS2</span></div></div>
       {children}
     </div></div>
   );

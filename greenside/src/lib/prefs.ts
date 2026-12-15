@@ -24,3 +24,25 @@ export function fromYards(yards: number, u: DistUnit): number {
   return u === "m" ? Math.round(y * 0.9144) : Math.round(y);
 }
 export const unitLabel = (u: DistUnit): string => (u === "m" ? "m" : "yds");
+
+// GS2 appearance mode — the single stored visual preference, applied via
+// document.documentElement[data-appearance]. "signature" is the default (no attribute needed).
+export type Appearance = "signature" | "daylight" | "battery";
+const APPEARANCE_KEY = "gs:appearance";
+export function getAppearance(): Appearance {
+  try { const v = localStorage.getItem(APPEARANCE_KEY); return v === "daylight" || v === "battery" ? v : "signature"; }
+  catch { return "signature"; }
+}
+export function applyAppearance(a: Appearance): void {
+  try {
+    const el = document.documentElement;
+    if (a === "signature") el.removeAttribute("data-appearance");
+    else el.setAttribute("data-appearance", a);
+  } catch { /* */ }
+}
+export function setAppearance(a: Appearance): Appearance {
+  const v: Appearance = a === "daylight" || a === "battery" ? a : "signature";
+  try { localStorage.setItem(APPEARANCE_KEY, v); } catch { /* */ }
+  applyAppearance(v);
+  return v;
+}
