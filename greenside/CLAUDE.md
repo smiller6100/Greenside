@@ -25,6 +25,18 @@ each audit slice (everyday golf first); do not stub un-audited areas with placeh
   for new work, no parallel scoring platform, no paid email, no new recurring expenses.
 - Preserve **GSS Test Golf Club** isolation and env-gating (pilot exposes test-env outings only).
 
+## GS2 rebrand (owner-authorized; phased, review-gated)
+Green Side Strokes is rebranding to the user-facing short brand **GS2** (business name unchanged; GS2 is not a
+version number). This is an application-wide design-system overhaul, not a logo swap. It runs as a THIRD
+workstream alongside (1) retained integrity/UX corrections and (3) Package C — it does **not** restart or
+replace the roadmap. Phases **GS2-A..E**: A = audit & plan (`docs/GS2_REBRAND_PLAN.md`,
+`docs/GS2_DESIGN_SYSTEM.md`), B = token/component/appearance foundation, C = app-wide migration by journey,
+D = consolidated QA/QC, E = deployment. **No redesign implementation (GS2-B+) until GS2-A is independently
+reviewed and authorized.** Do NOT rename internal identifiers/storage keys/domains/repo/endpoints or the
+`gss-` SW cache scope for branding; preserve all data, scoring, GPS and competition integrity; three
+appearance modes (Signature default / Daylight / Battery Saver) where Battery Saver is appearance-only and
+never degrades GPS/scoring. Generated bundles (`*_bundle.mjs`) are gitignored build artifacts — never commit.
+
 ## How this repo builds, tests, deploys
 - App lives in `greenside/` (this dir). Worker: `worker/` (entry `worker/index.ts`, DO `worker/GolfRound.ts`,
   registration store `worker/registration.ts`, org DO `worker/Organization.ts`). SPA: `src/` (Vite).

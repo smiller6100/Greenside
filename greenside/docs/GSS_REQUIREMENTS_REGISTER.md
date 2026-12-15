@@ -267,6 +267,22 @@ Follow-up corrections from independent review of 17c765c (all in `ux/b8_import_c
 - **R-NAV-2 Friend-code single home** (P1, fixed) — the friend code now lives ONLY on the Friends page; the
   Account → Privacy & data duplicate is replaced by a pointer, removing the redundant identifier destination.
 
+## GS2 rebrand & UI/UX overhaul (phases GS2-A … GS2-E)
+Owner-authorized comprehensive rebrand (GSS → user-facing **GS2**; business name stays Green Side Strokes) +
+application-wide design system. Runs as Workstream 2 ALONGSIDE Workstream 1 (retained corrections) and
+Workstream 3 (Package C) — it does not restart or replace the roadmap. Milestones tracked per phase:
+Implemented / Functionally tested / Visually verified / Integration verified / Physical acceptance /
+Independently reviewed / Deployed. No requirement marked Done while mandatory acceptance is outstanding; no
+silent Deferred of authorized work.
+- **GS2-A Audit & design plan** (delivered for review) — `docs/GS2_REBRAND_PLAN.md` + draft
+  `docs/GS2_DESIGN_SYSTEM.md`. Full screen/route (16)/component inventory, styling finding (2,646-line
+  `styles.css`, only ~8 tokens vs **233 hardcoded colors**, no appearance system today), battery/branding/PWA
+  inventories, token + component + 3-appearance-mode architecture, migration sequence by journey, perf/a11y
+  criteria, branch strategy (`gs2-design` branch for Workstream 2; corrections stay on `package-b-everyday`),
+  package dependencies, and owner decisions (approved logo asset, manifest, font, imagery, default mode).
+  No product code changed. **IR pending; implementation (GS2-B+) blocked until GS2-A is independently reviewed.**
+- **GS2-B … GS2-E** — foundation / app-wide migration / consolidated QA/QC / deployment. Not started (gated).
+
 ## PERMANENT QA/QC — cross-screen consistency gate (owner directive)
 Whenever the same information appears in multiple destinations (handicap, scores, played dates, display names,
 course metadata, club yardages, preferences, competition results) those destinations MUST consume the same
