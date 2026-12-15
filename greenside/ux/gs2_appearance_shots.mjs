@@ -50,7 +50,7 @@ for (const mode of modes) {
   await pg.locator(".acct-list .pf-link", { hasText: "Appearance" }).click().catch(() => {});
   await pg.waitForTimeout(500);
   await pg.screenshot({ path: join(SHOTS, `appearance_${mode}.png`) }).catch(() => {}); shots++;
-  for (const [route, label] of [["#/history", "history"], ["#/stats", "stats"]]) {
+  for (const [route, label] of [["#/history", "history"], ["#/stats", "stats"], ["#/bag", "bag"]]) {
     await pg.goto(`${base}/${route}`, { waitUntil: "load", timeout: 20000 });
     await pg.waitForTimeout(900);
     await pg.screenshot({ path: join(SHOTS, `${label}_${mode}.png`) }).catch(() => {}); shots++;
