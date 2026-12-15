@@ -55,7 +55,10 @@ export function readyToImport(review: ReviewModel): { ready: boolean; reason: st
 // viewer's hole-by-hole scores substantially overlap. Returns the matching round's code, or null.
 const dayKey = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const looseName = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-export function findDuplicate(cand: { courseId?: string | null; course: string; layout?: string | null; whenTs: number; meName: string; holeNums?: number[]; scores: (number | null)[] }, rounds: any[]): string | null {
+// Returns the code of a VERIFIED duplicate — a round of the same golfer, same local day, same course identity
+// and layout, whose overlapping hole scores actually agree. Zero overlapping scores is NOT sufficient evidence
+// of duplication (it is at most a possible match), so this never flags on identity alone.
+export function findDuplicate(cand: { courseId?: string | null; course: string; layout?: string | null; whenTs: number; meName: string; acct?: string | null; holeNums?: number[]; scores: (number | null)[] }, rounds: any[]): string | null {
   const cn = looseName(cand.course), ck = dayKey(cand.whenTs);
   // Candidate scores compared by their REAL hole numbers (a back nine is 10..18, never 1..9).
   const cNums = cand.holeNums && cand.holeNums.length === cand.scores.length ? cand.holeNums : cand.scores.map((_, i) => i + 1);
@@ -64,20 +67,22 @@ export function findDuplicate(cand: { courseId?: string | null; course: string; 
     // Consistent LOCAL played-date for the day comparison (playedAt is authoritative when present).
     const rk = dayKey(r.playedAt || r.endedAt || r.savedAt || 0);
     if (ck !== rk) continue;
+    // Authoritative ownership: when both rounds carry an owning account, they must be the SAME account.
+    if (cand.acct && r.acct && String(cand.acct) !== String(r.acct)) continue;
     // Authoritative course identity when BOTH have a catalog id; otherwise fall back to a loose name match.
     if (cand.courseId && r.courseId) { if (String(cand.courseId) !== String(r.courseId)) continue; }
     else { const rn = looseName(r.courseName || r.name || ""); if (cn && rn && cn !== rn && !cn.includes(rn) && !rn.includes(cn)) continue; }
     // A front nine and a back nine of the same course on the same day are DIFFERENT rounds.
     if (cand.layout && r.courseLayout && String(cand.layout) !== String(r.courseLayout)) continue;
-    // Compare the viewer's scores by real hole number — non-overlapping hole sets never match.
-    const meId = Object.keys(r.scores || {}).find((id) => (r.players || []).find((p: any) => p.id === id && looseName(p.name) === looseName(cand.meName))) || (r.players || [])[0]?.id;
+    // Prefer the round's authoritative owner id; fall back to a name match only when ownership is unknown.
+    const meId = (r.me && (r.scores || {})[r.me] ? r.me : null)
+      || Object.keys(r.scores || {}).find((id) => (r.players || []).find((p: any) => p.id === id && looseName(p.name) === looseName(cand.meName)))
+      || (r.players || [])[0]?.id;
     const rs = (r.scores || {})[meId] || {};
     let same = 0, compared = 0;
     for (let i = 0; i < cNums.length; i++) { const cv = cand.scores[i], rv = rs[cNums[i]]; if (cv != null && rv != null) { compared++; if (cv === rv) same++; } }
+    // A VERIFIED duplicate requires actual overlapping scores that agree — never identity-with-no-scores.
     if (compared >= 3 && same / compared >= 0.8) return r.code;
-    // Same day + same authoritative course id, nothing to compare → the same round.
-    if (compared === 0 && cand.courseId && r.courseId && String(cand.courseId) === String(r.courseId)) return r.code;
-    if (compared === 0 && !cand.courseId && !r.courseId && !cn && !looseName(r.courseName || r.name || "")) return r.code;
   }
   return null;
 }

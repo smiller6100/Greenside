@@ -16,9 +16,9 @@ function isoToLocalTs(iso: string): number {
   const [y, m, d] = (iso || "").split("-").map(Number);
   return new Date(y || 1970, (m || 1) - 1, d || 1, 12, 0, 0).getTime();
 }
-// Relayout a review's cells to a set of ORIGINAL hole numbers (e.g. 10..18 for a back nine), PRESERVING
-// entered scores by hole identity (never by position) and dropping only holes not in the new layout.
-function relayout(rv: ReviewModel, holeNums: number[]): ReviewModel {
+// Relayout by CONFIRMED hole identity (e.g. after a course is already attached): keep each entered score with
+// its hole number, dropping only holes not in the new layout. Used for a subsequent layout change.
+function relayoutByIdentity(rv: ReviewModel, holeNums: number[]): ReviewModel {
   return {
     ...rv, holes: holeNums.length,
     players: rv.players.map((p) => ({
@@ -26,6 +26,19 @@ function relayout(rv: ReviewModel, holeNums: number[]): ReviewModel {
       cells: holeNums.map((num) => p.cells.find((c) => c.hole === num) || { hole: num, value: null, uncertain: false }),
     })),
     anyUncertain: rv.players.some((p) => holeNums.some((num) => { const c = p.cells.find((x) => x.hole === num); return !!(c && c.uncertain); })),
+  };
+}
+// Relayout by POSITION (first course association): the scan/manual columns are UNCONFIRMED positions, so
+// column i becomes the layout's i-th hole — a scanned 9-hole card associated with the back nine keeps its
+// scores as holes 10..18 rather than discarding them.
+function relayoutPositional(rv: ReviewModel, holeNums: number[]): ReviewModel {
+  return {
+    ...rv, holes: holeNums.length,
+    players: rv.players.map((p) => ({
+      ...p,
+      cells: holeNums.map((num, i) => ({ hole: num, value: p.cells[i]?.value ?? null, uncertain: p.cells[i]?.uncertain ?? false })),
+    })),
+    anyUncertain: rv.players.some((p) => p.cells.slice(0, holeNums.length).some((c) => c.uncertain)),
   };
 }
 
@@ -49,7 +62,7 @@ export default function ImportRound() {
   const [manual, setManual] = useState(false);               // manual entry vs scanned (affects the self UX)
   const [pickerOpen, setPickerOpen] = useState(false);
   const [coursePick, setCoursePick] = useState<CoursePick | null>(null); // catalog course + pars/SI, when chosen
-  const [pendingPick, setPendingPick] = useState<CoursePick | null>(null); // a course change that would drop scores
+  const [pending, setPending] = useState<{ pick: CoursePick; mode: "positional" | "identity"; drops: number[]; courseChanged: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const signedIn = !!getAccount();
   const back = () => { location.hash = "#/history"; };
@@ -59,22 +72,32 @@ export default function ImportRound() {
   // explicit golfer-row selection to prevent misattribution.
   const selfOnly = signedIn && manual && !!review && review.players.length === 1;
 
-  // Would selecting this course/layout drop any score the golfer has already entered (a hole not in the new
-  // layout)? If so we confirm before changing; otherwise apply directly. Scores are preserved by hole identity.
-  const wouldDrop = (pick: CoursePick): number[] => {
+  // Scores dropped by an IDENTITY relayout (holes not in the new layout).
+  const dropsByIdentity = (pick: CoursePick): number[] => {
     if (!review) return [];
     const set = new Set(pick.holeNums);
     const lost = new Set<number>();
     review.players.forEach((p) => p.cells.forEach((c) => { if (c.value != null && !set.has(c.hole)) lost.add(c.hole); }));
     return [...lost].sort((a, b) => a - b);
   };
-  const commitCourse = (pick: CoursePick) => {
-    setCoursePick(pick); setPendingPick(null);
-    setReview((rv) => (rv ? { ...relayout(rv, pick.holeNums), course: pick.name } : rv));
+  const commitCourse = (pick: CoursePick, mode: "positional" | "identity") => {
+    setCoursePick(pick); setPending(null);
+    setReview((rv) => (rv ? { ...(mode === "positional" ? relayoutPositional(rv, pick.holeNums) : relayoutByIdentity(rv, pick.holeNums)), course: pick.name } : rv));
   };
   const applyCourse = (pick: CoursePick) => {
-    if (wouldDrop(pick).length > 0) { setPendingPick(pick); return; } // destructive — require confirmation
-    commitCourse(pick);
+    if (!review) return;
+    if (!coursePick) {
+      // FIRST association — positional. Only risky if entered columns extend past the chosen layout.
+      const extra = review.players.some((p) => p.cells.slice(pick.holeNums.length).some((c) => c.value != null));
+      if (extra) { setPending({ pick, mode: "positional", drops: [], courseChanged: false }); return; }
+      commitCourse(pick, "positional"); return;
+    }
+    // SUBSEQUENT change — confirm if scores would be dropped OR the course identity changes (so scores are
+    // never silently carried onto a different course).
+    const drops = dropsByIdentity(pick);
+    const courseChanged = (pick.id ?? null) !== (coursePick.id ?? null);
+    if (drops.length > 0 || courseChanged) { setPending({ pick, mode: "identity", drops, courseChanged }); return; }
+    commitCourse(pick, "identity");
   };
 
   const onFile = async (f: File) => {
@@ -97,7 +120,8 @@ export default function ImportRound() {
 
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
-  const dupCode = review && meIdx != null ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(whenISO) && Number.isFinite(isoToLocalTs(whenISO));
+  const dupCode = review && meIdx != null && dateOk ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, acct: getAccount()?.id ?? null, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
   // §2B — only an existing IMPORTED round owned by this golfer may be UPDATED. A live/casual/managed round
   // that happens to match must never be overwritten by an imported snapshot — those can only be saved separate.
   const acctId = getAccount()?.id;
@@ -105,10 +129,11 @@ export default function ImportRound() {
   const dupUpdatable = !!(dupRound && dupRound.source === "import" && (dupRound.acct || undefined) === (acctId || undefined));
   // Reset the duplicate decision whenever the candidate (course/date/row) changes, so a stale choice can't
   // ride along to a different round.
-  useEffect(() => { setDupChoice(""); }, [dupCode, meIdx, whenISO, review?.course]);
+  useEffect(() => { setDupChoice(""); }, [dupCode, meIdx, whenISO, review?.course, coursePick?.id, coursePick?.layout]);
   const base = review ? readyToImport(review) : { ready: false, reason: "" };
   const meHasScore = meCells.some((c) => c.value != null);
   const gate = !base.ready ? base
+    : !dateOk ? { ready: false, reason: "Enter a valid date for this round." }
     : meIdx == null ? { ready: false, reason: "Tap “This is me” on your own row." }
     : !meHasScore ? { ready: false, reason: "Your row needs at least one score." }
     : dupCode && dupUpdatable && !dupChoice ? { ready: false, reason: "Choose how to handle the possible duplicate below." }
@@ -184,12 +209,17 @@ export default function ImportRound() {
             </div>
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
             <CoursePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={applyCourse} defaultHoles={review.holes} initialQuery={review.course || ""} />
-            {pendingPick && (
+            {pending && (
               <div className="imp-confirm">
-                <AlertTriangle size={15} /> Changing to {pendingPick.name}{pendingPick.layout === "front9" ? " (Front 9)" : pendingPick.layout === "back9" ? " (Back 9)" : ""} removes scores you entered for holes {wouldDrop(pendingPick).join(", ")}. Continue?
+                <AlertTriangle size={15} />
+                {pending.courseChanged && pending.drops.length === 0
+                  ? <>Associate the scores you entered with <b>{pending.pick.name}</b>? Make sure this is the right course.</>
+                  : pending.mode === "positional"
+                    ? <>Using {pending.pick.name}{pending.pick.layout === "front9" ? " (Front 9)" : pending.pick.layout === "back9" ? " (Back 9)" : ""} keeps only the first {pending.pick.holeNums.length} holes you entered. Continue?</>
+                    : <>Changing to {pending.pick.name}{pending.pick.layout === "front9" ? " (Front 9)" : pending.pick.layout === "back9" ? " (Back 9)" : ""} removes scores for holes {pending.drops.join(", ")}. Continue?</>}
                 <div className="imp-dupopts">
-                  <button className="on" onClick={() => commitCourse(pendingPick)}>Change &amp; remove those scores</button>
-                  <button onClick={() => setPendingPick(null)}>Keep my scores</button>
+                  <button className="on" onClick={() => commitCourse(pending.pick, pending.mode)}>{pending.courseChanged && pending.drops.length === 0 ? "Use this course" : "Change anyway"}</button>
+                  <button onClick={() => setPending(null)}>Keep my scores</button>
                 </div>
               </div>
             )}

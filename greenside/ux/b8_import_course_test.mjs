@@ -106,6 +106,19 @@ const rounds = (pg) => pg.evaluate(() => { try { return JSON.parse(localStorage.
   ok(meScores && meScores["10"] != null && meScores["18"] != null && meScores["1"] == null, "B scores stored under holes 10..18, not 1..9");
   ok(r && r.courseLayout === "back9", "B layout recorded as back9");
   ok(r && r.parKnown === true, "B back nine (full par) is parKnown");
+  ok(r && (r.teeRating === undefined || r.teeRating === null), "B back nine does NOT claim the 18-hole rating/slope as a nine-hole rating");
+  await ctx.close();
+}
+
+// ---- G: changing to a DIFFERENT course (same hole numbers) requires confirmation ----
+{
+  const { ctx, pg } = await newPage(18);
+  await pick(pg, "Wanaki", "Full 18");
+  await pg.locator(".imp-cell").first().fill("4"); await pg.waitForTimeout(150);
+  await pick(pg, "Partial", "Full 18"); // different course, same 1..18 numbers
+  ok(await pg.locator(".imp-confirm").first().isVisible().catch(() => false), "G changing to a different course asks for confirmation (no silent reassociation)");
+  await pg.locator(".imp-confirm button", { hasText: "Use this course" }).first().click(); await pg.waitForTimeout(200);
+  const r = (await rounds(pg)) ;
   await ctx.close();
 }
 

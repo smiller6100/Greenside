@@ -176,8 +176,8 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 | R-IDENT-1 username/display | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | editing moves to subpage R-ACCT-1 |
 | R-HIST-1 history data | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | |
 | R-HIST-2 history card | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | |
-| R-IMPORT-1 course association | ✓ | ✓ | ✓ | ✓ | — | — | — | integrity fixes below; **not deployed** |
-| R-HIST-ENTRY-1 self-entry UX | ✓ | ✓ | ✓ | ✓ | — | — | — | no-h-scroll entry = R-HIST-ENTRY-2; **not deployed** |
+| R-IMPORT-1 course association | ✓ | ✓ | ✓ | — | — | — | — | FT/VV on CANNED catalog + localStorage; IV needs REAL `/api/courses` search+detail + History/Stats/handicap end-to-end; **not deployed** |
+| R-HIST-ENTRY-1 self-entry UX | ✓ | ✓ | ✓ | — | — | — | — | IV needs real downstream History/Stats; no-h-scroll entry = R-HIST-ENTRY-2; **not deployed** |
 | R-ACCT-1 account IA | partial | ✓ | ✓ | — | — | — | — | **redundant-cards removal is in 7121c05 — NOT deployed**; subpages in progress |
 | R-NAV-1 My Bag + grouped menu | ✓ | ✓ | ✓ | — | — | ✓ | ✓ | Friends destination pending (R-ACCT-1 slice) |
 | R-PROC-1 directive in docs | ✓ | n/a | n/a | n/a | n/a | ✓ | ✓ | |
@@ -206,3 +206,19 @@ Still open under R-IMPORT / R-HIST-ENTRY (authorized, next slice — NOT postpon
 scanner automatic course identification; associate an already-saved unmatched round later without
 duplication; a single shared CoursePicker also used by everyday Home (currently Home keeps its inline course
 UI); the no-horizontal-scroll scorecard-style entry + desktop full-card; rating/slope into unofficial handicap.
+
+## Course-association refinements (second integrity pass)
+Follow-up corrections from independent review of 17c765c (all in `ux/b8_import_course_test.mjs`, 27/0):
+- **Scanned columns vs confirmed identities** — the FIRST course association maps scan/manual columns
+  positionally (column i → layout hole i), so a scanned nine-hole card associated with a back nine keeps its
+  scores as holes 10–18 (not discarded); a SUBSEQUENT layout change maps by confirmed hole identity.
+- **Course-identity change** — switching to a different course (even with matching hole numbers) requires
+  confirmation, so scores are never silently reassociated with an unrelated course.
+- **Duplicate detection** — uses the round's authoritative owner id (ownership), not just loose names/first
+  player; a verified duplicate requires actual overlapping scores that agree (zero overlap is no longer
+  treated as a duplicate); the update decision resets on course/layout/ownership/score changes.
+- **Nine-hole rating/slope** — a front/back nine of an 18-hole course no longer claims the 18-hole
+  rating/slope; only a full 18 or a natively-rated nine carries rating/slope.
+- **Course validation** — pars/SI validated as finite integers in range; duplicate hole numbers rejected.
+- **Played date** — stored as an explicit `playedAt` separate from sync timestamps; invalid/empty date blocks
+  save; local-date handling consistent for storage and duplicate detection.

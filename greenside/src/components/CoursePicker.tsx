@@ -99,7 +99,15 @@ export default function CoursePicker({ open, onClose, onPick, defaultHoles = 18,
       if (!r.ok) { setErr(r.status === 404 ? "No scorecard on file for that course yet — enter it as an unmatched course below." : r.status === 429 ? "Course data is busy — try again, or enter it manually below." : "Couldn't load that course. Try again, or enter it manually below."); setLoadingDetail(false); return; }
       const data: any = await r.json();
       if (seq !== detailSeq.current) return;
-      const holes: CourseHole[] = (data.holes || []).map((h: any) => ({ num: Number(h.num), par: typeof h.par === "number" ? h.par : null, si: typeof h.si === "number" ? h.si : null, nine: h.nine ?? null })).filter((h: CourseHole) => Number.isFinite(h.num));
+      // Validate course data rather than trusting it: pars/SI must be finite integers in range, and hole
+      // numbers must be unique. Invalid values become null (never fabricated / never silently coerced).
+      const seenNums = new Set<number>();
+      const holes: CourseHole[] = (data.holes || []).map((h: any) => {
+        const num = Number(h.num);
+        const par = Number.isInteger(h.par) && h.par >= 1 && h.par <= 8 ? h.par : null;
+        const si = Number.isInteger(h.si) && h.si >= 1 && h.si <= 18 ? h.si : null;
+        return { num, par, si, nine: h.nine ?? null };
+      }).filter((h: CourseHole) => Number.isFinite(h.num) && !seenNums.has(h.num) && (seenNums.add(h.num), true));
       if (!holes.length) { setErr("That course has no scorecard data yet — enter it as an unmatched course below."); setLoadingDetail(false); return; }
       const tees: TeeInfo[] = (data.tees || []).map((t: any) => {
         const yardsByNum: Record<number, number | null> = {};
@@ -129,10 +137,14 @@ export default function CoursePicker({ open, onClose, onPick, defaultHoles = 18,
     const anySi = si.some((s) => typeof s === "number");
     const anyYd = yards.some((y) => typeof y === "number");
     const layoutFinal: CoursePick["layout"] = ordered.length === 9 ? "9" : is18 ? layout : "18";
+    // A tee's rating/slope describes the WHOLE rated layout. It is valid for a full 18 or a natively-rated
+    // nine, but NOT for a front/back nine carved out of an 18-hole course — don't present an 18-hole
+    // rating/slope as a nine-hole rating/slope.
+    const ratingValid = layoutFinal === "18" || ordered.length === 9;
     onPick({
       id: detail.id, version: detail.version, name: detail.name, where: detail.where,
       holeNums, pars: anyPar ? pars : null, parsComplete, si: anySi ? si : null, yards: anyYd ? yards : null,
-      teeName: teeInfo?.name, rating: teeInfo?.rating ?? null, slope: teeInfo?.slope ?? null,
+      teeName: teeInfo?.name, rating: ratingValid ? (teeInfo?.rating ?? null) : null, slope: ratingValid ? (teeInfo?.slope ?? null) : null,
       layout: layoutFinal, holes: slice.length,
     });
     onClose();
