@@ -691,10 +691,12 @@ export default function Home() {
 
   return (
     <div className="gs">
-      <div className="frame home">
-        <button className="menubtn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
-        <header className="hero logo-hero">
-          <FullLogo />
+      <div className="frame home gs2home">
+        {/* GS2 top bar — forest-green brand band with safe-area handling; menu no longer floats over the tabs. */}
+        <header className="gs-topbar">
+          <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
+          <div className="gs-brand" aria-label="Green Side Strokes"><span className="gs-brand-mark"><Flag size={16} /></span><span className="gs-brand-gs">GS</span><span className="gs-brand-2">2</span></div>
+          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
         </header>
 
         {menuOpen && (
