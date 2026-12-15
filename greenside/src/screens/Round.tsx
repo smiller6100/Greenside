@@ -12,6 +12,7 @@ import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav
 import { chooseMode, watchOptions, accuracyState, adoptFix, isValidFix, distanceMode, distanceModeLabel, type WatchMode } from "../lib/gpsPolicy";
 import { pushRound, getAccount } from "../lib/account";
 import { getBag } from "../lib/bag";
+import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
@@ -1415,7 +1416,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {(!satView || !holeMap?.available) && (<>
             <div className="holehead">
               <button className="nav" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {hole.yards} yds · SI {hole.si}</div></div>
+              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
               <button className="nav" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
@@ -1684,7 +1685,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       {(shots[hole.num]?.length || 0) > 0 && (
                         <div className="shotlist">
                           {shots[hole.num].map((s: any, i: number) => (
-                            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
+                            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
                           ))}
                           <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
                         </div>
@@ -1693,7 +1694,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   )}
                   {hasHole && !capture && !satView && (<>
                   {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{geoRow.mappedYds} yds vs card {geoRow.cardYds} yds. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
+                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{dispDist(geoRow.mappedYds)} {dispUnit()} vs card {dispDist(geoRow.cardYds)} {dispUnit()}. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
@@ -1734,7 +1735,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {(shots[hole.num]?.length || 0) > 0 && (
                             <div className="shotlist">
                               {shots[hole.num].map((s: any, i: number) => (
-                                <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
+                                <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
                               ))}
                               <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
                             </div>
