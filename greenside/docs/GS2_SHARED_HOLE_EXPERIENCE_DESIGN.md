@@ -1,0 +1,78 @@
+# R-SHARED-1 — Shared Personal Hole Experience (design)
+
+Goal (owner P2): ONE shared personal hole experience across everyday golf, Ryder Cup, outings, leagues and
+future tournaments — shared map lifecycle, GPS, target distances, My Bag, club recommendations, shot
+tracking, hole navigation, scoring surface, statistics and settings. Formats differ only in **rules and
+permissions**, never in the personal experience. Preserve all competition-integrity requirements.
+
+## Current state (as built)
+- Two screens render a hole experience: `src/screens/Round.tsx` (everyday golf; outings/leagues submit
+  through the round flow) and `src/screens/Cup.tsx` (Ryder Cup).
+- `src/components/HoleMapGL.tsx` is shared but forks internally on a `cupLayout` prop (a compact one-row
+  panel for Cup vs the full §2 panel for everyday).
+- Round state is format-specific and legitimately so: `src/lib/useRound.ts` (stroke play) vs `src/lib/cup.ts`
+  (match play / strokes). Shared personal services already exist as libs: `gpsPolicy.ts`, `holeNav.ts`,
+  `clubrec.ts`, `bag.ts`, `prefs.ts`.
+
+### The divergences to remove (why Cup's experience is lesser today)
+| Personal capability | Round (everyday) | Cup | Gap |
+|---|---|---|---|
+| Satellite map + lifecycle | HoleMapGL | HoleMapGL (`cupLayout`) | layout fork only |
+| GPS policy (watch/adopt/accuracy/mode) | ✓ via gpsPolicy | partial (`gpsCtl`, no distance-mode UI) | unify |
+| My Bag + **club recommendation** | ✓ (`bag` prop passed) | ✗ **not passed** → no club rec | **add** |
+| Dragged-target distance + remaining | ✓ | compact only | unify layout |
+| Shot tracking | ✓ | ✗ | **add** |
+| Hole navigation (advance/geometry checks) | ✓ via holeNav | own `setH` only | unify |
+| Stat capture (putts/fairway) | ✓ | ✓ (duplicated) | de-dupe |
+| Distance-unit display (R-PREF-1) | ✓ (now) | inherits via HoleMapGL | ✓ already shared |
+| Settings (appearance/unit) | global (prefs) | global | ✓ already shared |
+
+Format-specific (stays in an adapter, NOT shared): scoring model (stroke vs match/strokes-given), the score
+surface's meaning (score pad + games vs cup chips + "you get N strokes here"), standings/result computation,
+and permission gates (who can edit/score).
+
+## Target architecture
+- **`HoleFormatAdapter`** (interface) — the ONLY thing a format supplies:
+  - `strokesFor(holeSi, playerId)` → strokes given on this hole (0 for scratch stroke play).
+  - `scoreSurface` → which scoring UI to show (`"pad"` for stroke play, `"chips"` for match play) + its
+    handlers (`onScore`, `onAdjust`, `onScorePar`).
+  - `holeChrome?(hole)` → optional format line (e.g. Cup's "You get N strokes here"; everyday's game state).
+  - `canEditScore(playerId)` → permission gate.
+  - `result()` / `standings()` → format result model (unchanged `golf.ts` / `cup.ts` logic).
+- **`<HoleExperience>`** (new shared component) — owns everything personal and identical for all formats:
+  the map (HoleMapGL, ONE layout), GPS policy + distance-mode control, My Bag + club rec, dragged-target
+  distance, shot tracking, hole navigation, stat capture (putts/fairway), and the scoring surface *slot*
+  that renders the adapter's `scoreSurface`. It takes `hole`, `players`, `gps`, and a `HoleFormatAdapter`.
+- **`useHoleExperience()`** (new shared hook) — the personal state/wiring extracted from Round/Cup: GPS
+  watch/accuracy/distance-mode, bag load, stat-capture state, hole index + advance logic. Both screens use
+  it; neither keeps a private copy.
+- Round.tsx and Cup.tsx shrink to: own their format state (`useRound`/`cup`), build a `HoleFormatAdapter`,
+  and render `<HoleExperience adapter={…} />`. HoleMapGL's `cupLayout` fork is removed; the one layout shows
+  the adapter's `holeChrome` where the compact strokes line used to be.
+
+## Sequenced, independently verifiable slices (not one big-bang)
+1. **S1 — close Cup's personal gaps (low risk, immediate golfer value):** pass `bag` (club rec), shot
+   tracking and the shared hole-nav/distance-mode into Cup's existing HoleMapGL call. No extraction yet.
+   Verify: Cup now shows club rec + shot tracking; cup scoring/strokes unchanged. New `ux/` cup-hole test.
+2. **S2 — extract `useHoleExperience()`:** move the GPS/bag/stat/hole-nav wiring out of Round into the hook;
+   Round consumes it (byte-identical behavior). Then Cup consumes it. Verify: existing b-tests + cup tests
+   unchanged.
+3. **S3 — `HoleFormatAdapter` + `<HoleExperience>`:** introduce the adapter interface; build the shared
+   component; migrate Round (stroke adapter) first, then Cup (match adapter). Verify per migration.
+4. **S4 — unify the HoleMapGL layout:** remove `cupLayout`; render `holeChrome` from the adapter. Verify the
+   drawer/parity-style visual checks + both formats' hole view.
+5. **S5 — extend to outings & leagues:** route their hole flow through `<HoleExperience>` with their
+   adapters; wire shared AddGolfers + CoursePicker (R-SHARED-2/3) where setup overlaps.
+
+## Guardrails & test strategy
+- Preserve competition rules, strokes, standings and permissions exactly (adapters wrap the existing
+  `cup.ts` / `golf.ts` logic — no re-derivation). Preserve scoring-integrity + GPS/consent requirements.
+- Each slice ships behind the existing suite + its own targeted `ux/`/worker test, reviewed before the next.
+- No new Durable Objects / migrations / recurring cost. Visual direction + layouts preserved (one hole-view
+  layout that both formats already approximate).
+- Risk: HoleMapGL is WebGL (not headless-renderable) → personal-experience logic is unit/integration tested;
+  the visual hole view is covered by on-device acceptance (checklist Journey D) per slice.
+
+## Status
+Design (this doc). Implementation begins at **S1** on owner go. Tracked as R-SHARED-1 (register area 9 /
+Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse) and R-SHARED-3 (shared CoursePicker).
