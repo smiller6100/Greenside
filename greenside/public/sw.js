@@ -8,7 +8,7 @@
 //    when online (and Vite's content-hashed asset URLs invalidate old assets automatically).
 //  - Static assets are cache-first with runtime caching, so the shell works offline after one online visit.
 //  - Cache is VERSIONED; activate clears old versions.
-const VERSION = "gss-b1-v2";   // D05 — HTML-shell refresh on nav + gss-scoped cache cleanup
+const VERSION = "gss-gs2-v1";  // GS2-B — deliberate cache bump for the GS2 theme refresh; gss- scope preserved
 const CACHE = "gss-shell-" + VERSION;
 const SHELL = ["/", "/index.html", "/favicon.svg"];
 
