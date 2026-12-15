@@ -87,9 +87,12 @@ export default function ImportRound() {
   const applyCourse = (pick: CoursePick) => {
     if (!review) return;
     if (!coursePick) {
-      // FIRST association — positional. Only risky if entered columns extend past the chosen layout.
+      // FIRST association — positional. Confirm when: entered columns extend past the chosen layout, OR a
+      // SCANNED card would be RENUMBERED (e.g. columns 1–9 → back nine 10–18), which is ambiguous.
       const extra = review.players.some((p) => p.cells.slice(pick.holeNums.length).some((c) => c.value != null));
-      if (extra) { setPending({ pick, mode: "positional", drops: [], courseChanged: false }); return; }
+      const renumbered = pick.holeNums.some((n, i) => n !== i + 1);
+      const hasScores = review.players.some((p) => p.cells.some((c) => c.value != null));
+      if (extra || (!manual && renumbered && hasScores)) { setPending({ pick, mode: "positional", drops: [], courseChanged: false }); return; }
       commitCourse(pick, "positional"); return;
     }
     // SUBSEQUENT change — confirm if scores would be dropped OR the course identity changes (so scores are
@@ -215,7 +218,9 @@ export default function ImportRound() {
                 {pending.courseChanged && pending.drops.length === 0
                   ? <>Associate the scores you entered with <b>{pending.pick.name}</b>? Make sure this is the right course.</>
                   : pending.mode === "positional"
-                    ? <>Using {pending.pick.name}{pending.pick.layout === "front9" ? " (Front 9)" : pending.pick.layout === "back9" ? " (Back 9)" : ""} keeps only the first {pending.pick.holeNums.length} holes you entered. Continue?</>
+                    ? (pending.pick.holeNums.some((n, i) => n !== i + 1)
+                        ? <>Map your entered columns to {pending.pick.name} holes {pending.pick.holeNums[0]}–{pending.pick.holeNums[pending.pick.holeNums.length - 1]}? Check the hole order matches your card.</>
+                        : <>Using {pending.pick.name}{pending.pick.layout === "front9" ? " (Front 9)" : ""} keeps only the first {pending.pick.holeNums.length} holes you entered. Continue?</>)
                     : <>Changing to {pending.pick.name}{pending.pick.layout === "front9" ? " (Front 9)" : pending.pick.layout === "back9" ? " (Back 9)" : ""} removes scores for holes {pending.drops.join(", ")}. Continue?</>}
                 <div className="imp-dupopts">
                   <button className="on" onClick={() => commitCourse(pending.pick, pending.mode)}>{pending.courseChanged && pending.drops.length === 0 ? "Use this course" : "Change anyway"}</button>

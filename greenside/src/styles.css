@@ -2600,3 +2600,15 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-confirm { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border: 1px solid rgba(176,122,0,.4); background: rgba(176,122,0,.08); border-radius: 12px; color: #6b4e00; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .imp-confirm svg { color: #8a6000; }
 .cp-note { font-size: 13px; color: var(--mut); font-weight: 600; padding: 2px 2px; }
+
+/* ---- Account landing + focused subpages ---- */
+.acct-hd { display: flex; align-items: center; gap: 13px; padding: 4px 2px 14px; }
+.acct-av { width: 52px; height: 52px; flex: none; border-radius: 50%; background: var(--brand-soft, #d7eadb); color: var(--pine); display: flex; align-items: center; justify-content: center; font-family: 'Fraunces', serif; font-weight: 700; font-size: 24px; }
+.acct-id { min-width: 0; }
+.acct-nm { font-family: 'Fraunces', serif; font-size: 20px; font-weight: 600; color: var(--pine); line-height: 1.1; }
+.acct-un { font-size: 13px; color: var(--mut); margin-top: 2px; }
+.acct-alert { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px; padding: 0 13px; margin-bottom: 10px; border: 1px solid rgba(176,122,0,.35); background: rgba(176,122,0,.08); border-radius: 12px; color: #6b4e00; font: inherit; font-weight: 600; font-size: 13.5px; text-align: left; cursor: pointer; }
+.acct-alert span { flex: 1; } .acct-alert svg:first-child { color: #8a6000; } .acct-alert svg:last-child { color: #b08a3c; }
+.acct-list { display: flex; flex-direction: column; gap: 8px; }
+.acct-list .pf-link { min-height: 54px; }
+.pf-link-badge { flex: none; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; background: #b07a00; border-radius: 999px; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }

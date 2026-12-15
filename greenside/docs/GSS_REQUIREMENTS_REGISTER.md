@@ -222,3 +222,23 @@ Follow-up corrections from independent review of 17c765c (all in `ux/b8_import_c
 - **Course validation** — pars/SI validated as finite integers in range; duplicate hole numbers rejected.
 - **Played date** — stored as an explicit `playedAt` separate from sync timestamps; invalid/empty date blocks
   save; local-date handling consistent for storage and duplicate detection.
+
+## Account IA + Friends (this package — authorized UX, delivered)
+- **R-ACCT-1 Account landing + subpages** — the Account screen is now a COMPACT landing (identity header +
+  focused destinations), no endless stacked form, no redundant My Bag/History/Stats. Focused subpages, each
+  holding REAL existing functionality (no placeholders): **Personal information** (golf display-name editing +
+  username), **Handicap** (estimated index from the golfer's own rounds + an optional starting index),
+  **Golf preferences** (distance units), **Security & devices** (secure account / password, device-link code,
+  sign out), **Privacy & data** (guest-round association moved here with a compact "action needed" badge on the
+  landing; friend-code/identifiers). IMP/FT/VV ✓ (`ux/b9_account_friends_test.mjs` 21/0, evidence
+  `account-landing-mobile.png`, `account-personal-mobile.png`); IV (real sync/cross-device) and PA pending.
+- **R-NAV-1 Friends destination** — Friends is now its OWN main-menu destination + screen (`#/friends`,
+  `src/screens/Friends.tsx`): add by code, friend's recent rounds, remove, share your code. Removed from the
+  Account screen. Evidence `friends-mobile.png`.
+- **§1A scanned columns** — a SCANNED card associated with a renumbering layout (e.g. back nine) now requires
+  confirmation of the column→hole mapping (manual entry at a chosen count maps positionally without a prompt).
+
+Still outstanding (authorized, continuing in this consolidated package): no-horizontal-scroll historical
+score entry (shared GSS scoring components); one shared CoursePicker used by everyday Home too; scanner
+automatic course identification + later association; Ryder Cup shared personal hole experience; reuse of the
+established course QA/QC architecture for import validation; real-endpoint/downstream IV for import + account.

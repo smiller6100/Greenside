@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, User, Link2, LogOut, UserPlus, X, Lock, Check, ShieldCheck, Briefcase, ListChecks, BarChart3, ChevronRight } from "lucide-react";
-import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, addFriend, removeFriend, friendCard, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds, pendingMigrationCount } from "../lib/account";
+import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database } from "lucide-react";
+import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
+import { estimateHandicap } from "../lib/golf";
+
+type Section = "" | "personal" | "handicap" | "prefs" | "security" | "data";
+function loadRounds(): any[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 
 // Account screen. Signed out: sign in or create an account with a username + password (so everything
 // follows you to any device). Signed in: manage your name, friends, and link codes — and, for an
@@ -10,11 +14,14 @@ export default function Profile() {
   const [name, setName] = useState(acc?.name || "");
   const [enterCode, setEnterCode] = useState("");
   const [linkCode, setLinkCode] = useState("");
-  const [friends, setFriends] = useState<any[]>([]);
-  const [addCode, setAddCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const [card, setCard] = useState<{ id: string; name: string; rounds: any[] } | null>(null);
+  const [section, setSection] = useState<Section>("");
+  // Handicap destination: a starting index the golfer can set (gs:hcpSeed), shown alongside the estimate
+  // computed from their own history.
+  const [seedIdx, setSeedIdx] = useState<string>(() => { try { const s = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); return s && s.index != null ? String(s.index) : ""; } catch { return ""; } });
+  // Golf preferences destination: the distance unit used for My Bag + GPS (gs:bagunit) — a real stored pref.
+  const [unit, setUnit] = useState<"yd" | "m">(() => { try { return (localStorage.getItem("gs:bagunit") as any) === "m" ? "m" : "yd"; } catch { return "yd"; } });
 
   // Signed-out auth form
   const [authMode, setAuthMode] = useState<"in" | "create">("in");
@@ -37,7 +44,7 @@ export default function Profile() {
   const migCount = migCands.length;
   const selCount = migCands.filter((r) => migSel[r.code]).length;
 
-  useEffect(() => { if (getAccount()) syncDown().then((d) => { if (d) { setFriends(d.friends || []); setName(d.name || ""); setAcc(getAccount()); } }); }, []);
+  useEffect(() => { if (getAccount()) syncDown().then((d) => { if (d) { setName(d.name || ""); setAcc(getAccount()); } }); }, []);
 
   // Live username availability while creating an account.
   const uTimer = useRef<any>(null);
@@ -58,14 +65,14 @@ export default function Profile() {
     setBusy(true); setAuthErr("");
     const r = await signup(u.trim(), pw, dispName.trim());
     setBusy(false);
-    if (r.ok) { const a = getAccount(); setAcc(a); setName(a?.name || ""); const d = await syncDown(); if (d) setFriends(d.friends || []); }
+    if (r.ok) { const a = getAccount(); setAcc(a); setName(a?.name || ""); await syncDown(); }
     else setAuthErr(r.error || "Couldn't create that account.");
   };
   const doLogin = async () => {
     setBusy(true); setAuthErr("");
     const r = await login(u.trim(), pw);
     setBusy(false);
-    if (r.ok) { setAcc(getAccount()); setName(getAccount()?.name || ""); const d = await syncDown(); if (d) setFriends(d.friends || []); }
+    if (r.ok) { setAcc(getAccount()); setName(getAccount()?.name || ""); await syncDown(); }
     else setAuthErr(r.error || "Wrong username or password.");
   };
   const doSecure = async () => {
@@ -75,10 +82,14 @@ export default function Profile() {
     if (r.ok) { setAcc(getAccount()); setMsg("Account secured"); setTimeout(() => setMsg(""), 1400); }
     else setSecErr(r.error || "Couldn't set that username.");
   };
-  const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) { setFriends(d.friends || []); setName(d.name || ""); } } else setAuthErr("That code didn't work — it may have expired."); };
+  const doClaim = async () => { setBusy(true); setAuthErr(""); const ok = await claimAccount(enterCode.trim()); setBusy(false); if (ok) { setAcc(getAccount()); const d = await syncDown(); if (d) setName(d.name || ""); } else setAuthErr("That code didn't work — it may have expired."); };
   const doLink = async () => { setLinkCode(""); const c = await mintLinkCode(); if (c) setLinkCode(c); };
   const saveName = async () => { await setAccountName(name.trim()); setAcc(getAccount()); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); };
-  const signOut = () => { clearAccount(); setAcc(null); setFriends([]); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); };
+  const signOut = () => { clearAccount(); setAcc(null); setLinkCode(""); setU(""); setPw(""); setDispName(""); setMigCands([]); setMigSel({}); setSection(""); };
+  const saveSeed = () => { try { const v = seedIdx.trim(); if (v === "") localStorage.removeItem("gs:hcpSeed"); else localStorage.setItem("gs:hcpSeed", JSON.stringify({ index: Number(v) })); setMsg("Saved"); setTimeout(() => setMsg(""), 1200); } catch { /* */ } };
+  const saveUnit = (val: "yd" | "m") => { setUnit(val); try { localStorage.setItem("gs:bagunit", val); } catch { /* */ } };
+  // Estimated handicap index from the golfer's OWN finished rounds (never fabricated — null when too few).
+  const estIndex = (() => { try { const e: any = estimateHandicap(loadRounds()); return e && typeof e.index === "number" && (e.used ?? e.n ?? 0) > 0 ? e.index : null; } catch { return null; } })();
   // Explicit guest-round migration (Package A / A-05): only offered, never automatic; only the selected
   // rounds move, and a round is counted "added" ONLY after the server confirms it persisted. Anything not
   // confirmed stays a local round and can be retried. "Not now" preserves all local rounds and dismisses.
@@ -94,17 +105,13 @@ export default function Profile() {
     setMigMsg((msg + warn).trim() || "Nothing to add.");
     setTimeout(() => setMigMsg(""), 3500);
   };
-  const doAddFriend = async () => { const id = addCode.trim(); if (!id) return; setBusy(true); const fc = await friendCard(id); if (fc) { const next = await addFriend(id, fc.name); setFriends(next); setAddCode(""); } else setMsg("No golfer found for that code."); setBusy(false); };
-  const openFriend = async (f: any) => { const fc = await friendCard(f.id); if (fc) setCard({ id: f.id, name: fc.name || f.name, rounds: fc.rounds }); };
-  const dropFriend = async (id: string) => { const next = await removeFriend(id); setFriends(next); if (card?.id === id) setCard(null); };
-
   const uHint = uState === "bad" ? "3–20 letters, numbers or _" : uState === "taken" ? "Taken" : uState === "free" ? "Available" : uState === "checking" ? "Checking…" : "";
 
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
-        <h2>{acc ? "Account" : "Sign in"}</h2><span />
+        <button className="backbtn" onClick={() => (acc && section ? setSection("") : goHome())}><ChevronLeft size={20} /></button>
+        <h2>{!acc ? "Sign in" : section === "personal" ? "Personal info" : section === "handicap" ? "Handicap" : section === "prefs" ? "Golf preferences" : section === "security" ? "Security & devices" : section === "data" ? "Privacy & data" : "Account"}</h2><span />
       </header>
 
       <div className="panel">
@@ -149,82 +156,87 @@ export default function Profile() {
               <button className="linkbtn" onClick={() => setShowLink(true)}><Link2 size={14} /> Link with a code instead</button>
             )}
           </>
+        ) : section === "" ? (
+          <>
+            {/* Compact account LANDING — identity header + focused destinations (no stacked settings, no
+                redundant My Bag/History/Stats; Friends is its own main-menu page). */}
+            <div className="acct-hd">
+              <div className="acct-av">{(name || acc.username || "G").slice(0, 1).toUpperCase()}</div>
+              <div className="acct-id"><div className="acct-nm">{name || "Golfer"}</div><div className="acct-un">{acc.username ? "@" + acc.username : "No username yet"}</div></div>
+            </div>
+            {!acc.username && <button className="acct-alert" onClick={() => setSection("security")}><Lock size={15} /> Secure your account to sign in anywhere<ChevronRight size={16} /></button>}
+            {migCount > 0 && <button className="acct-alert" onClick={() => setSection("data")}><Database size={15} /> {migCount} device round{migCount === 1 ? "" : "s"} to add to your account<ChevronRight size={16} /></button>}
+            <div className="acct-list">
+              <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{migCount > 0 && <em className="pf-link-badge">{migCount}</em>}<ChevronRight size={16} /></button>
+            </div>
+            <button className="linkbtn" style={{ marginTop: 14 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
+          </>
         ) : (
           <>
-            {migCount > 0 && (
-              <div className="pf-secure">
-                <div className="pf-secure-h"><UserPlus size={15} /> Add your device rounds</div>
-                <p>We found {migCount} round{migCount === 1 ? "" : "s"} played on this device. Choose which to add to your account so they follow you everywhere.</p>
-                <ul className="pf-mig-list">
-                  {migCands.map((r) => (
-                    <li key={r.code}>
-                      <label className="pf-mig-row">
-                        <input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} />
-                        <span className="pf-mig-name">{r.courseName || r.name || "Round"}</span>
-                        <span className="pf-mig-date">{r.savedAt ? new Date(r.savedAt).toLocaleDateString() : ""}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                <div className="pf-mig-acts">
-                  <button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount === migCount ? (migCount === 1 ? "it" : "all") : selCount} selected</button>
-                  <button className="linkbtn" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button>
-                </div>
+            {section === "personal" && (<>
+              <div className="field"><span>Golf display name</span>
+                <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" /><button className="primary pf-codebtn" onClick={saveName}>Save</button></div>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Shown on scorecards, leaderboards and events{acc.username ? <> — your login stays <b>@{acc.username}</b></> : ""}. Changing it won’t affect your login, history, handicap or friends.</p>
+                {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
+              </div>
+              <div className="field"><span>Username (login)</span><div className="pf-signedin"><ShieldCheck size={16} /> {acc.username ? "@" + acc.username : "No username yet — add one under Security & devices."}</div></div>
+            </>)}
+
+            {section === "handicap" && (<>
+              <div className="field"><span>Estimated handicap index</span>
+                <div className="pf-signedin"><Flag size={16} /> {estIndex != null ? estIndex.toFixed(1) : "Not enough rounds yet"}</div>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Estimated from your finished rounds that have full par. Plays unofficially — not a certified WHS index.</p>
+              </div>
+              <div className="field"><span>Starting index <em className="opt">optional</em></span>
+                <div className="pf-coderow"><input className="dash-pw" style={{ margin: 0 }} inputMode="decimal" value={seedIdx} onChange={(e) => setSeedIdx(e.target.value.replace(/[^0-9.]/g, "").slice(0, 4))} placeholder="e.g. 12" /><button className="primary pf-codebtn" onClick={saveSeed}>Save</button></div>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Leave blank to play scratch.</p>
+                {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
+              </div>
+            </>)}
+
+            {section === "prefs" && (
+              <div className="field"><span>Distance units</span>
+                <div className="pf-seg"><button className={unit === "yd" ? "on" : ""} onClick={() => saveUnit("yd")}>Yards</button><button className={unit === "m" ? "on" : ""} onClick={() => saveUnit("m")}>Meters</button></div>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Used for My Bag distances and on-course yardages.</p>
               </div>
             )}
-            {migMsg && <div className="pf-signedin"><Check size={16} /> {migMsg}</div>}
-            {acc.username
-              ? <div className="pf-signedin"><ShieldCheck size={16} /> Signed in as <b>@{acc.username}</b></div>
-              : (
-                <div className="pf-secure">
-                  <div className="pf-secure-h"><Lock size={15} /> Secure your account</div>
-                  <p>Add a username and password so you can sign in on any device. Without it, this account only lives on this phone.</p>
-                  <input className="dash-pw" style={{ margin: "0 0 8px" }} value={secU} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setSecU(e.target.value.replace(/[^A-Za-z0-9_]/g, "").slice(0, 20))} placeholder="username" />
-                  <input className="dash-pw" style={{ margin: "0 0 8px" }} type="password" value={secPw} onChange={(e) => setSecPw(e.target.value)} placeholder="password (6+ characters)" />
-                  {secErr && <p className="err" style={{ margin: "0 0 8px" }}>{secErr}</p>}
-                  <button className="primary" disabled={busy || !secU.trim() || secPw.length < 6} onClick={doSecure}>{busy ? "Saving…" : "Save username & password"}</button>
-                </div>
-              )}
 
-            <div className="field"><span>Golf display name</span>
-              <div className="pf-coderow">
-                <input className="dash-pw" style={{ margin: 0 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sam" />
-                <button className="primary pf-codebtn" onClick={saveName}>Save</button>
+            {section === "security" && (<>
+              {acc.username
+                ? <div className="field"><span>Sign-in</span><div className="pf-signedin"><ShieldCheck size={16} /> Signed in as <b>@{acc.username}</b></div></div>
+                : <div className="field"><span>Secure your account</span>
+                    <p className="hint" style={{ margin: "0 0 8px" }}>Add a username and password so you can sign in on any device.</p>
+                    <input className="dash-pw" style={{ margin: "0 0 8px" }} value={secU} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setSecU(e.target.value.replace(/[^A-Za-z0-9_]/g, "").slice(0, 20))} placeholder="username" />
+                    <input className="dash-pw" style={{ margin: "0 0 8px" }} type="password" value={secPw} onChange={(e) => setSecPw(e.target.value)} placeholder="password (6+ characters)" />
+                    {secErr && <p className="err" style={{ margin: "0 0 8px" }}>{secErr}</p>}
+                    <button className="primary" disabled={busy || !secU.trim() || secPw.length < 6} onClick={doSecure}>{busy ? "Saving…" : "Save username & password"}</button>
+                  </div>}
+              <div className="field"><span>Add this account to another device</span>
+                {linkCode ? <div className="pf-linkcode"><b>{linkCode}</b><span>Enter this on your other device under Sign in → link. Expires in 10 minutes.</span></div>
+                  : <button className="addp" onClick={doLink}><Link2 size={15} /> Get a link code</button>}
+                {acc.username && <p className="hint" style={{ margin: "6px 0 0" }}>Or just sign in there with <b>@{acc.username}</b> and your password.</p>}
               </div>
-              <p className="hint" style={{ margin: "6px 0 0" }}>
-                Shown on scorecards, leaderboards and events{acc.username ? <> — your login stays <b>@{acc.username}</b></> : ""}. Changing it won’t affect your login, history, handicap or friends.
-              </p>
-              {msg && <p className="hint" style={{ margin: "4px 0 0" }}>{msg}</p>}
-            </div>
+              <button className="linkbtn" style={{ marginTop: 8 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
+            </>)}
 
-            <div className="field"><span>Add this to another device</span>
-              {linkCode ? (
-                <div className="pf-linkcode"><b>{linkCode}</b><span>Enter this on your other device under Sign in → link. Expires in 10 minutes.</span></div>
-              ) : (
-                <button className="addp" onClick={doLink}><Link2 size={15} /> Get a link code</button>
-              )}
-              {acc.username && <p className="hint" style={{ margin: "6px 0 0" }}>Or just sign in there with <b>@{acc.username}</b> and your password.</p>}
-            </div>
-
-            <div className="field"><span>Friends <em className="opt">see their recent rounds</em></span>
-              <div className="pf-coderow">
-                <input className="dash-pw" style={{ margin: 0 }} value={addCode} onChange={(e) => setAddCode(e.target.value.trim())} placeholder="Paste a friend code" />
-                <button className="primary pf-codebtn" disabled={busy || !addCode} onClick={doAddFriend}><UserPlus size={15} /></button>
+            {section === "data" && (<>
+              {migCount > 0
+                ? <div className="field"><span>Device rounds</span>
+                    <p className="hint" style={{ margin: "0 0 8px" }}>Rounds played on this device before signing in — choose which to add to your account.</p>
+                    <ul className="pf-mig-list">{migCands.map((r) => (<li key={r.code}><label className="pf-mig-row"><input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} /><span className="pf-mig-name">{r.courseName || r.name || "Round"}</span><span className="pf-mig-date">{r.savedAt ? new Date(r.savedAt).toLocaleDateString() : ""}</span></label></li>))}</ul>
+                    <div className="pf-mig-acts"><button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount} selected</button><button className="linkbtn" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button></div>
+                    {migMsg && <p className="hint" style={{ margin: "6px 0 0" }}>{migMsg}</p>}
+                  </div>
+                : <div className="field"><span>Device rounds</span><div className="pf-signedin"><Check size={16} /> No unassociated device rounds.</div></div>}
+              <div className="field"><span>Your identifiers</span>
+                <div className="pf-friendcode">Friend code: <code>{acc.id}</code></div>
+                <p className="hint" style={{ margin: "6px 0 0" }}>Share your friend code so others can add you. Your rounds and data stay private to your account.</p>
               </div>
-              <div className="pf-friendcode">Your friend code: <code>{acc.id}</code></div>
-              {friends.length > 0 && (
-                <div className="pf-friends">
-                  {friends.map((f) => (
-                    <div className="pf-friend" key={f.id}>
-                      <button className="pf-friend-main" onClick={() => openFriend(f)}><span className="pf-fav">{(f.name || "?").slice(0, 1).toUpperCase()}</span><b>{f.name || "Golfer"}</b></button>
-                      <button className="pf-friend-x" onClick={() => dropFriend(f.id)} aria-label="remove"><X size={15} /></button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <button className="linkbtn" style={{ marginTop: 8 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
+            </>)}
           </>
         )}
       </div>
@@ -232,20 +244,6 @@ export default function Profile() {
       {/* Account is for managing the account — navigation to My Bag / History / Stats lives in the main menu,
           not here (those links were redundant). */}
       <div className="pf-build">Build {typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev"}</div>
-
-      {card && (
-        <div className="modal" onClick={() => setCard(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>
-          <h3>{card.name}</h3>
-          {card.rounds.length === 0 ? <p className="hint">No rounds yet.</p> : (
-            <div className="pf-cardrounds">
-              {card.rounds.map((r: any, i: number) => (
-                <div className="pf-cr" key={i}><span>{r.courseName || r.name || "Round"}</span><em>{new Date(r.endedAt || r.savedAt).toLocaleDateString([], { month: "short", day: "numeric" })}</em></div>
-              ))}
-            </div>
-          )}
-          <button className="ghostbtn" onClick={() => setCard(null)}>Close</button>
-        </div></div>
-      )}
     </div></div>
   );
 }

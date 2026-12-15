@@ -14,6 +14,7 @@ import JoinOuting from "./screens/JoinOuting";
 import History from "./screens/History";
 import ImportRound from "./screens/ImportRound";
 import MyBag from "./components/MyBag";
+import Friends from "./screens/Friends";
 import PendingReconciler from "./components/PendingReconciler";
 
 function parseHash(): { code: string; group: string | null } | null {
@@ -45,10 +46,11 @@ export default function App() {
   const [hist, setHist] = useState(() => location.hash.startsWith("#/history"));
   const [imp, setImp] = useState(() => location.hash.startsWith("#/import"));
   const [bag, setBag] = useState(() => location.hash.startsWith("#/bag"));
+  const [friends, setFriends] = useState(() => location.hash.startsWith("#/friends"));
   const [signup, setSignup] = useState(() => location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim"));
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const on = () => { setHash(location.hash); setRoute(resolveRoute()); setDash(location.hash.startsWith("#/outing")); setClub(location.hash.startsWith("#/clubhouse")); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
+    const on = () => { setHash(location.hash); setRoute(resolveRoute()); setDash(location.hash.startsWith("#/outing")); setClub(location.hash.startsWith("#/clubhouse")); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
     window.addEventListener("hashchange", on);
     window.addEventListener("pageshow", on); // re-check when iOS restores the tab
     return () => { window.removeEventListener("hashchange", on); window.removeEventListener("pageshow", on); };
@@ -61,6 +63,7 @@ export default function App() {
   const screen = (() => {
     if (imp) return <ImportRound key={hash} />;
     if (bag) return <MyBag key={hash} />;
+    if (friends) return <Friends key={hash} />;
     if (hist) return <History key={hash} />;
     if (join) return <JoinOuting key={hash} />;
     if (gci) return <GroupCheckin key={hash} />;

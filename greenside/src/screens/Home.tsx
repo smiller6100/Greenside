@@ -26,7 +26,7 @@ import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegri
 import { FullLogo } from "../components/Logo";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
-import { Star, QrCode, Briefcase } from "lucide-react";
+import { Star, QrCode, Briefcase, Users } from "lucide-react";
 
 const VERSION = "v168";
 
@@ -708,6 +708,7 @@ export default function Home() {
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/history"; }}><ListChecks size={18} /> History{myRounds.length ? <span className="dn-n">{myRounds.length}</span> : null}</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/bag"; }}><Briefcase size={18} /> My Bag</button>
+                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); location.hash = signedIn ? "#/friends" : "#/profile"; }}><Users size={18} /> Friends{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/import"; }}><Camera size={18} /> Import a scorecard</button>
                 <div className="drawer-sep">Competitions</div>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>

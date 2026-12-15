@@ -117,11 +117,12 @@ await pg2.locator(".ag-row", { hasText: "Jane" }).first().click(); await pg2.wai
 await pg2.locator(".ag-done").click(); await pg2.waitForTimeout(400);
 ok((await pg2.locator(".selp").filter({ hasText: "Jane" }).count()) === 1, "§2: the looked-up golfer is added to the round");
 
-// §3/§5 Profile: edit + SAVE the golf display name; username (login) is unchanged and persists server-side.
+// §3/§5 Account: the @username shows on the landing; display-name editing lives in Personal information.
 await pg2.goto(`${base}/#/profile`, { waitUntil: "load", timeout: 20000 }); await pg2.waitForTimeout(1200);
-ok(await pg2.getByText("Golf display name").first().isVisible().catch(() => false), "§3: Profile labels the editable 'Golf display name'");
-ok(await pg2.getByText(/@sammiller/).first().isVisible().catch(() => false), "§3: the login username (@sammiller) is shown distinctly");
-const nameInput = pg2.locator('.field input[placeholder="e.g. Sam"]').first();
+ok(await pg2.getByText(/@sammiller/).first().isVisible().catch(() => false), "§3: the login username (@sammiller) is shown on the account landing");
+await pg2.locator(".acct-list .pf-link", { hasText: "Personal information" }).first().click(); await pg2.waitForTimeout(400);
+ok(await pg2.getByText("Golf display name").first().isVisible().catch(() => false), "§3: Personal information holds the editable 'Golf display name'");
+const nameInput = pg2.locator('.dash-pw[placeholder="e.g. Sam"]').first();
 await nameInput.fill("Sammy"); await pg2.getByRole("button", { name: /^Save$/ }).first().click(); await pg2.waitForTimeout(800);
 const acctNow = await pg2.evaluate(() => { try { return JSON.parse(localStorage.getItem("gs:account") || "{}"); } catch { return {}; } });
 ok(acctNow.name === "Sammy", `§5: the golf display name saved locally (${acctNow.name})`);
