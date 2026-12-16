@@ -3009,6 +3009,18 @@ export default {
       await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken }) });
       return Response.json({ code, adminToken });
     }
+    // Roster security (workstream B): an ACCOUNT golfer binds/joins their Cup seat only through this
+    // authenticated route. The Worker verifies x-account-id + x-account-secret, then forwards the VERIFIED
+    // account id to the Cup's internal /acct handler (trusted fields last — never client-overridable).
+    const cupAcct = path.match(/^\/api\/cup\/([A-Za-z0-9]+)\/account$/);
+    if (cupAcct && request.method === "POST") {
+      const a = await accountAuth(env, request);
+      if (!a) return Response.json({ ok: false, error: "Sign in to your account to use this seat." }, { status: 401 });
+      const b = await request.json<any>().catch(() => ({}));
+      const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupAcct[1].toUpperCase()));
+      const r = await stub.fetch("https://do/acct", { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, ["action", "name", "hcp", "invite", "token"], { acctId: a.id }) });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
     const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect|\/invite)?$/); // /invite: R-SHARED-2 invite-link check
     if (cupM) {
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupM[1].toUpperCase()));
