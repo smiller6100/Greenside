@@ -36,8 +36,9 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
   favorites/recents, Full 18 / Front 9 / Back 9, tee selection, auto-populated par/SI + stable courseId,
   unmatched fallback), with the data-integrity + picker-reliability corrections from two review passes
   (R-IMPORT-1; `ux/b8_import_course_test.mjs`).
-- **Unstarted/deferred:** a single shared CoursePicker also used by everyday Home (Home keeps its inline
-  course UI today — R-SHARED-3); contributing an imported card back to the catalog (R-CATALOG-1 — sensitive
+- **Implemented (not deployed):** one shared CoursePicker used by everyday Home AND import (R-SHARED-3;
+  `ux/rshared3_coursepicker_test.mjs`).
+- **Unstarted/deferred:** contributing an imported card back to the catalog (R-CATALOG-1 — sensitive
   shared-data write, needs an authorized anti-abuse design).
 - Course-data QA architecture exists (`docs/GSS_COURSE_DATA_QA.md`); reuse for import validation is open.
 
@@ -100,8 +101,8 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
   hooks + responsive `useMediaQuery`, used by both the golf and course-management drawers.
 - **Complete (live):** shared handicap service (R-HCP-1), distance-unit store (R-PREF-1), played-date
   presentation (R-DATE-1); AddGolfers picker (everyday).
-- **Unstarted/deferred:** AddGolfers reuse in leagues/outings/Cup (R-SHARED-2); shared CoursePicker for Home
-  (R-SHARED-3); shared personal hole experience (R-SHARED-1).
+- **Unstarted/deferred:** AddGolfers reuse in leagues/outings/Cup (R-SHARED-2); shared personal hole experience
+  (R-SHARED-1). Shared CoursePicker for Home (R-SHARED-3) is implemented, pending review.
 
 ## 12. Competitive benchmarking & outstanding QA/QC
 - **Complete (standing):** cross-screen consistency gate — shared-data destinations must consume one
@@ -146,6 +147,7 @@ On-device acceptance uses `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
 | R-SHARED-1: running-app hole-view gate (SW-WebGL) | ✓ | ✓ | ✓ | ✓ | — | — | — | gs2-design | ux/rshared_hole_experience_test — GL mounts + shared overlays |
 | R-SHARED-1 P2: shared shot tracking (useShotTracking + ShotTracker) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | Round + Cup share it; cup golfers gained it; shots never affect match score |
 | R-SHARED-1 P2: shot integrity (identity scope + point-of-record validate + stable club id) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | shots scoped per golfer; re-validated at record; clubId+name snapshot; sharing freshness at point of use |
+| R-SHARED-3: one shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | running-app gate ux/rshared3_coursepicker_test (86/0); IR → Dep → PA |
 | R-SHARED-1 remaining: hole-nav / stats / settings into shared units | ✓ | — | — | — | — | — | — | — | continuing P2 |
 
 ## Owner UX requirements — physical iPhone testing (authorized 2026-12-15)

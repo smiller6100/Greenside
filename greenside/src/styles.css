@@ -3133,3 +3133,19 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
   .pz-tv-table th, .pz-tv-table td { padding:9px 6px; }
 }
 /* end P5 */
+/* CoursePicker shared (R-SHARED-3) */
+/* Inline (everyday Home → Start) variant reuses Home's existing search/row styling; only the pieces that used
+   to be inline styles or hard-coded light colours live here, mapped onto the appearance tokens. */
+.cpi { display:block; }
+.srow.cpi-msg { flex-direction:column; align-items:flex-start; gap:6px; }
+.cpi-scannow { display:inline-flex; align-items:center; gap:5px; min-height:36px; background:#1f7a3d; color:#fff; border:none; border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+/* Shared nine selection (Home course card + import sheet). The legacy block used a fixed light panel with
+   pale grey helper text, which failed contrast in Signature/Battery; use the surface tokens instead. */
+.ninepick { background:var(--card-2, var(--card)); border-color:var(--line); }
+.ninepick-h { color:var(--ink); }
+.ninepick-h span { color:var(--mut); }
+.ninechip { background:var(--card); color:var(--ink); border-color:var(--line); min-height:40px; }
+.ninechip.on { background:#2f7a3a; border-color:#2f7a3a; color:#fff; }
+.ninechip-n { background:rgba(0,0,0,.32); color:#fff; }
+.cp-sheet .ninepick { margin:0; }
+/* end CoursePicker shared */

@@ -81,8 +81,7 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
   + `/api/courses/{id}` + favorites/recents), Full 18 / Front 9 / Back 9 + tee selection, auto-populated
   pars + SI + stable `courseId`, local played date, unmatched fallback — the round now counts in par stats.
 - Deferred within this requirement: scanner AUTO course identification (R-IMPORT-2); associate an already-saved
-  unmatched round to a course later without duplicating (R-IMPORT-3); full `CoursePicker` reuse by everyday
-  Home (currently Home has its own inline course UI — R-SHARED-3); rating/slope capture into handicap.
+  unmatched round to a course later without duplicating (R-IMPORT-3); rating/slope capture into handicap.
 - Source: `src/components/CoursePicker.tsx`, `src/screens/ImportRound.tsx`, `src/lib/scorecardImport.ts`.
   Tests: `ux/b8_import_course_test.mjs`. Evidence: `import-course-confirm-mobile.png`, `import-scores-mobile.png`.
   Deployed: **not yet** (pending independent review per §207).
@@ -142,7 +141,18 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 - Status: **Deferred**.
 
 ### R-SHARED-3 — Extract a shared CoursePicker used by everyday Home too
-- Status: **Deferred** (Home currently has its own inline course UI; import uses the new `CoursePicker`).
+- Status: **Implemented + FV (not deployed; pending independent review)**. `src/components/CoursePicker.tsx` is the
+  ONE course picker: `variant="inline"` on everyday Home → Start (search, favorites with star toggle, recents,
+  GPS "Near you", explicit guest→account course migration, no-scorecard message + "Scan the scorecard now",
+  scanned/custom entry slot) and `variant="sheet"` for historical import (layout + tee confirm). Shared:
+  sequence-guarded search, `fetchCourse` (retry once on 429/5xx), lib/courses memory, and the multi-nine helpers
+  `ninesRawFromCatalog` / `composeNineTees` / `NineChips` (Home's course card and the import sheet use the same
+  nine chooser). Home keeps its existing flow/layout (course card, Full 18 / Front 9 / Back 9, tee/scorecard
+  editor). New data path: Home rounds now carry the stable `courseId` (+ `courseLayout`, `nines`) in the round
+  snapshot. Import gained 27-hole nine composition (previously duplicate per-nine hole numbers were dropped).
+- Tests: `ux/rshared3_coursepicker_test.mjs` (86/0 — Home round snapshot par/SI/yards/tee/rating/courseId/lat-lng
+  for Full 18, Back 9, 27-hole nines, nearby 9-hole; no-scorecard fallback; import via the same picker; contrast
+  ≥4.5:1 small text in Signature/Daylight/Battery; 390/820/1280). Evidence: `docs/review/coursepicker/`.
 
 ### R-CATALOG-1 — Contribute an imported card to the course catalog (anti-abuse limited)
 - Request (owner): push a scanned/entered card to the course's data, with limits so false cards can't help or
