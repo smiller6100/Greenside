@@ -1373,7 +1373,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* §2 — a NARROW distance/scoring panel anchored upper-left (was a wide, vertically-centered panel that ate
    horizontal space). Target ~112px on mobile so the playable hole dominates. */
 .glmap-panel {
-  position: absolute; left: 10px; top: calc(54px + env(safe-area-inset-top, 0px)); z-index: 3;
+  position: absolute; left: 10px; top: 54px; z-index: 3;
   pointer-events: auto; width: 112px; max-width: 42%;
   background: rgba(16,24,18,0.82); backdrop-filter: blur(7px); color: #fff;
   border-radius: 14px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,0.32);
@@ -1403,19 +1403,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .ghs-num small { font-size: 9px; font-weight: 700; margin-top: 2px; }
 
 /* RIGHT rail: running total (to par), you first. */
-.glmap-right { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; max-width: 46%; align-items: flex-end; }
-.gm-ttl-hdr { font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,0.75); background: rgba(20,30,22,0.6); border-radius: 8px; padding: 2px 8px; }
-.gm-total { background: rgba(20,30,22,0.82); backdrop-filter: blur(4px); border-radius: 12px; padding: 6px 10px; display: flex; align-items: center; gap: 10px; }
-.gm-total.self { box-shadow: inset 0 0 0 1.5px var(--brass); }
-.gm-total.tap { cursor: pointer; border: none; font: inherit; min-height: 38px; }
-.gm-total.tap:not(.sel) { opacity: .82; }
-.gm-total.sel { box-shadow: 0 0 0 2px rgba(20,30,22,0.9), 0 0 0 4px #fff; opacity: 1; }
-.gm-total.self.sel { box-shadow: inset 0 0 0 1.5px var(--brass), 0 0 0 2px rgba(20,30,22,0.9), 0 0 0 4px #fff; }
-.gmt-name { color: #fff; font-size: 11px; font-weight: 700; max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gmt-par { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.ghs-num small.under, .gmt-par.under { color: #35d07f; }
-.ghs-num small.over, .gmt-par.over { color: #ff7a66; }
-.ghs-num small.even, .gmt-par.even { color: rgba(255,255,255,0.85); }
+.ghs-num small.under { color: #35d07f; }
+.ghs-num small.over { color: #ff7a66; }
+.ghs-num small.even { color: rgba(255,255,255,0.85); }
 /* Target readout: small, bottom-center, only while actively aiming. */
 .glmap-tgt {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2;
@@ -2546,7 +2536,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gp-strokes { font-size:9.5px; font-weight:700; color:#9ad7b4; padding:3px 9px 0; letter-spacing:.02em; }
 
 /* Total chip, upper-right */
-.glmap-tot { position:absolute; right:10px; top:calc(54px + env(safe-area-inset-top, 0px)); z-index:3;
+.glmap-tot { position:absolute; right:10px; top:54px; z-index:3;
   background:rgba(16,24,18,0.82); backdrop-filter:blur(7px); border-radius:14px; padding:7px 11px;
   box-shadow:0 6px 20px rgba(0,0,0,0.32); display:flex; flex-direction:column; align-items:center; gap:1px; min-width:56px; }
 .gmt-hdr { font-size:8.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,0.55); }
@@ -2580,7 +2570,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gdk-fir button.miss { background:#e5563f; border-color:#e5563f; color:#fff; }
 
 /* §4 — on-map gear menu (keeps all secondary controls off the page, no scroll) */
-.glmap-gear { position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); right:10px; z-index:6; }
+.glmap-gear { position:absolute; top:12px; right:10px; z-index:6; }
 .glmap-gearbtn { width:38px; height:38px; border-radius:11px; border:0; background:var(--map-overlay); backdrop-filter:var(--map-overlay-blur); color:var(--map-overlay-text); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.3); }
 .glmap-gearback { position:fixed; inset:0; z-index:7; }
 .glmap-menu { position:absolute; top:44px; right:0; z-index:8; min-width:210px; max-width:min(78vw,260px);
@@ -2594,7 +2584,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .glmap-menu button svg, .glmenu-item svg { flex:0 0 16px; color:#9ebfab; }
 
 /* §4 — satellite overlays (keep everything on the map; no page scroll) */
-.holenav-suggest.sat { position:absolute; left:50%; transform:translateX(-50%); top:calc(60px + env(safe-area-inset-top,0px)); z-index:5;
+.holenav-suggest.sat { position:absolute; left:50%; transform:translateX(-50%); top:60px; z-index:5;
   width:max-content; max-width:calc(100% - 120px); margin:0; padding:7px 10px; background:rgba(16,24,18,0.9); backdrop-filter:blur(6px);
   border:0; color:#fff; box-shadow:0 4px 16px rgba(0,0,0,0.35); }
 .holenav-suggest.sat > svg { color:#8ee6a8; }
@@ -3366,17 +3356,14 @@ button.lgx-tr { cursor: pointer; }
    (the dock, target/club readouts, shots sheet and rail are laid out above it). Match status is a format slot. */
 .hx { position: relative; }
 .glmap-attrib { position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; pointer-events: auto;
-  padding: 3px 10px calc(3px + env(safe-area-inset-bottom, 0px)); border-radius: 0 0 14px 14px;
+  padding: 3px 10px calc(3px + var(--hx-sb, 0px)); border-radius: 0 0 14px 14px;
   background: rgba(8,14,10,0.78); color: #e9f1ec; font-size: 10px; line-height: 1.25; font-weight: 600; letter-spacing: .01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.glmap-dock { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
-.shots-sheet { bottom: calc(114px + env(safe-area-inset-bottom, 0px)); }
-.glmap-right { max-height: calc(100% - 240px); overflow-y: auto; }
+.glmap-dock { bottom: calc(26px + var(--hx-sb, 0px)); }
+.shots-sheet { bottom: calc(114px + var(--hx-sb, 0px)); }
 /* Rail chips (group / match scoring): swatch · name (pops) · this hole · to-par. */
-.gmt-sw { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); }
+.gmt-sw { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
 .gmt-pop { font-style: normal; color: #ffd60a; margin-left: 3px; letter-spacing: -1px; font-size: 12px; }
-.gmt-hole { color: #fff; font-size: 14px; font-weight: 800; min-width: 14px; text-align: center; font-variant-numeric: tabular-nums; opacity: .92; }
-.gm-total.tap .gmt-name { max-width: 70px; }
 /* Yardage semantics + below-map notes stay compact (one or two lines). */
 .hx-yardnote.hm-note.hm-conflict { display: block; text-align: left; opacity: 1; font-size: 12px; line-height: 1.45; margin-top: 8px;
   color: var(--ink); background: var(--card-2); border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 10px; padding: 7px 10px; }
@@ -3397,7 +3384,7 @@ button.lgx-tr { cursor: pointer; }
   border-radius: 999px; padding: 4px 10px; font-size: 15px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
 .hx-ms-dash { color: var(--mut); font-weight: 700; }
 .hx-ms-sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; vertical-align: -1px; margin-right: 6px;
-  box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--ink); }
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); }
 .hx-ms-cup .hx-ms-sw { margin: 0; }
 .hx-ms-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 8px; }
 .hx-ms-side { display: flex; align-items: center; min-width: 0; font-size: 13px; color: var(--ink); }
@@ -4069,7 +4056,7 @@ div.cx-match { cursor: default; }
 /* OWNER-3 — PROMINENT shared hole header (every format, every appearance). Big hole number, readable par /
    card yardage / SI, viewer's handicap strokes, 44px prev/next. Dark glass with white text on the satellite
    image (contrast independent of the photo). */
-.glmap-top { left: 8px; right: 56px; top: calc(8px + env(safe-area-inset-top, 0px)); transform: none; max-width: 440px; margin: 0 auto;
+.glmap-top { left: 8px; right: 56px; top: 8px; transform: none; max-width: 440px; margin: 0 auto;
   justify-content: space-between; gap: 4px; padding: 4px; border-radius: 16px;
   background: var(--map-overlay); backdrop-filter: var(--map-overlay-blur); color: var(--map-overlay-text); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .glmap-top .gm-navbtn { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,.10); color: #fff; }
@@ -4083,10 +4070,10 @@ div.cx-match { cursor: default; }
 .gm-navmid .gm-hmeta .gm-hm2 { font-size: 13.5px; font-weight: 700; }
 .gm-hmeta em { font-style: normal; font-weight: 700; color: rgba(255,255,255,.78); font-size: .86em; }
 .gm-hpop { font-style: normal; margin-left: 8px; color: #10281b; background: #ffd60a; border-radius: 999px; padding: 1px 7px; font-size: 12px; font-weight: 900; letter-spacing: 0; }
-.glmap-gear { top: calc(8px + env(safe-area-inset-top, 0px)); right: 8px; }
+.glmap-gear { top: 8px; right: 8px; }
 .glmap-gearbtn { width: 44px; height: 44px; border-radius: 12px; }
-.glmap-panel, .glmap-tot { top: calc(70px + env(safe-area-inset-top, 0px)); }
-.holenav-suggest.sat { top: calc(70px + env(safe-area-inset-top, 0px)); }
+.glmap-panel, .glmap-tot { top: 70px; }
+.holenav-suggest.sat { top: 70px; }
 @media (max-width: 359px) { .gm-navmid .gm-hn b { font-size: 26px; } .gm-navmid .gm-hmeta span { font-size: 13px; } }
 /* Dock fairway: Left · Hit · Right (miss side is a real, optional stat). */
 .gdk-fir { gap: 4px; }
@@ -4094,7 +4081,7 @@ div.cx-match { cursor: default; }
 .gdk-fir button.miss-any { box-shadow: inset 0 0 0 2px #e5563f; }
 .gdk-cap { font-size: 10px; color: rgba(255,255,255,0.66); }
 /* Info sheet for yardage diagnostics (gear menu -> "About these yardages"). */
-.hx-info { position: absolute; left: 10px; right: 10px; top: calc(70px + env(safe-area-inset-top, 0px)); z-index: 8; background: var(--map-overlay); backdrop-filter: var(--map-overlay-blur);
+.hx-info { position: absolute; left: 10px; right: 10px; top: 70px; z-index: 8; background: var(--map-overlay); backdrop-filter: var(--map-overlay-blur);
   color: var(--map-overlay-text); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 13px; line-height: 1.45; }
 .hx-info-hd { display: flex; align-items: center; justify-content: space-between; font-weight: 800; font-size: 14px; margin-bottom: 6px; }
 .hx-info-hd button { width: 44px; height: 44px; margin: -10px -10px -10px 0; border: 0; background: transparent; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
@@ -4185,3 +4172,72 @@ div.cx-match { cursor: default; }
 .ihe-holebyhole .ihe-hbh-t { display: flex; flex-direction: column; line-height: 1.2; }
 .ihe-holebyhole .ihe-hbh-t small { font-size: 12.5px; font-weight: 600; color: var(--mut); }
 .hx-ms-more .hx-ms-sub b { color: var(--ink); font-weight: 800; }
+
+/* ==== OWNER-4 — the playing view fills the phone exactly; one top-right totals card; nothing clipped ==========
+   Fill mode = any frame showing the shared satellite hole view (.hx .glmap): everyday / outing / league /
+   tournament (Round) and the Ryder Cup (MatchView). The frame is exactly 100dvh: header(s) + tabs + map (+ the
+   Round's bottom nav). The map takes all remaining height; the home-indicator safe area is padded INSIDE the
+   map's attribution band / dock (--hx-sb), never left as empty space below. Browsers without :has() keep the
+   previous fixed-height map. */
+.hx { --hx-sb: env(safe-area-inset-bottom, 0px); }
+main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already pads the safe area */
+.gs:has(.hx .glmap) { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; }
+.frame:has(.hx .glmap) { min-height: 0; height: 100vh; height: 100dvh; overflow: hidden; }
+.frame:has(.hx .glmap) > main.body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 4px 8px 0; overflow-x: hidden; overflow-y: auto; }
+.frame:has(.hx .glmap) > main.body > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
+.frame:has(.hx .glmap) .hole-body { flex: 1 1 auto; min-height: 0; }
+.frame:has(.hx .glmap) .hole-map-col { flex: 1 1 auto; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.frame:has(.hx .glmap) .hole-map-col > .hx,
+.frame:has(.hx .glmap) .hx > .holemap-wrap { flex: 1 1 auto; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.frame:has(.hx .glmap) .holemap-wrap > .glmap { flex: 1 1 auto; min-height: 300px; }
+.frame:has(.hx .glmap) .glmap-canvas { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; max-height: none; border-radius: 0; }
+.frame:has(.hx .glmap) .glmap-attrib { border-radius: 0; }
+/* Full-bleed map (no rounded corners pinched against the screen edge). */
+.frame:has(.hx .glmap) > main.body .hole-map-col { margin-left: -8px; margin-right: -8px; }
+/* Cup: compact header + tabs, 4px rhythm, inset from the screen edge so no card edge is cut off. */
+.frame.hx-cup:has(.hx .glmap) > .hx-mstat { margin: 4px 8px; flex: 0 0 auto; padding-top: 4px; padding-bottom: 5px; }
+.frame.hx-cup:has(.hx .glmap) > .hx-seg { margin: 0 8px 4px; flex: 0 0 auto; }
+.frame.hx-cup > .hx-mstat { margin-left: 8px; margin-right: 8px; }
+.frame.hx-cup > .hx-seg { margin-left: 8px; margin-right: 8px; }
+.frame.hx-cup > .hx-seg .seg-btn { padding-top: 8px; padding-bottom: 8px; }
+.frame:has(.hx .glmap) > main.body > .seg .seg-btn { padding-top: 9px; padding-bottom: 9px; }
+@media (min-width: 1080px) {
+  /* Desktop Round: two columns; the map column spans the full height, the side column stacks at the top. */
+  .frame:has(.hx .glmap) .hole-body { grid-template-rows: repeat(29, min-content) 1fr; align-items: start; row-gap: 0; }
+  .frame:has(.hx .glmap) .hole-body > :not(.hole-map-col) { margin-bottom: 12px; }
+  .frame:has(.hx .glmap) .hole-body > .hole-map-col { position: static; grid-row: 1 / span 30; align-self: stretch; margin: 0; }
+  .frame:has(.hx .glmap) .glmap-canvas, .frame:has(.hx .glmap) .glmap-attrib { border-radius: 0 0 0 0; }
+}
+
+/* "Connecting…" / "Saving…" are a small floating pill over the map, never a full-width bar that shifts layout. */
+.frame.hx-cup > .cup-conn, .frame.hx-cup > .cup-saving { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 130px); width: max-content; max-width: calc(100vw - 32px); margin: 0;
+  padding: 5px 12px; border-radius: 999px; font-size: 12px; line-height: 1.3; text-align: center;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.28); }
+
+/* ONE totals card, top-right, every format. In group/match scoring the rows are the score-target picker. */
+.glmap-tot { right: 8px; }
+.glmap-tot.pick { padding: 3px; gap: 1px; align-items: stretch; min-width: 0; max-width: 46%; }
+.glmap-tot .gmt-row > span { display: inline-flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.gmt-row .gmt-sw { margin-right: 6px; display: inline-block; }
+.gmt-row.tap { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left;
+  min-height: 30px; padding: 0 8px; border-radius: 10px; align-items: center; gap: 8px; }
+.gmt-row.tap > b { font-size: 13.5px; }
+.gmt-row.tap.sel { background: rgba(255,255,255,0.16); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.55); }
+.gmt-row.tap.sel > span { color: #fff; font-weight: 800; }
+.gmt-row.tap:not(.sel) > span { color: rgba(255,255,255,0.78); }
+.glmap-tot .gmt-pop { font-size: 11px; margin-left: 3px; }
+
+/* Distance origin caption: always one line. */
+.dist-cap { white-space: nowrap; }
+
+/* Cup header: the status detail ("thru 9 · 9 left") is never truncated — a long headline is set smaller. */
+.hx-mstat.compact .hx-ms-dt { flex: 0 0 auto; overflow: visible; text-overflow: clip; }
+.hx-mstat.compact.long .hx-ms-hl { font-size: 18px; }
+.hx-mstat.compact .hx-ms-l1 { gap: 6px; }
+
+/* No clipped rims: focus rings in the hole view, header and tabs are drawn INSIDE the control (the segmented
+   tabs are a scroll container, the map clips its overlays, the screen edge clips the rest). */
+.hx :focus-visible, .hx-mstat :focus-visible, .seg :focus-visible, .glmap :focus-visible { outline-offset: -2px; }
+.gdk-fir button.miss-any { box-shadow: inset 0 0 0 2px #e5563f; }
+/* ==== end OWNER-4 ==== */

@@ -31,7 +31,8 @@ const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8931, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/hole"); mkdirSync(SHOTS, { recursive: true });
-const OWN3 = join(ROOT, "docs/review/owner3"); mkdirSync(OWN3, { recursive: true });
+const OWN3 = join(ROOT, "docs/review/owner3");   // OWNER-3 evidence set: regenerated only with OWNER3_SHOTS=1
+const OWN4 = join(ROOT, "docs/review/owner4"); mkdirSync(OWN4, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
@@ -222,6 +223,73 @@ const belowMap = (pg) => pg.evaluate(() => {
   return out;
 });
 
+// OWNER-4 — the playing view fills the viewport exactly: no document scroll, no dead band at the bottom, no stray
+// gaps between the header(s), the tabs and the map; the map reaches the bottom (Cup) or the bottom nav (Round).
+async function fillCheck(label, pg) {
+  const m = await pg.evaluate(() => {
+    const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height }; };
+    return { vh: innerHeight, sh: document.documentElement.scrollHeight, bodySh: document.body.scrollHeight,
+      header: r(".hx-mstat") || r(".frame > .topbar"), tabs: r(".hx-seg") || r("main.body > .seg"), canvas: r(".glmap-canvas"), attrib: r(".glmap-attrib"),
+      dock: r(".glmap-dock"), nav: r("nav.tabs"), cup: !!document.querySelector(".frame.hx-cup"), extra: !!document.querySelector(".grpswitch, .rd-viewonly, .rd-invite, .hx-ro") };
+  });
+  ok(m.sh <= m.vh + 1 && m.bodySh <= m.vh + 1, `${label}: page height == viewport, no scroll (${m.sh}/${m.vh})`);
+  if (!m.canvas || !m.attrib) { ok(false, `${label}: map + attribution present for fill check`); return; }
+  const bottomEdge = m.cup ? m.vh : (m.nav ? m.nav.top : m.vh);
+  if (!m.extra) ok(Math.abs(m.attrib.bottom - bottomEdge) <= 1 && Math.abs(m.canvas.bottom - bottomEdge) <= 1, `${label}: map + attribution reach the ${m.cup ? "screen bottom" : "bottom nav"} — no dead band (${Math.round(m.attrib.bottom)} vs ${Math.round(bottomEdge)})`);
+  if (m.nav) ok(Math.abs(m.nav.bottom - m.vh) <= 1, `${label}: bottom nav sits on the screen bottom`);
+  if (m.dock) ok(m.dock.bottom <= m.attrib.top + 1, `${label}: dock sits above the attribution band`);
+  if (m.header && m.tabs) ok(m.tabs.top - m.header.bottom >= -0.5 && m.tabs.top - m.header.bottom <= 4.5, `${label}: header -> tabs gap <= 4px (${Math.round(m.tabs.top - m.header.bottom)})`);
+  if (m.tabs && !m.extra) ok(m.canvas.top - m.tabs.bottom >= -0.5 && m.canvas.top - m.tabs.bottom <= 4.5, `${label}: tabs -> map gap <= 4px (${Math.round(m.canvas.top - m.tabs.bottom)})`);
+  ok(m.canvas.h >= 280, `${label}: the map takes the remaining height (${Math.round(m.canvas.h)}px)`);
+  const rims = await rimsClipped(pg);
+  ok(rims.length === 0, `${label}: no ring/outline cut off by the screen edge or a clipping container (${rims.slice(0, 4).join(" | ")})`);
+}
+// Every hard ring (box-shadow with spread and no blur) and every outline — including keyboard focus rings on the
+// header, tabs, map overlays and dock — must lie inside the viewport and inside every clipping ancestor.
+async function rimsClipped(pg) {
+  await pg.keyboard.press("Shift").catch(() => {});   // keyboard modality, so .focus() shows :focus-visible
+  return pg.evaluate(() => {
+    const bad = [];
+    const vw = document.documentElement.clientWidth, vh = innerHeight;
+    const name = (el) => el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : "");
+    const outer = (el) => {
+      const cs = getComputedStyle(el); let ext = 0;
+      if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) ext = Math.max(ext, parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth));
+      if (cs.boxShadow && cs.boxShadow !== "none") {
+        for (const part of cs.boxShadow.split(/,(?![^(]*\))/)) {
+          if (/inset/.test(part)) continue;
+          const nums = (part.replace(/rgba?\([^)]*\)|color-mix\([^)]*\)|#[0-9a-f]+/gi, "").match(/-?[\d.]+px/g) || []).map(parseFloat);
+          const [x = 0, y = 0, blur = 0, spread = 0] = nums;
+          if (blur === 0 && spread > 0) ext = Math.max(ext, spread + Math.max(Math.abs(x), Math.abs(y)));
+        }
+      }
+      return ext;
+    };
+    const check = (el, why) => {
+      const ext = outer(el); if (ext <= 0) return;
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") return;
+      const R = { l: r.left - ext, t: r.top - ext, r: r.right + ext, b: r.bottom + ext };
+      if (R.l < -0.5 || R.t < -0.5 || R.r > vw + 0.5 || R.b > vh + 0.5) { bad.push(`${why}${name(el)} beyond viewport`); return; }
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+          const ar = a.getBoundingClientRect();
+          if (R.l < ar.left - 0.5 || R.t < ar.top - 0.5 || R.r > ar.right + 0.5 || R.b > ar.bottom + 0.5) { bad.push(`${why}${name(el)} clipped by ${name(a)}`); return; }
+        }
+      }
+    };
+    const scope = document.querySelectorAll(".frame .hx-mstat *, .frame .hx-mstat, .frame .seg, .frame .seg *, .frame .hx *, .frame > .topbar *");
+    scope.forEach((el) => check(el, ""));
+    // focus rings
+    document.querySelectorAll(".frame .hx-mstat button, .frame .seg button, .frame .hx button, .frame > .topbar button").forEach((el) => {
+      if (!el.getBoundingClientRect().width) return;
+      el.focus({ preventScroll: true }); check(el, "focus:");
+    });
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    return bad;
+  });
+}
+
 async function gpsOn(pg) {
   await pg.click(".glmap-gearbtn"); await pg.waitForTimeout(150);
   await pg.locator(".glmap-menu button", { hasText: "Show my distance" }).click().catch(() => {});
@@ -242,7 +310,14 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   const c = (await pg.locator(".glmap-panel .dist-row.hi b").innerText().catch(() => "")).trim();
   ok(/^\d+$/.test(c), `${label}: center distance is a real number (${c})`);
   const cap = (await pg.locator(".glmap-panel .dist-cap").innerText().catch(() => "")).trim();
-  ok(/^(From mapped tee|From you|Approx\. · mapped tee)$/.test(cap), `${label}: concise distance origin ("${cap}")`);
+  ok(/^(From mapped tee|From you|≈ mapped tee)$/.test(cap), `${label}: concise distance origin ("${cap}")`);
+  const capOne = await pg.locator(".glmap-panel .dist-cap").evaluate((el) => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight || "12") * 1.5 + 2).catch(() => false);
+  ok(capOne, `${label}: distance origin caption on ONE line`);
+  // OWNER-4: one compact totals card at the top right in EVERY format; the mid-right "Tap to score" rail is gone
+  ok((await pg.locator(".glmap-right, .gm-total, .gm-ttl-hdr").count()) === 0, `${label}: no mid-right score rail`);
+  const tot = await box(pg, ".glmap-tot"), cvb = await box(pg, ".glmap-canvas");
+  ok(!!tot && !!cvb && tot.x + tot.width >= cvb.x + cvb.width - 14 && tot.y - cvb.y <= 80 && tot.y - cvb.y >= 50, `${label}: totals card top-right under the hole header (${tot && Math.round(tot.x + tot.width - cvb.x)}, ${tot && Math.round(tot.y - cvb.y)})`);
+  ok(!/tap to score/i.test(await pg.locator(".glmap").innerText().catch(() => "")), `${label}: no "Tap to score" label`);
   ok((await pg.locator(".glmap-panel .gpcl-name").count()) === 1, `${label}: club recommendation from My Bag in the shared panel`);
   ok((await pg.locator(".glmap-dock").count()) === (canScore ? 1 : 0), `${label}: score dock ${canScore ? "present" : "absent (read only)"}`);
   if (canScore) ok((await pg.locator(".glmap-dock .gdk-lbl", { hasText: "Putts" }).count()) === (wantPutts ? 1 : 0), `${label}: putts in the dock ${wantPutts ? "present" : "absent (team-ball rule)"}`);
@@ -257,14 +332,15 @@ async function auditView(label, pg, errs, { expectHole = 8, wantPutts = true, ca
   ok(!!at && at.height >= 10, `${label}: map attribution visible`);
   const txt = (await pg.locator(".glmap-attrib").innerText().catch(() => ""));
   ok(/Esri/.test(txt) && /OpenStreetMap/.test(txt), `${label}: attribution credits Esri imagery + OpenStreetMap`);
-  for (const sel of [".glmap-dock", ".glmap-panel", ".glmap-right", ".glmap-tot", ".glmap-top", ".glmap-gear", ".holenav-suggest", ".shots-sheet"]) {
+  for (const sel of [".glmap-dock", ".glmap-panel", ".glmap-tot", ".glmap-top", ".glmap-gear", ".holenav-suggest", ".shots-sheet"]) {
     const b = await box(pg, sel); if (b) ok(!inter(at, b), `${label}: ${sel} does not overlap the attribution`);
   }
   const topHit = await pg.evaluate(() => { const el = document.querySelector(".glmap-attrib"); if (!el) return false; const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].every((f) => { const t = document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2); return !!t && (t === el || el.contains(t)); }); });
   ok(topHit, `${label}: attribution is the topmost element across its width (unobstructed)`);
   // hole header never collides with the gear or the distance panel
   ok(!inter(await box(pg, ".glmap-top"), await box(pg, ".glmap-gear")) && !inter(await box(pg, ".glmap-top"), await box(pg, ".glmap-panel")), `${label}: hole header clear of gear + distance panel`);
-  return { panel: await box(pg, ".glmap-panel"), dock: await box(pg, ".glmap-dock"), top: await box(pg, ".glmap-top"), gear: await box(pg, ".glmap-gear"), canvas: await box(pg, ".glmap-canvas"), attrib: at };
+  await fillCheck(label, pg);
+  return { tot, panel: await box(pg, ".glmap-panel"), dock: await box(pg, ".glmap-dock"), top: await box(pg, ".glmap-top"), gear: await box(pg, ".glmap-gear"), canvas: await box(pg, ".glmap-canvas"), attrib: at };
 }
 async function auditInteractive(label, pg) {
   const cv = await box(pg, ".glmap-canvas");
@@ -317,12 +393,25 @@ const geom = {};
   const { ctx, pg, errs } = await open("everyday");
   geom.everyday = await auditView("everyday", pg, errs);
   ok((await pg.locator(".hx-mstat").count()) === 0, "everyday: no match-status header (stroke-play adapter supplies none)");
+  // OWNER-4: tapping the (empty) dock number RECORDS the shown par suggestion — it never opens the editor
+  ok((await pg.locator(".gdk-num b.ghost").innerText().catch(() => "")).trim() === "4", "everyday: empty dock shows the par suggestion (4) greyed");
+  ok(/Tap the number to record par/.test(await pg.locator(".gdk-cap").innerText().catch(() => "")), "everyday: dock hint says tap the number to record par");
+  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(900);
+  ok((await pg.locator(".score-editor").count()) === 0, "everyday: tapping the dock number does NOT open the score editor");
+  { const r0 = await get(`/api/round/${code}`); const s0 = r0.state || r0;
+    ok((s0.scores?.p1?.[8] ?? s0.scores?.p1?.["8"]) === 4, `everyday: dock tap recorded par 4 in the GolfRound DO (${s0.scores?.p1?.[8] ?? s0.scores?.p1?.["8"]})`); }
+  ok((await pg.locator(".gdk-num b.ghost").count()) === 0 && (await pg.locator(".gdk-num b").innerText()).trim() === "4", "everyday: dock shows the recorded 4 (no longer a suggestion)");
+  await pg.click(".glmap-dock .gdk-num").catch(() => {}); await pg.waitForTimeout(400);
+  ok((await pg.locator(".score-editor").count()) === 0 && (await pg.locator(".gdk-num b").innerText()).trim() === "4", "everyday: tapping a recorded number is harmless (no editor, no change)");
   await pg.click(".glmap-dock button[aria-label='score up']"); await pg.waitForTimeout(500);
-  ok(/^\d+$/.test((await pg.locator(".gdk-num b").innerText().catch(() => "")).trim()), "everyday: dock score up enters a score");
-  // dock -> editor (own ball): putts + fairway, Save & next hole
-  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(300);
-  await editorStats("everyday dock", pg, { putts: 2, fw: "missed left" });
+  ok((await pg.locator(".gdk-num b").innerText().catch(() => "")).trim() === "5", "everyday: dock + changes the recorded score");
+  await pg.click(".glmap-dock button[aria-label='score down']"); await pg.waitForTimeout(500);
+  // the full editor opens ONLY from Scorecard cells: putts + fairway on hole 8 from the Full Card
+  await pg.locator(".seg-btn", { hasText: "Full Card" }).click(); await pg.waitForTimeout(400);
+  await pg.locator(".scard-nine").nth(0).locator("tbody tr").nth(0).locator(".scard-tap").nth(7).click(); await pg.waitForTimeout(300);
+  await editorStats("everyday card (hole 8)", pg, { putts: 2, fw: "missed left" });
   await pg.locator(".score-editor .cell-done").click(); await pg.waitForTimeout(900);
+  await pg.locator(".seg-btn", { hasText: "Hole" }).click(); await pg.waitForTimeout(900);
   const rs = (await get(`/api/round/${code}`)); const st = rs.state || rs;
   const c8 = st.stats?.p1?.[8] || st.stats?.p1?.["8"] || {};
   ok(c8.putts === 2 && c8.fir === false && c8.fwMiss === "L", `everyday: putts + fairway (missed left) persisted in the GolfRound DO (${JSON.stringify(c8)})`);
@@ -383,10 +472,11 @@ const geom = {};
   const { ctx, pg, errs } = await open("tournament");
   geom.tournament = await auditView("tournament", pg, errs);
   ok((await pg.locator(".hx").getAttribute("data-format")) === "tournament", "tournament: the shared adapter kind=tournament");
-  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(300);
-  await editorStats("tournament dock", pg, { putts: 2, fw: "fairway hit" });
-  await pg.locator(".score-editor button[aria-label='set score 4']").click(); await pg.waitForTimeout(300);
-  await pg.locator(".score-editor .cell-done").click(); await pg.waitForTimeout(900);
+  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(600);
+  ok((await pg.locator(".score-editor").count()) === 0, "tournament: dock number tap records par, no editor");
+  await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
+  await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
+  await pg.click(".gdk-fir button[aria-label='fairway hit']"); await pg.waitForTimeout(900);
   const rs = await get(`/api/round/${TCODE}`); const st = rs.state || rs;
   const c8 = st.stats?.[tplay.pid]?.[8] || st.stats?.[tplay.pid]?.["8"] || {};
   ok((st.scores?.[tplay.pid]?.[8] ?? st.scores?.[tplay.pid]?.["8"]) === 4 && c8.putts === 2 && c8.fir === true, `tournament: score + putts + fairway hit persisted through the credentialed socket (${JSON.stringify(c8)})`);
@@ -419,7 +509,9 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   const dt = (await pg.locator(".hx-mstat .hx-ms-dt").innerText().catch(() => "")).trim();
   if (format === "fourball") ok(/^Nassau \d/.test(hl), `${L}: Nassau match points headline ("${hl}")`);
   else ok(/^(AS|\d+ UP|\d+ DOWN)$/.test(hl), `${L}: match status headline viewer-relative ("${hl}")`);
-  ok(format === "fourball" ? /^thru 7$/.test(dt) : /thru 7 · 11 (to play|left)|Dormie/.test(dt), `${L}: holes played${format === "fourball" ? "" : "/remaining"} beside the status ("${dt}")`);
+  ok(/thru 7 · 11 (to play|left)|Dormie/.test(dt), `${L}: holes played/remaining beside the status ("${dt}")`);
+  const dtFit = await pg.locator(".hx-mstat .hx-ms-dt").evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= el.closest(".hx-ms-head").getBoundingClientRect().right + 1).catch(() => false);
+  ok(dtFit, `${L}: "thru … left" is never truncated`);
   const cupTxt = (await pg.locator(".hx-mstat .hx-ms-cup").innerText().catch(() => "")).replace(/\s+/g, " ");
   ok(/^Cup\b/i.test(cupTxt), `${L}: overall Cup standing clearly labelled ("${cupTxt}")`);
   const head = (await pg.locator(".hx-mstat").innerText()).replace(/\s+/g, " ");
@@ -441,17 +533,40 @@ for (const format of ["singles", "fourball", "foursomes"]) {
     if (SHOT) await pg.screenshot({ path: join(tmpdir(), "_cup_nassau_open.png") });
     await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150);
   }
-  const chips = await pg.locator(".glmap-right .gm-total").count();
-  ok(chips === (format === "singles" ? 2 : format === "fourball" ? 4 : 2), `${L}: ${format === "foursomes" ? "one team ball per side" : "individual balls"} on the rail (${chips})`);
-  // dock -> editor on the viewer's own ball (team ball for foursomes), real persistence through the CupEvent DO
-  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(300);
-  const who = (await pg.locator(".score-editor .se-who").innerText().catch(() => ""));
-  ok(format === "foursomes" ? /USA/.test(who) : /Sam/.test(who), `${L}: editor opens on the viewer's own ${format === "foursomes" ? "team " : ""}ball ("${who.trim()}")`);
-  await editorStats(`${L} dock`, pg, { putts: 2, fw: "missed right", team: format === "foursomes" });
-  await pg.locator(".score-editor button[aria-label='set score 5']").click(); await pg.waitForTimeout(600);
-  if (SHOT && format === "singles") await pg.screenshot({ path: join(tmpdir(), "_editor_par4_cup.png") });
-  await pg.locator(".score-editor .cell-done").click(); await pg.waitForTimeout(900);
-  const cs = await cupState(K.C); const m = cs.matches[0]; const slot = format === "foursomes" ? "A" : K.ME;
+  // OWNER-4: the score entities live in the SAME top-right totals card as everyday (same place, same size class)
+  const rows = pg.locator(".glmap-tot .gmt-row.tap");
+  const chips = await rows.count();
+  ok(chips === (format === "singles" ? 2 : format === "fourball" ? 4 : 2), `${L}: ${format === "foursomes" ? "one team ball per side" : "individual balls"} in the top-right totals card (${chips})`);
+  const ct = geom[format].tot, et = geom.everyday.tot;
+  ok(ct && et && Math.abs((ct.x + ct.width) - (et.x + et.width)) <= 2 && Math.abs(ct.y - et.y - (geom[format].canvas.y - geom.everyday.canvas.y)) <= 2, `${L}: totals card anchored exactly where everyday's is (right ${ct && Math.round(ct.x + ct.width)} vs ${et && Math.round(et.x + et.width)})`);
+  ok(ct && ct.width <= 180, `${L}: totals card stays compact (${ct && Math.round(ct.width)}px wide)`);
+  ok((await rows.first().getAttribute("aria-pressed")) === "true", `${L}: the viewer's own ball is selected by default`);
+  const selShadow = await pg.locator(".glmap-tot .gmt-row.sel").evaluate((el) => getComputedStyle(el).boxShadow).catch(() => "");
+  ok(!selShadow || selShadow === "none" || selShadow.split(/,(?![^(]*\))/).every((p) => /inset/.test(p)), `${L}: selected row highlight is in-bounds (inset only: "${selShadow}")`);
+  // dock number: empty -> one tap records par (4) for the selected ball, real persistence through the CupEvent DO
+  const slot = format === "foursomes" ? "A" : K.ME;
+  ok((await pg.locator(".gdk-num b.ghost").innerText().catch(() => "")).trim() === "4", `${L}: dock shows par 4 as a greyed suggestion`);
+  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(900);
+  ok((await pg.locator(".score-editor").count()) === 0, `${L}: tapping the dock number does NOT open the editor`);
+  ok((await cupState(K.C)).matches[0].scores[slot]?.[7] === 4, `${L}: dock tap recorded par 4 for the viewer's ${format === "foursomes" ? "team " : ""}ball in the CupEvent DO`);
+  await pg.click(".glmap-dock .gdk-num").catch(() => {}); await pg.waitForTimeout(400);
+  ok((await pg.locator(".score-editor").count()) === 0 && (await cupState(K.C)).matches[0].scores[slot]?.[7] === 4, `${L}: tapping a recorded number is harmless`);
+  await pg.click(".glmap-dock button[aria-label='score up']"); await pg.waitForTimeout(700);
+  if (format !== "foursomes") {
+    await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(300);
+    await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(300);
+    await pg.click(".gdk-fir button[aria-label='fairway missed right']"); await pg.waitForTimeout(900);
+  } else ok((await pg.locator(".gdk-putts").count()) === 0, `${L}: team ball — no putts/fairway in the dock`);
+  // pick another ball in the top-right card, and the dock scores THAT ball
+  await rows.nth(1).click(); await pg.waitForTimeout(300);
+  ok((await rows.nth(1).getAttribute("aria-pressed")) === "true" && (await rows.first().getAttribute("aria-pressed")) === "false", `${L}: tapping a row in the totals card selects it`);
+  const lbl = ((await pg.locator(".gdk-scoregrp .gdk-lbl").textContent().catch(() => "")) || "").trim();
+  ok(format === "foursomes" ? lbl.length > 0 : /Alex|Bo/.test(lbl), `${L}: dock label names the selected ball ("${lbl}")`);
+  await pg.click(".glmap-dock .gdk-num"); await pg.waitForTimeout(900);
+  const slot2 = format === "foursomes" ? "B" : K.id(lbl);
+  ok((await cupState(K.C)).matches[0].scores[slot2]?.[7] === 4 && (await pg.locator(".score-editor").count()) === 0, `${L}: dock tap recorded par for the SELECTED ball (${(await cupState(K.C)).matches[0].scores[slot2]?.[7]})`);
+  await rows.first().click(); await pg.waitForTimeout(200);
+  const cs = await cupState(K.C); const m = cs.matches[0];
   ok(m.scores[slot]?.[7] === 5, `${L}: score saved in the CupEvent DO (${m.scores[slot]?.[7]})`);
   if (format !== "foursomes") ok(m.stats?.[K.ME]?.[7]?.putts === 2 && m.stats?.[K.ME]?.[7]?.fir === false && m.stats?.[K.ME]?.[7]?.fwMiss === "R", `${L}: putts + missed-right persisted (${JSON.stringify(m.stats?.[K.ME]?.[7])})`);
   else ok(!m.stats || Object.keys(m.stats).length === 0, `${L}: team ball records NO individual stats`);
@@ -610,6 +725,19 @@ for (const w of [375, 390, 820, 1280]) for (const ap of ["signature", "daylight"
   }
 }
 log("viewport sweep done");
+// OWNER-4 — fill sweep: every format at iPhone SE / 14 / Pro Max, tablet and desktop: the playing view is exactly
+// the viewport (no dead band, no stray gaps) and nothing has a cut-off ring.
+for (const [w, h] of [[375, 667], [390, 844], [430, 932], [820, 1180], [1280, 860]]) {
+  for (const [kind, format] of [["everyday"], ["outing"], ["tournament"], ["cup", "singles"], ["cup", "fourball"], ["cup", "foursomes"]]) {
+    const L = `fill ${kind}${format ? " " + format : ""} ${w}x${h}`;
+    const { ctx, pg, errs } = await open(kind, { width: w, height: h, ...(format ? { format } : {}) });
+    await fillCheck(L, pg);
+    ok(await noHScroll(pg), `${L}: no horizontal scroll`);
+    ok(errs.length === 0, `${L}: no page errors (${errs.join("|")})`);
+    await ctx.close();
+  }
+}
+log("fill sweep done");
 
 // ---- screenshots ----
 async function grab(kind, opts, action) {
@@ -626,9 +754,24 @@ async function sideBySide(file, width, height, appearance, panes) {
   await ctx.close();
 }
 if (SHOT) {
+  // OWNER-4 evidence (docs/review/owner4): the playing view at iPhone sizes, every format, three appearances
+  for (const [w, h] of [[390, 844], [375, 667], [430, 932]]) for (const ap of (w === 390 ? ["signature", "daylight", "battery"] : ["signature"])) {
+    const sz = { width: w, height: h, appearance: ap };
+    await sideBySide(join(OWN4, `hole_${w}x${h}_${ap}.jpg`), w, h, ap, [
+      { cap: `Everyday · ${ap} · ${w}×${h}`, png: await grab("everyday", sz) },
+      { cap: `Cup singles`, png: await grab("cup", { ...sz, format: "singles" }) },
+      { cap: `Cup four-ball (Nassau)`, png: await grab("cup", { ...sz, format: "fourball" }) },
+      { cap: `Tournament`, png: await grab("tournament", sz) }]);
+    log("owner4 shot", w, h, ap);
+  }
+  for (const [w, h] of [[820, 1180], [1280, 860]]) await sideBySide(join(OWN4, `hole_${w}_signature.jpg`), w, h, "signature", [
+    { cap: `Everyday · ${w}`, png: await grab("everyday", { width: w, height: h }) },
+    { cap: `Cup singles · ${w}`, png: await grab("cup", { width: w, height: h, format: "singles" }) }]);
+}
+if (SHOT && process.env.OWNER3_SHOTS === "1") {
   if (FINAL.length === 1) await sideBySide(join(OWN3, "cup_finalized_correction_390.jpg"), 390, 844, "signature", FINAL);
   if (HIST.length === 2) await sideBySide(join(OWN3, "historical_entry_390.jpg"), 390, 844, "signature", HIST);
-  const openEd = async (pg) => { await pg.click(".glmap-dock .gdk-num").catch(() => {}); await pg.waitForTimeout(400); };
+  const openEd = async (pg) => { await pg.click(".hx-seg .seg-btn:has-text('Scorecard'), .seg-btn:has-text('Full Card')").catch(() => {}); await pg.waitForTimeout(400); await pg.locator(".scard-nine").nth(1).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(0).click().catch(() => {}); await pg.waitForTimeout(400); };
   const openCardEd = (hi, nine = 0) => async (pg) => { await pg.locator(".scard-nine").nth(nine).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(hi).click().catch(() => {}); await pg.waitForTimeout(400); };
   for (const [w, h] of [[390, 844]]) for (const ap of ["signature", "daylight", "battery"]) {
     const sz = { width: w, height: h, appearance: ap };
@@ -667,6 +810,8 @@ if (SHOT) {
       { cap: `Everyday · ${ap} · ${w}`, png: await grab("everyday", { width: w, height: h, appearance: ap }) },
       { cap: `Ryder Cup singles · ${ap} · ${w}`, png: await grab("cup", { width: w, height: h, appearance: ap, format: "singles" }) }]);
   }
+}
+if (SHOT) {
   // the permanent parity screenshots (docs/review/hole), everyday | Cup
   for (const [w, h, ap] of [[390, 844, "signature"], [390, 844, "daylight"], [390, 844, "battery"], [820, 1180, "signature"], [1280, 860, "signature"]]) {
     await sideBySide(join(SHOTS, `parity_${w}_${ap}.png`), w, h, ap, [

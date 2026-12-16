@@ -1400,7 +1400,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 selectableScoreTarget: false,
                 onAdjust: (id, d) => adjust(id, d),
                 onScorePar: (id) => setPar(id),
-                onOpenPad: (id) => openEditCell(id, hole.num, "hole"),
                 // Pops are shown in the dock caption only alongside stat tracking, exactly as before.
                 pops: me && trackStats ? { [me]: myPops } : {},
                 track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), fairway: fairwayOf(myStats), onFairway: (v) => sendStat(me, hole.num, "fir", firWire(v)), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
