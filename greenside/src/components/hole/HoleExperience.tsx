@@ -141,8 +141,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
               trackFor={a.trackFor}
               menu={toolsMenu}
               onAdjust={a.canScore ? a.onAdjust : undefined}
-              onScorePar={a.canScore ? a.onScorePar : undefined}
-              onOpenPad={a.canScore ? a.onOpenPad : undefined} /></Suspense>
+              onScorePar={a.canScore ? a.onScorePar : undefined} /></Suspense>
           : <HoleMap hole={hm as any} me={gps} others={p.others} weather={p.weather} shots={holeShots} />}
       {infoOpen && !capture && satView && yardInfo}
       {/* B-4 — GPS hole suggestion. Advisory only; tap to jump or dismiss (never re-offered this round). */}

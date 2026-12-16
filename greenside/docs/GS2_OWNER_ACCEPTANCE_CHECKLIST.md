@@ -101,7 +101,12 @@ These need a preview/deploy authorization before they can be tested on the phone
 Owner observations: content "junk" below the Cup map (card-vs-map disclaimer, STATS FOR panel, second putts control,
 fairway "n/a" on a par 3); bulky, unorganized top (Singles heading, big Nassau card, repeated 2–0, unlabelled Cup score,
 separate Nassau row); hole info not prominent; Cup Scorecard tab not editable; wants putts + fairway when scoring from
-any scorecard. Corrections in progress; items below will be re-tested on the corrected build.
+any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
+- [ ] H0a Ryder Cup hole view looks like an everyday round: nothing below the map, no disclaimer.
+- [ ] H0b Cup top: one compact header — your status, opponents, holes left, labelled Cup score; tap status for Nassau/teams/course.
+- [ ] H0c Hole number, par, yardage, SI and your stroke dots are easy to read outdoors.
+- [ ] H0d Cup Scorecard tab: tap a cell → editor opens; enter strokes, putts, fairway; it shows on the hole view and card.
+- [ ] H0e Every scorecard (everyday Full Card, outing, tournament, past-round entry): tap a cell → same editor with putts + fairway (no fairway on par 3); Save & next works.
 - [ ] H1 Ryder Cup singles, four-ball and foursomes hole view look and behave like an everyday round (panel, score dock, gear menu, shot tracking, club tip).
 - [ ] H2 Match status reads correctly from your side (AS / n UP / n DOWN / Dormie / Won 3&2) and team scores are legible in all three appearances.
 - [ ] H3 The map credits at the bottom are readable and nothing covers them (club tip, dock, overlays).

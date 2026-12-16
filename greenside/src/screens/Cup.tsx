@@ -1283,8 +1283,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     canScore: canEdit,
     selectableScoreTarget: true,          // one phone can score the whole match (group honesty), viewer first
     onAdjust: (id, d) => adjust(id, d),
-    onScorePar: (id) => setScore(id, hole.par),
-    onOpenPad: (id) => openEditor(id, h, "hole"),
+    // OWNER-4: tapping the dock number records par ONLY when this ball has no score yet (never overwrites).
+    onScorePar: (id) => { if (scoreOf(id) == null) setScore(id, hole.par); },
     pops,
     trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
     adviceRestricted: false,              // casual match play: no distance-assistance restriction

@@ -37,10 +37,9 @@ export interface HoleFormatAdapter {
   ballMode: "individual" | "team";       // individual ball (stroke play, singles, four-ball) | team ball (foursomes)
   players: HolePlayer[];                 // the score entities shown on this hole, viewer first
   canScore: boolean;                     // permission: may this viewer enter scores here at all
-  selectableScoreTarget: boolean;        // group scoring: the rail chips pick whose score the dock edits
+  selectableScoreTarget: boolean;        // group scoring: rows of the top-right totals card pick whose score the dock edits
   onAdjust?: (id: string, delta: number) => void;
   onScorePar?: (id: string) => void;
-  onOpenPad?: (id: string) => void;
   // --- Handicap stroke allocation ("pops") on THIS hole, per score entity (adapter computes with its own
   // rules: stroke-play course handicap, match-play low-man / full / gross, foursomes team allowance). -------
   pops: Record<string, number>;

@@ -41,21 +41,20 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
-  onOpenPad?: (id: string) => void;   // B2 — discoverable expansion: tap a score number to open the full ScorePad
   capture?: boolean; center?: number[]; saving?: boolean;
   // Two-point "Map this hole": the golfer confirms a tee and/or a green; only confirmed endpoints are
   // sent. onSkip dismisses mapping for this hole so scoring is never blocked.
   onSaveHole?: (ends: { tee?: { lat: number; lng: number; src: "tap" | "gps" }; green?: { lat: number; lng: number; src: "tap" | "gps" } }) => void;
   onSkip?: () => void;
   expectedYards?: number | null; // the hole's scorecard yardage (selected tee), for a warn-only capture check
-  // Opt-in (Cup group scoring): make the right-rail chips selectable so the on-map stepper edits the
+  // Opt-in (Cup group scoring): make the rows of the top-right totals card selectable so the dock edits the
   // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
   // score target, which the parent already authorizes via onAdjust/onScorePar.
   selectableScoreTarget?: boolean;
@@ -465,7 +464,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
   // Say what the numbers are measured FROM: the golfer's GPS, or the mapped tee point (the start of the mapped
   // hole line — usually the back tee, which can differ from the scorecard's selected tee set).
-  const distCap = meLL ? "From you" : teeLL ? (distApprox ? "Approx. · mapped tee" : "From mapped tee") : "No reference yet";
+  const distCap = meLL ? "From you" : teeLL ? (distApprox ? "≈ mapped tee" : "From mapped tee") : "No reference yet";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = td.show;
@@ -587,12 +586,24 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           </div>
         )}
       </div>
-      {/* Total, upper-right (viewer prominent). A group round stacks everyone, you first. */}
-      {players && players.length > 0 && !selectableScoreTarget && (
-        <div className="glmap-tot">
-          {players.length === 1
+      {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
+          Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
+          score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer
+          ring that the screen edge could clip). Team colours ride on a small swatch. */}
+      {players && players.length > 0 && !capture && (
+        <div className={`glmap-tot ${selectable ? "pick" : ""}`} ref={rightRef} role={selectable && canScoreAny ? "group" : undefined} aria-label={selectable && canScoreAny ? "Choose whose score to enter" : "Totals"}>
+          {players.length === 1 && !selectable
             ? <><span className="gmt-hdr">Total</span><b className={players[0].toParTxt ? players[0].toParCls : "even"}>{players[0].toParTxt || "E"}</b></>
-            : players.map((p) => <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}><span>{p.isMe ? "You" : p.name.split(" ")[0]}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></div>)}
+            : players.map((p) => {
+              const nm = p.isMe ? "You" : p.name.split(" ")[0];
+              const pp = selectable && pops ? pops[p.id] || 0 : 0;
+              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span>{nm}{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
+              if (selectable && canScoreAny) {
+                const sel = activeP?.id === p.id;
+                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""}`} onClick={() => setSelId(p.id)} aria-pressed={sel} aria-label={`Score for ${nm}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}, total ${p.toParTxt || "E"}`}>{inner}</button>;
+              }
+              return <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}>{inner}</div>;
+            })}
         </div>
       )}
       {/* Full-width bottom scoring dock — one-handed; tap the number to enter par / open the pad. */}
@@ -603,7 +614,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               <span className="gdk-lbl">{selectableScoreTarget && !activeP.isMe ? activeP.name.split(" ")[0] : "Score"}</span>
               <div className="gdk-score">
                 <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
-                <button className="gdk-num" aria-label="open score pad" onClick={() => (onOpenPad ? onOpenPad(activeP.id) : onScorePar?.(activeP.id))}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
+                {/* OWNER-4 — the number never opens the editor. Empty: one tap RECORDS the shown par suggestion. Scored:
+                    it is a plain readout (− / + change it; the full editor lives on the Scorecard cells). */}
+                {activeP.val == null
+                  ? <button className="gdk-num" aria-label={par != null ? `record par ${par}` : "no score"} disabled={par == null} onClick={() => onScorePar?.(activeP.id)}><b className="ghost">{par ?? "–"}</b></button>
+                  : <span className="gdk-num" role="status" aria-label={`score ${activeP.val}${aRelTxt ? ` (${aRelTxt})` : ""}`}><b>{activeP.val}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</span>}
                 <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
               </div>
             </div>
@@ -626,28 +641,16 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               </div>
             )}
           </div>
-          {activePops > 0 && <div className="gdk-cap">{selectable && !activeP.isMe ? `${activeP.name.split(" ")[0]} gets` : "You get"} {activePops} stroke{activePops > 1 ? "s" : ""} here · tap the score{onOpenPad ? " to edit" : " to enter par"}</div>}
-          {activePops < 0 && <div className="gdk-cap">Gives back {-activePops} stroke{activePops < -1 ? "s" : ""} here · tap the score{onOpenPad ? " to edit" : " to enter par"}</div>}
-          {activePops === 0 && <div className="gdk-cap">{onOpenPad ? "tap the score for strokes, putts & fairway" : "tap the score to enter par"}</div>}
+          {(() => {
+            const who = selectable && !activeP.isMe ? activeP.name.split(" ")[0] : null;
+            const strokes = activePops > 0 ? `${who ? `${who} gets` : "You get"} ${activePops} stroke${activePops > 1 ? "s" : ""} here`
+              : activePops < 0 ? `${who ? `${who} gives` : "Gives"} back ${-activePops} stroke${activePops < -1 ? "s" : ""} here` : "";
+            const act = activeP.val == null ? (par != null ? "Tap the number to record par" : "") : (strokes ? "" : "Use − / + to change");
+            const txt = [strokes, act].filter(Boolean).join(" · ");
+            return txt ? <div className="gdk-cap">{txt}</div> : null;
+          })()}
         </div>
       )}
-      {/* RIGHT rail — only where it is the tap-to-pick score target (group / match scoring). A plain round
-          shows its running totals in the upper-right Total chip instead. Team colours ride on a swatch. */}
-      {players && players.length > 0 && !capture && selectableScoreTarget && (
-        <div className="glmap-right" ref={rightRef}>
-          <div className="gm-ttl-hdr">{canScoreAny ? "Tap to score" : "Total"}</div>
-          {players.map((p) => {
-            const sel = canScoreAny && activeP?.id === p.id;
-            const pp = pops ? pops[p.id] || 0 : 0;
-            const cls = `gm-total ${p.isMe ? "self" : ""}${canScoreAny ? " tap" : ""}${sel ? " sel" : ""}`;
-            const inner = <>{p.color && <span className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span className="gmt-name">{p.isMe ? "You" : p.name.split(" ")[0]}{pp > 0 && <i className="gmt-pop" aria-label={`${pp} stroke${pp > 1 ? "s" : ""}`}>{"•".repeat(Math.min(pp, 3))}</i>}</span><span className="gmt-hole">{p.val ?? "–"}</span><span className={`gmt-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span></>;
-            return canScoreAny
-              ? <button key={p.id} className={cls} onClick={() => setSelId(p.id)} aria-pressed={!!sel}>{inner}</button>
-              : <div key={p.id} className={cls}>{inner}</div>;
-          })}
-        </div>
-      )}
-
       {/* Map attribution — a reserved band along the bottom edge; overlays are laid out above it, never on it. */}
       <div className="glmap-attrib">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap</div>
 

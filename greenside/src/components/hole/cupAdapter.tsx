@@ -94,12 +94,12 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
   const pts = (x: number) => { const w = Math.floor(x); return x - w >= 0.5 ? `${w || ""}½` : String(w); };
   const accent = view.leader ? teams[view.leader].color : "var(--line)";
   const hasSeg = !!segments && segments.length > 0;
-  // One-line detail beside the status. A long headline (Nassau points, a spectator's "USA 2 UP") keeps only
-  // "thru N"; the full detail (holes left) is always in the tap disclosure and the accessible label.
-  const shortDetail = view.detail.replace(/^All square · /, "").replace(/ to play$/, " left").replace(/^Match complete$/, "Final");
-  const compactDetail = view.headline.length > 6 ? shortDetail.replace(/ · \d+ left$/, "") : shortDetail;
+  // One-line detail beside the status — never truncated (OWNER-4: "Nassau 2–0 thru…" was cut off). A long
+  // headline (Nassau points, a spectator's "USA 2 UP") is set a size smaller so "thru N · M left" always fits.
+  const compactDetail = view.detail.replace(/^All square · /, "").replace(/ to play$/, " left").replace(/^Match complete$/, "Final");
+  const longHl = view.headline.length > 6;
   return (
-    <section className={`hx-mstat compact t-${view.tone}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
+    <section className={`hx-mstat compact t-${view.tone}${longHl ? " long" : ""}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
       <div className="hx-ms-main">
         {onBack && <button className="hx-ms-back backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={22} /></button>}
         <button className="hx-ms-head hx-ms-tap" aria-expanded={open} aria-label={`${view.headline}, ${view.detail}. ${open ? "Hide" : "Show"} match details`} onClick={() => setOpen((o) => !o)}>
