@@ -170,7 +170,10 @@ From the owner's device testing; explicit per-interface changes, NOT a wholesale
 | Permanent visual QA/QC (contrast + overflow + screenshots; scorecards, history, My Bag, date/form controls, nav icons, name overflow, numeric alignment; 3 appearances; Safari/Android/tablet/desktop; populated data) | ✓ | ✓ | ✓ | ◐ | — | — | — | real-route gates for live card, entry, My Bag (Chromium; Safari/Android = PA); screenshots in docs/review/ |
 | R-SHARED-1 remaining: HoleFormatAdapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build WITH consumer (no dead adapter); reversible; retire after parity + PA |
 | R-SHARED-1 remaining: outings & leagues integration | ✓ | — | — | — | — | — | — | — | next package |
-| Leagues full system | ✓ | — | — | — | — | — | — | — | P4; shell only today |
+| Leagues full system — phase 1 (seasons, events, roster, flights, subs, weekly + season standings, admin/member permissions) | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p4_leagues_test 105/0, DO 62/0, core 53/0; match play + locked-per-event flights = owner decisions; tournaments NOT built |
+| R-SHARED-2 AddGolfers in Ryder Cup + outing registration | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/rshared2_addgolfers_test 125/0; new commissioner-only Cup `rosterAdd` message |
+| R-SHARED-3 shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/rshared3_coursepicker_test 86/0 (catalog endpoints canned); Home rounds now carry courseId |
+| P5 pace / group spacing / bottlenecks / ranger list / clubhouse pace board | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p5_pace_test 53/0, unit 57/0, routes 22/0; thresholds = owner decision |
 
 ## Top outstanding items (priority order)
 1. On-device (iPhone/PWA) physical acceptance — the single most common blocker across areas (PA).
