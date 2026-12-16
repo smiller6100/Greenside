@@ -105,3 +105,17 @@ long-standing "HoleMapGL is not headless-testable" assumption is only partly tru
 
 Tracked as R-SHARED-1 (register area 9 / Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse)
 and R-SHARED-3 (shared CoursePicker).
+
+## Recorded outstanding integrity items (to incorporate in continued development)
+Done: watch-generation guard (success + error callbacks); future/out-of-order/missing-timestamp handling;
+backward-clock guard (negative age → last-known); stale-fix guards on shot tracking, auto hole progression
+and GPS course mapping (Round + Cup); sign-out bag notify; account+content snapshot key; lifecycle tests.
+Still outstanding (recorded here so they are not lost):
+- Freshness AT POINT OF USE for location sharing: only broadcast a CURRENT-quality fix to playing partners
+  (onFix currently broadcasts every adopted fix, including a last-known one).
+- Captured-pin provenance: each GPS-captured mapping pin should carry its OWN fix timestamp + provenance, and
+  savehole should validate the PIN's capture freshness — a newer unrelated live fix must not validate an older
+  captured pin, nor a stale live fix reject a pin that was captured fresh. (Needs HoleMapGL to stamp the pin.)
+- Mounted GPS lifecycle tests in a React renderer: delayed callbacks and permission revocation against the
+  real hook (today: pure adoptDecision lifecycle + running-app harness + code review).
+- Actual Ryder Cup browser integration (drive the commissioner WebSocket flow to a MatchView hole view).
