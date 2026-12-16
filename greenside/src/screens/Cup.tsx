@@ -1351,6 +1351,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (lat == null || lng == null) return;
     if (!ends.tee && !ends.green) return;
+    // A GPS-sourced pin may only bank the shared course map from a CURRENT fix (freshness, not just accuracy).
+    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !geo.reliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
     setSavingHole(true); setSaveMsg("");
     try {
       const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", tee: ends.tee, green: ends.green };

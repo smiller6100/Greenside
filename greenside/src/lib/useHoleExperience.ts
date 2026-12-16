@@ -41,9 +41,13 @@ export interface HoleExperience {
 // unchanged. The cache is module-level and coherent across consumers (signature-based, not identity-based).
 let _bagSnap: Club[] = [];
 let _bagSig: string | null = null;
+function activeAcctId(): string { try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id ? a.id : "guest"; } catch { return "guest"; } }
 function bagSnapshot(): Club[] {
   const b = getBag();
-  const sig = b.map((c) => `${c.id}:${c.updatedAt || 0}:${c.order || 0}`).join("|");
+  // Signature includes the ACTIVE ACCOUNT (so an A->B switch always invalidates, even if two accounts share
+  // a club id) and the club CONTENT (carry/name/type/loft), not just id/updatedAt/order — a content change
+  // that somehow didn't bump updatedAt still produces a new snapshot.
+  const sig = activeAcctId() + "#" + b.map((c) => `${c.id}:${c.updatedAt || 0}:${c.order || 0}:${c.carry ?? ""}:${c.name}:${c.type}:${c.loft ?? ""}`).join("|");
   if (sig !== _bagSig) { _bagSig = sig; _bagSnap = b; }
   return _bagSnap;
 }

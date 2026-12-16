@@ -178,7 +178,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
   const saveShots = (s: Record<number, any[]>) => { try { localStorage.setItem(`gs:shots:${code}`, JSON.stringify(s)); } catch { /* */ } };
   const markShot = (teePos: number[] | null) => {
-    if (!gps) return;
+    if (!gps || !geo.reliable) return; // only a CURRENT fix may record a shot position (no stale/last-known)
     const list = shots[holeNumRef.current] || [];
     const prev = list.length ? [list[list.length - 1].lat, list[list.length - 1].lng] : teePos;
     const dist = prev ? toYds(havM(prev, [gps.lat, gps.lng])) : null;
@@ -283,6 +283,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (me) sendShareStart(me); // authorize sharing — server bumps the generation; positions flow once acked
   };
   useEffect(() => () => { if (shareRef.current && me) sendPosClear(me); }, []);
+  // Permission revocation or a GPS shutdown (useGps drops gpsOn) must not leave location sharing active —
+  // otherwise the UI would still read "sharing" with no live fix behind it. Leaving the round unmounts and
+  // clears sharing (above); sharing is scoped to this round's player, so it ends when the round view ends.
+  useEffect(() => {
+    if (!geo.gpsOn && (share || shareRef.current)) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo.gpsOn]);
 
   // B-4 — Course Intelligence seam (device-local, privacy-safe: hole number + timestamp only, no position,
   // no identity). A lightweight log of when the golfer moved to each hole, capped, so future Course
@@ -317,13 +324,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   useEffect(() => {
     const holes = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
     const layoutNums = Array.isArray(state?.course) ? state!.course.map((h: any) => h.num) : undefined;
-    const cand = (gps && holes.length && curHoleNum != null)
+    // Only a CURRENT fix may drive automatic hole progression — a stale/last-known fix must not move the card.
+    const cand = (gps && geo.reliable && holes.length && curHoleNum != null)
       ? suggestAdvance({ pos: [gps.lat, gps.lng], holes, currentNum: curHoleNum, dismissed: dismissedHoles, layoutNums })
       : null;
     const r = confirmRepeat(suggestObs.current, cand);
     suggestObs.current = { candidate: r.candidate, count: r.count };
     setConfirmedSuggestion(r.confirmed ? r.candidate : null);
-  }, [gps, holeMap, curHoleNum, dismissedHoles]);
+  }, [gps, geo.reliable, holeMap, curHoleNum, dismissedHoles]);
 
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
@@ -447,6 +455,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (hmLat == null || hmLng == null) return;
     if (!ends.tee && !ends.green) return;
+    // A GPS-sourced pin may only bank the shared course map from a CURRENT fix (the worker gates accuracy, but
+    // not freshness — a stale but accurate fix would otherwise map the hole from where the golfer used to be).
+    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !geo.reliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
     setSavingHole(true); setSaveMsg("");
     try {
       const body = { code: (state as any)?.code, lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };

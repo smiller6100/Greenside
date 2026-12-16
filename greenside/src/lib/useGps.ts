@@ -32,6 +32,38 @@ const hav = (aLat: number, aLng: number, bLat: number, bLng: number) => {
   const x = Math.sin(dLa / 2) ** 2 + Math.cos(aLat * d) * Math.cos(bLat * d) * Math.sin(dLn / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
 };
+const STALE_MS = 30000;        // matches gpsPolicy.distanceMode's last-known threshold
+const CLOCK_SKEW_MS = 60000;   // tolerance for a device clock slightly ahead of ours
+
+// Normalize a fix timestamp. A missing/invalid timestamp must NOT read as fresh, so it is aged past the
+// staleness threshold (the position is still usable, just never "current"). A future-dated timestamp beyond
+// clock skew is rejected outright (returns null).
+export function normalizeFixTs(rawTs: unknown, nowWall: number): number | null {
+  if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+    if (rawTs > nowWall + CLOCK_SKEW_MS) return null; // future-dated -> reject
+    return rawTs;
+  }
+  return nowWall - (STALE_MS + 1); // missing/invalid -> immediately "last-known", never fresh
+}
+
+export interface LastFix { lat: number; lng: number; accM: number; ts: number; }
+export interface CoordsLike { coords: { latitude: number; longitude: number; accuracy: number }; timestamp: number; }
+// PURE fix-adoption decision — the whole per-callback lifecycle in one testable place, used by the hook's
+// watch callback. Rejects invalid coords, future-dated and out-of-order timestamps, and teleports; treats a
+// missing timestamp as stale (never fresh). This is the "actual hook lifecycle behavior" under test, not just
+// the gpsPolicy helpers.
+export function adoptDecision(prev: LastFix | null, p: CoordsLike, nowWall: number): { accept: boolean; fix?: GpsFix; last?: LastFix } {
+  const accM = p.coords.accuracy;
+  if (!isValidFix(p.coords.latitude, p.coords.longitude, accM)) return { accept: false };      // invalid coords
+  const nowTs = normalizeFixTs(p.timestamp, nowWall);
+  if (nowTs == null) return { accept: false };                                                 // future-dated
+  if (prev && nowTs < prev.ts) return { accept: false };                                       // out-of-order
+  const movedM = prev ? hav(prev.lat, prev.lng, p.coords.latitude, p.coords.longitude) : 0;
+  const ageMs = prev ? nowWall - prev.ts : 0;
+  if (!adoptFix(prev ? { accM: prev.accM } : null, { accM }, movedM, ageMs)) return { accept: false }; // teleport (recovers after staleness)
+  const fix: GpsFix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM, ts: nowTs };
+  return { accept: true, fix, last: { lat: fix.lat, lng: fix.lng, accM, ts: nowTs } };
+}
 
 export function useGps(opts: UseGpsOptions): UseGpsResult {
   const { mapVisible, sharing = false, onFix } = opts;
@@ -40,6 +72,7 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
   const [gpsOn, setGpsOn] = useState(false);
   const [appVisible, setAppVisible] = useState(() => { try { return document.visibilityState !== "hidden"; } catch { return true; } });
   const watchId = useRef<number | null>(null);
+  const watchGen = useRef(0);   // bumped whenever a watch is started or stopped; a callback from a superseded watch is ignored
   const curMode = useRef<WatchMode>("paused");
   const lastFix = useRef<{ lat: number; lng: number; accM: number; ts: number } | null>(null);
   const onFixRef = useRef(onFix); onFixRef.current = onFix; // avoid stale closure without re-arming the watch
@@ -52,7 +85,7 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
 
   const stop = useCallback(() => {
     if (watchId.current != null && typeof navigator !== "undefined" && navigator.geolocation) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null; curMode.current = "paused";
+    watchId.current = null; curMode.current = "paused"; watchGen.current++; // invalidate any in-flight callback from the stopped watch
   }, []);
 
   // Run a single watch in `mode`, restarting only when the accuracy tier actually changes (don't thrash the
@@ -67,18 +100,15 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
     if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
     if (curMode.current === "paused") setGpsErr("locating");
     curMode.current = mode;
+    const myGen = ++watchGen.current; // this callback is valid only while it remains the live watch
     watchId.current = navigator.geolocation.watchPosition(
       (p) => {
-        const accM = p.coords.accuracy;
-        if (!isValidFix(p.coords.latitude, p.coords.longitude, accM)) return; // reject NaN/out-of-range/null-island
-        const nowTs = Number.isFinite(p.timestamp) ? p.timestamp : Date.now(); // ORIGINAL fix time, not wall-clock
-        const movedM = lastFix.current ? hav(lastFix.current.lat, lastFix.current.lng, p.coords.latitude, p.coords.longitude) : 0;
-        const ageMs = lastFix.current ? Date.now() - lastFix.current.ts : 0;
-        if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM, ageMs)) return; // reject teleport, recover after staleness
-        const c: GpsFix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM, ts: nowTs };
-        lastFix.current = { lat: c.lat, lng: c.lng, accM, ts: nowTs };
-        setGpsErr(""); setGps(c);
-        try { onFixRef.current?.(c); } catch { /* broadcast is best-effort */ }
+        if (myGen !== watchGen.current) return; // a delayed callback from a stopped/replaced watch — ignore
+        const d = adoptDecision(lastFix.current, p, Date.now()); // whole per-fix lifecycle, pure + tested
+        if (!d.accept || !d.fix || !d.last) return;
+        lastFix.current = d.last;
+        setGpsErr(""); setGps(d.fix);
+        try { onFixRef.current?.(d.fix); } catch { /* broadcast is best-effort */ }
       },
       (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stop(); setGpsOn(false); } },
       watchOptions(mode)

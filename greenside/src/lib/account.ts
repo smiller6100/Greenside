@@ -99,6 +99,7 @@ export function clearAccount() {
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
+  notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views
 }
 
 // Package A — the entered handicap SEED (the golfer's current GHIN/index as a starting reference), kept

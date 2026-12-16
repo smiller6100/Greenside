@@ -30,4 +30,17 @@ rule hides it when club tips are off or the bag is empty. Needs `dist/` + `worke
 (build both first, as above). This retires the old "HoleMapGL can't be tested headless"
 assumption — a software WebGL context (llvmpipe) is available and MapLibre initializes.
 Satellite TILES and the in-app GPS sensor readout still need a device (checklist Journey D);
-the GPS *policy* is covered by the gpsPolicy unit tests and `worker/format_parity_test.mjs`.
+the GPS *policy* is covered by the gpsPolicy unit tests, `worker/gps_lifecycle_test.mjs`
+(the useGps fix-adoption lifecycle) and `worker/format_parity_test.mjs`.
+
+### Implemented vs planned coverage (R-SHARED-1)
+- **Implemented (browser):** everyday-golf GL hole view — map mounts, shared club-recommendation overlay
+  renders, eligibility gating (pref off / empty bag). Above.
+- **Implemented (logic/structural):** everyday vs Ryder Cup overlay parity — both render through the SAME
+  `HoleMapGL` with the SAME props, the SAME `recommendClub`, the SAME `clubRecEligible` rule and the SAME
+  `useGps` policy. `worker/format_parity_test.mjs` asserts identical recommendations + eligibility and that
+  Cup passes `bag`/`clubRecEligible`/`distReliable`.
+- **Planned (next package):** a browser drive of the actual Ryder Cup *route* to a MatchView hole view. This
+  requires driving the commissioner WebSocket flow (the cup DO's `/init` seeds only teams + roster, not
+  sessions/matches), so it is a dedicated harness task, not yet automated. Cup score ownership + hole
+  transitions are covered today by the worker cup suites; their in-hole-view assertions join that drive.
