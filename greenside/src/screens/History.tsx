@@ -9,7 +9,7 @@ import RoundSnapshot from "../components/RoundSnapshot";
 // fabricated individual results. Available to guests too (device rounds) — no sign-in wall to see your
 // own play.
 
-type Filter = "all" | "casual" | "outing" | "league" | "cup";
+type Filter = "all" | "casual" | "outing" | "league" | "cup" | "tournament";
 
 function loadRounds(): RoundRecord[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); } catch { /* */ } }
@@ -71,8 +71,8 @@ function rowDate(r: RoundRecord): string { return fmtPlayedDate(r, "short"); }
 // Holes in this round's course layout (9 / 18), for the card metadata.
 function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.course.length : 0; }
 
-const typeIcon = (s: string) => (s === "cup" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
-const typeLabel = (s: string) => (s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : "Casual");
+const typeIcon = (s: string) => (s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
+const typeLabel = (s: string) => (s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : "Casual");
 
 export default function History() {
   const [filter, setFilter] = useState<Filter>("all");
@@ -96,7 +96,7 @@ export default function History() {
   useEffect(() => { setShown(PAGE); }, [filter]);
   const pageRounds = useMemo(() => rounds.slice(0, shown), [rounds, shown]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: all.length, casual: 0, outing: 0, league: 0, cup: 0 };
+    const c: Record<string, number> = { all: all.length, casual: 0, outing: 0, league: 0, cup: 0, tournament: 0 };
     for (const r of all) c[sourceOf(r)] = (c[sourceOf(r)] || 0) + 1;
     return c;
   }, [all]);
@@ -113,7 +113,7 @@ export default function History() {
   const openLive = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
 
-  const chips: Filter[] = ["all", "casual", "outing", "league", "cup"];
+  const chips: Filter[] = ["all", "casual", "outing", "league", "cup", "tournament"];
 
   // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
   if (detail) {

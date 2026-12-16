@@ -23,6 +23,7 @@ npx esbuild src/lib/handicap.ts     --bundle --format=esm --alias:react=./worker
 npx esbuild src/lib/highlights.ts    --bundle --format=esm --outfile=highlights_bundle.mjs >/dev/null 2>&1 && echo "  highlights_bundle ok"
 npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle.mjs >/dev/null 2>&1 && echo "  pace_bundle ok"
 npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
+npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bundle.mjs >/dev/null 2>&1 && echo "  tourcore_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -118,6 +119,8 @@ run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 run "P4 league integrity (pure)"   "node" worker/p4_league_integrity_core_test.mjs
 run "P4 league integrity (DO)"     "node" worker/p4_league_integrity_test.mjs
+run "T1 tournament rules (pure)"    "node" worker/t1_tournament_core_test.mjs
+run "T0 tournaments (full worker)"  "node" worker/t0_tournament_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
