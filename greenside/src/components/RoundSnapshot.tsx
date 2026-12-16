@@ -1,4 +1,5 @@
-import { computeStandings, fmtToPar } from "../lib/golf";
+import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
+import Scorecard, { ScorecardStats } from "./Scorecard";
 
 // A-01 — the OFFLINE historical scorecard. Renders entirely from a saved round SNAPSHOT (course, scores,
 // players, stats) with NO network and NO live session, so a completed round is always reviewable — even
@@ -34,7 +35,6 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
   if (labeled) {
     let s = 0; for (let i = 1; i <= course.length; i++) { if (i === course.length || course[i].nine !== course[s].nine) { chunks.push({ label: course[s].nine || "", holes: course.slice(s, i) }); s = i; } }
   } else { for (let i = 0; i < course.length; i += 9) chunks.push({ label: course.length <= 9 ? "Out" : ["Out", "In", "Third"][i / 9] || "", holes: course.slice(i, i + 9) }); }
-  const sumSc = (pid: string, hs: any[]) => hs.reduce((t, h) => t + ((scores[pid] || {})[h.num] || 0), 0);
   const rstats = snap.stats || {};
   const anyStats = players.some((p: any) => Object.keys(rstats[p.id] || {}).length);
   const pStat = (pid: string) => {
@@ -59,52 +59,22 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
         </div>
       )}
 
-      <div className="rd-cards">
-        {chunks.map((c, ci) => (
-          <div className="rd-chunk" key={ci}>
-            {c.label && <div className="rd-ninelabel">{c.label}</div>}
-            <div className="rd-scroll">
-              <table className="rd-grid">
-                <thead>
-                  <tr><th>Hole</th>{c.holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">Tot</th></tr>
-                  <tr className="rd-par"><th>Par</th>{c.holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{c.holes.reduce((t, h) => t + h.par, 0)}</th></tr>
-                </thead>
-                <tbody>
-                  {players.map((p: any) => (
-                    <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                      <th>{String(p.name || "").split(" ")[0]}</th>
-                      {c.holes.map((h) => <td key={h.num}>{(scores[p.id] || {})[h.num] || "·"}</td>)}
-                      <td className="tot">{sumSc(p.id, c.holes) || "–"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
-      </div>
-
+      <Scorecard
+        holeNums={course.map((h: any) => h.num)} pars={course.map((h: any) => h.par)}
+        yards={course.map((h: any) => h.yards ?? null)} sis={course.map((h: any) => h.si ?? null)}
+        nines={chunks.map((c) => ({ label: c.label || "Holes", start: course.indexOf(c.holes[0]), len: c.holes.length }))}
+        showNet={useHcp && players.some((p: any) => p.hcp != null)}
+        players={players.map((p: any) => ({
+          key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
+          scores: course.map((h: any) => (scores[p.id] || {})[h.num] ?? null),
+          pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si)) : undefined,
+        }))}
+      />
       {anyStats && (
-        <div className="rd-cards">
-          <div className="rd-chunk">
-            <div className="rd-ninelabel">Stats</div>
-            <div className="rd-scroll">
-              <table className="rd-grid">
-                <thead><tr><th>Player</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-                <tbody>
-                  {players.map((p: any) => { const s = pStat(p.id); return (
-                    <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                      <th>{String(p.name || "").split(" ")[0]}</th>
-                      <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                      <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                      <td className="tot">{s.ph ? s.pt : "–"}</td>
-                    </tr>
-                  ); })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <ScorecardStats rows={players.map((p: any) => { const s = pStat(p.id); return {
+          key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
+          fw: s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–", gir: s.girElig ? `${s.girC}/${s.girElig}` : "–", putts: s.ph ? String(s.pt) : "–",
+        }; })} />
       )}
     </>
   );

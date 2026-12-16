@@ -1,94 +1,594 @@
-import { useState } from "react";
-import { ChevronLeft, Trophy, Plus, LogIn, Copy, Check } from "lucide-react";
-import { getAccount } from "../lib/account";
-import { getLeagues, createLeague, joinLeagueByCode, leagueStandings, forgetLeague, type MyLeague } from "../lib/leagues";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2 } from "lucide-react";
+import { getAccount, syncDown } from "../lib/account";
+import { useHandicap } from "../lib/handicap";
+import { fmtIndex } from "../lib/golf";
+import { useMediaQuery } from "../lib/useScrollLock";
+import {
+  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, type MyLeague,
+} from "../lib/leagues";
+import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, type Season, type LeagueEvent, type FlightBand, type EventResult } from "../lib/leagueCore";
+import Scorecard from "../components/Scorecard";
+import CoursePicker, { type CoursePick } from "../components/CoursePicker";
+import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
+
+// P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
+// standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
+// Members view; the league admin (the device holding the admin secret) edits through sheets. All numbers come
+// from the server's authoritative computation (state.computed) — nothing is re-ranked on the device.
 
 function myName(): string {
   const a = getAccount(); if (a?.name) return a.name;
-  try { const p = JSON.parse(localStorage.getItem("gs:profile") || "{}"); if (p.recent?.[0]?.name) return p.recent[0].name; } catch { /* */ }
+  try { const self = localStorage.getItem("gs:selfName"); if (self) return self; } catch { /* */ } // a guest's own name (Home remembers it)
   return "Me";
+}
+const fmtDay = (d: string, long = false) => { const t = new Date(d + "T12:00:00"); return t.toLocaleDateString("en-US", long ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short", month: "short", day: "numeric" }); };
+const fmtRange = (a: string, b: string) => `${new Date(a + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date(b + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+const fmtPts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ""));
+const fmtHcp = (h: number | null | undefined) => (h == null ? "–" : fmtIndex(h));
+const fmtLabel = (f: string) => SCORING_FORMATS.find((x) => x.id === f)?.label || f;
+const flightName = (f: string) => (f ? `Flight ${f}` : "");
+function seasonSummary(s: Season): string {
+  const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
+  if (s.flightMode !== "none") parts.push(`Flights ${s.bands.map((b) => b.name).join(" / ")}`);
+  if (s.dropWorst) parts.push(`Drop worst ${s.dropWorst}`);
+  return parts.join(" · ");
+}
+
+function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className={`sheet lgx-sheet${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="lgx-sheet-head"><h3>{title}</h3><button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function Leagues() {
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
-  const [sel, setSel] = useState<MyLeague | null>(null);
-  const [standings, setStandings] = useState<any>(null);
+  const [sel, setSel] = useState<MyLeague | null>(() => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? getLeagues().find((l) => l.code === m[1]) || null : null; });
   const [newName, setNewName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const { hcp, seed } = useHandicap();
+  const myIndex = hcp?.index ?? seed?.index ?? null;
+
+  // The open league lives in the URL (#/leagues/CODE) so browser Back returns to the list.
+  useEffect(() => {
+    const on = () => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); setLeagues(getLeagues()); setSel(m ? getLeagues().find((x) => x.code === m[1]) || null : null); };
+    window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const open = (l: MyLeague) => { setSel(l); if (location.hash !== `#/leagues/${l.code}`) location.hash = `#/leagues/${l.code}`; };
+  const close = () => { setSel(null); setLeagues(getLeagues()); location.hash = "#/leagues"; };
+  const doCreate = async () => { if (!newName.trim()) return; setBusy(true); setMsg(""); const l = await createLeague(newName.trim(), myName(), myIndex); setBusy(false); if (l) { setLeagues(getLeagues()); setNewName(""); open(l); } else setMsg("Couldn't create the league. Check your connection and try again."); };
+  const doJoin = async () => {
+    const c = joinCode.trim().toUpperCase(); if (c.length < 4) return; setBusy(true); setMsg("");
+    const l = await joinLeagueByCode(c, myName(), myIndex); setBusy(false);
+    if (l && "code" in l) { setLeagues(getLeagues()); setJoinCode(""); open(l); }
+    else if (l && "error" in l) setMsg(l.error === "name_taken" ? `Someone named ${myName()} already joined this league. Ask the league admin to sort out the roster.` : "Couldn't join. Try again.");
+    else setMsg("No league found for that code.");
+  };
+
+  if (sel) return <LeagueView l={sel} onBack={close} onLeave={() => { forgetLeague(sel.code); close(); }} />;
+
+  return (
+    <div className="gs"><div className="frame home lgx">
+      <header className="dash-head"><button className="backbtn" onClick={() => { location.hash = ""; }} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header>
+      <div className="panel">
+        {leagues.length > 0 && (
+          <section className="lgx-sec">
+            <div className="lgx-lbl">My leagues</div>
+            <div className="lg-list">
+              {leagues.map((l) => (
+                <button className="lg-item" key={l.code} onClick={() => open(l)}>
+                  <Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}{l.adminSecret ? " · Admin" : ""}</em></span><ChevronRight size={16} />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        <section className="lgx-sec">
+          <label className="lgx-lbl" htmlFor="lgx-new">Start a league</label>
+          <div className="lgx-inrow">
+            <input id="lgx-new" className="lgx-in" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Thursday Night Men's" maxLength={60} />
+            <button className="lgx-go" disabled={busy || !newName.trim()} onClick={doCreate} aria-label="Create league"><Plus size={18} /></button>
+          </div>
+          <p className="lgx-help">You become the league admin: set up the season, schedule weekly events and manage the roster.</p>
+        </section>
+        <section className="lgx-sec">
+          <label className="lgx-lbl" htmlFor="lgx-join">Join with a code</label>
+          <div className="lgx-inrow">
+            <input id="lgx-join" className="lgx-in code" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="League code" maxLength={5} autoCapitalize="characters" />
+            <button className="lgx-go" disabled={busy || joinCode.length < 4} onClick={doJoin} aria-label="Join league"><LogIn size={18} /></button>
+          </div>
+          <p className="lgx-help">You join as <b>{myName()}</b>{myIndex != null ? <> with your GS2 index <b>{fmtIndex(myIndex)}</b></> : null}. Rounds are matched to members by the names on the scorecard.</p>
+        </section>
+        {msg && <p className="err" role="alert">{msg}</p>}
+      </div>
+    </div></div>
+  );
+}
+
+type Tab = "standings" | "schedule" | "roster";
+
+function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; onLeave: () => void }) {
+  const [data, setData] = useState<any>(null);
+  const [loadErr, setLoadErr] = useState<"" | "offline" | "denied">("");
+  const [tab, setTab] = useState<Tab>("standings");
+  const [seasonId, setSeasonId] = useState<string>("");
+  const [eventId, setEventId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" }>(null);
   const [copied, setCopied] = useState(false);
+  const wide = useMediaQuery("(min-width: 900px)");
+  const [me, setMe] = useState(l);
 
-  const goHome = () => { location.hash = ""; };
-  const open = async (l: MyLeague) => { setSel(l); setStandings(null); setStandings(await leagueStandings(l.code)); };
+  const load = async (cred = me) => {
+    const d = await leagueState(cred);
+    if (d === null) { setLoadErr("offline"); return; }
+    if (!d.ok) { setLoadErr("denied"); return; }
+    setLoadErr(""); setData(d);
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [l.code]);
+  useEffect(() => {
+    if (!data) return;
+    const ss: Season[] = data.seasons || [];
+    if (!ss.find((s) => s.id === seasonId)) {
+      const today = localDateOf(Date.now());
+      const cur = ss.find((s) => s.start <= today && today <= s.end) || [...ss].sort((a, b) => b.start.localeCompare(a.start))[0];
+      setSeasonId(cur?.id || "");
+    }
+  }, [data, seasonId]);
 
-  const doCreate = async () => { if (!newName.trim()) return; setBusy(true); setMsg(""); const l = await createLeague(newName.trim(), myName()); setBusy(false); if (l) { setLeagues(getLeagues()); setNewName(""); open(l); } else setMsg("Couldn't create the league."); };
-  const doJoin = async () => { const c = joinCode.trim().toUpperCase(); if (c.length < 4) return; setBusy(true); setMsg(""); const l = await joinLeagueByCode(c, myName()); setBusy(false); if (l) { setLeagues(getLeagues()); setJoinCode(""); open(l); } else setMsg("No league found for that code."); };
-  const leave = (code: string) => { forgetLeague(code); setLeagues(getLeagues()); setSel(null); };
-  const copyCode = (code: string) => { navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); };
+  const admin = data?.role === "admin";
+  const act = async (op: string, body: Record<string, any>): Promise<string> => {
+    const r = await leagueAdmin(me, op, body);
+    if (r && r.ok) { setData(r); return ""; }
+    return r?.error === "forbidden" ? "Only the league admin can change this." : (r?.error || "Something went wrong");
+  };
+  const relink = async () => {
+    const j = await joinLeague(l.code, myName());
+    if (!j.ok) { setLoadErr("denied"); alert(j.error === "name_taken" ? `${myName()} is already linked on another device. Ask the league admin.` : "Couldn't link this device."); return; }
+    const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
+    saveLeagues(getLeagues().map((x) => (x.code === l.code ? next : x))); setMe(next); load(next);
+  };
+  const copyCode = () => { navigator.clipboard?.writeText(l.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); };
 
-  if (sel) {
-    const s = standings;
+  const season: Season | undefined = data?.seasons?.find((s: Season) => s.id === seasonId);
+  const comp = season ? data.computed[season.id] : null;
+  const events: LeagueEvent[] = useMemo(() => (data?.events || []).filter((e: LeagueEvent) => e.seasonId === seasonId), [data, seasonId]);
+  const ev = eventId ? events.find((e) => e.id === eventId) || null : null;
+
+  const head = (
+    <header className="dash-head">
+      <button className="backbtn" onClick={() => (ev ? setEventId(null) : onBack())} aria-label={ev ? "Back to season" : "Back to leagues"}><ChevronLeft size={20} /></button>
+      <h2>{data?.league?.name || l.name}</h2>
+      <button className="lgx-iconbtn" onClick={() => setSheet({ kind: "share" })} aria-label="Share league code"><Share2 size={18} /></button>
+    </header>
+  );
+
+  if (!data) {
     return (
-      <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={() => { setSel(null); setStandings(null); }}><ChevronLeft size={20} /></button><h2>{sel.name}</h2><span /></header>
+      <div className="gs"><div className="frame home lgx">{head}
         <div className="panel">
-          <div className="lg-codebar">Share code <b>{sel.code}</b><button className="linkbtn" onClick={() => copyCode(sel.code)}>{copied ? "Copied" : "Copy"}</button></div>
-          {!s ? <p className="hint" style={{ textAlign: "center", marginTop: 20 }}>Loading standings…</p> : (
-            <>
-              {(!s.standings || s.standings.length === 0) ? (
-                <p className="hint" style={{ textAlign: "center", marginTop: 16 }}>No rounds submitted yet. Finish a round and tap <b>Submit to league</b> on its leaderboard — members are matched by name.</p>
-              ) : (
-                <div className="lg-table">
-                  <div className="lg-th"><span className="lg-pos">#</span><span className="lg-nm">Member</span><span className="lg-pts">Pts</span><span className="lg-rd">Rds</span><span className="lg-avg">Avg</span></div>
-                  {s.standings.map((r: any, i: number) => (
-                    <div className={`lg-tr ${i === 0 ? "lead" : ""}`} key={r.id}>
-                      <span className="lg-pos">{i === 0 ? <Trophy size={14} /> : i + 1}</span>
-                      <span className="lg-nm">{r.name}</span>
-                      <span className="lg-pts">{r.points}</span>
-                      <span className="lg-rd">{r.rounds}</span>
-                      <span className="lg-avg">{r.avgNet > 0 ? `+${r.avgNet.toFixed(1)}` : r.avgNet < 0 ? r.avgNet.toFixed(1) : "E"}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <p className="hint" style={{ marginTop: 14 }}>{s.memberCount} member{s.memberCount === 1 ? "" : "s"} · {s.rounds?.length || 0} round{(s.rounds?.length || 0) === 1 ? "" : "s"} · placing points 10-8-6-5-4-3-2-1</p>
-            </>
+          {loadErr === "" && <p className="lgx-empty">Loading league…</p>}
+          {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
+          {loadErr === "denied" && (
+            <div className="lgx-card">
+              <p className="lgx-empty">This device isn't linked to your membership in <b>{l.name}</b> yet.</p>
+              <button className="lgx-btn primary-ish" onClick={relink}>Link as {myName()}</button>
+              <button className="lgx-link" onClick={onLeave}>Remove this league from my list</button>
+            </div>
           )}
-          <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => leave(sel.code)}>Leave this league</button>
         </div>
       </div></div>
     );
   }
 
+  const seasons: Season[] = data.seasons || [];
+  const members: any[] = data.members || [];
+  const nameOf = (id: string) => members.find((m) => m.id === id)?.name || "Former member";
+
+  const seasonBar = seasons.length > 0 && season ? (
+    <div className="lgx-season">
+      {seasons.length > 1 && (
+        <div className="lgx-chips" role="tablist" aria-label="Season">
+          {seasons.map((s) => <button key={s.id} role="tab" aria-selected={s.id === seasonId} className={`lgx-chip${s.id === seasonId ? " on" : ""}`} onClick={() => { setSeasonId(s.id); setEventId(null); }}>{s.name}</button>)}
+        </div>
+      )}
+      <div className="lgx-season-row">
+        <div>
+          <div className="lgx-season-nm">{season.name}</div>
+          <div className="lgx-season-meta">{seasonSummary(season)}</div>
+        </div>
+        {admin && <button className="lgx-iconbtn" onClick={() => setSheet({ kind: "season", season })} aria-label="Edit season"><Settings2 size={18} /></button>}
+      </div>
+    </div>
+  ) : null;
+
+  const noSeason = (
+    <div className="lgx-card">
+      <p className="lgx-empty">{admin ? "Set up the season: dates, scoring format, flights and points." : "The league admin hasn't set up a season yet."}</p>
+      {admin && <button className="lgx-btn primary-ish" onClick={() => setSheet({ kind: "season" })}><Plus size={15} /> Set up season</button>}
+    </div>
+  );
+
+  const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={data.me} /> : null;
+  const scheduleCol = season ? <SchedulePanel events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
+  const rosterCol = <RosterPanel members={members} season={season} comp={comp} admin={admin} meId={data.me} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })} />;
+
   return (
-    <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header>
-      <div className="panel">
-        {leagues.length > 0 && (
-          <div className="field"><span>My leagues</span>
-            <div className="lg-list">
-              {leagues.map((l) => (
-                <button className="lg-item" key={l.code} onClick={() => open(l)}><Trophy size={16} /><span className="lg-item-nm">{l.name}<em>{l.code}</em></span><ChevronLeft size={16} style={{ transform: "rotate(180deg)" }} /></button>
+    <div className="gs"><div className="frame home lgx">{head}
+      <div className="panel lgx-panel">
+        {ev && season ? (
+          <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
+            onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })}
+            onDelete={async () => { if (!confirm(`Delete the ${fmtDay(ev.date)} event and its results?`)) return; const e = await act("event.delete", { eventId: ev.id }); if (!e) setEventId(null); else alert(e); }}
+            onRemoveResult={async (mid) => { if (!confirm(`Remove ${nameOf(mid)}'s result for this week?`)) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid }); if (e) alert(e); }} />
+        ) : (
+          <>
+            {seasonBar}
+            <div className="seg lgx-tabs" role="tablist">
+              {(wide ? [["standings", "Season"], ["roster", "Roster"]] : [["standings", "Standings"], ["schedule", "Schedule"], ["roster", "Roster"]]).map(([k, lab]) => (
+                <button key={k} role="tab" aria-selected={tab === k || (wide && k === "standings" && tab === "schedule")} className={`seg-btn${tab === k || (wide && k === "standings" && tab === "schedule") ? " on" : ""}`} onClick={() => setTab(k as Tab)}>{lab}</button>
               ))}
             </div>
-          </div>
+            {tab === "roster" ? rosterCol : !season ? noSeason : wide ? (
+              <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
+            ) : tab === "schedule" ? scheduleCol : standingsCol}
+            {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
+            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? "This device holds the admin key — you will lose admin access." : ""}`)) onLeave(); }}>Remove from my leagues</button>
+          </>
         )}
-        <div className="field"><span>Start a league</span>
-          <div className="pf-coderow">
-            <input className="dash-pw" style={{ margin: 0 }} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Thursday Night Men's" />
-            <button className="primary pf-codebtn" disabled={busy || !newName.trim()} onClick={doCreate}><Plus size={16} /></button>
-          </div>
-        </div>
-        <div className="field"><span>Join with a code</span>
-          <div className="pf-coderow">
-            <input className="dash-pw" style={{ margin: 0 }} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} placeholder="League code" maxLength={5} />
-            <button className="primary pf-codebtn" disabled={busy || joinCode.length < 4} onClick={doJoin}><LogIn size={16} /></button>
-          </div>
-        </div>
-        {msg && <p className="err">{msg}</p>}
-        <p className="hint">A league keeps season-long standings across every round its members submit. Players are matched by the name on their scorecard, so keep names consistent.</p>
       </div>
+
+      {sheet?.kind === "share" && (
+        <Sheet title="Invite golfers" onClose={() => setSheet(null)}>
+          <p className="lgx-help">Golfers open Leagues in GS2 and join with this code. Their scorecard name must match the roster.</p>
+          <div className="lgx-code" aria-label={`League code ${l.code}`}>{l.code}</div>
+          <button className="ag-done lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
+        </Sheet>
+      )}
+      {sheet?.kind === "season" && <SeasonSheet season={sheet.season} onClose={() => setSheet(null)} act={act} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} seasonsBefore={seasons.map((s) => s.id)} />}
+      {sheet?.kind === "event" && season && <EventSheet season={season} ev={sheet.ev} onClose={() => setSheet(null)} act={act} />}
+      {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
+      {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} season={season} onClose={() => setSheet(null)} act={act} />}
+      {sheet?.kind === "add" && <AddMembers members={members} onClose={() => setSheet(null)} act={act} />}
     </div></div>
   );
+}
+
+// ---------------- panels ----------------
+function StandingsPanel({ season, comp, events, meId }: { season: Season; comp: any; events: LeagueEvent[]; meId: string | null }) {
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const st = comp.standings;
+  const dayOf = (id: string) => { const e = events.find((x) => x.id === id); return e ? fmtDay(e.date) : ""; };
+  const ptsLine = `${season.points.join("-")}${season.participation ? `, ${fmtPts(season.participation)} for other finishes` : ""}`;
+  return (
+    <section className="lgx-col" aria-labelledby="lgx-st-h">
+      <h3 className="lgx-h" id="lgx-st-h"><Trophy size={16} /> Season standings</h3>
+      {st.scoredEvents.length === 0 && <p className="lgx-empty sm">No weeks scored yet — standings appear after the first results.</p>}
+      {st.flights.map((f: any) => (
+        <div className="lgx-board" key={f.flight || "all"} data-flight={f.flight}>
+          {f.flight && <div className="lgx-flight">{flightName(f.flight)}</div>}
+          <div className="lgx-tr lgx-th st" aria-hidden="true"><span>#</span><span>Member</span><span>Pts</span><span>Wks</span></div>
+          {f.rows.map((r: any) => (
+            <div key={r.memberId} className="lgx-rowwrap">
+              <button className={`lgx-tr st${r.memberId === meId ? " me" : ""}${r.place === 1 && st.scoredEvents.length ? " lead" : ""}`} aria-expanded={openRow === r.memberId} onClick={() => setOpenRow(openRow === r.memberId ? null : r.memberId)}>
+                <span className="lgx-pos">{st.scoredEvents.length ? r.pos : "–"}</span>
+                <span className="lgx-nm">{r.name}<em>HCP {fmtHcp(r.hcp)}</em></span>
+                <span className="lgx-pts">{fmtPts(r.total)}</span>
+                <span className="lgx-wk">{r.played}</span>
+              </button>
+              {openRow === r.memberId && (
+                <div className="lgx-break">
+                  {r.perEvent.length === 0 ? <span className="lgx-help">No scored weeks yet.</span> : r.perEvent.map((p: any) => (
+                    <span key={p.eventId} className={`lgx-wkchip${p.dropped ? " dropped" : ""}`}>{dayOf(p.eventId)}: {p.played ? fmtPts(p.points) : "DNP"}{p.dropped ? " (dropped)" : ""}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+      <p className="lgx-note">Finish points {ptsLine}. Tied finishers share the points for the places they occupy.{season.dropWorst ? ` Each member's worst ${season.dropWorst} week${season.dropWorst === 1 ? "" : "s"} (a missed week counts 0) ${season.dropWorst === 1 ? "is" : "are"} dropped.` : ""} {season.subsCount ? "A substitute's finish earns points for the member they replace." : "Substitute rounds are shown but earn no points."}</p>
+    </section>
+  );
+}
+
+function SchedulePanel({ events, comp, admin, onOpen, onAdd }: { events: LeagueEvent[]; comp: any; admin: boolean; onOpen: (id: string) => void; onAdd: () => void }) {
+  const today = localDateOf(Date.now());
+  return (
+    <section className="lgx-col" aria-labelledby="lgx-sc-h">
+      <h3 className="lgx-h" id="lgx-sc-h"><Calendar size={16} /> Schedule</h3>
+      {events.length === 0 && <p className="lgx-empty sm">{admin ? "No events yet. Add the first week." : "No events scheduled yet."}</p>}
+      <div className="lgx-evlist">
+        {events.map((e) => {
+          const n = Object.keys(e.results || {}).length;
+          const winner = (comp?.boards?.[e.id] || []).map((b: any) => b.rows.find((r: any) => r.place === 1)).filter(Boolean);
+          const status = n ? `${n} result${n === 1 ? "" : "s"}` : e.date === today ? "Today" : e.date < today ? "No results" : "Upcoming";
+          return (
+            <button key={e.id} className="lgx-ev" onClick={() => onOpen(e.id)}>
+              <span className="lgx-ev-date"><b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { day: "numeric" })}</b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { month: "short" })}</span>
+              <span className="lgx-ev-main">
+                <span className="lgx-ev-nm">{e.name || fmtDay(e.date)}</span>
+                <span className="lgx-ev-meta">{e.course ? `${e.course.name}${e.course.teeName ? ` · ${e.course.teeName}` : ""}` : "Course to be set"} · {e.holes} holes</span>
+                {winner.length > 0 && <span className="lgx-ev-win">{(comp?.boards?.[e.id] || []).length > 1 ? "Flight winners" : winner.length > 1 ? "Winners" : "Winner"}: {winner.map((w: any) => w.name).join(", ")}</span>}
+              </span>
+              <span className={`lgx-ev-st${n ? " has" : e.date === today ? " today" : ""}`}>{status}</span>
+              <ChevronRight size={16} className="lgx-chev" />
+            </button>
+          );
+        })}
+      </div>
+      {admin && <button className="lgx-btn" onClick={onAdd}><Plus size={15} /> Add event</button>}
+    </section>
+  );
+}
+
+function RosterPanel({ members, season, comp, admin, meId, onEdit, onAdd }: { members: any[]; season?: Season; comp: any; admin: boolean; meId: string | null; onEdit: (id: string) => void; onAdd: () => void }) {
+  const flights = comp?.flights || {};
+  const showFlight = season && season.flightMode !== "none";
+  const sorted = [...members].sort((a, b) => (showFlight ? String(flights[a.id]).localeCompare(String(flights[b.id])) : 0) || (a.hcp ?? 99) - (b.hcp ?? 99) || a.name.localeCompare(b.name));
+  return (
+    <section className="lgx-col" aria-labelledby="lgx-ro-h">
+      <h3 className="lgx-h" id="lgx-ro-h"><Users size={16} /> Roster <span className="lgx-count">{members.length}</span></h3>
+      <div className="lgx-tr lgx-th ro" aria-hidden="true"><span>Member</span><span>Index</span>{showFlight ? <span>Flight</span> : <span />}</div>
+      {sorted.map((m) => {
+        const Row: any = admin ? "button" : "div";
+        return (
+          <Row key={m.id} className={`lgx-tr ro${m.id === meId ? " me" : ""}`} {...(admin ? { onClick: () => onEdit(m.id), "aria-label": `Edit ${m.name}` } : {})}>
+            <span className="lgx-nm">{m.name}<em>{m.linked ? "On GS2" : "Not linked yet"}</em></span>
+            <span className="lgx-idx">{fmtHcp(m.hcp)}<em>{m.hcpSource === "gs2" ? "GS2" : m.hcpSource === "league" ? "League" : ""}</em></span>
+            {showFlight ? <span className="lgx-fl">{flights[m.id]}</span> : <span />}
+          </Row>
+        );
+      })}
+      {admin && <button className="lgx-btn" onClick={onAdd}><UserPlus size={15} /> Add members</button>}
+      <p className="lgx-note">Index "GS2" is the golfer's GS2 handicap index when they joined; "League" is set by the admin. {showFlight && season!.flightMode === "bands" ? "Flights follow each member's index." : ""}</p>
+    </section>
+  );
+}
+
+function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onDelete, onRemoveResult }: {
+  ev: LeagueEvent; season: Season; comp: any; admin: boolean; meId: string | null; nameOf: (id: string) => string;
+  onEdit: () => void; onSubs: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
+}) {
+  const [openCard, setOpenCard] = useState<string | null>(null);
+  const boards = comp?.boards?.[ev.id] || [];
+  return (
+    <section className="lgx-event" aria-labelledby="lgx-ev-h">
+      <div className="lgx-evhead">
+        <div className="lgx-season-meta">{season.name} · {fmtLabel(season.format)}</div>
+        <h3 className="lgx-evtitle" id="lgx-ev-h">{ev.name || fmtDay(ev.date, true)}</h3>
+        {ev.name && <div className="lgx-ev-meta">{fmtDay(ev.date, true)}</div>}
+        <div className="lgx-ev-meta"><MapPin size={13} /> {ev.course ? `${ev.course.name}${ev.course.teeName ? ` · ${ev.course.teeName} tees` : ""}` : "Course to be set"} · {ev.holes} holes</div>
+        {ev.subs.length > 0 && <div className="lgx-subs">{ev.subs.map((s) => <span key={s.memberId} className="lgx-subchip">{s.name} subs for {nameOf(s.memberId)}</span>)}</div>}
+        {admin && (
+          <div className="lgx-adminrow">
+            <button className="lgx-btn sm" onClick={onEdit}>Edit event</button>
+            <button className="lgx-btn sm" onClick={onSubs}>Substitutes</button>
+            <button className="lgx-btn sm danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /></button>
+          </div>
+        )}
+      </div>
+      {boards.length === 0 ? (
+        <p className="lgx-empty">No results yet. After the round, open it in GS2 and tap <b>Submit to league</b> on its leaderboard — each member's card is filed here.</p>
+      ) : boards.map((b: any) => (
+        <div className="lgx-board" key={b.flight || "all"} data-flight={b.flight}>
+          <div className="lgx-flight">{b.flight ? `${flightName(b.flight)} — weekly leaderboard` : "Weekly leaderboard"}</div>
+          <div className="lgx-tr lgx-th wk" aria-hidden="true"><span>#</span><span>Golfer</span><span>{season.format === "stableford" ? "Pts" : season.format === "gross" ? "Gross" : "Net"}</span><span>Gross</span><span>Pts</span></div>
+          {b.rows.map((r: any) => {
+            const res: EventResult | undefined = ev.results[r.memberId];
+            return (
+              <div key={r.memberId} className="lgx-rowwrap">
+                <button className={`lgx-tr wk${r.memberId === meId ? " me" : ""}${r.place === 1 ? " lead" : ""}${r.counted ? "" : " nc"}`} aria-expanded={openCard === r.memberId} onClick={() => setOpenCard(openCard === r.memberId ? null : r.memberId)}>
+                  <span className="lgx-pos">{r.pos}</span>
+                  <span className="lgx-nm">{r.isSub ? r.playedBy : r.name}<em>{r.isSub ? `Sub for ${r.name}` : r.note || `HCP ${res?.courseHcp ?? "–"}`}{r.isSub && r.note ? ` · ${r.note}` : ""}</em></span>
+                  <span className="lgx-sc">{r.display}</span>
+                  <span className="lgx-gr">{r.thru ? r.gross : "–"}</span>
+                  <span className="lgx-pts">{r.counted ? fmtPts(r.points) : "–"}</span>
+                </button>
+                {openCard === r.memberId && res && (
+                  <div className="lgx-card-wrap">
+                    <Scorecard holeNums={res.holeNums} pars={res.pars} yards={res.yards} sis={res.sis} showNet
+                      players={[{ key: r.memberId, name: res.playedBy, scores: res.scores, pops: res.pops, sub: `CH ${res.courseHcp}` }]}
+                      caption={<>{res.courseName || ev.course?.name || "Course"}{res.teeName ? ` · ${res.teeName} tees` : ""} · Course handicap {res.courseHcp}{res.provisionalHcp ? " (from the round card)" : ""}</>} />
+                    {admin && <button className="lgx-link danger" onClick={() => onRemoveResult(r.memberId)}><Trash2 size={14} /> Remove this result</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// ---------------- admin sheets ----------------
+function SeasonSheet({ season, onClose, act, onSaved, seasonsBefore }: { season?: Season; onClose: () => void; act: (op: string, b: any) => Promise<string>; onSaved: (id?: string) => void; seasonsBefore: string[] }) {
+  const y = new Date().getFullYear();
+  const [f, setF] = useState(() => ({
+    name: season?.name || `${y} Season`, start: season?.start || localDateOf(Date.now()), end: season?.end || `${y}-09-30`,
+    format: season?.format || "net", points: (season?.points || DEFAULT_POINTS).join(", "), participation: String(season?.participation ?? 1),
+    dropWorst: String(season?.dropWorst ?? 0), flightMode: season?.flightMode || "none",
+    bands: (season?.bands?.length ? season.bands : DEFAULT_BANDS).map((b) => ({ name: b.name, max: b.max == null ? "" : String(b.max) })),
+    subsCount: season?.subsCount ?? true,
+  }));
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
+  const save = async () => {
+    setBusy(true); setErr("");
+    const bands: FlightBand[] = f.bands.map((b, i) => ({ name: b.name.trim(), max: f.flightMode === "manual" || i === f.bands.length - 1 && b.max === "" ? null : b.max === "" ? null : Number(b.max) }));
+    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount } });
+    setBusy(false);
+    if (e) setErr(e); else onSaved(season?.id);
+  };
+  void seasonsBefore;
+  return (
+    <Sheet title={season ? "Edit season" : "New season"} onClose={onClose} wide>
+      <div className="lgx-form">
+        <label className="lgx-f"><span>Season name</span><input className="lgx-in" value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={60} /></label>
+        <div className="lgx-2">
+          <label className="lgx-f"><span>Starts</span><input className="lgx-in" type="date" value={f.start} onChange={(e) => set("start", e.target.value)} /></label>
+          <label className="lgx-f"><span>Ends</span><input className="lgx-in" type="date" value={f.end} onChange={(e) => set("end", e.target.value)} /></label>
+        </div>
+        <div className="lgx-f"><span id="lgx-fmt">Scoring format</span>
+          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-fmt">
+            {SCORING_FORMATS.map((x) => <button key={x.id} role="radio" aria-checked={f.format === x.id} className={f.format === x.id ? "on" : ""} onClick={() => set("format", x.id)}>{x.label}</button>)}
+          </div>
+          <em className="lgx-fhelp">{SCORING_FORMATS.find((x) => x.id === f.format)?.help}. Match points are not offered yet.</em>
+        </div>
+        <label className="lgx-f"><span>Weekly finish points (1st, 2nd, …)</span><input className="lgx-in" value={f.points} onChange={(e) => set("points", e.target.value)} inputMode="numeric" /></label>
+        <div className="lgx-2">
+          <label className="lgx-f"><span>Points for other finishes</span><input className="lgx-in" type="number" min={0} step="0.5" value={f.participation} onChange={(e) => set("participation", e.target.value)} /></label>
+          <label className="lgx-f"><span>Drop worst weeks</span><input className="lgx-in" type="number" min={0} max={20} value={f.dropWorst} onChange={(e) => set("dropWorst", e.target.value)} /></label>
+        </div>
+        <div className="lgx-f"><span id="lgx-flm">Flights</span>
+          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-flm">
+            {([["none", "None"], ["bands", "By handicap"], ["manual", "Manual"]] as const).map(([k, lab]) => <button key={k} role="radio" aria-checked={f.flightMode === k} className={f.flightMode === k ? "on" : ""} onClick={() => set("flightMode", k)}>{lab}</button>)}
+          </div>
+        </div>
+        {f.flightMode !== "none" && (
+          <div className="lgx-bands">
+            {f.bands.map((b, i) => (
+              <div className="lgx-band" key={i}>
+                <input className="lgx-in sm" aria-label={`Flight ${i + 1} name`} value={b.name} maxLength={12} onChange={(e) => set("bands", f.bands.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                {f.flightMode === "bands" && (i < f.bands.length - 1
+                  ? <label className="lgx-band-max"><span>up to index</span><input className="lgx-in sm" aria-label={`Flight ${b.name} maximum index`} inputMode="decimal" value={b.max} onChange={(e) => set("bands", f.bands.map((x, j) => (j === i ? { ...x, max: e.target.value } : x)))} /></label>
+                  : <span className="lgx-band-max">everyone above</span>)}
+                {f.bands.length > 1 && <button className="lgx-iconbtn" aria-label={`Remove flight ${b.name}`} onClick={() => set("bands", f.bands.filter((_, j) => j !== i))}><X size={16} /></button>}
+              </div>
+            ))}
+            {f.bands.length < 8 && <button className="lgx-link" onClick={() => set("bands", [...f.bands, { name: String.fromCharCode(65 + f.bands.length), max: "" }])}><Plus size={14} /> Add flight</button>}
+          </div>
+        )}
+        <div className="lgx-f"><span id="lgx-subc">Substitute results</span>
+          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-subc">
+            <button role="radio" aria-checked={f.subsCount} className={f.subsCount ? "on" : ""} onClick={() => set("subsCount", true)}>Count for the member</button>
+            <button role="radio" aria-checked={!f.subsCount} className={!f.subsCount ? "on" : ""} onClick={() => set("subsCount", false)}>Don't count</button>
+          </div>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>{season ? "Save season" : "Create season"}</button></div>
+        {season && <button className="lgx-link danger" onClick={async () => { if (!confirm(`Delete ${season.name} with all its events and results?`)) return; const e = await act("season.delete", { seasonId: season.id }); if (e) setErr(e); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
+      </div>
+    </Sheet>
+  );
+}
+
+function EventSheet({ season, ev, onClose, act }: { season: Season; ev?: LeagueEvent; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
+  const today = localDateOf(Date.now());
+  const [date, setDate] = useState(ev?.date || (today >= season.start && today <= season.end ? today : season.start));
+  const [holes, setHoles] = useState<9 | 18>(ev?.holes || 18);
+  const [name, setName] = useState(ev?.name || "");
+  const [course, setCourse] = useState<any>(ev?.course || null);
+  const [picker, setPicker] = useState(false);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null }); setHoles(p.holes === 9 ? 9 : 18); };
+  const save = async () => { setBusy(true); setErr(""); const e = await act("event.save", { event: { id: ev?.id, seasonId: season.id, date, holes, name, course } }); setBusy(false); if (e) setErr(e); else onClose(); };
+  return (
+    <>
+      <Sheet title={ev ? "Edit event" : "Add event"} onClose={onClose}>
+        <div className="lgx-form">
+          <label className="lgx-f"><span>Date</span><input className="lgx-in" type="date" min={season.start} max={season.end} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <div className="lgx-f"><span>Course and tees</span>
+            <button className="lgx-pick" onClick={() => setPicker(true)}>
+              <MapPin size={16} />
+              <span>{course ? <>{course.name}<em>{[course.teeName && `${course.teeName} tees`, course.layout === "front9" ? "Front 9" : course.layout === "back9" ? "Back 9" : null, course.holeNums?.length ? `${course.holeNums.length} holes` : null].filter(Boolean).join(" · ") || "Unmatched course"}</em></> : "Choose course"}</span>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+          <div className="lgx-f"><span id="lgx-hl">Holes</span>
+            <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-hl">
+              {([18, 9] as const).map((h) => <button key={h} role="radio" aria-checked={holes === h} className={holes === h ? "on" : ""} onClick={() => setHoles(h)}>{h} holes</button>)}
+            </div>
+          </div>
+          <label className="lgx-f"><span>Name (optional)</span><input className="lgx-in" value={name} maxLength={60} placeholder="e.g. Week 4" onChange={(e) => setName(e.target.value)} /></label>
+          {err && <p className="err" role="alert">{err}</p>}
+          <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>{ev ? "Save event" : "Add event"}</button></div>
+        </div>
+      </Sheet>
+      <CoursePicker open={picker} onClose={() => setPicker(false)} onPick={onPick} defaultHoles={holes} initialQuery={course?.name || ""} />
+    </>
+  );
+}
+
+function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; members: any[]; onClose: () => void; act: (op: string, b: any) => Promise<string>; nameOf: (id: string) => string }) {
+  const free = members.filter((m) => !ev.subs.some((s) => s.memberId === m.id));
+  const [mid, setMid] = useState(free[0]?.id || "");
+  const [name, setName] = useState(""); const [hcp, setHcp] = useState("");
+  const [err, setErr] = useState("");
+  const add = async () => { setErr(""); const e = await act("sub.set", { eventId: ev.id, memberId: mid, name, hcp: hcp === "" ? null : Number(hcp) }); if (e) setErr(e); else { setName(""); setHcp(""); } };
+  return (
+    <Sheet title="Substitutes" onClose={onClose}>
+      <p className="lgx-help">A substitute plays for one member this week. Their card is filed under that member; whether it earns points follows the season setting.</p>
+      {ev.subs.length > 0 && (
+        <div className="lgx-sublist">
+          {ev.subs.map((s) => (
+            <div className="lgx-subrow" key={s.memberId}>
+              <span><b>{s.name}</b> for {nameOf(s.memberId)}<em>Index {fmtHcp(s.hcp)}</em></span>
+              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId }); if (e) setErr(e); }}><X size={16} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="lgx-form">
+        <label className="lgx-f"><span>Member who is out</span>
+          <select className="lgx-in" value={mid} onChange={(e) => setMid(e.target.value)}>{free.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+        </label>
+        <div className="lgx-2">
+          <label className="lgx-f"><span>Substitute's name</span><input className="lgx-in" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="As on the scorecard" /></label>
+          <label className="lgx-f"><span>Index</span><input className="lgx-in" inputMode="decimal" value={hcp} onChange={(e) => setHcp(e.target.value)} placeholder="e.g. 12.4" /></label>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Done</button><button className="ag-done" disabled={!mid || !name.trim()} onClick={add}>Add substitute</button></div>
+      </div>
+    </Sheet>
+  );
+}
+
+function MemberSheet({ m, season, onClose, act }: { m: any; season?: Season; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
+  const [name, setName] = useState(m?.name || ""); const [hcp, setHcp] = useState(m?.hcp == null ? "" : String(m.hcp));
+  const [flight, setFlight] = useState(m?.flight || season?.bands?.[0]?.name || "");
+  const [err, setErr] = useState("");
+  if (!m) return null;
+  const manual = season?.flightMode === "manual";
+  const save = async () => { const body: any = { id: m.id, name, hcp: hcp === "" ? null : Number(hcp) }; if (manual) body.flight = flight; const e = await act("member.save", { member: body }); if (e) setErr(e); else onClose(); };
+  return (
+    <Sheet title="Edit member" onClose={onClose}>
+      <div className="lgx-form">
+        <label className="lgx-f"><span>Name (as on the scorecard)</span><input className="lgx-in" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="lgx-f"><span>League handicap index</span><input className="lgx-in" inputMode="decimal" value={hcp} onChange={(e) => setHcp(e.target.value)} placeholder="e.g. 12.4" /></label>
+        {m.hcpSource === "gs2" && <p className="lgx-help left">Current index came from the golfer's GS2 handicap when they joined. Saving a new value makes it a league index.</p>}
+        {manual && (
+          <label className="lgx-f"><span>Flight</span>
+            <select className="lgx-in" value={flight} onChange={(e) => setFlight(e.target.value)}>{season!.bands.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}</select>
+          </label>
+        )}
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" onClick={save}>Save</button></div>
+        <button className="lgx-link danger" onClick={async () => { if (!confirm(`Remove ${m.name} from the roster? Their past results stop counting.`)) return; const e = await act("member.remove", { memberId: m.id }); if (e) setErr(e); else onClose(); }}><Trash2 size={14} /> Remove from roster</button>
+      </div>
+    </Sheet>
+  );
+}
+
+// Roster additions reuse the shared AddGolfers sheet (friends, recent partners, @username lookup, guests).
+function AddMembers({ members, onClose, act }: { members: any[]; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
+  const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]);
+  const recent = useMemo(() => { try { const a = getAccount(); const p = JSON.parse(localStorage.getItem(a ? `gs:profile:${a.id}` : "gs:profile") || "{}"); return Array.isArray(p.recent) ? p.recent : []; } catch { return []; } }, []);
+  useEffect(() => { if (getAccount()) syncDown().then((d) => { if (d && Array.isArray(d.friends)) setFriends(d.friends); }).catch(() => {}); }, []);
+  const existing = useMemo(() => new Set(members.map((m) => nameKey(m.name))), [members]);
+  const onConfirm = async (picks: PickedGolfer[]) => {
+    const errs: string[] = [];
+    for (const p of picks) { const h = p.hcp != null && String(p.hcp).trim() !== "" ? Number(p.hcp) : null; const e = await act("member.save", { member: { name: p.name, hcp: Number.isFinite(h as number) ? h : null } }); if (e) errs.push(e); }
+    if (errs.length) alert(errs.join("\n"));
+    onClose();
+  };
+  return <AddGolfers open onClose={onClose} onConfirm={onConfirm} friends={friends} recent={recent} existingKeys={existing} maxAdd={60} signedIn={!!getAccount()} />;
 }

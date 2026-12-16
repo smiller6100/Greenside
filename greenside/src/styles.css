@@ -2564,11 +2564,15 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-err { background:#fdecea; color:#b4432e; border:1px solid #f3c6bf; }
 .imp-warn { background:#fdf1e7; color:#8a4b2b; border:1px solid #f0cba8; }
 .imp-dup { background:#fef7e0; color:#7a5c12; border:1px solid #f0dca0; }
-.imp-gate { background:#f3f5f3; color:var(--mut); }
+.imp-gate { background:var(--card-2); color:var(--ink); border:1px solid var(--line); }
 .imp-scanning { display:flex; align-items:center; gap:10px; color:var(--mut); padding:24px 0; justify-content:center; }
 .imp-review { display:flex; flex-direction:column; gap:10px; }
 .imp-field { display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--mut); }
-.imp-field input { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:15px; color:#20321f; }
+/* Owner device fix: the historical-entry date input was dark-green text on the dark GS2 surface (and the
+   native iOS date control inherited that), so it read as nearly invisible. Use the appearance's ink on a
+   defined field surface, and let the native control follow the appearance's color-scheme. */
+.imp-field input { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:15px; color:var(--ink); background:var(--card); color-scheme:inherit; }
+.imp-field input::-webkit-datetime-edit, .imp-field input::-webkit-datetime-edit-fields-wrapper { color:var(--ink); }
 .imp-grid-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
 .imp-grid { border-collapse:collapse; font-size:13px; }
 .imp-grid th, .imp-grid td { border:1px solid #eef2ee; padding:2px; text-align:center; }
@@ -2886,3 +2890,431 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* GS2 SVG wordmark in the top bar (placeholder rendition pending the official logo asset). */
 .gs2mark { height: 34px; width: auto; max-width: 150px; object-fit: contain; display: block; }
+
+/* ============================================================================
+   R-SHARED-1 / P2 — Shared Scorecard (<Scorecard>), GS2 design (v2: live adoption).
+   ONE styling for every format (everyday live, managed/outing, scramble, Ryder
+   Cup, historical entry). Coordinated evergreen surfaces, ivory numerals, subtle
+   hairline dividers — NO alternating white columns. Header rows (Hole/Yds/Par/
+   S.I.) sit on the lower fairway tone; totals columns are a touch stronger;
+   the current golfer gets a soft wash + flag-yellow edge. Traditional circle
+   (under) / square (over) indicators, handicap-stroke dots, and a written key.
+   ============================================================================ */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.scard { display: flex; flex-direction: column; gap: 10px; }
+.scard-cap { font-size: 13px; font-weight: 700; color: var(--mut); padding: 0 4px; letter-spacing: .01em; }
+.scard-cap b { color: var(--ink); font-weight: 800; }
+.scard-nine { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--elev-top); }
+.scard-grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.scard-grid th, .scard-grid td { text-align: center; padding: 0 1px; height: 34px; font-size: 14px; color: var(--ink); border-bottom: 1px solid var(--line); background: transparent; }
+.scard-grid tr:last-child th, .scard-grid tr:last-child td { border-bottom: none; }
+.scard-grid thead th, .scard-grid thead td { height: 24px; background: var(--card-2); }
+.scard-hrow th { color: var(--pine); font-weight: 800; font-size: 12.5px; height: 28px !important; }
+.scard-grid .scard-yrow td, .scard-grid .scard-sirow td { color: var(--mut); font-size: clamp(9px, 2.7vw, 10.5px); font-weight: 600; letter-spacing: -.03em; }
+.scard-grid .scard-yrow td.scard-tot { color: var(--ink); font-weight: 700; }
+.scard-parrow td { color: var(--ink); font-size: 12px; font-weight: 700; }
+.scard-grid thead th.scard-pl-h { color: var(--mut); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.scard-hrow th.scard-pl-h { color: var(--pine); }
+/* Name column: narrow + fixed in the nine tables so all 9 holes + the nine total fit a phone; ellipsis guard. */
+.scard-pl, .scard-pl-h { text-align: left; width: clamp(54px, 18vw, 96px); padding: 0 !important; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scard-pl-h { padding-left: 0 !important; text-indent: 8px; }
+.scard-totals .scard-pl, .scard-totals .scard-pl-h { width: 31%; min-width: 0; }
+.scard-nm { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 0 2px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 13.5px; color: var(--ink); cursor: pointer; min-height: 34px; line-height: 34px; }
+.scard-nm.static { cursor: default; }
+.scard-nm:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+/* Full-name disclosure: an UNCLIPPED status line above the tables (not a tooltip inside overflow:hidden cells). */
+.scard-reveal { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); }
+.scard-reveal[hidden] { display: none; }
+.scard-reveal-nm { font-weight: 800; font-size: 14px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.scard-reveal-sub { font-size: 12px; color: var(--mut); font-weight: 700; }
+.scard-reveal-x { border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; border-radius: 9px; padding: 0 12px; min-height: 36px; cursor: pointer; }
+/* Rows */
+.scard-prow.me th, .scard-prow.me td { background: var(--brand-soft); }
+.scard-prow.me .scard-pl { box-shadow: inset 3px 0 0 var(--select); }
+.scard-tot, .scard-tot-h { font-weight: 800; background: var(--card-2) !important; }
+.scard-grid tbody .scard-tot { background: color-mix(in srgb, var(--card-2) 70%, transparent) !important; }
+.scard-prow.me .scard-tot { background: color-mix(in srgb, var(--brand-soft) 70%, var(--card-2)) !important; }
+.scard-gross .scard-v { color: var(--ink); font-weight: 800; }
+.scard-v { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; line-height: 24px; font-weight: 700; box-sizing: border-box; }
+.scard-v.partial { font-style: italic; font-weight: 600; color: var(--ink); }
+.scard-v.topar { font-weight: 800; }
+/* Traditional scoring indicators: NUMBER stays ink (AA); ring = under par, box = over par, doubled = 2+. */
+.scard-cell.sc-eagle .scard-v, .scard-cell.sc-bird .scard-v { border: 1.5px solid var(--under); border-radius: 50%; font-weight: 800; }
+.scard-cell.sc-eagle .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--under); }
+.scard-cell.sc-bog .scard-v, .scard-cell.sc-dbl .scard-v { border: 1.5px solid var(--over); border-radius: 4px; font-weight: 800; }
+.scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--over); }
+.scard-prow.me .scard-cell.sc-eagle .scard-v, .scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px currentColor; }
+.scard-prow.me .scard-cell.sc-eagle .scard-v { color: var(--ink); box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--under); }
+.scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--over); }
+.scard-cell { position: relative; }
+.scard-cell.emph .scard-v { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.scard-cell.unc { box-shadow: inset 0 0 0 2px var(--even); border-radius: 4px; }
+.scard-cell.pend { box-shadow: inset 0 0 0 2px var(--brass); }
+.scard-cell.attn { box-shadow: inset 0 0 0 2px var(--over); }
+/* Handicap-stroke dots (top of the cell). */
+.scard-pops { position: absolute; top: 2px; left: 0; right: 0; display: flex; justify-content: center; gap: 2px; pointer-events: none; }
+.scard-pops i { width: 4px; height: 4px; border-radius: 50%; background: var(--select); display: block; }
+/* Tap-to-edit cells (live rounds): the whole cell is the button; looks interactive, read-only cells do not. */
+.scard-tap { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 34px; cursor: pointer; border-radius: 6px; }
+.scard-cell.tap .scard-v:empty::after { content: "+"; color: var(--mut); opacity: .55; font-weight: 600; font-style: normal; }
+.scard-tap:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.scard-tap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.scard-tap:active { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+/* Direct entry (historical): the inputs read as fields — ivory paper in Signature, white in Daylight. */
+.scard[data-editable="1"] .scard-cell input { width: calc(100% - 3px); max-width: 40px; height: 30px; padding: 0; text-align: center; font: inherit; font-size: 16px; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); border-radius: 7px; color-scheme: inherit; box-sizing: border-box; }
+.scard[data-editable="1"] .scard-cell input:focus { outline: none; border-color: var(--select); box-shadow: 0 0 0 2px var(--select); background: var(--card-2); }
+.scard[data-editable="1"] .scard-cell input::placeholder { color: var(--mut); opacity: .8; }
+.scard[data-editable="1"] .scard-cell.sc-bird input, .scard[data-editable="1"] .scard-cell.sc-eagle input { border-color: var(--under); border-radius: 50%; }
+.scard[data-editable="1"] .scard-cell.sc-bog input, .scard[data-editable="1"] .scard-cell.sc-dbl input { border-color: var(--over); }
+.scard[data-editable="1"] .scard-cell.unc input { border-color: var(--even); border-width: 2px; }
+/* Format rows (e.g. Ryder Cup "Match") */
+.scard-xrow th, .scard-xrow td { font-size: 11px; font-weight: 800; color: var(--mut); background: var(--card-2); }
+.scard-xrow .sc-win { display: inline-block; min-width: 18px; padding: 2px 3px; border-radius: 5px; color: #fff; font-size: 10px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.45); }
+/* Key + notes */
+.scard-notes { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.scard-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--mut); }
+.scard-legend .scl { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.scard-legend .scm { width: 14px; height: 14px; display: inline-block; box-sizing: border-box; }
+.scard-legend .ring1 { border: 1.5px solid var(--under); border-radius: 50%; }
+.scard-legend .ring2 { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--under); }
+.scard-legend .box1 { border: 1.5px solid var(--over); border-radius: 3px; }
+.scard-legend .box2 { border: 1.5px solid var(--over); border-radius: 3px; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--over); }
+.scard-legend .popdot { width: 6px; height: 6px; border-radius: 50%; background: var(--select); }
+.scard-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--mut); }
+.scard-note em { color: var(--ink); }
+/* Daylight: the yellow handicap dot is too light on white; use the deep pine instead. */
+:root[data-appearance="daylight"] .scard-pops i, :root[data-appearance="daylight"] .scard-legend .popdot { background: var(--brass); }
+:root[data-appearance="battery"] .scard-nine { box-shadow: none; }
+@media (min-width: 700px) { .scard-grid tbody th, .scard-grid tbody td { font-size: 15px; } .scard-hrow th { font-size: 13px; } }
+
+/* Top-bar round actions (share / chat / settings): token-driven so they read on the forest bar in every
+   appearance (was near-black on forest — invisible). Tactile, 40px targets. */
+.gearbtn { width: 40px; height: 40px; border-radius: 11px; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--elev-1); }
+.gearbtn svg { stroke: currentColor; }
+.gearbtn:active { background: var(--card-2); transform: translateY(1px); }
+:root[data-appearance="battery"] .gearbtn { box-shadow: none; }
+
+/* Legacy `.nine` tables (any surface not yet on <Scorecard>): no white zebra columns in any appearance. */
+.nine td:nth-child(even), .nine th:nth-child(even) { background: transparent; }
+/* Narrowest phones (< 360px, e.g. iPhone SE 1st gen): tighten the name column + indicator size so all nine holes
+   and the nine total still fit with no horizontal clipping. */
+@media (max-width: 359px) {
+  .scard-pl, .scard-pl-h { width: 52px; }
+  .scard-grid tbody th, .scard-grid tbody td { font-size: 13px; }
+  .scard-v { min-width: 20px; height: 20px; line-height: 20px; }
+  .scard-nm { font-size: 12.5px; padding-left: 6px; }
+}
+.scard-grid td.scard-cell.tap { padding: 0; }
+/* My Bag — drag/edit ==========================================================================================
+   Club rows: a drag HANDLE (the only place a reorder can start; touch-action:none so a touch-drag on it never
+   scrolls), the club text, its distances, and a dedicated Edit button (44x44 targets). Edit/add share one sheet
+   (.bagsheet) built on the existing .modal/.sheet/.field/.primary/.ghostbtn/.dangerbtn components. */
+.mybag-list { position:relative; gap:8px; }
+.mybag .bagrow { align-items:center; gap:2px; padding:6px 6px 6px 0; min-height:64px; position:relative; background:var(--card); transition:transform .16s ease, box-shadow .16s ease; }
+.mybag-list.is-holding .bagrow { will-change:transform; }
+.bagrow-grip { flex:none; width:44px; height:44px; display:flex; align-items:center; justify-content:center; border:0; background:transparent; color:var(--mut); cursor:grab; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+.bagrow-grip:hover { color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent); }
+.bagrow-grip[aria-pressed="true"] { color:var(--on-primary); background:var(--primary); }
+.bagrow-txt { flex:1 1 auto; min-width:0; padding-right:6px; }
+.bagrow-nm { font-size:15.5px; font-weight:700; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bagrow-meta { font-size:12.5px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.bagrow-d { flex:none; display:flex; flex-direction:column; align-items:flex-end; text-align:right; line-height:1.15; margin-right:8px; min-width:52px; }
+.bagrow-d b { font-size:18px; font-weight:800; color:var(--ink); }
+.bagrow-d span { font-size:11.5px; color:var(--mut); white-space:nowrap; }
+.bagrow-d .bagrow-none { font-size:12px; }
+.bagrow-edit { flex:none; min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:0 12px; border:1px solid var(--line); background:var(--card-2); color:var(--pine); font:inherit; font-size:13.5px; font-weight:700; border-radius:10px; cursor:pointer; box-shadow:var(--elev-top); }
+.bagrow-edit:hover { border-color:color-mix(in srgb, var(--pine) 45%, var(--line)); }
+@media (max-width: 359px) { .bagrow-edit span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); } .bagrow-edit { padding:0; } }
+/* Lifted row + drop placeholder while dragging; outlined row while held from the keyboard. */
+.mybag .bagrow.is-dragging { z-index:5; transition:none; scale:1.02; border-color:var(--primary); box-shadow:var(--elev-2), 0 14px 30px rgba(0,0,0,.35); cursor:grabbing; }
+.mybag .bagrow.is-held { z-index:4; border-color:var(--select); box-shadow:0 0 0 2px var(--select), var(--elev-2); }
+.bagrow-ph { position:absolute; left:0; right:0; border:2px dashed color-mix(in srgb, var(--primary) 75%, transparent); background:color-mix(in srgb, var(--primary) 9%, transparent); border-radius:11px; pointer-events:none; z-index:0; }
+html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-user-select:none !important; cursor:grabbing !important; }
+.mybag-add { min-height:44px; }
+.mybag-unit button { min-height:34px; min-width:44px; }
+/* Add / edit sheet (one form) */
+.bagsheet { max-width:460px; padding:18px 18px calc(16px + env(safe-area-inset-bottom)); }
+.bagsheet-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.bagsheet-head h3 { font-size:22px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bagsheet-x { flex:none; width:44px; height:44px; border:0; background:transparent; color:var(--mut); display:flex; align-items:center; justify-content:center; border-radius:10px; cursor:pointer; }
+.bagform .field { margin-bottom:14px; min-width:0; }
+.bagform .field > span { margin-bottom:6px; }
+.bagform .field select { width:100%; border:1px solid rgba(0,0,0,.14); background:var(--ivory); border-radius:12px; padding:12px 12px; font:inherit; font-size:16px; color:var(--ivory-ink); box-shadow:inset 0 1px 2px rgba(0,0,0,.12); }
+.bagform .field input[aria-invalid="true"], .bagform .field select[aria-invalid="true"] { border-color:var(--over); box-shadow:0 0 0 2px color-mix(in srgb, var(--over) 35%, transparent); }
+.bagf-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.bagf-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.bagf-suf { position:relative; }
+.bagf-suf input { padding-right:38px !important; }
+.bagf-suf i { position:absolute; right:10px; top:50%; transform:translateY(-50%); font-style:normal; font-size:13px; font-weight:600; color:var(--ivory-mut); pointer-events:none; }
+.bagf-err { display:block; margin-top:6px; font-size:12.5px; font-weight:600; line-height:1.35; color:var(--over); }
+.bagf-hint { font-size:12.5px; color:var(--mut); margin:-4px 0 14px; }
+.bagf-actions { display:flex; flex-direction:column; gap:2px; }
+.bagf-actions .primary { padding:15px; }
+.bagf-move { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; padding-top:12px; border-top:1px solid var(--line); }
+.bagf-move > span { grid-column:1 / -1; font-size:13.5px; color:var(--mut); font-weight:600; }
+.bagf-mv { min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:0 12px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:13.5px; font-weight:600; border-radius:10px; cursor:pointer; }
+.bagf-mv:disabled { opacity:.45; cursor:default; }
+.bagf-remove { width:100%; min-height:44px; margin-top:12px; display:flex; align-items:center; justify-content:center; gap:6px; border:1px solid color-mix(in srgb, var(--over) 50%, transparent); background:transparent; color:var(--over); font:inherit; font-size:14.5px; font-weight:700; border-radius:12px; cursor:pointer; }
+.bagsheet-confirm p { font-size:16px; font-weight:600; color:var(--ink); line-height:1.45; margin:4px 0 14px; }
+.bagsheet-confirm .dangerbtn { display:flex; align-items:center; justify-content:center; gap:6px; min-height:48px; }
+.bagsheet-confirm .ghostbtn { min-height:44px; color:var(--ink); }
+/* Daylight: the base --over red is tuned for dark surfaces; use a deeper red for small text on ivory/white. */
+:root[data-appearance="daylight"] .bagf-err, :root[data-appearance="daylight"] .bagf-remove,
+:root[data-appearance="daylight"] .bagsheet-confirm .dangerbtn { color:#a8281b; }
+:root[data-appearance="daylight"] .bagform .field > span { color:var(--pine); }
+/* end My Bag — drag/edit */
+/* Historical entry (direct input): the name column can be narrower (often a single "You" row) so each score box
+   gets more width on phones; cells drop their side padding so the input fills the column. */
+.scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl, .scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl-h { width: clamp(44px, 14vw, 96px); }
+.scard[data-editable="1"] .scard-grid td.scard-cell { padding: 0 1px; }
+.scard[data-editable="1"] .scard-cell input { width: 100%; max-width: 44px; }
+
+/* P5 pace intelligence */
+/* Status ink per appearance (each tuned for >=4.5:1 small text on its own card surface). */
+.cm { --pz-bad:#ffb4a8; --pz-warn:#f4ce46; --pz-ok:#7ef0a2; --pz-neutral:#c4d8cc; }
+:root[data-appearance="daylight"] .cm { --pz-bad:#a8281b; --pz-warn:#7a4f00; --pz-ok:#136f3d; --pz-neutral:#45584e; }
+:root[data-appearance="battery"] .cm { --pz-bad:#ffa294; --pz-warn:#f4ce46; --pz-ok:#5fe08a; --pz-neutral:#b9c7bd; }
+.pz-chip { display:inline-flex; align-items:center; font-size:11px; font-weight:700; line-height:1.2; padding:3px 8px; border-radius:999px; white-space:nowrap; color:var(--pz-neutral); background:color-mix(in srgb, currentColor 8%, transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); vertical-align:middle; }
+.pz-chip.pz-wellbehind { color:var(--pz-bad); }
+.pz-chip.pz-behind { color:var(--pz-warn); }
+.pz-chip.pz-onpace, .pz-chip.pz-ahead { color:var(--pz-ok); }
+.pz-cause { margin-left:6px; font-size:11px; font-weight:700; color:var(--pz-bad); white-space:nowrap; }
+.pz-gap { color:var(--ink); white-space:nowrap; }
+.pz-count { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px; margin-left:4px; border-radius:999px; font-size:10.5px; font-weight:800; background:var(--pz-bad); color:#1a0c09; }
+:root[data-appearance="daylight"] .pz-count { color:#fff; }
+.pz-alerts { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+.pz-alert { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:13px; border:1px solid color-mix(in srgb, var(--pz-bad) 45%, transparent); border-left:4px solid var(--pz-bad); background:color-mix(in srgb, var(--pz-bad) 9%, var(--card)); color:var(--ink); }
+.pz-alert-ic { flex:none; color:var(--pz-bad); }
+.pz-alert-body { flex:1; min-width:0; }
+.pz-alert-t { font-weight:800; font-size:14px; color:var(--ink); }
+.pz-alert-s { font-size:12.5px; color:var(--ink); margin-top:2px; line-height:1.4; }
+.pz-ranger h3 { display:flex; align-items:center; gap:7px; }
+.pz-row { display:flex; align-items:center; gap:11px; padding:11px 12px; border:1px solid var(--line); border-radius:12px; margin-bottom:8px; background:var(--card); }
+.pz-row.done { border-style:dashed; background:transparent; }
+.pz-row .pz-main { flex:1; min-width:0; }
+.pz-row .nm { font-weight:700; font-size:13.5px; color:var(--ink); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.pz-row .sub { font-size:12px; color:var(--mut); margin-top:3px; line-height:1.4; }
+.pz-row .pz-mark { color:var(--pz-ok); font-weight:600; }
+.pz-row .cm-btn { flex:none; min-height:40px; }
+.pz-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; vertical-align:middle; flex:none; }
+.pz-row > .pz-dot { margin-right:0; }
+.pz-form { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:4px 14px; }
+/* Clubhouse pace board (read-only, TV-friendly). */
+.pz-tv { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; color:var(--ink); }
+.pz-tv.full { position:fixed; inset:0; z-index:90; border-radius:0; overflow:auto; padding:3vw 4vw; font-size:1.35em; background:var(--cream); }
+.pz-tv-head { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
+.pz-tv-org { font-family:var(--font-display); font-size:22px; font-weight:600; color:var(--ink); line-height:1.15; }
+.pz-tv-sub { font-size:13px; color:var(--mut); margin-top:2px; }
+.pz-tv-sum { display:flex; gap:16px; margin-left:auto; font-size:14px; color:var(--mut); }
+.pz-tv-sum b { font-size:22px; color:var(--ink); margin-right:5px; }
+.pz-tv-sum .warn b { color:var(--pz-warn); }
+.pz-tv-note { display:flex; align-items:center; gap:10px; font-size:15px; font-weight:600; padding:10px 14px; border-radius:11px; margin-bottom:10px; background:color-mix(in srgb, var(--pz-warn) 12%, var(--card)); border:1px solid color-mix(in srgb, var(--pz-warn) 40%, transparent); color:var(--ink); }
+.pz-tv-note svg { color:var(--pz-warn); flex:none; }
+.pz-tv-table { width:100%; border-collapse:collapse; font-size:16px; }
+.pz-tv-table th { text-align:left; font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--mut); font-weight:700; padding:8px 10px; border-bottom:1px solid var(--line); }
+.pz-tv-table td { padding:12px 10px; border-bottom:1px solid var(--line); font-weight:600; color:var(--ink); }
+.pz-tv-table tr:last-child td { border-bottom:0; }
+.pz-tv-table .pz-chip { font-size:13px; padding:4px 11px; }
+.pz-tv.full .pz-tv-table { font-size:1.4em; }
+.pz-tv.full .pz-tv-table .pz-chip { font-size:.85em; }
+.pz-tv-empty { padding:30px 10px; text-align:center; color:var(--mut); font-size:15px; }
+.pz-tv-foot { font-size:12px; color:var(--mut); margin:12px 0 0; }
+@media (max-width: 719px) {
+  .cm-lctabs { display:grid; grid-template-columns:1fr 1fr; width:100%; }
+  .cm-lctabs button { justify-content:center; padding:9px 6px; }
+  .pz-alert { flex-wrap:wrap; }
+  .pz-alert .cm-btn { margin-left:30px; }
+  .pz-row { flex-wrap:wrap; }
+  .pz-row .cm-btn { margin-left:21px; width:calc(100% - 21px); box-sizing:border-box; justify-content:center; }
+  .pz-tv { padding:14px; }
+  .pz-tv-sum { margin-left:0; width:100%; }
+  .pz-tv-table { font-size:14px; }
+  .pz-tv-table th, .pz-tv-table td { padding:9px 6px; }
+}
+/* end P5 */
+/* CoursePicker shared (R-SHARED-3) */
+/* Inline (everyday Home → Start) variant reuses Home's existing search/row styling; only the pieces that used
+   to be inline styles or hard-coded light colours live here, mapped onto the appearance tokens. */
+.cpi { display:block; }
+.srow.cpi-msg { flex-direction:column; align-items:flex-start; gap:6px; }
+.cpi-scannow { display:inline-flex; align-items:center; gap:5px; min-height:36px; background:#1f7a3d; color:#fff; border:none; border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+/* Shared nine selection (Home course card + import sheet). The legacy block used a fixed light panel with
+   pale grey helper text, which failed contrast in Signature/Battery; use the surface tokens instead. */
+.ninepick { background:var(--card-2, var(--card)); border-color:var(--line); }
+.ninepick-h { color:var(--ink); }
+.ninepick-h span { color:var(--mut); }
+.ninechip { background:var(--card); color:var(--ink); border-color:var(--line); min-height:40px; }
+.ninechip.on { background:#2f7a3a; border-color:#2f7a3a; color:#fff; }
+.ninechip-n { background:rgba(0,0,0,.32); color:#fff; }
+.cp-sheet .ninepick { margin:0; }
+/* end CoursePicker shared */
+/* R-SHARED-2 AddGolfers reuse */
+/* The shared picker grows only where a format needs per-golfer fields (Cup handicap, registration contact). */
+.ag-sheet.ag-wide { max-width: 480px; }
+.ag-top { margin-bottom: 10px; }
+.ag-top .rm-kind2 { margin-bottom: 8px; }
+.ag-top .rm-kind2 button { min-height: 40px; }
+.ag-top .rm-in { background: var(--card); color: var(--ink); border-color: var(--line); margin-bottom: 0; min-height: 44px; font-size: 16px; }
+.ag-top .rm-in::placeholder { color: var(--mut); }
+.ag-sides { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ag-sides-l { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin-right: 2px; }
+.ag-sides button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; max-width: 100%; padding: 8px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ag-sides button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.ag-sides button i { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
+.ag-sides button.on { border-color: var(--pine); background: var(--pine); color: var(--cream); }
+.ag-slist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 38vh; overflow-y: auto; }
+.ag-srow { border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 8px 10px 10px; }
+.ag-srow-h { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ag-snm { flex: 1; min-width: 0; color: var(--ink); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; line-height: 1.25; }
+.ag-snm em { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--mut); margin-left: 7px; white-space: nowrap; }
+.ag-srm { flex: none; width: 44px; height: 44px; border: none; background: transparent; color: var(--mut); border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ag-sfields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding-left: 39px; }
+.ag-f { display: flex; flex-direction: column; gap: 3px; flex: 1 1 150px; min-width: 0; }
+.ag-f.ag-f-hcp { flex: 0 0 96px; }
+.ag-f span { font-size: 11.5px; font-weight: 700; color: var(--mut); }
+.ag-f input { width: 100%; min-height: 44px; border: 1px solid var(--line); background: var(--cream); color: var(--ink); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; }
+.ag-f.bad input { border-color: var(--over); box-shadow: 0 0 0 1px var(--over); }
+.ag-err { margin-top: 10px; padding: 9px 11px; border-radius: 10px; border-left: 3px solid var(--over); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600; }
+.cup-addgolfers { margin: 4px 0 12px; }
+.modal.ag-modal { z-index: 90; }
+/* end R-SHARED-2 */
+/* P4 leagues */
+/* League home: season bar, Standings / Schedule / Roster, event leaderboards per flight, admin sheets. Built on the
+   GS2 tokens only (no raw palette) so Signature / Daylight / Battery all re-theme; tables are CSS grids that fit a
+   320px phone without horizontal scroll. Desktop (>=900px) widens the frame and shows standings + schedule side by side. */
+.lgx .lgx-panel { padding-top: 14px; }
+.lgx-sec { margin-bottom: 22px; }
+.lgx-lbl { display: block; font-size: 12.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--pine); margin-bottom: 9px; }
+.lgx-help { font-size: 13px; color: var(--mut); line-height: 1.45; margin: 8px 0 0; }
+.lgx-help b { color: var(--ink); }
+.lgx-help.left { text-align: left; margin: -4px 0 12px; }
+.lgx-inrow { display: flex; gap: 8px; }
+.lgx-in { width: 100%; min-height: 46px; border: 1px solid var(--ivory-line); background: var(--ivory); color: var(--ivory-ink); border-radius: 12px; padding: 11px 13px; font: inherit; font-size: 16px; box-shadow: inset 0 1px 2px rgba(0,0,0,.12); }
+.lgx-in::placeholder { color: var(--ivory-mut); opacity: 1; }
+.lgx-in.code { letter-spacing: .14em; font-weight: 700; text-transform: uppercase; }
+.lgx-in.sm { min-height: 40px; padding: 8px 10px; font-size: 15px; }
+select.lgx-in { appearance: auto; }
+:root:not([data-appearance]) .lgx-in { color-scheme: light; } /* Signature inputs are ivory: native pickers render light */
+.lgx-go { flex: none; width: 50px; min-height: 46px; border: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--elev-1); }
+.lgx-go:disabled { opacity: .45; box-shadow: none; cursor: default; }
+.lgx-iconbtn { flex: none; width: 40px; height: 40px; border: none; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; border-radius: 10px; cursor: pointer; }
+.lgx-iconbtn:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.lgx-empty { text-align: center; color: var(--mut); font-size: 14px; line-height: 1.5; margin: 18px 6px; }
+.lgx-empty.sm { margin: 8px 0 12px; font-size: 13.5px; text-align: left; }
+.lgx-empty b { color: var(--ink); }
+.lgx-card { background: var(--card-grad); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: var(--elev-1); display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; }
+.lgx-card .lgx-empty { margin: 4px 0; }
+.lgx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 16px; border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-size: 14.5px; font-weight: 700; border-radius: 12px; cursor: pointer; box-shadow: var(--ivory-elev); margin-top: 10px; }
+.lgx-btn.primary-ish { background: var(--primary); color: var(--on-primary); border-color: transparent; box-shadow: var(--elev-1); }
+.lgx-btn.sm { min-height: 40px; padding: 0 12px; font-size: 13.5px; margin-top: 0; }
+.lgx-btn.danger { color: var(--over); }
+:root[data-appearance="daylight"] .lgx-btn.danger, :root[data-appearance="daylight"] .lgx-link.danger { color: #a8281b; }
+:root:not([data-appearance]) .lgx-btn.danger { color: #a8281b; } /* Signature: the danger button sits on ivory */
+.lgx-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border: none; background: transparent; color: var(--pine); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 0 2px; margin-top: 6px; }
+.lgx-link.muted { color: var(--mut); font-weight: 600; display: flex; margin-top: 18px; }
+.lgx-link.danger { color: var(--over); }
+.lgx-full { width: 100%; }
+/* season bar */
+.lgx-season { margin-bottom: 12px; }
+.lgx-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
+.lgx-chip { flex: none; min-height: 38px; border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); font: inherit; font-size: 13.5px; font-weight: 700; padding: 0 14px; border-radius: 999px; cursor: pointer; }
+.lgx-chip.on { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+.lgx-season-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.lgx-season-nm { font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--ink); }
+.lgx-season-meta { font-size: 13px; color: var(--mut); font-weight: 500; margin-top: 2px; line-height: 1.4; }
+.lgx-tabs { margin: 4px 0 16px; }
+/* columns / boards */
+.lgx-col { min-width: 0; }
+.lgx-h { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; color: var(--ink); margin: 4px 0 10px; letter-spacing: .01em; }
+.lgx-h svg { color: var(--brass); }
+.lgx-count { font-size: 12.5px; font-weight: 700; color: var(--mut); }
+.lgx-board { background: var(--card-grad); border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px 6px; margin-bottom: 12px; box-shadow: var(--elev-1); }
+.lgx-flight { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--pine); padding: 10px 2px 4px; }
+.lgx-tr { display: grid; align-items: center; gap: 8px; width: 100%; padding: 10px 2px; border: none; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; min-height: 48px; }
+button.lgx-tr { cursor: pointer; }
+.lgx-rowwrap:last-child > .lgx-tr { border-bottom: none; }
+.lgx-tr.st { grid-template-columns: 34px minmax(0, 1fr) 48px 36px; }
+.lgx-tr.wk { grid-template-columns: 34px minmax(0, 1fr) 52px 42px 40px; }
+.lgx-tr.ro { grid-template-columns: minmax(0, 1fr) 62px 52px; padding-left: 10px; padding-right: 10px; }
+.lgx-th { min-height: 0; padding-top: 6px; padding-bottom: 6px; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); }
+.lgx-th span:nth-child(n+3), .lgx-tr.ro.lgx-th span:nth-child(n+2) { text-align: right; }
+.lgx-tr.me { box-shadow: inset 3px 0 0 var(--primary); }
+.lgx-tr.lead .lgx-pos { color: var(--brass); }
+.lgx-tr.nc { opacity: 1; }
+.lgx-tr.nc .lgx-sc { color: var(--mut); }
+.lgx-pos { text-align: center; font-weight: 800; color: var(--mut); font-size: 14px; }
+.lgx-nm { display: flex; flex-direction: column; min-width: 0; font-weight: 700; font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
+.lgx-nm em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--mut); margin-top: 1px; }
+.lgx-pts, .lgx-sc, .lgx-gr, .lgx-wk, .lgx-idx, .lgx-fl { text-align: right; font-variant-numeric: tabular-nums; }
+.lgx-pts { font-weight: 800; color: var(--ink); font-size: 15px; }
+.lgx-sc { font-weight: 800; color: var(--ink); font-size: 15px; }
+.lgx-gr, .lgx-wk { font-weight: 600; color: var(--mut); font-size: 13.5px; }
+.lgx-idx { display: flex; flex-direction: column; font-weight: 700; color: var(--ink); font-size: 14.5px; }
+.lgx-idx em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--mut); }
+.lgx-fl { font-weight: 800; color: var(--pine); font-size: 14.5px; }
+.lgx-break { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 4px 12px 42px; border-bottom: 1px solid var(--line); }
+.lgx-wkchip { font-size: 12.5px; font-weight: 600; color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 999px; padding: 4px 10px; }
+.lgx-wkchip.dropped { text-decoration: line-through; color: var(--mut); }
+.lgx-note { font-size: 12.5px; color: var(--mut); line-height: 1.5; margin: 4px 2px 14px; }
+/* schedule */
+.lgx-evlist { display: flex; flex-direction: column; gap: 8px; }
+.lgx-ev { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); border-radius: 14px; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--elev-1); }
+.lgx-ev-date { display: flex; flex-direction: column; align-items: center; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); }
+.lgx-ev-date b { font-size: 20px; color: var(--ink); line-height: 1.1; letter-spacing: 0; }
+.lgx-ev-main { display: flex; flex-direction: column; min-width: 0; }
+.lgx-ev-nm { font-weight: 700; font-size: 15px; color: var(--ink); }
+.lgx-ev-meta { font-size: 12.5px; color: var(--mut); font-weight: 500; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.lgx-ev-win { font-size: 12.5px; color: var(--ink); font-weight: 600; margin-top: 2px; }
+.lgx-ev-st { font-size: 12px; font-weight: 700; color: var(--mut); white-space: nowrap; }
+.lgx-ev-st.has, .lgx-ev-st.today { color: var(--pine); }
+.lgx-chev { color: var(--mut); }
+/* event */
+.lgx-evhead { margin-bottom: 14px; }
+.lgx-evtitle { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--ink); margin: 2px 0 4px; }
+.lgx-subs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lgx-subchip { font-size: 12.5px; font-weight: 600; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.lgx-adminrow { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.lgx-card-wrap { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
+/* sheets */
+.lgx-sheet { padding: 18px 18px 20px; }
+.lgx-sheet.wide { max-width: 460px; }
+.lgx-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.lgx-sheet-head h3 { font-size: 21px; }
+.lgx-form { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+.lgx-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lgx-f > span { font-size: 12.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--pine); }
+.lgx-fhelp { font-style: normal; font-size: 12.5px; color: var(--mut); }
+.lgx-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lgx-seg { display: flex; gap: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 4px; border-radius: 12px; }
+.lgx-seg button { flex: 1; min-height: 40px; border: none; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; border-radius: 9px; cursor: pointer; padding: 0 6px; }
+.lgx-seg button.on { background: var(--primary); color: var(--on-primary); box-shadow: var(--elev-1); }
+.lgx-bands { display: flex; flex-direction: column; gap: 8px; }
+.lgx-band { display: grid; grid-template-columns: 76px 1fr 40px; gap: 8px; align-items: center; }
+.lgx-band-max { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); font-weight: 600; }
+.lgx-band-max span { white-space: nowrap; }
+.lgx-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; border: 1px solid var(--ivory-line); background: var(--ivory-grad); color: var(--ivory-ink); border-radius: 12px; padding: 8px 12px; font: inherit; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; box-shadow: var(--ivory-elev); }
+.lgx-pick > span { flex: 1; display: flex; flex-direction: column; }
+.lgx-pick em { font-style: normal; font-size: 12.5px; color: var(--ivory-mut); font-weight: 600; }
+.lgx-code { font-family: var(--font-display); font-size: 40px; font-weight: 800; letter-spacing: .2em; text-align: center; color: var(--ink); margin: 16px 0 12px; }
+.lgx-sublist { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.lgx-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 12px; }
+.lgx-subrow > span { display: flex; flex-direction: column; font-size: 14.5px; color: var(--ink); }
+.lgx-subrow em { font-style: normal; font-size: 12px; color: var(--mut); }
+@media (min-width: 900px) {
+  .frame.lgx { max-width: 1060px; }
+  .lgx .lgx-panel { padding: 18px 28px 40px; }
+  .lgx-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .lgx-tabs { max-width: 360px; }
+  .lgx-event { max-width: 760px; }
+  .lgx .lgx-sec { max-width: 520px; }
+}
+/* Signature: the fairway card gradient is lighter than the page, so muted text on cards is lifted to keep ≥4.5:1. */
+:root:not([data-appearance]) .lgx-board, :root:not([data-appearance]) .lgx-ev, :root:not([data-appearance]) .lgx-card { --mut: #bfd6c9; }
+:root:not([data-appearance]) .lgx-board .lgx-link.danger { color: #ffc2b8; }
+:root[data-appearance="daylight"] .lgx-tr.lead .lgx-pos { color: #7a5606; } /* deeper brass for small text on white */
+/* Tabs: own track so inactive labels stay ≥4.5:1 in every appearance (the shared .seg track is tuned for dark). */
+.lgx-tabs { background: color-mix(in srgb, var(--ink) 8%, transparent); box-shadow: none; }
+.lgx-tabs .seg-btn { color: var(--ink); padding: 10px 6px; font-size: 14.5px; }
+.lgx-tabs .seg-btn.on { color: var(--on-primary); }
+/* end P4 leagues */

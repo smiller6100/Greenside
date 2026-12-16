@@ -308,6 +308,34 @@ export class CupEvent implements DurableObject {
         if (tokens[String(data.id)]) { delete tokens[String(data.id)]; await this.ctx.storage.put("playerTokens", tokens); }
         return this.save(state);
       }
+      case "rosterAdd": {
+        // R-SHARED-2 — the commissioner adds golfers from the shared Add Golfers picker. An account golfer
+        // is keyed "acct_<id>" — the same id that golfer's own signed-in device uses — so when they open the
+        // Cup they ARE this roster entry and claim their private token then (TOFU). NO token is issued here:
+        // the commissioner's socket must never hold a player's scoring credential. Guests get a fresh id.
+        // Duplicates (same account, or same guest name) are skipped; a live draft forces the pool.
+        if (!isAdmin) return;
+        const list = Array.isArray(data.players) ? data.players.slice(0, 24) : [];
+        const draftLive = state.teamMode === "draft" && !!state.draft.turn;
+        let added = 0, skipped = 0;
+        for (const raw of list) {
+          const name = String(raw?.name || "").trim().slice(0, 40);
+          if (!name) { skipped++; continue; }
+          if (state.roster.length >= 64) { skipped++; continue; }
+          const acct = typeof raw.acctId === "string" && /^[A-Za-z0-9_]{1,19}$/.test(raw.acctId) ? raw.acctId : null;
+          const id = acct ? "acct_" + acct : rid() + rid();
+          const dupName = !acct && state.roster.some((r) => !r.id.startsWith("acct_") && r.name.trim().toLowerCase() === name.toLowerCase());
+          if (state.roster.some((r) => r.id === id) || dupName) { skipped++; continue; }
+          const h = Number(raw.hcp);
+          const hcp = Number.isFinite(h) ? Math.max(0, Math.min(54, Math.round(h))) : 0;
+          const team: Side | null = draftLive ? null : raw.team === "A" || raw.team === "B" ? raw.team : null;
+          state.roster.push({ id, name, hcp, team });
+          added++;
+        }
+        try { ws.send(JSON.stringify({ type: "rosterAdded", reqId: data.reqId || null, added, skipped })); } catch { /* */ }
+        if (!added) return;
+        return this.save(state);
+      }
       case "setCaptain": {
         // Commissioner promotes/demotes a captain. A captain plays for their own team, so promoting
         // one puts them on that team; the same person can't captain both teams.

@@ -81,7 +81,7 @@ await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(2
 
 // ---- Distinct destinations: My Bag vs account/profile ----
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1000);
-await pg.locator(".menubtn").first().click(); await pg.waitForTimeout(300);
+await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
 ok(await pg.locator(".drawer").first().isVisible().catch(() => false), "the menu opens");
 await pg.locator(".drawer-nav button", { hasText: "My Bag" }).first().click(); await pg.waitForTimeout(800);
 ok(/#\/bag/.test(pg.url()), `My Bag opens its own route (${pg.url().split("#")[1] || ""})`);
@@ -89,7 +89,7 @@ ok(await pg.locator(".mybag.scr").first().isVisible().catch(() => false), "My Ba
 await pg.screenshot({ path: join(SHOTS, "03_mybag_screen_mobile.png") }).catch(() => {});
 
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
-await pg.locator(".menubtn").first().click(); await pg.waitForTimeout(300);
+await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
 await pg.locator(".drawer-nav button").first().click(); await pg.waitForTimeout(800); // first item = account/profile
 ok(/#\/profile/.test(pg.url()), `the username/account opens the profile route, a DIFFERENT destination (${pg.url().split("#")[1] || ""})`);
 ok((await pg.locator(".mybag.scr").count()) === 0, "the account screen is not the My Bag screen (destinations are distinct)");

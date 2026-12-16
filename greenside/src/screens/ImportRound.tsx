@@ -3,6 +3,7 @@ import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRigh
 import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, type ReviewModel } from "../lib/scorecardImport";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
+import Scorecard from "../components/Scorecard";
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -120,20 +121,8 @@ export default function ImportRound() {
       return { ...rv, players, anyUncertain: players.some((p) => p.cells.some((c) => c.uncertain)) }; });
   };
   const setName = (pi: number, name: string) => setReview((rv) => rv ? { ...rv, players: rv.players.map((p, i) => i === pi ? { ...p, name } : p) } : rv);
-  // Stepper step: minus on an EMPTY cell records NOTHING (an un-played hole stays blank, never a 0 or 1);
-  // stepping below 1 CLEARS the score (honest correction); plus on empty starts at 1; both clamp to 1..20.
-  const step = (pi: number, hole: number, cur: number | null | undefined, delta: number) => {
-    if (delta < 0) { if (cur == null) return; const nv = Number(cur) - 1; setCell(pi, hole, nv < 1 ? "" : String(nv)); }
-    else { const nv = cur == null ? 1 : Math.min(20, Number(cur) + 1); setCell(pi, hole, String(nv)); }
-  };
-  // Keyboard advancement: Enter moves to the next score field (then dismisses the keyboard on the last).
-  const onEntryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter") return; e.preventDefault();
-    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>(".ihe-step input"));
-    const idx = inputs.indexOf(e.currentTarget); const next = inputs[idx + 1];
-    if (next) next.focus(); else e.currentTarget.blur();
-  };
-
+  // (Entry is now the shared <Scorecard> in editable mode — direct cell entry with numeric auto-advance;
+  // setCell keeps the blank-stays-blank / clamp-to-1..20 rules. The old plus/minus stepper was removed.)
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(whenISO) && Number.isFinite(isoToLocalTs(whenISO));
@@ -275,38 +264,28 @@ export default function ImportRound() {
               const meP = review.players[meIdx ?? 0];
               const entered = meP ? meP.cells.filter((c) => c.value != null).length : 0;
               const total = selfOnly && meP ? recomputeTotal(meP.cells).total : 0;
+              const holeNums = (review.players[0]?.cells || []).map((c) => c.hole);
+              const scPlayers = review.players.map((p, pi) => ({
+                name: selfOnly ? "You" : (p.name || `Player ${pi + 1}`),
+                isMe: selfOnly || meIdx === pi,
+                scores: holeNums.map((_, i) => p.cells[i]?.value ?? null),
+                uncertain: holeNums.map((_, i) => !!p.cells[i]?.uncertain),
+              }));
               return (
                 <div className="ihe">
                   <div className="ihe-prog">
                     <span>{entered} of {review.holes} holes{selfOnly && total ? ` · ${total}` : ""}</span>
                     <div className="ihe-bar"><div style={{ width: `${Math.round((entered / Math.max(1, review.holes)) * 100)}%` }} /></div>
                   </div>
-                  <div className="ihe-list">
-                    {(review.players[0]?.cells || []).map((c0, i) => {
-                      const num = c0.hole;
-                      const par = coursePick?.pars?.[i] ?? null;
-                      return (
-                        <div className="ihe-row" key={num}>
-                          <div className="ihe-hd"><b>{num}</b>{par != null ? <em>Par {par}</em> : null}</div>
-                          <div className="ihe-inputs">
-                            {review.players.map((p, pi) => {
-                              const cell = p.cells[i];
-                              return (
-                                <div className={`ihe-cell ${selfOnly ? "solo" : ""} ${!selfOnly && meIdx === pi ? "me" : ""}`} key={pi}>
-                                  {!selfOnly && <span className="ihe-pl">{meIdx === pi ? "You" : (p.name || `P${pi + 1}`).split(" ")[0]}</span>}
-                                  <div className="ihe-step">
-                                    <button type="button" className="ihe-dec" disabled={cell.value == null} onClick={() => step(pi, num, cell.value, -1)} aria-label={`hole ${num} minus`}>−</button>
-                                    <input className={cell.uncertain ? "unc" : ""} inputMode="numeric" enterKeyHint="next" value={cell.value ?? ""} onChange={(e) => setCell(pi, num, e.target.value)} onKeyDown={onEntryKey} placeholder="–" aria-label={`hole ${num} score${selfOnly ? "" : " for " + (p.name || "player")}`} />
-                                    <button type="button" onClick={() => step(pi, num, cell.value, +1)} aria-label={`hole ${num} plus`}>+</button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {/* R-SHARED-1 P2 — the owner wants the SAME scorecard they see while playing, not plus/minus
+                      hole cards. The one shared <Scorecard> in editable mode: tap a cell, numeric auto-advance,
+                      totals + ±par, blanks stay blank. Par shows only when a course is attached. */}
+                  <Scorecard editable holeNums={holeNums} pars={coursePick?.pars || undefined}
+                    yards={coursePick?.yards || undefined} sis={coursePick?.si || undefined}
+                    caption={<><b>{review.course || "Course not chosen yet"}</b>{coursePick?.teeName ? ` · ${coursePick.teeName} tees` : ""}{dateOk ? ` · ${new Date(isoToLocalTs(whenISO)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</>}
+                    notes={<p className="scard-note">Tap a box and type the score — it moves to the next hole on its own. Leave a hole blank if you don’t know it; blanks are never counted as par.</p>}
+                    players={scPlayers}
+                    onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))} />
                 </div>
               );
             })()}

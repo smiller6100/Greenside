@@ -77,6 +77,18 @@ export function adoptFix(prev: { accM: number } | null, next: { accM: number }, 
 
 // How to characterize the distance a golfer is seeing, so the UI never presents a stale or absent fix as a
 // live GPS yardage. Drives the readout label and whether a "confident" club recommendation is allowed.
+export const FRESH_MS = 30000;
+// THE authoritative "is this fix current enough to act on" policy — used by the GPS display (reliable),
+// shot recording and location sharing, so all three agree. Requires a VALID timestamp, a NON-NEGATIVE age
+// within the freshness window (no missing/future-dated fix reads as current), and good/fair accuracy.
+export function isCurrentFix(s: { accM: number | null; ts: number | null | undefined }, now: number): boolean {
+  if (s.ts == null || !Number.isFinite(s.ts)) return false;
+  const age = now - s.ts;
+  if (age < 0 || age > FRESH_MS) return false;
+  const st = accuracyState(s.accM);
+  return st === "good" || st === "fair";
+}
+
 export type DistanceMode = "current" | "approximate" | "last-known" | "tee-reference" | "unavailable";
 export function distanceMode(s: { hasGps: boolean; accM: number | null; ageMs: number | null }): DistanceMode {
   if (!s.hasGps) return "tee-reference"; // no GPS at all — distances are measured from the tee

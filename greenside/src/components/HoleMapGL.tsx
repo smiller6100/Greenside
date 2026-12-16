@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity, Settings, Crosshair } from "lucide-react";
 import { recommendClub } from "../lib/clubrec";
 import type { Club } from "../lib/bag";
+import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import distance from "@turf/distance";
@@ -455,7 +456,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const targetToGreen = target && greenCLL ? yds(target, greenCLL) : null;
   // Honest distance display: "—" when there is no valid reference, never a fabricated number. The caption
   // says what the distance is measured from (your GPS, the tee), or that there's no reference yet.
-  const dShow = (n: number | null) => (n == null ? "—" : n);
+  // On-course distances are stored/computed in yards; DISPLAY honors the golfer's chosen unit (My Bag / Account
+  // Golf preferences). dShow converts the B/C/F GPS distances; U is the matching unit label.
+  const U = dispUnit();
+  const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
   const distCap = meLL ? "From you" : teeLL ? "Tee approx." : "No reference yet";
   const distCapShort = meLL ? "you" : teeLL ? "tee≈" : "—";
 
@@ -537,7 +541,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {nav && (
         <div className="glmap-top">
           <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {nav.yards} yds · SI {nav.si}</span>{cupLayout && track?.on && track.strokes > 0 && <span className="gm-strokes">You get {track.strokes} stroke{track.strokes > 1 ? "s" : ""} here</span>}</div>
+          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {dispDist(nav.yards)} {U} · SI {nav.si}</span>{cupLayout && track?.on && track.strokes > 0 && <span className="gm-strokes">You get {track.strokes} stroke{track.strokes > 1 ? "s" : ""} here</span>}</div>
           <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
       )}
@@ -548,7 +552,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         <div className="glmap-panel compact" ref={panelRef} style={capture ? { display: "none" } : undefined}>
           <div className="gpc-dist">
             <b>{dShow(gd.center)}</b>
-            <span className="gpc-cap">yds {distCapShort}</span>
+            <span className="gpc-cap">{U} {distCapShort}</span>
             <div className="gpc-bf"><span>B {dShow(gd.back)}</span><span>F {dShow(gd.front)}</span></div>
           </div>
           <div className="gpc-tools">
@@ -581,8 +585,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             removal had hidden it for golfers without a bag). Big yardage to the target + remaining-to-green. */}
         {showTarget && toTarget != null && (
           <div className="gp-tgt">
-            <span className="gpcl-d">{toTarget}<em>yds{distReliable ? "" : " ≈"}</em></span>
-            {targetToGreen != null && <span className="gp-tgt-sub">{targetToGreen} to green</span>}
+            <span className="gpcl-d">{dispDist(toTarget)}<em>{U}{distReliable ? "" : " ≈"}</em></span>
+            {targetToGreen != null && <span className="gp-tgt-sub">{dispDist(targetToGreen)} to green</span>}
           </div>
         )}
         {/* Suggested club — when advice is available. The yardage is NOT repeated here: it's the target
@@ -706,11 +710,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         <div className={`gl-club ${recOpen ? "open" : ""} ${distReliable ? "" : "approx"}`}>
           <button className="gl-club-chip" onClick={() => setRecOpen((o) => !o)} aria-label="club suggestion">
             <span className="glc-name">{rec.club.name}</span>
-            <span className="glc-dist">{rec.targetYds} yds{distReliable ? "" : " ≈"}</span>
+            <span className="glc-dist">{dispDist(rec.targetYds)} {U}{distReliable ? "" : " ≈"}</span>
           </button>
           {recOpen && rec.carryYds != null && (
             <div className="gl-club-pop" role="dialog">
-              <div className="glc-row">Your {rec.club.name} carries ~{rec.carryYds} yds{rec.alt ? `; or ${rec.alt.name}` : ""}</div>
+              <div className="glc-row">Your {rec.club.name} carries ~{dispDist(rec.carryYds)} {U}{rec.alt ? `; or ${rec.alt.name}` : ""}</div>
             </div>
           )}
         </div>
@@ -729,7 +733,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             if (!(capTee?.set && capGreen?.set) || !expectedYards || expectedYards < 50) return null;
             const d = yds(capTee.ll, capGreen.ll);
             if (d <= expectedYards * 1.15 && d >= expectedYards * 0.55) return null;
-            return <div className="cap-warn">Measured ~{d} yds, but the card lists {expectedYards}. Double-check the right tee and green — you can still save.</div>;
+            return <div className="cap-warn">Measured ~{dispDist(d)} {U}, but the card lists {dispDist(expectedYards)} {U}. Double-check the right tee and green — you can still save.</div>;
           })()}
           <div className="cap-seg">
             <button className={capActive === "tee" ? "on" : ""} onClick={() => setCapActive("tee")}><span className="cap-sw tee" />Tee{capTee?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>

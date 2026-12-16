@@ -48,7 +48,8 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 ### R-PLAYERS-2 — Shared AddGolfers picker
 - Expected: search, friends-first, recent, add-by-exact-username (privacy-safe, rate-limited, minimal identity
   lookup), guests, multi-select, dedup by account id, remove, dialog a11y, 44px targets. Reusable across modes.
-- Status: **Done** for everyday. **Partial** on reuse: not yet wired into leagues/outings/Cup setup (R-SHARED-2).
+- Status: **Done** for everyday. Reuse in Cup setup + outing registration done on review branch (R-SHARED-2);
+  leagues still pending.
 - Source: `src/components/AddGolfers.tsx`, `worker/index.ts` (`/api/account/find`), `worker/UserProfile.ts`
   (`do/ident`). Tests: `ux/b6_players_test.mjs`. Evidence: `add-golfers-mobile.png`. Deployed: live.
 
@@ -81,8 +82,7 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
   + `/api/courses/{id}` + favorites/recents), Full 18 / Front 9 / Back 9 + tee selection, auto-populated
   pars + SI + stable `courseId`, local played date, unmatched fallback — the round now counts in par stats.
 - Deferred within this requirement: scanner AUTO course identification (R-IMPORT-2); associate an already-saved
-  unmatched round to a course later without duplicating (R-IMPORT-3); full `CoursePicker` reuse by everyday
-  Home (currently Home has its own inline course UI — R-SHARED-3); rating/slope capture into handicap.
+  unmatched round to a course later without duplicating (R-IMPORT-3); rating/slope capture into handicap.
 - Source: `src/components/CoursePicker.tsx`, `src/screens/ImportRound.tsx`, `src/lib/scorecardImport.ts`.
   Tests: `ux/b8_import_course_test.mjs`. Evidence: `import-course-confirm-mobile.png`, `import-scores-mobile.png`.
   Deployed: **not yet** (pending independent review per §207).
@@ -139,10 +139,32 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 - Status: **Open/Deferred** (large; Ryder Cup still uses `cupLayout` adapter paths). Tracked for a dedicated slice.
 
 ### R-SHARED-2 — AddGolfers picker reuse in leagues/outings/Cup
-- Status: **Deferred**.
+- Expected: one shared picker wherever golfers are added; formats differ in rules (handicap, side, contact,
+  max count), not in feeling like separate apps.
+- Status: **Done (review branch, not deployed)** for Ryder Cup commissioner setup (Players & teams: friends,
+  recent, @username, guests, handicap, Unassigned/Team A/Team B; new commissioner-only `rosterAdd` in
+  `worker/CupEvent.ts`, account golfers keyed `acct_<id>`, no token issued) and outing registration (staff
+  Walk-in + group "Add golfer": Individual/Group slot, email/phone per policy, group-size cap; names only —
+  no lookup/friends, account linkage stays the golfer's own claim flow). Audited, no golfer-adding UI:
+  `OutingDash.tsx` (players self-join by QR), `ScoringAssignment.tsx` (places already-registered golfers /
+  approves walk-up requests). **Not converted:** Leagues (file owned elsewhere), `PublicSignup.tsx` (public
+  no-login self-registration form), Round.tsx mid-round join (file owned elsewhere).
+- Source: `src/components/AddGolfers.tsx`, `src/screens/Cup.tsx`, `src/screens/RegistrationManager.tsx`.
+  Tests: `ux/rshared2_addgolfers_test.mjs`, `ux/b6_players_test.mjs`. Evidence: `docs/review/addgolfers/`.
 
 ### R-SHARED-3 — Extract a shared CoursePicker used by everyday Home too
-- Status: **Deferred** (Home currently has its own inline course UI; import uses the new `CoursePicker`).
+- Status: **Implemented + FV (not deployed; pending independent review)**. `src/components/CoursePicker.tsx` is the
+  ONE course picker: `variant="inline"` on everyday Home → Start (search, favorites with star toggle, recents,
+  GPS "Near you", explicit guest→account course migration, no-scorecard message + "Scan the scorecard now",
+  scanned/custom entry slot) and `variant="sheet"` for historical import (layout + tee confirm). Shared:
+  sequence-guarded search, `fetchCourse` (retry once on 429/5xx), lib/courses memory, and the multi-nine helpers
+  `ninesRawFromCatalog` / `composeNineTees` / `NineChips` (Home's course card and the import sheet use the same
+  nine chooser). Home keeps its existing flow/layout (course card, Full 18 / Front 9 / Back 9, tee/scorecard
+  editor). New data path: Home rounds now carry the stable `courseId` (+ `courseLayout`, `nines`) in the round
+  snapshot. Import gained 27-hole nine composition (previously duplicate per-nine hole numbers were dropped).
+- Tests: `ux/rshared3_coursepicker_test.mjs` (86/0 — Home round snapshot par/SI/yards/tee/rating/courseId/lat-lng
+  for Full 18, Back 9, 27-hole nines, nearby 9-hole; no-scorecard fallback; import via the same picker; contrast
+  ≥4.5:1 small text in Signature/Daylight/Battery; 390/820/1280). Evidence: `docs/review/coursepicker/`.
 
 ### R-CATALOG-1 — Contribute an imported card to the course catalog (anti-abuse limited)
 - Request (owner): push a scanned/entered card to the course's data, with limits so false cards can't help or
@@ -293,3 +315,27 @@ Still outstanding (authorized, continuing in this consolidated package): one sha
 everyday Home too; scanner automatic course identification + later association; Ryder Cup shared personal hole
 experience; reuse of the established course QA/QC architecture for import validation; real-endpoint/downstream
 IV for import + account; **unit preference flowing to GPS/club-rec displays** (currently My Bag only).
+
+---
+
+## Owner UX requirements from physical iPhone testing — consolidated delivery (2026-12-16, `claude/cool-gates-flb7v7`)
+Seven states: **Des** designed · **Imp** implemented · **FV** functionally verified (automated, running app) ·
+**IV** integration verified (real endpoints/journey) · **IR** independently reviewed · **Dep** deployed · **PA**
+physically accepted on the owner's iPhone. `◐` = partially met (see note).
+
+| Requirement | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
+|---|---|---|---|---|---|---|---|---|
+| R-SCARD-LIVE — live scorecard on the shared `<Scorecard>` (everyday, managed/outing, scramble, Ryder Cup match card, history detail) | ✓ | ✓ | ✓ | ✓ | — | — | — | `ux/live_scorecard_app_test.mjs` 107/0 on the real Round route + GolfRound DO; `docs/review/scorecard/` |
+| R-SCARD-LIVE-a — preserves course/tee/yards/par/S.I./hole numbers/stroke dots/gross/net/±par/Thru | ✓ | ✓ | ✓ | ✓ | — | — | — | totals asserted numerically per nine and overall |
+| R-SCARD-LIVE-b — ownership/permissions + existing correction sheet | ✓ | ✓ | ✓ | ✓ | — | — | — | managed round: own cells tappable, others read-only; correction round-trips via DO |
+| R-SCARD-LIVE-c — no white columns; evergreen surfaces; AA text; share/chat/settings icons visible | ✓ | ✓ | ✓ | ✓ | — | — | — | contrast ≥4.5 all small text, icons ≥3:1, 3 appearances × 4 widths |
+| R-SCARD-LIVE-d — unclipped full-name disclosure; running totals explained in words; live ±par over played holes | ✓ | ✓ | ✓ | ✓ | — | — | — | replaces CSS tooltip + unexplained dot |
+| R-HIST-ENTRY-3 — historical entry on the same scorecard, real input tested | ✓ | ✓ | ✓ | ◐ | — | — | — | `ux/hist_entry_app_test.mjs` 77/0; IV ◐: real worker for account + sync PUT, catalog served canned |
+| R-HIST-ENTRY-3a — numeric keyboard, auto-advance, multi-digit, replace, clear, final-cell dismissal | ✓ | ✓ | ✓ | n/a | — | — | — | fixed: "2" no longer waits for a 2nd digit (was producing 20) |
+| R-HIST-ENTRY-3b — OCR uncertainty, duplicates, ownership, sync, blanks unknown, date | ✓ | ✓ | ✓ | ◐ | — | — | — | persisted record asserted |
+| R-HIST-ENTRY-3c — imported rounds count toward stats/handicap when complete with full par | ✓ | ✓ | ✓ | ◐ | — | — | — | BUG FIXED: `isFinalized` treated `source:"import"` as managed, so imports never counted |
+| R-BAG-2 — My Bag drag handle reorder (touch, auto-scroll, persistence, keyboard alternative) | ✓ | ✓ | ✓ | ◐ | — | — | — | `ux/mybag_dnd_edit_test.mjs` 107/0; touch = Chromium emulation; new `orderAt` merge field |
+| R-BAG-3 — per-club Edit (all properties, stable id, delete-in-edit with confirmation, immediate rec/shot updates) | ✓ | ✓ | ✓ | ◐ | — | — | — | reactivity harness mounts real MyBag + useHoleExperience + ShotTracker; `docs/review/mybag/` |
+| R-VQA-2 — visual regression on actual app routes (live card, entry, My Bag; 3 appearances; mobile/tablet/desktop) | ✓ | ✓ | ✓ | ✓ | — | — | — | computed contrast + rendered geometry + interaction; screenshots committed under `docs/review/` |
+
+Physical acceptance (PA) and independent review (IR) remain outstanding for every row; nothing here is deployed.

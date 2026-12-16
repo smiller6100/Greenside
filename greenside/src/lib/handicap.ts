@@ -18,7 +18,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { roundDiffs, estimateHandicap } from "./golf";
 import { eligibleForHandicapInput, type Env } from "./history";
 import { unsettledRoundCodes } from "./outbox";
-import { getAccount, syncDown, getHcpSeed, setHcpSeed, type HcpSeed } from "./account";
+import { getAccount, syncDown, getHcpSeed, setHcpSeed, removeHcpSeed, type HcpSeed } from "./account";
 
 export type HcpEstimate = { index: number; n: number; used: number } | null;
 
@@ -138,6 +138,14 @@ export function useHandicap(env: Env = "prod") {
     if (res.ok && mounted.current && gen.current === myGen) setSeedState(res.seed);
     return res;
   };
+  // Guarded seed removal — generation-checked so a removal that resolves after an identity switch can't
+  // clear the new account's displayed seed.
+  const removeSeed = async () => {
+    const myGen = gen.current;
+    const result = await removeHcpSeed();   // "removed" | "pending" | "failed"
+    if (mounted.current && gen.current === myGen) setSeedState(getHcpSeed());
+    return result;
+  };
   const refresh = () => setDataRev((v) => v + 1);
-  return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
+  return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, removeSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
 }

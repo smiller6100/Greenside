@@ -24,6 +24,10 @@ export function fromYards(yards: number, u: DistUnit): number {
   return u === "m" ? Math.round(y * 0.9144) : Math.round(y);
 }
 export const unitLabel = (u: DistUnit): string => (u === "m" ? "m" : "yds");
+// Convenience display helpers that read the CURRENT unit once — so on-course readouts (GPS target, remaining,
+// club-rec distance/carry) all show the golfer's chosen unit without each site re-reading the store.
+export function dispDist(yards: number | null | undefined): number { return fromYards(Number(yards) || 0, getDistUnit()); }
+export function dispUnit(): string { return unitLabel(getDistUnit()); }
 
 // GS2 appearance mode — the single stored visual preference, applied via
 // document.documentElement[data-appearance]. "signature" is the default (no attribute needed).

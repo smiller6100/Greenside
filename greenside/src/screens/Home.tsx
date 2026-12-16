@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { NavDrawer } from "../components/NavDrawer";
-import { Plus, X, Search, Camera, MapPin, ChevronDown, Bookmark, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield } from "lucide-react";
+import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
 // repeats so a bad scan is obvious and quick to correct.
@@ -25,15 +25,16 @@ import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/a
 import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
-import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
-import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
-import { Star, QrCode, Briefcase, Users } from "lucide-react";
+import RoundSnapshot from "../components/RoundSnapshot";
+import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
+import { recordCourse } from "../lib/courses";
+import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
+import { QrCode, Briefcase, Users } from "lucide-react";
 
 const VERSION = "v168";
 
 
 
-interface CourseHit { id: string; name: string; where: string; lat: number | null; lng: number | null; saved?: boolean; }
 
 async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
   // Decode to something drawable. createImageBitmap is fastest but throws on some iPhone HEIC photos,
@@ -103,11 +104,6 @@ export default function Home() {
   const [qState, setQState] = useState<QState>("idle");
   const [qHit, setQHit] = useState<any>(null); // nearest course the GPS fix resolved to (Quick)
   const [qDist, setQDist] = useState(0);
-  const [nearby, setNearby] = useState<CourseHit[]>([]); // closest courses for the Start tab
-  const [nearState, setNearState] = useState<"idle" | "locating" | "ok" | "off">("idle");
-  const [searchOpen, setSearchOpen] = useState(false); // only surface nearby courses after tapping search
-  const [favTick, setFavTick] = useState(0); // bumps when a course is starred/unstarred so the picker re-renders
-  const toggleFav = (c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }) => { toggleFavorite(c); setFavTick((n) => n + 1); };
   const [autoHcp, setAutoHcp] = useState<number | null>(null); // estimated handicap from round history
   const posRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
   // B3 (1A) — the device profile (recent partners, default formats, last course) is scoped PER ACCOUNT when
@@ -115,7 +111,6 @@ export default function Home() {
   // Guests use the shared key; a returning golfer's synced prefs land in their scoped profile via syncDown.
   const profileKey = (): string => { try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id ? `gs:profile:${a.id}` : "gs:profile"; } catch { return "gs:profile"; } };
   const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem(profileKey()) || "{}"); } catch { return {}; } };
-  const miTxt = (m: number) => Math.max(0.1, Math.round(m / 160.9) / 10);
   // One shared location fix, cached briefly, so Quick and the Start suggestions share a single prompt.
   function getPos(): Promise<{ lat: number; lng: number }> {
     return new Promise((resolve, reject) => {
@@ -128,16 +123,6 @@ export default function Home() {
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
       );
     });
-  }
-  async function findNearby() {
-    if (nearState === "locating") return;
-    setNearState("locating");
-    try {
-      const p = await getPos();
-      const r = await fetch(`/api/courses/nearby?lat=${p.lat}&lng=${p.lng}`);
-      const d = await r.json();
-      setNearby(d.courses || []); setNearState("ok");
-    } catch { setNearby([]); setNearState("off"); }
   }
   useEffect(() => {
     const prof = loadProfile();
@@ -206,9 +191,7 @@ export default function Home() {
   const [editWhere, setEditWhere] = useState("");
 
   // course
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CourseHit[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [courseId, setCourseId] = useState<string | null>(null); // R-SHARED-3 — stable catalog id of the picked course
   const [scanning, setScanning] = useState(false);
   const [msg, setMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -229,26 +212,14 @@ export default function Home() {
     scanModeRef.current = mode; nines3Ref.current = mode === "27"; setNines3(mode === "27"); setScanChoose(false);
     setTimeout(() => fileIn.current?.click(), 0);
   };
-  const [ninesRaw, setNinesRaw] = useState<{ name: string; par: number[]; si: number[]; tees: { name: string; yards: number[] }[] }[] | null>(null);
+  const [ninesRaw, setNinesRaw] = useState<NineRaw[] | null>(null);
   const [ninePick, setNinePick] = useState<number[]>([]);
+  // Shared multi-nine composition (CoursePicker.composeNineTees): chosen nines → per-tee round course.
   const composeFromPick = (raw: typeof ninesRaw, pick: number[]) => {
     if (!raw || !pick.length) return;
-    const structNines = pick.map((i) => ({ name: raw[i].name, holes: raw[i].par.map((p, k) => ({ num: k + 1, par: Number(p) || 4, yards: 0, si: Number(raw[i].si[k]) || 0 })) }));
-    const composed = composeNines(structNines);
-    const lists = pick.map((i) => raw[i].tees.map((t) => t.name));
-    let names = lists[0] || [];
-    for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
-    if (!names.length) names = lists[0] || ["Tees"];
-    const composedTees = names.map((tn) => {
-      const holes = composed.map((h, k) => {
-        const ni = Math.floor(k / 9), hi = k % 9;
-        const tee = raw[pick[ni]].tees.find((t) => t.name === tn);
-        return { ...h, yards: tee ? (Number(tee.yards[hi]) || 0) : 0 };
-      });
-      return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
-    });
-    setTees(composedTees.length ? composedTees : [{ name: "Tees", total: 0, holes: composed }]);
-    setTeeName(composedTees[0]?.name || "Tees");
+    const c = composeNineTees(raw, pick);
+    setTees(c.tees);
+    setTeeName(c.teeName);
   };
   const pickNines = (next: number[]) => { setNinePick(next); composeFromPick(ninesRaw, next); };
   const toggleNine = (i: number) => {
@@ -262,75 +233,39 @@ export default function Home() {
   const debounce = useRef<ReturnType<typeof setTimeout>>();
   const fileIn = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    clearTimeout(debounce.current);
-    const q = query.trim();
-    if (q.length < 2 || loaded) { setResults([]); setMsg(""); return; }
-    debounce.current = setTimeout(async () => {
-      setSearching(true); setMsg("");
-      try {
-        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(q)}`);
-        const data = await r.json();
-        if (data.unconfigured && !data.courses?.length) setMsg("Not finding it? Scan the scorecard instead.");
-        else if (!data.courses?.length) setMsg("No match yet — scan the scorecard to add it.");
-        setResults(data.courses || []);
-      } catch { setMsg("Search unavailable. Scan the scorecard or use the demo course."); }
-      setSearching(false);
-    }, 350);
-  }, [query, loaded]);
-
-  async function pickCourse(hit: CourseHit) {
-    setSearching(true); setMsg(""); setResults([]); setQuery("");
-    try { recordCourse(hit); } catch { /* remembering a course must never block loading it */ }   // B3 — one-tap re-selection
-    try {
-      let r = await fetch(`/api/courses/${hit.id}`);
-      if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 700)); r = await fetch(`/api/courses/${hit.id}`); }
-      if (!r.ok) {
-        let status = r.status; try { const e = await r.json(); if (e && e.status) status = e.status; } catch { /* */ }
-        if (status === 429) setMsg(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
-        else if (status === 404) setMsg(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
-        else setMsg("Couldn't load that course. Try again in a moment, or scan it.");
-        // Keep the course identity + location even without a scorecard, so a scan (or starting anyway)
-        // still gets a satellite hole map instead of a dead end.
-        setCourseName(hit.name); setCourseWhere(hit.where || "");
-        if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
-        setSearching(false); return;
-      }
-      const data = await r.json();
-      const rawHoles: any[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, nine: h.nine }));
-      if (!rawHoles.length) { setMsg("That course had no scorecard data. Try another or scan it."); setSearching(false); return; }
-      // A saved 27-hole / three-nines course: rebuild the nine picker instead of a flat load.
-      const labels = new Set(rawHoles.map((h) => h.nine).filter(Boolean));
-      if (labels.size >= 2) {
-        const grouped = ninesFromHoles(rawHoles as any);
-        const teesIn = (data.tees || []).map((t: any) => ({ name: t.name, holes: (t.holes || []).map((h: any) => ({ ...h })) }));
-        const raw = grouped.map((g) => ({
-          name: g.name,
-          par: g.holes.map((h) => h.par),
-          si: g.holes.map((h) => (h as any).si),
-          tees: teesIn.map((t: any) => ({ name: t.name, yards: t.holes.filter((h: any) => h.nine === g.name).map((h: any) => h.yards) })).filter((t: any) => t.yards.length === g.holes.length),
-        }));
-        const pick = raw.length >= 2 ? [0, 1] : raw.map((_, i) => i);
-        setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
-        setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
-        setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-        setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
-        setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
-        if (!nameTouched) setRoundName(data.name || hit.name);
-        setSearching(false);
-        return;
-      }
-      const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-      const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
-      const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
-      setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-      setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
-      setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
+  // R-SHARED-3 — course search / favorites / recents / nearby live in the shared CoursePicker (inline variant).
+  // It hands back the catalog scorecard; Home applies it to its course card exactly as before.
+  function applyCatalogCourse(data: any, hit: CourseHit) {
+    setMsg("");
+    const rawHoles: any[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, nine: h.nine }));
+    const cid = data.id != null && String(data.id) ? String(data.id) : (hit.id ? String(hit.id) : null);
+    // A saved 27-hole / three-nines course: rebuild the nine picker instead of a flat load.
+    const raw = ninesRawFromCatalog(data);
+    if (raw) {
+      const pick = raw.length >= 2 ? [0, 1] : raw.map((_, i) => i);
+      setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
+      setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
       setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-      setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
+      setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
+      setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
       if (!nameTouched) setRoundName(data.name || hit.name);
-    } catch { setMsg("Couldn't load that course. Try another or scan it."); }
-    setSearching(false);
+      return;
+    }
+    const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
+    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+    const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
+    setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
+    setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
+    setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
+    setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
+    setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
+    if (!nameTouched) setRoundName(data.name || hit.name);
+  }
+  // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
+  // satellite hole map instead of a dead end.
+  function keepCourseIdentity(hit: CourseHit) {
+    setCourseName(hit.name); setCourseWhere(hit.where || "");
+    if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
   }
 
   async function onScan(e: React.ChangeEvent<HTMLInputElement>) {
@@ -342,7 +277,7 @@ export default function Home() {
       setMsg(why);
       const blank = DEFAULT_COURSE.map((h) => ({ ...h, yards: 0, si: 0 }));
       setTees([{ name: "Tees", total: 0, holes: blank }]); setTeeName("Tees");
-      setCourse(blank); setCourseName(""); setCourseWhere("");
+      setCourse(blank); setCourseName(""); setCourseWhere(""); setCourseId(null);
       setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(true);
     };
     try {
@@ -360,7 +295,7 @@ export default function Home() {
           const raw = data.nines.map((n: any) => ({ name: String(n.name || "Nine"), par: n.par || [], si: n.si || [], tees: (n.tees || []).map((t: any) => ({ name: t.name, yards: t.yards || [] })) }));
           const pick = raw.length >= 2 ? [0, 1] : raw.map((_: any, i: number) => i);
           setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
-          setCourseName(data.name || ""); setCourseWhere("");
+          setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
           setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(false);
           if (!nameTouched && data.name) setRoundName(data.name);
         } else {
@@ -369,7 +304,7 @@ export default function Home() {
         const base = holes.length ? holes : DEFAULT_COURSE;
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-        setCourse(base); setCourseName(data.name || ""); setCourseWhere("");
+        setCourse(base); setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
         setLoc({ lat: null, lng: null }); setSiEstimated(!!data.siEstimated); setScanned(true); setLoaded(true); setEditing(true);
         if (!nameTouched && data.name) setRoundName(data.name);
         }
@@ -382,7 +317,7 @@ export default function Home() {
   }
 
   function clearCourse() {
-    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null);
+    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null);
     setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]);
     setLoc({ lat: null, lng: null }); setSiEstimated(false); setEditing(false); setMsg("");
   }
@@ -582,6 +517,11 @@ export default function Home() {
       outing, roundType, groupCount, handicapMode: hcpMode,
       course: playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
+      // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
+      // scanned/custom card or the demo course), plus the played layout, so the round snapshot is traceable.
+      courseId: loaded && !scanned ? courseId : null,
+      courseLayout: range ? (playNine === "front" ? "front9" : "back9") : (ninesRaw && ninesRaw.length ? "nines" : (loaded ? (playedCourse.length === 9 ? "9" : "18") : null)),
+      ...(ninesRaw && ninesRaw.length && ninePick.length ? { nines: ninePick.map((i) => ninesRaw[i]?.name).filter(Boolean) } : {}),
       tees: playedTees, defaultTee: loaded ? teeName : "",
       // B3 — the selected tee's published COURSE RATING / SLOPE travel with the round (for a future
       // rating-based handicap). NEVER attach the full-18 rating/slope to a front/back-9 round — a 9-hole
@@ -750,109 +690,34 @@ export default function Home() {
               <span>Course</span>
               {!loaded ? (
                 <>
-                  <div className="searchbox">
-                    <Search size={16} className="si" />
-                    <input value={query} onChange={(e) => setQuery(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle") findNearby(); }} placeholder="Search for a course…" />
-                  </div>
-                  {searching && <div className="srow muted">Searching…</div>}
-                  {results.map((c) => (
-                    <button className="srow" key={c.id} onClick={() => pickCourse(c)}>
-                      <MapPin size={14} />
-                      <span className="sr-name">{c.name}<em>{c.where}</em></span>
-                      {c.saved && <span className="badge"><Bookmark size={10} /> Saved</span>}
-                    </button>
-                  ))}
-                  {msg && (
-                    <div className="srow muted" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-                      <span>{msg}</span>
-                      {!scanning && !scanChoose && (
-                        <button onClick={() => setScanChoose(true)} style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#1f7a3d", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700 }}>
-                          <Camera size={14} /> Scan the scorecard now
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {searchOpen && !query.trim() && !results.length && (
-                    <div className="nearby">
-                      {(() => {
-                        // B3 — EXPLICIT guest→account course migration consent (never automatic): ask once
-                        // before folding courses saved before sign-in into this account.
-                        void favTick; if (!signedIn) return null;
-                        const cand = guestCourseCandidates();
-                        return cand.length > 0 ? (
-                          <div className="migbanner">
-                            <span className="migbanner-t">Add {cand.length} course{cand.length > 1 ? "s" : ""} you saved before signing in to your account?</span>
-                            <div className="migbanner-b">
-                              <button className="migyes" onClick={() => { confirmGuestCourseMigration(); setFavTick((n) => n + 1); }}>Add them</button>
-                              <button className="migno" onClick={() => { dismissGuestCourseMigration(); setFavTick((n) => n + 1); }}>No thanks</button>
-                            </div>
-                          </div>
-                        ) : null;
-                      })()}
-                      {(() => { void favTick; const favs = favCourses(); return favs.length > 0 && (
-                        <>
-                          <div className="nearby-h">Favorites</div>
-                          {favs.map((c) => (
-                            <div className="srowx" key={"f" + c.id}>
-                              <button className="srow srow-main" onClick={() => pickCourse({ id: /::/.test(c.id) ? "" : c.id, name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null } as any)}>
-                                <Star size={14} className="sr-fav-ic" fill="currentColor" />
-                                <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
-                              </button>
-                              <button className="srow-star on" aria-label="Unstar course" onClick={() => toggleFav(c)}><Star size={15} fill="currentColor" /></button>
-                            </div>
-                          ))}
-                        </>
-                      ); })()}
-                      {(() => { void favTick; const recents = recentsNonFav(5); return recents.length > 0 && (
-                        <>
-                          <div className="nearby-h">Recent</div>
-                          {recents.map((c) => (
-                            <div className="srowx" key={"r" + c.id}>
-                              <button className="srow srow-main" onClick={() => pickCourse({ id: /::/.test(c.id) ? "" : c.id, name: c.name, where: c.where || "", lat: c.lat ?? null, lng: c.lng ?? null } as any)}>
-                                <RotateCcw size={14} />
-                                <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
-                              </button>
-                              <button className="srow-star" aria-label="Star course" onClick={() => toggleFav(c)}><Star size={15} /></button>
-                            </div>
-                          ))}
-                        </>
-                      ); })()}
-                      {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
-                      {nearState === "ok" && nearby.length > 0 && (
-                        <>
-                          <div className="nearby-h">Near you</div>
-                          {nearby.map((c) => { void favTick; const fav = isFavorite(c); return (
-                            <div className="srowx" key={c.id}>
-                              <button className="srow srow-main" onClick={() => pickCourse(c)}>
-                                <MapPin size={14} />
-                                <span className="sr-name">{c.name}<em>{c.where}{(c as any).distance ? ` · ${miTxt((c as any).distance)} mi` : ""}</em></span>
-                              </button>
-                              <button className={`srow-star ${fav ? "on" : ""}`} aria-label={fav ? "Unstar course" : "Star course"} onClick={() => toggleFav(c)}><Star size={15} fill={fav ? "currentColor" : "none"} /></button>
-                            </div>
-                          ); })}
-                        </>
-                      )}
-                      {nearState === "ok" && nearby.length === 0 && (
-                        <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
-                      )}
-                      {nearState === "off" && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}
-                    </div>
-                  )}
-                  <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
-                  {!scanChoose ? (
-                    <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
-                      <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan a scorecard"}
-                    </button>
-                  ) : (
-                    <div className="scanchoose">
-                      <div className="scanchoose-h">How many holes on the card?</div>
-                      <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
-                      <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
-                      <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
-                      <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
-                    </div>
-                  )}
-                  <p className="hint left">No course? Snap the scorecard and we'll read it — and save it for everyone. Or leave blank for the demo Par 72.</p>
+                  <CoursePicker
+                    variant="inline"
+                    onLoaded={applyCatalogCourse}
+                    onLoadError={(hit) => keepCourseIdentity(hit)}
+                    getPosition={getPos}
+                    signedIn={signedIn}
+                    msgAction={!scanning && !scanChoose ? (
+                      <button className="cpi-scannow" onClick={() => setScanChoose(true)}>
+                        <Camera size={14} /> Scan the scorecard now
+                      </button>
+                    ) : null}
+                  >
+                    <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
+                    {!scanChoose ? (
+                      <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
+                        <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan a scorecard"}
+                      </button>
+                    ) : (
+                      <div className="scanchoose">
+                        <div className="scanchoose-h">How many holes on the card?</div>
+                        <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
+                        <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
+                        <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
+                        <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
+                      </div>
+                    )}
+                    <p className="hint left">No course? Snap the scorecard and we'll read it — and save it for everyone. Or leave blank for the demo Par 72.</p>
+                  </CoursePicker>
                 </>
               ) : (
                 <>
@@ -883,21 +748,7 @@ export default function Home() {
                       <input className="cc-where-in" value={courseWhere} onChange={(e) => setCourseWhere(e.target.value)} placeholder="City, State (e.g. Pewaukee, WI)" />
                     </div>
                   )}
-                  {ninesRaw && ninesRaw.length >= 2 && (
-                    <div className="ninepick">
-                      <div className="ninepick-h">Which nines are you playing? <span>tap in the order you'll play</span></div>
-                      <div className="ninechips">
-                        {ninesRaw.map((nine, i) => {
-                          const pos = ninePick.indexOf(i);
-                          return (
-                            <button key={i} className={`ninechip ${pos >= 0 ? "on" : ""}`} onClick={() => toggleNine(i)}>
-                              {pos >= 0 && <span className="ninechip-n">{pos + 1}</span>}{nine.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  {ninesRaw && ninesRaw.length >= 2 && <NineChips nines={ninesRaw} pick={ninePick} onToggle={toggleNine} />}
                   {scanned && <p className="hint left warn">Scanned — tap a tee name to use it, and double-check the numbers (especially the S.I. row).</p>}
                   {siEstimated && !scanned && <p className="hint left warn">Stroke index was estimated — fine-tune below if needed.</p>}
                   {course.length === 18 && !(ninesRaw && ninesRaw.length) && (
@@ -1218,25 +1069,6 @@ export default function Home() {
                 </>
               ) : (() => {
                 const snap = viewRound;
-                const res = roundResult(snap);
-                const useHcp = snap.handicapMode !== "gross";
-                const course = snap.course || [];
-                const labeled = course.some((h: any) => h.nine);
-                let chunks: { label: string; holes: any[] }[] = [];
-                if (labeled) {
-                  let s = 0; for (let i = 1; i <= course.length; i++) { if (i === course.length || course[i].nine !== course[s].nine) { chunks.push({ label: course[s].nine || "", holes: course.slice(s, i) }); s = i; } }
-                } else { for (let i = 0; i < course.length; i += 9) chunks.push({ label: course.length <= 9 ? "Out" : ["Out", "In", "Third"][i / 9] || "", holes: course.slice(i, i + 9) }); }
-                const sumSc = (pid: string, hs: any[]) => hs.reduce((t, h) => t + ((snap.scores[pid] || {})[h.num] || 0), 0);
-                const rstats = snap.stats || {};
-                const anyStats = snap.players.some((p: any) => Object.keys(rstats[p.id] || {}).length);
-                const pStat = (pid: string) => {
-                  const st = rstats[pid] || {}; let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, pt = 0, ph = 0;
-                  for (const h of course) { const cl = st[h.num] || {}; const sc = (snap.scores[pid] || {})[h.num];
-                    if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
-                    if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= h.par - 2) girC++; }
-                    if (cl.putts != null) { pt += cl.putts; ph++; } }
-                  return { fwHit, fwAtt, girC, girElig, pt, ph };
-                };
                 return (
                   <>
                     <div className="rounds-head">
@@ -1246,65 +1078,8 @@ export default function Home() {
                     </div>
                     <p className="hint left">{snap.courseName || "Course"} · {new Date(snap.savedAt).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>
 
-                    {res && (
-                      <div className="rd-board">
-                        {res.st.map((s: any, i: number) => (
-                          <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
-                            <span className="rd-rank">{i + 1}</span>
-                            <span className="rd-name">{s.name}</span>
-                            <span className="rd-score">{s.gross || "–"}{useHcp ? <em> ({fmtToPar(s.toParNet)})</em> : <em> ({fmtToPar(s.toParGross)})</em>}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="rd-cards">
-                      {chunks.map((c, ci) => (
-                        <div className="rd-chunk" key={ci}>
-                          {c.label && <div className="rd-ninelabel">{c.label}</div>}
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead>
-                                <tr><th>Hole</th>{c.holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">Tot</th></tr>
-                                <tr className="rd-par"><th>Par</th>{c.holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{c.holes.reduce((t, h) => t + h.par, 0)}</th></tr>
-                              </thead>
-                              <tbody>
-                                {snap.players.map((p: any) => (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    {c.holes.map((h) => <td key={h.num}>{(snap.scores[p.id] || {})[h.num] || "·"}</td>)}
-                                    <td className="tot">{sumSc(p.id, c.holes) || "–"}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {anyStats && (
-                      <div className="rd-cards">
-                        <div className="rd-chunk">
-                          <div className="rd-ninelabel">Stats</div>
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead><tr><th>Player</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-                              <tbody>
-                                {snap.players.map((p: any) => { const s = pStat(p.id); return (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                                    <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                                    <td className="tot">{s.ph ? s.pt : "–"}</td>
-                                  </tr>
-                                ); })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    {/* One authoritative read-only history card (shared with History) — no duplicate grid here. */}
+                    <RoundSnapshot snap={snap} />
 
                     <button className="ghostbtn" onClick={() => { localStorage.removeItem(`gs:ended:${snap.code}`); location.hash = `#/r/${snap.code}`; }}>Open round</button>
                   </>

@@ -21,6 +21,7 @@ npx esbuild src/lib/scorecardImport.ts --bundle --format=esm --outfile=scimport_
 npx esbuild src/lib/history.ts      --bundle --format=esm --outfile=hist_bundle.mjs >/dev/null 2>&1 && echo "  hist_bundle ok"
 npx esbuild src/lib/handicap.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=hcp_bundle.mjs >/dev/null 2>&1 && echo "  hcp_bundle ok"
 npx esbuild src/lib/highlights.ts    --bundle --format=esm --outfile=highlights_bundle.mjs >/dev/null 2>&1 && echo "  highlights_bundle ok"
+npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle.mjs >/dev/null 2>&1 && echo "  pace_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -90,6 +91,11 @@ run "package B1 D-closure (D02/D04)" "node" worker/b1_dclosure_test.mjs
 run "package B2 scoring correctness" "node" worker/b2_scoring_correctness_test.mjs
 run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
+run "unit display propagation"      "node" worker/unit_display_test.mjs
+run "shared hole logic + eligibility" "node" worker/format_parity_test.mjs
+run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
+run "useGps lifecycle"              "node" worker/gps_lifecycle_test.mjs
+run "shot tracking (shared)"          "node" worker/shot_tracking_test.mjs
 run "package B3 handicap (9-hole)" "node" worker/b3_handicap_test.mjs
 run "package B3 course integrity"  "node" worker/b3_integrity_test.mjs
 run "package B4 hole nav + QA/QC"  "node" worker/b4_holenav_test.mjs
@@ -99,6 +105,10 @@ run "package B5 scorecard import"  "node" worker/b5_import_test.mjs
 run "package B5 personal bests"    "node" worker/b5_highlights_test.mjs
 run "hole merge"                   "node" worker/hole_merge_test.mjs
 run "x-screen consistency (hcp)"   "node" worker/xscreen_consistency_test.mjs
+run "P5 pace intelligence (unit)"   "node" worker/p5_pace_test.mjs
+run "P5 pace/ranger worker routes"  "node" worker/p5_ranger_test.mjs
+run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
+run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

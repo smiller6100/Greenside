@@ -21,11 +21,30 @@ export default function Profile() {
   const [section, setSection] = useState<Section>("");
   // Handicap destination — reads the ONE authoritative shared service (same estimate as Stats / everyday
   // golf) and the account-synced entered seed. No independent recompute, no raw-storage seed writes.
-  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded } = useHandicap("prod");
+  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, removeSeed } = useHandicap("prod");
   const [seedInput, setSeedInput] = useState("");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedErr, setSeedErr] = useState("");
   const [seedBusy, setSeedBusy] = useState(false);
+  const [confirmRemoveSeed, setConfirmRemoveSeed] = useState(false);
+  const doRemoveSeed = async () => {
+    setSeedBusy(true); setSeedErr("");
+    const result = await removeSeed();
+    setSeedBusy(false);
+    if (result === "failed") {
+      // The deletion intent couldn't be persisted — the seed is NOT removed. Keep the editor open and say so.
+      setSeedErr("Couldn't remove your starting index — please try again.");
+      return;
+    }
+    if (result === "superseded") {
+      // A newer starting index was set on another device; it was kept, so nothing was removed here.
+      setConfirmRemoveSeed(false); setEditingSeed(false);
+      setSeedErr("A newer starting index was set on another device, so it was kept.");
+      return;
+    }
+    setConfirmRemoveSeed(false); setEditingSeed(false);
+    if (result === "pending") setSeedErr("Removed on this device — will sync when back online.");
+  };
   // Golf preferences destination: the distance unit used for My Bag (gs:bagunit) via the shared prefs store.
   const [unit, setUnit] = useState<"yd" | "m">(() => getDistUnit());
   const [appr, setAppr] = useState<Appearance>(() => getAppearance());
@@ -234,8 +253,17 @@ export default function Profile() {
                     <button className="primary pf-codebtn" disabled={seedBusy} onClick={saveSeed}>Save</button>
                     <button className="pf-codebtn" onClick={() => { setEditingSeed(false); setSeedErr(""); }}>Cancel</button>
                   </div>
+                ) : confirmRemoveSeed ? (
+                  <div className="pf-coderow">
+                    <span className="hint" style={{ flex: 1, margin: 0 }}>Remove your starting index?</span>
+                    <button className="primary pf-codebtn" disabled={seedBusy} onClick={doRemoveSeed}>Remove</button>
+                    <button className="pf-codebtn" onClick={() => setConfirmRemoveSeed(false)}>Keep</button>
+                  </div>
                 ) : (
-                  <button className="primary pf-codebtn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setSeedErr(""); setEditingSeed(true); }}>{seed ? "Update index" : "Enter your index"}</button>
+                  <div className="pf-coderow">
+                    <button className="primary pf-codebtn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setSeedErr(""); setEditingSeed(true); }}>{seed ? "Update index" : "Enter your index"}</button>
+                    {seed && <button className="pf-codebtn" onClick={() => { setSeedErr(""); setConfirmRemoveSeed(true); }}>Remove</button>}
+                  </div>
                 )}
                 <p className="hint" style={{ margin: "6px 0 0" }}>Seeds net scoring until you’ve logged enough rounds. Supports plus handicaps (e.g. +2.1).</p>
                 {seedErr && <p className="hint" style={{ margin: "4px 0 0", color: "var(--danger, #b00020)" }}>{seedErr}</p>}

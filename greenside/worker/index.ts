@@ -1754,9 +1754,10 @@ export default {
       return new Response(r.body, { status: r.status });
     }
     // Package A — set the entered handicap seed (follows the account across devices).
-    if (path === "/api/account/hcp" && request.method === "PUT") {
+    if (path === "/api/account/hcp" && (request.method === "PUT" || request.method === "DELETE")) {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
-      const r = await a.stub.fetch("https://do/hcp", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: await request.text() });
+      // Forward the query string (e.g. ?rev=<n> on DELETE) so the DO can do a compare-and-delete.
+      const r = await a.stub.fetch("https://do/hcp" + (new URL(request.url).search || ""), { method: request.method, headers: { "x-secret": a.secret, "content-type": "application/json" }, body: request.method === "DELETE" ? undefined : await request.text() });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/cup" && (request.method === "PUT" || request.method === "DELETE")) {
@@ -2542,11 +2543,13 @@ export default {
               if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
             }
           } catch { /* */ }
-          return { code: e.code, name: e.name, outing: true, env: e.env, state: st, positions };
+          // P5 — the scheduled start (org event index) rides along so pace is computed against the real tee
+          // time; absent ⇒ the client reports pace as unknown rather than inventing one.
+          return { code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, state: st, positions };
         } catch { return null; }
       }));
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.
@@ -2675,7 +2678,7 @@ export default {
     // NOTE: there is deliberately no public "event-add" route. An org's event index is written only by
     // the server-side outing-create flow (which sets the round's authoritative orgId first), so a client
     // can never inject a false ownership association. Board/outing reads also re-check state.orgId.
-    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|reset)$/);
+    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|reset|ranger|pace-settings)$/);
     if (om) {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
@@ -2699,29 +2702,52 @@ export default {
         const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id }) });
         return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
       }
-      // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset
+      // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset | ranger | pace-settings
+      // (P5 ranger/pace-settings: the Org DO enforces runBoard / manageEvents for the live actor role.)
       const r = await orgFwd(orgId, "/" + action, a.id, b);
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
 
-    // ---- Leagues (standing competitions, season standings) ----
+    // ---- Leagues (P4: seasons, weekly events, roster/flights/subs, standings) ----
+    // Permissions are enforced by the League DO itself (admin secret / member token headers are forwarded as-is).
     if (path === "/api/league/create" && request.method === "POST") {
+      const rl = await rateLimited(env, [{ key: "league-create:ip:" + clientIp(request), windowMs: 3600000, max: 30 }]);
+      if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret }) });
+      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod" }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin)$/);
     if (lm) {
-      const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1]));
+      const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
-      if ((action === "standings" || action === "info") && request.method === "GET") {
-        const r = await stub.fetch(`https://do/${action}`);
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "" };
+      const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
+        return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
       }
-      if ((action === "join" || action === "submit") && request.method === "POST") {
-        const r = await stub.fetch(`https://do/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: await request.text() });
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      if (action === "join" && request.method === "POST") {
+        const rl = await rateLimited(env, [{ key: "league-join:ip:" + clientIp(request), windowMs: 600000, max: 40 }]);
+        if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+        const b = await request.json<any>().catch(() => ({}));
+        const acct = await accountAuth(env, request); // an account id is trusted ONLY when its secret verifies
+        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, accountId: acct?.id || null }) }));
+      }
+      if (action === "admin" && request.method === "POST") {
+        return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
+      }
+      if (action === "submit" && request.method === "POST") {
+        // Results are computed from the round's AUTHORITATIVE state (its GolfRound DO) — never from client totals.
+        const b = await request.json<any>().catch(() => ({}));
+        const roundCode = String(b.roundCode || "").toUpperCase();
+        if (!/^[A-Z0-9]{3,12}$/.test(roundCode)) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 400 });
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/state");
+        if (rr.status === 410) return Response.json({ ok: false, error: "retired", message: "That round has been retired." }, { status: 410 });
+        const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
+        if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        return pass(await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null }) }));
       }
     }
 

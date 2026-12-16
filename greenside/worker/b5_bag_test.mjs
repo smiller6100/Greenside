@@ -2,7 +2,7 @@
 // and the UI are exercised in the browser suite; here we verify the deterministic core ChatGPT emphasized:
 // concurrent-device merge (removals not resurrected), the recommendation at normal/extreme distances, and
 // plays-like adjustments that are never fabricated.
-import { mergeBags } from "../bag_bundle.mjs";
+import { mergeBags, validateClubDraft, parseDistanceToYards } from "../bag_bundle.mjs";
 import { recommendClub, playsLikeYds, shotDisplacementYds } from "../clubrec_bundle.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const alive = (c) => !c.removedAt || (c.updatedAt || 0) > c.removedAt;
@@ -63,6 +63,49 @@ ok(recommendClub([{ id: "x", type: "iron", name: "7i", carry: null, order: 1, up
 { ok(playsLikeYds(150, { windMph: 20, windDeg: 0, shotBearing: 0 }).yds > 150, "playslike: headwind plays longer"); ok(playsLikeYds(150, { windMph: 20, windDeg: 180, shotBearing: 0 }).yds < 150, "playslike: tailwind plays shorter"); }
 // 14) Shot displacement (measured, not carry).
 { const d = shotDisplacementYds([43.178, -88.145], [43.180, -88.145]); ok(d > 230 && d < 260, `displacement: ~0.002 deg lat ~= 243 yds (got ${d})`); }
+
+// 15) My Bag drag/edit — ORDER has its own merge clock (orderAt); a reorder never touches the content clock.
+{
+  // A newer reorder on device A wins the order, while a newer CONTENT edit on device B wins the content.
+  const a = [{ id: "7i", type: "iron", name: "7 iron", carry: 150, order: 1, orderAt: 500, updatedAt: 100 }];
+  const b = [{ id: "7i", type: "iron", name: "7 iron (blade)", carry: 152, order: 6, updatedAt: 300 }];
+  const m = mergeBags(a, b)[0], m2 = mergeBags(b, a)[0];
+  ok(m.order === 1 && m.name === "7 iron (blade)" && m.carry === 152, `merge: newer reorder + newer edit both survive (${JSON.stringify(m)})`);
+  ok(m2.order === 1 && m2.name === "7 iron (blade)", "merge: field-group result is order-independent");
+}
+{
+  // A stale device that REORDERED a club after it was removed elsewhere must not resurrect it.
+  const removed = [{ id: "sw", type: "wedge", name: "Sand wedge", order: 6, updatedAt: 100, removedAt: 300 }];
+  const staleReorder = [{ id: "sw", type: "wedge", name: "Sand wedge", order: 2, orderAt: 400, updatedAt: 100 }];
+  ok(!alive(mergeBags(removed, staleReorder)[0]) && !alive(mergeBags(staleReorder, removed)[0]), "merge: a stale reorder never resurrects a removed club");
+  // ...but an EDIT made after the removal is a deliberate re-add and wins (unchanged semantics).
+  const staleEdit = [{ id: "sw", type: "wedge", name: "Sand wedge", carry: 90, order: 6, updatedAt: 400 }];
+  ok(alive(mergeBags(removed, staleEdit)[0]), "merge: an edit newer than the tombstone keeps the club");
+}
+{
+  // Legacy records (no orderAt) fall back to updatedAt for the order clock.
+  const old = [{ id: "x", type: "iron", name: "5i", order: 3, updatedAt: 200 }];
+  const older = [{ id: "x", type: "iron", name: "5i", order: 9, updatedAt: 100 }];
+  ok(mergeBags(older, old)[0].order === 3, "merge: legacy records without orderAt still converge on the newest order");
+}
+// 16) Shared add/edit form validation.
+{
+  const D = (o) => ({ name: "7 iron", type: "iron", brand: "", model: "", loft: "", carry: "", total: "", ...o });
+  ok(validateClubDraft(D({}), "yd").ok, "validate: a name alone is enough");
+  ok(!validateClubDraft(D({ name: "   " }), "yd").ok, "validate: name is required (whitespace-only rejected)");
+  ok(validateClubDraft(D({ name: "  7   iron " }), "yd").value.name === "7 iron", "validate: name is trimmed + collapsed");
+  ok(!validateClubDraft(D({ name: "x".repeat(41) }), "yd").ok, "validate: name length capped (40)");
+  ok(!validateClubDraft(D({ loft: "91" }), "yd").ok && !validateClubDraft(D({ loft: "-1" }), "yd").ok && !validateClubDraft(D({ loft: "abc" }), "yd").ok, "validate: loft must be 0-90");
+  ok(validateClubDraft(D({ loft: "0" }), "yd").ok && validateClubDraft(D({ loft: "90" }), "yd").ok && validateClubDraft(D({ loft: "10.5" }), "yd").value.loft === 10.5, "validate: loft bounds inclusive, decimals kept");
+  ok(!validateClubDraft(D({ carry: "0" }), "yd").ok && !validateClubDraft(D({ carry: "-5" }), "yd").ok && !validateClubDraft(D({ carry: "12x" }), "yd").ok, "validate: carry must be a positive number");
+  ok(!validateClubDraft(D({ carry: "401" }), "yd").ok && validateClubDraft(D({ carry: "400" }), "yd").ok, "validate: carry sanity cap 400 yds");
+  ok(!validateClubDraft(D({ total: "451" }), "yd").ok, "validate: total sanity cap 450 yds");
+  ok(validateClubDraft(D({ carry: "140" }), "m").value.carry === 153, "validate: meters converted to stored yards (140 m -> 153 yds)");
+  ok(!validateClubDraft(D({ carry: "380" }), "m").ok, "validate: sanity cap applies after unit conversion (380 m > 400 yds)");
+  ok(parseDistanceToYards("", "yd") === null && Number.isNaN(parseDistanceToYards("1e3", "yd")), "validate: blank -> null, exotic numerals rejected");
+  const v = validateClubDraft(D({ brand: " Titleist ", model: "T100", total: "158" }), "yd").value;
+  ok(v.brand === "Titleist" && v.model === "T100" && v.total === 158 && v.carry === null, "validate: brand/model trimmed; blank carry stays null");
+}
 
 console.log(`Package B B-5 my bag + club rec: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

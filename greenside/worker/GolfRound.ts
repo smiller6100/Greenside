@@ -97,7 +97,7 @@ export class GolfRound implements DurableObject {
         // A.3 Phase 3 — new OUTINGS default to a scramble (team) format; staff can switch to best ball or
         // individual. Casual/cup rounds are never defaulted to a team mode.
         const teamMode = rest.outing ? (rest.teamMode ?? "scramble") : (rest.teamMode ?? null);
-        await this.ctx.storage.put("state", { ...rest, formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, wolf: {}, createdAt: Date.now() });
+        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -1512,6 +1512,10 @@ export class GolfRound implements DurableObject {
 
     const state = await this.ctx.storage.get<any>("state");
     if (!state) return;
+    // An org outing created without a roster has no `players` array; normalize so self-join/claim paths work
+    // instead of throwing on `state.players.length` (found by the P5 pace test seed).
+    if (!Array.isArray(state.players)) state.players = [];
+    if (!state.scores || typeof state.scores !== "object") state.scores = {};
     // Coordinator authorization, resolved once. Org-owned rounds fail CLOSED — a valid coordinator
     // token is REQUIRED (and org outings never distribute one to staff, so client coordinator actions
     // on an org outing are refused; management stays on the org-permission layer). Independent/casual

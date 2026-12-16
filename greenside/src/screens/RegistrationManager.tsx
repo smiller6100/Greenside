@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
+import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 
 // Stage A.2c/A.2d — staff registration management panel (A.2d-review hardening F4/F5/F6). Rendered in
 // the outing detail, bound to the deep-link orgId/code. Responsive for phone/tablet/desktop.
@@ -41,6 +42,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [editG, setEditG] = useState<{ regId: string; g: Golfer } | null>(null);
+  const [addTo, setAddTo] = useState<Reg | null>(null); // R-SHARED-2 — team registration receiving golfers
   const [copied, setCopied] = useState(false);
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
@@ -50,7 +52,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => { if (mountedRef.current) setMsg(null); }, 2400); };
   // F4 — clear everything sensitive on an authorization loss or identity change.
-  const clearPrivileged = useCallback(() => { setRoster([]); setCounts({ registered: 0, waitlisted: 0, cancelled: 0, checkedIn: 0, total: 0 }); setTotal(0); setRegLink(null); setEditG(null); setShowWalkin(false); setImportPreview(null); setShowSettings(false); setCanManage(false); setCanContact(false); setCanBoard(false); }, []);
+  const clearPrivileged = useCallback(() => { setRoster([]); setCounts({ registered: 0, waitlisted: 0, cancelled: 0, checkedIn: 0, total: 0 }); setTotal(0); setRegLink(null); setEditG(null); setAddTo(null); setShowWalkin(false); setImportPreview(null); setShowSettings(false); setCanManage(false); setCanContact(false); setCanBoard(false); }, []);
   const stale = (my: number) => !mountedRef.current || my !== seqRef.current || (getAccount()?.id || "") !== acctRef.current;
 
   const load = useCallback(async () => {
@@ -241,7 +243,7 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
                   {canManage && r.kind === "team" && r.golfers.length > 1 && <button className="rm-ic sm" aria-label={`Remove ${g.name}`} title="Remove golfer" onClick={() => act({ action: "removeGolfer", golferId: g.id })}><X size={13} /></button>}
                 </div>
               ))}
-              {canManage && r.kind === "team" && r.golfers.length < cfg.teamSize && r.status !== "cancelled" && <button className="rm-addg" onClick={() => setEditG({ regId: r.id, g: { id: "", name: "", email: "", phone: "", checkin: "none" } })}><Plus size={13} /> Add golfer</button>}
+              {canManage && r.kind === "team" && r.golfers.length < cfg.teamSize && r.status !== "cancelled" && <button className="rm-addg" onClick={() => setAddTo(r)}><Plus size={13} /> Add golfer</button>}
             </div>
           </div>
         ))}
@@ -258,7 +260,21 @@ export default function RegistrationManager({ orgId, code }: { orgId: string; co
       {canManage && counts.total > 0 && <button className="rm-purge" onClick={async () => { if (confirm("Remove all stored email/phone for this outing? Names and history stay.")) { const d = await act({ action: "purgeContact" }); if (d.ok) flash("Contact data purged."); } }}>Purge contact data</button>}
       </>)}
 
-      {showWalkin && <WalkinModal cfg={cfg} busy={busy} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act({ ...body, opId: "walk_" + Date.now() }); if (d.ok) { setShowWalkin(false); flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); } }} />}
+      <WalkinPicker open={showWalkin} cfg={cfg} onClose={() => setShowWalkin(false)} onSave={async (body) => { const d = await act({ ...body, opId: "walk_" + Date.now() }); if (d.ok) { flash(d.status === "waitlisted" ? "Added to the waitlist (event is full)." : "Walk-in added."); return true; } return labelErr(d.error || d.reason || ""); }} />
+      <AddGolfers open={!!addTo} onClose={() => setAddTo(null)} title={addTo ? `Add to ${addTo.teamName || "group"}` : "Add golfers"}
+        friends={[]} recent={[]} signedIn={false} lookup={false} existingKeys={new Set((addTo?.golfers || []).map((g) => nameKey(g.name)))}
+        maxAdd={addTo ? Math.max(0, cfg.teamSize - addTo.golfers.length) : 0} fields={{ email: cfg.collectEmail, phone: cfg.collectPhone }}
+        nameMax={60} fullNote="That fills this group." onConfirm={async (picks) => {
+          // One server call per golfer (the existing addGolfer contract); stop at the first refusal.
+          let n = 0;
+          for (const p of picks) {
+            const d = await act({ action: "addGolfer", regId: addTo!.id, name: p.name, email: p.email || null, phone: p.phone || null });
+            if (!d.ok) { if (n) { flash(`Added ${n} of ${picks.length} — ${labelErr(d.error || d.reason || "")}`); return true; } return labelErr(d.error || d.reason || ""); }
+            n++;
+          }
+          flash(n === 1 ? "Golfer added." : `${n} golfers added.`);
+          return true;
+        }} />
       {editG && <GolferModal entry={editG} busy={busy} onClose={() => setEditG(null)} onSave={async (body) => { const d = await act(body); if (d.ok || d.changed) setEditG(null); }} />}
       {importPreview && <ImportModal data={importPreview} busy={busy} onClose={() => setImportPreview(null)} onCommit={commitImport} onTemplate={downloadTemplate} />}
     </div>
@@ -283,26 +299,28 @@ function SettingsPanel({ cfg, onPatch }: { cfg: Cfg; onPatch: (p: any) => void }
   );
 }
 
-function WalkinModal({ cfg, busy, onClose, onSave }: { cfg: Cfg; busy: boolean; onClose: () => void; onSave: (b: any) => void }) {
+// R-SHARED-2 — a staff walk-in uses the SAME shared Add Golfers picker as everyday golf; the registration
+// rules ride on it: Individual vs Group (and the group's name) in the picker's top slot, per-golfer email
+// and phone per the outing's collection policy, and the group-size limit. Names only — registration rows
+// link to a golfer's account through the golfer's own claim/invite flow, never by staff lookup, so the
+// @username lookup and the staffer's personal friends are not offered here.
+function WalkinPicker({ open, cfg, onClose, onSave }: { open: boolean; cfg: Cfg; onClose: () => void; onSave: (b: any) => Promise<boolean | string> }) {
   const [kind, setKind] = useState<"individual" | "team">(cfg.mode === "team" ? "team" : "individual");
   const [teamName, setTeamName] = useState("");
-  const [golfers, setGolfers] = useState([{ name: "", email: "", phone: "" }]);
-  const max = kind === "individual" ? 1 : cfg.teamSize;
+  useEffect(() => { if (open) { setKind(cfg.mode === "team" ? "team" : "individual"); setTeamName(""); } }, [open, cfg.mode]);
+  const top = (cfg.mode === "both" || kind === "team") ? (
+    <div className="ag-top">
+      {cfg.mode === "both" && <div className="rm-kind2"><button className={kind === "individual" ? "on" : ""} aria-pressed={kind === "individual"} onClick={() => setKind("individual")}>Individual</button><button className={kind === "team" ? "on" : ""} aria-pressed={kind === "team"} onClick={() => setKind("team")}>Group</button></div>}
+      {kind === "team" && <input className="rm-in" placeholder="Group name (optional)" aria-label="Group name" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} />}
+    </div>
+  ) : null;
   return (
-    <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>Add a walk-in</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
-      {cfg.mode === "both" && <div className="rm-kind2"><button className={kind === "individual" ? "on" : ""} onClick={() => { setKind("individual"); setGolfers((g) => g.slice(0, 1)); }}>Individual</button><button className={kind === "team" ? "on" : ""} onClick={() => setKind("team")}>Group</button></div>}
-      {kind === "team" && <input className="rm-in" placeholder="Group name (optional)" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={60} />}
-      {golfers.slice(0, max).map((g, i) => (
-        <div className="rm-wg" key={i}>
-          <input className="rm-in" placeholder={`Name${kind === "team" ? " " + (i + 1) : ""}`} value={g.name} maxLength={60} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
-          {cfg.collectEmail !== "off" && <input className="rm-in" placeholder="Email" value={g.email} maxLength={120} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />}
-          {cfg.collectPhone !== "off" && <input className="rm-in" placeholder="Phone" value={g.phone} maxLength={24} onChange={(e) => setGolfers(golfers.map((x, j) => j === i ? { ...x, phone: e.target.value } : x))} />}
-        </div>
-      ))}
-      {kind === "team" && golfers.length < max && <button className="rm-ghost sm" onClick={() => setGolfers([...golfers, { name: "", email: "", phone: "" }])}><Plus size={13} /> Add golfer</button>}
-      <button className="rm-primary" disabled={busy} onClick={() => { const gs = (kind === "individual" ? golfers.slice(0, 1) : golfers).map((g) => ({ name: g.name.trim(), email: g.email.trim() || undefined, phone: g.phone.trim() || undefined })).filter((g) => g.name); if (gs.length) onSave({ action: "create", kind, teamName: teamName.trim() || null, golfers: gs }); }}>Add</button>
-    </div></div>
+    <AddGolfers open={open} onClose={onClose} title="Add a walk-in" top={top} nameMax={60}
+      friends={[]} recent={[]} signedIn={false} lookup={false} existingKeys={new Set()}
+      maxAdd={kind === "individual" ? 1 : cfg.teamSize} fields={{ email: cfg.collectEmail, phone: cfg.collectPhone }}
+      fullNote={kind === "individual" ? "An individual entry is one golfer — choose Group for more." : `A group is up to ${cfg.teamSize} golfers.`}
+      onConfirm={(picks: PickedGolfer[]) => onSave({ action: "create", kind, teamName: kind === "team" ? (teamName.trim() || null) : null,
+        golfers: picks.map((g) => ({ name: g.name.trim().slice(0, 60), email: g.email || undefined, phone: g.phone || undefined })) })} />
   );
 }
 

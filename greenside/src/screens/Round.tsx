@@ -9,10 +9,15 @@ import ScorePad from "../components/ScorePad";
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
 import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav";
-import { chooseMode, watchOptions, accuracyState, adoptFix, isValidFix, distanceMode, distanceModeLabel, type WatchMode } from "../lib/gpsPolicy";
+import { distanceModeLabel } from "../lib/gpsPolicy";
+import { useGps } from "../lib/useGps";
 import { pushRound, getAccount } from "../lib/account";
-import { getBag } from "../lib/bag";
-import { getLeagues, submitToLeague } from "../lib/leagues";
+import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
+import { useShotTracking, validateFixForShot, type ClubRef } from "../lib/useShotTracking";
+import ShotTracker from "../components/ShotTracker";
+import Scorecard, { ScorecardStats } from "../components/Scorecard";
+import { dispDist, dispUnit } from "../lib/prefs";
+import { getLeagues, submitRoundToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -71,10 +76,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
-  // Shot tracking (device-local, personal): { holeNum: [{club, lat, lng, ts, dist}] }
-  const [shots, setShots] = useState<Record<number, any[]>>(() => { try { return JSON.parse(localStorage.getItem(`gs:shots:${code}`) || "{}"); } catch { return {}; } });
-  const [club, setClub] = useState("Dr");
-  const [shotsOpen, setShotsOpen] = useState(false);
+  // Shot tracking (device-local, personal) — ONE shared implementation (useShotTracking). Keyed by IDENTITY
+  // (account if signed in, else this round's player) + round, so another golfer on the same device never
+  // inherits these shots; the old round-only key is migrated once.
+  const shotIdentity = getAccount()?.id || me || "guest";
+  const shotTrack = useShotTracking(`gs:shots:${code}:${shotIdentity}`);
+  const shots = shotTrack.shots;
+  const shotsOpen = shotTrack.open;
+  const setShotsOpen = shotTrack.setOpen;
+  const [shotMsg, setShotMsg] = useState("");
+  // Shot-tracking club selection by STABLE ref (id + name) so duplicate display names select correctly.
+  const [selShot, setSelShot] = useState<ClubRef>({ name: "Dr" });
   const [contestVal, setContestVal] = useState("");
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
@@ -165,29 +177,20 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
-  const submitLeague = async (code: string) => {
-    const net = computeStandings(state, "net").filter((s: any) => s.thru > 0);
-    const entries = net.map((s: any) => ({ name: s.name, netToPar: s.toParNet, gross: s.gross }));
-    if (!entries.length) { setLeagueMsg("No scores to submit yet."); return; }
+  const submitLeague = async (leagueCode: string) => {
+    if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
     setLeagueMsg("Submitting…");
-    const matched = await submitToLeague(code, code, Date.now(), entries);
-    setLeagueMsg(matched >= 0 ? `Submitted — ${matched} member${matched === 1 ? "" : "s"} matched by name.` : "Couldn't submit. Try again.");
-    setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 1800);
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
+    setLeagueMsg(res.message);
+    if (res.ok) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600);
   };
-  const saveShots = (s: Record<number, any[]>) => { try { localStorage.setItem(`gs:shots:${code}`, JSON.stringify(s)); } catch { /* */ } };
+  // Thin wrappers over the shared hook. The fix is re-validated at record time (coords/accuracy/timestamp);
+  // the shot stores the STABLE club id + a name snapshot so attribution survives a later rename/edit.
   const markShot = (teePos: number[] | null) => {
-    if (!gps) return;
-    const list = shots[holeNumRef.current] || [];
-    const prev = list.length ? [list[list.length - 1].lat, list[list.length - 1].lng] : teePos;
-    const dist = prev ? toYds(havM(prev, [gps.lat, gps.lng])) : null;
-    const next = { ...shots, [holeNumRef.current]: [...list, { club, lat: gps.lat, lng: gps.lng, ts: Date.now(), dist }] };
-    setShots(next); saveShots(next);
+    const r = shotTrack.mark(holeNumRef.current, selShot, gps, teePos); // stable ClubRef, no name lookup
+    setShotMsg(r.ok ? "" : r.reason);
   };
-  const undoShot = (h: number) => {
-    const list = shots[h] || []; if (!list.length) return;
-    const next = { ...shots, [h]: list.slice(0, -1) };
-    setShots(next); saveShots(next);
-  };
+  const undoShot = (h: number) => { const r = shotTrack.undo(h); setShotMsg(r.ok ? "" : r.reason); };
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
@@ -252,91 +255,44 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // `nomap` flag (query or hash) forces the diagram + ScorePad entry layer — a deterministic, testable
   // presentation of the SAME scoring controls that does NOT replace the satellite experience for real users.
   const [satView, setSatView] = useState(() => { try { return !(location.search + location.hash).includes("nomap"); } catch { return true; } });
-  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number; ts?: number } | null>(null);
-  const [gpsErr, setGpsErr] = useState("");
   const [share, setShare] = useState(false);
-  const watchId = useRef<number | null>(null);
   const shareRef = useRef(false);
   const lastSent = useRef(0);
   const holeNumRef = useRef(1); // current hole #, read by the GPS ping (kept fresh each render)
-  // B-4 — the golfer's intent to see distances (separate from the latest fix in `gps`), so the watch can
-  // run in low-power "ambient" mode when the map isn't the focus, or pause when the app is backgrounded.
-  const [gpsOn, setGpsOn] = useState(false);
-  const [appVisible, setAppVisible] = useState(() => { try { return document.visibilityState !== "hidden"; } catch { return true; } });
-  const curMode = useRef<WatchMode>("paused");       // the mode the live watch is running in
-  const lastFix = useRef<{ lat: number; lng: number; accM: number; ts: number } | null>(null); // weak-signal guard + freshness
-  useEffect(() => {
-    const onVis = () => setAppVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-  const stopWatch = () => {
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null; curMode.current = "paused";
-  };
-  // Run a single watch in `mode`, restarting it only when the accuracy tier actually changes (so we don't
-  // thrash the sensor). The success handler applies the weak-signal guard before adopting a fix, so
-  // distances don't jump under tree cover; errors are shown but keep the last good fix.
-  const runWatch = (mode: WatchMode) => {
-    if (mode === "paused") { stopWatch(); return; }
-    if (!("geolocation" in navigator)) { setGpsErr("Location isn't available on this device."); return; }
-    const tierChanged = curMode.current === "paused" ||
-      watchOptions(curMode.current).enableHighAccuracy !== watchOptions(mode).enableHighAccuracy;
-    if (watchId.current != null && !tierChanged) { curMode.current = mode; return; }
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    if (curMode.current === "paused") setGpsErr("locating");
-    curMode.current = mode;
-    watchId.current = navigator.geolocation.watchPosition(
-      (p) => {
-        const accM = p.coords.accuracy;
-        if (!isValidFix(p.coords.latitude, p.coords.longitude, accM)) return; // reject NaN/out-of-range/null-island
-        // Use the actual GPS fix time (GeolocationPosition.timestamp) for the fix, not wall-clock — a cached
-        // fix can be older than "now", and freshness must reflect when the satellite fix was actually taken.
-        const nowTs = Number.isFinite(p.timestamp) ? p.timestamp : Date.now();
-        const movedM = lastFix.current ? havM([lastFix.current.lat, lastFix.current.lng], [p.coords.latitude, p.coords.longitude]) : 0;
-        const ageMs = lastFix.current ? Date.now() - lastFix.current.ts : 0;
-        if (!adoptFix(lastFix.current ? { accM: lastFix.current.accM } : null, { accM }, movedM, ageMs)) return; // reject teleport, but recover after staleness
-        const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: accM, ts: nowTs };
-        lastFix.current = { lat: c.lat, lng: c.lng, accM, ts: nowTs };
-        setGpsErr(""); setGps(c);
-        if (shareRef.current && me) { if (nowTs - lastSent.current > 4000) { lastSent.current = nowTs; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } }
-      },
-      (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stopWatch(); setGpsOn(false); } },
-      watchOptions(mode)
-    );
-  };
-  // Pick the right mode from app state and apply it. High accuracy only while actively measuring (map tab
-  // visible, foregrounded, GPS on); ambient while only sharing; paused otherwise — the core battery win.
-  useEffect(() => {
-    const mapVisible = tab === "score" && scView === "hole" && satView;
-    const mode = chooseMode({ gpsOn, mapVisible, appVisible, sharing: share });
-    if (mode === "paused") { if (!share) { /* keep last fix shown, stop updating */ } stopWatch(); }
-    else runWatch(mode);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gpsOn, share, appVisible, tab, scView, satView]);
-  // Stale-distance tick: re-render periodically while locating so the readout flips to "last-known" when no
-  // fresh fix has arrived (distanceMode is time-based), even though no new GPS callback fired.
-  const [, setGpsTick] = useState(0);
-  useEffect(() => {
-    if (!gpsOn && !share) return;
-    const id = setInterval(() => setGpsTick((t) => t + 1), 10000);
-    return () => clearInterval(id);
-  }, [gpsOn, share]);
+  // R-SHARED-1 — ONE shared GPS lifecycle (see useGps): battery-aware watch (ambient when the map isn't the
+  // focus, paused when backgrounded), validated fixes, original-fix-time freshness, teleport guard, and
+  // time-based stale expiry. Everyday golf additionally BROADCASTS the golfer's position to playing partners
+  // — that stays here via onFix, because who shares a position is a format concern, not the hole experience.
+  const geo = useGps({
+    mapVisible: tab === "score" && scView === "hole" && satView,
+    sharing: share,
+    // Freshness at point of use: only broadcast a CURRENT-quality fix to partners (same rule as shot
+    // recording), so a stale/weak fix is never shared as the golfer's live position.
+    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } },
+  });
+  const gps = geo.gps;
+  // Save-hole (capture) messages share the error channel the GPS control reads, as before — watch errors
+  // come from the shared hook, capture messages from here.
+  const [saveMsg, setSaveMsg] = useState("");
+  const gpsErr = geo.gpsErr || saveMsg;
   const toggleGps = () => {
-    if (gpsOn || gps || watchId.current != null) {
-      stopWatch(); setGps(null); setGpsErr(""); setGpsOn(false); lastFix.current = null;
-      if (shareRef.current && me) sendPosClear(me);
-      shareRef.current = false; setShare(false);
-      return;
-    }
-    setGpsOn(true);
+    const wasActive = geo.gpsOn || !!geo.gps;
+    geo.toggle();
+    if (wasActive) { if (shareRef.current && me) sendPosClear(me); shareRef.current = false; setShare(false); }
   };
   const toggleShare = () => {
     if (share) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); return; }
     shareRef.current = true; setShare(true); lastSent.current = 0;
     if (me) sendShareStart(me); // authorize sharing — server bumps the generation; positions flow once acked
   };
-  useEffect(() => () => { stopWatch(); if (shareRef.current && me) sendPosClear(me); }, []);
+  useEffect(() => () => { if (shareRef.current && me) sendPosClear(me); }, []);
+  // Permission revocation or a GPS shutdown (useGps drops gpsOn) must not leave location sharing active —
+  // otherwise the UI would still read "sharing" with no live fix behind it. Leaving the round unmounts and
+  // clears sharing (above); sharing is scoped to this round's player, so it ends when the round view ends.
+  useEffect(() => {
+    if (!geo.gpsOn && (share || shareRef.current)) { shareRef.current = false; setShare(false); if (me) sendPosClear(me); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geo.gpsOn]);
 
   // B-4 — Course Intelligence seam (device-local, privacy-safe: hole number + timestamp only, no position,
   // no identity). A lightweight log of when the golfer moved to each hole, capped, so future Course
@@ -360,12 +316,20 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // B5 My Bag — the viewer's own clubs + their on/off preference for the hole-view suggestion. Re-read on
   // foreground so edits made in Profile during the round take effect. A competition can disable it via a
   // round rule (noClubAssist); managed-event rule plumbing is NOT built here (that's an authorized phase).
-  const [myBag, setMyBag] = useState(() => getBag());
-  const [clubRecOn, setClubRecOn] = useState(() => { try { return localStorage.getItem("gs:clubrec") !== "off"; } catch { return true; } });
-  useEffect(() => { const on = () => { if (document.visibilityState !== "hidden") setMyBag(getBag()); }; document.addEventListener("visibilitychange", on); return () => document.removeEventListener("visibilitychange", on); }, []);
-  const toggleClubRec = () => setClubRecOn((v) => { const nv = !v; try { localStorage.setItem("gs:clubrec", nv ? "on" : "off"); } catch { /* */ } return nv; });
-  // Default the shot-tracking club to one in the golfer's bag (when configured) rather than the generic "Dr".
-  useEffect(() => { const list = myBag.filter((c) => c.type !== "putter").map((c) => c.name); if (list.length && !list.includes(club)) setClub(list[0]); }, [myBag]);
+  const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
+  // The shot-tracking club list: the golfer's own bag (with stable ids) when configured, else the generic set.
+  const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
+    ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
+    : CLUBS.map((n) => ({ name: n }));
+  // Keep the shot-club selection valid + CURRENT as the bag changes: match by stable id (else name); if the
+  // club was renamed its id still matches, so refresh the selection to the new name; if it's gone, fall back.
+  useEffect(() => {
+    if (!shotClubs.length) return;
+    const cur = shotClubs.find((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
+    if (!cur) setSelShot(shotClubs[0]);
+    else if (cur.id !== selShot.id || cur.name !== selShot.name) setSelShot(cur); // rename: keep id, update name
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myBag]);
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
   // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
   // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
@@ -374,13 +338,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   useEffect(() => {
     const holes = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
     const layoutNums = Array.isArray(state?.course) ? state!.course.map((h: any) => h.num) : undefined;
-    const cand = (gps && holes.length && curHoleNum != null)
+    // Only a CURRENT fix may drive automatic hole progression — a stale/last-known fix must not move the card.
+    const cand = (gps && geo.reliable && holes.length && curHoleNum != null)
       ? suggestAdvance({ pos: [gps.lat, gps.lng], holes, currentNum: curHoleNum, dismissed: dismissedHoles, layoutNums })
       : null;
     const r = confirmRepeat(suggestObs.current, cand);
     suggestObs.current = { candidate: r.candidate, count: r.count };
     setConfirmedSuggestion(r.confirmed ? r.candidate : null);
-  }, [gps, holeMap, curHoleNum, dismissedHoles]);
+  }, [gps, geo.reliable, holeMap, curHoleNum, dismissedHoles]);
 
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
@@ -504,14 +469,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (hmLat == null || hmLng == null) return;
     if (!ends.tee && !ends.green) return;
-    setSavingHole(true);
+    // A GPS-sourced pin may only bank the shared course map from a CURRENT fix (the worker gates accuracy, but
+    // not freshness — a stale but accurate fix would otherwise map the hole from where the golfer used to be).
+    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !geo.reliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
+    setSavingHole(true); setSaveMsg("");
     try {
       const body = { code: (state as any)?.code, lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
       if (d && d.ok) setHmReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
-      else if (d && d.reason === "bad-separation") setGpsErr("Those tee and green pins look too far apart (or too close) — double-check them.");
+      else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
+      else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ }
     setSavingHole(false);
   };
@@ -899,163 +867,93 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { txt: `${r.skins}`, cls: "pts", unit: "skins" };
   };
 
-  // ---- full scorecard grid ----
-  const front = course.filter((h) => h.num <= 9);
-  const back = course.filter((h) => h.num > 9);
-  // Group holes into nines for the scorecard: by nine name when present (27-hole / mix-and-match
-  // courses), otherwise in plain blocks of 9. Supports 9, 18 and 27 hole rounds.
+  // ---- full scorecard: the ONE shared <Scorecard> (R-SHARED-1 P2) ----
+  // Grouping into nines: by nine name when present (27-hole / mix-and-match courses), otherwise blocks of 9.
   const nineChunks = (() => {
     const labeled = course.some((h) => (h as any).nine);
     const fallback = (i: number, len: number) => (len <= 9 ? "Out" : ["Out", "In", "Third"][i] || `Holes ${i * 9 + 1}-${i * 9 + 9}`);
     if (labeled) {
-      const order: string[] = []; const map = new Map<string, typeof course>();
-      course.forEach((h) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(h); });
-      return order.map((k, i) => ({ label: k || fallback(i, course.length), holes: map.get(k)! }));
+      const order: string[] = []; const map = new Map<string, number[]>();
+      course.forEach((h, i) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(i); });
+      return order.map((k, i) => ({ label: k || fallback(i, course.length), idx: map.get(k)! }));
     }
-    const out: { label: string; holes: typeof course }[] = [];
-    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), holes: course.slice(i, i + 9) });
+    const out: { label: string; idx: number[] }[] = [];
+    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), idx: course.slice(i, i + 9).map((_, k) => i + k) });
     return out;
   })();
   const shortLabel = (s: string) => (s === "Out" || s === "In" || s === "Third" ? s : s.replace(/^the\s+/i, "").slice(0, 6));
+  // Contiguous chunks map straight to <Scorecard> nines (course order is preserved; labeled nines are contiguous).
+  const cardNines = nineChunks.map((c) => ({ label: shortLabel(c.label), start: c.idx[0], len: c.idx.length }));
   const sp = (pid: string, n: number) => (state.scores[pid] || {})[n];
   const sumPar = (arr: typeof course) => arr.reduce((s, h) => s + h.par, 0);
   const sumYards = (arr: typeof course) => arr.reduce((s, h) => s + (h.yards || 0), 0);
-  const sumSc = (pid: string, arr: typeof course) => arr.reduce((s, h) => s + (sp(pid, h.num) || 0), 0);
-
-  const nineTable = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="yardrow"><th className="stik">Yds</th>{holes.map((h) => <th key={h.num}>{h.yards || "–"}</th>)}<th className="tot">{sumYards(holes) || "–"}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-        <tr className="sirow"><th className="stik">S.I.</th>{holes.map((h) => <th key={h.num}>{h.si || "–"}</th>)}<th className="tot" /></tr>
-      </thead>
-      <tbody>
-        {state.players.map((p) => (
-          <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-            <th className="stik">{p.name}</th>
-            {holes.map((h) => {
-              const v = sp(p.id, h.num);
-              const pops = useHcp ? strokesOn(p.hcp, h.si) : 0;
-              const cst = cellStatus("score", p.id, h.num, v != null);
-              // 2C — editing is exposed ONLY for an authorized scoring subject (casual: anyone; managed: the
-              // golfer's own cell or a coordinator). Other golfers' scores stay readable, not editable.
-              const canEdit = !state.outing || p.id === me || isAdmin;
-              const attn = cst === "pending" ? "cell-pending" : cst === "conflict" || cst === "rejected" ? "cell-attn" : "";
-              if (!canEdit) return (<td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}>{pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}{v ?? ""}</td>);
-              return (
-                <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}
-                  role="button" tabIndex={0} aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ", not entered"}`}
-                  onClick={() => openEditCell(p.id, h.num)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEditCell(p.id, h.num); } }}>
-                  {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
-                  {v ?? ""}
-                </td>
-              );
-            })}
-            <td className="tot">{sumSc(p.id, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+  const holeNumsAll = course.map((h) => h.num);
+  const parsAll = course.map((h) => h.par);
+  const yardsAll = course.map((h) => h.yards || null);
+  const sisAll = course.map((h) => h.si || null);
+  const cardCaption = (
+    <>
+      {courseName ? <b>{courseName}</b> : <b>{(state.name || "Scorecard").split(" — ")[0]}</b>}
+      {(state as any).teeName ? ` · ${(state as any).teeName} tees` : ""}
+      {sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds` : ""}
+      {` · Par ${sumPar(course)}`}
+    </>
   );
 
-  const FullCard = () => (
-    <div className="cardstack">
-      {((state as any).teeName || sumYards(course) > 0) && (
-        <div className="cardtee">{(state as any).teeName ? `${(state as any).teeName} tees` : "Scorecard"}{sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds · Par ${sumPar(course)}` : ""}</div>
-      )}
-      {nineChunks.map((c, i) => <div key={i}>{nineTable(c.holes, shortLabel(c.label))}</div>)}
-      <table className="nine totals">
-        <thead><tr><th className="stik">Totals</th>{nineChunks.map((c, i) => <th key={i}>{shortLabel(c.label)}</th>)}<th className="tot">Gross</th></tr></thead>
-        <tbody>
-          {state.players.map((p) => (
-            <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-              <th className="stik">{p.name}</th>
-              {nineChunks.map((c, i) => <td key={i}>{sumSc(p.id, c.holes) || "–"}</td>)}
-              <td className="tot grand">{sumSc(p.id, course) || "–"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {(() => {
-        const stats = (state as any).stats || {};
-        const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
-        if (!anyStats) return null;
-        const ps = (pid: string) => {
-          const st = stats[pid] || {};
-          let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
-          for (const h of course) {
-            const cell = st[h.num] || {}; const sc = sp(pid, h.num);
-            if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
-            if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
-            if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
-          }
-          return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
-        };
-        return (
-          <table className="nine statsum">
-            <thead><tr><th className="stik">Stats</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-            <tbody>
-              {state.players.map((p) => { const s = ps(p.id); return (
-                <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-                  <th className="stik">{p.name}</th>
-                  <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                  <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                  <td className="tot">{s.puttsHoles ? s.puttsTot : "–"}</td>
-                </tr>
-              ); })}
-            </tbody>
-          </table>
-        );
-      })()}
-      {nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") && (
-        <p className="foot">{nineChunks.map((c) => c.label).join(" · ")}</p>
-      )}
-      {useHcp && <p className="foot dotlegend"><span className="popdemo"><i /></span> a dot marks a hole where that player gets a handicap stroke</p>}
-    </div>
-  );
+  const FullCard = () => {
+    const stats = (state as any).stats || {};
+    const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
+    const ps = (pid: string) => {
+      const st = stats[pid] || {};
+      let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
+      for (const h of course) {
+        const cell = st[h.num] || {}; const sc = sp(pid, h.num);
+        if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
+        if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
+        if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
+      }
+      return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
+    };
+    return (
+      <div className="cardstack">
+        <Scorecard
+          caption={cardCaption}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines}
+          showNet={useHcp}
+          players={state.players.map((p) => ({
+            key: p.id, name: p.name, isMe: p.id === me,
+            sub: useHcp && p.hcp != null ? `Handicap ${p.hcp}` : undefined,
+            scores: course.map((h) => sp(p.id, h.num) ?? null),
+            pops: course.map((h) => (useHcp ? strokesOn(p.hcp, h.si) : 0)),
+            // 2C — editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
+            // coordinator). Other golfers' scores stay readable, never editable.
+            canEdit: !state.outing || p.id === me || isAdmin,
+            cellStatus: (hi: number) => { const h = course[hi]; const c = cellStatus("score", p.id, h.num, sp(p.id, h.num) != null); return c === "pending" ? "pending" : c === "conflict" || c === "rejected" ? "attn" : undefined; },
+          }))}
+          onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num)}
+          notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
+        />
+        {anyStats && (
+          <ScorecardStats rows={state.players.map((p) => { const s = ps(p.id); return {
+            key: p.id, name: p.name, isMe: p.id === me,
+            fw: s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–", gir: s.girElig ? `${s.girC}/${s.girElig}` : "–", putts: s.puttsHoles ? String(s.puttsTot) : "–",
+          }; })} />
+        )}
+      </div>
+    );
+  };
 
-  // Scramble: one row per foursome (team ball)
+  // Scramble: one row per foursome (team ball) — read-only here; team balls are entered on the hole view.
   const tsp = (g: string, n: number) => (state.teamScores?.[g] || {})[n];
-  const sumTs = (g: string, arr: typeof course) => arr.reduce((s, h) => s + (tsp(g, h.num) || 0), 0);
-  const nineTeam = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-      </thead>
-      <tbody>
-        {groups.map((g) => (
-          <tr key={g} className={g === myGroup ? "meRow" : ""}>
-            <th className="stik">Group {g}</th>
-            {holes.map((h) => { const v = tsp(g, h.num); return <td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""}`}>{v ?? ""}</td>; })}
-            <td className="tot">{sumTs(g, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
   const ScrambleCard = () => (
     <div className="cardstack">
-      {sumYards(course) > 0 && <div className="cardtee">Scramble · Par {sumPar(course)} · one team ball per hole</div>}
-      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (<>
-        {nineTeam(front, "Out")}
-        {back.length > 0 && nineTeam(back, "In")}
-        <table className="nine totals">
-          <thead><tr><th className="stik">Totals</th><th>Out</th>{back.length > 0 && <th>In</th>}<th className="tot">Gross</th></tr></thead>
-          <tbody>
-            {groups.map((g) => (
-              <tr key={g} className={g === myGroup ? "meRow" : ""}>
-                <th className="stik">Group {g}</th>
-                <td>{sumTs(g, front) || "–"}</td>
-                {back.length > 0 && <td>{sumTs(g, back) || "–"}</td>}
-                <td className="tot grand">{sumTs(g, course) || "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </>)}
+      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (
+        <Scorecard
+          caption={<>{courseName ? <b>{courseName}</b> : <b>Scramble</b>}{` · one team ball per hole · Par ${sumPar(course)}`}</>}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines} rowLabel="team"
+          players={groups.map((g) => ({ key: g, name: `Group ${g}`, isMe: g === myGroup, canEdit: false, scores: course.map((h) => tsp(g, h.num) ?? null) }))}
+        />
+      )}
     </div>
   );
 
@@ -1415,7 +1313,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {(!satView || !holeMap?.available) && (<>
             <div className="holehead">
               <button className="nav" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
-              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {hole.yards} yds · SI {hole.si}</div></div>
+              <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
               <button className="nav" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
@@ -1620,8 +1518,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               // wins). The confirmation + layout restriction happen in the top-level effect; here we just show.
               const suggestedHole = confirmedSuggestion;
               const goToHole = (num: number) => { const i = course.findIndex((h: any) => h.num === num); if (i >= 0) setHoleIdx(i); };
-              const accSt = accuracyState(gps?.acc);
-              const dmode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: gps?.ts ? Date.now() - gps.ts : null });
+              const accSt = geo.accState;
+              const dmode = geo.mode;
               // B-4 correction — golfer-facing QA/QC: flag (never auto-correct) when THIS hole's mapped
               // geometry conflicts with the scorecard yardage, so a bad par/yardage or bad map is visible.
               const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
@@ -1653,7 +1551,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                               nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
                               track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
                               players={glPlayers}
-                              bag={myBag} clubRecOn={clubRecOn && !(state as any)?.noClubAssist && myBag.length > 0}
+                              bag={myBag} clubRecOn={clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: !!(state as any)?.noClubAssist })}
                               distLabel={distanceModeLabel(dmode)} distReliable={dmode === "current"}
                               menu={holeToolsMenu}
                               onAdjust={(id, d) => adjust(id, d)}
@@ -1677,23 +1575,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {satView && gps && shotsOpen && (
                     <div className="shots-sheet" role="dialog" aria-label="shot tracking">
                       <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => setShotsOpen(false)} aria-label="close"><X size={16} /></button></div>
-                      <div className="clubrow">
-                        {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
-                      </div>
-                      <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
-                      {(shots[hole.num]?.length || 0) > 0 && (
-                        <div className="shotlist">
-                          {shots[hole.num].map((s: any, i: number) => (
-                            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
-                          ))}
-                          <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
-                        </div>
-                      )}
+                      <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
                     </div>
                   )}
                   {hasHole && !capture && !satView && (<>
                   {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{geoRow.mappedYds} yds vs card {geoRow.cardYds} yds. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
+                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{dispDist(geoRow.mappedYds)} {dispUnit()} vs card {dispDist(geoRow.cardYds)} {dispUnit()}. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
                   <div className="holemap-legend">
                     <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
                     <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
@@ -1727,18 +1614,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {/* B5 — shot tracking uses the golfer's own My Bag clubs when configured (so a marked
                               shot ties to a real club), falling back to the generic list otherwise. The marked
                               distance is a MEASURED displacement, kept separate from the bag's entered carry. */}
-                          <div className="clubrow">
-                            {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
-                          </div>
-                          <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
-                          {(shots[hole.num]?.length || 0) > 0 && (
-                            <div className="shotlist">
-                              {shots[hole.num].map((s: any, i: number) => (
-                                <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${s.dist} yds` : "–"}</span></div>
-                              ))}
-                              <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
-                            </div>
-                          )}
+                          <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
                           <div className="hm-note">Mark your ball after each shot, picking the club you hit — it builds your club distances over time.</div>
                         </div>
                       )}
@@ -1920,7 +1796,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Credits this round's net scores to the league. Members are matched by the names on the scorecard.</p>
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Members and this week's substitutes are matched by the names on the scorecard.</p>
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}
