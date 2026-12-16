@@ -48,6 +48,9 @@ export interface ScorecardProps {
   rowLabel?: string;                       // what a row is ("golfer", "team") for a11y text
   notes?: ReactNode;                       // format-specific footnotes
   maxScore?: number;                       // entry clamp (historical 20)
+  // OWNER-3 — editable cards keep fast inline typing (keyboard / desktop), but a TOUCH tap on a cell opens the
+  // shared ScoreEditor instead of a 23px input + keyboard (strokes, putts, fairway in a full-size sheet).
+  onCellExpand?: (playerIdx: number, holeIdx: number) => void;
 }
 
 // ---- validation (pure; also exported for tests) ----
@@ -96,7 +99,7 @@ export function scorecardTotals(holeNums: number[], parsIn: ScorecardProps["pars
 }
 
 export default function Scorecard(props: ScorecardProps) {
-  const { holeNums, pars, yards, sis, players, nines, editable, onScore, onCellActivate, caption, extraRows, showNet, rowLabel = "golfer", notes, maxScore = 20 } = props;
+  const { holeNums, pars, yards, sis, players, nines, editable, onScore, onCellActivate, caption, extraRows, showNet, rowLabel = "golfer", notes, maxScore = 20, onCellExpand } = props;
   const groups = nines && nines.length ? nines : defaultNines(holeNums);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const [reveal, setReveal] = useState<number | null>(null);
@@ -160,6 +163,7 @@ export default function Scorecard(props: ScorecardProps) {
             enterKeyHint={nextInput(pi, hi) ? "next" : "done"} maxLength={2}
             value={validScore(raw) ? String(raw) : ""} onChange={(e) => commit(pi, hi, e.target.value)}
             onFocus={(e) => e.currentTarget.select()}
+            onPointerDown={onCellExpand ? (e) => { if (e.pointerType === "touch" || e.pointerType === "pen") { e.preventDefault(); onCellExpand(pi, hi); } } : undefined}
             onKeyDown={(e) => {
               if (e.key === "Enter") { e.preventDefault(); advance(pi, hi); }
               else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value) { e.preventDefault(); onScore?.(pi, hi, null); }

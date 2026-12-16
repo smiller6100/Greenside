@@ -3,6 +3,7 @@
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate } from "./tourGate.ts";
+import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -1657,7 +1658,7 @@ export class GolfRound implements DurableObject {
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
         st.stats = st.stats || {}; st.stats[data.playerId] = st.stats[data.playerId] || {};
         const cell = { ...(st.stats[data.playerId][hole] || {}) };
-        if (key === "fir") { if (data.val === null) delete cell.fir; else cell.fir = !!data.val; }
+        if (key === "fir") applyFirWire(cell, validFirWire(data.val) ? data.val : !!data.val);
         else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
         if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
       });
@@ -2302,7 +2303,7 @@ export class GolfRound implements DurableObject {
 
   readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {
     if (kind === "teamScore") return state.teamScores?.[String(op?.group || "")]?.[hole] ?? null;
-    if (kind === "stat") return state.stats?.[playerId]?.[hole]?.[String(op?.key || "")] ?? null;
+    if (kind === "stat") { const c = state.stats?.[playerId]?.[hole]; const k = String(op?.key || ""); if (k === "fir" && c?.fir === false && (c.fwMiss === "L" || c.fwMiss === "R")) return c.fwMiss; return c?.[k] ?? null; }
     return state.scores?.[playerId]?.[hole] ?? null;
   }
   // Apply a validated value; returns an error string on invalid input, else "".
@@ -2323,7 +2324,8 @@ export class GolfRound implements DurableObject {
       if (key !== "fir" && key !== "putts") return "bad-stat";
       state.stats = state.stats || {}; state.stats[playerId] = state.stats[playerId] || {};
       const cell = { ...(state.stats[playerId][hole] || {}) };
-      if (key === "fir") { if (op.value === null) delete cell.fir; else cell.fir = !!op.value; }
+      // OWNER-3 — fir accepts true | false | "L" | "R" | null (miss side stored additively as fwMiss).
+      if (key === "fir") applyFirWire(cell, validFirWire(op.value) ? op.value : !!op.value);
       else { const n = Number(op.value); if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
       if (Object.keys(cell).length) state.stats[playerId][hole] = cell; else delete state.stats[playerId][hole];
       return "";

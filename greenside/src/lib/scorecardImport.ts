@@ -90,7 +90,8 @@ export function findDuplicate(cand: { courseId?: string | null; course: string; 
 // Build a History-eligible round snapshot from the REVIEWED values. source:"import" so History/Stats/handicap
 // treat it under the normal eligibility rules; env:"prod"; a stable synthetic code so re-importing updates
 // rather than duplicates. Players get deterministic ids. Only entered holes are written (blanks stay absent).
-export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseYards?: (number | null)[] | null; courseId?: string | null; version?: string | null; teeName?: string | null; rating?: number | null; slope?: number | null; layout?: string | null; parsComplete?: boolean; env?: string }): any {
+export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseYards?: (number | null)[] | null; courseId?: string | null; version?: string | null; teeName?: string | null; rating?: number | null; slope?: number | null; layout?: string | null; parsComplete?: boolean; env?: string;
+  stats?: Record<number, Record<number, { putts?: number; fir?: boolean; fwMiss?: "L" | "R" }>> | null }): any {
   // Stable unique import id (random), NOT a deterministic course/date/name hash — that collides for two
   // legitimate same-day rounds. The caller passes an existing id via opts.code only for an explicit "update".
   const code = opts.code || ("imp_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4));
@@ -131,7 +132,9 @@ export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; 
     courseId: opts.courseId || undefined, courseVersion: opts.version || undefined, courseLayout: opts.layout || undefined,
     teeName: opts.teeName || undefined, teeRating: opts.rating ?? undefined, teeSlope: opts.slope ?? undefined,
     holeNums, playedAt: opts.whenTs,
-    course, players, scores, stats: {},
+    // OWNER-3 — optional per-hole putts/fairway entered in the shared ScoreEditor, keyed like a live round
+    // (player id → hole number → { putts, fir, fwMiss }). Only holes with at least one recorded stat are kept.
+    course, players, scores, stats: (() => { const out: Record<string, Record<number, any>> = {}; review.players.forEach((_, i) => { const src = opts.stats?.[i]; if (!src) return; const id = `ip${i + 1}`; for (const [h, c] of Object.entries(src)) { if (c && Object.keys(c).length) { (out[id] ||= {})[Number(h)] = { ...c }; } } }); return out; })(),
     formats: { gross: true }, handicapMode: "gross",
     source: "import", outing: false, teamMode: "individual", env: opts.env || "prod", eventId: "-", acct: opts.acct || undefined,
     imported: true, parKnown: parComplete,

@@ -166,7 +166,7 @@ const HUB_SELS = [".cx-sbname", ".cx-sbscore", ".cupsb-legend", ".cupsb-need", "
   await pg.locator(".cuph-next").click(); await pg.waitForTimeout(700);
   ok(await pg.locator(".hx-mstat").first().isVisible(), "one tap from the hub opens the live match (shared hole view)");
   ok(/2 UP/.test(await pg.locator(".hx-mstat .hx-ms-hl").first().textContent()), "match status visible in the match view");
-  await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(400);
+  await pg.locator(".hx-ms-back").first().click(); await pg.waitForTimeout(400);
   ok(await pg.locator(".cuph").isVisible(), "back returns to the hub");
   // session strip -> four-ball results
   await pg.locator(".cuph-sc", { hasText: "Friday Four-Ball" }).click(); await pg.waitForTimeout(200);

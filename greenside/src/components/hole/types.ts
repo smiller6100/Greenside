@@ -7,6 +7,7 @@
 // never re-implements the hole view. Everyday golf, outings and leagues (Round.tsx), the Ryder Cup
 // (Cup.tsx MatchView) and tournaments (which reuse Round.tsx) all render through the same component.
 import type { ReactNode } from "react";
+import type { FairwayVal } from "../../lib/fairway";
 
 export type HoleFormatKind = "everyday" | "outing" | "league" | "tournament" | "cup";
 
@@ -25,6 +26,7 @@ export interface HoleStatTrack {
   on: boolean;
   strokes: number;
   fir?: boolean | null; onFir: (v: boolean | null) => void;
+  fairway?: FairwayVal; onFairway?: (v: FairwayVal) => void;   // OWNER-3: hit / missed left / missed right
   putts?: number | null; onPutts: (v: number | null) => void;
 }
 
@@ -44,14 +46,17 @@ export interface HoleFormatAdapter {
   pops: Record<string, number>;
   // --- Personal stats (putts / fairway) for the viewer, when the format allows them -------------------
   track?: HoleStatTrack;
+  // OWNER-3 — per-entity stats for the dock when the format lets one phone score several balls (group / match
+  // scoring). Returns undefined for an entity whose stats can't be recorded here (team ball, not authorized).
+  trackFor?: (id: string) => HoleStatTrack | undefined;
   // --- Advice restrictions ------------------------------------------------------------------------------
   adviceRestricted: boolean;             // a competition rule disables club advice (distances stay)
   // --- Format chrome -------------------------------------------------------------------------------------
-  statusSlot?: ReactNode;                // match-status header (Cup: AS / n UP / n DOWN / dormie / result)
+  statusSlot?: ReactNode;                // compact competition header (Cup: match status + Cup standing) — never below the map
   menuExtras?: ReactNode;                // extra gear-menu items (e.g. everyday "Share my spot")
   diagramExtras?: ReactNode;             // extra controls under the vector diagram (nomap view)
   noMapScoring?: ReactNode;              // the format's score surface when there is no map for this hole
-  readOnlyNote?: string;                 // shown under the map when the viewer can't score
+  readOnlyNote?: string;                 // shown under the map when the viewer can't score (one line)
   shotsNote?: string;                    // a format note under shot tracking
 }
 

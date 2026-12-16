@@ -15,6 +15,8 @@ import { cupMatchStatus, cupHolePops, CupMatchStatus } from "../components/hole/
 import type { HoleFormatAdapter } from "../components/hole/types";
 import { cardFromCatalog } from "../components/hole/teeCard";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
+import ScoreEditor from "../components/ScoreEditor";
+import { fairwayOf, firWire, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
 import CupHub from "../components/cup/CupHub";
@@ -545,7 +547,7 @@ function MatchRow({ mt, state, result, rosterById, onOpen, mine }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scorecard (horizontal, matches a regular round) */
-function MatchScorecard({ state, mt, result, rosterById, meId }: any) {
+function MatchScorecard({ state, mt, result, rosterById, meId, canEditKey, onEdit, readOnlyNote }: any) {
   const snap = courseForSession(state, mt.sessionId);
   const holes = snap.holes;
   const sis: number[] = holes.map((h: any) => h.si);
@@ -590,17 +592,19 @@ function MatchScorecard({ state, mt, result, rosterById, meId }: any) {
 
   return (
     <div className="panel cup-panel">
+      {readOnlyNote && <p className="mv-cardnote">{readOnlyNote}</p>}
       <Scorecard
         caption={<><b>{snap.name}</b>{` · ${holes.length} holes · `}{result.statusShort === "Not started" ? "not started" : teamify(result.statusShort, state.teams)}</>}
         holeNums={holes.map((h: any) => h.num)} pars={holes.map((h: any) => h.par)} yards={holes.map((h: any) => h.yards ?? null)} sis={sis}
         showNet={method !== "gross"} rowLabel={teamBall ? "team" : "golfer"}
         players={rows.map((r) => ({
-          key: r.key, name: r.name, isMe: r.isMe, canEdit: false, accent: state.teams[r.side].color,
+          key: r.key, name: r.name, isMe: r.isMe, canEdit: !!onEdit && !!canEditKey?.(r.key), accent: state.teams[r.side].color,
           sub: teamBall ? undefined : state.teams[r.side].name,
           scores: holes.map((_: any, i: number) => r.gross[i] ?? null),
           pops: method !== "gross" ? holes.map((_: any, i: number) => r.strokes[i] || 0) : undefined,
           emphasis: !teamBall && mt.format === "fourball" ? holes.map((_: any, i: number) => countAt(i).has(r.key)) : undefined,
         }))}
+        onCellActivate={onEdit ? (pi: number, hi: number) => onEdit(rows[pi].key, hi) : undefined}
         extraRows={[{ label: "Match", cell: (i: number) => { const res = result.holeResults[i]; return res === "A" || res === "B" ? <span className="sc-win" style={{ background: state.teams[res].color }}>{shortTeam(state.teams[res].name)}</span> : res === "halve" ? "H" : "–"; } }]}
       />
       {!teamBall && mt.format === "fourball" && <p className="foot">Underlined score = the ball that counted for the side (net).</p>}
@@ -1118,27 +1122,34 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
-  const canEdit = iAmIn || isAdmin; // the foursome (plus the commissioner) can enter/edit; others watch
+  const finalized = !!state.finalizedAt;
+  // The foursome (plus the commissioner) can enter/edit; others watch. A finalized Cup locks players out; the
+  // commissioner corrects through the existing audited path (reason required, server-enforced).
+  const canEdit = (iAmIn && !finalized) || isAdmin;
   const [h, setH] = useState(() => firstOpenHole(mt, course.holes.length));
   const [saveErr, setSaveErr] = useState("");
   // Optimistic local values let rapid +/- taps accumulate from the last intended value instead of
   // recomputing from a stale server echo; `pend` tracks in-flight writes by request id for the ack.
   const [optimistic, setOptimistic] = useState<Record<string, number | null>>({});
   const [pend, setPend] = useState<Record<string, { key: string; val: number | null }>>({});
+  const [reason, setReason] = useState("");   // finalized-Cup correction reason (commissioner)
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
-  const dispVal = (slot: string): number | null => { const k = `${slot}:${h}`; return k in optimistic ? optimistic[k] : (mt.scores[slot]?.[h] ?? null); };
+  const valAt = (slot: string, hh: number): number | null => { const k = `${slot}:${hh}`; return k in optimistic ? optimistic[k] : (mt.scores[slot]?.[hh] ?? null); };
+  const dispVal = (slot: string): number | null => valAt(slot, h);
   const scoreOf = (slot: string) => dispVal(slot);
-  const setScore = (slot: string, v: number | null) => {
+  const setScoreAt = (slot: string, hh: number, v: number | null) => {
     if (!canEdit) return;
-    const key = `${slot}:${h}`;
+    if (finalized && isAdmin && !reason.trim()) { setSaveErr("This Cup is finalized — enter a reason for the correction first."); return; }
+    const key = `${slot}:${hh}`;
     const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
     setOptimistic((o) => ({ ...o, [key]: v }));
-    const ok = send({ type: "score", matchId: mt.id, slot, hole: h, value: v, expectedCourseId: expCourseId, reqId });
+    const ok = send({ type: "score", matchId: mt.id, slot, hole: hh, value: v, expectedCourseId: expCourseId, reqId, ...(finalized ? { reason: reason.trim() } : {}) });
     if (!ok) { setOptimistic((o) => { const n = { ...o }; delete n[key]; return n; }); setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
     setSaveErr("");
     setPend((p) => ({ ...p, [reqId]: { key, val: v } }));
   };
+  const setScore = (slot: string, v: number | null) => setScoreAt(slot, h, v);
   // Server acknowledged a write: on success drop it from pending; on failure roll back the optimistic
   // value and explain. A late ack for an already-cleared request is ignored.
   useEffect(() => {
@@ -1148,7 +1159,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       const { key } = p[lastAck.reqId]; const n = { ...p }; delete n[lastAck.reqId];
       if (!lastAck.ok) {
         setOptimistic((o) => { const m = { ...o }; delete m[key]; return m; });
-        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't change that here." : lastAck.reason === "score-first" ? "Enter the hole's score first, then add stats." : "That didn't save — try again.");
+        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't change that here." : lastAck.reason === "score-first" ? "Enter the hole's score first, then add stats." : lastAck.reason === "finalized" ? "This Cup is finalized — scores are locked." : lastAck.reason === "reason-required" ? "A correction to a finalized Cup needs a reason." : lastAck.reason === "stats-off" ? "Putts & fairways aren't tracked in this Cup." : "That didn't save — try again.");
       }
       return n;
     });
@@ -1163,29 +1174,34 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     });
   }, [mt.scores]);
   const saving = Object.keys(pend).length > 0;
-  const holeRes = result.holeResults[h];
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
-  // Optional putts/fairway capture — Singles & Four-Ball only, and only for an authorized scorer.
+  // Optional putts/fairway capture — individual balls only (Singles & Four-Ball): a team ball's putts/fairway
+  // can't be attributed to one golfer, so they are never recorded as individual stats.
   const statFormat = mt.format === "singles" || mt.format === "fourball";
   const statsEnabled = !!state.statsOn && statFormat && canEdit;
-  const matchPlayers = [...mt.sideA, ...mt.sideB];
-  const canPickSubject = state.statEntryMode === "group" || (isAdmin && !iAmIn);
-  const [statSubject, setStatSubject] = useState<string>(iAmIn ? meId : matchPlayers[0]);
-  const statSubj = canPickSubject ? statSubject : meId;
-  const sendStat = (playerId: string, key: "fir" | "putts", value: boolean | number | null) => {
-    if (!statsEnabled) return;
+  const group = state.statEntryMode === "group";
+  const canStatFor = (pid: string) => statsEnabled && (isAdmin || (group ? iAmIn : pid === meId));
+  const sendStatAt = (playerId: string, hh: number, key: "fir" | "putts", value: boolean | number | string | null) => {
+    if (!canStatFor(playerId)) return;
     const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
-    const ok = send({ type: "stat", matchId: mt.id, playerId, hole: h, key, value, expectedCourseId: expCourseId, reqId });
+    const ok = send({ type: "stat", matchId: mt.id, playerId, hole: hh, key, value, expectedCourseId: expCourseId, reqId });
     if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
     setSaveErr(""); setPend((p) => ({ ...p, [reqId]: { key: "stat", val: null } }));
   };
+  const statCell = (pid: string, hh: number) => (mt.stats && mt.stats[pid] && mt.stats[pid][hh]) || {};
   const [tab, setTab] = useState<"map" | "matches" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
   // Matches tab opens a read-only peek at any group's card without disturbing your own live match.
   const [inspectId, setInspect] = useState<string | null>(null);
   const inspectMt = inspectId ? state.matches.find((m: any) => m.id === inspectId) : null;
   const inspectSess = inspectMt ? state.sessions.find((s: any) => s.id === inspectMt.sessionId) : null;
-  const [nassauOpen, setNassauOpen] = useState(false); // Nassau segments collapsed by default in the compact header
+  // OWNER-3 — the ONE shared score-and-statistics editor, opened from the hole view dock and from any editable
+  // Scorecard-tab cell. `seq` (own ball, hole not yet scored) offers "Save & next hole".
+  const [edit, setEdit] = useState<{ slot: string; hole: number; seq: boolean; from: "hole" | "card" } | null>(null);
+  const openEditor = (slot: string, hh: number, from: "hole" | "card") => {
+    const own = teamBall ? slot === mySide : slot === meId;
+    setEdit({ slot, hole: hh, seq: own && valAt(slot, hh) == null, from });
+  };
 
   // Hole geometry from the resolved session course, same source and behaviour as a regular round.
   // Older Cups may have a course saved without coordinates (the scorecard is locked, but coords are
@@ -1219,20 +1235,20 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const coordsTrusted = (course?.lat != null && course?.lng != null) || (resolvedCoords?.trusted ?? false);
   // R-SHARED-1 — the personal hole experience is the SHARED <HoleExperience> (the same component everyday golf
   // renders). The Cup supplies only its HoleFormatAdapter below: match status, score ownership, team-ball vs
-  // individual-ball entities, pops and permissions. GPS (casual match play broadcasts nothing), geometry
-  // (fetch + offline cache + two-point mapping — capture only from TRUSTED coordinates), hole navigation and
-  // the GPS hole suggestion come from the shared hooks.
+  // individual-ball entities, pops and permissions.
   const geo = useHoleGps({ mapVisible: tab === "map" });
   const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", gpsReliable: geo.reliable });
   const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
-  const playableHere = !!(hgeo.find(hole.num)?.greenC);
 
   const optRef = useRef(optimistic); optRef.current = optimistic;
-  const baseVal = (slot: string): number | null => { const k = `${slot}:${h}`; return k in optRef.current ? optRef.current[k] : (mt.scores[slot]?.[h] ?? null); };
+  const baseValAt = (slot: string, hh: number): number | null => { const k = `${slot}:${hh}`; return k in optRef.current ? optRef.current[k] : (mt.scores[slot]?.[hh] ?? null); };
   const curVal = (slot: string) => dispVal(slot);
-  const adjust = (slot: string, d: number) => { const b = baseVal(slot); if (d < 0 && b == null) return; setScore(slot, Math.max(1, Math.min(20, (b ?? hole.par) + d))); };
+  const adjustAt = (slot: string, hh: number, d: number) => { const b = baseValAt(slot, hh); const par = course.holes[hh]?.par ?? 4; if (d < 0 && b == null) return; setScoreAt(slot, hh, Math.max(1, Math.min(20, (b ?? par) + d))); };
+  const adjust = (slot: string, d: number) => adjustAt(slot, h, d);
   const slotToPar = (slot: string) => { const arr = mt.scores[slot] || []; let tp = 0, n = 0; course.holes.forEach((hh: any, i: number) => { const v = arr[i]; if (v != null) { tp += v - hh.par; n++; } }); return { txt: n ? fmtToPar(tp) : "", cls: toParClass(tp) }; };
   const sideOf = (id: string): "A" | "B" => (mt.sideA.includes(id) ? "A" : "B");
+  const slotName = (slot: string) => teamBall ? `${shortTeam(state.teams[slot].name)} — ${teamNames(slot === "A" ? mt.sideA : mt.sideB, rosterById)}` : (rosterById[slot]?.name || "—");
+  const slotColor = (slot: string) => state.teams[teamBall ? slot : sideOf(slot)].color;
   // Score entities: foursomes/scramble play ONE team ball per side (keyed "A"/"B"); singles and four-ball
   // play individual balls (keyed by roster id). Team colour rides on each entity's swatch.
   const glPlayers = (teamBall
@@ -1240,6 +1256,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), toParTxt: s.txt, toParCls: s.cls, color: state.teams[sideOf(id)].color }; })
   ).sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
 
+  // No-map fallback: one row per ball; tapping the number opens the SAME editor.
   const stepper = (slot: string, label: string, color?: string) => {
     const v = scoreOf(slot);
     return (
@@ -1247,54 +1264,33 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         <span className="mv-name">{color && <span className="hx-ms-sw" style={{ background: color }} />}{label}</span>
         <div className="mv-step">
           <button disabled={!canEdit} onClick={() => adjust(slot, -1)} aria-label={`${label} score down`}><Minus size={17} /></button>
-          <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => setScore(slot, hole.par)}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
+          <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => openEditor(slot, h, "hole")} aria-label={`${label} — open score editor`}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
           <button disabled={!canEdit} onClick={() => adjust(slot, 1)} aria-label={`${label} score up`}><Plus size={17} /></button>
         </div>
       </div>
     );
   };
 
-  // Handicap strokes on THIS hole for every score entity — the exact allocation computeMatch uses.
+  // Handicap strokes for every score entity — the exact allocation computeMatch uses.
   const { method: siMethod, hcpOf: siHcpOf } = matchInputs(state, mt, rosterById);
   const siSis = course.holes.map((hh: any) => hh.si);
-  const pops = cupHolePops({ format: mt.format, method: siMethod, sideA: mt.sideA.map((id: string) => ({ id, hcp: siHcpOf(id) })), sideB: mt.sideB.map((id: string) => ({ id, hcp: siHcpOf(id) })), sis: siSis, h });
-  const myStrokesHole = iAmIn ? (pops[teamBall ? (mySide as string) : meId] || 0) : 0;
-  const myHoleStat = (mt.stats && mt.stats[meId] && mt.stats[meId][h]) || {};
-  const statTrack = (statsEnabled && iAmIn)
-    ? { on: true, strokes: myStrokesHole, fir: myHoleStat.fir ?? null, onFir: (v: boolean | null) => sendStat(meId, "fir", v), putts: myHoleStat.putts ?? null, onPutts: (v: number | null) => sendStat(meId, "putts", v) }
-    : undefined;
-  // Personal stats live in the shared dock (the viewer's own). The subject-picker row only shows for group/
-  // commissioner entry (canPickSubject) or whenever the map's dock isn't on screen (fallback).
-  const mapPanelOn = tab === "map" && playableHere;
-  const showStatRow = statsEnabled && (!mapPanelOn || canPickSubject);
+  const popsAt = (hh: number) => cupHolePops({ format: mt.format, method: siMethod, sideA: mt.sideA.map((id: string) => ({ id, hcp: siHcpOf(id) })), sideB: mt.sideB.map((id: string) => ({ id, hcp: siHcpOf(id) })), sis: siSis, h: hh });
+  const pops = popsAt(h);
+  const trackAt = (pid: string, hh: number) => {
+    if (!canStatFor(pid)) return undefined;
+    const c = statCell(pid, hh);
+    return { on: true, strokes: pops[pid] || 0, fir: c.fir ?? null, onFir: (v: boolean | null) => sendStatAt(pid, hh, "fir", v),
+      fairway: fairwayOf(c), onFairway: (v: FairwayVal) => sendStatAt(pid, hh, "fir", firWire(v)),
+      putts: c.putts ?? null, onPutts: (v: number | null) => sendStatAt(pid, hh, "putts", v) };
+  };
 
   const statusView = cupMatchStatus(result, mySide, state.teams);
-
   const statusBar = (
-    <CupMatchStatus view={statusView} teams={state.teams} mySide={mySide} standings={standings}
+    <CupMatchStatus view={statusView} teams={state.teams} mySide={mySide} standings={standings} onBack={onBack}
+      segments={result.scoring === "nassau" ? result.segments : null}
       sideANames={teamNames(mt.sideA, rosterById)} sideBNames={teamNames(mt.sideB, rosterById)}
-      sub={`${teamBall ? "Team ball (alternate shot) · " : ""}${sess ? sess.name + " · " : ""}${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}${holeRes ? ` · Hole ${hole.num}: ${holeRes === "halve" ? "halved" : shortTeam(state.teams[holeRes].name) + " won"}` : ""}`} />
+      sub={`${fmtLabel(mt.format)}${teamBall ? " (team ball)" : ""}${sess ? " · " + sess.name : ""} · ${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}`} />
   );
-  const nassauPanel = result.scoring === "nassau" && result.segments ? (
-    <div className="hx-nassau">
-      <button className="mv-nassaubtn" onClick={() => setNassauOpen((o) => !o)} aria-expanded={nassauOpen}>Nassau segments {nassauOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
-      {nassauOpen && (
-        <div className="mv-nassau">
-          {result.segments.map((s: any) => {
-            const r = s.result; const lead = r.winner;
-            return (
-              <div key={s.key} className={`mvn-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
-                <span className="mvn-lbl">{s.label}</span>
-                <span className="mvn-val">{lead && <span className="hx-ms-sw" style={{ background: state.teams[lead].color }} />}
-                  {r.played === 0 ? "—" : lead ? shortTeam(state.teams[lead].name) : "AS"}{r.tiedBySI && lead ? <em> ·SI</em> : null}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  ) : null;
 
   const adapter: HoleFormatAdapter = {
     kind: "cup",
@@ -1305,11 +1301,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     selectableScoreTarget: true,          // one phone can score the whole match (group honesty), viewer first
     onAdjust: (id, d) => adjust(id, d),
     onScorePar: (id) => setScore(id, hole.par),
+    onOpenPad: (id) => openEditor(id, h, "hole"),
     pops,
-    track: statTrack,
+    trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
     adviceRestricted: false,              // casual match play: no distance-assistance restriction
-    statusSlot: <>{statusBar}{nassauPanel}</>,
-    readOnlyNote: "Watching live. Only this match's players and the commissioner can score.",
+    readOnlyNote: finalized ? "This Cup is finalized — scores are locked." : "Watching live. Only this match's players and the commissioner can score.",
     shotsNote: "Your shots are personal to you — they don't change the match score.",
     noMapScoring: (
       <div className="panel cup-panel">
@@ -1322,21 +1318,65 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
           <div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div>
           <button className="backbtn" disabled={!hnav.canNext} onClick={hnav.next} aria-label="next hole"><ChevronRight size={20} /></button>
         </div>
-        <p className="hint" style={{ marginTop: 12 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest." : "Watching live. Only this match's players and the commissioner can score."}</p>
       </div>
     ),
   };
 
+  // ---- the shared editor for the current target ----
+  const editor = edit && (() => {
+    const eh = course.holes[edit.hole] || hole;
+    const v = valAt(edit.slot, edit.hole);
+    const pendKeys = Object.values(pend).map((x) => x.key);
+    const scorePending = pendKeys.includes(`${edit.slot}:${edit.hole}`);
+    const statPending = pendKeys.includes("stat");
+    const tr = teamBall ? undefined : trackAt(edit.slot, edit.hole);
+    const nextIdx = edit.hole + 1 < course.holes.length ? edit.hole + 1 : null;
+    const ownSlot = teamBall ? edit.slot === mySide : edit.slot === meId;
+    const statsNote = teamBall ? "Team ball — putts and fairways aren't recorded as individual stats."
+      : !statFormat ? undefined
+      : !state.statsOn ? `Putts & fairways aren't tracked in this Cup${isAdmin ? " — turn them on in setup." : "."}`
+      : !canStatFor(edit.slot) ? (group ? "Only this match's players can add stats." : `Only ${rosterById[edit.slot]?.name?.split(" ")[0] || "the golfer"} can add their own putts & fairway.`) : undefined;
+    return (
+      <ScoreEditor
+        hole={{ num: eh.num, par: eh.par, yards: eh.yards, si: eh.si }}
+        entity={{ name: slotName(edit.slot), kind: teamBall ? "team" : "golfer", color: slotColor(edit.slot), isMe: ownSlot }}
+        pops={popsAt(edit.hole)[edit.slot] || 0}
+        cellId={`cup:${mt.id}:${edit.slot}:${edit.hole}`}
+        value={v}
+        status={saveErr ? "rejected" : scorePending ? "pending" : v != null ? "confirmed" : "empty"}
+        onAdjust={(d) => adjustAt(edit.slot, edit.hole, d)}
+        onSet={(val) => setScoreAt(edit.slot, edit.hole, val)}
+        onClear={() => setScoreAt(edit.slot, edit.hole, null)}
+        maxScore={20}
+        stats={tr ? { putts: tr.putts, fairway: tr.fairway, onPutts: tr.onPutts, onFairway: tr.onFairway, status: statPending ? "pending" : undefined } : null}
+        statsNote={statsNote}
+        readOnly={!canEdit}
+        readOnlyNote={finalized ? "This Cup is finalized — scores are locked." : "Watching live — only this match's players and the commissioner can score."}
+        extra={finalized && isAdmin ? (
+          <label className="se-reason">Correction reason (required — goes in the audit trail)
+            <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 140))} placeholder="e.g. card signed with 5 on 7" />
+          </label>
+        ) : null}
+        saveNote={saveErr ? { tone: "err", text: saveErr } : conn !== "online" ? { tone: "warn", text: "Offline — changes won't save until you reconnect." } : (scorePending || statPending) ? { tone: "info", text: "Saving…" } : null}
+        onClose={() => setEdit(null)}
+        onNext={edit.seq && nextIdx != null ? () => { setEdit({ ...edit, hole: nextIdx, seq: valAt(edit.slot, nextIdx) == null }); if (edit.from === "hole") setH(nextIdx); } : undefined}
+        nextLabel={nextIdx != null ? `Save & next · Hole ${course.holes[nextIdx].num}` : undefined}
+      />
+    );
+  })();
+
+  const cardEditable = (key: string) => canEdit && (teamBall ? (key === "A" || key === "B") : (mt.sideA.includes(key) || mt.sideB.includes(key)));
+
   return (
     <div className="gs"><div className="frame home hx-cup">
-      <header className="dash-head"><button className="backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={20} /></button><h2>{fmtLabel(mt.format)}</h2><span /></header>
+      {statusBar}
 
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Your scores won't save until you're back on.</>}</div>
       )}
       {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here — ask the commissioner to re-add you to score.</div>}
-      {saveErr && <div className="cup-saveerr">{saveErr}</div>}
-      {saving && !saveErr && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
+      {saveErr && !edit && <div className="cup-saveerr">{saveErr}</div>}
+      {saving && !saveErr && !edit && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
 
       {/* ONE connected navigation, the same segmented control everyday golf uses (Hole · Full Card · Games):
           Hole (the shared hole experience) · Matches (every group's live card, read-only) · Scorecard. */}
@@ -1346,10 +1386,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         <button role="tab" aria-selected={tab === "scorecard"} className={`seg-btn ${tab === "scorecard" ? "on" : ""}`} onClick={() => { setTab("scorecard"); setInspect(null); }}><ClipboardList size={14} /> Scorecard</button>
       </div>
 
-      {tab === "scorecard" ? (<>
-        {statusBar}{nassauPanel}
-        <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId} />
-      </>) : tab === "matches" ? (
+      {tab === "scorecard" ? (
+        <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId}
+          canEditKey={cardEditable} onEdit={canEdit ? (key: string, hi: number) => openEditor(key, hi, "card") : undefined}
+          readOnlyNote={!canEdit ? (finalized ? "Finalized — this card is locked." : "Watching live — read only.") : finalized ? "Finalized — corrections need a reason and are audited." : "Tap any score to edit strokes, putts and fairway."} />
+      ) : tab === "matches" ? (
         (inspectId && inspectMt) ? (
           <>
             <button className="mv-backcard" onClick={() => setInspect(null)}><ChevronLeft size={16} /> All matches</button>
@@ -1358,7 +1399,6 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
           </>
         ) : (
           <div className="mv-matches">
-            {statusBar}
             {state.sessions.map((s: any) => {
               const ms = state.matches.filter((m: any) => m.sessionId === s.id);
               if (!ms.length) return null;
@@ -1373,48 +1413,14 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
             <p className="hint" style={{ margin: "10px 2px 0" }}>Tap any match to see its live scorecard. You can only enter scores for your own match.</p>
           </div>
         )
-      ) : (<>
+      ) : (
       <div className="hole-map-col">
         <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
           shotsKey={`gs:cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
           captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
       </div>
-
-      {showStatRow && (() => {
-        const sc = mt.stats?.[statSubj]?.[h] || {};
-        const fir = sc.fir ?? null; const putts = sc.putts ?? null; const isPar3 = hole.par <= 3;
-        return (
-          <div className="mv-stat">
-            {canPickSubject ? (
-              <div className="mvst-head">Stats for <select className="cup-sel" value={statSubject} onChange={(e) => setStatSubject(e.target.value)}>{matchPlayers.map((id: string) => <option key={id} value={id}>{rosterById[id]?.name || "—"}</option>)}</select> · Hole {hole.num}</div>
-            ) : <div className="mvst-head">Your stats · Hole {hole.num}</div>}
-            <div className="mvst-row">
-              <div className="mvst-cell">
-                <span className="mvst-lbl">Fairway</span>
-                {isPar3 ? <span className="mvst-na">n/a</span> : (
-                  <div className="mvst-fir">
-                    <button className={fir === true ? "hit" : ""} onClick={() => sendStat(statSubj, "fir", fir === true ? null : true)} aria-label="fairway hit"><Check size={14} strokeWidth={3} /></button>
-                    <button className={fir === false ? "miss" : ""} onClick={() => sendStat(statSubj, "fir", fir === false ? null : false)} aria-label="fairway miss"><X size={14} strokeWidth={3} /></button>
-                  </div>
-                )}
-              </div>
-              <div className="mvst-cell">
-                <span className="mvst-lbl">Putts</span>
-                <div className="mvst-putts">
-                  <button onClick={() => { if (putts == null) return; const nn = putts - 1; sendStat(statSubj, "putts", nn < 0 ? null : nn); }} aria-label="putts minus"><Minus size={14} /></button>
-                  <span className="mvst-num">{putts ?? "–"}</span>
-                  <button onClick={() => sendStat(statSubj, "putts", Math.min(10, (putts ?? 0) + 1))} aria-label="putts plus"><Plus size={14} /></button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {statFormat && !state.statsOn && canEdit && (
-        <p className="hint mv-statoff">Putts &amp; fairways aren't tracked for this Cup{isAdmin ? " — turn them on in setup." : "."}</p>
       )}
-      </>)}
+      {editor}
     </div></div>
   );
 }

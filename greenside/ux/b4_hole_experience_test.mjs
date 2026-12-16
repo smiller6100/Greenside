@@ -54,7 +54,7 @@ await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
 await pg.waitForTimeout(1500);
 
 // The scorecard opens on hole 1.
-const onHole1 = await pg.locator(".holemid .hnum, .gm-navmid b").first().innerText().catch(() => "");
+const onHole1 = await pg.locator(".holemid .hnum, .gm-navmid .gm-hn").first().innerText().catch(() => "");
 ok(/Hole 1\b/.test(onHole1), `B4: scorecard opens on hole 1 (saw "${onHole1}")`);
 
 // Turn on distances — the mocked geolocation puts the golfer on hole 2's tee. Deliver a few fixes (real GPS
@@ -77,7 +77,7 @@ await pg.screenshot({ path: join(SHOTS, "01_suggestion_hole2.png") }).catch(() =
 // Manual override path 1 — "Go there" switches the scorecard to hole 2, and the suggestion clears.
 await sugg.getByRole("button", { name: /^Go$/ }).click().catch(() => {});
 await pg.waitForTimeout(1200);
-const nowHole = await pg.locator(".holemid .hnum, .gm-navmid b").first().innerText().catch(() => "");
+const nowHole = await pg.locator(".holemid .hnum, .gm-navmid .gm-hn").first().innerText().catch(() => "");
 ok(/Hole 2\b/.test(nowHole), `B4: "Go there" moves the scorecard to hole 2 (saw "${nowHole}")`);
 const clearedAfterGo = await sugg.first().isVisible().catch(() => false);
 ok(!clearedAfterGo, "B4: once on the suggested hole, the suggestion clears (no nag)");

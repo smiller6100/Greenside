@@ -2,6 +2,8 @@
 // ("pops") per score entity, team-ball vs individual-ball entities. Everything personal (map, GPS, distances,
 // target, club rec, shots, dock) comes from the shared <HoleExperience>. All match maths reuse lib/cup.ts —
 // nothing here re-derives a result.
+import { useState } from "react";
+import { ChevronLeft, ChevronDown, ChevronUp } from "lucide-react";
 import { allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type MatchResult, type HcpMethod } from "../../lib/cup";
 
 export type Side = "A" | "B";
@@ -28,8 +30,13 @@ export function cupMatchStatus(r: MatchResult, mySide: Side | null, teams: { A: 
   const name = (s: Side) => shortTeamName(teams[s].name);
   const base = { toPlay, dormie: !!r.dormie, final: !!r.final };
   if (r.scoring === "nassau") {
-    const txt = r.statusShort.replace(/^A\b/, name("A")).replace(/^B\b/, name("B"));
-    return { ...base, headline: r.final ? "Final" : p ? `Nassau · ${r.label}` : "Not started", detail: p ? txt : `${n} holes to play`, tone: "neutral", leader: r.leader };
+    // OWNER-3 — Nassau POINTS for this match (never Cup points, never holes-up), shown once: viewer-relative
+    // "mine–theirs" for a player, A–B for a spectator. Segments live in the header's tap-to-expand disclosure.
+    const pts = r.final ? r.points : (r.projected || r.points);
+    const nf = (x: number) => (Number.isInteger(x) ? `${x}` : `${Math.floor(x) || ""}½`);
+    const mine = mySide ? pts[mySide] : pts.A, theirs = mySide ? pts[mySide === "A" ? "B" : "A"] : pts.B;
+    if (!p) return { ...base, headline: "Nassau", detail: `Not started · ${n} to play`, tone: "neutral", leader: null };
+    return { ...base, headline: `Nassau ${nf(mine)}–${nf(theirs)}`, detail: r.final ? "Final · match points" : `thru ${p} · ${toPlay} to play`, tone: "neutral", leader: r.leader };
   }
   if (!p) return { ...base, headline: "AS", detail: `Not started · ${n} to play`, tone: "even", leader: null };
   const live = (lead: number, leader: Side) => mySide ? (leader === mySide ? `${lead} UP` : `${lead} DOWN`) : `${name(leader)} ${lead} UP`;
@@ -72,40 +79,80 @@ export function cupHolePops(opts: { format: string; method: HcpMethod; sideA: { 
   return out;
 }
 
-// The Cup's match-status header — rendered in the shared hole experience's status slot (and atop the
-// Matches/Scorecard tabs). Team identity is carried by colour SWATCHES with ink text (team colours are not
-// used as small-text colours, which failed contrast on the owner's device), the status is the headline.
-export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, standings, sub }: {
+// OWNER-3 — the Cup's COMPACT match header (one block, never pushes the map down):
+//   row 1: back · match status (viewer-relative headline + thru/to-play) · Cup standing, labelled "Cup"
+//   row 2: the two sides — team swatch + golfers, the viewer's side emphasised
+// Tapping the status opens the details INSIDE the header: full team names, format · session · course · tee, and
+// (Nassau) the Front / Back / Total segments — no separate full-width rows. Each number
+// appears once: match status (holes up / Nassau match points) ≠ Cup points (the standing pill).
+export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, standings, sub, onBack, segments }: {
   view: MatchStatusView; teams: { A: Team; B: Team }; sideANames: string; sideBNames: string; mySide: Side | null;
-  standings?: { A: number; B: number } | null; sub?: string;
+  standings?: { A: number; B: number } | null; sub?: string; onBack?: () => void;
+  segments?: { key: string; label: string; result: { winner: Side | null; played: number; complete: boolean; tiedBySI?: boolean } }[] | null;
 }) {
+  const [open, setOpen] = useState(false);
   const pts = (x: number) => { const w = Math.floor(x); return x - w >= 0.5 ? `${w || ""}½` : String(w); };
   const accent = view.leader ? teams[view.leader].color : "var(--line)";
+  const hasSeg = !!segments && segments.length > 0;
+  // One-line detail beside the status. A long headline (Nassau points, a spectator's "USA 2 UP") keeps only
+  // "thru N"; the full detail (holes left) is always in the tap disclosure and the accessible label.
+  const shortDetail = view.detail.replace(/^All square · /, "").replace(/ to play$/, " left").replace(/^Match complete$/, "Final");
+  const compactDetail = view.headline.length > 6 ? shortDetail.replace(/ · \d+ left$/, "") : shortDetail;
   return (
-    <section className={`hx-mstat t-${view.tone}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
+    <section className={`hx-mstat compact t-${view.tone}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
       <div className="hx-ms-main">
-        <div className="hx-ms-head" role="status" aria-live="polite">
-          <b className="hx-ms-hl">{view.headline}</b>
-          <span className="hx-ms-dt">{view.detail}</span>
-        </div>
+        {onBack && <button className="hx-ms-back backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={22} /></button>}
+        <button className="hx-ms-head hx-ms-tap" aria-expanded={open} aria-label={`${view.headline}, ${view.detail}. ${open ? "Hide" : "Show"} match details`} onClick={() => setOpen((o) => !o)}>
+          <span className="hx-ms-l1" role="status" aria-live="polite">
+            <b className="hx-ms-hl">{view.headline}</b>
+            <span className="hx-ms-dt">{compactDetail}</span>
+            <span className="hx-ms-segtap" aria-hidden="true">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+          </span>
+          <span className="hx-ms-sides">
+            {(["A", "B"] as const).map((s, i) => (
+              <span key={s} className={`hx-ms-side ${mySide === s ? "me" : ""}`}>
+                {i === 1 && <span className="hx-ms-v" aria-hidden="true">v</span>}
+                <span className="hx-ms-sw" style={{ background: teams[s].color }} />
+                <span className="hx-ms-names">{s === "A" ? sideANames : sideBNames}</span>
+              </span>
+            ))}
+          </span>
+        </button>
         {standings && (
-          <div className="hx-ms-cup" aria-label={`Cup score ${teams.A.name} ${pts(standings.A)}, ${teams.B.name} ${pts(standings.B)}`}>
-            <span className="hx-ms-sw" style={{ background: teams.A.color }} /><b>{pts(standings.A)}</b>
-            <span className="hx-ms-dash">–</span>
-            <b>{pts(standings.B)}</b><span className="hx-ms-sw" style={{ background: teams.B.color }} />
+          <div className="hx-ms-cup" aria-label={`Cup score: ${teams.A.name} ${pts(standings.A)}, ${teams.B.name} ${pts(standings.B)}`}>
+            <span className="hx-ms-cuplbl">Cup</span>
+            <span className="hx-ms-cupsc">
+              <span className="hx-ms-sw" style={{ background: teams.A.color }} /><span className="hx-ms-cupnm">{shortTeamName(teams.A.name)}</span><b>{pts(standings.A)}</b>
+              <span className="hx-ms-dash">–</span>
+              <b>{pts(standings.B)}</b><span className="hx-ms-cupnm">{shortTeamName(teams.B.name)}</span><span className="hx-ms-sw" style={{ background: teams.B.color }} />
+            </span>
           </div>
         )}
       </div>
-      <div className="hx-ms-sides">
-        {(["A", "B"] as const).map((s) => (
-          <div key={s} className={`hx-ms-side ${mySide === s ? "me" : ""}`}>
-            <span className="hx-ms-sw" style={{ background: teams[s].color }} />
-            <span className="hx-ms-team">{shortTeamName(teams[s].name)}</span>
-            <span className="hx-ms-names">{s === "A" ? sideANames : sideBNames}</span>
+      {open && (
+        <div className="hx-ms-more">
+          <div className="hx-ms-teams">
+            {(["A", "B"] as const).map((s) => (
+              <span key={s} className={`hx-ms-tm ${mySide === s ? "me" : ""}`}><span className="hx-ms-sw" style={{ background: teams[s].color }} /><b>{teams[s].name}</b> {s === "A" ? sideANames : sideBNames}{mySide === s ? " (you)" : ""}</span>
+            ))}
           </div>
-        ))}
-      </div>
-      {sub && <div className="hx-ms-sub">{sub}</div>}
+          <div className="hx-ms-sub"><b>{view.detail}</b>{sub ? ` · ${sub}` : ""}</div>
+          {hasSeg && (
+            <div className="hx-ms-segs" role="group" aria-label="Nassau segments">
+              {segments!.map((g) => {
+                const r = g.result; const lead = r.winner;
+                return (
+                  <div key={g.key} className={`hx-ms-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
+                    <span className="hx-ms-seglbl">{g.label}</span>
+                    <span className="hx-ms-segval">{lead && <span className="hx-ms-sw" style={{ background: teams[lead].color }} />}
+                      {r.played === 0 ? "—" : lead ? shortTeamName(teams[lead].name) : "AS"}{r.complete ? "" : r.played ? " · live" : ""}{r.tiedBySI && lead ? " (SI)" : ""}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
