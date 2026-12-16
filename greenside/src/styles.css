@@ -3020,7 +3020,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
    Club rows: a drag HANDLE (the only place a reorder can start; touch-action:none so a touch-drag on it never
    scrolls), the club text, its distances, and a dedicated Edit button (44x44 targets). Edit/add share one sheet
    (.bagsheet) built on the existing .modal/.sheet/.field/.primary/.ghostbtn/.dangerbtn components. */
-.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .mybag-list { position:relative; gap:8px; }
 .mybag .bagrow { align-items:center; gap:2px; padding:6px 6px 6px 0; min-height:64px; position:relative; background:var(--card); transition:transform .16s ease, box-shadow .16s ease; }
 .mybag-list.is-holding .bagrow { will-change:transform; }
