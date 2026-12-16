@@ -72,3 +72,19 @@ conditions on owner authorization is not itself the authorization.
 - Retained integrity corrections (§5 handicap readiness/account-switch isolation, §6 EG-9 unit-through-GPS)
   continue in parallel on `package-b-everyday`; none are regressed by this presentation-only candidate, and
   none may be deployed unresolved if they land here later.
+
+## Deployment log
+
+### 2026-12-16 — GS2 review branch promoted (owner: "Deploy so I can play")
+- **Promoted:** `claude/cool-gates-flb7v7` @ `fc8a07c` → `stage-a-live-course` merge commit `94b20ed`
+  (merge tree byte-identical to the tested branch tree). Actions run "Deploy Greenside" 49752988517: success
+  (build + wrangler deploy).
+- **Rollback target:** `fcf704436ec10361ce99cad3f96dfc1de182be3b` (previous live tip). Roll back with
+  `git revert -m 1 <promotion merge>` on `stage-a-live-course` and push — never force-push.
+- **Server-side changes in this deploy (all additive):** League DO endpoints (seasons/events/roster/flights,
+  per-event lock), Organization pace settings + ranger marks, CupEvent `rosterAdd` (commissioner-only),
+  UserProfile bag `orderAt`. No new DO classes, no Wrangler migrations. A rollback leaves the extra stored
+  fields in place; the older build ignores them. League data written after deploy is not readable by the
+  older build (it has no league UI) but is not lost.
+- **Follow-up deploy:** clubhouse TV anonymous tracking numbers + league per-event lock and player-only
+  submission, promoted the same way (see the next entry / commit log on `stage-a-live-course`).

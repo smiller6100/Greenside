@@ -189,9 +189,9 @@ From the owner's device testing; explicit per-interface changes, NOT a wholesale
 | R-SHARED-1 remaining: HoleFormatAdapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build WITH consumer (no dead adapter); reversible; retire after parity + PA |
 | R-SHARED-1 remaining: outings & leagues integration | ✓ | — | — | — | — | — | — | — | next package |
 | Leagues full system — phase 1 (seasons, events, roster, flights, subs, weekly + season standings, admin/member permissions) | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p4_leagues_test 111/0, DO 84/0, core 64/0; per-event lock + player-only submission built; match play = authorized next phase; staff entry point declined; tournaments NOT built |
-| R-SHARED-2 AddGolfers in Ryder Cup + outing registration | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/rshared2_addgolfers_test 125/0; new commissioner-only Cup `rosterAdd` message |
+| R-SHARED-2 AddGolfers in Ryder Cup + outing registration | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/rshared2_addgolfers_test 125/0; new commissioner-only Cup `rosterAdd` message — **owner-approved 2026-12-16** |
 | R-SHARED-3 shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/rshared3_coursepicker_test 86/0 (catalog endpoints canned); Home rounds now carry courseId |
-| P5 pace / group spacing / bottlenecks / ranger list / clubhouse pace board | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p5_pace_test 53/0, unit 57/0, routes 22/0; thresholds = owner decision |
+| P5 pace / group spacing / bottlenecks / ranger list / clubhouse pace board | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p5_pace_test 57/0, unit 57/0, routes 22/0; default thresholds **owner-approved 2026-12-16**; clubhouse TV shows anonymous 3-digit tracking numbers only (no names, no group numbers), staff views show the matching "TV #" |
 
 ## Top outstanding items (priority order)
 1. On-device (iPhone/PWA) physical acceptance — the single most common blocker across areas (PA).
