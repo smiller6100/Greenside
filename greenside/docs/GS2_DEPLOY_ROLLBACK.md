@@ -4,7 +4,8 @@
 | | SHA | Notes |
 |---|---|---|
 | **Production (`stage-a-live-course`)** | `0c42f26` | merge promoting dev `8a51f87` (owner: "After these quick changes are deployed I'll send a prompt to chat for a review"); run 49841288988 **success** |
-| Previous production / rollback target | `02dd0e4` | merge promoting dev `82ddc77`; run 49799894376 success |
+| Previous production / rollback target | `6031c64` | merge promoting dev `8edf83d`; run 49828648937 success |
+| Earlier | `02dd0e4` | merge promoting dev `82ddc77`; run 49799894376 success |
 | Earlier | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; run 49760227036 success |
 | Earlier | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
 | Pre-GS2-review production | `fcf704436ec10361ce99cad3f96dfc1de182be3b` | run 49653829166 success |
@@ -22,8 +23,8 @@ ARE in production as of `66f18bb` (owner: "Fix and deploy").
 ## Deployment history
 | Date (UTC) | Production SHA | Dev SHA promoted | Run | Owner authorization |
 |---|---|---|---|---|
-| 2026-12-16 | `6031c64` | `8edf83d` | 49828648937 success | "deploy it so I can test on my phone" (2nd) |
 | 2026-12-16 | `0c42f26` | `8a51f87` | 49841288988 success | "After these quick changes are deployed I'll send a prompt to chat for a review" |
+| 2026-12-16 | `6031c64` | `8edf83d` | 49828648937 success | "deploy it so I can test on my phone" (2nd) |
 | 2026-12-16 | `02dd0e4` | `82ddc77` | 49799894376 success | "deploy it so I can test on my phone" |
 | 2026-12-16 09:06 | `66f18bb` | `ddb5e3a` | 49760227036 success | "Fix and deploy" |
 | 2026-12-16 08:24 | `94b20ed` | `fc8a07c` | 49752988517 success | "Deploy so I can play" |
@@ -44,7 +45,9 @@ server-side behaviour, all inside existing Durable Object classes (no new DO cla
 - **History**: imported rounds finalize and count toward handicap once.
 
 ## Rollback (current)
-1. On `stage-a-live-course`, `git revert -m 1 66f18bb` (or a forward commit restoring the `94b20ed` tree); push.
+1. On `stage-a-live-course`, `git revert -m 1 0c42f26` (restores the `6031c64` tree; to go further back, revert each
+   later promotion merge in turn: `6031c64`, `02dd0e4`, `66f18bb`); push. (Reconciled 2026-12-16 by WS-H — this step
+   previously named `66f18bb`, which was the production tip when it was written.)
    Never force-push or rewrite history. The push redeploys via `Deploy Greenside`.
 2. Data compatibility: all new stored fields are additive and ignored by older builds. Consequences of rolling
    back to `94b20ed`: Cup joins by code alone become possible again (invite rule lost); league seasons keep

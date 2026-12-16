@@ -9,7 +9,7 @@ import RoundSnapshot from "../components/RoundSnapshot";
 // fabricated individual results. Available to guests too (device rounds) — no sign-in wall to see your
 // own play.
 
-type Filter = "all" | "casual" | "outing" | "league" | "cup" | "tournament";
+type Filter = "all" | "casual" | "import" | "outing" | "league" | "cup" | "tournament";
 
 function loadRounds(): RoundRecord[] { try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; } }
 function saveRounds(rs: RoundRecord[]) { try { localStorage.setItem("gs:rounds", JSON.stringify(rs)); } catch { /* */ } }
@@ -75,7 +75,7 @@ function rowDate(r: RoundRecord): string { return fmtPlayedDate(r, "short"); }
 function holeCount(r: RoundRecord): number { return Array.isArray(r.course) ? r.course.length : 0; }
 
 const typeIcon = (s: string) => (s === "cup" || s === "tournament" ? <Trophy size={14} /> : s === "outing" || s === "league" ? <Users size={14} /> : <Flag size={14} />);
-const typeLabel = (s: string) => (s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : "Casual");
+const typeLabel = (s: string) => (s === "tournament" ? "Tournament" : s === "cup" ? "Ryder Cup" : s === "outing" ? "Outing" : s === "league" ? "League" : s === "import" ? "Imported" : "Casual");
 
 export default function History() {
   const [filter, setFilter] = useState<Filter>("all");
@@ -99,7 +99,7 @@ export default function History() {
   useEffect(() => { setShown(PAGE); }, [filter]);
   const pageRounds = useMemo(() => rounds.slice(0, shown), [rounds, shown]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: all.length, casual: 0, outing: 0, league: 0, cup: 0, tournament: 0 };
+    const c: Record<string, number> = { all: all.length, casual: 0, import: 0, outing: 0, league: 0, cup: 0, tournament: 0 };
     for (const r of all) c[sourceOf(r)] = (c[sourceOf(r)] || 0) + 1;
     return c;
   }, [all]);
@@ -111,12 +111,22 @@ export default function History() {
   };
   // A-01 — open the OFFLINE snapshot for review (no live session needed). An in-progress round offers a
   // live "Resume"; a completed round is reviewed from its saved scorecard and can still be reopened live.
-  const open = (r: RoundRecord) => { setDetail(r); };
+  // WS-H — focus restoration: returning from a round's review puts focus back on that round's card (not the top
+  // of the page), and opening a review moves focus to its heading.
+  const lastOpened = useRef<string | null>(null);
+  const open = (r: RoundRecord) => { lastOpened.current = r.code + ":" + r.me; setDetail(r); };
+  const closeDetail = () => { setDetail(null); };
+  useEffect(() => {
+    if (detail) { setTimeout(() => (document.querySelector(".rd-title") as HTMLElement | null)?.focus(), 0); return; }
+    const id = lastOpened.current; if (!id) return;
+    setTimeout(() => (document.querySelector(`[data-rid="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus(), 0);
+  }, [detail]);
   const resume = (r: RoundRecord) => { try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const openLive = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };
 
-  const chips: Filter[] = ["all", "casual", "outing", "league", "cup", "tournament"];
+  // WS-H — imported rounds get their own label + chip (they used to read "Casual" and had no filter).
+  const chips: Filter[] = ["all", "casual", "import", "outing", "league", "cup", "tournament"];
 
   // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
   if (detail) {
@@ -124,8 +134,8 @@ export default function History() {
     return (
       <div className="gs"><div className="frame home">
         <header className="dash-head">
-          <button className="backbtn" onClick={() => setDetail(null)}><ChevronLeft size={20} /></button>
-          <h2 className="rd-title">{detail.name || detail.courseName || "Round"}</h2><span />
+          <button className="backbtn" onClick={closeDetail} aria-label="Back to history"><ChevronLeft size={20} /></button>
+          <h2 className="rd-title" tabIndex={-1}>{detail.name || detail.courseName || "Round"}</h2><span />
         </header>
         <div className="panel">
           <p className="hint left">{detail.courseName || "Course"}{fmtPlayedDate(detail, "long") ? ` · ${fmtPlayedDate(detail, "long")}` : ""}{finished ? "" : " · in progress"}</p>
@@ -145,7 +155,7 @@ export default function History() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
+        <button className="backbtn" onClick={goHome} aria-label="Back to home"><ChevronLeft size={20} /></button>
         <h2>History</h2><span />
       </header>
       <div className="panel">
@@ -154,7 +164,7 @@ export default function History() {
         </button>
         <div className="hist-filters">
           {chips.map((f) => ((f === "all" || counts[f] > 0) && (
-            <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} onClick={() => setFilter(f)}>
+            <button key={f} className={"hist-chip " + (filter === f ? "on" : "")} aria-pressed={filter === f} onClick={() => setFilter(f)}>
               {f === "all" ? "All" : typeLabel(f)}{counts[f] ? <span className="hist-n">{counts[f]}</span> : null}
             </button>
           )))}
@@ -171,7 +181,7 @@ export default function History() {
               const s = sourceOf(r);
               return (
                 <div key={r.code + ":" + r.me} className="hist-card">
-                  <button className="hist-open" onClick={() => open(r)}>
+                  <button className="hist-open" data-rid={r.code + ":" + r.me} onClick={() => open(r)}>
                     <span className="hist-card-top">
                       <span className="hist-name">{rowTitle(r)}</span>
                       <span className="hist-meta">

@@ -1,7 +1,9 @@
 # Workstream F: Course intelligence (pace measurement, GPS correctness, clubhouse privacy, reporting)
 
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `02dd0e4`** (dev `82ddc77`, Actions run 49799894376, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
 Status vocabulary (7 states): Not started / Designed / In progress / Implemented / Verified (tests) /
-Verified (running app) / Owner accepted. Nothing here is Owner accepted. Nothing has been pushed or deployed.
+Verified (running app) / Owner accepted. Nothing here is Owner accepted. (When written nothing had been pushed or deployed; it has since been deployed, see above.)
 
 ## Requirements
 

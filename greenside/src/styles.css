@@ -4241,3 +4241,108 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 .hx :focus-visible, .hx-mstat :focus-visible, .seg :focus-visible, .glmap :focus-visible { outline-offset: -2px; }
 .gdk-fir button.miss-any { box-shadow: inset 0 0 0 2px #e5563f; }
 /* ==== end OWNER-4 ==== */
+
+/* ==== WS-H — Stats fairway experience, History/Stats token contrast (all three appearances) ==== */
+/* Text-safe status tones. --over / --even are tuned as FILLS; as small TEXT on the Signature fairway card they
+   fall below 4.5:1 (#ff7a66 on #214b38 = 3.9). These text variants meet AA on every surface of each appearance. */
+:root { --over-text: #ffb0a3; --gold-text: #e3bd56; }
+:root[data-appearance="daylight"] { --over-text: #b8321f; --gold-text: #8a6000; }
+:root[data-appearance="battery"] { --over-text: #ff7a66; --gold-text: #d8b15a; }
+/* History cards: text was hard-coded dark ink (#11231a / #5a6b61) on var(--card) — unreadable on the Signature
+   fairway-green card (tournament titles, scores). Every History/Stats text colour now comes from tokens, which
+   are tuned per appearance (Signature dark, Daylight light, Battery black). */
+.hist-card { border-color: var(--line); }
+.hist-card:hover { border-color: color-mix(in srgb, var(--ink) 34%, transparent); }
+.hist-open { color: var(--ink); }
+.hist-name { color: var(--ink); }
+.hist-meta, .hist-holes, .hist-score em, .hist-empty { color: var(--mut); }
+.hist-score b { color: var(--ink); }
+.hist-badge { color: var(--pine); background: color-mix(in srgb, var(--pine) 12%, transparent); }
+.hist-badge.t-cup { color: var(--brass); background: color-mix(in srgb, var(--brass) 14%, transparent); }
+.hist-badge.t-outing, .hist-badge.t-league { color: var(--pine); background: color-mix(in srgb, var(--pine) 16%, transparent); }
+.hist-card-bot { border-top-color: var(--line); }
+.hist-status { color: var(--mut); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.hist-status.st-live { color: var(--gold-text); background: color-mix(in srgb, var(--even) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--even) 35%, transparent); }
+.hist-status.st-done { color: var(--pine); background: color-mix(in srgb, var(--pine) 12%, transparent); }
+.hist-status.st-pending { color: var(--pine); background: color-mix(in srgb, var(--pine) 12%, transparent); }
+.hist-chev { color: var(--mut); }
+.hist-hide { border-color: var(--line); }
+.hist-empty svg { color: var(--mut); }
+.hist-chip { color: var(--pine); background: color-mix(in srgb, var(--pine) 8%, transparent); border-color: color-mix(in srgb, var(--pine) 30%, transparent); }
+.hist-more { color: var(--pine); }
+/* Stats: hard-coded reds/greens re-pointed at the appearance's score tones. */
+.st-tile b, .st-tile b.under, .st-par-v.under, .st-bar-top b { color: var(--pine); }
+.st-tile b.over, .st-par-v.over { color: var(--over-text); }
+.st-h-sub { opacity: 1; }
+.st-spark-dot.over { fill: var(--over); } .st-spark-dot.under { fill: var(--under); }
+.st-track { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.st-track span.warnbar { background: var(--over); }
+.st-dtrack { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.st-seed { background: color-mix(in srgb, var(--ink) 5%, transparent); border-color: var(--line); }
+.st-seed-info { color: var(--ink); } .st-seed-info b { color: var(--ink); }
+.st-seed-info em, .st-seed-hint { color: var(--mut); }
+.st-seed-err { color: var(--over-text); }
+.st-seed-in { background: var(--ivory); color: var(--ivory-ink); border-color: var(--line); }
+.st-pb b { color: var(--pine); } .st-pb-l { color: var(--ink); } .st-pb-s { color: var(--mut); }
+.st-hcp-l span { opacity: 1; }
+
+/* Filters + sample size */
+.st-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 10px; }
+.st-fsel { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.st-fsel > span { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
+.st-fsel select { width: 100%; min-width: 0; min-height: 40px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ivory-ink);
+  background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; text-overflow: ellipsis; }
+.st-sample { font-size: 12.5px; color: var(--mut); margin: 0 0 12px; line-height: 1.45; }
+.st-sample b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.st-nomatch { text-align: center; padding: 22px 10px; color: var(--mut); font-size: 14px; }
+.st-nomatch .st-clear { width: auto; margin-top: 8px; color: var(--pine); text-decoration: underline; }
+
+/* Off the tee */
+.st-fw .st-h { margin-bottom: 10px; }
+.st-fw-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.st-fw-head b { font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--pine); font-variant-numeric: tabular-nums; }
+.st-fw-head span { font-size: 14px; font-weight: 600; color: var(--ink); }
+.st-fw-head em { font-style: normal; color: var(--mut); font-weight: 500; margin-left: 4px; }
+.st-fw-strip { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); gap: 2px; margin-bottom: 10px; }
+.st-fw-strip span { display: block; height: 100%; min-width: 3px; }
+.fw-hit { background: var(--under); }
+.fw-left { background: #5aa9e6; }
+.fw-right { background: #e3a13c; }
+.fw-miss { background: repeating-linear-gradient(135deg, var(--mut) 0 4px, transparent 4px 7px); box-shadow: inset 0 0 0 1px var(--mut); }
+:root[data-appearance="daylight"] .fw-left { background: #1f6fb2; }
+:root[data-appearance="daylight"] .fw-right { background: #b45f06; }
+:root[data-appearance="battery"] .fw-miss { background: var(--mut); }
+.st-fw-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.st-fw-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.st-fw-sw { width: 12px; height: 12px; border-radius: 3px; }
+.st-fw-l { font-weight: 600; min-width: 0; }
+.st-fw-c { font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.st-fw-v { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.st-fw-c { font-size: 16px; }
+.st-fw-p { text-align: right; font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; font-weight: 600; }
+.st-fw-tend { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.st-fw-n { margin-top: 8px; font-size: 12px; color: var(--mut); line-height: 1.45; }
+.st-fw-small { margin-top: 4px; font-size: 12px; color: var(--gold-text); font-weight: 600; }
+.st-fw-none { font-size: 13.5px; color: var(--mut); line-height: 1.5; }
+@media (max-width: 360px) { .st-fw-rows { grid-template-columns: 1fr; } .st-filters { grid-template-columns: 1fr 1fr; } }
+
+/* a11y runner (a2f_a11y.mjs) fixes — real violations found on the key screens, fixed with tokens: */
+/* public signup / registration roster: light-on-light (#fafbfa panels with Signature's light ink) */
+.ps-golfer, .rm-count { background: var(--card-2); }
+.ps-field input { background: var(--ivory); color: var(--ivory-ink); }
+.ps-danger, .rm-ghost.danger, .tn-link.danger, .dangerbtn { color: var(--over-text); }
+:root[data-appearance="daylight"] .bagsheet-confirm .dangerbtn { color: #a8281b; }
+/* scoring assignment: the unassigned pool was a hard-coded near-white panel under Signature's light text */
+.sa-pool, .sa-tabs { background: var(--card-2); }
+.sa-tabn { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+/* group check-in: dark gold / dark green text on the fairway card */
+.gci-eyebrow { color: var(--gold-text); }
+.gci-you { color: var(--pine); border-color: color-mix(in srgb, var(--pine) 40%, transparent); background: color-mix(in srgb, var(--pine) 10%, transparent); }
+/* hole map green-distance tag: white on #1f8a4c was 4.37:1 */
+.cap-pin.green .cap-lbl { background: #187040; }
+/* Daylight segmented control: muted label on the grey track was 4.0:1 */
+:root[data-appearance="daylight"] .seg-btn:not(.on) { color: var(--ink); }
+/* Profile build line */
+.pf-build { color: var(--mut); }
+/* ==== end WS-H ==== */

@@ -32,7 +32,7 @@ export default function Friends() {
   if (!acc) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
         <div className="panel"><div className="pf-hero"><Users size={26} /><p>Sign in to add friends and see their recent rounds.</p></div>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your account</button>
         </div>
@@ -42,7 +42,7 @@ export default function Friends() {
 
   return (
     <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
+      <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goBack}><ChevronLeft size={20} /></button><h2>Friends</h2><span /></header>
       <div className="panel">
         <div className="field"><span>Add a friend</span>
           <div className="pf-coderow">

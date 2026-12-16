@@ -230,7 +230,7 @@ export default function ImportRound() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={back}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={back}><ChevronLeft size={20} /></button>
         <h2>Add a past round</h2><span />
       </header>
       <div className="panel">

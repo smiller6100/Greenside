@@ -1075,7 +1075,7 @@ export default function Home() {
                 return (
                   <>
                     <div className="rounds-head">
-                      <button className="backbtn" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
+                      <button className="backbtn" aria-label="Back" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
                       <h3 className="rd-title">{snap.name || snap.code}</h3>
                       <button className="xbtn" onClick={() => { setRoundsOpen(false); setViewRound(null); }}>✕</button>
                     </div>
