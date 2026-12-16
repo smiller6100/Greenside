@@ -86,8 +86,14 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
 - **Complete (live):** course-management dashboard (overview, outings, live course, staff, settings),
   org/role/permissions, GSS Test Golf Club sandbox isolation; now on the **shared GS2 nav drawer** (desktop
   sidebar / mobile overlay) with GSS→GS2 branding.
-- **In progress:** course-intelligence surfacing (`docs/GSS_COURSE_INTELLIGENCE.md`) — partial; Clubhouse
-  and Reports are labelled "Planned".
+- **In progress:** course-intelligence surfacing (`docs/GSS_COURSE_INTELLIGENCE.md`) — partial. **P5 live
+  slice built on review branch (not deployed):** par-weighted pace vs an org target (default 4h15/18, set in
+  Settings), minutes ahead/behind, projected finish, gap to the group ahead (holes + est. minutes), bottleneck
+  callout naming the causing group, ranger "Needs attention" list with a persisted, role-checked "Mark
+  contacted" (Org DO, audit trail), and a read-only Clubhouse pace board with TV mode (groups only). Pure
+  module `src/lib/pace.ts`; tests `worker/p5_pace_test.mjs`, `worker/p5_ranger_test.mjs`,
+  `ux/p5_pace_test.mjs`; screenshots `docs/review/pace/`. Reports remains "Planned"; historical pace
+  analytics (§B) not started.
 
 ## 11. Shared application components
 - **Complete (live, this session):** shared **NavDrawer** component + shared scroll-lock/keyboard-focus

@@ -2543,11 +2543,13 @@ export default {
               if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
             }
           } catch { /* */ }
-          return { code: e.code, name: e.name, outing: true, env: e.env, state: st, positions };
+          // P5 — the scheduled start (org event index) rides along so pace is computed against the real tee
+          // time; absent ⇒ the client reports pace as unknown rather than inventing one.
+          return { code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, state: st, positions };
         } catch { return null; }
       }));
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, rounds: rounds.filter(Boolean) }, { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.
@@ -2676,7 +2678,7 @@ export default {
     // NOTE: there is deliberately no public "event-add" route. An org's event index is written only by
     // the server-side outing-create flow (which sets the round's authoritative orgId first), so a client
     // can never inject a false ownership association. Board/outing reads also re-check state.orgId.
-    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|reset)$/);
+    const om = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(get|branding|invite|accept|revoke|setrole|transfer-initiate|transfer-accept|transfer-apply|reset|ranger|pace-settings)$/);
     if (om) {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
@@ -2700,7 +2702,8 @@ export default {
         const r = await orgStub(orgId).fetch("https://do/transfer-accept", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accountId: a.id }) });
         return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
       }
-      // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset
+      // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset | ranger | pace-settings
+      // (P5 ranger/pace-settings: the Org DO enforces runBoard / manageEvents for the live actor role.)
       const r = await orgFwd(orgId, "/" + action, a.id, b);
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
