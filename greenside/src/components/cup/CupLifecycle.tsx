@@ -146,7 +146,7 @@ function AuditTrail({ state }: { state: any }) {
         {items.map((e: any, i: number) => (
           <li key={i}>
             <span className="cupl-at">{new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : `${who(e)} · hole ${e.hole + 1}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
+            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
           </li>
         ))}
       </ul>
