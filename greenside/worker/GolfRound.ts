@@ -2,7 +2,7 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { tourScoreGate } from "./tourGate.ts";
+import { tourScoreGate, tourGateDetail } from "./tourGate.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -50,6 +50,8 @@ const POS_CLEAR_GUARD_MS = 5000; // after a clear, drop delayed/replayed fixes f
 
 // One instance of this object exists per round code. Every phone in the
 // round connects to it over a WebSocket; it is the single source of truth.
+const TOUR_BLOCKED_WS = new Set(["contest", "wolfPick", "bbbPick", "press", "teamScore", "setTeamMode", "setRules", "deleteGroup", "removePlayer", "setMode"]);
+
 export class GolfRound implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
@@ -116,7 +118,13 @@ export class GolfRound implements DurableObject {
       const managed = !!st?.outing;
       const account = String(request.headers.get("x-account") || "");
       let owns = false; let owner: string | null = null;
-      if (managed && account) {
+      if (managed && account && st?.tourParent) {
+        // T2 — a LATER round of a tournament: ownership comes from the parent's projection (account -> golfer id),
+        // so the Round screen's copy binds to the same participant as the official record (no duplicate).
+        const c: any = await this.ctx.storage.get("tourChild");
+        const gid = c?.owners?.[account];
+        if (gid) { owns = true; owner = String(gid); }
+      } else if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
       return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
@@ -1620,6 +1628,10 @@ export class GolfRound implements DurableObject {
         }
         this.broadcast({ type: "state", state });
       }
+    } else if (state.tournament && TOUR_BLOCKED_WS.has(String(data.type))) {
+      // Tournaments — individual stroke play under committee control: no side contests, games, presses, team
+      // ball, rule edits or roster edits over the socket (those would bypass the frozen rules / audit trail).
+      return;
     } else if (data.type === "op") {
       // Package B B-1 — durable, idempotent, revision-gated scoring op (score/clear/stat/teamScore). The
       // client's outbox drives these so a weak-signal/offline edit is never lost; the DO dedupes by opId,
@@ -2096,9 +2108,13 @@ export class GolfRound implements DurableObject {
     }
     // Tournaments — authoritative lifecycle/entry gate (suspended/final/cancelled events and WD/DQ/NC golfers
     // accept no scores; individual stroke play has no team ball). Inert for every non-tournament round.
+    // The early check below is a fast refusal only; the AUTHORITATIVE check runs again inside the write lock (the
+    // same lock every tournament lifecycle/entry mutation takes), so check + write are one critical section.
+    const tourRefuse = (g: { error: string; transient: boolean }) => { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: g.error, ...(g.transient ? { transient: true } : {}) })); } catch { /* */ } };
     if (state.tournament) {
-      const gate = kind === "teamScore" ? "no-team-ball" : await tourScoreGate(this.ctx.storage, playerId, hole);
-      if (gate) return ackBad(gate);
+      if (kind === "teamScore") return ackBad("no-team-ball");
+      const g = await tourGateDetail(this.ctx.storage, playerId, hole);
+      if (g) return tourRefuse(g);
     }
 
     // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed
@@ -2116,6 +2132,7 @@ export class GolfRound implements DurableObject {
     await this.withWriteLock(async () => {
       const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
+      if (st.tournament) { const g = await tourGateDetail(this.ctx.storage, playerId, hole); if (g) { tourRefuse(g); return; } }
       const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
@@ -2281,9 +2298,22 @@ export class GolfRound implements DurableObject {
   // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
   // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
   async writeLegacyCell(cellKey: string, mutate: (state: any) => void): Promise<any> {
-    return this.withWriteLock(async () => {
+    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false));
+  }
+  // The body of writeLegacyCell for a caller that ALREADY holds the write lock (tournament corrections run inside
+  // the lock; the lock is not re-entrant). `bypassTourGate` is only for an audited committee correction.
+  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void, bypassTourGate: boolean): Promise<any> {
+    {
       const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!state || state.retired || this.retiredNow) return null;
+      // Tournaments — the authoritative gate, inside the lock (see tourGate.ts). Cell keys: score:<pid>:<hole>,
+      // stat:<key>:<pid>:<hole>, team:<group>:<hole> (no team ball in tournaments).
+      if (state.tournament && !bypassTourGate) {
+        const parts = cellKey.split(":");
+        if (parts[0] === "team") return null;
+        const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
+        if (await tourGateDetail(this.ctx.storage, pid, hole)) return null;
+      }
       mutate(state);
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
@@ -2297,7 +2327,7 @@ export class GolfRound implements DurableObject {
       this.capMirror(state);
       await this.ctx.storage.put({ state, [shardKey]: shard });
       return state;
-    });
+    }
   }
 
   readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {

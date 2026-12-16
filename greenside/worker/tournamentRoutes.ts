@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
-// Tournaments (T0/T1) — Worker HTTP routes. Additive and self-contained: worker/index.ts calls
+// Tournaments (T0/T1/T2) — Worker HTTP routes. Additive and self-contained: worker/index.ts calls
 // handleTournamentApi() once; every route here authenticates, applies the same env-gating as outings (in the
 // pilot only TEST-env events are publicly reachable; production opens at GA) and forwards to the tournament
 // record inside the round's GolfRound object (worker/tournament.ts), which re-checks everything itself.
@@ -21,7 +21,7 @@ type Deps = {
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration"] as const;
+const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n"] as const;
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
 
@@ -105,9 +105,12 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
   const mPub = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})(\/(register|play|self))?$/);
   if (!mPub) return null;
   if (!enabled()) return J({ ok: false, error: "not-enabled" }, 503);
-  const code = mPub[1].toUpperCase(), op = mPub[3] || "";
+  let code = mPub[1].toUpperCase(); const op = mPub[3] || "";
   if ((await rateLimited(env, [{ key: "tour:ip:" + ip(request), windowMs: 900000, max: 600 }], { required: true })).limited) return J({ ok: false, error: "rate-limited" }, 429);
-  const st: any = await (await grStub(code).fetch("https://do/")).json().catch(() => null);
+  let st: any = await (await grStub(code).fetch("https://do/")).json().catch(() => null);
+  // T2 — a LATER round's code (e.g. the Round screen's "Tournament leaderboard" link from round 2) resolves to
+  // its parent tournament: one identity, one page.
+  if (st && st.tourParent && /^[A-Z0-9]{3,12}$/.test(String(st.tourParent))) { code = String(st.tourParent); st = await (await grStub(code).fetch("https://do/")).json().catch(() => null); }
   if (!st || !st.tournament || st.retired) return J({ ok: false, error: "not-found" }, 404);
   const viewer = await deps.accountAuth(env, request);
   // Staff of the owning org may see their own event in any env; everyone else only where public access is open.
@@ -132,7 +135,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     const body: any = { accountId: viewer?.id || "", ...guest };
     if (op === "register") {
       if ((env as any).CONTAINMENT === "1") return J({ ok: false, error: "registration-contained" }, 503);
-      Object.assign(body, { name: String(b.name || "").slice(0, 60), hcpIndex: b.hcpIndex ?? null, opId: String(b.opId || "").slice(0, 80) });
+      Object.assign(body, { name: String(b.name || "").slice(0, 60), hcpIndex: b.hcpIndex ?? null, hcpSource: b.hcpSource === "gs2" ? "gs2" : "self", opId: String(b.opId || "").slice(0, 80) });
       if (!viewer) body.guestToken = String(b.guestToken || "").slice(0, 128);
     }
     if (op === "self") body.action = String(b.action || "");

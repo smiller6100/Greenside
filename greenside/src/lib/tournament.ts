@@ -1,14 +1,13 @@
-// Tournaments (T0 + T1) — the shared, PURE competition-rules layer. No DOM, no storage, no network: the
+// Tournaments (T0 + T1 + T2) — the shared, PURE competition-rules layer. No DOM, no storage, no network: the
 // GolfRound Durable Object (worker/tournament.ts) and the tournament screens import the SAME functions, so the
 // server's official result and the golfer's live board can never disagree. Golf math is reused, never forked:
-// strokes received come from golf.ts `strokesOn` (the everyday engine), course handicap from leagueCore
-// `courseHandicap` (WHS index x slope/113 + rating - par), so a tournament round reads exactly like the same
-// round played casually or in a league.
+// strokes received come from golf.ts `strokesOn` (the everyday engine, which also gives strokes back for plus
+// handicaps), course handicap from the WHS formula (index x slope/113 + rating - par, as leagueCore, but keeping
+// plus handicaps), so a tournament round reads exactly like the same round played casually or in a league.
 //
 // See docs/GSS_TOURNAMENT_DESIGN.md (architecture) and docs/review/tournament/NOTES.md (what is built).
 
 import { strokesOn, fmtToPar } from "./golf";
-import { courseHandicap } from "./leagueCore";
 
 // ---------------------------------------------------------------- lifecycle
 export type TourStatus =
@@ -55,6 +54,13 @@ export interface TourCourse {
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
   rating: number | null; slope: number | null;
 }
+// T2 — later rounds of a multi-round event. Round 1 uses `startsAt` + `course`; each later round has its own day
+// (first tee) and may be played on a different course/tee (null = the round 1 course). Snapshotted per round.
+export interface RoundPlan { startsAt: number | null; course: TourCourse | null }
+// T2 — cut after round `after`: the top `value` and ties ("top"), or everyone within `value` strokes of the leader
+// ("within"), on the `competition` total. Field-wide (flights are not cut separately).
+export interface CutRule { after: number; mode: "top" | "within"; value: number; competition: "gross" | "net" }
+export type CheckinMode = "off" | "warn" | "require";
 export interface TourConfig {
   name: string;
   startsAt: number | null;          // first tee time (epoch ms)
@@ -71,11 +77,15 @@ export interface TourConfig {
   teeInterval: number;              // minutes between groups
   flights: FlightBand[];            // T1 — empty = one field
   tieBreak: TieBreak;               // T1 — card-off (last 9/6/3/1) or shared ties
+  rounds: number;                   // T2 — 1..4 rounds (a single-round event is a parent with one child round)
+  laterRounds: RoundPlan[];         // T2 — rounds 2..N (length rounds - 1)
+  cut: CutRule | null;              // T2 — optional cut after round N
+  checkin: CheckinMode;             // off: not used · warn: shown, never blocks · require: no scores until checked in
 }
 export const DEFAULT_CONFIG: TourConfig = {
   name: "", startsAt: null, tz: null, course: null, format: "net", allowance: 100, maxHcp: 54,
   regClosesAt: null, capacity: null, waitlist: true, guests: true, groupSize: 4, teeInterval: 10,
-  flights: [], tieBreak: "cardoff",
+  flights: [], tieBreak: "cardoff", rounds: 1, laterRounds: [], cut: null, checkin: "warn",
 };
 const clampN = (v: any, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const ts = (v: any) => (v == null || v === "" ? null : Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
@@ -127,8 +137,34 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   if ("teeInterval" in p) c.teeInterval = Math.round(clampN(p.teeInterval, 5, 20, 10));
   if ("flights" in p) c.flights = cleanFlights(p.flights);
   if ("tieBreak" in p && (p.tieBreak === "cardoff" || p.tieBreak === "shared")) c.tieBreak = p.tieBreak;
+  if ("checkin" in p && (p.checkin === "off" || p.checkin === "warn" || p.checkin === "require")) c.checkin = p.checkin;
+  // Older records (T0/T1) have none of the T2 fields: a single round, no cut.
+  if (!Number.isInteger(c.rounds) || c.rounds < 1) c.rounds = 1;
+  if (!Array.isArray(c.laterRounds)) c.laterRounds = [];
+  if (c.cut === undefined) c.cut = null;
+  if (!c.checkin) c.checkin = "warn";
+  if ("rounds" in p) c.rounds = Math.round(clampN(p.rounds, 1, 4, 1));
+  if ("laterRounds" in p && Array.isArray(p.laterRounds)) c.laterRounds = p.laterRounds.slice(0, 3).map((r: any) => ({ startsAt: ts(r?.startsAt), course: r?.course ? cleanTourCourse(r.course) : null }));
+  // keep exactly rounds-1 later rounds (a new round defaults to the next day, same tee time, same course)
+  const later: RoundPlan[] = [];
+  for (let i = 0; i < c.rounds - 1; i++) {
+    const prev = i === 0 ? c.startsAt : (later[i - 1]?.startsAt ?? null);
+    later.push(c.laterRounds[i] ? { ...c.laterRounds[i] } : { startsAt: prev ? prev + 86400000 : null, course: null });
+  }
+  c.laterRounds = later;
+  if ("cut" in p) c.cut = cleanCut(p.cut, c.rounds);
+  else if (c.cut && (c.cut.after >= c.rounds)) c.cut = null;
   return c;
 }
+export function cleanCut(raw: any, rounds: number): CutRule | null {
+  if (!raw || typeof raw !== "object" || rounds < 2) return null;
+  const after = Math.round(clampN(raw.after, 1, rounds - 1, 1));
+  const mode = raw.mode === "within" ? "within" : "top";
+  const value = Math.round(clampN(raw.value, mode === "top" ? 1 : 0, mode === "top" ? 200 : 30, mode === "top" ? 10 : 10));
+  const competition = raw.competition === "gross" ? "gross" : "net";
+  return { after, mode, value, competition };
+}
+export const cutText = (c: CutRule) => `Cut after round ${c.after}: ${c.mode === "top" ? `top ${c.value} and ties` : `within ${c.value} stroke${c.value === 1 ? "" : "s"} of the lead`} (${c.competition})`;
 // What still blocks publishing. Three decisions make a simple one-day event: name, date, course (+ tee).
 export function publishProblems(c: TourConfig): string[] {
   const out: string[] = [];
@@ -137,21 +173,57 @@ export function publishProblems(c: TourConfig): string[] {
   if (!c.course) out.push("Choose the course and tee");
   else if (!c.course.pars || c.course.pars.some((x) => x == null)) out.push("The course needs a par for every hole");
   else if ((c.format !== "gross") && (!c.course.si || c.course.si.some((x) => x == null))) out.push("Net scoring needs a stroke index for every hole");
+  (c.laterRounds || []).forEach((r, i) => {
+    const n = i + 2; const prev = i === 0 ? c.startsAt : c.laterRounds[i - 1].startsAt;
+    if (!r.startsAt) out.push(`Set the date and first tee time for round ${n}`);
+    else if (prev && r.startsAt <= prev) out.push(`Round ${n} must start after round ${n - 1}`);
+    if (r.course) {
+      if (!r.course.pars || r.course.pars.some((x) => x == null)) out.push(`Round ${n}: the course needs a par for every hole`);
+      else if (c.format !== "gross" && (!r.course.si || r.course.si.some((x) => x == null))) out.push(`Round ${n}: net scoring needs a stroke index for every hole`);
+    }
+  });
+  if (c.cut && c.cut.after >= c.rounds) out.push("The cut must come before the final round");
   return out;
 }
+export const roundCourse = (c: TourConfig, n: number): TourCourse | null => (n <= 1 ? c.course : (c.laterRounds[n - 2]?.course || c.course));
+export const roundStart = (c: TourConfig, n: number): number | null => (n <= 1 ? c.startsAt : (c.laterRounds[n - 2]?.startsAt ?? null));
 export const competitionsOf = (f: TourFormat): ("gross" | "net")[] => (f === "both" ? ["net", "gross"] : [f]);
 
 // ---------------------------------------------------------------- handicaps
-// Playing handicap = course handicap (WHS when the tee has rating + slope over 18 holes; the index otherwise)
-// x allowance %, capped at maxHcp, never negative (golf.ts strokesOn allocates received strokes only). Over nine
-// holes the 18-hole figure is applied against the nine's stroke indexes (about half the strokes) — the same
-// allocation every other GS2 format uses.
-export function playingHandicap(index: number | null, course: TourCourse | null, allowance: number, maxHcp: number): { courseHcp: number; playingHcp: number } {
+// Course handicap (WHS): index x slope/113 + (rating - par) when the tee has rating + slope (18 holes, or a
+// nine with a nine-hole rating); the index otherwise. PLUS handicaps are kept: an index of +2.4 (stored as -2.4)
+// gives a NEGATIVE course handicap, and the golfer gives strokes back (golf.ts strokesOn, from stroke index 18).
+// The same formula as leagueCore.courseHandicapInfo, without its floor at 0.
+export function courseHandicapWHS(index: number | null, course: TourCourse | null): { ch: number; method: "whs18" | "whs9" | "index" } {
+  if (index == null || !Number.isFinite(index)) return { ch: 0, method: "index" };
   const pars = (course?.pars || []).map((p) => Number(p) || 0);
-  const ch = courseHandicap(index, course ? { id: course.id, name: course.name, teeName: course.teeName, holeNums: course.holeNums, pars: course.pars, si: course.si, yards: course.yards, rating: course.rating, slope: course.slope } as any : null, pars);
-  const ph = Math.max(0, Math.min(maxHcp, Math.round(ch * (allowance / 100))));
-  return { courseHcp: ch, playingHcp: ph };
+  const par = pars.reduce((a, b) => a + b, 0);
+  const rated = !!course && course.rating != null && course.slope != null && course.slope >= 55 && course.slope <= 155;
+  if (rated && pars.length === 18 && course!.rating! >= 50) return { ch: Math.round(index * (course!.slope! / 113) + (course!.rating! - par)), method: "whs18" };
+  if (rated && pars.length === 9 && course!.rating! < 50) return { ch: Math.round(2 * ((index / 2) * (course!.slope! / 113) + (course!.rating! - par))), method: "whs9" };
+  return { ch: Math.round(index), method: "index" };
 }
+// Playing handicap = course handicap x allowance %, capped at maxHcp. Plus handicaps stay negative (floor -15).
+// Over nine holes the 18-hole figure is applied against the nine's stroke indexes (about half the strokes) — the
+// same allocation every other GS2 format uses.
+export function playingHandicap(index: number | null, course: TourCourse | null, allowance: number, maxHcp: number): { courseHcp: number; playingHcp: number } {
+  const ch = courseHandicapWHS(index, course).ch;
+  const ph = Math.max(-15, Math.min(maxHcp, Math.round(ch * (allowance / 100))));
+  return { courseHcp: ch, playingHcp: ph === 0 ? 0 : ph }; // never -0
+}
+// "+2" for a plus handicap, "12" otherwise.
+export const fmtHcp = (n: number | null | undefined) => (n == null ? "—" : n < 0 ? `+${-n}` : String(n));
+// Parse a typed index: "+2.4" means plus 2.4 (stored -2.4); "12.4" is 12.4.
+export function parseIndex(s: string): number | null {
+  const t = String(s || "").trim(); if (!t) return null;
+  const plus = t.startsWith("+"); const n = Number(t.replace(/^\+/, ""));
+  if (!Number.isFinite(n)) return null;
+  return plus ? -Math.abs(n) : n;
+}
+// Where a golfer's handicap index came from — shown wherever the handicap is, so nobody mistakes a self-reported
+// or GS2-estimated number for an authority-verified one.
+export type HcpSource = "self" | "gs2" | "committee" | "none";
+export const HCP_SOURCE_LABEL: Record<HcpSource, string> = { self: "Self-reported", gs2: "GS2 estimate", committee: "Set by committee", none: "No index (scratch)" };
 export function flightFor(bands: FlightBand[], hcp: number | null): string | null {
   if (!bands.length) return null;
   const h = hcp == null ? 54 : hcp;
@@ -289,4 +361,160 @@ export function boardHoles(course: TourCourse | null): BoardHole[] {
 export function teeTimeFor(first: number | null, interval: number, groupNo: number): number | null {
   if (!first) return null;
   return first + (Math.max(1, groupNo) - 1) * interval * 60000;
+}
+
+
+// ---------------------------------------------------------------- T2: multi-round aggregate, cut, playoff
+// A tournament is a PARENT event with one or more CHILD rounds. A single-round event is a parent with one child,
+// which is why the T0/T1 single-round board above is unchanged. A multi-round event's standings are the SUM of
+// each counted round (a cancelled round does not count; a shortened round counts the holes the committee
+// declared), computed from each round's authoritative card with THAT round's playing handicap (per-round
+// course/tee snapshot).
+export type RoundStatus = "scheduled" | "live" | "suspended" | "complete" | "cancelled";
+export const ROUND_STATUS_LABEL: Record<RoundStatus, string> = { scheduled: "Scheduled", live: "Live", suspended: "Suspended", complete: "Complete", cancelled: "Cancelled" };
+export interface AggRoundInput {
+  n: number; status: RoundStatus;
+  holes: BoardHole[];                                    // counted holes, play order
+  scores: Record<string, Record<string, number>>;
+  hcp: Record<string, number>;                           // playing handicap for this round
+  penalty: Record<string, number>;                       // penalty strokes in this round
+}
+export interface AggEntry { pid: string; name: string; status: EntryStatus; flight: string | null; missedCut: boolean; group?: string | null; playingHcp: number }
+export interface AggRoundCell { n: number; toPar: number | null; strokes: number | null; thru: number; complete: boolean; counted: boolean }
+export interface AggRow {
+  pid: string; name: string; flight: string | null; status: EntryStatus; missedCut: boolean;
+  rounds: AggRoundCell[];
+  toPar: number; strokes: number; thru: number; complete: boolean; started: boolean;
+  playingHcp: number; penalty: number;
+  pos: number | null; posLabel: string; tied: boolean; decidedBy: string | null; move: number | null;
+  group?: string | null;
+}
+export interface AggBoard { competition: "gross" | "net"; flight: string | null; rows: AggRow[]; cutLine: { after: number; toPar: number; projected: boolean; made: number } | null }
+export interface Playoff { id: string; competition: "gross" | "net"; flight: string | null; order: string[]; method: "sudden-death" | "aggregate" | "card-off" | "committee"; detail: string; at: number; by: string }
+export const PLAYOFF_METHOD_LABEL: Record<Playoff["method"], string> = { "sudden-death": "Sudden-death playoff", aggregate: "Aggregate-holes playoff", "card-off": "Card-off by the committee", committee: "Committee decision" };
+
+const countedRound = (r: AggRoundInput) => r.status !== "cancelled" && r.status !== "scheduled";
+
+// Aggregate board for one competition and field. Ranking: golfers who made the cut (or no cut yet) by total to
+// par; then those who missed the cut ("MC", ranked by their total at the cut); then WD/DQ/NC. Official boards
+// with card-off break ties on the LAST counted round's last 9/6/3/1 (complete cards only).
+export function computeAggregateBoard(o: {
+  rounds: AggRoundInput[]; entries: AggEntry[]; competition: "gross" | "net"; tieBreak?: TieBreak; breakTies?: boolean; flight?: string | null;
+}): AggBoard {
+  const counted = o.rounds.filter(countedRound);
+  const last = counted[counted.length - 1] || null;
+  const perRound = counted.map((r) => ({ r, board: computeBoard({ holes: r.holes, scores: r.scores, competition: o.competition, entries: o.entries.map((e) => ({ pid: e.pid, name: e.name, status: "active" as EntryStatus, playingHcp: r.hcp[e.pid] ?? e.playingHcp, flight: e.flight, penalty: r.penalty[e.pid] || 0 })) }) }));
+  const rows: (AggRow & { _k: number[] })[] = o.entries.map((e) => {
+    const cells: AggRoundCell[] = o.rounds.map((r) => {
+      const pr = perRound.find((x) => x.r.n === r.n);
+      const row = pr?.board.rows.find((x) => x.pid === e.pid);
+      if (!pr || !row || !row.thru) return { n: r.n, toPar: null, strokes: null, thru: row?.thru || 0, complete: false, counted: !!pr };
+      return { n: r.n, toPar: row.toPar, strokes: o.competition === "gross" ? row.gross : row.net, thru: row.thru, complete: row.complete, counted: true };
+    });
+    const played = cells.filter((c) => c.counted && c.toPar != null);
+    const toPar = played.reduce((a, c) => a + (c.toPar || 0), 0);
+    const strokes = played.reduce((a, c) => a + (c.strokes || 0), 0);
+    const lastCell = last ? cells.find((c) => c.n === last.n) : null;
+    const complete = counted.length > 0 && counted.every((r) => cells.find((c) => c.n === r.n)?.complete);
+    const penalty = o.rounds.reduce((a, r) => a + (r.penalty[e.pid] || 0), 0);
+    return { pid: e.pid, name: e.name, flight: e.flight, status: e.status, missedCut: e.missedCut, rounds: cells, toPar, strokes, thru: lastCell?.thru || 0, complete, started: played.length > 0,
+      playingHcp: last ? (last.hcp[e.pid] ?? e.playingHcp) : e.playingHcp, penalty, pos: null, posLabel: "", tied: false, decidedBy: null, move: null, group: e.group ?? null, _k: [] };
+  });
+  const steps = last && last.holes.length === 9 ? CARD_OFF_9 : CARD_OFF_18;
+  const useCardOff = !!o.breakTies && (o.tieBreak || "cardoff") === "cardoff" && !!last;
+  const lastHoles = last ? last.holes : [];
+  for (const r of rows) {
+    if (!useCardOff) { r._k = [r.toPar]; continue; }
+    const lc = r.rounds.find((c) => c.n === last!.n);
+    if (!r.complete || !lc?.complete) { r._k = [r.toPar, ...steps.map(() => Number.POSITIVE_INFINITY)]; continue; }
+    const be: BoardEntry = { pid: r.pid, name: r.name, status: "active", playingHcp: last!.hcp[r.pid] ?? r.playingHcp, flight: r.flight, penalty: 0 };
+    r._k = [r.toPar, ...steps.map((n) => lastN(be, lastHoles, last!.scores[r.pid] || {}, o.competition, n))];
+  }
+  const cmp = (a: typeof rows[number], b: typeof rows[number]): { d: number; by: string | null } => {
+    for (let i = 0; i < a._k.length; i++) {
+      const x = a._k[i], y = b._k[i];
+      if (x === y || Math.abs(x - y) < 1e-9) continue;
+      const d = x === Number.POSITIVE_INFINITY ? 1 : y === Number.POSITIVE_INFINITY ? -1 : x - y;
+      if (i === 0) return { d, by: null };
+      const n = steps[i - 1];
+      return { d, by: x === Number.POSITIVE_INFINITY || y === Number.POSITIVE_INFINITY ? "complete card" : n === 1 ? "last hole" : `last ${n}` };
+    }
+    return { d: 0, by: null };
+  };
+  const rank = (list: typeof rows) => {
+    list.sort((a, b) => cmp(a, b).d || a.name.localeCompare(b.name));
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (i === 0) { r.pos = 1; continue; }
+      const c = cmp(list[i - 1], r);
+      if (c.d === 0) r.pos = list[i - 1].pos;
+      else { r.pos = i + 1; if (c.by) { r.decidedBy = c.by; if (!list[i - 1].decidedBy) list[i - 1].decidedBy = c.by; } }
+    }
+    for (const r of list) { const n = list.filter((x) => x.pos === r.pos).length; r.tied = n > 1; r.posLabel = (r.tied ? "T" : "") + String(r.pos); }
+  };
+  const live = rows.filter((r) => r.status === "active" && !r.missedCut && r.started);
+  const waiting = rows.filter((r) => r.status === "active" && !r.missedCut && !r.started);
+  const mc = rows.filter((r) => r.status === "active" && r.missedCut);
+  const out = rows.filter((r) => r.status !== "active");
+  rank(live);
+  mc.sort((a, b) => a.toPar - b.toPar || a.name.localeCompare(b.name));
+  for (const r of mc) { r.pos = null; r.posLabel = "MC"; }
+  for (const r of waiting) r.posLabel = "";
+  for (const r of out) r.posLabel = ENTRY_STATUS_LABEL[r.status];
+  waiting.sort((a, b) => a.name.localeCompare(b.name)); out.sort((a, b) => a.name.localeCompare(b.name));
+  const clean = (r: typeof rows[number]): AggRow => { const { _k, ...rest } = r; void _k; return rest; };
+  return { competition: o.competition, flight: o.flight ?? null, rows: [...live, ...waiting, ...mc, ...out].map(clean), cutLine: null };
+}
+
+export function computeAggregateBoards(o: { rounds: AggRoundInput[]; entries: AggEntry[]; format: TourFormat; flights: FlightBand[]; tieBreak: TieBreak; breakTies: boolean }): AggBoard[] {
+  const out: AggBoard[] = [];
+  const flightNames = o.flights.length ? o.flights.map((f) => f.name) : [null];
+  for (const comp of competitionsOf(o.format)) for (const fl of flightNames) {
+    const entries = fl == null ? o.entries : o.entries.filter((e) => e.flight === fl);
+    out.push(computeAggregateBoard({ rounds: o.rounds, entries, competition: comp, tieBreak: o.tieBreak, breakTies: o.breakTies, flight: fl }));
+  }
+  return out;
+}
+
+// Who makes the cut, from a FIELD-WIDE aggregate board through the cut round (no card-off: ties at the line all
+// make it). Golfers without a score in a counted round cannot make the cut. Returns the line (to par) too.
+export function applyCut(board: AggBoard, rule: CutRule): { made: Set<string>; line: number | null } {
+  const ranked = board.rows.filter((r) => r.status === "active" && !r.missedCut && r.started && r.pos != null);
+  if (!ranked.length) return { made: new Set(), line: null };
+  let made: AggRow[];
+  if (rule.mode === "top") made = ranked.filter((r) => (r.pos as number) <= rule.value);
+  else { const lead = ranked[0].toPar; made = ranked.filter((r) => r.toPar <= lead + rule.value); }
+  const line = made.length ? Math.max(...made.map((r) => r.toPar)) : null;
+  return { made: new Set(made.map((r) => r.pid)), line };
+}
+
+// Golfers eligible for a playoff on a board: active, complete, tied for first on score (ignoring card-off).
+export function playoffCandidates(rows: { pid: string; status: EntryStatus; toPar: number; complete: boolean; missedCut?: boolean; thru: number }[]): string[] {
+  const live = rows.filter((r) => r.status === "active" && !r.missedCut && r.thru > 0);
+  if (!live.length) return [];
+  const best = Math.min(...live.map((r) => r.toPar));
+  const tied = live.filter((r) => r.toPar === best);
+  return tied.length > 1 && tied.every((r) => r.complete) ? tied.map((r) => r.pid) : [];
+}
+// Apply a recorded playoff to a board's rows: the winner is 1, the other playoff golfers share 2nd (or follow the
+// recorded finishing order when the committee recorded one per golfer). Other positions are unchanged.
+export function applyPlayoffs<R extends { pid: string; pos: number | null; posLabel: string; tied: boolean; decidedBy: string | null }>(rows: R[], playoff: Playoff | null | undefined, sharedRunnersUp = true): R[] {
+  if (!playoff || playoff.order.length < 2) return rows;
+  const inPo = rows.filter((r) => playoff.order.includes(r.pid));
+  if (inPo.length !== playoff.order.length) return rows;
+  const by = PLAYOFF_METHOD_LABEL[playoff.method].toLowerCase();
+  playoff.order.forEach((pid, i) => {
+    const r = rows.find((x) => x.pid === pid)!;
+    r.pos = i === 0 ? 1 : sharedRunnersUp ? 2 : i + 1;
+    r.decidedBy = by;
+  });
+  const runners = playoff.order.slice(1);
+  for (const pid of playoff.order) {
+    const r = rows.find((x) => x.pid === pid)!;
+    r.tied = r.pos !== 1 && sharedRunnersUp && runners.length > 1;
+    r.posLabel = (r.tied ? "T" : "") + String(r.pos);
+  }
+  // keep the winner first, then the runners-up, then everyone else in their existing order
+  const rest = rows.filter((r) => !playoff.order.includes(r.pid));
+  return [...playoff.order.map((pid) => rows.find((x) => x.pid === pid)!), ...rest];
 }

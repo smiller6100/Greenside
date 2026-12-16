@@ -69,9 +69,15 @@ export const DEFAULT_COURSE: Hole[] = [
   { num: 18, par: 5, yards: 535, si: 4 },
 ];
 
-// strokes a player receives on a hole given course handicap + stroke index
-export const strokesOn = (hcp: number, si: number) =>
-  Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
+// strokes a player receives on a hole given course handicap + stroke index. A PLUS handicap (negative number,
+// e.g. -2 for "+2") GIVES strokes back per WHS: starting at the hole ranked stroke index 18 (the least difficult),
+// then 17, and so on, so the result is negative (net = gross + 1 on those holes). Casual rounds clamp handicaps
+// at 0, so their behaviour is unchanged; tournaments carry plus handicaps through.
+export const strokesOn = (hcp: number, si: number) => {
+  if (hcp >= 0) return Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
+  const give = -hcp;
+  return -(Math.floor(give / 18) + (si > 18 - (give % 18) ? 1 : 0));
+};
 
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 export const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
