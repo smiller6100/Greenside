@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
@@ -7,7 +7,7 @@ import { useMediaQuery } from "../lib/useScrollLock";
 import {
   getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, type MyLeague,
 } from "../lib/leagues";
-import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, type Season, type LeagueEvent, type FlightBand, type EventResult } from "../lib/leagueCore";
+import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult } from "../lib/leagueCore";
 import Scorecard from "../components/Scorecard";
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
@@ -32,6 +32,8 @@ function seasonSummary(s: Season): string {
   const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
   if (s.flightMode !== "none") parts.push(`Flights ${s.bands.map((b) => b.name).join(" / ")}`);
   if (s.dropWorst) parts.push(`Drop worst ${s.dropWorst}`);
+  if (hcpBasisOf(s) === "season") parts.push("Season-start index");
+  if (flightBasisOf(s) === "weekly") parts.push("Weekly flights");
   return parts.join(" · ");
 }
 
@@ -254,10 +256,10 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <button className="ag-done lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
         </Sheet>
       )}
-      {sheet?.kind === "season" && <SeasonSheet season={sheet.season} onClose={() => setSheet(null)} act={act} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} seasonsBefore={seasons.map((s) => s.id)} />}
+      {sheet?.kind === "season" && <SeasonSheet season={sheet.season} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} act={act} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} seasonsBefore={seasons.map((s) => s.id)} />}
       {sheet?.kind === "event" && season && <EventSheet season={season} ev={sheet.ev} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
-      {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} season={season} onClose={() => setSheet(null)} act={act} />}
+      {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "add" && <AddMembers members={members} onClose={() => setSheet(null)} act={act} />}
     </div></div>
   );
@@ -350,7 +352,7 @@ function RosterPanel({ members, season, comp, admin, meId, onEdit, onAdd }: { me
         );
       })}
       {admin && <button className="lgx-btn" onClick={onAdd}><UserPlus size={15} /> Add members</button>}
-      <p className="lgx-note">Index "GS2" is the golfer's GS2 handicap index when they joined; "League" is set by the admin. {showFlight && season!.flightMode === "bands" ? "Flights follow each member's index." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>
+      <p className="lgx-note">Index "GS2" is the golfer's GS2 handicap index when they joined; "League" is set by the admin. {showFlight ? (flightBasisOf(season!) === "weekly" ? "Flights follow each member's index week to week." : "Flights are set for the season.") : ""}{season && hcpBasisOf(season) === "season" ? " Each golfer plays the season off the index they had at their first week." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>
     </section>
   );
 }
@@ -361,7 +363,9 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onD
   onRelock: () => void; onFinalize: (finalize: boolean) => void;
 }) {
   const [openCard, setOpenCard] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const boards = comp?.boards?.[ev.id] || [];
+  const started = !!ev.lock || Object.keys(ev.results || {}).length > 0;
   return (
     <section className="lgx-event" aria-labelledby="lgx-ev-h">
       <div className="lgx-evhead">
@@ -377,9 +381,17 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onD
           <div className="lgx-adminrow">
             <button className="lgx-btn sm" onClick={onEdit}>Edit event</button>
             <button className="lgx-btn sm" onClick={onSubs}>Substitutes</button>
-            {(ev.lock || Object.keys(ev.results || {}).length > 0) && !ev.finalizedAt && <button className="lgx-btn sm" onClick={onRelock}>Re-lock from current roster</button>}
-            {(ev.lock || Object.keys(ev.results || {}).length > 0) && <button className="lgx-btn sm" onClick={() => onFinalize(!ev.finalizedAt)}>{ev.finalizedAt ? "Reopen week" : "Finalize week"}</button>}
-            <button className="lgx-btn sm danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /></button>
+            {started && <button className="lgx-btn sm" onClick={() => onFinalize(!ev.finalizedAt)}>{ev.finalizedAt ? "Reopen week" : "Finalize week"}</button>}
+            <button className="lgx-btn sm more" onClick={() => setMore(!more)} aria-expanded={more} aria-label="More event actions"><MoreHorizontal size={16} /></button>
+          </div>
+        )}
+        {admin && more && (
+          <div className="lgx-more">
+            {started && !ev.finalizedAt && (
+              <button className="lgx-link" onClick={onRelock}><RefreshCw size={14} /> Re-lock from current roster</button>
+            )}
+            {started && !ev.finalizedAt && <em className="lgx-fhelp">Re-takes this week's handicaps and flights from the roster and re-scores it.</em>}
+            <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>
           </div>
         )}
       </div>
@@ -418,7 +430,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onD
 }
 
 // ---------------- admin sheets ----------------
-function SeasonSheet({ season, onClose, act, onSaved, seasonsBefore }: { season?: Season; onClose: () => void; act: (op: string, b: any) => Promise<string>; onSaved: (id?: string) => void; seasonsBefore: string[] }) {
+function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }: { season?: Season; hasLocked?: boolean; onClose: () => void; act: (op: string, b: any) => Promise<string>; onSaved: (id?: string) => void; seasonsBefore: string[] }) {
   const y = new Date().getFullYear();
   const [f, setF] = useState(() => ({
     name: season?.name || `${y} Season`, start: season?.start || localDateOf(Date.now()), end: season?.end || `${y}-09-30`,
@@ -426,13 +438,14 @@ function SeasonSheet({ season, onClose, act, onSaved, seasonsBefore }: { season?
     dropWorst: String(season?.dropWorst ?? 0), flightMode: season?.flightMode || "none",
     bands: (season?.bands?.length ? season.bands : DEFAULT_BANDS).map((b) => ({ name: b.name, max: b.max == null ? "" : String(b.max) })),
     subsCount: season?.subsCount ?? true,
+    hcpBasis: season ? hcpBasisOf(season) : "day", flightBasis: season?.flightBasis === "weekly" ? "weekly" : "fixed",
   }));
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
   const save = async () => {
     setBusy(true); setErr("");
     const bands: FlightBand[] = f.bands.map((b, i) => ({ name: b.name.trim(), max: f.flightMode === "manual" || i === f.bands.length - 1 && b.max === "" ? null : b.max === "" ? null : Number(b.max) }));
-    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount } });
+    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount, hcpBasis: f.hcpBasis, flightBasis: f.flightBasis } });
     setBusy(false);
     if (e) setErr(e); else onSaved(season?.id);
   };
@@ -475,6 +488,24 @@ function SeasonSheet({ season, onClose, act, onSaved, seasonsBefore }: { season?
             {f.bands.length < 8 && <button className="lgx-link" onClick={() => set("bands", [...f.bands, { name: String.fromCharCode(65 + f.bands.length), max: "" }])}><Plus size={14} /> Add flight</button>}
           </div>
         )}
+        <fieldset className="lgx-group">
+          <legend>Handicaps &amp; flights</legend>
+          <Choice id="lgx-hb" label="Handicap used each week" value={f.hcpBasis} onChange={(v) => set("hcpBasis", v)} options={[
+            { id: "day", title: "Index on the day of play", desc: "Each week uses the golfer's index on the day the week is played.", def: true },
+            { id: "season", title: "Locked at season start", desc: "Each golfer plays the whole season off the index they had at their first week." },
+          ]} />
+          {f.flightMode === "bands" && (
+            <Choice id="lgx-fb" label="Flights" value={f.flightBasis} onChange={(v) => set("flightBasis", v)} options={[
+              { id: "fixed", title: "Fixed for the season", desc: "Set from each golfer's index when the first week is played, then they stay put. Move a golfer from the roster.", def: true },
+              { id: "weekly", title: "Re-flight each week", desc: "Flights are redrawn every week from the handicap used that week." },
+            ]} />
+          )}
+          {f.flightMode === "manual" && <em className="lgx-fhelp">Manual flights stay where you put them for the season. Move a golfer from the roster.</em>}
+          {season && hasLocked && season.flightMode === "bands" && flightBasisOf(season) === "fixed" && f.flightMode === "bands" && f.flightBasis === "fixed" && (
+            <button className="lgx-link" onClick={async () => { if (!confirm("Re-flight everyone from their current handicap? Weeks already played keep their flights.")) return; const e = await act("season.reflight", { seasonId: season.id }); if (e) setErr(e); else onSaved(season.id); }}><RefreshCw size={14} /> Re-flight everyone now</button>
+          )}
+          <em className="lgx-fhelp">Weeks already played never change.</em>
+        </fieldset>
         <div className="lgx-f"><span id="lgx-subc">Substitute results</span>
           <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-subc">
             <button role="radio" aria-checked={f.subsCount} className={f.subsCount ? "on" : ""} onClick={() => set("subsCount", true)}>Count for the member</button>
@@ -486,6 +517,22 @@ function SeasonSheet({ season, onClose, act, onSaved, seasonsBefore }: { season?
         {season && <button className="lgx-link danger" onClick={async () => { if (!confirm(`Delete ${season.name} with all its events and results?`)) return; const e = await act("season.delete", { seasonId: season.id }); if (e) setErr(e); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
       </div>
     </Sheet>
+  );
+}
+
+// A compact radio list for settings whose choices need a sentence of explanation.
+function Choice({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: { id: string; title: string; desc: string; def?: boolean }[]; onChange: (v: string) => void }) {
+  return (
+    <div className="lgx-f"><span id={id}>{label}</span>
+      <div className="lgx-opts" role="radiogroup" aria-labelledby={id}>
+        {options.map((o) => (
+          <button key={o.id} role="radio" aria-checked={value === o.id} className={`lgx-opt${value === o.id ? " on" : ""}`} onClick={() => onChange(o.id)} aria-describedby={`${id}-${o.id}`}>
+            <span className="lgx-opt-dot" aria-hidden="true" />
+            <span className="lgx-opt-body"><b>{o.title}{o.def && <i> · Default</i>}</b><em id={`${id}-${o.id}`}>{o.desc}</em></span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -560,22 +607,25 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
   );
 }
 
-function MemberSheet({ m, season, onClose, act }: { m: any; season?: Season; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
+function MemberSheet({ m, season, curFlight, onClose, act }: { m: any; season?: Season; curFlight?: string; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
   const [name, setName] = useState(m?.name || ""); const [hcp, setHcp] = useState(m?.hcp == null ? "" : String(m.hcp));
-  const [flight, setFlight] = useState(m?.flight || season?.bands?.[0]?.name || "");
+  const [flight, setFlight] = useState(curFlight || m?.flight || season?.bands?.[0]?.name || "");
   const [err, setErr] = useState("");
   if (!m) return null;
   const manual = season?.flightMode === "manual";
-  const save = async () => { const body: any = { id: m.id, name, hcp: hcp === "" ? null : Number(hcp) }; if (manual) body.flight = flight; const e = await act("member.save", { member: body }); if (e) setErr(e); else onClose(); };
+  const fixedBands = season?.flightMode === "bands" && flightBasisOf(season) === "fixed";
+  const pick = manual || fixedBands;
+  const save = async () => { const body: any = { id: m.id, name, hcp: hcp === "" ? null : Number(hcp) }; if (manual || (fixedBands && flight !== curFlight)) { body.flight = flight; body.seasonId = season!.id; } const e = await act("member.save", { member: body }); if (e) setErr(e); else onClose(); };
   return (
     <Sheet title="Edit member" onClose={onClose}>
       <div className="lgx-form">
         <label className="lgx-f"><span>Name (as on the scorecard)</span><input className="lgx-in" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
         <label className="lgx-f"><span>League handicap index</span><input className="lgx-in" inputMode="decimal" value={hcp} onChange={(e) => setHcp(e.target.value)} placeholder="e.g. 12.4" /></label>
         {m.hcpSource === "gs2" && <p className="lgx-help left">Current index came from the golfer's GS2 handicap when they joined. Saving a new value makes it a league index.</p>}
-        {manual && (
+        {pick && (
           <label className="lgx-f"><span>Flight</span>
             <select className="lgx-in" value={flight} onChange={(e) => setFlight(e.target.value)}>{season!.bands.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}</select>
+            <em className="lgx-fhelp">Applies from the next week that isn't locked.</em>
           </label>
         )}
         {err && <p className="err" role="alert">{err}</p>}

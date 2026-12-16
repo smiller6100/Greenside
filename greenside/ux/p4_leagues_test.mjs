@@ -11,7 +11,9 @@
 //   • a second device joins as a roster member: can view, sees no admin controls, and is refused (with a clear
 //     message on the real Round screen) when submitting a round they did not play in
 //   • per-event lock: the week shows its lock; editing the roster afterwards leaves that week unchanged;
-//     finalize / reopen
+//     finalize / reopen (Re-lock tucked under "More event actions")
+//   • season "Handicaps & flights" options: defaults (index on the day of play, flights fixed for the season), the
+//     alternatives (locked at season start, re-flight each week), manual flights hide the flights choice
 //   • rendered contrast >= 4.5:1 for small text in Signature / Daylight / Battery
 //   • screenshots (deviceScaleFactor 2) at 390 / 820 / 1280 → docs/review/leagues/
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -105,6 +107,10 @@ try {
   await sh.getByRole("radio", { name: "By handicap" }).click();
   await sh.getByRole("button", { name: "Remove flight C" }).click();
   ok(await sh.getByLabel("Flight A maximum index").inputValue() === "9.9", "default flight A band up to 9.9");
+  ok(await sh.locator(".lgx-group legend").innerText() === "Handicaps & flights", "one 'Handicaps & flights' group in the season settings");
+  ok(await sh.getByRole("radio", { name: "Index on the day of play" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Locked at season start" }).getAttribute("aria-checked") === "false", "default handicap: index on the day of play (marked Default)");
+  ok(await sh.getByRole("radio", { name: "Fixed for the season" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Re-flight each week" }).getAttribute("aria-checked") === "false", "default flights: fixed for the season");
+  ok((await sh.getByRole("radio", { name: "Fixed for the season" }).innerText()).includes("Default"), "the default choice is labelled");
   await shot(pg, "season_sheet_390_signature");
   await sh.getByRole("button", { name: "Create season" }).click();
   await pg.waitForSelector(".lgx-season-nm");
@@ -199,7 +205,10 @@ try {
 
   // ---- 7b. lock: the week shows its lock; a roster edit afterwards leaves the week unchanged ----
   ok((await pg.locator(".lgx-lock").innerText()).includes("Locked — handicaps and flights as of"), "event shows it is locked (handicaps + flights as of the first result)");
-  ok(await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 1 && await pg.getByRole("button", { name: "Finalize week" }).count() === 1, "admin sees Re-lock from current roster + Finalize week");
+  ok(await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 0 && await pg.getByRole("button", { name: "Finalize week" }).count() === 1, "admin row: Finalize week up front; Re-lock is not cluttering the row");
+  await pg.getByRole("button", { name: "More event actions" }).click();
+  ok(await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 1 && await pg.getByRole("button", { name: "Delete event" }).count() === 1, "More: Re-lock from current roster + Delete event");
+  await pg.getByRole("button", { name: "More event actions" }).click();
   const boardRows = () => pg.locator(".lgx-event .lgx-board").evaluateAll((bs) => bs.map((b) => ({ f: b.dataset.flight, rows: [...b.querySelectorAll(".lgx-tr.wk:not(.lgx-th)")].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())) })));
   const beforeEdit = JSON.stringify(await boardRows());
   await pg.getByRole("button", { name: "Back to season" }).click(); await pg.getByRole("tab", { name: "Roster" }).click();
@@ -207,12 +216,15 @@ try {
   await pg.locator(".lgx-sheet").getByLabel("League handicap index").fill("2");
   await pg.locator(".lgx-sheet").getByRole("button", { name: "Save" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
   await pg.waitForTimeout(150);
-  ok((await rowsOf(pg, ".lgx-tr.ro:not(.lgx-th)")).some((r) => r[0].startsWith("Sam Host") && r[2] === "A"), "roster edit: Sam now index 2.0, flight A on the roster");
+  ok((await rowsOf(pg, ".lgx-tr.ro:not(.lgx-th)")).some((r) => r[0].startsWith("Sam Host") && r[1].startsWith("2.0") && r[2] === "B"), "roster edit: Sam now index 2.0 but stays in flight B (flights fixed for the season)");
+  ok((await pg.locator(".lgx-col .lgx-note").innerText()).includes("Flights are set for the season"), "roster explains flights are set for the season");
   await pg.getByRole("tab", { name: "Schedule" }).click(); await pg.locator(".lgx-ev", { hasText: "Week 2" }).click(); await pg.waitForSelector(".lgx-board");
   ok(JSON.stringify(await boardRows()) === beforeEdit, "…Week 2's leaderboard is unchanged (Sam still flight B, course handicap 12)");
   await pg.getByRole("button", { name: "Finalize week" }).click();
   await pg.waitForSelector(".lgx-lock[data-final='1']");
-  ok((await pg.locator(".lgx-lock").innerText()).startsWith("Final") && await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 0 && await pg.getByRole("button", { name: "Reopen week" }).count() === 1, "finalized week: marked Final, re-lock hidden, Reopen offered");
+  await pg.getByRole("button", { name: "More event actions" }).click();
+  ok((await pg.locator(".lgx-lock").innerText()).startsWith("Final") && await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 0 && await pg.getByRole("button", { name: "Reopen week" }).count() === 1, "finalized week: marked Final, re-lock hidden (even under More), Reopen offered");
+  await pg.getByRole("button", { name: "More event actions" }).click();
   await shot(pg, "event_locked_390_signature");
   await pg.getByRole("button", { name: "Reopen week" }).click(); await pg.waitForSelector(".lgx-lock[data-final='0']");
   await pg.getByRole("button", { name: "Back to season" }).click(); await pg.getByRole("tab", { name: "Roster" }).click();
@@ -232,6 +244,30 @@ try {
   const brk = await pg.locator(".lgx-break").innerText();
   ok(/: 6 \(dropped\)/.test(brk) && /: 9/.test(brk), `breakdown shows the dropped week (${brk})`);
   await shot(pg, "standings_390_signature");
+
+  // ---- 8b. Handicaps & flights options ----
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
+  const es = pg.locator(".lgx-sheet");
+  ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 1, "fixed flights by handicap after the first week: 'Re-flight everyone' offered");
+  await es.getByRole("radio", { name: "Manual" }).click();
+  ok(await es.getByRole("radio", { name: "Re-flight each week" }).count() === 0 && (await es.locator(".lgx-group").innerText()).includes("Manual flights stay where you put them"), "manual flights: the re-flight option is hidden with an explanation");
+  await es.getByRole("radio", { name: "By handicap" }).click();
+  await es.getByRole("radio", { name: "Locked at season start" }).click();
+  await es.getByRole("radio", { name: "Re-flight each week" }).click();
+  ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 0, "weekly flights: no manual re-flight button");
+  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  const meta2 = await pg.locator(".lgx-season-meta").first().innerText();
+  ok(meta2.includes("Season-start index") && meta2.includes("Weekly flights"), `season summary shows the non-default options (${meta2})`);
+  const sv = (await api(`/api/league/${CODE}/state`, null, { "x-league-admin": SECRET })).seasons[0];
+  ok(sv.hcpBasis === "season" && sv.flightBasis === "weekly", "options stored on the season");
+  const stAfter = await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||"));
+  // back to the defaults
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
+  await es.getByRole("radio", { name: "Index on the day of play" }).click(); await es.getByRole("radio", { name: "Fixed for the season" }).click();
+  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  const meta3 = await pg.locator(".lgx-season-meta").first().innerText();
+  ok(!meta3.includes("Season-start index") && !meta3.includes("Weekly flights"), "defaults restored: summary stays short");
+  ok(stAfter.length > 0 && await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||")) === stAfter, "changing the options leaves played (locked) weeks' standings unchanged");
   ok(A.errs.length === 0, `no page errors (${A.errs[0] || ""})`);
 
   // ---- 9. member device: Bo joins by code, views, no admin controls ----
@@ -306,6 +342,13 @@ try {
       if (ap === "signature" && w !== 390) await shot(p, `roster_${w}_${ap}`);
       await p.getByRole("button", { name: "Edit Dee Moss" }).click(); await p.waitForSelector(".lgx-sheet");
       await audit("member sheet", ".lgx-sheet");
+      await p.keyboard.press("Escape");
+      await p.getByRole("tab", { name: wideLayout ? "Season" : "Standings" }).click();
+      await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet .lgx-group");
+      await audit("season settings", ".lgx-sheet");
+      const grpClip = await p.evaluate(() => [...document.querySelectorAll(".lgx-opt")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
+      ok(grpClip === 0, `${ap} ${w}: handicaps & flights options not clipped`);
+      if (SHOT && ap === "signature" && (w === 390 || w === 1280)) { await p.locator(".lgx-sheet .lgx-group").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
       await p.keyboard.press("Escape");
       if (w === 390) { await p.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lg-item"); await audit("league list"); await shot(p, `list_390_${ap}`); }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
