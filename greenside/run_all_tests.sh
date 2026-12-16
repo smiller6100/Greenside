@@ -113,6 +113,8 @@ run "P3b tee geometry + map keys"   "node" worker/p3b_tee_geometry_test.mjs
 run "P3b map keys routes (worker+DOs)" "node" worker/p3b_map_keys_routes_test.mjs
 run "P3b later course association"  "node" worker/p3b_later_assoc_test.mjs
 run "P3b scorecard corpus"           "node" worker/p3b_scorecard_corpus_test.mjs
+run "WS-CID map identity (pure)"     "node" worker/cid_map_identity_test.mjs
+run "WS-CID map identity routes"     "node" worker/cid_map_identity_routes_test.mjs
 run "owner3 fairway stat schema"     "npx tsx" worker/owner3_fairway_test.mts
 run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
 run "useGps lifecycle"              "node" worker/gps_lifecycle_test.mjs
@@ -133,6 +135,8 @@ run "F intel routes (TV/prog/rpt)"  "node" worker/p5_intel_routes_test.mjs
 run "F2 intel routes (shared/TV/rpt)" "node" worker/p5_intel2_routes_test.mjs
 run "WS-F intel (unit: obs/conf/TV)"  "node" worker/p5_intel3_test.mjs
 run "WS-F intel routes (consent/TV)" "node" worker/p5_intel3_routes_test.mjs
+run "WS-CID consent tombstones (pure)" "node" worker/cid_consent_test.mjs
+run "WS-CID consent hardening routes" "node" worker/cid_consent_routes_test.mjs
 run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 run "P4 league integrity (pure)"   "node" worker/p4_league_integrity_core_test.mjs
