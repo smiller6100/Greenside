@@ -1,6 +1,6 @@
 # WS-CUPSTATS: Ryder Cup matches in personal History and Stats, plus Cup completion polish
 
-**Status:** committed in worktree `<sha>` (the follow-up commit fills in this line); not merged or deployed.
+**Status:** committed in worktree `8cbd228`; not merged or deployed.
 **Base:** `origin/claude/cool-gates-flb7v7` @ `effa842`.
 **Constraints kept:** no new DO classes, no migrations, no renamed storage keys, no paid services, no emojis.
 
