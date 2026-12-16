@@ -82,6 +82,7 @@ run "stage_a3 field scale (144/36)"  "node" worker/stage_a3_scale_test.mjs
 run "cup multicourse (Ryder)"      "node" worker/cup_multicourse_test.mjs
 run "cup ownership (Ryder)"        "node" worker/cup_ownership_test.mjs
 run "cup stats (Ryder)"            "node" worker/cup_stats_test.mjs
+run "cup invite (Ryder R-SHARED-2)" "node" worker/cup_invite_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
 run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs

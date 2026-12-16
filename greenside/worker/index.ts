@@ -2894,7 +2894,7 @@ export default {
       await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken }) });
       return Response.json({ code, adminToken });
     }
-    const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect)?$/);
+    const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect|\/invite)?$/); // /invite: R-SHARED-2 invite-link check
     if (cupM) {
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupM[1].toUpperCase()));
       return stub.fetch(request);

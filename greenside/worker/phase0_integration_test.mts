@@ -207,9 +207,15 @@ const post = (env: any, path: string, body: any, headers: any = {}) => call(env,
   const cup = new CupEvent(new FakeState(storage, { toString: () => "CUP1" }) as any, env);
   await cup.fetch(new Request("https://do/init", { method: "POST", body: JSON.stringify({ code: "CUP1", adminToken: "ADM", name: "Test Cup", course: { name: "C", holes: [{ num: 1, par: 4, si: 1 }] } }) }));
   const ws = (() => { const sent: any[] = []; let att: any = null; return { sent, send(s: string) { try { sent.push(JSON.parse(s)); } catch { sent.push(s); } }, serializeAttachment(a: any) { att = a; }, deserializeAttachment() { return att; } }; })();
-  // Two players join → each bound a private TOFU token (delivered on this socket).
-  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "join", id: "p1", name: "P1" }));
-  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "join", id: "p2", name: "P2" }));
+  // Two players join with the commissioner's invite (R-SHARED-2: roster entry is invite-only) → each
+  // bound a private TOFU token (delivered on this socket).
+  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "inviteGet", token: "ADM" }));
+  const inv = ws.sent.filter((m: any) => m.type === "invite").pop()?.token;
+  ok(!!inv, "commissioner got the Cup invite");
+  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "join", id: "px", name: "No Invite" }));
+  ok(ws.sent.some((m: any) => m.type === "joindenied" && m.status === 403), "join without an invite is refused (403)");
+  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "join", id: "p1", name: "P1", invite: inv }));
+  await cup.webSocketMessage(ws as any, JSON.stringify({ type: "join", id: "p2", name: "P2", invite: inv }));
   const tokP1 = ws.sent.filter((m: any) => m.type === "youare" && m.id === "p1").pop()?.token;
   ok(!!tokP1, "join bound a private token (TOFU)");
   // Commissioner creates a session + a singles match p1 vs p2.

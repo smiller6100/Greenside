@@ -82,6 +82,9 @@ const openCupPicker = async (pg) => {
   await pg.waitForTimeout(300);
   await pg.locator(".cuc-head", { hasText: "Players & teams" }).first().click();
   await pg.waitForTimeout(300);
+  // Invite-only roster (R-SHARED-2 follow-up): the picker is the "Add from the app" route inside the
+  // single "Invite golfers" sheet.
+  await pg.locator(".cup-invite").click(); await pg.waitForTimeout(300);
 };
 {
   const ctx = await newCtx(390, 844, "signature");
@@ -135,6 +138,7 @@ const openCupPicker = async (pg) => {
   ok((st.roster || []).length === 2, "cup: exactly two golfers added (removed one not saved)");
   ok(await pg.locator(".crt-p", { hasText: "Jane Whitfield" }).isVisible().catch(() => false), "cup: the added golfer shows in the team column live");
   // reopen: duplicates are marked Added
+  await pg.locator(".cup-invite").click(); await pg.waitForTimeout(300);
   await pg.locator(".cup-addgolfers").click(); await pg.waitForTimeout(400);
   ok(await pg.locator(".ag-row", { hasText: "Jane Whitfield" }).getByText("Added").isVisible().catch(() => false), "cup: a golfer already on the roster is marked 'Added' (no duplicates)");
   await pg.locator(".ag-search input").fill(LONG40.toLowerCase());

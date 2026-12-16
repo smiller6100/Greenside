@@ -3323,3 +3323,28 @@ button.lgx-tr { cursor: pointer; }
 /* P5 clubhouse TV — anonymous tracking numbers (no names / group numbers on the public board) */
 .pz-tvno { font-variant-numeric:tabular-nums; font-weight:800; letter-spacing:.02em; }
 .pz-tvref { display:block; margin:2px 0 0 16px; font-size:11.5px; font-weight:600; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* R-SHARED-2 — Ryder Cup "Invite golfers" sheet (commissioner-only roster entry) */
+.ci-sheet { max-width: 420px; }
+.ci-lead { font-size: 13.5px; color: var(--mut); font-weight: 500; margin: -4px 0 12px; }
+.ci-app { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 12px; min-height: 60px; font: inherit; cursor: pointer; color: var(--pine); }
+.ci-app:disabled { opacity: .55; cursor: default; }
+.ci-ico { width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--brand-soft, #d7eadb); color: var(--pine); display: flex; align-items: center; justify-content: center; }
+.ci-tx { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ci-tx b { font-size: 15.5px; font-weight: 700; color: var(--pine); }
+.ci-tx em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); }
+.ci-chev { color: var(--mut); flex: none; }
+.ci-lbl { margin-top: 18px; }
+.ci-wait { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--mut); padding: 24px 8px; }
+.ci-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.ci-qrbox { background: #ffffff; padding: 8px; border-radius: 14px; border: 1px solid var(--line); }
+.ci-qrcap { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
+.ci-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ci-acts.four { grid-template-columns: repeat(4, 1fr); }
+.ci-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 64px; border: 1px solid var(--line); background: var(--card); color: var(--pine); border-radius: 13px; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; padding: 8px 4px; }
+.ci-act svg { color: var(--pine); }
+.ci-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); font-weight: 500; }
+.ci-foot span { flex: 1 1 200px; }
+.ci-foot .linkbtn { font-size: 13px; min-height: 32px; }
+.cup-invite-note { font-size: 12.5px; color: var(--mut); background: rgba(21,57,42,.05); border-radius: 10px; padding: 9px 12px; margin: 2px 0 12px; text-align: center; }
+.cup-invite-bad { display: flex; flex-direction: column; gap: 2px; border-left: 3px solid var(--over); background: var(--card); border-radius: 10px; padding: 10px 12px; margin: 2px 0 12px; font-size: 13px; color: var(--ink); }
+.cup-invite-bad b { color: var(--ink); font-size: 14px; }
