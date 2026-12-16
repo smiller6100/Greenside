@@ -2,19 +2,17 @@ import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
-import HoleMap from "../components/HoleMap";
 import ScorePad from "../components/ScorePad";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
-const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 import { useRound } from "../lib/useRound";
-import { suggestAdvance, confirmRepeat, geometryIntegrity } from "../lib/holeNav";
-import { distanceModeLabel } from "../lib/gpsPolicy";
-import { useGps } from "../lib/useGps";
 import { pushRound, getAccount } from "../lib/account";
-import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
-import { useShotTracking, validateFixForShot, type ClubRef } from "../lib/useShotTracking";
-import ShotTracker from "../components/ShotTracker";
+import { validateFixForShot } from "../lib/useShotTracking";
+import HoleExperience from "../components/hole/HoleExperience";
+import { useHoleGeometry } from "../components/hole/useHoleGeometry";
+import { useHoleNav } from "../components/hole/useHoleNav";
+import { useHoleGps } from "../components/hole/useHoleGps";
+import type { HoleFormatAdapter } from "../components/hole/types";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitRoundToLeague } from "../lib/leagues";
@@ -23,30 +21,6 @@ import { computeStandings, computeGames, computeTeams, computeFieldSkins, stroke
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
 
 const GROUP_COLORS = ["#e8833a", "#1f9d6b", "#d24b6a", "#8b5cf6", "#0ea5a4", "#d4a017", "#2563eb", "#db2777", "#65a30d", "#c2410c"];
-
-// Shot tracking: distance between two lat/lng points in yards, and the club list.
-const havM = (a: number[], b: number[]) => { const R = 6371000, d = Math.PI / 180; const dLa = (b[0] - a[0]) * d, dLn = (b[1] - a[1]) * d; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * d) * Math.cos(b[0] * d) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
-const toYds = (m: number) => Math.round(m * 1.09361);
-
-// B-4 — bounded offline hole-map cache. Stores a loaded map under its stable key and keeps an LRU index so
-// at most CACHE_MAX courses are retained (a season of courses never fills storage). Prunes the oldest when
-// over the cap, and self-heals if storage is full by dropping the index.
-const HOLEMAP_CACHE_MAX = 8;
-function cacheHoleMap(key: string, data: any) {
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-    const idxKey = "gs:holemap:index";
-    let idx: string[] = [];
-    try { idx = JSON.parse(localStorage.getItem(idxKey) || "[]"); } catch { idx = []; }
-    idx = idx.filter((k) => k !== key); idx.push(key); // move-to-most-recent
-    while (idx.length > HOLEMAP_CACHE_MAX) { const old = idx.shift(); if (old) { try { localStorage.removeItem(old); } catch { /* */ } } }
-    localStorage.setItem(idxKey, JSON.stringify(idx));
-  } catch {
-    // Storage full — drop this map rather than throwing; the course just won't be available offline.
-    try { localStorage.removeItem(key); } catch { /* */ }
-  }
-}
-const CLUBS = ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"];
 
 // Resize an uploaded logo to a small PNG data URL (keeps transparency, stays out of the live state).
 async function fileToPngDataUrl(file: File, max = 240): Promise<string> {
@@ -66,7 +40,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
   const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
-  const [tab, setTab] = useState<"board" | "score">("board");
+  // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
+  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
   const [holeIdx, setHoleIdx] = useState(0);
@@ -76,17 +51,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
-  // Shot tracking (device-local, personal) — ONE shared implementation (useShotTracking). Keyed by IDENTITY
-  // (account if signed in, else this round's player) + round, so another golfer on the same device never
-  // inherits these shots; the old round-only key is migrated once.
+  // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
+  // (account if signed in, else this round's player) + round, exactly as before.
   const shotIdentity = getAccount()?.id || me || "guest";
-  const shotTrack = useShotTracking(`gs:shots:${code}:${shotIdentity}`);
-  const shots = shotTrack.shots;
-  const shotsOpen = shotTrack.open;
-  const setShotsOpen = shotTrack.setOpen;
-  const [shotMsg, setShotMsg] = useState("");
-  // Shot-tracking club selection by STABLE ref (id + name) so duplicate display names select correctly.
-  const [selShot, setSelShot] = useState<ClubRef>({ name: "Dr" });
   const [contestVal, setContestVal] = useState("");
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
@@ -184,13 +151,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setLeagueMsg(res.message);
     if (res.ok) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600);
   };
-  // Thin wrappers over the shared hook. The fix is re-validated at record time (coords/accuracy/timestamp);
-  // the shot stores the STABLE club id + a name snapshot so attribution survives a later rename/edit.
-  const markShot = (teePos: number[] | null) => {
-    const r = shotTrack.mark(holeNumRef.current, selShot, gps, teePos); // stable ClubRef, no name lookup
-    setShotMsg(r.ok ? "" : r.reason);
-  };
-  const undoShot = (h: number) => { const r = shotTrack.undo(h); setShotMsg(r.ok ? "" : r.reason); };
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
@@ -250,7 +210,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [pickGroup, setPickGroup] = useState<string>(joinGroup || "1");
   const [shareGrp, setShareGrp] = useState(1);
   const [gCopied, setGCopied] = useState(false);
-  const [holeMap, setHoleMap] = useState<any>(null);
   // satellite map vs. the vector diagram. Defaults to satellite (the premium production experience). A
   // `nomap` flag (query or hash) forces the diagram + ScorePad entry layer — a deterministic, testable
   // presentation of the SAME scoring controls that does NOT replace the satellite experience for real users.
@@ -263,18 +222,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // focus, paused when backgrounded), validated fixes, original-fix-time freshness, teleport guard, and
   // time-based stale expiry. Everyday golf additionally BROADCASTS the golfer's position to playing partners
   // — that stays here via onFix, because who shares a position is a format concern, not the hole experience.
-  const geo = useGps({
+  const geo = useHoleGps({
     mapVisible: tab === "score" && scView === "hole" && satView,
     sharing: share,
     // Freshness at point of use: only broadcast a CURRENT-quality fix to partners (same rule as shot
     // recording), so a stale/weak fix is never shared as the golfer's live position.
-    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } },
+    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current, c.ts); } },
   });
   const gps = geo.gps;
-  // Save-hole (capture) messages share the error channel the GPS control reads, as before — watch errors
-  // come from the shared hook, capture messages from here.
-  const [saveMsg, setSaveMsg] = useState("");
-  const gpsErr = geo.gpsErr || saveMsg;
   const toggleGps = () => {
     const wasActive = geo.gpsOn || !!geo.gps;
     geo.toggle();
@@ -310,43 +265,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     } catch { /* storage unavailable */ }
   }, [curHoleNum, code]);
 
-  // B-4 — holes the golfer dismissed from the GPS "you're on Hole N" suggestion (manual override wins:
-  // a dismissed hole is never re-suggested this round).
-  const [dismissedHoles, setDismissedHoles] = useState<number[]>([]);
-  // B5 My Bag — the viewer's own clubs + their on/off preference for the hole-view suggestion. Re-read on
-  // foreground so edits made in Profile during the round take effect. A competition can disable it via a
-  // round rule (noClubAssist); managed-event rule plumbing is NOT built here (that's an authorized phase).
-  const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
-  // The shot-tracking club list: the golfer's own bag (with stable ids) when configured, else the generic set.
-  const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
-    ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
-    : CLUBS.map((n) => ({ name: n }));
-  // Keep the shot-club selection valid + CURRENT as the bag changes: match by stable id (else name); if the
-  // club was renamed its id still matches, so refresh the selection to the new name; if it's gone, fall back.
-  useEffect(() => {
-    if (!shotClubs.length) return;
-    const cur = shotClubs.find((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
-    if (!cur) setSelShot(shotClubs[0]);
-    else if (cur.id !== selShot.id || cur.name !== selShot.name) setSelShot(cur); // rename: keep id, update name
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myBag]);
-  // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
-  // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
-  // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
-  const [confirmedSuggestion, setConfirmedSuggestion] = useState<number | null>(null);
-  const suggestObs = useRef<{ candidate: number | null; count: number }>({ candidate: null, count: 0 });
-  useEffect(() => {
-    const holes = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes : [];
-    const layoutNums = Array.isArray(state?.course) ? state!.course.map((h: any) => h.num) : undefined;
-    // Only a CURRENT fix may drive automatic hole progression — a stale/last-known fix must not move the card.
-    const cand = (gps && geo.reliable && holes.length && curHoleNum != null)
-      ? suggestAdvance({ pos: [gps.lat, gps.lng], holes, currentNum: curHoleNum, dismissed: dismissedHoles, layoutNums })
-      : null;
-    const r = confirmRepeat(suggestObs.current, cand);
-    suggestObs.current = { candidate: r.candidate, count: r.count };
-    setConfirmedSuggestion(r.confirmed ? r.candidate : null);
-  }, [gps, geo.reliable, holeMap, curHoleNum, dismissedHoles]);
-
   // Keep a device-local log of this round (no account) so it shows up under "My rounds".
   useEffect(() => {
     if (!state || !state.players?.length) return;
@@ -363,7 +281,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
         // Package A — provenance + eligibility for the unified history projection (see
         // docs/GSS_HISTORY_ARCHITECTURE.md). Casual rounds default to source=casual, env=prod, no event.
-        source: state.outing ? "outing" : "casual",
+        source: (state as any).tournament ? "tournament" : state.outing ? "outing" : "casual",
         outing: !!state.outing,
         teamMode: (state as any).teamMode ?? null,          // scramble -> participation only (no individual gross)
         env: (state as any).env === "test" ? "test" : "prod",
@@ -431,58 +349,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const hmLat = rawLat ?? geoLoc?.lat ?? null;
   const hmLng = rawLng ?? geoLoc?.lng ?? null;
   const hmN = Array.isArray((state as any)?.course) ? (state as any).course.length : 0;
-  useEffect(() => {
-    if (!state) return;
-    if (hmLat == null || hmLng == null) { setHoleMap({ available: false, counts: null }); return; }
-    setHoleMap(null);
-    let alive = true; // guard: a superseded (aborted/slow) fetch must never overwrite a newer map
-    let done = false;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
-    // Send the scorecard so the worker can number any unlabeled OSM holes from it.
-    const card = Array.isArray((state as any).course) ? (state as any).course.map((h: any) => ({ num: h.num, par: h.par, yards: h.yards })) : [];
-    // B-4 — offline cache with STABLE identity: keyed by course coords AND the hole count (layout), so a
-    // front-nine and an 18-hole map at the same course don't collide. A signal drop or reload mid-round
-    // shows the saved course (marked offline) instead of a blank map. Retention is bounded (see cacheHoleMap).
-    const cacheKey = `gs:holemap:${hmLat.toFixed(4)},${hmLng.toFixed(4)}:${hmN}`;
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat: hmLat, lng: hmLng, holes: hmN, card }) })
-      .then((r) => r.json())
-      .then((d: any) => { if (!alive) return; done = true; setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKey, d); })
-      .catch(() => {
-        if (!alive) return; // aborted because a newer fetch started — do NOT clobber it with cache/offline
-        done = true;
-        let cached: any = null;
-        try { const raw = localStorage.getItem(cacheKey); if (raw) cached = JSON.parse(raw); } catch { /* */ }
-        if (cached && cached.available) setHoleMap({ ...cached, offline: true });
-        else setHoleMap({ available: false, error: "timeout", retry: true });
-      })
-      .finally(() => clearTimeout(timer));
-    return () => { alive = false; clearTimeout(timer); ctrl.abort(); };
-  }, [hmLat, hmLng, hmN, hmReload]);
-
-  // Progressive assisted mapping: save one hole's green center (tap or GPS), banked for everyone.
-  const [savingHole, setSavingHole] = useState(false);
-  // Holes the golfer chose to skip mapping on (per hole number) — scoring is never blocked by mapping.
-  const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set());
-  // Save one or both confirmed endpoints for a hole (two-point mapping). Each endpoint already carries
-  // its lat/lng, how it was placed (tap/gps) and GPS accuracy; the worker gates accuracy and separation.
-  const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
-    if (hmLat == null || hmLng == null) return;
-    if (!ends.tee && !ends.green) return;
-    // A GPS-sourced pin may only bank the shared course map from a CURRENT fix (the worker gates accuracy, but
-    // not freshness — a stale but accurate fix would otherwise map the hole from where the golfer used to be).
-    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !geo.reliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
-    setSavingHole(true); setSaveMsg("");
-    try {
-      const body = { code: (state as any)?.code, lat: hmLat, lng: hmLng, holeNum, par, courseName: (state as any)?.courseName || (state as any)?.course_name || "crowd", tee: ends.tee, green: ends.green };
-      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const d = await r.json();
-      if (d && d.ok) setHmReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
-      else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
-    } catch { /* */ }
-    setSavingHole(false);
-  };
+  // R-SHARED-1 — the shared hole-geometry lifecycle (fetch + timeout + offline cache + two-point mapping) and
+  // hole navigation (prev/next + confirmed GPS hole suggestion), consumed by the shared <HoleExperience>.
+  const hcard = useMemo(() => (Array.isArray((state as any)?.course) ? (state as any).course : []), [state?.course]);
+  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
+  // "Try again" also retries the course-location geocode (hmReload drives both), as before.
+  const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
+  const holeMap = hgeo.holeMap;
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable });
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
   const [weather, setWeather] = useState<any>(null);
@@ -503,7 +377,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const didInit = useRef(false);
   useEffect(() => {
-    if (state && !didInit.current) { didInit.current = true; if (state.outing) setView("teams"); }
+    if (state && !didInit.current) { didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams"); }
   }, [state]);
 
   useEffect(() => {
@@ -1264,11 +1138,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               {enabledFormats.map((f) => (
                 <button key={f} className={`seg-btn ${view === f ? "on" : ""}`} onClick={() => setView(f)}>{FORMAT_LABELS[f]}</button>
               ))}
-              {state.outing && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
-              {state.outing && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
-              {state.outing && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
-              {state.outing && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
-              {state.outing && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
             </div>
 
             {getLeagues().length > 0 && totalThru > 0 && (
@@ -1467,32 +1341,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <ContestCard />
             <div className="hole-map-col">
             {(() => {
-              if (geoLoading && (hmLat == null || hmLng == null)) return <div className="holemap-empty"><span className="spin sm" /> Finding {courseName || "this course"} on the map…</div>;
-              if (holeMap == null) return <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>;
-              if (holeMap.retry) return (
-                <div className="holemap-empty">
-                  Couldn't load the hole map — the map service is slow right now.
-                  <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
-                </div>
-              );
-              let hm = holeMap.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((h: any) => h.ref === hole.num) : null;
-              const canCapture = !hm && hmLat != null && hmLng != null && Number.isFinite(hmLat) && Number.isFinite(hmLng);
-              if (!hm && !canCapture) {
-                return (
-                  <div className="holemap-empty">
-                    {courseName ? `Couldn't find ${courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Full Card.
-                    <button className="hm-maplink" onClick={() => setHmReload((n) => n + 1)}><RefreshCw size={13} /> Try again</button>
-                  </div>
-                );
-              }
-              // A hole is "playable" once it has a green; until then we offer two-point mapping (seeding
-              // the tee pin from any stored tee). Skip dismisses mapping for this hole without blocking play.
-              const needsGreen = !hm || !Array.isArray(hm.greenC);
-              const capture = needsGreen && !skipMap.has(hole.num);
-              if (!hm) {
-                hm = { ref: hole.num, par: hole.par, line: [], tee: null, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: false, green: false } };
-              }
-              const hasHole = hm && Array.isArray(hm.greenC);
+              // R-SHARED-1 — the everyday (stroke-play / outing / league / tournament) HoleFormatAdapter. Rules and
+              // permissions only; the whole personal hole experience is the shared <HoleExperience>.
               const fresh = Date.now() - 30000;
               const groupOthers = Object.entries(positions)
                 .filter(([id, p]) => id !== me && (p as any).ts >= fresh)
@@ -1502,7 +1352,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   return { lat: (p as any).lat, lng: (p as any).lng, name: state.players[pi].name.split(" ")[0], color: GROUP_COLORS[pi % GROUP_COLORS.length] };
                 })
                 .filter(Boolean) as { lat: number; lng: number; name: string; color: string }[];
-              // Group scores for the on-map right rail (you first, then the rest of your group).
+              // Group scores for the on-map totals (you first, then the rest of your group).
               const glPlayers = state.players
                 .filter((p) => !state.outing || (p.group || "1") === effGrp)
                 .map((p) => {
@@ -1514,115 +1364,36 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
-              // B-4 — intelligent hole progression (confirmed over two reads, suggest-only; manual nav always
-              // wins). The confirmation + layout restriction happen in the top-level effect; here we just show.
-              const suggestedHole = confirmedSuggestion;
-              const goToHole = (num: number) => { const i = course.findIndex((h: any) => h.num === num); if (i >= 0) setHoleIdx(i); };
-              const accSt = geo.accState;
-              const dmode = geo.mode;
-              // B-4 correction — golfer-facing QA/QC: flag (never auto-correct) when THIS hole's mapped
-              // geometry conflicts with the scorecard yardage, so a bad par/yardage or bad map is visible.
-              const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
-                ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0]
-                : null;
-              // §4 — gear-menu items for the satellite view: all secondary controls live here so NOTHING
-              // scrolls below the map. The gear + recenter are provided by HoleMapGL; these are the extras.
-              const holeToolsMenu = (
-                <>
-                  <button className={gps ? "on" : ""} onClick={toggleGps}><MapPin size={16} />{gps ? "Stop GPS tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}</button>
-                  {gps && me && <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button>}
-                  {!(state as any)?.noClubAssist && (myBag.length === 0
-                    ? <a href="#/profile"><Target size={16} />Set up My Bag for club tips</a>
-                    : <button className={clubRecOn ? "on" : ""} onClick={toggleClubRec}><Target size={16} />{clubRecOn ? "Hide club tips" : "Show club tips"}</button>)}
-                  {gps && <button className={shotsOpen ? "on" : ""} onClick={() => setShotsOpen((o) => !o)}><Target size={16} />{shotsOpen ? "Hide shot tracking" : "Track my shots"}{(shots[hole.num]?.length || 0) > 0 ? ` · ${shots[hole.num].length}` : ""}</button>}
-                </>
-              );
-              return (
-                <div className="holemap-wrap">
-                  {capture
-                    ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key={`h${hole.num}-c`} hole={hm} me={gps}
-                        capture center={[hmLat, hmLng]} saving={savingHole} expectedYards={hole.yards}
-                        onSaveHole={(ends) => saveHole(hole.num, hole.par, ends)}
-                        onSkip={() => setSkipMap((s) => new Set(s).add(hole.num))}
-                        nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }} /></Suspense>
-                    : hasHole
-                      ? (satView
-                          ? <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}><HoleMapGL key="holemap-sat" hole={hm} me={gps} saving={savingHole}
-                              nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setHoleIdx((i) => Math.max(0, i - 1)), onNext: () => setHoleIdx((i) => Math.min(course.length - 1, i + 1)), canPrev: holeIdx > 0, canNext: holeIdx < course.length - 1 }}
-                              track={me ? { on: trackStats, strokes: useHcp ? strokesOn(myHcp, hole.si) : 0, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined}
-                              players={glPlayers}
-                              bag={myBag} clubRecOn={clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: !!(state as any)?.noClubAssist })}
-                              distLabel={distanceModeLabel(dmode)} distReliable={dmode === "current"}
-                              menu={holeToolsMenu}
-                              onAdjust={(id, d) => adjust(id, d)}
-                              onScorePar={(id) => setPar(id)}
-                              onOpenPad={(id) => openEditCell(id, hole.num)} /></Suspense>
-                          : <HoleMap hole={hm} me={gps} others={groupOthers} weather={weather} shots={shots[hole.num] || []} />)
-                      : <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => setSkipMap((s) => { const n = new Set(s); n.delete(hole.num); return n; })}><MapPin size={13} /> Map this hole</button>You can still enter scores on the Full Card.</div>}
-                  {/* B-4 — GPS hole suggestion. Advisory only; the golfer taps to jump or dismisses (and it
-                      won't be offered again this round). Manual prev/next always remain available. */}
-                  {suggestedHole != null && !capture && (
-                    <div className={`holenav-suggest ${satView ? "sat" : ""}`} role="status">
-                      <MapPin size={15} />
-                      <span>You're on <b>Hole {suggestedHole}</b></span>
-                      <button className="hns-go" onClick={() => { goToHole(suggestedHole); }}>Go</button>
-                      <button className="hns-x" aria-label="dismiss" onClick={() => setDismissedHoles((d) => d.includes(suggestedHole) ? d : [...d, suggestedHole])}><X size={14} /></button>
-                    </div>
-                  )}
-                  {/* §4 — in the satellite view EVERYTHING below lives in the on-map gear menu + the shots
-                      sheet, so the hole screen never scrolls. The diagram (nomap) view keeps the stacked
-                      controls below. */}
-                  {satView && gps && shotsOpen && (
-                    <div className="shots-sheet" role="dialog" aria-label="shot tracking">
-                      <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => setShotsOpen(false)} aria-label="close"><X size={16} /></button></div>
-                      <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
-                    </div>
-                  )}
-                  {hasHole && !capture && !satView && (<>
-                  {holeMap?.offline && <div className="hm-note hm-offline"><MapPin size={12} /> Offline — showing this course's saved map. Distances still work from GPS.</div>}
-                  {geoRow?.status === "conflicting" && <div className="hm-note hm-conflict">Mapped ≈{dispDist(geoRow.mappedYds)} {dispUnit()} vs card {dispDist(geoRow.cardYds)} {dispUnit()}. The map uses an approximate tee point, so some gap is normal; if it looks wrong, check the par/yardage on the Full Card.</div>}
-                  <div className="holemap-legend">
-                    <span className="lg lg-t">Tee</span><span className="lg lg-f">Fairway</span>
-                    <span className="lg lg-r">Rough</span><span className="lg lg-g">Green</span>
-                    <span className="lg lg-b">Bunker</span><span className="lg lg-w">Water</span>
-                  </div>
-                  <button className={`locbtn ${gps ? "on" : ""}`} onClick={toggleGps}>
-                    <MapPin size={15} />{gps ? "Stop tracking" : gpsErr === "locating" ? "Locating…" : "Show my distance"}
-                  </button>
-                  {gps && <div className={`gps-acc ${accSt}`}>{distanceModeLabel(dmode)}{gps.acc != null && dmode !== "last-known" ? ` · ±${Math.round(gps.acc)}m` : ""}</div>}
-                  {/* B5 — club suggestions: a one-tap set-up link when the bag is empty, or a show/hide toggle. */}
-                  {!(state as any)?.noClubAssist && (
-                    myBag.length === 0
-                      ? <a className="hm-baglink" href="#/profile">Set up My Bag for club tips</a>
-                      : <button className="clubrec-toggle" onClick={toggleClubRec}>{clubRecOn ? "Hide club tips" : "Show club tips"}</button>
-                  )}
-                  {gps && me && (
+              const myPops = me && useHcp ? strokesOn(myHcp, hole.si) : 0;
+              const adapter: HoleFormatAdapter = {
+                kind: (state as any).tournament ? "tournament" : state.outing ? "outing" : "everyday",
+                label: "Stroke play",
+                ballMode: "individual",
+                players: glPlayers,
+                canScore: true,
+                selectableScoreTarget: false,
+                onAdjust: (id, d) => adjust(id, d),
+                onScorePar: (id) => setPar(id),
+                onOpenPad: (id) => openEditCell(id, hole.num),
+                // Pops are shown in the dock caption only alongside stat tracking, exactly as before.
+                pops: me && trackStats ? { [me]: myPops } : {},
+                track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
+                adviceRestricted: !!(state as any)?.noClubAssist,
+                menuExtras: geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null,
+                diagramExtras: <>
+                  {geo.gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>
                       <Users size={14} />{!share ? "Share my spot with the group" : shareStatus === "active" ? "Sharing my spot — tap to stop" : shareStatus === "pending" ? "Starting to share… — tap to stop" : "Sharing (reconnecting…) — tap to stop"}
                     </button>
                   )}
-                  {gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
-                  {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-                  {groupOthers.length > 0 && <div className="hm-note">{groupOthers.length} other{groupOthers.length > 1 ? "s" : ""} sharing position live</div>}
-                  {gps && (
-                    <div className="shots">
-                      <button className="shots-toggle" onClick={() => setShotsOpen((o) => !o)}>
-                        <Target size={15} /> {shotsOpen ? "Hide shot tracking" : "Track my shots"}{(shots[hole.num]?.length || 0) > 0 ? ` · ${shots[hole.num].length}` : ""}
-                      </button>
-                      {shotsOpen && (
-                        <div className="shots-body">
-                          {/* B5 — shot tracking uses the golfer's own My Bag clubs when configured (so a marked
-                              shot ties to a real club), falling back to the generic list otherwise. The marked
-                              distance is a MEASURED displacement, kept separate from the bag's entered carry. */}
-                          <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
-                          <div className="hm-note">Mark your ball after each shot, picking the club you hit — it builds your club distances over time.</div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  </>)}
-                  {!satView && (capture || hasHole) && <div className="hm-note">{capture ? "Satellite © Esri · course features © OpenStreetMap" : `Diagram from OpenStreetMap · straight-line yards${gps ? " · live GPS, ±accuracy varies" : ""}`}</div>}
-                </div>
+                  {geo.gps && !me && <div className="loc-err" style={{ color: "var(--mut)" }}>Claim your name on the scorecard to share your spot with the group.</div>}
+                </>,
+              };
+              return (
+                <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
+                  shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
+                  locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
+                  others={groupOthers} weather={weather} />
               );
             })()}
             </div>
@@ -1822,6 +1593,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <h3>{roundTitle}</h3>
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
+            {(state as any).tournament && <button className="sharebig" style={{ marginTop: 8 }} onClick={() => { location.hash = `#/t/${code}`; }}><Trophy size={16} /> Tournament leaderboard</button>}
             {!state.outing && (
               <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                 <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />

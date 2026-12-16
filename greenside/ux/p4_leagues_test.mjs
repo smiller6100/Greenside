@@ -8,6 +8,8 @@
 //   • asserts the weekly leaderboard per flight (net, course handicap from slope/rating, ties split, sub credited)
 //     and the season standings (drop-worst, tied positions) exactly as the golfer sees them
 //   • a member's card opens in the shared read-only <Scorecard>
+//   • integrity: own card official / partners pending + admin "Confirm all"; joining by name can NOT take a roster spot,
+//     the admin's invite (QR decoded) does; a member confirms a card filed for them ("It's mine"); match play week
 //   • a second device joins as a roster member: can view, sees no admin controls, and is refused (with a clear
 //     message on the real Round screen) when submitting a round they did not play in
 //   • per-event lock: the week shows its lock; editing the roster afterwards leaves that week unchanged;
@@ -22,6 +24,8 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qrtools/");
+const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8899, DO = (c) => ({ className: c, useSQLite: true });
@@ -75,7 +79,7 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx, ls]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); if (ls) localStorage.setItem("gs:leagues", ls); } }, [{ id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username }, ap, leagues]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000);
-  pg.on("dialog", (d) => d.accept());
+  pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Late card correction") : d.accept()));
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }
@@ -83,6 +87,28 @@ const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EV
 const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => [...e.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
 
 console.log("P4 leagues running-app gate");
+const LSsam = () => LSSAM;
+let LSSAM = "[]";
+const CONTRAST_FN = (root) => {
+    const parse = (c) => { const m = (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number); if (/^color\(srgb/.test(c)) return { r: m[0] * 255, g: m[1] * 255, b: m[2] * 255, a: m[3] == null ? 1 : m[3] }; return { r: m[0], g: m[1], b: m[2], a: m[3] == null ? 1 : m[3] }; };
+    const over = (f, b) => { const a = f.a + b.a * (1 - f.a); const mix = (x, y) => (x * f.a + y * b.a * (1 - f.a)) / (a || 1); return { r: mix(f.r, b.r), g: mix(f.g, b.g), b: mix(f.b, b.b), a }; };
+    const chan = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const lum = (c) => 0.2126 * chan(c.r) + 0.7152 * chan(c.g) + 0.0722 * chan(c.b);
+    const gradTop = (bgi) => { const m = bgi.match(/(rgba?\([^)]+\)|color\(srgb[^)]+\)|#[0-9a-f]{3,8})/i); return m ? parse(m[1].startsWith("#") ? (() => { const h = m[1].slice(1); const n = h.length === 3 ? h.split("").map((x) => x + x).join("") : h; return `rgb(${parseInt(n.slice(0, 2), 16)},${parseInt(n.slice(2, 4), 16)},${parseInt(n.slice(4, 6), 16)})`; })() : m[1]) : null; };
+    const effBg = (el) => { const layers = []; let n = el; while (n) { const cs = getComputedStyle(n); let p = parse(cs.backgroundColor); if (p.a === 0 && cs.backgroundImage && cs.backgroundImage !== "none") { const g = gradTop(cs.backgroundImage); if (g) p = g; } if (p.a > 0) layers.push(p); n = n.parentElement; } let b = { r: 0, g: 0, b: 0, a: 1 }; for (let i = layers.length - 1; i >= 0; i--) b = over(layers[i], b); return b; };
+    const ratio = (el) => { const fg = parse(getComputedStyle(el).color); const bg = effBg(el); const f = over(fg, bg); const L1 = lum(f), L2 = lum(bg); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); };
+    const bad = []; let n = 0;
+    document.querySelectorAll(root + " *").forEach((el) => {
+      if (!(el instanceof HTMLElement) || el.closest("svg")) return;
+      const direct = [...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
+      if (!direct || !el.offsetParent) return;
+      const cs = getComputedStyle(el); if (parseFloat(cs.opacity) < 1 && el.closest("button:disabled")) return;
+      if (parseFloat(cs.fontSize) >= 24) return;
+      if (el.closest(".scard")) return;
+      n++; const r = ratio(el); if (r < 4.5) bad.push(`${el.className || el.tagName}:"${el.textContent.trim().slice(0, 18)}" ${r.toFixed(2)}`);
+    });
+    return { n, bad };
+  };
 const A = await ctxFor(sam);
 const pg = A.pg;
 let CODE = "", SECRET = "", r2code = "";
@@ -94,7 +120,7 @@ try {
   await pg.getByRole("button", { name: "Create league" }).click();
   await pg.waitForSelector("text=Set up season");
   const stored = await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:leagues") || "[]")[0]);
-  CODE = stored.code; SECRET = stored.adminSecret;
+  CODE = stored.code; SECRET = stored.adminSecret; LSSAM = JSON.stringify([stored]);
   ok(/^[A-Z0-9]{5}$/.test(CODE) && SECRET && stored.memberToken, "league created; device holds admin secret + member token");
   ok(await pg.locator(".dash-head h2").innerText() === "Thursday Night Men's", "league home opens with its name");
 
@@ -175,17 +201,31 @@ try {
   await pg.goto(`${base}/#/r/${r1}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(1200);
   await pg.locator(".leaguesubmit").click();
   await pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
-  await pg.waitForSelector("text=/Submitted — 3 members/");
-  ok(true, "Round leaderboard 'Submit to league' files 3 member cards (incl. the sub) for today's event");
+  await pg.waitForSelector("text=/Submitted — 1 card recorded/");
+  ok((await pg.locator("text=/Bo Lee, Sid Sub need to confirm/").count()) === 1, "Round leaderboard 'Submit to league' files Sam's OWN card; Bo + the sub await confirmation (names never attribute cards)");
   const admin = { "x-league-admin": SECRET };
-  const evs = (await api(`/api/league/${CODE}/state`, null, admin)).events;
+  const st0 = await api(`/api/league/${CODE}/state`, null, admin);
+  const evs = st0.events; const MID = Object.fromEntries(st0.members.map((m) => [m.name, m.id]));
   const ev1 = evs.find((e) => e.date === WEEK1).id;
-  const s2 = await api(`/api/league/${CODE}/submit`, { roundCode: r2, localDate: TODAY }, admin);
-  const s1 = await api(`/api/league/${CODE}/submit`, { roundCode: w1, eventId: ev1 }, admin);
-  ok(s2.matched === 2 && s1.matched === 5, "remaining cards filed (this week + last week)");
+  const s2 = await api(`/api/league/${CODE}/submit`, { roundCode: r2, localDate: TODAY, assign: { q1: "m:" + MID["Cy Park"], q2: "m:" + MID["Eli Ray"] } }, admin);
+  const s1 = await api(`/api/league/${CODE}/submit`, { roundCode: w1, eventId: ev1, override: ["date"], assign: { a: "m:" + MID["Sam Host"], b: "m:" + MID["Bo Lee"], c: "m:" + MID["Cy Park"], d: "m:" + MID["Dee Moss"], e: "m:" + MID["Eli Ray"] } }, admin);
+  ok(s2.matched === 2 && s1.matched === 5, "remaining cards filed by the admin with explicit assignments (this week + last week)");
+  // The admin confirms the two pending cards on the real event page.
+  await pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");
+  await pg.getByRole("tab", { name: "Schedule" }).click();
+  ok((await pg.locator(".lgx-ev", { hasText: "Week 2" }).innerText()).includes("2 to confirm"), "schedule shows the week has 2 cards to confirm");
+  await pg.locator(".lgx-ev", { hasText: "Week 2" }).click(); await pg.waitForSelector(".lgx-pending");
+  const pendTxt = await pg.locator(".lgx-pending").innerText();
+  ok(pendTxt.includes("Filed by a playing partner") && pendTxt.includes("Sid Sub for Dee Moss") && pendTxt.includes("Substitute's card"), `event: 'Awaiting confirmation' explains each pending card (${pendTxt})`);
+  await shot(pg, "event_pending_390_signature");
+  await pg.getByRole("button", { name: "Finalize week" }).click();
+  await pg.waitForTimeout(300);
+  ok(await pg.locator(".lgx-lock[data-final='1']").count() === 0, "a week with cards awaiting confirmation can't be finalized");
+  await pg.getByRole("button", { name: "Confirm all" }).click(); await pg.waitForSelector(".lgx-pending", { state: "detached" });
+  ok(true, "admin confirms all pending cards");
 
   // ---- 7. weekly leaderboard per flight ----
-  await pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");
+  await pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");
   await pg.getByRole("tab", { name: "Schedule" }).click();
   await pg.locator(".lgx-ev", { hasText: "Week 2" }).click(); await pg.waitForSelector(".lgx-board");
   const boards = await pg.locator(".lgx-event .lgx-board").evaluateAll((bs) => bs.map((b) => ({ f: b.dataset.flight, rows: [...b.querySelectorAll(".lgx-tr.wk:not(.lgx-th)")].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())) })));
@@ -200,7 +240,8 @@ try {
   const tot = await pg.locator(".lgx-card-wrap .scard-totals tbody tr").first().evaluate((tr) => [...tr.querySelectorAll("td")].map((td) => td.innerText.trim()));
   ok(tot.includes("84") && tot.includes("72"), `card opens in the shared Scorecard with gross 84 / net 72 (${tot})`);
   ok(await pg.locator(".lgx-card-wrap .scard input").count() === 0, "league card is read-only");
-  ok((await pg.locator(".lgx-card-wrap .scard-cap").innerText()).includes("Course handicap 12"), "caption explains the course handicap used");
+  const cap = await pg.locator(".lgx-card-wrap .scard-cap").innerText();
+  ok(cap.includes("Course handicap 12") && cap.includes("rating 72.3 / slope 131"), `caption explains the course handicap used (verified rating/slope) (${cap})`);
   await shot(pg, "event_390_signature");
 
   // ---- 7b. lock: the week shows its lock; a roster edit afterwards leaves the week unchanged ----
@@ -274,8 +315,28 @@ try {
   const B = await ctxFor(bo);
   await B.pg.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await B.pg.waitForTimeout(500);
   await B.pg.fill("#lgx-join", CODE); await B.pg.getByRole("button", { name: "Join league" }).click();
+  await B.pg.waitForSelector("text=/already on this league's roster/");
+  ok(await B.pg.locator(".lgx-season-nm").count() === 0, "joining with the code while named 'Bo Lee' does NOT take Bo's roster spot");
+  // Admin: Roster → Bo → Create invite link (QR + code + link)
+  await pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");
+  await pg.getByRole("tab", { name: "Roster" }).click(); await pg.getByRole("button", { name: "Edit Bo Lee" }).click();
+  await pg.locator(".lgx-sheet").getByRole("button", { name: "Create invite link" }).click(); await pg.waitForSelector(".lgx-invite-code");
+  const invCode = (await pg.locator(".lgx-invite-code").innerText()).replace(/\s/g, "");
+  const qrPng = PNG.sync.read(await pg.locator(".lgx-qr").screenshot());
+  const qr = jsQR(new Uint8ClampedArray(qrPng.data), qrPng.width, qrPng.height);
+  ok(qr && qr.data.endsWith(`/#/leagues/claim/${CODE}/${invCode}`), `invite QR decodes to the claim link (${qr?.data})`);
+  await shot(pg, "member_invite_390_signature");
+  await pg.keyboard.press("Escape");
+  ok((await rowsOf(pg, ".lgx-tr.ro:not(.lgx-th)")).some((r) => r[0].includes("Bo Lee") && r[0].includes("Invite sent")), "roster shows the invite is open (admin)");
+  await B.pg.goto(`${base}/#/leagues/claim/${CODE}/${invCode}`, { waitUntil: "domcontentloaded" });
+  await B.pg.waitForSelector(".lgx-claim-h");
+  ok((await B.pg.locator(".lgx-claim").innerText()).includes("roster spot for Bo Lee"), "invite page shows only the league + the spot it opens");
+  await shot(B.pg, "claim_390_signature");
+  await B.pg.getByRole("button", { name: "Join as Bo Lee" }).click();
   await B.pg.waitForSelector(".lgx-season-nm");
-  ok(await B.pg.locator(".lgx-tr.st.me").count() === 1 && (await B.pg.locator(".lgx-tr.st.me").innerText()).includes("Bo Lee"), "Bo claims his roster spot and sees himself highlighted");
+  ok(await B.pg.locator(".lgx-tr.st.me").count() === 1 && (await B.pg.locator(".lgx-tr.st.me").innerText()).includes("Bo Lee"), "Bo takes his roster spot with the invite and sees himself highlighted");
+  await B.pg.waitForTimeout(400);
+  ok((await api(`/api/league/${CODE}/state`, null, { "x-league-token": JSON.parse(await B.pg.evaluate(() => localStorage.getItem("gs:leagues")))[0].memberToken })).meAccount === true, "Bo's signed-in account is associated with his spot");
   ok(await B.pg.getByRole("button", { name: "Edit season" }).count() === 0, "member: no season editing");
   await B.pg.getByRole("tab", { name: "Schedule" }).click();
   ok(await B.pg.getByRole("button", { name: "Add event" }).count() === 0, "member: no event scheduling");
@@ -293,30 +354,25 @@ try {
   await B.pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
   await B.pg.waitForSelector("text=Only a golfer in this round or a league admin can submit it");
   ok(true, "a member who isn't a golfer in the round is refused with a clear message (Round screen)");
+  // ---- 9b. a playing partner files Bo's card: Bo confirms it on his own device ----
+  const samTok = JSON.parse(LSsam())[0].memberToken;
+  const w3 = await api(`/api/league/${CODE}/admin`, { op: "event.save", event: { seasonId: (await api(`/api/league/${CODE}/state`, null, admin)).seasons[0].id, date: TODAY, holes: 18, name: "Week 3" } }, admin);
+  const ev3 = w3.events.find((e) => e.name === "Week 3").id;
+  const r6 = await makeRound([{ id: "s", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }], [80, 77]);
+  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s" }, { "x-league-token": samTok });
+  ok(s6.recorded?.includes("Sam Host") && s6.pending?.includes("Bo Lee"), "Sam files the group: his card official, Bo's pending");
+  await B.pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await B.pg.waitForSelector(".lgx-pendbar");
+  ok((await B.pg.locator(".lgx-pendbar").innerText()).includes("confirm it's yours"), "Bo's league home says a card is waiting for him");
+  await B.pg.locator(".lgx-pendbar").getByRole("button", { name: "Review" }).click(); await B.pg.waitForSelector(".lgx-pending");
+  await shot(B.pg, "event_confirm_390_member");
+  const bAudit = await B.pg.evaluate(CONTRAST_FN, ".lgx"); ok(bAudit.n > 5 && bAudit.bad.length === 0, `member confirm view: small text ≥ 4.5:1 (${bAudit.bad.slice(0, 3).join(" | ")})`);
+  await B.pg.getByRole("button", { name: "It's mine" }).click(); await B.pg.waitForSelector(".lgx-pending", { state: "detached" });
+  ok(await B.pg.locator(".lgx-tr.wk", { hasText: "Bo Lee" }).count() === 1, "after Bo confirms, his card is on the weekly board");
   await B.ctx.close();
 
   // ---- 10. contrast in all 3 appearances + screenshots at 390 / 820 / 1280 ----
   const LS = await pg.evaluate(() => localStorage.getItem("gs:leagues"));
-  const CONTRAST = (root) => {
-    const parse = (c) => { const m = (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number); if (/^color\(srgb/.test(c)) return { r: m[0] * 255, g: m[1] * 255, b: m[2] * 255, a: m[3] == null ? 1 : m[3] }; return { r: m[0], g: m[1], b: m[2], a: m[3] == null ? 1 : m[3] }; };
-    const over = (f, b) => { const a = f.a + b.a * (1 - f.a); const mix = (x, y) => (x * f.a + y * b.a * (1 - f.a)) / (a || 1); return { r: mix(f.r, b.r), g: mix(f.g, b.g), b: mix(f.b, b.b), a }; };
-    const chan = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-    const lum = (c) => 0.2126 * chan(c.r) + 0.7152 * chan(c.g) + 0.0722 * chan(c.b);
-    const gradTop = (bgi) => { const m = bgi.match(/(rgba?\([^)]+\)|color\(srgb[^)]+\)|#[0-9a-f]{3,8})/i); return m ? parse(m[1].startsWith("#") ? (() => { const h = m[1].slice(1); const n = h.length === 3 ? h.split("").map((x) => x + x).join("") : h; return `rgb(${parseInt(n.slice(0, 2), 16)},${parseInt(n.slice(2, 4), 16)},${parseInt(n.slice(4, 6), 16)})`; })() : m[1]) : null; };
-    const effBg = (el) => { const layers = []; let n = el; while (n) { const cs = getComputedStyle(n); let p = parse(cs.backgroundColor); if (p.a === 0 && cs.backgroundImage && cs.backgroundImage !== "none") { const g = gradTop(cs.backgroundImage); if (g) p = g; } if (p.a > 0) layers.push(p); n = n.parentElement; } let b = { r: 0, g: 0, b: 0, a: 1 }; for (let i = layers.length - 1; i >= 0; i--) b = over(layers[i], b); return b; };
-    const ratio = (el) => { const fg = parse(getComputedStyle(el).color); const bg = effBg(el); const f = over(fg, bg); const L1 = lum(f), L2 = lum(bg); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); };
-    const bad = []; let n = 0;
-    document.querySelectorAll(root + " *").forEach((el) => {
-      if (!(el instanceof HTMLElement) || el.closest("svg")) return;
-      const direct = [...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
-      if (!direct || !el.offsetParent) return;
-      const cs = getComputedStyle(el); if (parseFloat(cs.opacity) < 1 && el.closest("button:disabled")) return;
-      if (parseFloat(cs.fontSize) >= 24) return; // large text: 3:1 rule, not audited here
-      if (el.closest(".scard")) return;         // the shared Scorecard has its own contrast gate
-      n++; const r = ratio(el); if (r < 4.5) bad.push(`${el.className || el.tagName}:"${el.textContent.trim().slice(0, 18)}" ${r.toFixed(2)}`);
-    });
-    return { n, bad };
-  };
+  const CONTRAST = CONTRAST_FN;
   for (const ap of ["signature", "daylight", "battery"]) {
     for (const w of [390, 820, 1280]) {
       const C = await ctxFor(sam, { w, h: w < 800 ? 900 : 900, ap, leagues: LS });
@@ -352,6 +408,45 @@ try {
       await p.keyboard.press("Escape");
       if (w === 390) { await p.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lg-item"); await audit("league list"); await shot(p, `list_390_${ap}`); }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
+      await C.ctx.close();
+    }
+  }
+  // ---- 11. match play league: pairings, match status + points, season settings ----
+  {
+    const ml = await api("/api/league/create", { name: "Tuesday Match Play", tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const MA = { "x-league-admin": ml.adminSecret };
+    const ms = (await api(`/api/league/${ml.code}/admin`, { op: "season.save", season: { name: "Match 2026", start: START, end: END, format: "match", matchPoints: { hole: 1, match: 2 }, flightMode: "none", points: [10], participation: 0, dropWorst: 0 } }, MA)).seasons[0];
+    const mids = {};
+    for (const [n, h] of [["Al Hart", 2], ["Bea Cole", 6], ["Cal Diaz", 12], ["Dot Ward", 14]]) { const r = await api(`/api/league/${ml.code}/admin`, { op: "member.save", member: { name: n, hcp: h } }, MA); mids[n] = r.members.find((m) => m.name === n).id; }
+    const mev = (await api(`/api/league/${ml.code}/admin`, { op: "event.save", event: { seasonId: ms.id, date: TODAY, holes: 18, name: "Week 1" } }, MA)).events[0].id;
+    await api(`/api/league/${ml.code}/admin`, { op: "pairings.set", eventId: mev, pairings: [{ a: mids["Al Hart"], b: mids["Bea Cole"] }, { a: mids["Cal Diaz"], b: mids["Dot Ward"] }] }, MA);
+    const mr = await makeRound([{ id: "a", name: "Al Hart", hcp: 2 }, { id: "b", name: "Bea Cole", hcp: 6 }], [76, 82]);
+    await api(`/api/league/${ml.code}/submit`, { roundCode: mr, eventId: mev, assign: { a: "m:" + mids["Al Hart"], b: "m:" + mids["Bea Cole"] } }, MA);
+    const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
+    for (const ap of ["signature", "daylight", "battery"]) {
+      const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
+      await p.goto(`${base}/#/leagues/${ml.code}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lgx-season-nm");
+      if (ap === "signature") ok((await p.locator(".lgx-season-meta").first().innerText()).includes("Match play") && (await p.locator(".lgx-season-meta").first().innerText()).includes("1 per hole + 2 per match"), "match season summary shows the points rule");
+      await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: "Week 1" }).click(); await p.waitForSelector(".lgx-matches");
+      const mt = await p.locator(".lgx-match").allInnerTexts();
+      if (ap === "signature") {
+        ok(mt.length === 2 && mt[0].includes("Al Hart") && /·\s\d+(\.5)?–\d+(\.5)?/.test(mt[0]) && mt[1].includes("Awaiting cards"), `matches list: result + points, and a pending match (${mt.join(" | ")})`);
+        ok((await p.locator(".lgx-tr.wk:not(.lgx-th)").first().innerText()).match(/^1\s/) !== null, "weekly board ranks match points");
+        ok(await p.getByRole("button", { name: "Pairings" }).count() === 1, "admin row: Pairings");
+      }
+      const r = await p.evaluate(CONTRAST_FN, ".lgx"); ok(r.n > 5 && r.bad.length === 0, `${ap} 390 match play: small text ≥ 4.5:1 (${r.bad.slice(0, 4).join(" | ")})`);
+      ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${ap} 390 match play: no horizontal scroll`);
+      await shot(p, `match_event_390_${ap}`);
+      if (ap === "signature") {
+        await p.getByRole("button", { name: "Pairings" }).click(); await p.waitForSelector(".lgx-pair");
+        ok(await p.locator(".lgx-pair").count() === 2, "pairings sheet lists this week's matches");
+        await shot(p, "match_pairings_390_signature"); await p.keyboard.press("Escape");
+        await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Standings" }).click();
+        await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet");
+        ok(await p.locator(".lgx-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgx-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgx-sheet").getByLabel("Weekly finish points (1st, 2nd, …)").count() === 0, "match season settings: hole + match points replace finish points");
+        await p.keyboard.press("Escape");
+      }
+      ok(C.errs.length === 0, `${ap} match play: no page errors ${C.errs[0] || ""}`);
       await C.ctx.close();
     }
   }

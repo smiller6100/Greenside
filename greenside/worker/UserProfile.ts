@@ -59,7 +59,10 @@ export class UserProfile implements DurableObject {
     // has to read the full card (rounds/history) merely to show a name.
     if (path.endsWith("/ident")) {
       const name = (await this.ctx.storage.get<string>("name")) || "";
-      return Response.json({ ok: true, name });
+      // `exists` lets competitions validate an account reference (e.g. a Cup roster "acct_<id>") without
+      // reading anything private: it says only whether this id was ever created.
+      const exists = !!(await this.ctx.storage.get<string>("secret"));
+      return Response.json({ ok: true, name, exists });
     }
 
     // Worker-internal: return the authoritative secret. Used by the Worker to (a) reconcile a stale

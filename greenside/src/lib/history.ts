@@ -5,7 +5,7 @@
 //
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
-export type Source = "casual" | "outing" | "league" | "cup" | "import";
+export type Source = "casual" | "outing" | "league" | "cup" | "import" | "tournament";
 export type Env = "prod" | "test";
 
 export interface RoundRecord {
@@ -132,7 +132,8 @@ export function eligibleForHandicap(r: RoundRecord): boolean {
 // excluded from completed-round stats/handicap. An IMPORTED past round (historical entry / scan) is a
 // self-reported completed card: like a casual round it is finalized by being saved (endedAt = played date);
 // it is never "managed" (no staff lifecycle exists for it), so it must not wait on one forever.
-const MANAGED_SOURCES = new Set<Source>(["outing", "league", "cup"]);
+// Tournaments are managed: only the official (finalized/corrected) result counts, never the device copy.
+const MANAGED_SOURCES = new Set<Source>(["outing", "league", "cup", "tournament"]);
 export function isFinalized(r: RoundRecord): boolean {
   const managed = MANAGED_SOURCES.has(sourceOf(r));
   if (managed) return r.lifecycle === "finalized" || r.lifecycle === "corrected";

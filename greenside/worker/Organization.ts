@@ -4,7 +4,7 @@ import {
   can, canChangeRole, wouldRemoveLastOwner, canApplyOwnershipTransfer, normEnv,
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
-import { normPaceSettings } from "../src/lib/pace";
+import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
 
 // One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
 // source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
@@ -26,7 +26,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
@@ -91,7 +91,31 @@ export class Organization implements DurableObject {
       // board/clubhouse can compute pace without a second round trip.
       const pace = normPaceSettings(await this.ctx.storage.get("pace"));
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger });
+      // F-D — whether a public clubhouse display link is enabled (never the key itself; only its hash is stored).
+      const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false } });
+    }
+
+    // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
+    // authorized the staff board or a valid display key). Assigns each "<code>:<group>" key a stable
+    // anonymous number on first appearance; never reused while live (see assignTracking).
+    if (path.endsWith("/tv-assign") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const keys = (Array.isArray(b?.keys) ? b.keys : []).map((k: any) => String(k)).filter((k: string) => /^[A-Z0-9]{1,12}:[A-Za-z0-9\u2014 _-]{1,24}$/.test(k)).slice(0, 1000);
+      const reg = (await this.ctx.storage.get<TvRegistry>("tvreg")) || {};
+      const r = assignTracking(reg, keys, Date.now());
+      if (r.changed) await this.ctx.storage.put("tvreg", r.reg);
+      return Response.json({ ok: true, map: r.map });
+    }
+
+    // F-D — public display key check (worker-internal). The Worker sends the SHA-256 of the presented key;
+    // returns only what the public TV route needs to build its minimal payload.
+    if (path.endsWith("/tv-key-check") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
+      if (!tvk || !b?.hash || String(b.hash) !== tvk.hash) return Response.json({ ok: false }, { status: 403 });
+      const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => e.type === "outing").map((e) => ({ type: e.type, code: e.code, env: e.env, startsAt: e.startsAt }));
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
@@ -202,6 +226,24 @@ export class Organization implements DurableObject {
       await this.ctx.storage.put("ranger", ranger);
       await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
       return Response.json({ ok: true, key, mark: ranger[key] || null });
+    }
+
+    // F-D — create / rotate / disable the public clubhouse display link (runBoard: the staff who run the TV).
+    // The raw key is returned ONCE; only its hash is stored. Rotating invalidates every old display link.
+    if (path.endsWith("/tv-key") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      if (b?.action === "disable") { await this.ctx.storage.delete("tvkey"); return Response.json({ ok: true, enabled: false }); }
+      const hash = String(b?.hash || "");
+      if (!/^[0-9a-f]{64}$/.test(hash)) return this.bad("missing");
+      await this.ctx.storage.put("tvkey", { hash, at: Date.now(), by: actor });
+      return Response.json({ ok: true, enabled: true });
+    }
+
+    // F-E — ranger audit trail for historical reports (any member who may view).
+    if (path.endsWith("/ranger-audit") && request.method === "GET") {
+      if (!can(actorRole, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      return Response.json({ ok: true, audit: (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [] });
     }
 
     if (path.endsWith("/branding") && request.method === "POST") {

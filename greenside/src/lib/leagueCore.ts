@@ -5,12 +5,14 @@
 // This module only adds league rules on top: course handicap, flights, substitutes, weekly finish points
 // (ties split), season totals and drop-worst-N.
 import { computeStandings, strokesOn, type RoundState } from "./golf";
+import { playMatch, DEFAULT_MATCH_POINTS, type MatchPointsRule, type MatchOutcome } from "./leagueMatch";
 
-export type ScoringFormat = "net" | "gross" | "stableford";
+export type ScoringFormat = "net" | "gross" | "stableford" | "match";
 export const SCORING_FORMATS: { id: ScoringFormat; label: string; help: string }[] = [
   { id: "net", label: "Net stroke", help: "Lowest net score to par wins the week" },
   { id: "gross", label: "Gross stroke", help: "Lowest gross score to par wins the week" },
   { id: "stableford", label: "Stableford", help: "Most net Stableford points wins the week" },
+  { id: "match", label: "Match play", help: "Weekly one-on-one net matches: points for each hole won plus a bonus for winning the match" },
 ];
 export type FlightMode = "none" | "bands" | "manual";
 export interface FlightBand { name: string; max: number | null } // upper handicap-index limit (inclusive); null = no limit
@@ -41,6 +43,7 @@ export interface Season {
   hcpBasis?: HcpBasis;                  // absent = "day" (existing seasons)
   flightBasis?: FlightBasis;            // absent = "fixed"
   flightOf?: Record<string, string>;    // fixed flights by handicap: memberId -> flight (managed by the League DO)
+  matchPoints?: MatchPointsRule;        // format "match": points per hole won + points for winning the match
   createdAt?: number;
 }
 export interface Member {
@@ -49,13 +52,28 @@ export interface Member {
   hcpSource?: "gs2" | "league" | null;  // gs2 = the golfer's GS2 index at join; league = entered by the admin
   flight?: string | null;               // manual flight assignment
   joined?: number;
+  removedAt?: number | null;            // soft-removed (former member): kept for history, never re-flighted or locked
 }
 export interface EventCourse {
   id: string | null; name: string; where?: string; teeName?: string | null; layout?: string;
   holeNums: number[]; pars: (number | null)[] | null; si: (number | null)[] | null; yards: (number | null)[] | null;
   rating?: number | null; slope?: number | null;
 }
-export interface EventSub { memberId: string; name: string; hcp: number | null }
+// A substitute plays for one member this week. `id` is the substitute's OWN golfer identity (separate from the
+// member who receives the points); absent on substitutes saved before identities existed.
+export interface EventSub { memberId: string; name: string; hcp: number | null; id?: string }
+// How a round player was associated with a league member (or substitute). Never a name alone:
+//   player-key  the submitting member proved they are that round player with the round's per-player key
+//   round-host  the submitting member holds the round's host (scorekeeper) token and declared that player as them
+//   member      the member themselves declared/confirmed the card with their league credential
+//   admin       the league admin assigned or confirmed it
+export type AssocMethod = "player-key" | "round-host" | "member" | "admin";
+export interface ResultAssoc { method: AssocMethod; by: string; at: number; playerId: string }
+// Handicap provenance shown next to every course handicap:
+//   league      index entered by the league admin
+//   estimated   GS2 estimated index the golfer brought when joining (self-reported, not verified)
+//   provisional no league index: the handicap on the round card was used
+export type HcpStatus = "league" | "estimated" | "provisional";
 export interface EventResult {
   memberId: string; playedBy: string; isSub: boolean;
   hcpIndex: number | null; courseHcp: number; provisionalHcp: boolean;
@@ -64,7 +82,14 @@ export interface EventResult {
   thru: number; holes: number; complete: boolean;
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
+  playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
 }
+// A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
+// or a card whose association needs the admin. Confirmed by that member (own card) or the admin.
+export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested"; proposedBy: string; proposedAt: number }
+export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
+// Scoring rules frozen onto a finalized week so later season edits never silently change it.
+export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule }
 // Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
 // flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
 // standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
@@ -78,6 +103,12 @@ export interface LeagueEvent {
   id: string; seasonId: string; date: string; name?: string; holes: 9 | 18;
   course: EventCourse | null; subs: EventSub[]; results: Record<string, EventResult>;
   lock?: EventLock | null; finalizedAt?: number | null;
+  // Integrity fields (additive; absent on older events = rev 0, nothing pending, no audit yet):
+  rev?: number;                                  // bumped on every change to this week (If-Match style ifRev)
+  pending?: Record<string, PendingResult>;       // memberId -> card awaiting confirmation
+  audit?: AuditEntry[];                          // newest last, capped
+  final?: { at: number; by: string; rules: FrozenRules; reason?: string } | null;
+  pairings?: { a: string; b: string }[];         // format "match": this week's matches
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -94,7 +125,7 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   const start = String(raw?.start || ""), end = String(raw?.end || "");
   if (!DATE_RE.test(start) || !DATE_RE.test(end)) return { error: "Start and end dates are required" };
   if (end < start) return { error: "The season must end on or after its start date" };
-  const format: ScoringFormat = (["net", "gross", "stableford"] as const).includes(raw?.format) ? raw.format : "net";
+  const format: ScoringFormat = (["net", "gross", "stableford", "match"] as const).includes(raw?.format) ? raw.format : "net";
   const pts = (Array.isArray(raw?.points) ? raw.points : DEFAULT_POINTS).map(Number).filter((n: number) => Number.isFinite(n) && n >= 0 && n <= 1000).slice(0, 40);
   if (!pts.length) return { error: "Enter at least one finish-points value" };
   const participation = Math.max(0, Math.min(1000, Number(raw?.participation ?? 1) || 0));
@@ -108,7 +139,9 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   if (new Set(bands.map((b) => b.name.toLowerCase())).size !== bands.length) return { error: "Flight names must be unique" };
   const hcpBasis: HcpBasis = raw?.hcpBasis === "season" ? "season" : "day";
   const flightBasis: FlightBasis = raw?.flightBasis === "weekly" ? "weekly" : "fixed";
-  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, createdAt: Number(raw?.createdAt) || Date.now() };
+  const mpN = (v: any, d: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : d; };
+  const matchPoints: MatchPointsRule = { hole: mpN(raw?.matchPoints?.hole, DEFAULT_MATCH_POINTS.hole, 10), match: mpN(raw?.matchPoints?.match, DEFAULT_MATCH_POINTS.match, 20) };
+  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, createdAt: Number(raw?.createdAt) || Date.now() };
 }
 export function cleanHcp(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -125,8 +158,9 @@ export function cleanCourse(c: any): EventCourse | null {
     teeName: c.teeName ? String(c.teeName).slice(0, 30) : null, layout: c.layout ? String(c.layout).slice(0, 10) : undefined,
     holeNums, pars: al(c.pars, (n) => Number.isInteger(n) && n >= 2 && n <= 7), si: al(c.si, (n) => Number.isInteger(n) && n >= 1 && n <= 18),
     yards: al(c.yards, (n) => n > 0 && n < 1000),
-    rating: Number.isFinite(Number(c.rating)) && c.rating != null ? Number(c.rating) : null,
-    slope: Number.isFinite(Number(c.slope)) && c.slope != null ? Number(c.slope) : null,
+    // Only plausible USGA/WHS values are kept (rating 25-85 covers 9- and 18-hole ratings; slope 55-155).
+    rating: c.rating != null && Number.isFinite(Number(c.rating)) && Number(c.rating) >= 25 && Number(c.rating) <= 85 ? Number(c.rating) : null,
+    slope: c.slope != null && Number.isFinite(Number(c.slope)) && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null,
   };
 }
 
@@ -136,14 +170,20 @@ export function cleanCourse(c: any): EventCourse | null {
 // directly (par-normalised, same basis as the GS2 estimated index). Plus handicaps are treated as scratch because
 // golf.ts `strokesOn` allocates received strokes only. Over a nine, the 18-hole course handicap is applied against
 // that nine's real stroke indexes, which allocates about half the strokes — the same allocation golf.ts uses.
+// H (integrity): the verified rating/slope is the one stored on the EVENT's course (picked by the admin from the
+// course catalog through CoursePicker) — never a value from the submitted round. A 9-hole rating (< 50) over a
+// nine applies the WHS 9-hole formula, doubled to the 18-hole scale golf.ts allocates against (so a nine still
+// receives about half the strokes). An 18-hole rating is never applied to a nine.
+export function courseHandicapInfo(index: number | null, course: EventCourse | null, pars: number[]): { ch: number; method: "whs18" | "whs9" | "index" } {
+  if (index == null || !Number.isFinite(index)) return { ch: 0, method: "index" };
+  const rated = !!course && course.rating != null && course.slope != null && course.slope >= 55 && course.slope <= 155;
+  const par = pars.reduce((a, b) => a + b, 0);
+  if (rated && pars.length === 18 && course!.rating! >= 50) return { ch: Math.max(0, Math.round(index * (course!.slope! / 113) + (course!.rating! - par))), method: "whs18" };
+  if (rated && pars.length === 9 && course!.rating! < 50) return { ch: Math.max(0, Math.round(2 * ((index / 2) * (course!.slope! / 113) + (course!.rating! - par)))), method: "whs9" };
+  return { ch: Math.max(0, Math.round(index)), method: "index" };
+}
 export function courseHandicap(index: number | null, course: EventCourse | null, pars: number[]): number {
-  if (index == null || !Number.isFinite(index)) return 0;
-  let ch = index;
-  if (course && course.rating != null && course.slope != null && pars.length === 18) {
-    const par = pars.reduce((a, b) => a + b, 0);
-    ch = index * (course.slope / 113) + (course.rating - par);
-  }
-  return Math.max(0, Math.round(ch));
+  return courseHandicapInfo(index, course, pars).ch;
 }
 
 // ---- results from an authoritative round ----
@@ -151,6 +191,7 @@ export function courseHandicap(index: number | null, course: EventCourse | null,
 // card becomes this member's result. Totals come from golf.ts computeStandings with the league's handicap.
 export function resultFromRound(state: RoundState & { courseName?: string; teeName?: string }, playerId: string, o: {
   memberId: string; playedBy: string; isSub: boolean; hcpIndex: number | null; eventHoles: number; event?: LeagueEvent | null; now?: number; submittedBy?: string;
+  hcpSource?: "gs2" | "league" | null; assoc?: ResultAssoc; subId?: string | null;
 }): EventResult | null {
   const p = (state.players || []).find((x) => x.id === playerId); if (!p) return null;
   const course = [...(state.course || [])].sort((a, b) => a.num - b.num);
@@ -158,7 +199,9 @@ export function resultFromRound(state: RoundState & { courseName?: string; teeNa
   const pars = course.map((h) => h.par), sis = course.map((h) => h.si);
   // No league index → fall back to the handicap on the round card (flagged provisional).
   const provisionalHcp = o.hcpIndex == null;
-  const ch = provisionalHcp ? Math.max(0, Math.round(Number(p.hcp) || 0)) : courseHandicap(o.hcpIndex, o.event?.course || null, pars);
+  const chi = provisionalHcp ? { ch: Math.max(0, Math.round(Number(p.hcp) || 0)), method: "card" as const } : courseHandicapInfo(o.hcpIndex, o.event?.course || null, pars);
+  const ch = chi.ch;
+  const hcpStatus: HcpStatus = provisionalHcp ? "provisional" : o.isSub || o.hcpSource !== "league" ? "estimated" : "league";
   const copy: RoundState = { ...state, handicapMode: "perHole", players: [{ ...p, hcp: ch, hcpSet: true }] } as RoundState;
   const row = computeStandings(copy, "net")[0];
   const sc = (state.scores || {})[playerId] || {};
@@ -172,6 +215,8 @@ export function resultFromRound(state: RoundState & { courseName?: string; teeNa
     gross: row.gross, net: row.net, toParGross: row.toParGross, toParNet: row.toParNet, stableford: row.points,
     roundCode: String(state.code || ""), courseName: String(state.courseName || ""), teeName: state.teeName || null,
     submittedAt: o.now ?? Date.now(), submittedBy: o.submittedBy,
+    playerId, hcpStatus, chMethod: chi.method,
+    ...(o.assoc ? { assoc: o.assoc } : {}), ...(o.subId ? { subId: o.subId } : {}),
   };
 }
 
@@ -298,11 +343,33 @@ export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: Leagu
   const course = r.holeNums.map((num, i) => ({ num, par: r.pars[i], si: r.sis[i], yards: r.yards[i] ?? undefined }));
   const sc: Record<number, number> = {}; r.holeNums.forEach((n, i) => { if (typeof r.scores[i] === "number") sc[n] = r.scores[i] as number; });
   const st = { code: r.roundCode, name: "", formats: { net: true }, handicapMode: "perHole", players: [{ id: "x", name: r.playedBy, hcp: r.courseHcp }], course, scores: { x: sc }, createdAt: 0, courseName: r.courseName, teeName: r.teeName } as any;
-  return resultFromRound(st, "x", { memberId: r.memberId, playedBy: r.playedBy, isSub: r.isSub, hcpIndex, eventHoles: ev.holes, event: ev, now: r.submittedAt, submittedBy: r.submittedBy });
+  const nr = resultFromRound(st, "x", { memberId: r.memberId, playedBy: r.playedBy, isSub: r.isSub, hcpIndex, eventHoles: ev.holes, event: ev, now: r.submittedAt, submittedBy: r.submittedBy });
+  if (!nr) return null;
+  // Keep identity + provenance; the handicap status only changes if the index went away.
+  return { ...r, ...nr, playerId: r.playerId, assoc: r.assoc, subId: r.subId ?? null, hcpStatus: hcpIndex == null ? "provisional" : (r.hcpStatus === "provisional" ? "estimated" : r.hcpStatus ?? "league") } as EventResult;
 }
 
-export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
+// F (integrity): the rules a week is scored by. A finalized week carries the rules it was finalized under, so a
+// later season edit (format, points, flights, substitutes) never silently rewrites it; open weeks follow the season.
+export function rulesOf(season: Season): FrozenRules {
+  return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined };
+}
+export function seasonForEvent(ev: LeagueEvent, season: Season): Season {
+  return ev.final?.rules ? { ...season, ...ev.final.rules, flightOf: season.flightOf } : season;
+}
+
+// Match play: this week's matches from the pairings and each side's card (a counted substitute plays for the member).
+export interface WeekMatch { a: string; b: string; outcome: MatchOutcome }
+export function eventMatches(ev: LeagueEvent, season0: Season): WeekMatch[] {
+  const season = seasonForEvent(ev, season0);
+  const card = (id: string) => { const r = ev.results?.[id]; if (!r || (r.isSub && !season.subsCount)) return null; return { holeNums: r.holeNums, sis: r.sis, scores: r.scores, courseHcp: r.courseHcp }; };
+  return (ev.pairings || []).map((p) => ({ a: p.a, b: p.b, outcome: playMatch(card(p.a), card(p.b), season.matchPoints || DEFAULT_MATCH_POINTS, { finalized: !!ev.finalizedAt }) }));
+}
+
+export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
+  const season = seasonForEvent(ev, season0);
   const { byId, flights } = eventBasis(ev, season, members, currentFlights);
+  if (season.format === "match") return matchBoard(ev, season, byId, flights);
   const groups: Record<string, EventResult[]> = {};
   Object.values(ev.results || {}).forEach((r) => {
     if (!byId[r.memberId]) return;               // removed member
@@ -334,11 +401,34 @@ export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Membe
   });
 }
 
+// Match play weekly board: each golfer's match points (official matches only), ranked within their flight.
+function matchBoard(ev: LeagueEvent, season: Season, byId: Record<string, { id: string; name: string; hcp: number | null }>, flights: Record<string, string>): FlightBoard[] {
+  const rows: (BoardRow & { flight: string })[] = [];
+  for (const m of eventMatches(ev, season)) {
+    for (const side of ["A", "B"] as const) {
+      const id = side === "A" ? m.a : m.b, opp = side === "A" ? m.b : m.a; if (!byId[id]) continue;
+      const o = m.outcome; const r = ev.results?.[id];
+      const counted = o.status === "final" || o.status === "forfeit";
+      const pts = side === "A" ? o.pointsA : o.pointsB;
+      if (!counted) continue; // unfinished matches are shown in the week's match list, not ranked
+      const res = o.status === "forfeit" ? (o.winner === side ? "W/O" : "–") : o.winner === "H" ? "H" : o.winner === side ? "W" : "L";
+      rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${byId[opp]?.name || "Former member"}`,
+        pos: "", place: null, value: counted ? pts : null, display: res, gross: r?.gross ?? 0, net: r?.net ?? 0, points: counted ? pts : 0, thru: r?.thru ?? 0, holes: r?.holes ?? ev.holes, flight: flights[id] ?? "" });
+    }
+  }
+  return flightOrder(season).map((flight) => {
+    const fr = rows.filter((r) => r.flight === flight);
+    const c = fr.filter((r) => r.counted).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+    for (let i = 0; i < c.length;) { let j = i; while (j < c.length && c[j].points === c[i].points) j++; for (let k = i; k < j; k++) { c[k].place = i + 1; c[k].pos = (j - i > 1 ? "T" : "") + (i + 1); } i = j; }
+    return { flight, rows: c.map(({ flight: _f, ...r }) => r) };
+  }).filter((f) => f.rows.length);
+}
+
 // ---- season standings ----
 export interface StandingRow {
   memberId: string; name: string; hcp: number | null; pos: string; place: number;
   total: number; played: number; perEvent: { eventId: string; points: number; played: boolean; dropped: boolean }[];
-  droppedPoints: number;
+  droppedPoints: number; former?: boolean;
 }
 export interface FlightStandings { flight: string; rows: StandingRow[] }
 
@@ -358,8 +448,8 @@ export function seasonStandings(season: Season, events: LeagueEvent[], members: 
     order.slice(0, drop).forEach((o) => (o.p.dropped = true));
     const total = r2(per.filter((p) => !p.dropped).reduce((s, p) => s + p.points, 0));
     const droppedPoints = r2(per.filter((p) => p.dropped).reduce((s, p) => s + p.points, 0));
-    return { memberId: m.id, name: m.name, hcp: m.hcp, pos: "", place: 0, total, played: per.filter((p) => p.played).length, perEvent: per, droppedPoints, flight: flights[m.id] ?? "" };
-  });
+    return { memberId: m.id, name: m.name, hcp: m.hcp, pos: "", place: 0, total, played: per.filter((p) => p.played).length, perEvent: per, droppedPoints, flight: flights[m.id] ?? "", former: !!m.removedAt };
+  }).filter((r) => !r.former || r.played > 0); // F: a former member keeps the points they earned; one who never played drops off
   const out = flightOrder(season).map((flight) => {
     const fr = rows.filter((r) => r.flight === flight).sort((a, b) => b.total - a.total || b.played - a.played || a.name.localeCompare(b.name));
     for (let i = 0; i < fr.length;) {
@@ -372,7 +462,9 @@ export function seasonStandings(season: Season, events: LeagueEvent[], members: 
   return { scoredEvents: scored, flights: out };
 }
 
-// ---- matching a round's players to the league for one event ----
+// ---- LEGACY name matching (suggestions only) ----
+// Kept for reference/tests: NOT used for attribution any more. League results are associated through
+// `associate` (verified member <-> round player); name equality only proposes a card for confirmation.
 // A round player matches a member by name; an event substitute's name maps to the member they replace.
 export function matchPlayers(players: { id: string; name: string }[], members: Member[], subs: EventSub[]): { playerId: string; memberId: string; isSub: boolean; playedBy: string }[] {
   const byName: Record<string, Member> = {}; members.forEach((m) => (byName[normName(m.name)] = m));
@@ -387,4 +479,156 @@ export function matchPlayers(players: { id: string; name: string }[], members: M
     if (m && !used.has(m.id) && !subs.some((x) => x.memberId === m.id)) { out.push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name }); used.add(m.id); }
   }
   return out;
+}
+
+// =====================================================================================================
+// Integrity layer (league identity + result integrity). Pure policy functions used by the League DO.
+// =====================================================================================================
+
+// ---- D: one lifecycle policy for every endpoint that touches a week ----
+// Open week: everything allowed (subject to role). Finalized week: NOTHING changes it except an explicit
+// `event.reopen` (admin, with a reason, audited). Corrections to a finalized week = reopen -> fix -> finalize.
+export type EventOp = "submit" | "confirm" | "reject" | "result.remove" | "result.confirm" | "result.reject" | "sub.set" | "sub.clear"
+  | "event.save" | "event.delete" | "event.relock" | "event.finalize" | "event.reopen" | "pairings.set";
+export function lifecycleCheck(ev: LeagueEvent, op: EventOp): null | { error: string; message: string } {
+  if (ev.finalizedAt) {
+    if (op === "event.reopen") return null;
+    if (op === "event.finalize") return { error: "finalized", message: "This week is already final." };
+    return { error: "finalized", message: "This week is final. Reopen it (with a reason) before changing anything." };
+  }
+  if (op === "event.reopen") return { error: "not_final", message: "This week isn't finalized." };
+  return null;
+}
+// G: If-Match style revision check (absent ifRev = no check, for older clients and the Round screen).
+export function revCheck(ev: LeagueEvent, ifRev: unknown): null | { error: string; message: string; rev: number } {
+  if (ifRev === undefined || ifRev === null || ifRev === "") return null;
+  const cur = ev.rev || 0;
+  return Number(ifRev) === cur ? null : { error: "stale", message: "This week changed since you opened it. Refresh and try again.", rev: cur };
+}
+
+// ---- E: eligibility of a round for a week ----
+// Local calendar date of an instant in an IANA zone (DST-correct through Intl).
+export function localDateIn(ts: number, tz: string): string | null {
+  try {
+    const p: Record<string, string> = {};
+    for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ts))) if (x.type !== "literal") p[x.type] = x.value;
+    return `${p.year}-${p.month}-${p.day}`;
+  } catch { return null; }
+}
+export function validTz(tz: unknown): string | null {
+  const t = String(tz || "").slice(0, 64); if (!t) return null;
+  return localDateIn(0, t) ? t : null;
+}
+export type EligOverride = "date" | "tee";
+export interface Eligibility { ok: boolean; error?: string; message?: string; overridden?: EligOverride[] }
+// Checks, in order: environment, individual ball (no shared-ball scramble), hole count, hole identities,
+// course + pars, tee, played date in the league's time zone, and that every recorded score is a valid stroke
+// count with no unresolved score conflict. The admin may knowingly override ONLY the date and tee checks
+// (audited); environment, format, holes and course are never overridable.
+export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: string; tz?: string | null }, overrides: EligOverride[] = []): Eligibility {
+  const bad = (error: string, message: string): Eligibility => ({ ok: false, error, message });
+  if ((st?.env === "test" ? "test" : "prod") !== (league.env === "test" ? "test" : "prod")) return bad("env_mismatch", "Test rounds can't be submitted to this league.");
+  if (st?.teamMode === "scramble" || (st?.teamScores && Object.keys(st.teamScores).length)) return bad("shared_ball", "This round was played as a scramble (one team ball). League results need each golfer's own ball.");
+  const holes = [...(st?.course || [])].sort((a: any, b: any) => a.num - b.num);
+  if (holes.length !== ev.holes) return bad("hole_count", `This round has ${holes.length} holes; the league week is ${ev.holes} holes.`);
+  const c = ev.course;
+  if (c && c.holeNums.length) {
+    const want = [...c.holeNums].sort((a, b) => a - b).join(","), got = holes.map((h: any) => h.num).join(",");
+    if (want !== got) return bad("wrong_holes", "This round was played on different holes than the league week (e.g. back nine vs front nine).");
+    if (c.pars && c.pars.some((p, i) => p != null && holes.find((h: any) => h.num === c.holeNums[i])?.par !== p)) return bad("wrong_course", `This round's pars don't match ${c.name}.`);
+    if (c.id && st?.courseId && String(st.courseId) !== String(c.id)) return bad("wrong_course", `This round wasn't played at ${c.name}.`);
+  }
+  const used: EligOverride[] = [];
+  if (c?.teeName && st?.teeName && normName(c.teeName) !== normName(st.teeName)) {
+    if (!overrides.includes("tee")) return bad("wrong_tee", `This round was played from the ${st.teeName} tees; the league week is set for ${c.teeName}.`);
+    used.push("tee");
+  }
+  const created = Number(st?.createdAt);
+  if (Number.isFinite(created) && created > 0) {
+    let sameDay: boolean;
+    const tz = league.tz ? validTz(league.tz) : null;
+    if (tz) sameDay = localDateIn(created, tz) === ev.date;
+    // No league time zone (leagues created before it existed): the instant must fall on the event date in SOME
+    // zone on earth (UTC-12 .. UTC+14).
+    else { const d0 = Date.parse(ev.date + "T00:00:00Z"); sameDay = created >= d0 - 14 * 3600000 && created < d0 + 36 * 3600000; }
+    if (!sameDay) { if (!overrides.includes("date")) return bad("date_mismatch", "This round wasn't played on the event date."); used.push("date"); }
+  }
+  for (const row of Object.values(st?.scores || {}) as any[]) for (const v of Object.values(row || {})) {
+    if (!(typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30)) return bad("bad_scores", "This round has an invalid score. Fix it on the scorecard first.");
+  }
+  if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) return bad("score_conflict", "This round has an unresolved score conflict. Resolve it on the scorecard first.");
+  return { ok: true, overridden: used };
+}
+
+// ---- B + C: associating round players with league members ----
+// Name equality is only ever a SUGGESTION. A card becomes official through a verified association:
+//   - the submitting member's OWN card (they hold their league credential; a round credential upgrades the method)
+//   - the admin's explicit assignment
+// Every other card (teammates, substitutes, a self-card whose name differs with no round proof) is filed as
+// pending until that member or the admin confirms it. A player already associated with a member for this round
+// in this week is never re-associated with someone else by a later submission (verified identity wins).
+export interface RoundProof { playerId: string; method: "player-key" | "round-host" }
+export interface AssocInput {
+  players: { id: string; name: string }[];
+  members: Member[];               // active members only
+  subs: EventSub[];
+  me: { admin: boolean; memberId: string | null };
+  asPlayerId?: string | null;      // the submitter's declared round player ("this is me" on their device)
+  proof?: RoundProof | null;       // Worker-verified round credential for asPlayerId
+  assign?: Record<string, string> | null; // admin only: playerId -> "m:<memberId>" | "s:<memberId>" (sub for member)
+  taken?: Record<string, string>;  // playerId -> memberId already associated for THIS round in this week
+}
+export interface Assoc { playerId: string; memberId: string; isSub: boolean; playedBy: string; subId: string | null; official: boolean; method: AssocMethod | null; reason?: PendingResult["reason"] }
+export function associate(i: AssocInput): { assocs: Assoc[]; conflicts: { name: string; reason: string }[]; unmatched: string[]; selfError?: string } {
+  const players = i.players || []; const out: Assoc[] = []; const conflicts: { name: string; reason: string }[] = [];
+  const usedM = new Set<string>(), usedP = new Set<string>();
+  const taken = i.taken || {};
+  const byId = (id: string) => i.members.find((m) => m.id === id);
+  const subFor = (mid: string) => i.subs.find((s) => s.memberId === mid);
+  const push = (a: Assoc) => {
+    const t = taken[a.playerId];
+    if (t && t !== a.memberId) { conflicts.push({ name: a.playedBy, reason: "already_associated" }); usedP.add(a.playerId); return; }
+    if (usedM.has(a.memberId) || usedP.has(a.playerId)) return;
+    usedM.add(a.memberId); usedP.add(a.playerId); out.push(a);
+  };
+  let selfError: string | undefined;
+  if (i.me.admin && i.assign && Object.keys(i.assign).length) {
+    for (const [pid, target] of Object.entries(i.assign)) {
+      const p = players.find((x) => x.id === pid); if (!p) continue;
+      const [kind, mid] = String(target).split(":"); const m = byId(mid); if (!m) continue;
+      if (kind === "s") { const s = subFor(mid); if (!s) { conflicts.push({ name: p.name, reason: "no_substitute" }); continue; } push({ playerId: pid, memberId: mid, isSub: true, playedBy: s.name, subId: s.id || null, official: true, method: "admin" }); }
+      else push({ playerId: pid, memberId: mid, isSub: false, playedBy: p.name, subId: null, official: true, method: "admin" });
+    }
+  } else {
+    // 1) the submitter's own card
+    if (i.me.memberId) {
+      const m = byId(i.me.memberId);
+      if (m) {
+        const declared = i.asPlayerId && players.some((p) => p.id === i.asPlayerId) ? i.asPlayerId : null;
+        const byName = players.filter((p) => normName(p.name) === normName(m.name));
+        const pid = declared || (byName.length === 1 ? byName[0].id : null);
+        const p = pid ? players.find((x) => x.id === pid)! : null;
+        if (p) {
+          // A per-player key proves "this device is that player"; the host token proves only "I run this round",
+          // so it makes the self-card official only when the names also agree.
+          const sameName = normName(p.name) === normName(m.name);
+          const proven = !!i.proof && i.proof.playerId === p.id && (i.proof.method === "player-key" || sameName);
+          if (taken[p.id] && taken[p.id] !== m.id) selfError = "player_taken"; // a verified association already holds this player
+          else if (subFor(m.id)) selfError = "has_substitute";
+          else push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: proven || sameName, method: proven ? i.proof!.method : "member", reason: proven || sameName ? undefined : "name_differs" });
+        } else if (!i.me.admin) selfError = byName.length > 1 ? "ambiguous_self" : "not_in_round";
+      }
+    }
+    // 2) everyone else: suggestions by name, pending confirmation
+    for (const p of players) {
+      if (usedP.has(p.id)) continue;
+      const k = normName(p.name);
+      const s = i.subs.find((x) => normName(x.name) === k);
+      if (s && byId(s.memberId)) { push({ playerId: p.id, memberId: s.memberId, isSub: true, playedBy: s.name, subId: s.id || null, official: false, method: null, reason: "substitute" }); continue; }
+      const m = i.members.find((x) => normName(x.name) === k);
+      if (m && !subFor(m.id)) push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: false, method: null, reason: i.me.memberId ? "teammate" : "suggested" });
+    }
+  }
+  const unmatched = players.filter((p) => !out.some((a) => a.playerId === p.id)).map((p) => p.name);
+  return { assocs: out, conflicts, unmatched, selfError };
 }

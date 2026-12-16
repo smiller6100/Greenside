@@ -2,6 +2,7 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
+import { tourScoreGate } from "./tourGate.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -118,7 +119,15 @@ export class GolfRound implements DurableObject {
       if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
+    }
+
+    // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
+    // the public round forward. Lives in THIS object so lifecycle/entry checks are atomic with scoring.
+    if (url.pathname.includes("/tour/")) {
+      const seg = url.pathname.slice(url.pathname.indexOf("/tour/") + 6);
+      const { handleTour } = await import("./tournament.ts"); // loaded only for tournament requests
+      return handleTour(this, seg, request);
     }
 
     // ---- A.2 registration (worker-internal). These paths are reached ONLY via the Worker's
@@ -172,7 +181,10 @@ export class GolfRound implements DurableObject {
         if (!can(view.role, action)) return Response.json({ ok: false, error: "forbidden" }, { status: 403, headers: H });
         if (String(view.org?.env || "prod") !== selfEnv) return Response.json({ ok: false, error: "env" }, { status: 403, headers: H });
         const code = String(b?.code || "");
-        if (!code || !(view.events || []).some((e: any) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-in-index" }, { status: 403, headers: H });
+        // Tournaments (T0) — a test-org sandbox reset may retire a TOURNAMENT round through reset-outing; no other
+        // outing staff route applies to a tournament (its own rules live in /tour/*).
+        const typeOk = (e: any) => e.type === "outing" || (seg === "reset-outing" && st?.tournament && e.type === "tournament");
+        if (!code || !(view.events || []).some((e: any) => e.code === code && typeOk(e))) return Response.json({ ok: false, error: "not-in-index" }, { status: 403, headers: H });
         return null;
       };
 
@@ -466,7 +478,7 @@ export class GolfRound implements DurableObject {
         await this.ctx.storage.put("state", state);
         store.disableSignup();                                  // (2) registration containment
         store.purgeAll();
-        for (const prefix of ["sk:", "pos:", "share:"]) {       // (3) revoke credentials + clear GPS/consent
+        for (const prefix of ["sk:", "pos:", "share:", "prog:"]) { // (3) revoke credentials + clear GPS/consent/progression
           const keys = await this.ctx.storage.list({ prefix });
           for (const k of keys.keys()) await this.ctx.storage.delete(k);
         }
@@ -1285,8 +1297,33 @@ export class GolfRound implements DurableObject {
       return Response.json({ positions: out });
     }
 
+    // F-A — recorded pace progression per playing group (server receipt times only), read only by the
+    // Worker's org-gated board / reports / public TV routes (the public round route never forwards this
+    // path). Contains group ids + hole timestamps — no names, scores or coordinates.
+    if (url.pathname.endsWith("/progress") && request.method === "GET") {
+      if ((await this.ctx.storage.get<any>("state"))?.retired) return Response.json({ ok: false, error: "retired", groups: {} }, { status: 410 });
+      const map = await this.ctx.storage.list<any>({ prefix: "prog:" });
+      const groups: Record<string, any> = {};
+      for (const [k, v] of map) groups[k.slice(5)] = v;
+      return Response.json({ ok: true, groups });
+    }
+
     // Sponsor logos — kept out of the broadcast state (they'd bloat every sync). Read publicly,
     // set by the outing admin with the round's admin token.
+    // League identity (internal, Worker-only: no public route reaches this path). Verifies — without revealing —
+    // whether a caller holds this round's per-player key for `pid` (sk, minted once at player creation/claim) or
+    // the round's host token. Answers booleans only; never returns a credential.
+    if (url.pathname.endsWith("/league-verify") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const pid = String(b?.pid || ""), sk = String(b?.sk || ""), token = String(b?.token || "");
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || st.retired) return Response.json({ ok: false }, { status: 404, headers: { "cache-control": "no-store" } });
+      const inRound = !!pid && Array.isArray(st.players) && st.players.some((p: any) => p?.id === pid);
+      let player = false, host = false;
+      if (inRound && sk) { const s = await this.ctx.storage.get<string>("sk:" + pid); player = !!s && s.length === sk.length && s === sk; }
+      if (inRound && token) { const a = await this.ctx.storage.get<string>("adminToken"); host = !!a && a === token; }
+      return Response.json({ ok: true, inRound, player, host }, { headers: { "cache-control": "no-store" } });
+    }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
       return Response.json(s || { banner: null, holes: {} });
@@ -1332,6 +1369,13 @@ export class GolfRound implements DurableObject {
     if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
     // Fix C test seam — force the revision shard to be unreadable, to exercise the fail-safe (transient) path.
     if (data.type === "__test_fail_shard" && (this.env as any).TEST_MODE === "1") { this._failShard = !!data.on; return; }
+    // F-E test seam — seed recorded progression with historical timestamps (reports need real hole times that a
+    // test cannot wait for). TEST_MODE only; production never binds it.
+    if (data.type === "__test_prog" && (this.env as any).TEST_MODE === "1") {
+      for (const [g, rec] of Object.entries<any>(data.groups || {})) await this.ctx.storage.put("prog:" + String(g).slice(0, 24), rec);
+      try { ws.send(JSON.stringify({ type: "__test_prog_ok" })); } catch { /* */ }
+      return;
+    }
 
     // Identity: a connection declares which player it is, and whether it holds the round's admin
     // token (coordinator). Stored on the socket so it survives hibernation. The scoping below uses
@@ -1434,6 +1478,9 @@ export class GolfRound implements DurableObject {
       } else {
         if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
       }
+      // F-B — optional fix age (ms, measured on the sending device's own clock: now - fix time). A fix that
+      // is stale or from the future is not a current position: it is neither stored nor relayed.
+      if (data.age !== undefined && data.age !== null) { const ageN = Number(data.age); if (!isFinite(ageN) || ageN < -5000 || ageN > 60000) return; }
       const accN = Number(data.acc);
       const acc = isFinite(accN) && accN >= 0 && accN <= 10000 ? accN : undefined; // F1 — accuracy range
       const hole = Number.isInteger(data.hole) && data.hole >= 1 && data.hole <= 27 ? Number(data.hole) : undefined;
@@ -1444,6 +1491,12 @@ export class GolfRound implements DurableObject {
         this.lastStore[id] = now;
         this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole, acc }).catch(() => {});
         this.ensurePosAlarm().catch(() => {});
+        // F-A/F-B — progression evidence: only an outing, only an accurate fix (<= 50 m), only a hole number
+        // that exists in this round's layout.
+        const grp = groupOf(stRoster, id);
+        if (stRoster.outing && grp && hole && acc !== undefined && acc <= 50 && Array.isArray(stRoster.course) && stRoster.course.some((h: any, i: number) => (Number(h?.num) || i + 1) === hole)) {
+          this.progWrite(grp, (rec) => { const h = (rec.h[String(hole)] ||= {}); if (!h.gf) h.gf = now; h.gl = now; if (!rec.first) rec.first = now; return true; });
+        }
       }
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
       // F3 — precise GPS reaches authorized participants only: an outing's own group (+coordinator),
@@ -1580,11 +1633,14 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
+      if (s1) await this.progScore(s1, String(data.playerId), hole);
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       if (state.scores[data.playerId]) {
         const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; });
         if (s1) this.broadcast({ type: "state", state: s1 });
@@ -1595,6 +1651,7 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
@@ -1613,6 +1670,7 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === pid)) return;
       if (!isFinite(dist) || dist <= 0 || dist > 2000) return;
       if (!this.canEditWho(await this.identLive(ws), state, pid)) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, pid, hole)) return;
       state.contests = state.contests || { ctp: {}, long: {} };
       state.contests[kind] = state.contests[kind] || {};
       const cur = state.contests[kind][hole];
@@ -1667,6 +1725,7 @@ export class GolfRound implements DurableObject {
       if (!group || !Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!this.canEditGroupWho(await this.identLive(ws), state, group)) return;
+      if (state.tournament) return; // individual stroke play — no team ball
       const s1 = await this.writeLegacyCell(`team:${group}:${hole}`, (st) => { st.teamScores = st.teamScores || {}; st.teamScores[group] = st.teamScores[group] || {}; st.teamScores[group][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "setTeamMode") {
@@ -2035,6 +2094,12 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === playerId)) return ackBad("no-player");
       if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
     }
+    // Tournaments — authoritative lifecycle/entry gate (suspended/final/cancelled events and WD/DQ/NC golfers
+    // accept no scores; individual stroke play has no team ball). Inert for every non-tournament round.
+    if (state.tournament) {
+      const gate = kind === "teamScore" ? "no-team-ball" : await tourScoreGate(this.ctx.storage, playerId, hole);
+      if (gate) return ackBad(gate);
+    }
 
     // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed
     // round) WITH the client device tag, so two DEVICES of the SAME participant are DISTINCT authors and
@@ -2047,6 +2112,7 @@ export class GolfRound implements DurableObject {
       : `score:${playerId}:${hole}`;
 
     const cellKey2 = cellKey;
+    let progHit: any = null; // F-A — progression stamp, recorded after the scoring write lock is released
     await this.withWriteLock(async () => {
       const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
@@ -2100,6 +2166,56 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put({ state: st, appliedOps: applied, [shardKey]: shard });
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }
       this.broadcast({ type: "state", state: st });
+      if ((kind === "score" || kind === "teamScore") && op.value !== null) progHit = st;
+    });
+    if (progHit) {
+      if (kind === "teamScore") await this.progGroupDone(progHit, String(op.group || ""), hole);
+      else await this.progScore(progHit, playerId, hole);
+    }
+  }
+
+  // ---- F-A: authoritative pace progression (per playing group, `prog:<group>`) ----
+  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS. A hole's first score
+  // stamps `s`; the moment every CURRENT member of the group holds a score for it stamps `c` (complete).
+  // Consented, accurate GPS reports stamp `gf`/`gl` (first/last seen on that hole). First stamps are never
+  // overwritten, so a later correction cannot rewrite timing history. Serialized on its own small chain so it
+  // never widens the scoring write lock.
+  _plock: Promise<any> = Promise.resolve();
+  progWrite(group: string, fn: (rec: any) => boolean): Promise<void> {
+    if (!group || group.length > 24) return Promise.resolve();
+    const run = this._plock.then(async () => {
+      if (this.retiredNow) return;
+      const k = "prog:" + group;
+      const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+      if (!rec.h || typeof rec.h !== "object") rec.h = {};
+      if (fn(rec)) { rec.upd = Date.now(); await this.ctx.storage.put(k, rec); }
+    }).catch(() => {});
+    this._plock = run;
+    return run;
+  }
+  async progScore(st: any, playerId: string, hole: number): Promise<void> {
+    if (!st || !st.outing) return;
+    const g = groupOf(st, playerId); if (!g) return;
+    const members = (st.players || []).filter((p: any) => p.group != null && String(p.group) === g);
+    const complete = members.length > 0 && members.every((m: any) => st.scores?.[m.id]?.[hole] != null);
+    const now = Date.now();
+    await this.progWrite(g, (rec) => {
+      const h = (rec.h[String(hole)] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (complete && !h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      return ch;
+    });
+  }
+  async progGroupDone(st: any, group: string, hole: number): Promise<void> {
+    if (!st || !st.outing || !group) return;
+    const now = Date.now();
+    await this.progWrite(group, (rec) => {
+      const h = (rec.h[String(hole)] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (!h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      return ch;
     });
   }
 

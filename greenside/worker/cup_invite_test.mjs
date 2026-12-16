@@ -67,9 +67,15 @@ const wu = st.roster.find((p) => p.id === "guest01");
 ok(wu && wu.name === "Walk Up" && wu.hcp === 12 && wu.team === null, "join with the valid invite adds the golfer (unassigned team, own handicap)");
 const tokG = g.last("youare")?.token;
 ok(!!tokG && g.last("youare").id === "guest01", "the invited golfer is bound their private token");
+// Workstream B roster security: an account seat joins through the AUTHENTICATED route (the socket path
+// refuses "acct_…" ids — a public/predictable id is not proof of the account).
+const signup = async (u, n) => (await post("/api/account/signup", { username: u, password: "secret123", name: n })).json();
+const acctA = await signup("acctgolfer", "Account Golfer");
 const acctJ = await sock(C);
-acctJ.send({ type: "join", id: "acct_abc123", name: "Account Golfer", hcp: 5, invite: inv1 }); await sleep(150);
-ok((await state(C)).roster.some((p) => p.id === "acct_abc123"), "a signed-in golfer joins under their account id with the invite");
+acctJ.send({ type: "join", id: "acct_" + acctA.accountId, name: "Account Golfer", hcp: 5, invite: inv1 }); await sleep(150);
+ok(acctJ.last("joindenied")?.reason === "account-auth" && !(await state(C)).roster.some((p) => p.id === "acct_" + acctA.accountId), "an unauthenticated socket join under an account id is refused");
+r = await mf.dispatchFetch(`${B}/api/cup/${C}/account`, { method: "POST", headers: { ...H, "x-account-id": acctA.accountId, "x-account-secret": acctA.secret }, body: JSON.stringify({ action: "join", name: "Account Golfer", hcp: 5, invite: inv1 }) });
+ok(r.status === 200 && (await state(C)).roster.some((p) => p.id === "acct_" + acctA.accountId), "a signed-in golfer joins under their account id with the invite (authenticated)");
 
 // ---- non-commissioner cannot create/reset invites or add ----
 g.send({ type: "inviteGet", ptoken: tokG }); await sleep(120);
@@ -85,9 +91,10 @@ ok(g.last("denied")?.action === "rosterAdd", "non-commissioner rosterAdd -> 403 
 ok(!(await state(C)).roster.some((p) => p.name === "Sneaky Add"), "non-commissioner rosterAdd added no one");
 
 // ---- commissioner adds directly (in-app route) + joins themselves without an invite ----
-admin.send({ type: "rosterAdd", token: ADM, players: [{ name: "Picked Pal", acctId: "pal99", hcp: 8, team: "B" }] }); await sleep(150);
+const pal = await signup("pickedpal", "Picked Pal");
+admin.send({ type: "rosterAdd", token: ADM, players: [{ name: "Picked Pal", acctId: pal.accountId, hcp: 8, team: "B" }] }); await sleep(200);
 st = await state(C);
-ok(st.roster.some((p) => p.id === "acct_pal99" && p.team === "B"), "commissioner rosterAdd (in-app) adds with a pre-assigned team");
+ok(st.roster.some((p) => p.id === "acct_" + pal.accountId && p.team === "B"), "commissioner rosterAdd (in-app) adds with a pre-assigned team");
 admin.send({ type: "join", token: ADM, id: "commish1", name: "Commish", hcp: 3 }); await sleep(150);
 ok((await state(C)).roster.some((p) => p.id === "commish1"), "the commissioner can add themselves to play without an invite");
 
@@ -111,8 +118,11 @@ back.send({ type: "join", id: "guest01", name: "Walk Up Jr", hcp: 10, ptoken: to
 const wu2 = (await state(C)).roster.find((p) => p.id === "guest01");
 ok(wu2 && wu2.name === "Walk Up Jr" && wu2.hcp === 10, "an existing member edits their own name/hcp without an invite");
 const fresh = await sock(C);
-fresh.send({ type: "claim", id: "acct_pal99" }); await sleep(150);
-ok(fresh.last("youare")?.id === "acct_pal99", "a commissioner-added golfer claims their seat on first open (no invite needed)");
+fresh.send({ type: "claim", id: "acct_" + pal.accountId }); await sleep(150);
+ok(!fresh.last("youare") && fresh.last("claimdenied")?.reason === "account-auth", "a bare socket claim of an account seat is refused (id is not proof)");
+r = await mf.dispatchFetch(`${B}/api/cup/${C}/account`, { method: "POST", headers: { ...H, "x-account-id": pal.accountId, "x-account-secret": pal.secret }, body: JSON.stringify({ action: "claim" }) });
+const palBind = await r.json();
+ok(r.status === 200 && palBind.id === "acct_" + pal.accountId && !!palBind.token, "a commissioner-added golfer claims their seat on first open, signed in (no invite needed)");
 
 // ---- public /init is closed ----
 r = await post("/api/cup/init", { code: "INIT", adminToken: "x", roster: [{ id: "z", name: "Z", hcp: 0, team: null }] });
