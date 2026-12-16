@@ -67,7 +67,7 @@ const diffs = M.roundDiffs(M.eligibleForHandicapInput(merged));
 ok(hcp1 && hcp1.n === 6 && diffs.some((d) => d.diff === -2 && d.date === orig.endedAt), `handicap recalculated from 6 rounds; the attached round's differential is -2 at its played date (${hcp1 && hcp1.index})`);
 ok(hcp1.index < hcp0.index, `the -2 round lowers the estimate (${hcp0.index} -> ${hcp1.index})`);
 const dupHcp = M.estimatedHandicap([...merged, attached], new Set());
-ok(dupHcp.n === 7, "control: a duplicated record WOULD change the estimate (why merge identity matters)");
+ok(dupHcp.n === 6, "defence in depth: even a duplicated record does not change the estimate (WS-H dedupeRecords guards handicap input)");
 ok(M.estimatedHandicap(M.mergeRecords([...merged], [attached]), new Set()).n === 6, "merging the attached copy again is idempotent");
 
 // Golfer corrected one cell during attach; a blank in the review never erases an original score
