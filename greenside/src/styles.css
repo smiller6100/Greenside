@@ -3274,6 +3274,8 @@ button.lgx-tr { cursor: pointer; }
 .lgx-evtitle { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--ink); margin: 2px 0 4px; }
 .lgx-subs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lgx-subchip { font-size: 12.5px; font-weight: 600; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.lgx-lock { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
+.lgx-lock[data-final="1"] { color: var(--pine); }
 .lgx-adminrow { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .lgx-card-wrap { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
 /* sheets */

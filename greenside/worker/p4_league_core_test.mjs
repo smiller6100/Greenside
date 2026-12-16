@@ -145,6 +145,41 @@ const ev = (id, results, o = {}) => ({ id, seasonId: "s1", date: o.date || "2026
   ok(L.seasonStandings(s, events.map((e) => ({ ...e, seasonId: "other" })), ms, fl).scoredEvents.length === 0, "other seasons' events are ignored");
 }
 
+// ---- event locks: a week is computed from its snapshot, not the current roster ----
+{
+  const sf = season({ flightMode: "bands", bands: [{ name: "A", max: 9.9 }, { name: "B", max: null }], points: [10, 8, 6] });
+  const ms0 = [{ id: "a", name: "Ann", hcp: 5 }, { id: "b", name: "Bo", hcp: 8 }, { id: "c", name: "Cy", hcp: 15 }];
+  const lock = L.takeLock(ms0, sf, "auto", 111);
+  ok(lock.at === 111 && lock.members.a.hcp === 5 && lock.members.a.flight === "A" && lock.members.c.flight === "B", "takeLock snapshots index + flight per member");
+  const e1 = ev("e1", [res("a", 1), res("b", 0), res("c", -2)], { lock });
+  const before = L.eventLeaderboard(e1, sf, ms0, L.assignFlights(ms0, sf));
+  // Roster edit AFTER the week: Bo's index rises to 14 (would move him to B), Cy removed, Ann renamed.
+  const ms1 = [{ id: "a", name: "Ann Smith", hcp: 5 }, { id: "b", name: "Bo", hcp: 14 }];
+  const after = L.eventLeaderboard(e1, sf, ms1, L.assignFlights(ms1, sf));
+  const strip = (bs) => JSON.stringify(bs.map((b) => [b.flight, b.rows.map((r) => [r.memberId, r.pos, r.points])]));
+  ok(strip(before) === strip(after), `roster edit after the week leaves its board unchanged (${strip(after)})`);
+  ok(after[0].rows[0].memberId === "b" && after[0].rows[0].points === 10, "Bo still wins flight A (locked flight), not moved to B");
+  ok(after[1].rows[0].memberId === "c" && after[1].rows[0].name === "Cy", "a member removed after the lock still shows on that week (locked name)");
+  ok(after[0].rows.find((r) => r.memberId === "a").name === "Ann Smith", "names follow the current roster (identity, not scoring)");
+  // the same week without a lock follows the current roster (backward compatible)
+  const legacy = L.eventLeaderboard({ ...e1, lock: undefined }, sf, ms1, L.assignFlights(ms1, sf));
+  ok(legacy.length === 2 && legacy[1].rows[0].memberId === "b" && !legacy.flatMap((b) => b.rows).some((r) => r.memberId === "c"), "no lock → current roster values (legacy behaviour)");
+  // season standings: the locked week's contribution is unchanged by the edit
+  const ss0 = L.seasonStandings(sf, [e1], ms0, L.assignFlights(ms0, sf)), ss1 = L.seasonStandings(sf, [e1], ms1, L.assignFlights(ms1, sf));
+  const pts = (ss, id) => ss.flights.flatMap((f) => f.rows).find((r) => r.memberId === id).total;
+  ok(pts(ss0, "b") === 10 && pts(ss1, "b") === 10 && pts(ss0, "a") === 8 && pts(ss1, "a") === 8, "season contribution of a locked week is unchanged by later roster edits");
+  ok(ss1.flights.find((f) => f.flight === "B").rows.some((r) => r.memberId === "b"), "season table groups members by their CURRENT flight (points earned stay)");
+  // a flight structure change (season rules) re-flights: locked flight not offered any more → current assignment
+  const sNone = season({ points: [10, 8, 6] });
+  ok(L.eventLeaderboard(e1, sNone, ms1, L.assignFlights(ms1, sNone)).length === 1, "season switched to one field: locked flights no longer offered → one board");
+  // rescoreResult (re-lock) goes through golf.ts again from the stored card
+  const st = round([{ id: "p1", name: "Ann", hcp: 0 }], { p1: card(Array(18).fill(5)) });
+  const r = L.resultFromRound(st, "p1", { memberId: "a", playedBy: "Ann", isSub: false, hcpIndex: 12, eventHoles: 18, now: 5 });
+  const rr = L.rescoreResult(r, 8, ev("e9", []));
+  ok(rr.gross === 90 && rr.courseHcp === 8 && rr.toParNet === 10 && rr.submittedAt === 5 && rr.scores.join() === r.scores.join(), `rescore with index 8: gross 90, net +10, card + submit time kept (${rr.toParNet})`);
+  ok(L.rescoreResult(r, 12, ev("e9", [])).toParNet === r.toParNet, "rescore with the same index reproduces the original result");
+}
+
 // ---- validation ----
 {
   ok(L.cleanSeason({ name: "", start: "2026-01-01", end: "2026-02-01" }, "x").error, "season needs a name");

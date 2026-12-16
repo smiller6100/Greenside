@@ -84,8 +84,26 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
   (`src/lib/leagueCore.ts`); admin secret vs member token enforced in the DO. Member cards use the shared
   read-only Scorecard; roster adds use AddGolfers. Tests: `worker/p4_league_core_test.mjs`,
   `worker/p4_league_do_test.mjs`, `ux/p4_leagues_test.mjs`; screenshots `docs/review/leagues/`.
-- **Deferred:** match-points format (needs a pairing model), course-management "Leagues" destination for staff,
-  frozen-at-event flights/handicaps, plus-handicap stroke giving, in-app confirm sheets (uses native confirm).
+- **Built — P4 phase 1 owner decisions (review branch, not deployed):**
+  - *Per-event lock of handicaps + flights.* Rule: an event locks automatically when its **first result is
+    recorded** — every roster member's handicap index and flight are snapshotted onto the event (`ev.lock`); a
+    member first recorded later (e.g. added between groups) joins the snapshot at that moment. That week's results,
+    weekly leaderboard and contribution to the season standings are computed from the snapshot, so later roster
+    edits (index changes, manual flight moves, members added/removed) never change a past week. Names follow the
+    current roster; a removed member still shows on weeks they played. Season-rule edits (format, points, flight
+    structure) still apply to every week. Events with no snapshot (legacy, or no results yet) use current roster
+    values. Admin: **Re-lock from current roster** (re-snapshots and re-scores the week from each stored card;
+    allowed only while not finalized), **Finalize week** (freezes the lock; members can no longer submit to it) and
+    **Reopen week**. Date-based auto-finalize was not chosen: late groups and corrections after midnight would be
+    blocked, and the DO has no reliable league time zone.
+  - *Round submission restricted.* Only a golfer who is a PLAYER in the round (the member's roster name — or
+    linked account — matches a player in the round's own authoritative state, checked in the League DO) or the
+    league admin may submit it; others get 403 "Only a golfer in this round or a league admin can submit it."
+- **Authorized next (later phase — not built):** match play / match-points format for leagues (needs a pairing
+  model; owner decision 2026-12-16).
+- **Declined by owner:** a course-management (staff) "Leagues" entry point — leagues stay golfer-run; no staff
+  destination will be built.
+- **Deferred:** plus-handicap stroke giving, in-app confirm sheets (uses native confirm).
 
 ## 9. Ryder Cup
 - **In progress / deferred:** functional via a `cupLayout` adapter; it does NOT yet share the everyday
@@ -170,7 +188,7 @@ From the owner's device testing; explicit per-interface changes, NOT a wholesale
 | Permanent visual QA/QC (contrast + overflow + screenshots; scorecards, history, My Bag, date/form controls, nav icons, name overflow, numeric alignment; 3 appearances; Safari/Android/tablet/desktop; populated data) | ✓ | ✓ | ✓ | ◐ | — | — | — | real-route gates for live card, entry, My Bag (Chromium; Safari/Android = PA); screenshots in docs/review/ |
 | R-SHARED-1 remaining: HoleFormatAdapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build WITH consumer (no dead adapter); reversible; retire after parity + PA |
 | R-SHARED-1 remaining: outings & leagues integration | ✓ | — | — | — | — | — | — | — | next package |
-| Leagues full system — phase 1 (seasons, events, roster, flights, subs, weekly + season standings, admin/member permissions) | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p4_leagues_test 105/0, DO 62/0, core 53/0; match play + locked-per-event flights = owner decisions; tournaments NOT built |
+| Leagues full system — phase 1 (seasons, events, roster, flights, subs, weekly + season standings, admin/member permissions) | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p4_leagues_test 111/0, DO 84/0, core 64/0; per-event lock + player-only submission built; match play = authorized next phase; staff entry point declined; tournaments NOT built |
 | R-SHARED-2 AddGolfers in Ryder Cup + outing registration | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/rshared2_addgolfers_test 125/0; new commissioner-only Cup `rosterAdd` message |
 | R-SHARED-3 shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/rshared3_coursepicker_test 86/0 (catalog endpoints canned); Home rounds now carry courseId |
 | P5 pace / group spacing / bottlenecks / ranger list / clubhouse pace board | ✓ | ✓ | ✓ | ✓ | — | — | — | ux/p5_pace_test 53/0, unit 57/0, routes 22/0; thresholds = owner decision |

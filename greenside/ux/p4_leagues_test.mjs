@@ -8,7 +8,10 @@
 //   • asserts the weekly leaderboard per flight (net, course handicap from slope/rating, ties split, sub credited)
 //     and the season standings (drop-worst, tied positions) exactly as the golfer sees them
 //   • a member's card opens in the shared read-only <Scorecard>
-//   • a second device joins as a roster member: can view, sees no admin controls
+//   • a second device joins as a roster member: can view, sees no admin controls, and is refused (with a clear
+//     message on the real Round screen) when submitting a round they did not play in
+//   • per-event lock: the week shows its lock; editing the roster afterwards leaves that week unchanged;
+//     finalize / reopen
 //   • rendered contrast >= 4.5:1 for small text in Signature / Daylight / Battery
 //   • screenshots (deviceScaleFactor 2) at 390 / 820 / 1280 → docs/review/leagues/
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -80,7 +83,7 @@ const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => 
 console.log("P4 leagues running-app gate");
 const A = await ctxFor(sam);
 const pg = A.pg;
-let CODE = "", SECRET = "";
+let CODE = "", SECRET = "", r2code = "";
 try {
   // ---- 1. create league ----
   await pg.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(600);
@@ -159,7 +162,7 @@ try {
   // ---- 6. rounds ----
   // This week (Blue 72.3/131): CH Sam 12, Bo 5, Sid 7, Cy 14, Eli 10.
   const r1 = await makeRound([{ id: "p1", name: "Sam Host", hcp: 10 }, { id: "p2", name: "Bo Lee", hcp: 4 }, { id: "p3", name: "Sid Sub", hcp: 6 }, { id: "p4", name: "Guest Gary", hcp: 9 }], [84, 78, 80, 75]);
-  const r2 = await makeRound([{ id: "q1", name: "Cy Park", hcp: 12 }, { id: "q2", name: "Eli Ray", hcp: 8 }], [86, 81]);
+  const r2 = r2code = await makeRound([{ id: "q1", name: "Cy Park", hcp: 12 }, { id: "q2", name: "Eli Ray", hcp: 8 }], [86, 81]);
   const w1 = await makeRound([{ id: "a", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }, { id: "c", name: "Cy Park", hcp: 12 }, { id: "d", name: "Dee Moss", hcp: 22 }, { id: "e", name: "Eli Ray", hcp: 8 }], [85, 76, 82, 96, 82]);
   // Submit r1 from the REAL Round leaderboard
   await pg.evaluate((c) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); }, r1);
@@ -194,6 +197,30 @@ try {
   ok((await pg.locator(".lgx-card-wrap .scard-cap").innerText()).includes("Course handicap 12"), "caption explains the course handicap used");
   await shot(pg, "event_390_signature");
 
+  // ---- 7b. lock: the week shows its lock; a roster edit afterwards leaves the week unchanged ----
+  ok((await pg.locator(".lgx-lock").innerText()).includes("Locked — handicaps and flights as of"), "event shows it is locked (handicaps + flights as of the first result)");
+  ok(await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 1 && await pg.getByRole("button", { name: "Finalize week" }).count() === 1, "admin sees Re-lock from current roster + Finalize week");
+  const boardRows = () => pg.locator(".lgx-event .lgx-board").evaluateAll((bs) => bs.map((b) => ({ f: b.dataset.flight, rows: [...b.querySelectorAll(".lgx-tr.wk:not(.lgx-th)")].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())) })));
+  const beforeEdit = JSON.stringify(await boardRows());
+  await pg.getByRole("button", { name: "Back to season" }).click(); await pg.getByRole("tab", { name: "Roster" }).click();
+  await pg.getByRole("button", { name: "Edit Sam Host" }).click();
+  await pg.locator(".lgx-sheet").getByLabel("League handicap index").fill("2");
+  await pg.locator(".lgx-sheet").getByRole("button", { name: "Save" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.waitForTimeout(150);
+  ok((await rowsOf(pg, ".lgx-tr.ro:not(.lgx-th)")).some((r) => r[0].startsWith("Sam Host") && r[2] === "A"), "roster edit: Sam now index 2.0, flight A on the roster");
+  await pg.getByRole("tab", { name: "Schedule" }).click(); await pg.locator(".lgx-ev", { hasText: "Week 2" }).click(); await pg.waitForSelector(".lgx-board");
+  ok(JSON.stringify(await boardRows()) === beforeEdit, "…Week 2's leaderboard is unchanged (Sam still flight B, course handicap 12)");
+  await pg.getByRole("button", { name: "Finalize week" }).click();
+  await pg.waitForSelector(".lgx-lock[data-final='1']");
+  ok((await pg.locator(".lgx-lock").innerText()).startsWith("Final") && await pg.getByRole("button", { name: "Re-lock from current roster" }).count() === 0 && await pg.getByRole("button", { name: "Reopen week" }).count() === 1, "finalized week: marked Final, re-lock hidden, Reopen offered");
+  await shot(pg, "event_locked_390_signature");
+  await pg.getByRole("button", { name: "Reopen week" }).click(); await pg.waitForSelector(".lgx-lock[data-final='0']");
+  await pg.getByRole("button", { name: "Back to season" }).click(); await pg.getByRole("tab", { name: "Roster" }).click();
+  await pg.getByRole("button", { name: "Edit Sam Host" }).click();
+  await pg.locator(".lgx-sheet").getByLabel("League handicap index").fill("10.2");
+  await pg.locator(".lgx-sheet").getByRole("button", { name: "Save" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.getByRole("tab", { name: "Schedule" }).click(); await pg.locator(".lgx-ev", { hasText: "Week 2" }).click(); await pg.waitForSelector(".lgx-board");
+
   // ---- 8. season standings (drop worst 1) ----
   await pg.locator(".dash-head .backbtn").click(); await pg.getByRole("tab", { name: "Standings" }).click();
   const st = await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => ({ f: b.dataset.flight, rows: [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())) })));
@@ -223,6 +250,13 @@ try {
   const denied = await B.pg.evaluate(async (c) => (await fetch(`/api/league/${c}/admin`, { method: "POST", headers: { "content-type": "application/json", "x-league-token": JSON.parse(localStorage.getItem("gs:leagues"))[0].memberToken }, body: JSON.stringify({ op: "league.rename", name: "Hacked" }) })).status, CODE);
   ok(denied === 403, "member's token is refused by the admin endpoint (server-side)");
   await shot(B.pg, "roster_390_member");
+  // Bo is not a player in r2: the real Round screen's "Submit to league" shows the server's refusal.
+  await B.pg.goto(`${base}/#/r/${r2code}`, { waitUntil: "domcontentloaded" }); await B.pg.waitForTimeout(1200);
+  await B.pg.getByRole("button", { name: "Just watching" }).click(); // a spectator, not a golfer in this round
+  await B.pg.locator(".leaguesubmit").click();
+  await B.pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
+  await B.pg.waitForSelector("text=Only a golfer in this round or a league admin can submit it");
+  ok(true, "a member who isn't a golfer in the round is refused with a clear message (Round screen)");
   await B.ctx.close();
 
   // ---- 10. contrast in all 3 appearances + screenshots at 390 / 820 / 1280 ----
