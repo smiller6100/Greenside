@@ -51,14 +51,16 @@ type CupState = {
   draft: { first: Side; turn: Side | null; started: boolean };
   sessions: { id: string; name: string; format: string; order: number; startedAt?: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
   matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
-  chat?: { id: string; name: string; text: string; ts: number }[];
+  chat?: { id: string; name: string; by?: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
   audit?: { ts: number; matchId: string; slot: string; hole: number; from: number | null; to: number | null; reason: string }[];
 };
 
-const rid = () => Math.random().toString(36).slice(2, 9);
+// WS-B: every server-minted id comes from the CSPRNG (ids are public and prove nothing, but they must not be
+// guessable either). Guest seat ids are 14 base-36 chars; session/match/chat ids 7.
+const rid = (n = 7) => { const b = crypto.getRandomValues(new Uint8Array(n)); let o = ""; for (const x of b) o += (x % 36).toString(36); return o; };
 // R-SHARED-2 invites — clear, user-facing refusals (the client shows these verbatim).
 const INVITE_ONLY_MSG = "Joining this Cup is by invitation only. Ask the commissioner for an invite link.";
 const INVITE_BAD_MSG = "This invite link is no longer valid. Ask the commissioner for a new one.";
@@ -90,6 +92,12 @@ const SEAT_TAKEN_MSG = "This seat is already in use on another device. Ask the c
 // Integrity 2: a guest recovery code is single-use AND short-lived (a forwarded link can't be redeemed weeks later).
 const SEAT_CODE_TTL = 72 * 3600000;
 const FINAL_MSG = "The Cup is final — results are locked. The commissioner can still make audited corrections.";
+// WS-B: once a Cup is finalized NOTHING changes except (a) the commissioner's audited score corrections (the
+// "score" path, reason required) and (b) reopening it (itself audited). Every other mutation, every seat claim
+// and every recovery-code / rotation request is refused. Chat (social, not event data) stays open.
+const FINAL_LOCKED = new Set(["meta", "course", "addCourse", "setDefaultCourse", "setSessionCourse", "rosterUpdate", "rosterRemove", "rosterAdd",
+  "setCaptain", "teamMode", "draftFirst", "draftStart", "draftReset", "draftPick", "sessionAdd", "sessionStart", "sessionRemove", "matchAdd",
+  "matchRemove", "inviteReset", "seatCode", "seatRotate", "join", "claim"]);
 function playerInScoredMatch(state: CupState, id: string): boolean {
   return (state.matches || []).some((mt) => (mt.sideA.includes(id) || mt.sideB.includes(id)) && matchHasScore(mt));
 }
@@ -295,6 +303,8 @@ export class CupEvent implements DurableObject {
       const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
       const action = b.action === "join" ? "join" : "claim";
       const existing = state.roster.find((r) => r.id === id);
+      // WS-B: a finalized Cup binds no seats (no claims) — the board stays readable without one.
+      if (state.finalizedAt) return Response.json({ ok: false, error: FINAL_MSG, reason: "finalized" }, { status: 409 });
       let changed = false;
       if (!existing) {
         if (action !== "join") return Response.json({ ok: false, error: "not-on-roster", message: "You're not on this Cup's roster yet. Ask the commissioner for an invite." }, { status: 404 });
@@ -306,7 +316,6 @@ export class CupEvent implements DurableObject {
           if (!b.invite) return Response.json({ ok: false, error: INVITE_ONLY_MSG }, { status: 403 });
           if (!inv || !sameSecret(String(b.invite), inv.token)) return Response.json({ ok: false, error: INVITE_BAD_MSG }, { status: 403 });
         }
-        if (state.finalizedAt) return Response.json({ ok: false, error: FINAL_MSG }, { status: 409 });
         if (state.roster.length >= 64) return Response.json({ ok: false, error: "This Cup's roster is full." }, { status: 409 });
         const name = String(b.name || "").trim().slice(0, 40);
         if (!name) return Response.json({ ok: false, error: "Add your name to join." }, { status: 400 });
@@ -326,6 +335,7 @@ export class CupEvent implements DurableObject {
       // Persist roster + credential together (one atomic multi-key put) BEFORE acknowledging.
       if (changed || minted) await this.ctx.storage.put(changed ? { state, playerTokens: tokens } : { playerTokens: tokens });
       if (changed) this.broadcast({ type: "state", state });
+      else if (minted) this.broadcast({ type: "seatsChanged" });
       return Response.json({ ok: true, id, token: tokens[id], joined: !existing });
     }
 
@@ -394,6 +404,12 @@ export class CupEvent implements DurableObject {
     const pool = () => state.roster.filter((p) => !p.team);
     // A private 403-style refusal to this socket only (WebSocket has no status line, so it rides the frame).
     const deny = (action: string, error: string) => { try { ws.send(JSON.stringify({ type: "denied", status: 403, action, error, reqId: data.reqId || null })); } catch { /* */ } };
+
+    if (state.finalizedAt && FINAL_LOCKED.has(data.type)) {
+      if (data.type === "join") { try { ws.send(JSON.stringify({ type: "joindenied", status: 409, error: FINAL_MSG, reason: "finalized" })); } catch { /* */ } return; }
+      if (data.type === "claim") { try { ws.send(JSON.stringify({ type: "claimdenied", id: String(data.id || ""), reason: "finalized", error: FINAL_MSG })); } catch { /* */ } return; }
+      return deny(data.type, FINAL_MSG);
+    }
 
     switch (data.type) {
       case "meta": {
@@ -526,6 +542,10 @@ export class CupEvent implements DurableObject {
             exists[a] = !!j.exists;
           } catch { exists[a] = false; }
         }));
+        // WS-B: the profile lookups above leave the DO's input gate open, so another message may have changed
+        // the Cup meanwhile — re-read before mutating so this batch can never overwrite that change (lost update).
+        { const fresh = await this.ctx.storage.get<CupState>("state"); if (fresh) Object.assign(state, normalize(fresh)); }
+        if (state.finalizedAt) return deny("rosterAdd", FINAL_MSG);
         const results: { name: string; id: string | null; status: string }[] = [];
         let added = 0, skipped = 0;
         for (const raw of list) {
@@ -536,7 +556,7 @@ export class CupEvent implements DurableObject {
           if (state.roster.length >= 64) { res("full"); continue; }
           const acct = acctOf(raw);
           if (acct && !exists[acct]) { res("unknown-account"); continue; }
-          const id = acct ? "acct_" + acct : rid() + rid();
+          const id = acct ? "acct_" + acct : rid(14);
           const dupName = !acct && state.roster.some((r) => !r.id.startsWith("acct_") && r.name.trim().toLowerCase() === name.toLowerCase());
           if (state.roster.some((r) => r.id === id) || dupName) { res("duplicate", state.roster.find((r) => r.id === id)?.id || null); continue; }
           const h = Number(raw.hcp);
@@ -657,6 +677,9 @@ export class CupEvent implements DurableObject {
         const clean = (arr: any) => (Array.isArray(arr) ? arr.slice(0, 2).map(String).filter((id: string) => state.roster.some((r) => r.id === id)) : []);
         const sideA = clean(data.sideA), sideB = clean(data.sideB);
         if (!sideA.length || !sideB.length || sideA.some((id: string) => sideB.includes(id)) || new Set(sideA).size !== sideA.length || new Set(sideB).size !== sideB.length) return deny("matchAdd", "Pick a golfer for each side (nobody on both sides).");
+        // WS-B: a golfer plays one match per session.
+        const booked = new Set(state.matches.filter((m) => m.sessionId === sess.id).flatMap((m) => [...m.sideA, ...m.sideB]));
+        if ([...sideA, ...sideB].some((id: string) => booked.has(id))) return deny("matchAdd", "That golfer already has a match in this session.");
         state.matches.push({ id: rid(), sessionId: data.sessionId, format: sess.format, sideA, sideB, scores: {} });
         return this.save(state);
       }
@@ -740,7 +763,9 @@ export class CupEvent implements DurableObject {
           tokens[id] = mintToken(); // rotate: the lost device's credential stops working
           const nn = await joinNonces(); delete nn[id];
           await this.ctx.storage.put({ playerTokens: tokens, seatCodes: sc, joinNonces: nn });
-          return youare(id);
+          youare(id);
+          this.broadcast({ type: "seatsChanged" }); // no data — an open commissioner seat list re-asks
+          return;
         }
         if (typeof data.nonce === "string" && data.nonce && tokens[id]) {
           const nn = await joinNonces();
@@ -762,23 +787,60 @@ export class CupEvent implements DurableObject {
         return;
       }
       case "seatRotate": {
-        // Integrity 2 — an ACCOUNT golfer lost a device: the commissioner rotates the seat's credential, which cuts
-        // the lost device off at its next message; the golfer signs in on their new device (authenticated /acct
-        // bind) and receives the new credential. Never delivered to the commissioner's socket. Guest seats use a
-        // recovery code instead (seatCode), which rotates on redemption.
+        // WS-B — the commissioner's ONE recovery action for a seat (lost / stolen / new phone, or a guest who
+        // was added from the app and has never opened the Cup):
+        //   • guest seat — mints a NEW one-time recovery code (72 h, single use) that REPLACES any earlier code
+        //     (the old link is dead at once) and rotates the seat's credential NOW, so a lost device is cut off
+        //     immediately rather than at redemption. The code goes to this commissioner socket only, once; it is
+        //     never in state and never re-readable (seatList reports only whether one is pending + its expiry).
+        //   • account seat — rotates the credential (lost device cut off); the golfer signs in on the new device
+        //     (authenticated /acct bind) and receives the new one. No code: the account IS the recovery path.
+        // The commissioner never receives a scoring credential.
         if (!isAdmin) return deny("seatRotate", COMMISH_ONLY_MSG);
         const id = String(data.id || "");
         if (!state.roster.find((r) => r.id === id)) return deny("seatRotate", "That golfer isn't on the roster.");
-        if (!isAcctId(id)) return deny("seatRotate", "Guest golfers recover with a recovery link (seat code).");
-        if (tokens[id]) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
-        try { ws.send(JSON.stringify({ type: "seatRotated", id, reqId: data.reqId || null })); } catch { /* */ }
+        const wasLinked = !!tokens[id];
+        if (isAcctId(id)) {
+          if (wasLinked) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
+          try { ws.send(JSON.stringify({ type: "seatRotated", id, kind: "account", wasLinked, reqId: data.reqId || null })); } catch { /* */ }
+          this.broadcast({ type: "seatsChanged" });
+          return;
+        }
+        const sc = await seatCodes(); const nn = await joinNonces();
+        const createdAt = Date.now();
+        sc[id] = { code: mintToken().replace(/-/g, ""), createdAt };
+        delete nn[id]; // the old device's retry nonce can't re-fetch anything either
+        if (wasLinked) tokens[id] = mintToken();
+        await this.ctx.storage.put({ playerTokens: tokens, seatCodes: sc, joinNonces: nn });
+        const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+        try { ws.send(JSON.stringify({ type: "seatRotated", id, kind: "guest", wasLinked, code: sc[id].code, expiresAt: createdAt + ttl, reqId: data.reqId || null })); } catch { /* */ }
+        this.broadcast({ type: "seatsChanged" });
+        return;
+      }
+      case "seatList": {
+        // WS-B — commissioner-only seat overview: is each seat linked to a device, and is a recovery code
+        // outstanding (with its expiry)? Never a credential, nonce or code.
+        if (!isAdmin) return deny("seatList", COMMISH_ONLY_MSG);
+        const sc = await seatCodes();
+        const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+        const now = Date.now();
+        const seats: Record<string, { linked: boolean; account: boolean; codeExpiresAt: number | null }> = {};
+        for (const p of state.roster) {
+          const c = sc[p.id]; const exp = c ? (c.createdAt || 0) + ttl : 0;
+          seats[p.id] = { linked: !!tokens[p.id], account: isAcctId(p.id), codeExpiresAt: c && exp > now ? exp : null };
+        }
+        try { ws.send(JSON.stringify({ type: "seats", seats, reqId: data.reqId || null })); } catch { /* */ }
         return;
       }
       case "chat": {
+        // WS-B: the sender is proven (seat credential or commissioner token) and the name is taken from the
+        // roster — a client-supplied name proves nothing, so nobody can post as someone else.
         const text = String(data.text || "").trim().slice(0, 280);
-        const name = String(data.name || "").trim().slice(0, 24) || "Guest";
         if (!text) return;
-        state.chat = [...(state.chat || []), { id: rid(), name, text, ts: Date.now() }].slice(-100);
+        const who = actorId ? state.roster.find((r) => r.id === actorId) : null;
+        if (!who && !isAdmin) return deny("chat", "Join the Cup to chat.");
+        const name = who ? who.name.slice(0, 24) : "Commissioner";
+        state.chat = [...(state.chat || []), { id: rid(), name, by: who ? who.id : "commissioner", text, ts: Date.now() }].slice(-100);
         return this.save(state);
       }
       case "score": {

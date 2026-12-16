@@ -4272,3 +4272,66 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
   .pz-seen .cm-btn { flex:1 1 auto; }
 }
 /* WS-F end */
+/* ==== WS-B — Ryder Cup commissioner workflow + seats & devices ==== */
+/* create screen: compact rows (course & tees, "I'm playing", rules summary) */
+.wsb-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.wsb-row > svg { color: var(--pine); flex: none; }
+.wsb-row-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wsb-row-tx b { font-size: 14.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.wsb-row-tx em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); }
+.wsb-row-cta { flex: none; font-size: 13.5px; font-weight: 800; color: var(--pine); }
+.wsb-check { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 2px solid var(--mut); display: inline-flex; align-items: center; justify-content: center; color: var(--on-primary); }
+.wsb-check.on { background: var(--primary); border-color: var(--primary); }
+.wsb-toggle.on { border-color: color-mix(in srgb, var(--primary) 60%, var(--line)); }
+/* setup: players & teams actions, balance, final lock, pairing helpers, denials */
+.wsb-teamacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.wsb-teamacts .cup-invite { flex: 1 1 180px; margin: 0; }
+.wsb-seatsbtn { flex: 1 1 150px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.wsb-seatsbtn svg { color: var(--pine); }
+.wsb-balance { margin-left: auto; min-height: 32px; }
+.wsb-final { display: flex; gap: 9px; align-items: flex-start; padding: 11px 12px; margin: 0 0 10px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--select) 55%, transparent); background: var(--cx-card); color: var(--ink); font-size: 13px; font-weight: 600; }
+.wsb-final svg { flex: none; margin-top: 1px; }
+.cup-check.wsb-locked .cuc-head { cursor: default; }
+.cup-check.wsb-locked .cuc-chev { opacity: .35; }
+.wsb-pairacts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.wsb-pairacts .linkbtn { min-height: 32px; }
+.wsb-paired { margin: 6px 2px 0; font-size: 12.5px; color: var(--mut); }
+.wsb-denied { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.wsb-denied .linkbtn { color: var(--ink); text-decoration: underline; min-height: 28px; }
+.cuph-hint .cuph-seats { font-size: 12.5px; color: var(--ink); text-decoration: underline; min-height: 28px; }
+/* Start & monitor: one-tap list of the matches in a started session */
+.cupl-srow { flex-wrap: wrap; }
+.cupl-mlist { flex-basis: 100%; list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cupl-mrow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid var(--cx-hair); border-radius: 9px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cupl-mn { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cupl-mn i { font-style: normal; font-weight: 600; color: var(--cx-mut); }
+.cupl-ms { flex: none; font-size: 12.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cupl-ms.is-upcoming { font-weight: 600; color: var(--cx-mut); }
+.cupl-mrow > svg { flex: none; color: var(--cx-mut); }
+/* Seats & devices sheet */
+.csm-sheet { max-width: 440px; }
+.csm-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.csm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 2px; border-top: 1px solid var(--line); }
+.csm-row.is-focus { background: color-mix(in srgb, var(--primary) 9%, transparent); border-radius: 10px; padding: 10px 8px; }
+.csm-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px var(--line); }
+.csm-who { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.csm-who b { font-size: 14.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csm-st { font-style: normal; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
+.csm-st.is-ok { color: var(--ink); }
+.csm-st.is-sent { color: var(--ink); }
+.csm-act { flex: none; min-height: 38px; padding: 0 12px; border-radius: 10px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.csm-act.is-warn { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--over); }
+.csm-act:disabled { opacity: .55; cursor: default; }
+.csm-note { flex: none; font-size: 12px; font-weight: 600; color: var(--mut); }
+.csm-confirm { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border-left: 3px solid var(--over); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600; }
+.csm-cbtns { display: flex; align-items: center; gap: 14px; }
+.csm-empty { padding: 14px 2px; color: var(--mut); font-size: 13px; }
+.csm-foot { margin: 12px 2px 0; font-size: 12px; color: var(--mut); font-weight: 500; }
+.csm-result { display: flex; flex-direction: column; gap: 8px; }
+.csm-rh { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 16px; }
+.csm-rh svg { color: var(--pine); flex: none; }
+.csm-result > p { margin: 0 0 4px; font-size: 13px; color: var(--mut); font-weight: 500; }
+.csm-done { margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .csm-sheet { animation: none; } }
+:root[data-appearance="daylight"] .wsb-create .field > span { color: var(--pine); } /* gold labels fail 4.5:1 on Daylight's light panel */
+/* ==== end WS-B ==== */
