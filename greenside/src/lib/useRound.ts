@@ -159,6 +159,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
               readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
               replayOutbox(sock);
+              reportRef.current = null; reportSyncRef.current(); // WS-LG
             }
           }
           else if (d.type === "state") {
@@ -477,6 +478,21 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const sendContest = useCallback((kind: "ctp" | "long", hole: number, playerId: string, dist: number) => {
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);
+
+  // WS-LG — tell the round how many score changes this phone still holds per player that the round hasn't accepted
+  // (queued, refused or in conflict here). The league refuses to file a golfer whose scores another phone still holds
+  // (worker/roundSync.ts). Sent once per change, and again on every (re)identify; an empty report clears it.
+  const reportRef = useRef<{ sock: WebSocket; key: string } | null>(null);
+  const reportSync = () => {
+    const sock = wsRef.current; if (!sock || !isReady(sock)) return;
+    const pend: Record<string, number> = {};
+    for (const e of [...syncInfo.pendingList, ...syncInfo.conflicts, ...syncInfo.rejections]) if (e && (e.kind === "score" || e.kind === "clear") && e.player) pend[e.player] = (pend[e.player] || 0) + 1;
+    const key = JSON.stringify(pend);
+    if (reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key) return;
+    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; } catch { /* */ }
+  };
+  const reportSyncRef = useRef(reportSync); reportSyncRef.current = reportSync;
+  useEffect(() => { reportSyncRef.current(); }, [syncInfo]);
 
   // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
   useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);

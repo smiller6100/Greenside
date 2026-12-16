@@ -5,6 +5,7 @@ import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
+import { applySyncReport, readDevicePending } from "./roundSync.ts"; // WS-LG
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -1404,7 +1405,10 @@ export class GolfRound implements DurableObject {
       // Unresolved authoritative score conflicts (read-only indicator; see applyOp / conflictAck).
       const sc = this._sconf ?? await this.loadSconf();
       const conflicts = Object.values(sc).filter((c: any) => st.players.some((p: any) => p?.id === c.pid)).map((c: any) => ({ playerId: String(c.pid), hole: Number(c.hole) }));
-      return Response.json({ ok: true, inRound, player, host, account, conflicts }, { headers: { "cache-control": "no-store" } });
+      // WS-LG — other phones' reports of scores that haven't reached the round (worker/roundSync.ts); the submitting
+      // phone (b.dev) is excluded because the app checks its own outbox before submitting.
+      const devicePending = await readDevicePending(this.ctx.storage, String(b?.dev || "").slice(0, 80));
+      return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
@@ -1523,6 +1527,17 @@ export class GolfRound implements DurableObject {
       const sk = crypto.randomUUID().replace(/-/g, "");
       await this.ctx.storage.put("sk:" + id, sk);
       try { ws.send(JSON.stringify({ type: "session", pid: id, sk })); } catch { /* */ }
+      return;
+    }
+
+    // WS-LG — a phone reports how many score changes it still holds for each player that the round hasn't accepted
+    // (worker/roundSync.ts). Only ever blocks league filing; accepted from an identified player or the host.
+    if (data.type === "syncReport") {
+      const who = this.ident(ws);
+      if (!who.pid && !who.coord) return;
+      const st = await this.ctx.storage.get<any>("state");
+      const ids = Array.isArray(st?.players) ? st.players.map((p: any) => String(p?.id || "")) : [];
+      await applySyncReport(this.ctx.storage, data.dev, data.pend, ids);
       return;
     }
 

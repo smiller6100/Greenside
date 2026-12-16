@@ -1,7 +1,7 @@
 # Integrity 3: tournament gate revocation, league integrity, league flake
 
 Workstream D (competition integrity and distributed coordination). Base: `claude/cool-gates-flb7v7` @ 914a02f.
-Status: committed in worktree `61fc3c9`, not merged, not pushed, not deployed.
+Status: **merged into dev at `13ed32d`** (WS-D merge; it reached the dev first-parent line through `2d4d3bf`)**; not deployed.** Workstream commit `61fc3c9`. Reconciled by WS-LG against git ancestry; production remains `0c42f26`. Follow-up league work: `docs/review/leagues3/NOTES.md`.
 
 ## 1. Tournament gate revocation
 

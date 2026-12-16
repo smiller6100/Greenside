@@ -1,7 +1,8 @@
 # Workstream F, phase 3 (WS-F): course intelligence, pace of play and course operations
 
-Status: **committed in worktree (SHA in the commit that adds this file; see the workstream report), not
-merged, not pushed, not deployed.** Nothing here is Owner accepted. Builds on phases 1 and 2
+Status: **merged into dev at `cf61054`; not deployed.** (WS-F landed on `claude/cool-gates-flb7v7` as the single
+commit `cf61054` that adds this file, with no separate merge commit. Reconciled by WS-LG against git ancestry; production
+remains `0c42f26`.) Nothing here is Owner accepted. Builds on phases 1 and 2
 (`docs/review/pace/INTEL_NOTES.md`). All storage changes are additive. There are no new DO classes, no
 migrations and no paid services. Styles are in one appended block in `src/styles.css`
 (`/* WS-F ... */ ... /* WS-F end */`).

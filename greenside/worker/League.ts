@@ -7,6 +7,7 @@ import {
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
+import { cardReadiness, overrideFor, notReadyMessage, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
 // handicaps + flights, event substitutes, weekly leaderboards (stroke formats or match play) and season standings.
@@ -558,6 +559,8 @@ export class League implements DurableObject {
       // Integrity 3: knowingly filing an ineligible card (date/tee override) or replacing a recorded card is an admin
       // recovery action: it needs a reason, kept in the week's history.
       const wantsReplace = admin && (b.replace === true || (Array.isArray(b.replace) && b.replace.length > 0));
+      // WS-LG: the admin may knowingly file an unfinished card or file over another phone's unsynced report (audited).
+      const readyOv: ReadinessOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "incomplete" || x === "unsynced") : [];
       if ((el.overridden?.length || wantsReplace) && why.length < 3) return fail(400, { error: "reason_required", message: el.overridden?.length ? "Give a reason for filing this card anyway (it is kept in the week's history)." : "Give a reason for replacing a recorded card (it is kept in the week's history)." });
 
       // B + C: who is who. Players already associated for THIS round in this week keep their association.
@@ -587,6 +590,21 @@ export class League implements DurableObject {
             message: `${nm(first.pid)}: ${first.putts} putts is more than ${first.strokes} strokes on hole ${first.hole}${bad.length > 1 ? ` (and ${bad.length - 1} more)` : ""}. Fix the putts or strokes on the scorecard, then file again.` });
         }
       }
+      // WS-LG: server-side readiness of every card being filed (official or awaiting confirmation), read from the
+      // round's authoritative record: all holes scored, no unresolved cross-device conflict, and no other phone
+      // reporting scores for that golfer that haven't reached the round. The submitting phone's own outbox is only
+      // a client-side check; it is never taken as evidence for anyone else. A golfer who isn't ready is not filed.
+      const notReadyAll = cardReadiness(st, as.assocs.map((a) => ({ playerId: a.playerId, name: a.playedBy })), Array.isArray(st.devicePending) ? st.devicePending : []);
+      const overriddenReady: GolferNotReady[] = [], notReady: GolferNotReady[] = [];
+      for (const g of notReadyAll) { const o = overrideFor(g.reason); (o && readyOv.includes(o) ? overriddenReady : notReady).push(g); }
+      if (overriddenReady.length && why.length < 3) return fail(400, { error: "reason_required", message: "Give a reason for filing a card that isn't ready (it is kept in the week's history)." });
+      const notReadyIds = new Set(notReady.map((g) => g.playerId));
+      if (as.assocs.length && as.assocs.every((a) => notReadyIds.has(a.playerId))) {
+        const can = [...new Set(notReady.map((g) => overrideFor(g.reason)).filter(Boolean))] as ReadinessOverride[];
+        return fail(409, { error: "card_not_ready", message: notReadyMessage(notReady), golfers: notReady.map(({ playerId, name, reason, holes, count, message }) => ({ playerId, name, reason, holes, count, message })),
+          ...(admin && can.length && notReady.every((g) => overrideFor(g.reason)) ? { canOverride: can } : {}) });
+      }
+
       // Lock this week's indexes + flights at its first recorded card (persisted only if something is recorded).
       const cur = weekBasis(season, events, activePub, ev);
       const hadLock = !!ev.lock;
@@ -596,6 +614,7 @@ export class League implements DurableObject {
       const replace = admin ? (b.replace === true ? true : Array.isArray(b.replace) ? new Set(b.replace.map(String)) : null) : null;
       const now = Date.now(); const auditLater: Omit<AuditEntry, "rev">[] = [];
       for (const a of as.assocs) {
+        if (notReadyIds.has(a.playerId)) continue; // WS-LG: reported in notReady, nothing filed for this golfer
         const m = activePub.find((x) => x.id === a.memberId)!;
         const sub = a.isSub ? ev.subs.find((s) => s.memberId === a.memberId) : null;
         if (!ev.lock.members[m.id]) ev.lock.members[m.id] = lockedMember(m, cur.flights, cur.hcps); // joined after the lock
@@ -633,11 +652,16 @@ export class League implements DurableObject {
       const conflicts = as.conflicts.map((c) => c.name);
       if (auditLater.length) {
         if (el.overridden?.length) auditLater.unshift({ at: now, by: actor, op: "eligibility.override", roundCode, reason: why, detail: el.overridden.join(",") });
+        const usedReady = overriddenReady.filter((g) => as.assocs.some((a) => a.playerId === g.playerId));
+        if (usedReady.length) auditLater.unshift({ at: now, by: actor, op: "readiness.override", roundCode, reason: why, detail: usedReady.map((g) => g.message).join(" ").slice(0, 300) });
         for (const e of auditLater) this.touch(ev, e);
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (!hadLock) ev.lock = null;
       const matched = recorded.length + updated.length + unchanged.length;
-      const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched };
+      const notReadyOut = notReady.map(({ playerId, name, reason, holes, count, message }) => ({ playerId, name, reason, holes, count, message }));
+      const canOv = [...new Set(notReady.map((g) => overrideFor(g.reason)).filter(Boolean))] as ReadinessOverride[];
+      const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
+        notReady: notReadyOut, ...(admin && canOv.length && notReady.every((g) => overrideFor(g.reason)) ? { canOverride: canOv } : {}) };
       await this.idemPut(idem, 200, body);
       return J(body);
     }

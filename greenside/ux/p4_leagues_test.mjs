@@ -28,7 +28,7 @@ import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qr
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8899, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P4_PORT) || 8899, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "leagues"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -60,12 +60,15 @@ const api = async (p, body, headers = {}) => { const r = await mf.dispatchFetch(
 
 // ---- rounds (scored over the real socket protocol) ----
 const grossTo = (g) => { const b = Math.floor(g / 18), x = g - b * 18; return Array.from({ length: 18 }, (_, i) => b + (i < x ? 1 : 0)); };
-async function makeRound(players, grosses) {
+async function makeRound(players, grosses, played = 18) {
   const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
   const r = await api("/api/round", { name: "League night", courseName: "Wanaki Golf Course", teeName: "Blue", players, course, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
-  players.forEach((p, k) => grossTo(grosses[k]).forEach((v, i) => ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: i + 1, strokes: v }))));
-  await sleep(350); try { ws.close(); } catch {}
+  players.forEach((p, k) => grossTo(grosses[k]).forEach((v, i) => { if (i < played) ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: i + 1, strokes: v })); }));
+  // WS-LG: wait for the round's AUTHORITATIVE state to hold every score (the league now refuses a card with missing
+  // holes, so a fixed sleep would turn load into a refusal rather than a short card).
+  for (let i = 0; i < 400; i++) { const s = await api(`/api/round/${r.code}`); if (Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0) >= players.length * played) break; await sleep(20); }
+  try { ws.close(); } catch {}
   HOSTTOK[r.code] = r.adminToken;
   return r.code;
 }
@@ -95,6 +98,7 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null
 }
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: true }); };
 const EVID2 = join(ROOT, "docs", "review", "integrity2"); if (SHOT) mkdirSync(EVID2, { recursive: true });
+const EVID3 = join(ROOT, "docs", "review", "leagues3"); mkdirSync(EVID3, { recursive: true });
 const shot2 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID2, name + ".png"), fullPage: true }); };
 const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => [...e.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
 
@@ -439,6 +443,7 @@ try {
     const mr = await makeRound([{ id: "a", name: "Al Hart", hcp: 2 }, { id: "b", name: "Bea Cole", hcp: 6 }], [76, 82]);
     await api(`/api/league/${ml.code}/submit`, { roundCode: mr, eventId: mev, assign: { a: "m:" + mids["Al Hart"], b: "m:" + mids["Bea Cole"] } }, MA);
     const mr2 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }, { id: "d", name: "Dot Ward", hcp: 14 }], [88, 90]);
+    const mr3 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }], [88], 9); // WS-LG: front nine only
     const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
     for (const ap of ["signature", "daylight", "battery"]) {
       const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
@@ -475,7 +480,18 @@ try {
         await fsh.getByLabel("Round code").fill("ZZZZZ");
         await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=alert]");
         ok((await fsh.locator("[role=alert]").innerText()).length > 0, `file by code: an unknown round code is refused with a message (${await fsh.locator("[role=alert]").innerText()})`);
+        // WS-LG: an unfinished card is refused with the golfer's missing holes; the commissioner is offered an
+        // audited "File anyway — unfinished card" (not used here).
+        await fsh.getByLabel("Round code").fill(mr3);
+        await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=alert]");
+        const nrTxt = await fsh.locator("[role=alert]").innerText();
+        ok(/Not filed yet: Cal Diaz: no score on holes 10-18\./.test(nrTxt) && await fsh.getByRole("button", { name: /File anyway — unfinished card/ }).count() === 1, `file by code: an unfinished card is refused per golfer, with an audited override for the commissioner (${nrTxt})`);
+        await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_signature.png") });
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+        await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_daylight.png") });
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
         await fsh.getByLabel("Round code").fill(mr2);
+        ok(await fsh.getByRole("button", { name: /File anyway/ }).count() === 0, "…changing the round code withdraws the override");
         await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=status]");
         ok(/Cal Diaz, Dot Ward need to confirm/.test(await fsh.locator("[role=status]").innerText()), `file by code: Cal + Dot's round files into Week 1, held for confirmation (${await fsh.locator("[role=status]").innerText()})`);
         await p.screenshot({ path: join(EVID2, "file_round_390_signature.png") });

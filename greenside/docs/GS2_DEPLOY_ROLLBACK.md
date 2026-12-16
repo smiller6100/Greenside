@@ -1,6 +1,6 @@
 # GS2 — Deployment State, History & Rollback
 
-## Current state (reconciled 2026-12-16 against GitHub Actions + git)
+## Current state (reconciled 2026-12-16 against GitHub Actions + git; re-checked by WS-LG against git ancestry)
 | | SHA | Notes |
 |---|---|---|
 | **Production (`stage-a-live-course`)** | `0c42f26` | merge promoting dev `8a51f87` (owner: "After these quick changes are deployed I'll send a prompt to chat for a review"); run 49841288988 **success** |
@@ -9,7 +9,7 @@
 | Earlier | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; run 49760227036 success |
 | Earlier | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
 | Pre-GS2-review production | `fcf704436ec10361ce99cad3f96dfc1de182be3b` | run 49653829166 success |
-| **Development (`claude/cool-gates-flb7v7`)** | see `git log` — workstream merges after `ddb5e3a` are NOT deployed | |
+| **Development (`claude/cool-gates-flb7v7`)** | tip `effa842` (code `b4fcb21`) | review packages 3–4 merged; deployed through `8a51f87` (the dev commit `0c42f26` promotes); every workstream merge after it (`e27f9cc`, `08320c4`, `b2de694`, `5f2f78f`, `13ed32d`/`b646a90` via `2d4d3bf`, `e2b6396`, WS-F `cf61054`) is **NOT deployed** |
 
 **Rollback target for the current production (`0c42f26`):** `6031c64` (then `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044`). `0c42f26` is front-end only (OWNER-4 hole-view quick fixes: Cup scores in the top-right totals card, dock tap records par, full-height hole view, no clipped rims); rolling back to `6031c64` restores the TAP TO SCORE rail and dock-opens-editor behaviour. No backend or data change.
 **Previous rollback note (`02dd0e4`):** `66f18bb`.
@@ -134,6 +134,9 @@ conditions on owner authorization is not itself the authorization.
   none may be deployed unresolved if they land here later.
 
 ## Deployment log
+The entries below cover the first two 2026-12-16 promotions. The later promotions (`02dd0e4`, `6031c64`, `0c42f26`)
+are recorded in the deployment history table above, which is authoritative; their notes are in
+`docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-16c.md` / `-16d.md` and `docs/review/owner4/NOTES.md`.
 
 ### 2026-12-16 — GS2 review branch promoted (owner: "Deploy so I can play")
 - **Promoted:** `claude/cool-gates-flb7v7` @ `fc8a07c` → `stage-a-live-course` merge commit `94b20ed`

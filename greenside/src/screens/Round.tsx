@@ -175,7 +175,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setLeagueMsg("Submitting…");
     const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
     setLeagueMsg(res.message);
-    if (res.ok) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600);
+    if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
@@ -1653,7 +1653,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Members and this week's substitutes are matched by the names on the scorecard.</p>
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}

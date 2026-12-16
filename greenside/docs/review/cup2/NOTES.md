@@ -1,6 +1,6 @@
 # WS-B — Ryder Cup commissioner workflow + seat recovery / security (review notes)
 
-Status: **committed in worktree 2b54250 (code + evidence; this status line in the follow-up commit), not merged / not pushed / not deployed.** Base `origin/claude/cool-gates-flb7v7`
+Status: **merged into dev at `e27f9cc`; not deployed.** (Workstream commit `2b54250`; reconciled by WS-LG against git ancestry of `claude/cool-gates-flb7v7`. Production remains `0c42f26`.) Base `origin/claude/cool-gates-flb7v7`
 (914a02f). Screenshots in this folder: JPEG, deviceScaleFactor 1, 390x844 and 1280x860, Signature and Daylight
 (Battery Saver is contrast-tested in the running-app test; not screenshotted).
 
