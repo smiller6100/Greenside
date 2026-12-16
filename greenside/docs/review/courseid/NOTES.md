@@ -1,7 +1,7 @@
 # WS-CID: stable course/layout identity for saved maps, and course intelligence consent hardening
 
-Status: committed in worktree `agent-a35e707cc87ffe341` (base `claude/cool-gates-flb7v7` @ effa842), commit SHA in
-the workstream report; not merged/deployed. Nothing here is owner accepted. Storage changes are additive. No new
+Status: committed in worktree 3bd7a6f (worktree `agent-a35e707cc87ffe341`, base `claude/cool-gates-flb7v7` @ effa842;
+this status line was added in the docs commit on top); not merged/deployed. Nothing here is owner accepted. Storage changes are additive. No new
 DO classes, no migrations, no paid services. No visible UI changes. The only new staff-facing text is the course
 QA map-source line, which now says why an earlier map was not assigned.
 
