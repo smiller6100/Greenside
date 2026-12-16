@@ -10,6 +10,8 @@ const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
 import { useGps } from "../lib/useGps";
+import { useShotTracking } from "../lib/useShotTracking";
+import ShotTracker from "../components/ShotTracker";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -1322,6 +1324,10 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
   // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
   const { bag: myBag, clubRecOn } = useHoleExperience();
+  // Shot tracking — the SAME shared implementation as everyday golf; cup golfers no longer lose this. Scoped
+  // per match so each match keeps its own shots; the personal experience is shared, the data is match-scoped.
+  const shotTrack = useShotTracking(`gs:cupshots:${mt.id}`);
+  const [shotClub, setShotClub] = useState("Dr");
   // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
   // original-fix-time freshness, teleport guard, foreground/background handling and stale expiry. This
   // replaced a thinner cup-only watch that stamped cached fixes with Date.now() and never expired them.
@@ -1519,6 +1525,19 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>
           {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
+          {!capture && gps && (
+            <div className="shots">
+              <button className="shots-toggle" onClick={() => shotTrack.setOpen((o) => !o)}>
+                <Target size={15} /> {shotTrack.open ? "Hide shot tracking" : "Track my shots"}{shotTrack.countFor(hole.num) > 0 ? ` · ${shotTrack.countFor(hole.num)}` : ""}
+              </button>
+              {shotTrack.open && (
+                <div className="shots-body">
+                  <ShotTracker bag={myBag} club={shotClub} setClub={setShotClub} shots={shotTrack.shots[hole.num] || []} onMark={() => shotTrack.mark(hole.num, shotClub, gps, geo.reliable, (hm as any)?.tee || null)} onUndo={() => shotTrack.undo(hole.num)} />
+                  <div className="hm-note">Your shots are personal to you — they don't change the match score.</div>
+                </div>
+              )}
+            </div>
+          )}
           {!capture && !canEdit && <p className="hint" style={{ marginTop: 8 }}>Watching live. Only this match's players and the commissioner can score.</p>}
         </div>
       ) : (

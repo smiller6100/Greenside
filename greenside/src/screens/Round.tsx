@@ -13,6 +13,8 @@ import { distanceModeLabel } from "../lib/gpsPolicy";
 import { useGps } from "../lib/useGps";
 import { pushRound, getAccount } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
+import { useShotTracking } from "../lib/useShotTracking";
+import ShotTracker from "../components/ShotTracker";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -73,10 +75,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
-  // Shot tracking (device-local, personal): { holeNum: [{club, lat, lng, ts, dist}] }
-  const [shots, setShots] = useState<Record<number, any[]>>(() => { try { return JSON.parse(localStorage.getItem(`gs:shots:${code}`) || "{}"); } catch { return {}; } });
+  // Shot tracking (device-local, personal) — ONE shared implementation (useShotTracking), per-round storage.
+  const shotTrack = useShotTracking(`gs:shots:${code}`);
+  const shots = shotTrack.shots;
+  const shotsOpen = shotTrack.open;
+  const setShotsOpen = shotTrack.setOpen;
   const [club, setClub] = useState("Dr");
-  const [shotsOpen, setShotsOpen] = useState(false);
   const [contestVal, setContestVal] = useState("");
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
@@ -176,20 +180,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setLeagueMsg(matched >= 0 ? `Submitted — ${matched} member${matched === 1 ? "" : "s"} matched by name.` : "Couldn't submit. Try again.");
     setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 1800);
   };
-  const saveShots = (s: Record<number, any[]>) => { try { localStorage.setItem(`gs:shots:${code}`, JSON.stringify(s)); } catch { /* */ } };
-  const markShot = (teePos: number[] | null) => {
-    if (!gps || !geo.reliable) return; // only a CURRENT fix may record a shot position (no stale/last-known)
-    const list = shots[holeNumRef.current] || [];
-    const prev = list.length ? [list[list.length - 1].lat, list[list.length - 1].lng] : teePos;
-    const dist = prev ? toYds(havM(prev, [gps.lat, gps.lng])) : null;
-    const next = { ...shots, [holeNumRef.current]: [...list, { club, lat: gps.lat, lng: gps.lng, ts: Date.now(), dist }] };
-    setShots(next); saveShots(next);
-  };
-  const undoShot = (h: number) => {
-    const list = shots[h] || []; if (!list.length) return;
-    const next = { ...shots, [h]: list.slice(0, -1) };
-    setShots(next); saveShots(next);
-  };
+  // Thin wrappers over the shared hook: only a CURRENT fix records (freshness enforced inside the hook).
+  const markShot = (teePos: number[] | null) => { shotTrack.mark(holeNumRef.current, club, gps, geo.reliable, teePos); };
+  const undoShot = (h: number) => shotTrack.undo(h);
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
@@ -1631,18 +1624,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {satView && gps && shotsOpen && (
                     <div className="shots-sheet" role="dialog" aria-label="shot tracking">
                       <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => setShotsOpen(false)} aria-label="close"><X size={16} /></button></div>
-                      <div className="clubrow">
-                        {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
-                      </div>
-                      <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
-                      {(shots[hole.num]?.length || 0) > 0 && (
-                        <div className="shotlist">
-                          {shots[hole.num].map((s: any, i: number) => (
-                            <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
-                          ))}
-                          <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
-                        </div>
-                      )}
+                      <ShotTracker bag={myBag} club={club} setClub={setClub} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} />
                     </div>
                   )}
                   {hasHole && !capture && !satView && (<>
@@ -1681,18 +1663,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {/* B5 — shot tracking uses the golfer's own My Bag clubs when configured (so a marked
                               shot ties to a real club), falling back to the generic list otherwise. The marked
                               distance is a MEASURED displacement, kept separate from the bag's entered carry. */}
-                          <div className="clubrow">
-                            {(myBag.filter((c) => c.type !== "putter").length ? myBag.filter((c) => c.type !== "putter").map((c) => c.name) : CLUBS).map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
-                          </div>
-                          <button className="markbtn" onClick={() => markShot(hm.tee)}><MapPin size={15} /> Mark {club} at my spot</button>
-                          {(shots[hole.num]?.length || 0) > 0 && (
-                            <div className="shotlist">
-                              {shots[hole.num].map((s: any, i: number) => (
-                                <div className="shotrow" key={i}><span className="sr-n">{i + 1}</span><span className="sr-club">{s.club}</span><span className="sr-dist">{s.dist != null ? `${dispDist(s.dist)} ${dispUnit()}` : "–"}</span></div>
-                              ))}
-                              <button className="shotundo" onClick={() => undoShot(hole.num)}>Undo last shot</button>
-                            </div>
-                          )}
+                          <ShotTracker bag={myBag} club={club} setClub={setClub} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} />
                           <div className="hm-note">Mark your ball after each shot, picking the club you hit — it builds your club distances over time.</div>
                         </div>
                       )}
