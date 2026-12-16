@@ -16,6 +16,7 @@ import { StatusChip, TnSheet } from "../components/tournament/TourPrimitives";
 import TourLeaderboard, { useMyRow } from "../components/tournament/TourLeaderboard";
 import TourSetup from "../components/tournament/TourSetup";
 import TourManage from "../components/tournament/TourManage";
+import { BoardSwitch, GroupCard, PastEventStart } from "../components/tournament/TourExtras";
 
 function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string } {
   const h = location.hash;
@@ -114,8 +115,8 @@ function NewScreen({ orgId }: { orgId: string }) {
     <>
       <Head title="New tournament" back={() => { location.hash = "#/tournaments"; }} />
       <div className="panel">
-        <p className="tn-lede">Name it, pick the date and the course — the rest has sensible defaults you can change under More options.</p>
-        <TourSetup submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={() => { location.hash = "#/tournaments"; }}
+        <p className="tn-lede">Name it, pick the date and the course — the rest has sensible defaults. Start from a format or one of your past events to reuse its setup.</p>
+        <TourSetup templates extraStart={<PastEventStart orgId={orgId} />} submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={() => { location.hash = "#/tournaments"; }}
           onSubmit={async (cfg: TourConfig, publish: boolean) => {
             const r = await createTournament(orgId, cfg);
             if (!r.ok || !r.code) return errText(r.error);
@@ -173,12 +174,17 @@ function EventScreen({ code }: { code: string }) {
             title={v.cfg.name}
             meta={<span className="tn-hero-meta">
               <span><Clock size={14} /> {v.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : "Date to be set"}{v.multi && v.rounds[v.rounds.length - 1]?.startsAt ? ` – ${fmtWhen(v.rounds[v.rounds.length - 1].startsAt, { time: false })}` : ""}</span>
-              {course && <span><MapPin size={14} /> {curR?.course && v.multi ? `${curR.course.name}${curR.course.teeName ? ` · ${curR.course.teeName}` : ""}` : `${course.name}${course.teeName ? ` · ${course.teeName}` : ""}`} · {course.holeNums.length} holes</span>}
+              {course && (multiCourse(v) && (isOfficial(v.status) || isPreStart(v.status))
+                ? <span><MapPin size={14} /> {multiCourse(v)}</span>
+                : <span><MapPin size={14} /> {curR?.course && v.multi ? `${curR.course.name}${curR.course.teeName ? ` · ${curR.course.teeName}` : ""}` : `${course.name}${course.teeName ? ` · ${course.teeName}` : ""}`} · {course.holeNums.length} holes</span>)}
             </span>} />
           <p className="tn-hero-facts">
             <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap` : ""}</span>
             <span><Users size={14} /> {v.counts.entered}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} golfers{v.counts.waitlist && isPreStart(v.status) ? ` · ${v.counts.waitlist} waiting` : ""}</span>
             {(v.frozen?.flights || v.cfg.flights).length > 0 && <span>{(v.frozen?.flights || v.cfg.flights).length} flights</span>}
+            {v.start && v.start.type !== "tee" && <span>{v.start.type === "shotgun" ? "Shotgun start" : "Two-tee start"}{v.start.waves === 2 ? " · two waves" : ""}</span>}
+            {v.skins && <span>{v.skins.competition === "net" ? "Net" : "Gross"} skins</span>}
+            {v.series && <span>{v.series}</span>}
             {v.cutText && <span>{v.cutText}</span>}
           </p>
         </section>
@@ -197,7 +203,7 @@ function EventScreen({ code }: { code: string }) {
               <button role="tab" aria-selected={cur === "groups"} className={cur === "groups" ? "on" : ""} onClick={() => setTab("groups")}><Flag size={15} /> {isPreStart(v.status) ? "Tee times" : "Groups"}</button>
               {staffView && <button role="tab" aria-selected={cur === "manage"} className={cur === "manage" ? "on" : ""} onClick={() => setTab("manage")}><ShieldCheck size={15} /> Manage</button>}
             </div>
-            {cur === "board" && (isPreStart(v.status) && !v.boards.some((b) => b.rows.some((r) => r.thru)) ? <p className="tn-empty">The leaderboard goes live when play starts{v.cfg.startsAt ? ` (${fmtWhen(v.cfg.startsAt)})` : ""}.</p> : <TourLeaderboard v={v} myPid={myPid} />)}
+            {cur === "board" && (isPreStart(v.status) && !v.boards.some((b) => b.rows.some((r) => r.thru)) ? <p className="tn-empty">The leaderboard goes live when play starts{v.cfg.startsAt ? ` (${fmtWhen(v.cfg.startsAt)})` : ""}.</p> : <BoardSwitch v={v}><TourLeaderboard v={v} myPid={myPid} /></BoardSwitch>)}
             {cur === "groups" && <>{v.multi && <Rounds v={v} />}<Groups v={v} myPid={myPid} /></>}
             {cur === "manage" && staffView && <TourManage v={v} reload={load} />}
           </main>
@@ -208,6 +214,7 @@ function EventScreen({ code }: { code: string }) {
 }
 
 function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
+  const [openG, setOpenG] = useState<string | null>(null);
   const ungrouped = v.field.filter((f) => !f.group && f.status === "active");
   if (!v.groups.length) return (
     <section className="tn-card">
@@ -215,17 +222,34 @@ function Groups({ v, myPid }: { v: TourView; myPid: string | null }) {
       {v.field.length > 0 && <><h4 className="tn-sub">Entered ({v.field.length})</h4><ul className="tn-names">{v.field.map((f) => <li key={f.pid} className={f.pid === myPid ? "mine" : ""}>{f.name}{f.pid === myPid ? <i className="tn-you">You</i> : null}</li>)}</ul></>}
     </section>
   );
+  const canView = !isPreStart(v.status) && v.status !== "cancelled";
   return (
     <div className="tn-groups">
+      {v.start && v.start.type !== "tee" && <p className="tn-muted small tn-start-note">{v.start.summary}.{v.start.type === "shotgun" ? " A and B groups share a hole; B tees off once A has cleared it." : ""}</p>}
       {v.groups.map((g) => (
         <section key={g.group} className={"tn-grp" + (g.players.some((p) => p.pid === myPid) ? " mine" : "")} aria-label={`Group ${g.group}`}>
-          <header><b>Group {g.group}</b><span><Clock size={13} /> {g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "Time to be set"}{g.start ? ` · Hole ${g.start}` : ""}</span></header>
+          <header><b>Group {g.group}</b><span><Clock size={13} /> {g.teeTime ? fmtWhen(g.teeTime, { date: false }) : "Time to be set"}{g.start ? ` · ${startText(g.start, v)}` : ""}</span></header>
           <ul>{g.players.map((p) => <li key={p.pid}><span>{p.name}{p.pid === myPid ? <i className="tn-you">You</i> : null}</span><small>{p.checkedIn ? <span className="tn-in"><UserCheck size={13} /> In</span> : null}{(v.frozen?.format || v.cfg.format) !== "gross" ? <span>HCP {fmtHcp(p.playingHcp)}</span> : null}</small></li>)}</ul>
+          {canView && <button className="tn-link tn-grp-open" aria-expanded={openG === g.group} onClick={() => setOpenG(openG === g.group ? null : g.group)}>{openG === g.group ? "Hide card" : "View card"}</button>}
+          {canView && openG === g.group && <GroupCard v={v} group={g} myPid={myPid} />}
         </section>
       ))}
       {ungrouped.length > 0 && <p className="tn-wait">Not yet placed: {ungrouped.map((u) => u.name).join(", ")}</p>}
     </div>
   );
+}
+// "Hole 10", "Hole 4 (A)" for a shotgun start; nothing for an ordinary first-tee start.
+function startText(label: string, v: TourView): string {
+  const m = String(label).match(/^(\d+)([A-D])?$/); if (!m) return "";
+  if (!m[2] && Number(m[1]) === (v.firstHole ?? 1) && v.start?.type === "tee") return `Hole ${m[1]}`;
+  return m[2] ? `Hole ${m[1]} (${m[2]})` : `Hole ${m[1]}`;
+}
+// One line for an event played on more than one course: "Wanaki (R1) · Cedar Ridge (R2)".
+function multiCourse(v: TourView): string | null {
+  const cs = v.courses || []; if (cs.length < 2) return null;
+  const names = Array.from(new Set(cs.map((c) => c.name)));
+  if (names.length < 2) return null;
+  return names.map((n) => `${n} (${cs.filter((c) => c.name === n).map((c) => `R${c.n}`).join(", ")})`).join(" · ");
 }
 
 // ---------------------------------------------------------------- my entry (the golfer journey)
@@ -262,7 +286,7 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
     return (
       <section className="tn-card tn-me">
         <h3>Enter this tournament</h3>
-        {v.cfg.regClosesAt && <p className="tn-muted">Registration closes {fmtWhen(v.cfg.regClosesAt)}.</p>}
+        {(v.cfg.regClosesAt || v.eligibilityText) && <p className="tn-muted">{[v.eligibilityText ? `Open to: ${v.eligibilityText.charAt(0).toLowerCase()}${v.eligibilityText.slice(1)}.` : null, v.cfg.regClosesAt ? `Registration closes ${fmtWhen(v.cfg.regClosesAt)}.` : null].filter(Boolean).join(" ")}</p>}
         {!acct && !asGuest ? (
           <>
             <button className="tn-btn primary block" onClick={() => { location.hash = "#/profile"; }}><LogIn size={16} /> Sign in to enter</button>
@@ -293,7 +317,7 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
       {missedCut && !isOfficial(v.status) && <p className="tn-muted">You missed the cut after round {me.cut!.after}. Your round{me.cut!.after > 1 ? "s stay" : " stays"} in your history.</p>}
       {v.cfg.checkin === "require" && !me.checkedIn && !me.wait && me.status === "active" && !missedCut && (isLive(v.status) || isPreStart(v.status)) && <div className="tn-banner warn" role="status"><UserCheck size={16} /><span><b>Check in before you play.</b> Scores you enter are held on your phone until you're checked in for {v.multi ? `round ${v.cur}` : "the round"}.</span></div>}
       {me.status !== "active" && me.reason && <p className="tn-muted">{me.reason}</p>}
-      {me.wait ? <p className="tn-muted">If a place opens you're moved into the field automatically, in the order golfers joined.</p> : (
+      {me.wait ? <p className="tn-muted">{me.waitPos ? <><b>You're {me.waitPos === 1 ? "next" : `number ${me.waitPos}`} in line.</b> </> : null}If a place opens you're moved into the field automatically, in the order golfers joined.</p> : (
         <div className="tn-me-facts">
           {isOfficial(v.status) && row && row.thru > 0 ? <>
             <div className="hl"><span>Position</span><b>{row.posLabel || "–"}</b></div>
@@ -303,6 +327,7 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
           </> : <>
             <div><span>Tee time</span><b>{me.teeTime ? fmtWhen(me.teeTime, { date: false }) : "To be published"}</b></div>
             <div><span>Group</span><b>{me.group ? `Group ${me.group}` : "—"}</b></div>
+            {me.start && v.start && v.start.type !== "tee" && <div><span>Starting hole</span><b>{startText(me.start, v)}</b></div>}
             {v.multi && <div><span>Round</span><b>{me.round || v.cur} of {v.rounds.length}</b></div>}
             {v.cfg.format !== "gross" && <div><span>Handicap</span><b>{fmtHcp(me.playingHcp)}</b></div>}
             {row && row.thru > 0 && <div className="hl"><span>Position</span><b>{row.posLabel || "–"} <small>{fmtRelPar(row)}</small></b></div>}

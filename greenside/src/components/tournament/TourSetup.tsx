@@ -2,11 +2,12 @@
 // course + tee through the shared CoursePicker); scoring defaults to net stroke play at full handicap with card-off
 // tie-breaks, foursomes 10 minutes apart, registration open until the first tee. Everything else sits under
 // "More options". The same form edits a draft/registration event; once play starts the rules are locked.
-import { useState } from "react";
-import { MapPin, ChevronDown, Plus, Trash2, Flag, Users, Scale, CalendarDays, UserCheck } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { MapPin, ChevronDown, Plus, Trash2, Flag, Users, Scale, CalendarDays, UserCheck, Coins, LayoutTemplate } from "lucide-react";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { DEFAULT_CONFIG, publishProblems, cleanConfig, cutText, type TourConfig, type FlightBand, type CutRule } from "../../lib/tournament";
 import { Seg } from "./TourPrimitives";
+import { TEMPLATES, applyTemplate, startSummary, START_LABEL, type StartType } from "../../lib/tourFormats";
 
 const toLocal = (ms: number | null) => { if (!ms) return ""; const d = new Date(ms); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 const fromLocal = (s: string) => { if (!s) return null; const t = new Date(s).getTime(); return Number.isFinite(t) ? t : null; };
@@ -16,8 +17,8 @@ export function pickToCourse(p: CoursePick): TourConfig["course"] {
   return { id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null };
 }
 
-export default function TourSetup({ initial, locked, submitLabel, draftLabel, onSubmit, onCancel }: {
-  initial?: TourConfig; locked?: boolean; submitLabel: string; draftLabel?: string;
+export default function TourSetup({ initial, locked, submitLabel, draftLabel, onSubmit, onCancel, templates, extraStart }: {
+  initial?: TourConfig; locked?: boolean; submitLabel: string; draftLabel?: string; templates?: boolean; extraStart?: ReactNode;
   onSubmit: (cfg: TourConfig, publish: boolean) => Promise<string | null>; onCancel: () => void;
 }) {
   const [c, setC] = useState<TourConfig>(() => initial ? { ...initial } : { ...DEFAULT_CONFIG, startsAt: defaultStart(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null });
@@ -29,6 +30,9 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
   const problems = publishProblems(c);
   const course = c.course;
   const flightsOn = c.flights.length > 0;
+  const [tpl, setTpl] = useState<string | null>(null);
+  const idxStr = (n: number | null) => (n == null ? "" : n < 0 ? `+${-n}` : String(n));
+  const idxNum = (s: string) => { const t = s.trim(); if (!t) return null; const n = Number(t.replace(/^\+/, "")); return Number.isFinite(n) ? (t.startsWith("+") ? -n : n) : null; };
 
   const go = async (publish: boolean) => {
     const cfg = cleanConfig(c, DEFAULT_CONFIG);
@@ -43,6 +47,19 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
 
   return (
     <div className="tn-setup">
+      {templates && (
+        <div className="tn-tpl" role="group" aria-label="Start from">
+          <span className="tn-tpl-l"><LayoutTemplate size={15} /> Start from</span>
+          <div className="tn-tpl-row">
+            {TEMPLATES.map((t) => (
+              <button key={t.id} type="button" className={"tn-tpl-chip" + (tpl === t.id ? " on" : "")} aria-pressed={tpl === t.id} onClick={() => { setTpl(t.id); setC((x) => cleanConfig(applyTemplate(x, t.id), x)); }}>
+                <b>{t.name}</b><small>{t.blurb}</small>
+              </button>
+            ))}
+            {extraStart}
+          </div>
+        </div>
+      )}
       <div className="tn-step">
         <label className="tn-field"><span>Tournament name</span>
           <input value={c.name} onChange={(e) => set({ name: e.target.value })} placeholder="Club Championship" maxLength={80} autoComplete="off" />
@@ -66,7 +83,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
       </div>
 
       <button type="button" className="tn-more" aria-expanded={more} onClick={() => setMore(!more)}>
-        <ChevronDown size={16} className={more ? "up" : ""} /> More options <small>rounds and cut, handicaps, registration, check-in, groups, flights</small>
+        <ChevronDown size={16} className={more ? "up" : ""} /> More options <small>rounds and cut, handicaps, entry rules, check-in, starts, side games</small>
       </button>
       {more && (
         <div className="tn-step tn-adv">
@@ -91,7 +108,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
                 ))}
                 <div className="tn-field"><span>Cut</span>
                   <Seg small label="Cut" value={c.cut ? "on" : "off"} onChange={(o) => set({ cut: o === "on" ? { after: 1, mode: "top", value: 10, competition: c.format === "gross" ? "gross" : "net" } : null })} options={[{ id: "off", label: "No cut" }, { id: "on", label: "Cut" }]} />
-                  {c.cut && <CutFields cut={c.cut} rounds={c.rounds} format={c.format} onChange={(cut) => set({ cut })} />}
+                  {c.cut && <CutFields cut={c.cut} rounds={c.rounds} format={c.format} flights={c.flights.length > 0} onChange={(cut) => set({ cut })} />}
                 </div>
               </div>
             )}
@@ -129,6 +146,11 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
               <label className="tn-field"><span>Entries close</span><input type="datetime-local" value={toLocal(c.regClosesAt)} onChange={(e) => set({ regClosesAt: fromLocal(e.target.value) })} /></label>
             </div>
             <label className="tn-check"><input type="checkbox" checked={c.waitlist} onChange={(e) => set({ waitlist: e.target.checked })} /> Waitlist when the field is full</label>
+            <div className="tn-row2">
+              <label className="tn-field"><span>Lowest index</span><input inputMode="decimal" placeholder="No limit" aria-label="Lowest handicap index allowed" value={idxStr(c.eligibility.minIndex)} onChange={(e) => set({ eligibility: { ...c.eligibility, minIndex: idxNum(e.target.value) } })} /></label>
+              <label className="tn-field"><span>Highest index</span><input inputMode="decimal" placeholder="No limit" aria-label="Highest handicap index allowed" value={idxStr(c.eligibility.maxIndex)} onChange={(e) => set({ eligibility: { ...c.eligibility, maxIndex: idxNum(e.target.value) } })} /></label>
+            </div>
+            <label className="tn-check"><input type="checkbox" checked={c.eligibility.requireIndex || c.eligibility.maxIndex != null || c.eligibility.minIndex != null} disabled={c.eligibility.maxIndex != null || c.eligibility.minIndex != null} onChange={(e) => set({ eligibility: { ...c.eligibility, requireIndex: e.target.checked } })} /> A handicap index is required to enter</label>
             <label className="tn-check"><input type="checkbox" checked={c.guests} onChange={(e) => set({ guests: e.target.checked })} /> Golfers without a GS2 account can register as guests</label>
             <small className="tn-help">Closes at the first tee unless you set a time.</small>
           </fieldset>
@@ -136,11 +158,28 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
             <Seg small label="Check-in" value={c.checkin} onChange={(m) => set({ checkin: m })} options={[{ id: "off", label: "Not used" }, { id: "warn", label: "Remind" }, { id: "require", label: "Required" }]} />
             <small className="tn-help">{c.checkin === "require" ? "A golfer's scores are held on their phone until they're checked in for the round (by the pro shop, or themselves on the day)." : c.checkin === "warn" ? "Golfers are reminded to check in; scoring is never blocked." : "No check-in step."}</small>
           </fieldset>
-          <fieldset className="tn-group"><legend><Flag size={15} /> Groups and tee times</legend>
+          <fieldset className="tn-group"><legend><Flag size={15} /> Starts and groups</legend>
+            <div className="tn-field"><span>Start</span>
+              <Seg small label="Start" value={c.start.type} onChange={(t: StartType) => !locked && set({ start: { ...c.start, type: t } })} options={(["tee", "split", "shotgun"] as StartType[]).map((t) => ({ id: t, label: t === "split" ? "Two tees" : START_LABEL[t] }))} />
+            </div>
             <div className="tn-row2">
               <label className="tn-field"><span>Group size</span><select value={c.groupSize} onChange={(e) => set({ groupSize: Number(e.target.value) })}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-              <label className="tn-field"><span>Minutes apart</span><select value={c.teeInterval} onChange={(e) => set({ teeInterval: Number(e.target.value) })}>{[7, 8, 9, 10, 12, 15].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+              {c.start.type !== "shotgun" ? <label className="tn-field"><span>Minutes apart</span><select value={c.teeInterval} onChange={(e) => set({ teeInterval: Number(e.target.value) })}>{[7, 8, 9, 10, 12, 15].map((n) => <option key={n} value={n}>{n}</option>)}</select></label> : <span />}
             </div>
+            <label className="tn-check"><input type="checkbox" disabled={locked} checked={c.start.waves === 2} onChange={(e) => set({ start: { ...c.start, waves: e.target.checked ? 2 : 1 } })} /> Two waves (morning and afternoon)</label>
+            {c.start.waves === 2 && <label className="tn-field"><span>Second wave starts</span><select disabled={locked} value={c.start.waveGap} onChange={(e) => set({ start: { ...c.start, waveGap: Number(e.target.value) } })}>{[180, 240, 270, 300, 330, 360].map((m) => <option key={m} value={m}>{m / 60} hours after the first</option>)}</select></label>}
+            <small className="tn-help">{startSummary(c.start, c.groupSize, c.teeInterval)}. Pairings are drawn on the Manage screen (entry order, handicap, random or by flight).</small>
+          </fieldset>
+          <fieldset className="tn-group"><legend><Coins size={15} /> Side games and series</legend>
+            <div className="tn-field"><span>Skins</span>
+              <Seg small label="Skins" value={(c.skins ? c.skins.competition : "off") as any} onChange={(v: any) => !locked && set({ skins: v === "off" ? null : { competition: v } })} options={[{ id: "off", label: "Off" }, { id: "gross", label: "Gross" }, { id: "net", label: "Net" }] as any} />
+              <small className="tn-help">{c.skins ? `Lowest ${c.skins.competition} score on a hole wins a skin; a tie means no skin (no carry-over).` : "A field-wide skins game from the same scorecards."}</small>
+            </div>
+            <div className="tn-row2">
+              <label className="tn-field"><span>Order of merit</span><input value={c.series || ""} maxLength={60} placeholder="Not part of a series" onChange={(e) => set({ series: e.target.value || null })} /></label>
+              <label className="tn-field"><span>Playoffs for</span><select disabled={locked} value={c.prizePlaces} onChange={(e) => set({ prizePlaces: Number(e.target.value) })}>{[1, 2, 3, 5].map((n) => <option key={n} value={n}>{n === 1 ? "First place" : `Top ${n} places`}</option>)}</select></label>
+            </div>
+            <small className="tn-help">Events with the same series name add up into season standings (points by finishing position).</small>
           </fieldset>
         </div>
       )}
@@ -156,7 +195,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
   );
 }
 
-function CutFields({ cut, rounds, format, onChange }: { cut: CutRule; rounds: number; format: TourConfig["format"]; onChange: (c: CutRule) => void }) {
+function CutFields({ cut, rounds, format, flights, onChange }: { cut: CutRule; rounds: number; format: TourConfig["format"]; flights: boolean; onChange: (c: CutRule) => void }) {
   const set = (p: Partial<CutRule>) => onChange({ ...cut, ...p });
   return (
     <div className="tn-bands">
@@ -168,6 +207,7 @@ function CutFields({ cut, rounds, format, onChange }: { cut: CutRule; rounds: nu
         <label className="tn-field"><span>{cut.mode === "top" ? "Top" : "Strokes"}</span><input type="number" inputMode="numeric" min={cut.mode === "top" ? 1 : 0} max={cut.mode === "top" ? 200 : 30} value={cut.value} onChange={(e) => set({ value: Number(e.target.value) })} /></label>
         {format === "both" ? <label className="tn-field"><span>On</span><select value={cut.competition} onChange={(e) => set({ competition: e.target.value as CutRule["competition"] })}><option value="gross">Gross</option><option value="net">Net</option></select></label> : <span />}
       </div>
+      {flights && <label className="tn-check"><input type="checkbox" checked={!!cut.perFlight} onChange={(e) => set({ perFlight: e.target.checked })} /> Cut each flight separately</label>}
       <small className="tn-help">{cutText({ ...cut, competition: format === "both" ? cut.competition : format === "gross" ? "gross" : "net" })}. Golfers who miss the cut keep their round in their history.</small>
     </div>
   );

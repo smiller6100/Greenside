@@ -386,7 +386,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const didInit = useRef(false);
   useEffect(() => {
-    if (state && !didInit.current) { didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams"); }
+    if (state && !didInit.current) {
+      didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams");
+      // WS-C T3 — a tournament golfer in a split-tee / shotgun group opens on their group's starting hole (first visit).
+      const st: any = state; const myG = me ? st.players?.find((p: any) => p.id === me)?.group : null;
+      const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
+      const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
+      if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
+    }
   }, [state]);
 
   useEffect(() => {

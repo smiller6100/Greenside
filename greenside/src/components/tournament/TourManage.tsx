@@ -2,8 +2,9 @@
 // handicaps), pairings + tee times, sharing, and the audit history. Every action goes to the server, which
 // re-checks the staff role live; this screen only shows what the role allows.
 import { useState } from "react";
-import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, ListOrdered, Flag, Scissors, RefreshCw, Trophy, Timer } from "lucide-react";
-import { tourAdmin, errText, fmtWhen, type TourView, type TourEntryView } from "../../lib/tournamentApi";
+import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog } from "lucide-react";
+import { tourAdmin, errText, fmtWhen, duplicateTournament, rememberTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
+import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
 import { isPreStart, isOfficial, fmtHcp, parseIndex, HCP_SOURCE_LABEL, PLAYOFF_METHOD_LABEL, type TourConfig, type HcpSource, type Playoff } from "../../lib/tournament";
 import { TnSheet, ReasonSheet, Seg } from "./TourPrimitives";
 import TourSetup from "./TourSetup";
@@ -17,13 +18,16 @@ const ACTION_LABEL: Record<string, string> = {
   handicap: "Handicap set", "handicap-adjusted": "Handicap adjusted", "no-card": "No card", finalized: "Finalized", correction: "Correction", cancelled: "Cancelled",
   "round-complete": "Round complete", "round-started": "Round started", "round-cancelled": "Round cancelled", "round-shortened": "Round shortened", cut: "Cut made",
   playoff: "Playoff recorded", "event-shortened": "Event shortened",
+  substituted: "Substitution", "eligibility-override": "Entry rule overridden",
 };
+const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
 export default function TourManage({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
   const orgId = v.orgId || "";
   const [busy, setBusy] = useState<Busy>(null);
   const [msg, setMsg] = useState("");
-  const [sheet, setSheet] = useState<null | { kind: "suspend" | "cancel" | "finalize" | "edit" | "add" | "golfer" | "cancelRound" | "shortenRound" | "shortEvent" | "playoff"; entry?: TourEntryView }>(null);
+  const [sheet, setSheet] = useState<null | { kind: "suspend" | "cancel" | "finalize" | "edit" | "add" | "golfer" | "cancelRound" | "shortenRound" | "shortEvent" | "playoff" | "duplicate" | "admit"; entry?: TourEntryView; pid?: string; name?: string }>(null);
+  const [pairing, setPairing] = useState<PairingMode>("registration");
   const [settleAction, setSettleAction] = useState<"finalize" | "completeRound">("finalize");
   const [unsettled, setUnsettled] = useState<{ pid: string; name: string; missing: number[] }[] | null>(null);
   const [copied, setCopied] = useState(false);
@@ -35,6 +39,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     setBusy(key); setMsg("");
     const r = await tourAdmin(orgId, v.code, body);
     setBusy(null);
+    if (!r.ok && body.action === "promote" && !body.reason && (r.error === "full-needs-reason" || r.error === "fifo")) { const w = (v.waitlist || []).find((x) => x.pid === body.pid); setSheet({ kind: "admit", pid: String(body.pid), name: w?.name || "" }); return null; }
     if (!r.ok) {
       if (r.error === "unsettled") { setUnsettled(r.unsettled || []); setSettleAction(body.action === "completeRound" ? "completeRound" : "finalize"); setSheet({ kind: "finalize" }); return null; }
       const m = r.error === "incomplete" ? (r.problems || []).join(" · ") : errText(r.error);
@@ -54,6 +59,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
   const cr = v.rounds?.[v.cur - 1];
   const pending = (v.rounds || []).filter((x) => x.pending);
   const cands = v.playoffCandidates || [];
+  const openTies = cands.filter((c) => !v.playoffs.some((p) => p.competition === c.competition && (p.flight ?? null) === c.flight && (p.pos || 1) === (c.pos || 1)));
   const step = (() => {
     const B = (label: string, icon: JSX.Element, onClick: () => void, cls = "primary", key?: string) => <button key={label} className={"tn-btn " + cls} disabled={!can || !!busy} onClick={onClick}>{icon}{busy === key ? "Working…" : label}</button>;
     switch (v.status) {
@@ -80,8 +86,8 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       case "suspended": return { title: v.multi ? `Round ${v.cur} suspended` : "Play suspended", body: `${v.suspended?.reason || ""} — scoring is paused for everyone until you resume. Scores entered meanwhile wait on golfers' phones.`, acts: [B("Resume play", <Play size={16} />, () => act({ action: "resume" }), "primary", "resume"),
         v.multi && v.cur < v.rounds.length ? B(`Complete round ${v.cur}`, <Flag size={16} />, () => act({ action: "completeRound" }), "ghost", "completeRound") : B("Finalize results", <CheckCircle2 size={16} />, () => act({ action: "finalize" }), "ghost", "finalize"),
         B("Count fewer holes", <Timer size={16} />, () => setSheet({ kind: "shortenRound" }), "ghost"), ...(v.multi ? [B("Cancel this round", <CircleSlash size={16} />, () => setSheet({ kind: "cancelRound" }), "ghost")] : [])] };
-      case "finalized": case "corrected": return { title: v.status === "corrected" ? `Official — corrected (v${v.official?.version})` : "Official results published", body: "Results are locked. Corrections need a reason, publish a new official version and are kept in the history.", acts: [] };
-      case "cancelled": return { title: "Cancelled", body: v.cancelled?.reason || "", acts: [] };
+      case "finalized": case "corrected": return { title: v.status === "corrected" ? `Official — corrected (v${v.official?.version})` : "Official results published", body: "Results are locked. Corrections need a reason, publish a new official version and are kept in the history.", acts: [B("Run it again", <Repeat size={16} />, () => setSheet({ kind: "duplicate" }), "ghost")] };
+      case "cancelled": return { title: "Cancelled", body: v.cancelled?.reason || "", acts: [B("Reschedule as a new event", <Repeat size={16} />, () => setSheet({ kind: "duplicate" }), "ghost")] };
     }
   })();
 
@@ -93,7 +99,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
         {step.acts.length > 0 && <div className="tn-acts">{step.acts}</div>}
         {msg && <p className="tn-err" role="alert">{msg}</p>}
         {pending.length > 0 && <p className="tn-err" role="status">Round {pending.map((x) => x.n).join(", ")} hasn't received the latest changes yet. <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> Retry now</button></p>}
-        {can && cands.length > 0 && !v.playoffs.some((p) => cands.some((c) => c.competition === p.competition && c.flight === p.flight)) && <p className="tn-muted"><Trophy size={14} /> Tie for first{cands.length > 1 ? " on more than one board" : ""}. <button className="tn-link" onClick={() => setSheet({ kind: "playoff" })}>Record a playoff result</button></p>}
+        {can && openTies.length > 0 && <p className="tn-muted"><Trophy size={14} /> Tie for {openTies.map((c) => ord(c.pos || 1)).filter((x, i, a) => a.indexOf(x) === i).join(" and ")}{openTies.length > 1 ? " across boards" : ""}. <button className="tn-link" onClick={() => setSheet({ kind: "playoff" })}>Record a playoff result</button></p>}
         {(v.officialLog?.length || 0) > 0 && <p className="tn-muted small">Official versions: {v.officialLog.map((x) => `v${x.version} ${x.kind}${x.reason ? ` (${x.reason})` : ""}`).join(" · ")}</p>}
       </section>
 
@@ -103,9 +109,11 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
         </div>
         {pre && can && active.length > 1 && (
           <div className="tn-draw">
-            <span>Groups of {v.cfg.groupSize}, {v.cfg.teeInterval} min apart from {fmtWhen(v.cfg.startsAt, { date: false })}</span>
-            <button className="tn-btn ghost sm" disabled={!!busy} onClick={() => act({ action: "drawGroups", order: "registration" })}><Shuffle size={15} /> {grouped ? "Redraw" : "Draw groups"}</button>
-            <button className="tn-btn ghost sm" disabled={!!busy} onClick={() => act({ action: "drawGroups", order: "handicap" })}><ListOrdered size={15} /> By handicap</button>
+            <span>{v.start?.summary || `Groups of ${v.cfg.groupSize}, ${v.cfg.teeInterval} min apart`}{v.start?.type === "shotgun" ? ` at ${fmtWhen(v.cfg.startsAt, { date: false })}` : ` from ${fmtWhen(v.cfg.startsAt, { date: false })}`}</span>
+            <div className="tn-draw-row">
+              <select aria-label="Pairings" value={pairing} onChange={(e) => setPairing(e.target.value as PairingMode)}>{(Object.keys(PAIRING_LABEL) as PairingMode[]).filter((m) => m !== "flight" || v.cfg.flights.length > 0).map((m) => <option key={m} value={m}>{PAIRING_LABEL[m]}</option>)}</select>
+              <button className="tn-btn ghost sm" disabled={!!busy} onClick={() => act({ action: "drawGroups", order: pairing }, "drawGroups")}><Shuffle size={15} /> {busy === "drawGroups" ? "Drawing…" : grouped ? "Redraw" : "Draw groups"}</button>
+            </div>
           </div>
         )}
         {active.length === 0 ? <p className="tn-empty">No entries yet.</p> : (
@@ -124,7 +132,15 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
             ))}
           </ul>
         )}
-        {waiting.length > 0 && !official && <p className="tn-wait">Waitlist (first in line first): {waiting.map((w) => w.name).join(", ")}</p>}
+        {waiting.length > 0 && !official && (
+          <div className="tn-waitlist tn-wait">
+            <h4 className="tn-sub">Waitlist <small>first in line first</small></h4>
+            <ol>{(v.waitlist || waiting.map((w, i) => ({ pid: w.pid, name: w.name, pos: i + 1, hcpIndex: w.hcpIndex }))).map((w) => (
+              <li key={w.pid}><span className="tn-wl-pos">{w.pos}</span><span className="tn-wl-name">{w.name}{w.hcpIndex != null ? <small>Index {fmtHcp(w.hcpIndex)}</small> : null}</span>
+                {can && v.status !== "cancelled" && <button className="tn-btn ghost sm" disabled={!!busy} onClick={() => act({ action: "promote", pid: w.pid }, "promote:" + w.pid)}><ArrowUpToLine size={14} /> Admit</button>}</li>
+            ))}</ol>
+          </div>
+        )}
       </section>
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
@@ -144,7 +160,10 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       </section>
 
       {can && !official && v.status !== "cancelled" && (
-        <button className="tn-link danger" onClick={() => setSheet({ kind: "cancel" })}><CircleSlash size={15} /> Cancel this tournament</button>
+        <div className="tn-foot-acts">
+          <button className="tn-link" onClick={() => setSheet({ kind: "duplicate" })}><Repeat size={15} /> Duplicate for another date</button>
+          <button className="tn-link danger" onClick={() => setSheet({ kind: "cancel" })}><CircleSlash size={15} /> Cancel this tournament</button>
+        </div>
       )}
 
       {sheet?.kind === "suspend" && <ReasonSheet title="Suspend play" intro="Scoring pauses for every group until you resume. Golfers see the reason." confirm="Suspend play" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "suspend", reason })} />}
@@ -169,7 +188,9 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
             onSubmit={async (cfg: TourConfig) => { const patch: any = { ...cfg }; if (!pre) for (const k of ["course", "format", "allowance", "maxHcp", "flights", "tieBreak", "rounds", "cut", "laterRounds"]) delete patch[k]; const e = await act({ action: "config", patch }, "config"); if (!e) setSheet(null); return e; }} />
         </TnSheet>
       )}
-      {sheet?.kind === "add" && <AddGolferSheet onClose={() => setSheet(null)} onAdd={(name, idx) => act({ action: "addPlayer", name, hcpIndex: idx, opId: "ui:" + Math.random().toString(36).slice(2) }, "add")} />}
+      {sheet?.kind === "add" && <AddGolferSheet rules={v.eligibilityText || null} onClose={() => setSheet(null)} onAdd={(name, idx, reason) => act({ action: "addPlayer", name, hcpIndex: idx, opId: "ui:" + Math.random().toString(36).slice(2), ...(reason ? { override: true, reason } : {}) }, "add")} />}
+      {sheet?.kind === "admit" && sheet.pid && <ReasonSheet title={`Admit ${sheet.name}`} intro={(v.waitlist || []).find((w) => w.pid === sheet.pid)?.pos === 1 ? `The field is full. Admitting ${sheet.name} raises the limit by one; nobody already in loses a place.` : `Golfers ahead of ${sheet.name} on the waitlist keep their place in line. If the field is full the limit rises by one.`} confirm="Admit to the field" onClose={() => setSheet(null)} onSubmit={(reason) => act({ action: "promote", pid: sheet.pid, reason })} />}
+      {sheet?.kind === "duplicate" && <DuplicateSheet v={v} onClose={() => setSheet(null)} />}
       {sheet?.kind === "golfer" && sheet.entry && <GolferSheet v={v} e={sheet.entry} act={act} onClose={() => setSheet(null)} />}
     </div>
   );
@@ -185,36 +206,85 @@ function auditDetail(a: { action: string; detail: any }): string {
     case "suspended": case "cancelled": return d.reason || "";
     case "started": return `${d.field} golfers · ${d.course || ""}${d.tee ? ` (${d.tee})` : ""} · ${d.method === "whs" ? "WHS course handicaps" : "index handicaps"} at ${d.allowance}%`;
     case "finalized": return `Official v${d.version}${d.nc ? ` · ${d.nc} no card` : ""}`;
-    case "groups-drawn": return `${d.groups} groups by ${d.order}`;
+    case "groups-drawn": return `${d.groups} groups · ${(PAIRING_LABEL as any)[d.order] || d.order}${d.seed ? ` (seed ${d.seed})` : ""}${d.start && d.start !== "tee" ? ` · ${d.start === "shotgun" ? "shotgun" : "two tees"}` : ""}`;
     case "cut": return `${d.rule || ""} · ${d.made} made, ${d.missed} missed`;
     case "round-started": return `Round ${d.round} · ${d.field} golfers · ${d.course || ""}${d.tee ? ` (${d.tee})` : ""}`;
     case "round-complete": return `Round ${d.round}`;
     case "round-cancelled": case "round-shortened": return `Round ${d.round}${d.holes ? ` over ${d.holes} holes` : ""} — ${d.reason || ""}`;
-    case "playoff": return `${d.winner} won (${(d.order || []).join(", ")})`;
+    case "playoff": return `${d.pos > 1 ? `For ${ord(d.pos)}: ` : ""}${d.winner} won (${(d.order || []).join(", ")})`;
     case "event-shortened": return `Result over ${d.rounds} round${d.rounds === 1 ? "" : "s"} — ${d.reason || ""}`;
     case "moved": return `${who} → group ${d.group}`;
+    case "substituted": return `${d.out} → ${d.in}${d.group ? ` (group ${d.group})` : ""} — ${d.reason || ""}`;
+    case "eligibility-override": return `${who} (${String(d.problem || "").replace(/-/g, " ")}) — ${d.reason || ""}`;
+    case "promoted": return `${who}${d.manual ? " by the committee" : ""}${d.capacity ? ` · limit now ${d.capacity}` : ""}${d.reason ? ` — ${d.reason}` : ""}`;
     case "handicap": case "handicap-adjusted": return `${who}${d.reason ? ` — ${d.reason}` : ""}`;
     default: return who;
   }
 }
 
-function AddGolferSheet({ onClose, onAdd }: { onClose: () => void; onAdd: (name: string, idx: number | null) => Promise<string | null> }) {
+function AddGolferSheet({ onClose, onAdd, rules }: { onClose: () => void; onAdd: (name: string, idx: number | null, reason?: string) => Promise<string | null>; rules: string | null }) {
   const [name, setName] = useState(""); const [idx, setIdx] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [outside, setOutside] = useState(false); const [reason, setReason] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    const e = await onAdd(name.trim(), parseIndex(idx), outside ? reason.trim() : undefined);
+    setBusy(false);
+    if (!e) { onClose(); return; }
+    if (/limit|needs a handicap index/.test(e) && !outside) { setOutside(true); setErr(""); return; }
+    setErr(e);
+  };
   return (
     <TnSheet title="Add a golfer" onClose={onClose}>
-      <p className="tn-sheet-intro">For golfers registering at the desk. They play on their group's card; to score on their own phone they register with the code instead.</p>
+      <p className="tn-sheet-intro">For golfers registering at the desk. They play on their group's card; to score on their own phone they register with the code instead.{rules ? ` Entry rules: ${rules}.` : ""}</p>
       <label className="tn-field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} /></label>
-      <label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(e) => setIdx(e.target.value)} placeholder="Optional" /></label>
+      <label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(e) => { setIdx(e.target.value); setOutside(false); }} placeholder={rules ? "Required" : "Optional"} /></label>
+      {outside && <>
+        <p className="tn-err" role="alert">Outside this event's entry rules{rules ? ` (${rules})` : ""}. The committee can add them anyway — the reason goes in the event history.</p>
+        <label className="tn-field"><span>Reason</span><input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Club captain's guest" /></label>
+      </>}
       {err && <p className="tn-err" role="alert">{err}</p>}
       <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={onClose}>Back</button>
-        <button className="tn-btn primary" disabled={busy || name.trim().length < 2} onClick={async () => { setBusy(true); const e = await onAdd(name.trim(), idx.trim() === "" ? null : Number(idx)); setBusy(false); if (e) setErr(e); else onClose(); }}>Add golfer</button></div>
+        <button className="tn-btn primary" disabled={busy || name.trim().length < 2 || (outside && !reason.trim())} onClick={go}>{outside ? "Add anyway" : "Add golfer"}</button></div>
     </TnSheet>
   );
 }
 
+// T3 — a golfer who can't play is replaced by another golfer in the same group and tee time (reason recorded).
+function SubSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; act: (b: Record<string, unknown>, k?: string) => Promise<string | null>; onClose: () => void }) {
+  const [name, setName] = useState(""); const [idx, setIdx] = useState(""); const [outside, setOutside] = useState(false);
+  return <ReasonSheet title={`Substitute for ${e.name}`} intro={`The new golfer takes ${e.name}'s place${e.group ? ` in group ${e.group}` : ""} and tee time. ${isPreStart(v.status) ? "" : "Allowed until they have a score. "}${e.name} leaves the field; their groupmates keep the card.`} confirm="Make the substitution" onClose={onClose}
+    onSubmit={async (reason) => { const r = await act({ action: "substitute", pid: e.pid, name: name.trim(), hcpIndex: parseIndex(idx), reason, opId: "sub:" + Math.random().toString(36).slice(2), ...(outside ? { override: true } : {}) }); if (r && /limit|needs a handicap index/.test(r) && !outside) { setOutside(true); return "Outside the entry rules. Confirm again to substitute anyway (recorded with your reason)."; } return r; }}>
+    <label className="tn-field"><span>Incoming golfer</span><input value={name} maxLength={40} onChange={(x) => setName(x.target.value)} /></label>
+    <label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(x) => { setIdx(x.target.value); setOutside(false); }} placeholder="e.g. 12.4" /></label>
+  </ReasonSheet>;
+}
+
+// T3 — run it again: same club, course, rules, rounds and series on a new date (entries never carry over).
+function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
+  const next = (() => { const d = v.cfg.startsAt ? new Date(v.cfg.startsAt) : new Date(); const n = new Date(Math.max(Date.now(), d.getTime())); n.setDate(n.getDate() + 7); n.setHours(d.getHours(), d.getMinutes(), 0, 0); return n.getTime(); })();
+  const toLocal = (ms: number) => { const d = new Date(ms); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const [name, setName] = useState(v.cfg.name); const [when, setWhen] = useState(toLocal(next)); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    const at = new Date(when).getTime(); if (!Number.isFinite(at)) { setErr("Choose a date and first tee time."); return; }
+    setBusy(true); setErr("");
+    const r = await duplicateTournament(v.orgId || "", v.code, { name: name.trim(), startsAt: at });
+    setBusy(false);
+    if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
+    rememberTournament({ code: r.code, name: name.trim(), startsAt: at });
+    onClose(); location.hash = `#/t/${r.code}`;
+  };
+  return <TnSheet title="Run it again" onClose={onClose}>
+    <p className="tn-sheet-intro">A new draft with the same course, rules, rounds{v.cfg.flights.length ? ", flights" : ""}{v.series ? " and series" : ""}. Every round keeps its spacing from round 1. Entries, groups and results don't carry over.</p>
+    <label className="tn-field"><span>Name</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
+    <label className="tn-field"><span>Date and first tee time</span><input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+    {err && <p className="tn-err" role="alert">{err}</p>}
+    <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={onClose}>Back</button><button className="tn-btn primary" disabled={busy || !name.trim()} onClick={go}>{busy ? "Creating…" : "Create draft"}</button></div>
+  </TnSheet>;
+}
+
 function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; act: (b: Record<string, unknown>, k?: string) => Promise<string | null>; onClose: () => void }) {
   const pre = isPreStart(v.status), official = isOfficial(v.status);
-  const [mode, setMode] = useState<"menu" | "status" | "penalty" | "hcp" | "correct" | "move">("menu");
+  const [mode, setMode] = useState<"menu" | "status" | "penalty" | "hcp" | "correct" | "move" | "sub">("menu");
   const [status, setStatus] = useState<"active" | "wd" | "dq" | "nc">(e.status === "active" ? "wd" : "active");
   const [strokes, setStrokes] = useState("2"); const [hole, setHole] = useState(""); const [idx, setIdx] = useState(e.hcpIndex == null ? "" : String(e.hcpIndex)); const [grp, setGrp] = useState(e.group || "1");
   const [rnd, setRnd] = useState(String(v.cur || 1));
@@ -239,6 +309,7 @@ function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; ac
     return <ReasonSheet title={`Adjust handicap — ${e.name}`} intro="Handicaps were locked at the start. This adjustment is recorded with your reason." confirm="Adjust" onClose={onClose} onSubmit={(reason) => act({ action: "setHcp", pid: e.pid, hcpIndex: parseIndex(idx), reason }).then(done)}>
       <label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(x) => setIdx(x.target.value)} /></label></ReasonSheet>;
   }
+  if (mode === "sub") return <SubSheet v={v} e={e} act={act} onClose={onClose} />;
   if (mode === "move") return <TnSheet title={`Move ${e.name}`} onClose={onClose}>
     <label className="tn-field"><span>Group</span><select value={grp} onChange={(x) => setGrp(x.target.value)}>{Array.from({ length: groups + 1 }, (_, i) => String(i + 1)).map((g) => <option key={g} value={g}>Group {g}{Number(g) > groups ? " (new)" : ""}</option>)}</select></label>
     <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={onClose}>Back</button><button className="tn-btn primary" onClick={() => act({ action: "move", pid: e.pid, group: grp }).then(done)}>Move</button></div></TnSheet>;
@@ -249,6 +320,7 @@ function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; ac
       <div className="tn-menu">
         {!official && <button onClick={() => setMode("hcp")}><Pencil size={16} /> {pre ? "Set handicap index" : "Adjust handicap"}</button>}
         {!official && <button onClick={() => setMode("move")}><Shuffle size={16} /> Move to another group</button>}
+        {e.status === "active" && !official && (pre || (v.cur === 1 && (v.rounds?.[0]?.status === "live" || v.rounds?.[0]?.status === "suspended") && !(e.thru))) && <button onClick={() => setMode("sub")}><UserRoundCog size={16} /> Substitute another golfer</button>}
         {!pre && <button onClick={() => setMode("penalty")}><ShieldAlert size={16} /> Add penalty strokes</button>}
         {!pre && <button onClick={() => setMode("status")}><CircleSlash size={16} /> {e.status === "active" ? "Withdraw / disqualify / no card" : "Change status"}</button>}
         {official && <button onClick={() => setMode("correct")}><Pencil size={16} /> Correct a score</button>}
@@ -277,9 +349,10 @@ function PlayoffSheet({ v, onClose, act }: { v: TourView; onClose: () => void; a
   if (!c) return null;
   const order = [winner, ...c.pids.filter((p) => p !== winner)];
   const official = isOfficial(v.status);
-  const submit = (reason: string) => act({ action: "playoff", competition: c.competition, flight: c.flight, order, method, detail, reason });
-  return <ReasonSheet title="Record a playoff" intro={`${c.pids.map(name).join(", ")} tied for first (${c.competition}${c.flight ? `, ${c.flight}` : ""}). The winner goes first on the ${official ? "official board as a new official version" : "board when results are finalized"}; the others share second.`} confirm="Record result" onClose={onClose} onSubmit={submit}>
-    {cands.length > 1 && <label className="tn-field"><span>Board</span><select value={ix} onChange={(e) => { setIx(Number(e.target.value)); setWinner(cands[Number(e.target.value)].pids[0]); }}>{cands.map((x, i) => <option key={i} value={i}>{x.competition}{x.flight ? ` · ${x.flight}` : ""}</option>)}</select></label>}
+  const submit = (reason: string) => act({ action: "playoff", competition: c.competition, flight: c.flight, pos: c.pos || 1, order, method, detail, reason });
+  const pos = c.pos || 1;
+  return <ReasonSheet title="Record a playoff" intro={`${c.pids.map(name).join(", ")} tied for ${ord(pos)} (${c.competition}${c.flight ? `, ${c.flight}` : ""}). The winner takes ${ord(pos)} on the ${official ? "official board as a new official version" : "board when results are finalized"}; the others share ${ord(pos + 1)}.`} confirm="Record result" onClose={onClose} onSubmit={submit}>
+    {cands.length > 1 && <label className="tn-field"><span>Tie</span><select value={ix} onChange={(e) => { setIx(Number(e.target.value)); setWinner(cands[Number(e.target.value)].pids[0]); }}>{cands.map((x, i) => <option key={i} value={i}>{ord(x.pos || 1)} · {x.competition}{x.flight ? ` · ${x.flight}` : ""}</option>)}</select></label>}
     <label className="tn-field"><span>Winner</span><select value={winner} onChange={(e) => setWinner(e.target.value)}>{c.pids.map((p) => <option key={p} value={p}>{name(p)}</option>)}</select></label>
     <label className="tn-field"><span>How it was decided</span><select value={method} onChange={(e) => setMethod(e.target.value as Playoff["method"])}>{(Object.keys(PLAYOFF_METHOD_LABEL) as Playoff["method"][]).map((m) => <option key={m} value={m}>{PLAYOFF_METHOD_LABEL[m]}</option>)}</select></label>
     <label className="tn-field"><span>Detail</span><input value={detail} maxLength={200} onChange={(e) => setDetail(e.target.value)} placeholder="e.g. won with a par on the 2nd extra hole (18)" /></label>

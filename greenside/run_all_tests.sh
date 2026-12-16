@@ -25,6 +25,7 @@ npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle
 npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
 npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bundle.mjs >/dev/null 2>&1 && echo "  tourcore_bundle ok"
 npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
+npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -130,6 +131,9 @@ run "Integrity2 league (DO, adv.)"  "node" worker/integrity2_league_test.mjs
 run "T1 tournament rules (pure)"    "node" worker/t1_tournament_core_test.mjs
 run "T0 tournaments (full worker)"  "node" worker/t0_tournament_test.mjs
 run "T2 tournaments multi-round"    "node" worker/t2_tournament_multiround_test.mjs
+run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
+run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
+run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

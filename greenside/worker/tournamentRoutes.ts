@@ -14,6 +14,7 @@
 import type { Env } from "./GolfRound";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
+import { duplicateSource, seriesStandingsFor } from "./tourSeries";
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -21,7 +22,7 @@ type Deps = {
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n"] as const;
+const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos"] as const;
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
 
@@ -63,7 +64,10 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     if (!meta.ok || !meta.role) return J({ ok: false, error: "not-a-member" }, 403);
     if (!can(meta.role, "manageEvents")) return J({ ok: false, error: "forbidden" }, 403);
     const b = await request.json<any>().catch(() => ({}));
-    const cfg = b && typeof b.cfg === "object" ? b.cfg : {};
+    let cfg = b && typeof b.cfg === "object" ? b.cfg : {};
+    // WS-C T3 — duplicate an existing event of THIS club (same env): its rules, course and rounds, on a new date.
+    const from = b && b.from ? String(b.from).toUpperCase().slice(0, 12) : "";
+    if (from) { const d = await duplicateSource(env, from, orgId, meta.env, cfg); if (!d.ok) return J({ ok: false, error: d.error }, d.status); cfg = d.cfg; }
     const name = String(cfg.name || "Tournament").slice(0, 80);
     const c = cfg.course && Array.isArray(cfg.course.holeNums) ? cfg.course : null;
     const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : undefined;
@@ -75,7 +79,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code, name }) })).json().catch(() => ({}));
     if (!ea.ok) return J({ ok: false, error: ea.error || "index-failed" }, 409);
     if (cfg.startsAt) await orgStub(orgId).fetch("https://do/event-schedule", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ code, startsAt: cfg.startsAt, tz: cfg.tz || "" }) }).catch(() => {});
-    const init: any = await (await tour(code, "create", { orgId, actorId: a.id, cfg })).json();
+    const init: any = await (await tour(code, "create", { orgId, actorId: a.id, cfg, ...(from ? { from } : {}) })).json();
     if (!init.ok) return J({ ok: false, error: init.error || "init-failed" }, 500);
     return J({ ok: true, code, env: meta.env, status: init.status });
   }
@@ -102,7 +106,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
   }
 
   // ---- golfer / public ----
-  const mPub = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})(\/(register|play|self))?$/);
+  const mPub = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})(\/(register|play|self|series))?$/);
   if (!mPub) return null;
   if (!enabled()) return J({ ok: false, error: "not-enabled" }, 503);
   let code = mPub[1].toUpperCase(); const op = mPub[3] || "";
@@ -129,6 +133,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     }
     return J(r, r.ok ? 200 : 400);
   }
+  if (op === "series" && request.method === "GET") return J(await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")));
   if (op && request.method === "POST") {
     if ((await rateLimited(env, [{ key: "tour:code:" + code, windowMs: 900000, max: 3000 }], { required: true })).limited) return J({ ok: false, error: "rate-limited" }, 429);
     const b = await request.json<any>().catch(() => ({}));
