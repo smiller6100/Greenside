@@ -1,6 +1,6 @@
 # Tournaments — Workstream C (T3 onward): notes
 
-Status: **committed in worktree <SHA>, not merged/deployed.** Tournaments remain test-environment gated
+Status: **committed in worktree 3cf35e0, not merged/deployed.** Tournaments remain test-environment gated
 (GSS Test Golf Club isolation unchanged). No new Durable Object classes, no migrations, no paid services.
 
 ## Architecture (unchanged shape, additive modules)
