@@ -4808,3 +4808,18 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupset-line b { color: var(--ink); }
 .cupset-wait { display: block; margin-top: 2px; }
 /* WS-CUPSTATS end */
+/* P0-CUP — app-level "Ryder Cup changes not saved yet" (Home + Ryder Cup home); one row per Cup + match */
+.cupops-ind { margin: 10px 22px 0; padding: 10px 12px 4px; border-radius: 13px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: var(--elev-1); }
+.frame.home > .cupops-ind { width: calc(100% - 44px); box-sizing: border-box; margin-bottom: 8px; }
+.cupops-ind.attn { border-color: color-mix(in srgb, var(--over) 45%, var(--line)); }
+.cupops-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; color: var(--ink); margin-bottom: 4px; }
+.cupops-h svg { color: var(--pine); flex: none; }
+.cupops-ind.attn .cupops-h svg { color: color-mix(in srgb, var(--over) 72%, var(--ink)); }
+.cupops-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 2px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cupops-row:active { opacity: .75; }
+.cupops-row > svg { color: var(--mut); flex: none; }
+.cupops-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cupops-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cupops-txt em { font-style: normal; font-size: 12.5px; color: var(--mut); }
+.cupops-other { margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
+/* P0-CUP end */

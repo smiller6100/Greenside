@@ -96,6 +96,7 @@ run "cup roster security (Ryder)"  "node" worker/cup_roster_security_test.mjs
 run "cup seat security 2 (Ryder)" "node" worker/cup_seat_security2_test.mjs
 run "cup commissioner security (WS-B)" "node" worker/cup_commish_security_test.mjs
 run "A1 score-op integrity (Cup+Round)" "node" worker/a1_score_ops_test.mjs
+run "P0-CUP Cup op recovery (rev gate)" "node" worker/p0cup_ops_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
 run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs

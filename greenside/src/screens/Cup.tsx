@@ -19,6 +19,7 @@ import ScoreEditor, { type OpState, type EditorIssue } from "../components/Score
 import { useCupOps, cupRejectText, cupCellKey } from "../lib/cupOps";
 import { statIssueOf } from "../lib/statValidity";                          // WS-SV
 import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";  // WS-SV
+import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
@@ -141,6 +142,7 @@ function CupHome() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Ryder Cup</h2><span /></header>
+      <CupOpsIndicator />{/* P0-CUP */}
       <div className="panel">
         <button className="primary" onClick={() => setCreating(true)}><Trophy size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Create a new Cup</button>
         <div className="pf-coderow" style={{ marginTop: 10 }}>
@@ -295,7 +297,9 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
 function CupBoard({ code }: { code: string }) {
   const [state, setState] = useState<any>(null);
   const [view, setView] = useState<"board" | "setup">("board"); // the hub IS the landing view for everyone
-  const [matchId, setMatchId] = useState<string | null>(null);
+  // P0-CUP — the app-level "unsaved Cup changes" indicator deep-links to a match: #/cup/<CODE>?match=<id>.
+  const [deepMatch] = useState<string | null>(() => { const m = location.hash.match(/[?&]match=([A-Za-z0-9_-]{1,40})/); return m ? m[1] : null; });
+  const [matchId, setMatchId] = useState<string | null>(deepMatch);
   const [copied, setCopied] = useState(false);
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   const wsRef = useRef<WebSocket | null>(null);
@@ -353,7 +357,8 @@ function CupBoard({ code }: { code: string }) {
     }).catch(() => { if (alive) setInviteState("valid"); });
     return () => { alive = false; };
   }, [code, invite]);
-  const [openTab, setOpenTab] = useState<"map" | "scorecard" | null>(null);
+  const [openTab, setOpenTab] = useState<"map" | "scorecard" | null>(deepMatch ? "scorecard" : null);
+  useEffect(() => { if (deepMatch) { try { history.replaceState(null, "", location.pathname + location.search + "#/cup/" + code); } catch { /* */ } } }, []);
   const openMatch = (id: string) => { setOpenTab(null); setMatchId(id); };
   const openCard = (id: string) => { setOpenTab("scorecard"); setMatchId(id); };
 
@@ -437,7 +442,15 @@ function CupBoard({ code }: { code: string }) {
   meIdRef.current = meId.current; // mirror for the socket onopen claim
   // A1 — Cup score/stat changes go through the SHARED durable outbox (lib/cupOps): persisted first, replayed in
   // order on every reconnect once this device holds its seat credential (or the commissioner token).
-  const ops = useCupOps(code, meId.current, send, () => { const ws = wsRef.current; return !!ws && ws.readyState === WebSocket.OPEN && (!!token.current || !!ptoken.current); });
+  // P0-CUP — ops go out VERBATIM (the core transport adds the credentials it has just re-verified against the op's
+  // own context); `basis` is the match revision this device is looking at.
+  const sendRaw = (obj: any): boolean => { const ws = wsRef.current; if (!ws || ws.readyState !== WebSocket.OPEN) return false; try { ws.send(JSON.stringify(obj)); return true; } catch { return false; } };
+  const stateRef = useRef<any>(null); stateRef.current = state;
+  const ops = useCupOps(code, meId.current, sendRaw, () => { const ws = wsRef.current; return !!ws && ws.readyState === WebSocket.OPEN; }, {
+    rev: (mid) => Number(stateRef.current?.matches?.find((m: any) => m.id === mid)?.rev) || 0,
+    cupName: () => stateRef.current?.name || "",
+    label: (mid) => { const s = stateRef.current; const m = s?.matches?.find((x: any) => x.id === mid); if (!m) return ""; const nm = (ids: string[]) => ids.map((i) => (s.roster.find((r: any) => r.id === i)?.name || "").split(" ")[0]).filter(Boolean).join(" & "); return `${nm(m.sideA)} v ${nm(m.sideB)}`; },
+  });
   opsRef.current = ops;
   const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
   useEffect(() => { if (mePlayer && invite) { try { localStorage.removeItem("gs:cup:" + code + ":invite"); } catch { /* */ } } }, [!!mePlayer, invite, code]);

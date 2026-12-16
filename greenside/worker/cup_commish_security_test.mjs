@@ -81,7 +81,9 @@ ok((await score(ann.s, ann.tok, "g_ann_7f3k2p9q", 0, 4, "a0"))?.ok === true, "se
 A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r1" }); await sleep(150);
 const code1 = admin.last("seatRotated")?.code;
 ok(admin.last("seatRotated")?.wasLinked === true && !!code1, "commissioner rotates Ann's seat (lost phone)");
-ok((await score(ann.s, ann.tok, "g_ann_7f3k2p9q", 1, 4, "a1"))?.reason === "not-authorized", "the lost phone is cut off IMMEDIATELY (before anyone redeems the code)");
+// P0-CUP: the refusal for a rotated-out credential is now the specific "credential-revoked" (was the generic
+// "not-authorized") so the golfer's queued op can say why and be recovered; the security outcome is unchanged.
+ok((await score(ann.s, ann.tok, "g_ann_7f3k2p9q", 1, 4, "a1"))?.reason === "credential-revoked", "the lost phone is cut off IMMEDIATELY (before anyone redeems the code)");
 ann.s.send({ type: "join", id: "g_ann_7f3k2p9q", name: "Ann", invite: INV, nonce: "nonce_ann_abcdefghijklmnop" }); await sleep(150);
 ok(!ann.s.msgs.filter((m) => m.type === "youare").some((m) => m.token !== ann.tok), "…and its join nonce can't fetch the new credential");
 A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r2" }); await sleep(150);
