@@ -25,6 +25,7 @@ npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle
 npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
 npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bundle.mjs >/dev/null 2>&1 && echo "  tourcore_bundle ok"
 npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
+npx esbuild worker/_t5_entry.ts      --bundle --format=esm --outfile=t5formats_bundle.mjs >/dev/null 2>&1 && echo "  t5formats_bundle ok"   # WS-T5
 npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bundle.mjs >/dev/null 2>&1 && echo "  pstats_bundle ok"
 npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
 
@@ -149,6 +150,8 @@ run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
 run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
 run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
+run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs          # WS-T5
+run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

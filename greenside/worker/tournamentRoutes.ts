@@ -15,6 +15,7 @@ import type { Env } from "./GolfRound";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
+import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator link, clubhouse display, consent
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -22,7 +23,7 @@ type Deps = {
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate"] as const; // mode/gate: TEST_MODE failure injection only
+const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate", /* WS-T5 */ "with", "matchId", "winner", "how", "seeds", "names", "display"] as const; // mode/gate: TEST_MODE failure injection only
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
 
@@ -48,6 +49,7 @@ export async function syncTournamentHistory(env: Env, code: string, onlyAccount?
 
 export async function handleTournamentApi(request: Request, env: Env, ctx: ExecutionContext, path: string, deps: Deps): Promise<Response | null> {
   if (!path.startsWith("/api/org/") && !path.startsWith("/api/tournament/")) return null;
+  { const sr = await handleTourShareApi(request, env, path, deps.accountAuth); if (sr) return sr; } // WS-T5
   const enabled = () => !!env.ORG && (env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga");
   const publicEnvAllowed = (e: string) => e === "test" || env.COURSE_MGMT === "ga";
   const orgStub = (orgId: string) => env.ORG!.get(env.ORG!.idFromName(orgId));

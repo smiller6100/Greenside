@@ -21,6 +21,7 @@ import {
 } from "../lib/pace";
 import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
+import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import PaceReports from "../components/PaceReports";
 import { ProvTag, ProvLegend } from "../components/PaceProv";
 
@@ -501,6 +502,7 @@ export default function CourseMgmt() {
             return <div className="cm-roster od-row" key={e.code} role="button" tabIndex={0} onClick={() => openOutingDetail(e.code)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openOutingDetail(e.code); } }}><span className="av"><Flag size={15} /></span><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={(ev) => { ev.stopPropagation(); openOutingLive(e.code); }}>Live Course</button><ChevronLeft size={16} style={{ transform: "rotate(180deg)", opacity: 0.4, flexShrink: 0 }} /></div>;
           })}
       </div>
+      <OrgTournaments orgId={orgRef.current || orgId} events={view?.events || []} canEvents={canEvents} isTest={isTest} />{/* WS-T5 */}
     </>
   );
 

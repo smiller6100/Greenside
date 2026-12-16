@@ -184,6 +184,27 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, removed: links.length - next.length, purged });
     }
 
+    /* WS-T5 — tournament spectator-link pointers (Worker-internal; the Worker only calls these after it has
+       authorized the organizer or is resolving a presented key). Maps SHA-256(key) -> event code, one link per
+       event: setting a new hash for a code drops the old one (rotation), {hash:null} drops it (revocation). */
+    if (path.endsWith("/tour-spec-set") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase(); if (!/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      for (const [h, c] of Object.entries(map)) if (c === code) delete map[h];
+      if (b?.hash && /^[0-9a-f]{64}$/.test(String(b.hash))) map[String(b.hash)] = code;
+      await this.ctx.storage.put("tourSpec", map);
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/tour-spec-get") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      const h = String(b?.hash || "");
+      const code = Object.keys(map).find((k) => sameHash(k, h));
+      return code ? Response.json({ ok: true, code: map[code], env: meta.env }) : Response.json({ ok: false }, { status: 403 });
+    }
+    /* WS-T5 end */
+
     // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
     // authorized the staff board or a valid display key). Assigns each "<code>:<group>" key a stable
     // anonymous number on first appearance; never reused while live (see assignTracking).

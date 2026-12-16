@@ -8,6 +8,8 @@ import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { DEFAULT_CONFIG, publishProblems, cleanConfig, cutText, type TourConfig, type FlightBand, type CutRule } from "../../lib/tournament";
 import { Seg } from "./TourPrimitives";
 import { TEMPLATES, applyTemplate, startSummary, START_LABEL, type StartType } from "../../lib/tourFormats";
+import { SEED_LABEL, DEFAULT_MATCH, MAX_BRACKET, type SeedMode } from "../../lib/tourMatch";          // WS-T5
+import { TEAM_LABEL, TEAM_RULE_TEXT, recommendedAllowance, cleanTeam, type TeamKind } from "../../lib/tourTeams"; // WS-T5
 
 const toLocal = (ms: number | null) => { if (!ms) return ""; const d = new Date(ms); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 const fromLocal = (s: string) => { if (!s) return null; const t = new Date(s).getTime(); return Number.isFinite(t) ? t : null; };
@@ -76,9 +78,34 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
             <ChevronDown size={16} className="tn-course-chev" />
           </button>
         </div>
+        {/* WS-T5 — event format: individual stroke play, match play knockout or a team format */}
+        <div className="tn-field"><span>Format</span>
+          <Seg label="Format" value={(c.match ? "match" : c.team ? "team" : "stroke") as "stroke" | "match" | "team"} onChange={(f) => !locked && setC((x) => cleanConfig(f === "match" ? { match: { ...DEFAULT_MATCH }, team: null } : f === "team" ? { team: { kind: "fourball" }, match: null } : { match: null, team: null }, x))}
+            options={[{ id: "stroke", label: "Stroke play" }, { id: "match", label: "Match play", hint: "knockout" }, { id: "team", label: "Team" }]} />
+        </div>
+        {c.match ? (
+          <div className="tn-field"><span>Handicaps and seeding</span>
+            <Seg label="Match handicaps" value={c.match.method === "gross" ? "gross" : "net"} onChange={(m) => !locked && set({ match: { ...c.match!, method: m === "gross" ? "gross" : "low" } })} options={[{ id: "net", label: "Net", hint: `${c.match.allowance}% of the difference` }, { id: "gross", label: "Gross" }]} />
+            <select aria-label="Seeding" disabled={locked} value={c.match.seeding} onChange={(e) => set({ match: { ...c.match!, seeding: e.target.value as SeedMode } })}>{(Object.keys(SEED_LABEL) as SeedMode[]).map((m) => <option key={m} value={m}>{SEED_LABEL[m]}</option>)}</select>
+            <small className="tn-help">Singles knockout, up to {MAX_BRACKET} golfers. Each bracket round is a tournament round; byes go to the top seeds. Matches are decided hole by hole from each golfer's card; a halved match goes to extra holes.</small>
+          </div>
+        ) : c.team ? (
+          <div className="tn-field"><span>Team format</span>
+            <Seg label="Team format" value={c.team.kind} onChange={(k: TeamKind) => !locked && set({ team: cleanTeam({ kind: k, size: c.team!.size })! })} options={(Object.keys(TEAM_LABEL) as TeamKind[]).map((k) => ({ id: k, label: k === "fourball" ? "Better ball" : k === "aggregate" ? "Aggregate" : "Scramble" }))} />
+            {c.team.kind === "scramble" && <Seg small label="Team size" value={String(c.team.size) as "2" | "4"} onChange={(n) => !locked && set({ team: cleanTeam({ kind: "scramble", size: Number(n) })! })} options={[{ id: "2", label: "Twosomes" }, { id: "4", label: "Foursomes" }]} />}
+            <div className="tn-allow" role="group" aria-label="Handicap allowance">
+              {c.team.allowance.map((a, i) => (
+                <label key={i}><span>{c.team!.kind === "scramble" ? ["Lowest", "2nd", "3rd", "Highest"][c.team!.allowance.length === 2 && i === 1 ? 3 : i] : "Each player"}</span>
+                  <input type="number" inputMode="numeric" min={0} max={100} disabled={locked} aria-label={`Allowance ${i + 1} percent`} value={a} onChange={(e) => set({ team: { ...c.team!, allowance: c.team!.allowance.map((x, k) => (k === i ? Math.max(0, Math.min(100, Number(e.target.value) || 0)) : x)) } })} /><i>%</i></label>
+              ))}
+              {c.team.allowance.join() !== recommendedAllowance(c.team.kind, c.team.size).join() && <button type="button" className="tn-link" onClick={() => set({ team: { ...c.team!, allowance: recommendedAllowance(c.team!.kind, c.team!.size) } })}>Use recommended</button>}
+            </div>
+            <small className="tn-help">{TEAM_RULE_TEXT[c.team.kind]} Teams are formed from the pairings ({c.team.size} per team). Recommended allowances follow the World Handicap System.</small>
+          </div>
+        ) : null}
         <div className="tn-field"><span>Scoring</span>
           <Seg label="Scoring" value={c.format} onChange={(f) => !locked && set({ format: f })} options={[{ id: "net", label: "Net" }, { id: "gross", label: "Gross" }, { id: "both", label: "Gross + Net", hint: "two boards" }]} />
-          <small className="tn-help">{c.format === "gross" ? "Lowest total strokes wins." : c.format === "both" ? "One scorecard, two leaderboards — gross and net." : `Net stroke play at ${c.allowance}% of course handicap.`} Individual stroke play; card-off breaks ties.</small>
+          <small className="tn-help">{c.format === "gross" ? "Lowest total strokes wins." : c.format === "both" ? "One scorecard, two leaderboards — gross and net." : `Net stroke play at ${c.allowance}% of course handicap.`} {c.match ? "The stroke boards are kept as a record; the bracket decides the event." : c.team ? "Team boards lead; individual boards are kept too." : "Individual stroke play; card-off breaks ties."}</small>
         </div>
       </div>
 

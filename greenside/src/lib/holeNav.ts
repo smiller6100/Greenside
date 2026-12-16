@@ -132,3 +132,21 @@ export function siDistributionIssues(card: CardHole[]): string[] {
   }
   return out;
 }
+
+// ---- WS-T5 — play-order navigation for groups that do not start on the first hole (shotgun / two-tee) ----
+// A group that tees off on hole 14 plays 14..18, then 1..13: "next" after the last card hole wraps to the first,
+// and the round ends on the hole BEFORE the starting hole. Indices are card positions (0-based).
+export function playStep(idx: number, count: number, startIdx: number, dir: 1 | -1): number {
+  if (count <= 0) return 0;
+  const s = ((startIdx % count) + count) % count;
+  const last = (s - 1 + count) % count;
+  if (dir === 1 && idx === last) return idx;
+  if (dir === -1 && idx === s) return idx;
+  return (idx + dir + count) % count;
+}
+// 1-based position of a card index in the golfer's play order (for the progress bar).
+export function playPos(idx: number, count: number, startIdx: number): number {
+  if (count <= 0) return 0;
+  const s = ((startIdx % count) + count) % count;
+  return ((idx - s + count) % count) + 1;
+}

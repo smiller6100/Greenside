@@ -18,6 +18,7 @@ import MyBag from "./components/MyBag";
 import Friends from "./screens/Friends";
 import PendingReconciler from "./components/PendingReconciler";
 import ClubTv from "./screens/ClubTv";
+import TourWatch from "./screens/TourWatch"; // WS-T5 — public spectator board (revocable link)
 import PaceShare from "./screens/PaceShare";
 
 function parseHash(): { code: string; group: string | null } | null {
@@ -66,6 +67,7 @@ export default function App() {
     }
   }, [route, dash, club, stats, profile, leagues]);
   const screen = (() => {
+    if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (hash.startsWith("#/pace-share/")) return <PaceShare key={hash} />; // F2 — share a round's pace with a club
     if (imp) return <ImportRound key={hash} />;

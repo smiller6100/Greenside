@@ -9,6 +9,8 @@
 
 import { strokesOn, fmtToPar } from "./golf";
 import { cleanT3, DEFAULT_START, DEFAULT_ELIGIBILITY, type StartPlan, type Eligibility, type SkinsRule } from "./tourFormats";
+import { cleanMatch, type MatchRule } from "./tourMatch"; // WS-T5 — match play knockout format
+import { cleanTeam, type TeamRule } from "./tourTeams";   // WS-T5 — team stroke-play formats
 
 // ---------------------------------------------------------------- lifecycle
 export type TourStatus =
@@ -88,12 +90,16 @@ export interface TourConfig {
   skins: SkinsRule | null;          // tournament skins side game (no carry-over)
   series: string | null;            // order-of-merit series this event counts toward
   prizePlaces: number;              // positions a playoff may be recorded for (1 = first place only)
+  // WS-T5 (T4) — event format beyond individual stroke play (null = individual stroke play). Exclusive.
+  match: MatchRule | null;          // match play knockout (src/lib/tourMatch.ts)
+  team: TeamRule | null;            // team stroke play: better ball, aggregate, scramble (src/lib/tourTeams.ts)
 }
 export const DEFAULT_CONFIG: TourConfig = {
   name: "", startsAt: null, tz: null, course: null, format: "net", allowance: 100, maxHcp: 54,
   regClosesAt: null, capacity: null, waitlist: true, guests: true, groupSize: 4, teeInterval: 10,
   flights: [], tieBreak: "cardoff", rounds: 1, laterRounds: [], cut: null, checkin: "warn",
   start: DEFAULT_START, eligibility: DEFAULT_ELIGIBILITY, skins: null, series: null, prizePlaces: 3,
+  match: null, team: null,
 };
 const clampN = (v: any, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const ts = (v: any) => (v == null || v === "" ? null : Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
@@ -164,6 +170,14 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   else if (c.cut && (c.cut.after >= c.rounds)) c.cut = null;
   if (c.cut && c.format !== "both" && c.cut.competition !== c.format) c.cut = { ...c.cut, competition: c.format };
   cleanT3(p, c);
+  // WS-T5 — format: match play knockout XOR team stroke play (older records: individual stroke play)
+  if ("match" in p) c.match = cleanMatch(p.match);
+  if ("team" in p) c.team = cleanTeam(p.team);
+  if (c.match === undefined) c.match = null;
+  if (c.team === undefined) c.team = null;
+  if (c.match && c.team) { if ("team" in p && p.team) c.match = null; else c.team = null; }
+  if (c.match) { c.cut = null; c.allowance = 100; }
+  if (c.team && c.rounds > 1) { c.rounds = 1; c.laterRounds = []; c.cut = null; } // team events are one round
   if (c.cut && c.cut.perFlight && !c.flights.length) c.cut = { ...c.cut, perFlight: false };
   return c;
 }

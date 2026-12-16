@@ -146,8 +146,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { cancelBuffer(); clear(); e.preventDefault(); return; }
       // Hole navigation flushes the buffer to its captured hole FIRST, then moves — the score can never bleed
       // onto the hole navigated to.
-      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); setHoleIdx((i) => Math.max(0, i - 1)); e.preventDefault(); return; }
-      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); setHoleIdx((i) => Math.min((kbRef.current?.nHoles || 1) - 1, i + 1)); e.preventDefault(); return; }
+      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); hnavRef.current.prev(); e.preventDefault(); return; } // WS-T5 play order
+      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); hnavRef.current.next(); e.preventDefault(); return; }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
@@ -386,7 +386,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;
-  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable });
+  // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
+  // next after the last card hole wraps to the first, and the round ends on the hole before the start.
+  const tourStartIdx = useMemo(() => {
+    const st: any = state; if (!st?.tournament || !me) return 0;
+    const myG = st.players?.find((p: any) => p.id === me)?.group;
+    const sh = Number((String(myG != null ? st.groupStarts?.[myG] || "" : "").match(/^(\d+)/) || [])[1]);
+    const i = sh ? hcard.findIndex((h: any) => h.num === sh) : -1;
+    return i > 0 ? i : 0;
+  }, [state, me, hcard]);
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable, startIdx: tourStartIdx });
+  const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
   const [weather, setWeather] = useState<any>(null);
@@ -1251,11 +1261,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 only for the diagram view or while the map is still loading. */}
             {(!satView || !holeMap?.available) && (<>
             <div className="holehead">
-              <button className="nav" aria-label="Previous hole" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
+              <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
-              <button className="nav" aria-label="Next hole" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
+              <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
-            <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
+            <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>
             </>)}
             {state.outing && groups.length > 1 && (
               <div className="grpswitch">
