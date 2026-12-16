@@ -6,7 +6,7 @@ import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, type MyLeague,
+  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, submitMessage, type MyLeague,
 } from "../lib/leagues";
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS } from "../lib/leagueMatch";
@@ -33,7 +33,7 @@ const flightName = (f: string) => (f ? `Flight ${f}` : "");
 // H: a handicap that isn't a league-entered index is always labelled.
 const hcpTag = (r?: { hcpStatus?: string } | null) => (r?.hcpStatus === "estimated" ? " · Est." : r?.hcpStatus === "provisional" ? " · Prov." : "");
 const hcpNote = (r: EventResult) => r.hcpStatus === "provisional" ? " — provisional: no league index, the round card's handicap was used" : r.hcpStatus === "estimated" ? " — estimated index (not entered by the league)" : "";
-const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only" };
+const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only", unverified: "Not verified on this round — the league admin confirms" };
 const joinError = (e: string, name: string) => e === "claim_required" ? `${name} is already on this league's roster. Ask the league admin for your invite link to take that spot.`
   : e === "name_taken" ? `Someone named ${name} already joined this league. Ask the league admin for an invite link.`
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
@@ -168,7 +168,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const [tab, setTab] = useState<Tab>("standings");
   const [seasonId, setSeasonId] = useState<string>("");
   const [eventId, setEventId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" } | { kind: "pairings"; ev: LeagueEvent }>(null);
+  const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" } | { kind: "pairings"; ev: LeagueEvent } | { kind: "file"; ev: LeagueEvent }>(null);
   const [copied, setCopied] = useState(false);
   const wide = useMediaQuery("(min-width: 900px)");
   const [me, setMe] = useState(l);
@@ -274,7 +274,8 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   );
 
   const confirmMine = async (e: LeagueEvent, accept: boolean) => {
-    const r = await confirmCard(me, e.id, accept, e.rev ?? 0);
+    const p = data.me ? e.pending?.[data.me] : null;
+    const r = await confirmCard(me, e.id, accept, e.rev ?? 0, p ? { roundCode: p.roundCode, playerId: p.playerId } : undefined);
     if (!r.ok) alert(r.message || "Couldn't update your card. Try again.");
     load();
   };
@@ -294,7 +295,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <div className="panel lgx-panel">
         {ev && season ? (
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
-            onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })}
+            onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
             onDelete={async () => { if (!confirm(`Delete the ${fmtDay(ev.date)} event and its results?`)) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (!e) setEventId(null); else alert(e); }}
             onRemoveResult={async (mid) => { if (!confirm(`Remove ${nameOf(mid)}'s result for this week? It stays in the week's history.`)) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
             onRelock={async () => { if (!confirm("Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored.")) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
@@ -337,6 +338,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} code={l.code} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} actFull={actFull} />}
       {sheet?.kind === "pairings" && season && <PairingsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "add" && <AddMembers members={members} onClose={() => setSheet(null)} act={act} />}
+      {sheet?.kind === "file" && <FileRoundSheet l={me} events={events.filter((e) => !e.finalizedAt)} initial={sheet.ev.id} onClose={() => setSheet(null)} onFiled={() => load()} />}
     </div></div>
   );
 }
@@ -444,9 +446,9 @@ function RosterPanel({ members, formers, season, comp, admin, meId, onEdit, onAd
   );
 }
 
-function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
+function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
   ev: LeagueEvent; season: Season; comp: any; admin: boolean; meId: string | null; nameOf: (id: string) => string;
-  onEdit: () => void; onSubs: () => void; onPairings: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
+  onEdit: () => void; onSubs: () => void; onPairings: () => void; onFile: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
   onRelock: () => void; onFinalize: (finalize: boolean) => void; onPending: (memberId: string, accept: boolean) => void; onMine: (accept: boolean) => void; onAutoPair: () => void;
 }) {
   const [openCard, setOpenCard] = useState<string | null>(null);
@@ -472,6 +474,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
         {admin && (
           <div className="lgx-adminrow">
             <button className="lgx-btn sm" onClick={onEdit}>Edit event</button>
+            {!final && <button className="lgx-btn sm" onClick={onFile}>File a round</button>}
             {!final && <button className="lgx-btn sm" onClick={onSubs}>Substitutes</button>}
             {!final && isMatch && <button className="lgx-btn sm" onClick={onPairings}>Pairings</button>}
             {started && <button className="lgx-btn sm" onClick={() => onFinalize(!ev.finalizedAt)}>{ev.finalizedAt ? "Reopen week" : "Finalize week"}</button>}
@@ -494,10 +497,13 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
           <div className="lgx-flight" id="lgx-pend-h">Awaiting confirmation</div>
           {pending.map(([mid, p]) => {
             const mine = mid === meId && !p.isSub;
+            // C: a self-filed card that had no round credential waits for the admin; "It's mine" is offered only
+            // for cards filed by someone else (the server still verifies this device's round credential).
+            const canClaim = mine && p.reason !== "unverified" && p.reason !== "name_differs";
             return (
               <div className="lgx-pendrow" key={mid}>
                 <span className="lgx-nm">{p.isSub ? `${p.playedBy} for ${nameOf(mid)}` : nameOf(mid)}<em>{PENDING_WHY[p.reason] || "Needs confirmation"}{p.isSub || p.playedBy === nameOf(mid) ? "" : ` · card name "${p.playedBy}"`} · Gross {p.gross}, thru {p.thru}</em></span>
-                {mine && !final && <span className="lgx-pendact"><button className="lgx-btn sm primary-ish" onClick={() => onMine(true)}>It's mine</button><button className="lgx-btn sm" onClick={() => onMine(false)}>Not mine</button></span>}
+                {canClaim && !final && <span className="lgx-pendact"><button className="lgx-btn sm primary-ish" onClick={() => onMine(true)}>It's mine</button><button className="lgx-btn sm" onClick={() => onMine(false)}>Not mine</button></span>}
                 {admin && !mine && !final && <span className="lgx-pendact"><button className="lgx-btn sm" onClick={() => onPending(mid, true)} aria-label={`Confirm ${nameOf(mid)}'s card`}>Confirm</button><button className="lgx-iconbtn" onClick={() => onPending(mid, false)} aria-label={`Reject ${nameOf(mid)}'s card`}><X size={16} /></button></span>}
               </div>
             );
@@ -681,7 +687,7 @@ function EventSheet({ season, ev, onClose, act }: { season: Season; ev?: LeagueE
   const [picker, setPicker] = useState(false);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null }); setHoles(p.holes === 9 ? 9 : 18); };
-  const save = async () => { setBusy(true); setErr(""); const e = await act("event.save", { event: { id: ev?.id, seasonId: season.id, date, holes, name, course } }); setBusy(false); if (e) setErr(e); else onClose(); };
+  const save = async () => { setBusy(true); setErr(""); const e = await act("event.save", { event: { id: ev?.id, seasonId: season.id, date, holes, name, course }, ...(ev ? { ifRev: ev.rev ?? 0 } : {}) }); setBusy(false); if (e) setErr(e); else onClose(); };
   return (
     <>
       <Sheet title={ev ? "Edit event" : "Add event"} onClose={onClose}>
@@ -709,12 +715,47 @@ function EventSheet({ season, ev, onClose, act }: { season: Season; ev?: LeagueE
   );
 }
 
+// Admin: file a round into a week by its round code. Same server path as every submission (authoritative round,
+// eligibility, identity rules, audit): unverified cards land in "Awaiting confirmation" for the admin to confirm.
+// A date or tee mismatch can be knowingly overridden (recorded in the week's history); nothing else can.
+function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague; events: LeagueEvent[]; initial: string; onClose: () => void; onFiled: () => void }) {
+  const [code, setCode] = useState(""); const [eventId, setEventId] = useState(initial);
+  const [msg, setMsg] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [canOverride, setCanOverride] = useState<null | "date" | "tee">(null);
+  const ev = events.find((e) => e.id === eventId);
+  const file = async (override?: "date" | "tee") => {
+    if (!ev) return;
+    setBusy(true); setErr(""); setMsg("");
+    const r = await adminFileRound(l, code, ev.id, ev.rev ?? 0, override ? [override] : undefined);
+    setBusy(false);
+    if (r?.ok) { setMsg(submitMessage(r)); setCanOverride(null); setCode(""); onFiled(); return; }
+    setErr(r?.message || r?.error || "Couldn't file that round.");
+    setCanOverride(r?.error === "date_mismatch" ? "date" : r?.error === "wrong_tee" ? "tee" : null);
+    if (r?.error === "stale") onFiled();
+  };
+  return (
+    <Sheet title="File a round" onClose={onClose}>
+      <p className="lgx-help">Enter the round code from the round's share screen. Cards are checked against this week (course, holes, date); cards GS2 can't verify come back for you to confirm.</p>
+      <div className="lgx-form">
+        <label className="lgx-f"><span>Round code</span><input className="lgx-in" value={code} maxLength={12} autoCapitalize="characters" autoComplete="off" placeholder="e.g. K7Q2M" onChange={(e) => setCode(e.target.value.toUpperCase())} /></label>
+        <label className="lgx-f"><span>League week</span>
+          <select className="lgx-in" value={eventId} onChange={(e) => { setEventId(e.target.value); setCanOverride(null); }}>{events.map((e) => <option key={e.id} value={e.id}>{e.name ? `${e.name} · ` : ""}{fmtDay(e.date)}</option>)}</select>
+        </label>
+        {err && <p className="err" role="alert">{err}</p>}
+        {msg && <p className="lgx-note" role="status">{msg}</p>}
+        {canOverride && <button className="lgx-link" disabled={busy} onClick={() => file(canOverride)}>File anyway — {canOverride === "date" ? "played on another date" : "different tees"} (kept in the week's history)</button>}
+        <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Done</button><button className="ag-done" disabled={busy || code.trim().length < 3 || !ev} onClick={() => file()}>File round</button></div>
+      </div>
+    </Sheet>
+  );
+}
+
 function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; members: any[]; onClose: () => void; act: (op: string, b: any) => Promise<string>; nameOf: (id: string) => string }) {
   const free = members.filter((m) => !ev.subs.some((s) => s.memberId === m.id));
   const [mid, setMid] = useState(free[0]?.id || "");
   const [name, setName] = useState(""); const [hcp, setHcp] = useState("");
   const [err, setErr] = useState("");
-  const add = async () => { setErr(""); const e = await act("sub.set", { eventId: ev.id, memberId: mid, name, hcp: hcp === "" ? null : Number(hcp) }); if (e) setErr(e); else { setName(""); setHcp(""); } };
+  const add = async () => { setErr(""); const e = await act("sub.set", { eventId: ev.id, memberId: mid, name, hcp: hcp === "" ? null : Number(hcp), ifRev: ev.rev ?? 0 }); if (e) setErr(e); else { setName(""); setHcp(""); } };
   return (
     <Sheet title="Substitutes" onClose={onClose}>
       <p className="lgx-help">A substitute plays for one member this week. Their card is filed under that member; whether it earns points follows the season setting.</p>
@@ -723,7 +764,7 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
           {ev.subs.map((s) => (
             <div className="lgx-subrow" key={s.memberId}>
               <span><b>{s.name}</b> for {nameOf(s.memberId)}<em>Index {fmtHcp(s.hcp)}</em></span>
-              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId }); if (e) setErr(e); }}><X size={16} /></button>
+              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId, ifRev: ev.rev ?? 0 }); if (e) setErr(e); }}><X size={16} /></button>
             </div>
           ))}
         </div>

@@ -2,7 +2,7 @@
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
-  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, validTz,
+  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, validTz, proofEstablishes, storedCardEligible,
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs } from "../src/lib/leagueMatch.ts";
@@ -57,12 +57,14 @@ export class League implements DurableObject {
   async seasons(): Promise<Season[]> { return (await this.ctx.storage.get<Season[]>("seasons")) || []; }
   async events(): Promise<LeagueEvent[]> { const m = await this.ctx.storage.list<LeagueEvent>({ prefix: "ev:" }); return [...m.values()]; }
 
-  async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null }> {
+  async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null; strict: boolean }> {
     const a = request.headers.get("x-league-admin") || "", t = request.headers.get("x-league-token") || "";
     const admin = !!meta.adminSecret && eq(a, meta.adminSecret);
     let member = null;
     if (t) member = (await this.members()).find((m) => m.token && !m.removedAt && eq(t, m.token)) || null;
-    return { admin, member };
+    // G: the current Leagues client declares itself; for it every week change MUST carry the revision it showed.
+    const strict = request.headers.get("x-league-client") === "2";
+    return { admin, member, strict };
   }
 
   publicMember(m: any, admin = false) {
@@ -211,7 +213,7 @@ export class League implements DurableObject {
       return J({ ok: true, memberId: m.id, memberToken: m.token, name: m.name });
     }
 
-    const { admin, member } = await this.role(request, meta);
+    const { admin, member, strict } = await this.role(request, meta);
 
     // Associate the caller's verified GS2 account with their own (already owned) position.
     if (path.endsWith("/link") && request.method === "POST") {
@@ -242,13 +244,26 @@ export class League implements DurableObject {
       const ev = await this.ctx.storage.get<LeagueEvent>("ev:" + String(b.eventId || "")); if (!ev) return J({ ok: false, error: "no_event" }, 404);
       const accept = b.accept !== false;
       const lc = lifecycleCheck(ev, accept ? "confirm" : "reject"); if (lc) return J({ ok: false, ...lc }, 409);
-      const rc = revCheck(ev, b.ifRev); if (rc) return J({ ok: false, ...rc }, 409);
+      const rc = revCheck(ev, b.ifRev, strict); if (rc) return J({ ok: false, ...rc }, 409);
       const p = ev.pending?.[member.id]; if (!p) return J({ ok: false, error: "nothing_pending", message: "There's no card waiting for you this week." }, 404);
       if (p.isSub) return J({ ok: false, error: "admin_only", message: "A substitute's card is confirmed by the league admin." }, 403);
+      let method: "player-key" | "round-host" | "account" = "player-key";
       if (accept) {
+        // C: "It's mine" counts only with a Worker-verified round credential for THIS card's round player (the
+        // per-player key on the golfer's device, or their verified account on a managed outing). A name match is
+        // never enough: otherwise any member could adopt an unrelated golfer's card that happens to share a name.
+        const pr = b.proof && typeof b.proof === "object" ? b.proof : null;
+        const fresh = (await this.members()).find((m) => m.id === member.id) || member;
+        const usable = !!pr && !!p.playerId && pr.roundCode === p.roundCode && pr.playerId === p.playerId
+          && (pr.method !== "account" || (!!fresh.accountId && pr.accountId === fresh.accountId));
+        const others = [...this.activePub(await this.members()).filter((m) => m.id !== member.id), ...(ev.subs || [])];
+        if (!usable || !proofEstablishes({ playerId: pr!.playerId, method: pr!.method }, { id: p.playerId!, name: p.playedBy }, this.publicMember(fresh), others)) {
+          return J({ ok: false, error: "verify_required", message: "This device can't prove that card is yours (it was scored on another phone). Ask the league admin to confirm it." }, 403);
+        }
+        method = pr!.method;
         const prev = ev.results[member.id];
         if (prev && prev.roundCode !== p.roundCode) return J({ ok: false, error: "conflict", message: "You already have a card this week from another round. Ask the league admin to replace it." }, 409);
-        ev.results[member.id] = { ...stripPending(p), assoc: { method: "member", by: member.id, at: Date.now(), playerId: p.playerId || "" } };
+        ev.results[member.id] = { ...stripPending(p), assoc: { method, by: member.id, at: Date.now(), playerId: p.playerId || "" } };
       }
       delete ev.pending![member.id];
       this.touch(ev, { by: member.id, op: accept ? "result.confirm" : "result.reject", memberId: member.id, roundCode: p.roundCode });
@@ -272,7 +287,7 @@ export class League implements DurableObject {
       const loadEv = async (lop: EventOp): Promise<LeagueEvent | Response> => {
         const ev = await this.ctx.storage.get<LeagueEvent>("ev:" + String(b.eventId || "")); if (!ev) return err("No such event");
         const lc = lifecycleCheck(ev, lop); if (lc) return J({ ok: false, error: lc.message, code: lc.error }, 409);
-        const rc = revCheck(ev, b.ifRev); if (rc) return J({ ok: false, error: rc.message, code: rc.error, rev: rc.rev }, 409);
+        const rc = revCheck(ev, b.ifRev, strict); if (rc) return J({ ok: false, error: rc.message, code: rc.error, rev: rc.rev }, 409);
         return ev;
       };
       if (op === "season.save") {
@@ -312,10 +327,19 @@ export class League implements DurableObject {
         if (course && course.holeNums.length && course.holeNums.length !== holes) return err(`That layout has ${course.holeNums.length} holes; the event is ${holes} holes`);
         const prev = e.id ? await this.ctx.storage.get<LeagueEvent>("ev:" + e.id) : null;
         if (prev) {
-          const rc = revCheck(prev, b.ifRev); if (rc) return J({ ok: false, error: rc.message, code: rc.error, rev: rc.rev }, 409);
+          const rc = revCheck(prev, b.ifRev, strict); if (rc) return J({ ok: false, error: rc.message, code: rc.error, rev: rc.rev }, 409);
           // A finalized week may only be renamed; its date, holes and course are part of the official record.
           const material = prev.date !== date || prev.holes !== holes || prev.seasonId !== season.id || JSON.stringify(prev.course || null) !== JSON.stringify(course || null);
           if (material) { const lc = lifecycleCheck(prev, "event.save"); if (lc) return J({ ok: false, error: lc.message, code: lc.error }, 409); }
+          // E on every path: an open week that already holds cards (official or pending) can't be redefined under
+          // them. Date, season and catalog course can't be re-verified from a stored card, so they are locked; the
+          // hole set, pars and tee are re-checked against every stored card.
+          const cards = [...Object.values(prev.results || {}), ...Object.values(prev.pending || {})] as EventResult[];
+          if (material && cards.length) {
+            if (prev.date !== date || prev.seasonId !== season.id) return J({ ok: false, error: "This week already has cards. Remove them before moving it to another date or season.", code: "has_results" }, 409);
+            if (prev.course?.id && course?.id !== prev.course.id) return J({ ok: false, error: "This week already has cards played at the current course. Remove them before changing the course.", code: "has_results" }, 409);
+            for (const r of cards) { const bad = storedCardEligible(r, { holes, course }); if (bad) return J({ ok: false, error: `${bad}, so this change would make it ineligible. Remove that card first.`, code: "has_results" }, 409); }
+          }
         }
         const ev: LeagueEvent = { ...(prev || {}), id: prev?.id || rid("e_"), seasonId: season.id, date, name: String(e.name || "").slice(0, 60) || undefined, holes, course, subs: prev?.subs || [], results: prev?.results || {}, lock: prev?.lock || null, finalizedAt: prev?.finalizedAt || null } as LeagueEvent;
         this.touch(ev, { by: "admin", op: prev ? "event.save" : "event.create" });
@@ -490,7 +514,7 @@ export class League implements DurableObject {
       const season = (await this.readySeasons(activePub, events)).find((s) => s.id === ev!.seasonId); if (!season) return fail(404, { error: "no_event", message: "That league week no longer exists." });
       // D + G: one lifecycle policy (admins included) and the optional revision check.
       const lc = lifecycleCheck(ev, "submit"); if (lc) return fail(409, { ...lc, message: admin ? "This week is final. Reopen it before filing results." : "This week has been finalized. Ask the league admin to make changes." });
-      const rc = revCheck(ev, b.ifRev); if (rc) return fail(409, rc);
+      const rc = revCheck(ev, b.ifRev, strict && admin && !!b.eventId); if (rc) return fail(409, rc);
       // E: eligibility (only the admin may knowingly override the date or tee check; recorded in the audit).
       const overrides: EligOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "date" || x === "tee") : [];
       const el = checkEligibility(st, ev, meta, overrides);
@@ -499,7 +523,10 @@ export class League implements DurableObject {
       // B + C: who is who. Players already associated for THIS round in this week keep their association.
       const taken: Record<string, string> = {};
       for (const bag of [ev.results, ev.pending || {}]) for (const [mid, r] of Object.entries(bag)) if (r.roundCode === roundCode && r.playerId) taken[r.playerId] = mid;
-      const proof = b.proof && b.proof.playerId && (b.proof.method === "player-key" || b.proof.method === "round-host") ? { playerId: String(b.proof.playerId), method: b.proof.method } : null;
+      // The proof is built by the Worker (never the client). An account proof counts only for the member whose
+      // verified GS2 account it names.
+      let proof = b.proof && b.proof.playerId && (b.proof.method === "player-key" || b.proof.method === "round-host" || b.proof.method === "account") ? { playerId: String(b.proof.playerId), method: b.proof.method } : null;
+      if (proof?.method === "account") { const mine = member ? allMembers.find((m) => m.id === member.id) : null; if (!mine?.accountId || b.proof.accountId !== mine.accountId) proof = null; }
       const as = associate({ players: st.players || [], members: activePub, subs: ev.subs || [], me: { admin, memberId: member?.id || null }, asPlayerId: b.asPlayerId ? String(b.asPlayerId) : null, proof, assign: admin && b.assign && typeof b.assign === "object" ? b.assign : null, taken });
       if (!admin && as.selfError) {
         const msg = as.selfError === "ambiguous_self" ? "Two golfers in this round have your name. Open the round, mark which one is you, and submit again."
@@ -527,9 +554,13 @@ export class League implements DurableObject {
         const prev = ev.results[a.memberId];
         // An official card already holds this player from THIS round: any later submission of the round is a score
         // correction to that card (association unchanged).
-        const correction = !!prev && prev.roundCode === roundCode && (!prev.playerId || prev.playerId === a.playerId); // (cards filed before identities existed carry no playerId)
+        // Legacy cards (filed before identities existed) carry no playerId: a re-submission corrects one only when the
+        // new association is itself verified, or it is the same golfer (same card name) — never another player's
+        // scores swapped into an existing card.
+        const correction = !!prev && prev.roundCode === roundCode && (prev.playerId ? prev.playerId === a.playerId : (a.official || normName(prev.playedBy) === normName(a.playedBy)));
         if (a.official || correction) {
           const nr: EventResult = correction ? { ...r, assoc: prev!.assoc, submittedAt: prev!.submittedAt } : r;
+          if (el.overridden?.length) nr.elig = [...el.overridden];
           if (prev && !correction) {
             // G: never silently replace an official card from another round.
             const ok = replace === true || (replace instanceof Set && replace.has(a.memberId));

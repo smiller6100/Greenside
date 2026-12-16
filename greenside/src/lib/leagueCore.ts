@@ -65,9 +65,11 @@ export interface EventSub { memberId: string; name: string; hcp: number | null; 
 // How a round player was associated with a league member (or substitute). Never a name alone:
 //   player-key  the submitting member proved they are that round player with the round's per-player key
 //   round-host  the submitting member holds the round's host (scorekeeper) token and declared that player as them
-//   member      the member themselves declared/confirmed the card with their league credential
+//               (only when the round player carries the member's own roster name)
+//   account     the round is a managed outing and the member's VERIFIED GS2 account owns that round player's slot
+//   member      legacy: a member confirmation recorded before confirmations required a round credential
 //   admin       the league admin assigned or confirmed it
-export type AssocMethod = "player-key" | "round-host" | "member" | "admin";
+export type AssocMethod = "player-key" | "round-host" | "account" | "member" | "admin";
 export interface ResultAssoc { method: AssocMethod; by: string; at: number; playerId: string }
 // Handicap provenance shown next to every course handicap:
 //   league      index entered by the league admin
@@ -83,10 +85,14 @@ export interface EventResult {
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
   playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
+  elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
 }
 // A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
 // or a card whose association needs the admin. Confirmed by that member (own card) or the admin.
-export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested"; proposedBy: string; proposedAt: number }
+// Reasons: teammate (filed by a playing partner), substitute, name_differs (self card whose round name differs, no
+// usable round credential), unverified (self card with the member's name but NO round credential — a name alone
+// never makes a card official), suggested (admin-filed name suggestion).
+export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified"; proposedBy: string; proposedAt: number }
 export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
 // Scoring rules frozen onto a finalized week so later season edits never silently change it.
 export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule }
@@ -499,9 +505,11 @@ export function lifecycleCheck(ev: LeagueEvent, op: EventOp): null | { error: st
   if (op === "event.reopen") return { error: "not_final", message: "This week isn't finalized." };
   return null;
 }
-// G: If-Match style revision check (absent ifRev = no check, for older clients and the Round screen).
-export function revCheck(ev: LeagueEvent, ifRev: unknown): null | { error: string; message: string; rev: number } {
-  if (ifRev === undefined || ifRev === null || ifRev === "") return null;
+// G: If-Match style revision check. `required` (the current Leagues client declares itself with the
+// x-league-client header) makes a missing ifRev a refusal; older clients and the Round screen's date-based submit
+// (which never had a week revision to send) keep the optional behaviour.
+export function revCheck(ev: LeagueEvent, ifRev: unknown, required = false): null | { error: string; message: string; rev: number } {
+  if (ifRev === undefined || ifRev === null || ifRev === "") return required ? { error: "rev_required", message: "Refresh the league and try again.", rev: ev.rev || 0 } : null;
   const cur = ev.rev || 0;
   return Number(ifRev) === cur ? null : { error: "stale", message: "This week changed since you opened it. Refresh and try again.", rev: cur };
 }
@@ -556,8 +564,30 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
   for (const row of Object.values(st?.scores || {}) as any[]) for (const v of Object.values(row || {})) {
     if (!(typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30)) return bad("bad_scores", "This round has an invalid score. Fix it on the scorecard first.");
   }
-  if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) return bad("score_conflict", "This round has an unresolved score conflict. Resolve it on the scorecard first.");
+  // Unresolved authoritative score conflicts, as reported by the round's own record (GolfRound `sconf`, attached by
+  // the Worker from /league-verify — never from the client).
+  if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) {
+    const c0 = Array.isArray(st.conflicts) ? st.conflicts[0] : null;
+    const who = c0 ? (st.players || []).find((p: any) => p?.id === c0.playerId)?.name : null;
+    return bad("score_conflict", `This round has an unresolved score conflict${who && c0?.hole ? ` (${who}, hole ${c0.hole})` : ""}. Resolve it on the scorecard first.`);
+  }
   return { ok: true, overridden: used };
+}
+
+// E (every path): can a card already stored on a week stay valid for the week's (new) definition? Used when the
+// admin edits an open week that already holds cards: the hole set, pars and tee are re-checked against each stored
+// card (the card keeps its own copy of them). The play date and the catalog course id can't be re-verified from a
+// stored card, so the League DO refuses to change those while the week holds cards.
+export function storedCardEligible(r: EventResult, ev: Pick<LeagueEvent, "holes" | "course">): string | null {
+  if ((r.holeNums?.length || r.holes) !== ev.holes) return `${r.playedBy}'s card has ${r.holeNums?.length || r.holes} holes`;
+  const c = ev.course;
+  if (c && c.holeNums.length) {
+    const want = [...c.holeNums].sort((a, b) => a - b).join(","), got = [...(r.holeNums || [])].sort((a, b) => a - b).join(",");
+    if (want !== got) return `${r.playedBy}'s card was played on different holes`;
+    if (c.pars && c.pars.some((p, i) => p != null && r.pars?.[(r.holeNums || []).indexOf(c.holeNums[i])] !== p)) return `${r.playedBy}'s card has different pars`;
+  }
+  if (c?.teeName && r.teeName && !r.elig?.includes("tee") && normName(c.teeName) !== normName(r.teeName)) return `${r.playedBy}'s card was played from the ${r.teeName} tees`;
+  return null;
 }
 
 // ---- B + C: associating round players with league members ----
@@ -567,7 +597,21 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
 // Every other card (teammates, substitutes, a self-card whose name differs with no round proof) is filed as
 // pending until that member or the admin confirms it. A player already associated with a member for this round
 // in this week is never re-associated with someone else by a later submission (verified identity wins).
-export interface RoundProof { playerId: string; method: "player-key" | "round-host" }
+export interface RoundProof { playerId: string; method: "player-key" | "round-host" | "account" }
+// Does a Worker-verified round credential make `player` this member's card? Names can only BLOCK, never grant:
+//   player-key  yes, unless the round player carries ANOTHER active member's or this week's substitute's name
+//               (a scorekeeper's device holds the keys of every player it created, so a key alone must not let it
+//               take a card that is recognisably someone else's)
+//   account     yes (the League DO has already checked the proof's account is this member's verified account)
+//   round-host  only when the round player carries this member's own roster name
+export function proofEstablishes(proof: RoundProof | null | undefined, player: { id: string; name: string }, member: Member, others: { name: string }[]): boolean {
+  if (!proof || proof.playerId !== player.id) return false;
+  const same = normName(player.name) === normName(member.name);
+  if (proof.method === "account") return true;
+  if (proof.method === "round-host") return same;
+  if (proof.method === "player-key") return same || !others.some((o) => normName(o.name) === normName(player.name));
+  return false;
+}
 export interface AssocInput {
   players: { id: string; name: string }[];
   members: Member[];               // active members only
@@ -611,11 +655,14 @@ export function associate(i: AssocInput): { assocs: Assoc[]; conflicts: { name: 
         if (p) {
           // A per-player key proves "this device is that player"; the host token proves only "I run this round",
           // so it makes the self-card official only when the names also agree.
+          // Official ONLY through a verified round credential (proofEstablishes). A matching name with no proof is
+          // filed as pending ("unverified") for the admin — a name never establishes attribution.
           const sameName = normName(p.name) === normName(m.name);
-          const proven = !!i.proof && i.proof.playerId === p.id && (i.proof.method === "player-key" || sameName);
+          const others = [...i.members.filter((x) => x.id !== m.id), ...i.subs];
+          const proven = proofEstablishes(i.proof, p, m, others);
           if (taken[p.id] && taken[p.id] !== m.id) selfError = "player_taken"; // a verified association already holds this player
           else if (subFor(m.id)) selfError = "has_substitute";
-          else push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: proven || sameName, method: proven ? i.proof!.method : "member", reason: proven || sameName ? undefined : "name_differs" });
+          else push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: proven, method: proven ? i.proof!.method : null, reason: proven ? undefined : sameName ? "unverified" : "name_differs" });
         } else if (!i.me.admin) selfError = byName.length > 1 ? "ambiguous_self" : "not_in_round";
       }
     }

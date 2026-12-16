@@ -23,7 +23,7 @@ const players = [{ id: "p1", name: "ann" }, { id: "p2", name: "Bo" }, { id: "p3"
 {
   const r = L.associate({ players, members, subs: [{ memberId: "c", name: "Sid", hcp: 5, id: "g1" }], me: { admin: false, memberId: "a" } });
   const by = Object.fromEntries(r.assocs.map((x) => [x.playerId, x]));
-  ok(by.p1.official && by.p1.method === "member" && by.p1.memberId === "a", "own card by name + league credential is official (method member)");
+  ok(!by.p1.official && by.p1.reason === "unverified" && by.p1.memberId === "a", "own card by name + league credential alone is NOT official (pending: unverified)");
   ok(!by.p2.official && by.p2.reason === "teammate", "a teammate matched by name is only a suggestion");
   ok(by.p3.isSub && !by.p3.official && by.p3.memberId === "c" && by.p3.subId === "g1" && by.p3.playedBy === "Sid", "a substitute keeps their identity (subId) and is pending");
   ok(r.unmatched.includes("Zed"), "unknown players are unmatched");
@@ -37,7 +37,7 @@ const players = [{ id: "p1", name: "ann" }, { id: "p2", name: "Bo" }, { id: "p3"
   ok(tk.selfError === "player_taken", "a name match never overrides a verified association with another member");
   const tk2 = L.associate({ players, members, subs: [], me: { admin: false, memberId: "c" }, taken: { p2: "a" } });
   ok(tk2.conflicts.some((c) => c.name === "Bo") && !tk2.assocs.some((x) => x.playerId === "p2"), "a suggestion for an already-associated player is a conflict, not a reassignment");
-  ok(L.associate({ players, members, subs: [], me: { admin: false, memberId: "b" }, asPlayerId: null }).assocs.find((x) => x.memberId === "b").official, "unique name → own card");
+  ok(L.associate({ players, members, subs: [], me: { admin: false, memberId: "b" }, asPlayerId: null }).assocs.find((x) => x.memberId === "b").reason === "unverified", "unique name → own card is suggested, never official without a credential");
   ok(L.associate({ players: [{ id: "x", name: "Bo" }, { id: "y", name: "bo" }], members, subs: [], me: { admin: false, memberId: "b" } }).selfError === "ambiguous_self", "two players with my name → ambiguous");
   ok(L.associate({ players, members, subs: [], me: { admin: false, memberId: "c" } }).selfError === "not_in_round", "not in the round → not_in_round");
   const adm = L.associate({ players, members, subs: [{ memberId: "c", name: "Sid", hcp: 5, id: "g1" }], me: { admin: true, memberId: null }, assign: { p4: "m:b", p3: "s:c", p2: "m:zz" } });

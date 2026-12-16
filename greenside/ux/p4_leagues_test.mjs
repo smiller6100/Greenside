@@ -66,7 +66,17 @@ async function makeRound(players, grosses) {
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   players.forEach((p, k) => grossTo(grosses[k]).forEach((v, i) => ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: i + 1, strokes: v }))));
   await sleep(350); try { ws.close(); } catch {}
+  HOSTTOK[r.code] = r.adminToken;
   return r.code;
+}
+const HOSTTOK = {}; // round code -> host token (the device that created the round holds it)
+// A golfer's OWN device claims their round player (coordinator-gated first claim mints the per-player key that
+// device then holds), as happens when a golfer joins the round on their phone.
+async function playerKey(code, pid) {
+  const ws = (await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept();
+  let sk = null; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session" && d.pid === pid) sk = d.sk; } catch {} });
+  await sleep(30); ws.send(JSON.stringify({ type: "claim", id: pid, token: HOSTTOK[code] })); await sleep(200); try { ws.close(); } catch {}
+  return sk;
 }
 const iso = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const TODAY = iso(new Date()), WEEK1 = iso(new Date(Date.now() - 7 * 86400000)), START = iso(new Date(Date.now() - 30 * 86400000)), END = iso(new Date(Date.now() + 60 * 86400000));
@@ -197,7 +207,8 @@ try {
   const r2 = r2code = await makeRound([{ id: "q1", name: "Cy Park", hcp: 12 }, { id: "q2", name: "Eli Ray", hcp: 8 }], [86, 81]);
   const w1 = await makeRound([{ id: "a", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }, { id: "c", name: "Cy Park", hcp: 12 }, { id: "d", name: "Dee Moss", hcp: 22 }, { id: "e", name: "Eli Ray", hcp: 8 }], [85, 76, 82, 96, 82]);
   // Submit r1 from the REAL Round leaderboard
-  await pg.evaluate((c) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); }, r1);
+  // Sam's device created the round (it holds the host token) and marked player p1 as "me".
+  await pg.evaluate(([c, t]) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); }, [r1, HOSTTOK[r1]]);
   await pg.goto(`${base}/#/r/${r1}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(1200);
   await pg.locator(".leaguesubmit").click();
   await pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
@@ -359,7 +370,10 @@ try {
   const w3 = await api(`/api/league/${CODE}/admin`, { op: "event.save", event: { seasonId: (await api(`/api/league/${CODE}/state`, null, admin)).seasons[0].id, date: TODAY, holes: 18, name: "Week 3" } }, admin);
   const ev3 = w3.events.find((e) => e.name === "Week 3").id;
   const r6 = await makeRound([{ id: "s", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }], [80, 77]);
-  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s" }, { "x-league-token": samTok });
+  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s", roundToken: HOSTTOK[r6] }, { "x-league-token": samTok });
+  // Bo played the round on his own phone: that device holds his per-player key, which "It's mine" presents.
+  const boKey = await playerKey(r6, "b");
+  await B.pg.evaluate(([c, k]) => localStorage.setItem(`gs:sk:${c}:b`, k), [r6, boKey]);
   ok(s6.recorded?.includes("Sam Host") && s6.pending?.includes("Bo Lee"), "Sam files the group: his card official, Bo's pending");
   await B.pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await B.pg.waitForSelector(".lgx-pendbar");
   ok((await B.pg.locator(".lgx-pendbar").innerText()).includes("confirm it's yours"), "Bo's league home says a card is waiting for him");

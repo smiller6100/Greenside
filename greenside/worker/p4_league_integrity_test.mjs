@@ -133,11 +133,15 @@ async function run() {
   // Members confirm their own pending cards; Bo rejects then a re-submission re-proposes; a member can't confirm someone else's.
   ok((await post(`/api/league/${L.code}/confirm`, { eventId: ev.id }, MAL)).error === "nothing_pending", "C: nothing to confirm for a member without a pending card");
   E = (await st(L)).events.find((e) => e.id === ev.id);
-  const cSam = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev }, SAM);
-  ok(cSam.ok && cSam.confirmed, "C: Sam confirms the card filed for him");
+  const cSamNo = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev }, SAM);
+  ok(cSamNo.status === 403 && cSamNo.error === "verify_required", "C: confirming without a round credential for that card is refused (verify_required)");
+  const cSamForged = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev, proof: { roundCode: R.code, playerId: "p1", method: "player-key" } }, SAM);
+  ok(cSamForged.error === "verify_required", "C: a client-supplied proof object on confirm is ignored");
+  const cSam = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev, roundCode: R.code, playerId: "p1", playerKey: R.sk.p1 }, SAM);
+  ok(cSam.ok && cSam.confirmed, "C: Sam confirms the card filed for him with his per-player key");
   const rBo = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, accept: false }, BO2);
   S = await st(L); E = S.events.find((e) => e.id === ev.id);
-  ok(rBo.ok && !E.pending[bo2.memberId] && !E.results[bo2.memberId] && E.results[sam.memberId].assoc.method === "member", "C: Bo rejects the card filed for him (not counted); Sam's is official (member-confirmed)");
+  ok(rBo.ok && !E.pending[bo2.memberId] && !E.results[bo2.memberId] && E.results[sam.memberId].assoc.method === "player-key", "C: Bo rejects the card filed for him (not counted); Sam's is official (confirmed with his key)");
   // Host-token proof
   const sHost = await post(`/api/league/${L.code}/submit`, { roundCode: R.code, eventId: ev.id, asPlayerId: "p2", roundToken: R.adminToken }, BO2);
   S = await st(L); E = S.events.find((e) => e.id === ev.id);
