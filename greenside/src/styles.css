@@ -3917,3 +3917,21 @@ div.cx-match { cursor: default; }
 }
 @media (min-width: 760px) { .tn-lb-row { grid-template-columns: 52px minmax(0, 1fr) 72px 56px 72px; padding: 6px 14px; } }
 /* end C tournaments */
+
+/* F2 — course intelligence phase 2: source labels, shared-round settings, report source filter, scoring by hole */
+.pz-src { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:.01em; background:rgba(15,90,55,.09); color:var(--pine, #15392a); white-space:nowrap; vertical-align:1px; }
+.pz-src-league { background:rgba(37,99,235,.10); color:#1e40af; }
+.pz-src-cup { background:rgba(154,43,43,.10); color:#8a2323; }
+.pz-src-tournament { background:rgba(180,83,9,.11); color:#8a4307; }
+.pz-src-everyday { background:rgba(90,107,98,.13); color:#3b4a42; }
+.pz-tv-kind { font-size:.8em; color:var(--mut); }
+.pz-accept { display:flex; gap:9px; align-items:flex-start; margin:12px 0; font-size:13px; line-height:1.45; cursor:pointer; }
+.pz-accept input { margin-top:3px; flex-shrink:0; }
+.pr-src { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 12px; }
+.pr-srcbtn { border:1px solid var(--line, rgba(0,0,0,.14)); background:transparent; color:inherit; border-radius:999px; padding:5px 11px; font-size:12.5px; font-weight:600; cursor:pointer; min-height:32px; }
+.pr-srcbtn.on { background:var(--primary, #15392a); border-color:var(--primary, #15392a); color:var(--on-primary, #fff); }
+.pr-prov { margin-top:-4px; }
+.pr-fac { color:var(--mut); font-weight:600; }
+.pr-fac-block { margin-bottom:14px; }
+.pr-fac-head { font-size:13px; margin:2px 0 8px; }
+.pr-supp { color:var(--mut); font-style:italic; }

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { BarChart3, Info } from "lucide-react";
 import { fetchPaceReport } from "../lib/org";
-import { fmtDuration } from "../lib/pace";
-import type { PaceReport } from "../lib/paceReport";
+import { fmtDuration, PACE_SOURCES, SOURCE_LABEL, PROV_LABEL, type PaceSource } from "../lib/pace";
+import type { PaceReport, ScoringStats } from "../lib/paceReport";
 
-// F-E — staff pace reports (Course management → Reports). Every figure comes from server-recorded hole
-// times; nothing is estimated here. The coverage block sits at the top so staff read each number with its
-// confidence, and empty sections say why they are empty instead of showing zeros.
+// F-E — staff pace reports (Course management → Reports). Hole, round and spacing figures come from
+// server-recorded score submission times; waiting is an estimate from completion order and is labelled so.
+// The coverage block sits at the top so staff read each number with its confidence, and empty sections say
+// why they are empty instead of showing zeros. F2: source filter (outings / tournaments / leagues / Ryder Cup
+// / everyday groups) and per-course scoring statistics from eligible individual cards.
 const confText: Record<string, string> = {
   good: "Good coverage: most groups have recorded hole times.",
   partial: "Partial coverage: treat figures as indicative.",
@@ -22,13 +24,18 @@ const Bar = ({ v, max, label }: { v: number; max: number; label: string }) => (
 export default function PaceReports({ orgId }: { orgId: string }) {
   const [days, setDays] = useState(30);
   const [rep, setRep] = useState<PaceReport | null>(null);
+  const [sc, setSc] = useState<ScoringStats | null>(null);
+  const [src, setSrc] = useState<PaceSource[]>([]); // empty = every source
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true; setBusy(true); setErr("");
-    fetchPaceReport(orgId, days).then((r) => { if (!live) return; setBusy(false); if (r.ok) setRep(r.report); else { setRep(null); setErr(r.error === "forbidden" ? "Your role cannot view reports for this club." : "Couldn't load the report."); } });
+    fetchPaceReport(orgId, days, src).then((r) => { if (!live) return; setBusy(false); if (r.ok) { setRep(r.report); setSc(r.scoring || null); } else { setRep(null); setSc(null); setErr(r.error === "forbidden" ? "Your role cannot view reports for this club." : "Couldn't load the report."); } });
     return () => { live = false; };
-  }, [orgId, days]);
+  }, [orgId, days, src.join(",")]);
+  const toggleSrc = (x: PaceSource) => setSrc((cur) => cur.includes(x) ? cur.filter((y) => y !== x) : [...cur, x]);
+  const multiFac = (rep?.facilities?.length || 0) > 1;
+  const facName = (f: string) => sc?.facilities.find((x) => x.facility === f)?.course || rep?.events.find((e: any) => e.facility === f)?.name || f;
 
   const c = rep?.coverage;
   const maxHole = Math.max(1, ...(rep?.holes || []).map((h) => h.medianMin || 0));
@@ -42,17 +49,23 @@ export default function PaceReports({ orgId }: { orgId: string }) {
           <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
         </select></label>
       </div>
+      <div className="pr-src" role="group" aria-label="Sources">
+        <button className={"pr-srcbtn" + (src.length === 0 ? " on" : "")} aria-pressed={src.length === 0} onClick={() => setSrc([])}>All sources</button>
+        {PACE_SOURCES.map((x) => <button key={x} className={"pr-srcbtn" + (src.includes(x) ? " on" : "")} aria-pressed={src.includes(x)} data-src={x} onClick={() => toggleSrc(x)}>{SOURCE_LABEL[x]}</button>)}
+      </div>
       {err && <p className="cm-help" role="alert">{err}</p>}
       {!rep && !err && <p className="cm-help">Loading…</p>}
       {rep && c && <>
         <div className={"pr-conf pr-conf-" + c.confidence} data-confidence={c.confidence}>
           <Info size={16} aria-hidden="true" />
-          <div><b>{confText[c.confidence]}</b> {c.measuredGroups} of {c.groups} groups across {c.events} outing{c.events === 1 ? "" : "s"} have measurable hole times{c.batchShare != null ? `; ${Math.round(c.batchShare * 100)}% of hole entries were typed in batches and are not timed` : ""}; {c.gpsGroups} group{c.gpsGroups === 1 ? "" : "s"} contributed GPS arrivals.</div>
+          <div><b>{confText[c.confidence]}</b> {c.measuredGroups} of {c.groups} groups across {c.events} event{c.events === 1 ? "" : "s"} have measurable hole times{c.batchShare != null ? `; ${Math.round(c.batchShare * 100)}% of hole entries were typed in batches and are not timed` : ""}; {c.gpsGroups} group{c.gpsGroups === 1 ? "" : "s"} contributed arrivals from the hole open in the app.
+            {c.bySource?.length > 0 && <span className="pr-bysrc"> {c.bySource.map((b: any) => `${b.label}: ${b.measuredGroups} of ${b.groups} timed`).join(" · ")}.</span>}</div>
         </div>
+        <p className="cm-help pr-prov">Sources of each figure: hole, round and spacing times are {PROV_LABEL["score-time"].toLowerCase()}{c.arrivals?.gps ? ` (arrivals partly from the ${PROV_LABEL["app-hole"].toLowerCase().split(" (")[0]})` : ""}; waiting is {PROV_LABEL["est-wait"].toLowerCase()}. Shared rounds (everyday, league, Ryder Cup) contribute score submission times only.</p>
 
         <div className="cm-stats pr-stats">
           <div className="cm-stat"><div className="lab">Median round</div><div className="num">{rep.rounds.medianMin != null ? fmtDuration(rep.rounds.medianMin) : "—"}</div><div className="h">target {fmtDuration(rep.rounds.targetMin18)} · {rep.rounds.n} measured</div></div>
-          <div className="cm-stat"><div className="lab">Playing / waiting</div><div className="num">{rep.playWait.medianWaitMin != null ? m(rep.playWait.medianWaitMin) : "—"}</div><div className="h">median wait per round{rep.playWait.medianPlayMin != null ? ` · ${fmtDuration(rep.playWait.medianPlayMin)} playing` : ""}</div></div>
+          <div className="cm-stat"><div className="lab">Playing / waiting</div><div className="num">{rep.playWait.medianWaitMin != null ? m(rep.playWait.medianWaitMin) : "—"}</div><div className="h">estimated median wait per round{rep.playWait.medianPlayMin != null ? ` · ${fmtDuration(rep.playWait.medianPlayMin)} playing` : ""}</div></div>
           <div className="cm-stat"><div className="lab">Group spacing</div><div className="num">{m1(rep.spacing.medianGapMin)}</div><div className="h">median gap between groups · scheduled {rep.spacing.scheduledMin} min</div></div>
           <div className="cm-stat"><div className="lab">Ranger contacts</div><div className="num">{rep.ranger.contacts}</div><div className="h">{rep.ranger.evaluated ? `${rep.ranger.improved} improved · ${rep.ranger.unchanged} unchanged · ${rep.ranger.worsened} worse` : "none with enough hole times to evaluate"}</div></div>
         </div>
@@ -60,9 +73,9 @@ export default function PaceReports({ orgId }: { orgId: string }) {
         <div className="cm-panel"><h3>Hole by hole</h3>
           {rep.holes.length === 0 ? <p className="cm-help">No measured hole times in this period.</p> : (
             <div style={{ overflowX: "auto" }}><table className="cm-gtable pr-table"><caption className="sr-only">Median time per hole versus target</caption>
-              <thead><tr><th>Hole</th><th>Median time</th><th>Target</th><th>Over</th><th>Median wait</th><th>Groups waiting</th><th>Samples</th></tr></thead>
+              <thead><tr><th>Hole</th><th>Median time</th><th>Target</th><th>Over</th><th>Median wait (est.)</th><th>Groups waiting</th><th>Samples</th></tr></thead>
               <tbody>{rep.holes.map((h) => (
-                <tr key={h.pid} data-hole={h.num}><td>{h.pid.includes(":") ? `${h.pid.split(":")[0]} ${h.pid.split(":")[1]}` : h.num}</td>
+                <tr key={h.facility + "|" + h.pid} data-hole={h.num}><td>{multiFac ? <span className="pr-fac">{facName(h.facility)} · </span> : null}{h.pid.includes(":") ? `${h.pid.split(":")[0]} ${h.pid.split(":")[1]}` : h.num}</td>
                   <td><span className="pr-val">{m1(h.medianMin)}</span><Bar v={h.medianMin || 0} max={maxHole} label={`Hole ${h.num}: ${m1(h.medianMin)}`} /></td>
                   <td>{m1(h.expectedMin)}</td><td className={(h.overMin || 0) >= 2 ? "pr-over" : ""}>{h.overMin == null ? "—" : `${h.overMin > 0 ? "+" : ""}${h.overMin.toFixed(1)}`}</td>
                   <td>{m1(h.medianWaitMin)}</td><td>{h.waitShare == null ? "—" : `${Math.round(h.waitShare * 100)}%`}</td><td>{h.n}</td></tr>
@@ -74,8 +87,8 @@ export default function PaceReports({ orgId }: { orgId: string }) {
         <div className="pr-grid">
           <div className="cm-panel"><h3>Recurring bottlenecks</h3>
             {rep.bottlenecks.length === 0 ? <p className="cm-help">No hole had groups waiting two minutes or more.</p> : (
-              <table className="cm-gtable"><thead><tr><th>Hole</th><th>Outings</th><th>Waits</th><th>Median wait</th></tr></thead>
-                <tbody>{rep.bottlenecks.map((b) => <tr key={b.pid}><td>{b.num}{b.recurring && <span className="pr-tag">recurring</span>}</td><td>{b.events}</td><td>{b.waits}</td><td>{m1(b.medianWaitMin)}</td></tr>)}</tbody></table>
+              <table className="cm-gtable"><thead><tr><th>Hole</th><th>Events</th><th>Waits</th><th>Median wait (est.)</th></tr></thead>
+                <tbody>{rep.bottlenecks.map((b) => <tr key={b.facility + "|" + b.pid}><td>{multiFac ? `${facName(b.facility)} · ` : ""}{b.num}{b.recurring && <span className="pr-tag">recurring</span>}</td><td>{b.events}</td><td>{b.waits}</td><td>{m1(b.medianWaitMin)}</td></tr>)}</tbody></table>
             )}</div>
           <div className="cm-panel"><h3>Round times</h3>
             {rep.rounds.n === 0 ? <p className="cm-help">No group has both a known start and a recorded finish yet.</p> : (
@@ -89,14 +102,43 @@ export default function PaceReports({ orgId }: { orgId: string }) {
             <p className="cm-help">Scaled to a full round from each group's timed holes.</p></div>
         </div>
 
-        <div className="cm-panel"><h3>Outings in this period</h3>
-          {rep.events.length === 0 ? <p className="cm-help">No outings in this period.</p> : (
-            <div style={{ overflowX: "auto" }}><table className="cm-gtable"><thead><tr><th>Outing</th><th>Date</th><th>Groups</th><th>Timed</th><th>Median round</th><th>Finish spread</th></tr></thead>
-              <tbody>{rep.events.map((e) => <tr key={e.code}><td>{e.name}</td><td>{e.startsAt ? new Date(e.startsAt).toLocaleDateString([], { month: "short", day: "numeric" }) : "Not scheduled"}</td><td>{e.groups}</td><td>{e.measuredGroups}</td><td>{e.medianRoundMin != null ? fmtDuration(e.medianRoundMin) : "—"}</td><td>{m(e.finishSpreadMin)}</td></tr>)}</tbody></table></div>
+        <div className="cm-panel"><h3>Events in this period</h3>
+          {rep.events.length === 0 ? <p className="cm-help">No events from the selected sources in this period.</p> : (
+            <div style={{ overflowX: "auto" }}><table className="cm-gtable"><thead><tr><th>Event</th><th>Source</th><th>Date</th><th>Groups</th><th>Timed</th><th>Median round</th><th>Finish spread</th></tr></thead>
+              <tbody>{rep.events.map((e: any, i: number) => <tr key={e.code + ":" + i} data-src={e.src}><td>{e.name}</td><td><span className={"pz-src pz-src-" + e.src}>{e.srcLabel}</span></td><td>{e.startsAt ? new Date(e.startsAt).toLocaleDateString([], { month: "short", day: "numeric" }) : "Not scheduled"}</td><td>{e.groups}</td><td>{e.measuredGroups}</td><td>{e.medianRoundMin != null ? fmtDuration(e.medianRoundMin) : "—"}</td><td>{m(e.finishSpreadMin)}</td></tr>)}</tbody></table></div>
           )}
-          <p className="cm-help">Outings feed this report today; leagues and tournaments will join through the same recorded hole times. Ranger effectiveness compares pace lost per hole over the three holes before and after each contact.</p>
+          <p className="cm-help">Outings, tournaments, and rounds golfers or Cup commissioners share with the club all feed this report through the same score submission times. Rounds without a tee time have hole times but no round time. Ranger effectiveness compares pace lost per hole over the three holes before and after each contact.</p>
         </div>
+
+        <ScoringPanel sc={sc} multiFac={multiFac} facName={facName} />
       </>}
+    </div>
+  );
+}
+
+// F2 — historical scoring by hole per course, from eligible individual cards only (aggregates; holes with
+// fewer than the minimum number of cards are withheld so no single golfer's score can be read back).
+function ScoringPanel({ sc, multiFac, facName }: { sc: ScoringStats | null; multiFac: boolean; facName: (f: string) => string }) {
+  if (!sc) return null;
+  const sgn = (x: number | null) => (x == null ? "—" : `${x > 0 ? "+" : ""}${x.toFixed(2)}`);
+  const pctx = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+  return (
+    <div className="cm-panel pr-scoring"><h3>Scoring by hole</h3>
+      {sc.facilities.length === 0 ? <p className="cm-help">No eligible individual scorecards in this period.</p> : sc.facilities.map((f) => (
+        <div key={f.facility} className="pr-fac-block" data-facility={f.facility}>
+          <div className="pr-fac-head"><b>{f.course || facName(f.facility)}</b> · {f.cards} card{f.cards === 1 ? "" : "s"}{f.avgVsPar18 != null ? ` · average ${sgn(f.avgVsPar18)} to par per 18` : ""}{f.hardest.length ? ` · hardest: ${f.hardest.map((h) => `hole ${h.num} (${sgn(h.vsPar)})`).join(", ")}` : ""}</div>
+          <div style={{ overflowX: "auto" }}><table className="cm-gtable"><caption className="sr-only">Average score versus par by hole</caption>
+            <thead><tr><th>Hole</th><th>Par</th><th>Average</th><th>vs par</th><th>Birdie or better</th><th>Par</th><th>Bogey</th><th>Double+</th><th>Cards</th></tr></thead>
+            <tbody>{sc.holes.filter((h) => h.facility === f.facility).map((h) => (
+              <tr key={h.pid} data-hole={h.num}><td>{h.nine ? `${h.nine} ${h.pid.split(":")[1]}` : h.num}</td><td>{h.par}</td>
+                {h.suppressed ? <td colSpan={6} className="pr-supp">Fewer than {sc.minCards} cards</td> : <>
+                  <td>{h.avg!.toFixed(2)}</td><td className={(h.vsPar || 0) >= 0.5 ? "pr-over" : ""}>{sgn(h.vsPar)}</td>
+                  <td>{pctx(h.dist?.birdieOrBetter)}</td><td>{pctx(h.dist?.par)}</td><td>{pctx(h.dist?.bogey)}</td><td>{pctx(h.dist?.doublePlus)}</td></>}
+                <td>{h.n}</td></tr>
+            ))}</tbody></table></div>
+        </div>
+      ))}
+      <p className="cm-help">{sc.rule} Holes with fewer than {sc.minCards} cards are withheld.{multiFac ? " Each course is shown separately." : ""}</p>
     </div>
   );
 }

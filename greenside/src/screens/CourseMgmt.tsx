@@ -9,16 +9,17 @@ import {
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
-  transferInitiate, transferApply, resetTestOrg, ensureTestClub, markRanger, savePaceSettings, fetchTv, setTvKey,
+  transferInitiate, transferApply, resetTestOrg, ensureTestClub, markRanger, savePaceSettings, fetchTv, setTvKey, removePaceLink,
   type OrgView, type OrgRole,
 } from "../lib/org";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import OutingDetailView from "./OutingDetailView";
 import {
   DEFAULT_PACE, normPaceSettings, computePace, roundPaceInputs, needsAttention, paceLabel, fmtDuration, bottleneckText,
+  isFreshFix, fixAgeMs, SOURCE_LABEL, normSource,
   type PaceSettings, type PaceGroupIn, type RangerMark,
 } from "../lib/pace";
-import { groupKey } from "../lib/paceField";
+import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
 import PaceReports from "../components/PaceReports";
 
@@ -74,40 +75,39 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
   let colorI = 0;
   const raw: any[] = [];
   const paceIn: PaceGroupIn[] = [];
-  const events: { code: string; name: string }[] = [];
+  const events: { code: string; name: string; src: string }[] = [];
   rounds.forEach((rnd: any) => {
     const st = rnd.state || {};
     const posById: Record<string, any> = rnd.positions || {};
+    // F2 — a round shared with the club (everyday / league / Cup) arrives as a pace-only view: no names,
+    // scores or coordinates, so no standings are computed for it.
     const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
     const useNet = st?.handicapMode !== "gross" && fmt === "net";
-    const standings = computeStandings(st, fmt);
-    const byId: Record<string, any> = Object.fromEntries(standings.map((s: any) => [s.id, s]));
-    const holes = st?.course?.length || 18;
-    const byGroup: Record<string, any[]> = {};
-    (st?.players || []).forEach((p: any) => { const g = p.group || "—"; (byGroup[g] ||= []).push(p); });
-    events.push({ code: rnd.code, name: rnd.name || st?.courseName || rnd.code });
-    const rows: any[] = [];
-    Object.keys(byGroup).sort().forEach((g) => {
-      const mem = byGroup[g];
-      const thru = Math.max(0, ...mem.map((p: any) => byId[p.id]?.thru || 0));
-      const done = thru >= holes && thru > 0;
-      // latest fix across the group; prefer a fresh one
+    const byId: Record<string, any> = rnd.paceOnly ? {} : Object.fromEntries(computeStandings(st, fmt).map((s: any) => [s.id, s]));
+    const src = normSource(rnd.src);
+    if (!events.some((e) => e.code === rnd.code && e.name === (rnd.name || st?.courseName || rnd.code))) events.push({ code: rnd.code, name: rnd.name || st?.courseName || rnd.code, src });
+    // F2 — the SAME group adapter the public TV and reports use (thru, members, latest fix), so every surface
+    // agrees on a group's progress.
+    const rows: any[] = fieldGroupRows(rnd).map((r) => {
+      const mem = r.members;
+      // latest fix across the group that carries coordinates and a usable time (a fix without a time is
+      // never fresh and never "latest")
       let fix: any = null;
-      for (const p of mem) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
+      for (const p of mem) { const f = posById[p.id]; if (f && isFinite(f.lat) && isFinite(f.lng) && fixAgeMs(f, nowT) != null && (!fix || Number(f.ts) > Number(fix.ts))) fix = f; }
       // Freshness derived from the server timestamp client-side, so a marker ages (and greys out) even
       // when polling stalls — never shown as "live" past the window.
-      const live = !!fix && (nowT - (fix.ts || 0)) <= FRESH_MS;
+      const live = !!fix && isFreshFix(fix, nowT, FRESH_MS);
       // F-B — the raw fix goes to the shared adapter, which validates time, accuracy and layout before it
       // may stand as the group's current hole (a stale or vague fix never does).
-      const gps = fix ? { hole: Number(fix.hole) || 0, ts: Number(fix.ts) || 0, acc: fix.acc ?? null } : null;
-      const freshFix = (f: any) => f && (nowT - (f.ts || 0)) <= FRESH_MS;
-      const sharingCount = mem.filter((p: any) => freshFix(posById[p.id])).length;
-      const roster = mem.map((p: any) => {
+      const gps = fix ? { hole: Number(fix.hole) || 0, ts: Number(fix.ts) || 0, acc: fix.acc ?? null } : r.gps;
+      const sharingCount = mem.filter((p: any) => isFreshFix(posById[p.id], nowT, FRESH_MS)).length;
+      const roster = rnd.paceOnly ? [] : mem.map((p: any) => {
         const s = byId[p.id]; const f = posById[p.id];
-        const share = freshFix(f) ? "sharing" : f ? "stale" : "off";
+        const share = isFreshFix(f, nowT, FRESH_MS) ? "sharing" : f ? "stale" : "off";
         return { name: p.name, share, score: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
       });
-      rows.push({ key: groupKey(rnd.code, g), groupId: g, label: g === "—" ? "Group" : `Group ${g}`, thru, gps, done, holes, fix, live, sharingCount, total: mem.length, roster, eventCode: rnd.code, eventName: rnd.name || st?.courseName || rnd.code });
+      return { key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, gps, done: r.done, holes: r.holes, fix, live, sharingCount, total: mem.length, roster,
+        eventCode: rnd.code, eventName: r.eventName, src, srcLabel: SOURCE_LABEL[src], paceOnly: !!rnd.paceOnly };
     });
     paceIn.push(...roundPaceInputs(rnd, rows, paceSettings, nowT));
     raw.push(...rows);
@@ -116,22 +116,24 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
   const paceByKey = new Map(pace.groups.map((p) => [p.key, p]));
   const groups = raw.map((r) => {
     const pg = paceByKey.get(r.key)!;
-    // The hole being played: live GPS, else the next hole on this group's route (shotgun-aware).
+    // The hole being played: validated app hole, else the next hole on this group's route (shotgun-aware).
     const curHole = r.done ? 0 : (pg?.curHole || 0);
     let pos: { lat: number; lng: number } | null = null;
     let estimated = false;
     if (r.fix) { pos = { lat: r.fix.lat, lng: r.fix.lng }; estimated = !r.live; }
-    else if (curHole > 0 && holePos[curHole]?.tee) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
+    else if (curHole > 0 && holePos[curHole]?.tee && !r.paceOnly) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
     const color = DOT_COLORS[colorI % DOT_COLORS.length];
-    if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "—" ? "•" : r.groupId, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: r.live, estimated }); colorI++; }
-    const source = r.live ? "Measured GPS" : r.fix ? "Stale (last GPS fix)" : (pos ? "Estimated from scoring hole" : "No location");
+    if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "—" ? "•" : r.groupId.slice(0, 3), lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: r.live, estimated }); colorI++; }
+    // F2 — provenance wording: a fresh fix is a measured GPS observation; an old one is stale; a marker on a
+    // tee is an estimate from holes scored. Shared rounds never carry coordinates.
+    const source = r.live ? "Measured GPS fix" : r.fix ? "Stale (last GPS fix)" : r.paceOnly ? "Score submissions only (shared round)" : (pos ? "Estimated from holes scored" : "No location");
     return {
       ...r, color: pos && !r.done ? color : null, curHole, estimated, source,
-      ageMs: r.fix ? (nowT - (r.fix.ts || 0)) : null, acc: r.fix && isFinite(r.fix.acc) ? r.fix.acc : null,
+      ageMs: r.fix ? fixAgeMs(r.fix, nowT) : null, acc: r.fix && isFinite(r.fix.acc) ? r.fix.acc : null,
       lat: pos?.lat, lng: pos?.lng, pace: pg,
     };
   });
-  // F-D — tracking numbers come from the server registry (stable; never reused within the event/day).
+  // F-D — tracking numbers come from the server registry (stable while the group is active).
   groups.forEach((g: any) => { g.tvNo = tvMap[g.key] ?? null; });
   return { dots, groups, events, bottlenecks: pace.bottlenecks, paceGroups: pace.groups };
 }
@@ -171,6 +173,8 @@ export default function CourseMgmt() {
   const [tvErr, setTvErr] = useState("");
   const [tvDisplay, setTvDisplay] = useState<{ enabled: boolean; at?: number }>({ enabled: false });
   const [tvLink, setTvLink] = useState("");                                     // shown ONCE after create/rotate
+  const [paceOpen, setPaceOpen] = useState(false);                              // F2 — club accepts shared rounds
+  const [paceLinks, setPaceLinks] = useState<{ type: string; code: string; at: number }[]>([]);
   const [, setTick] = useState(0); // forces re-render so client-side freshness/age advances between polls
 
   // live-course UI
@@ -203,7 +207,7 @@ export default function CourseMgmt() {
   // Event-specific Live Course: pre-select this outing's event + physical course, then show Live Course.
   const openOutingLive = (code: string, courseKey?: string | null) => {
     let ck = courseKey || null;
-    if (!ck) { const rnd = rounds.find((r: any) => r.code === code); const st = rnd?.state; if (st && isFinite(st.lat) && isFinite(st.lng)) ck = `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}`; }
+    if (!ck) { const rnd: any = resolveFacilities(rounds).find((r: any) => r.code === code); if (rnd?.facility) ck = rnd.facility; }
     if (ck) setSelCourse(ck);
     setFEvent(code); setSel(null); setFocus(null); setDetail(null); setSection("live");
     if (parseDetailHash()) location.hash = "#/org";
@@ -229,7 +233,7 @@ export default function CourseMgmt() {
   const openOrg = async (id: string) => {
     setOrgId(id); orgRef.current = id; clearSensitive(); setConnErr("");
     const v = await getOrg(id); if (orgRef.current !== id) return; // discard if the org changed meanwhile
-    setView(v); if (v) { setBrandName(v.org.branding?.displayName || ""); setPaceForm(normPaceSettings(v.pace)); setPaceCfg(normPaceSettings(v.pace)); }
+    setView(v); if (v) { setBrandName(v.org.branding?.displayName || ""); setPaceForm(normPaceSettings(v.pace)); setPaceCfg(normPaceSettings(v.pace)); setPaceOpen(!!v.paceOpen); setPaceLinks(v.paceLinks || []); }
     poll();
   };
   const poll = async () => {
@@ -254,7 +258,7 @@ export default function CourseMgmt() {
       const d: any = await r.json(); if (!fresh()) return;
       appliedSeqRef.current = seq;
       setRounds(d.rounds || []); setUpdated(Date.now());
-      setPaceCfg(normPaceSettings(d.pace)); setRanger(d.ranger || {}); setTvMap(d.tv || {}); setTvDisplay(d.tvDisplay || { enabled: false }); lastOkRef.current = Date.now(); setConnErr("");
+      setPaceCfg(normPaceSettings(d.pace)); setRanger(d.ranger || {}); setTvMap(d.tv || {}); setTvDisplay(d.tvDisplay || { enabled: false }); setPaceLinks(d.paceLinks || []); lastOkRef.current = Date.now(); setConnErr("");
       // Geometry is loaded per SELECTED course by the effect below — not from the first round — so one
       // course's layout is never used for another.
     } catch {
@@ -305,10 +309,10 @@ export default function CourseMgmt() {
   // P1 — load geometry for the SELECTED physical course only (never the first round's), re-running when
   // the course set or selection changes; late responses are discarded by fetchGreens.
   useEffect(() => {
-    const cs = Array.from(new Map(rounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => { const k = `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}`; return [k, { lat: r.state.lat, lng: r.state.lng }]; })).entries());
+    const cs = Array.from(new Map(resolveFacilities(rounds).filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility as string, { lat: r.state.lat, lng: r.state.lng }])).entries());
     const eff = cs.find(([k]) => k === selCourse) || cs[0];
     if (!eff) { if (greensFor.current) { setCourse(null); setGreens([]); setHolePos({}); setHolesGeo([]); greensFor.current = ""; } return; }
-    const [key, c] = eff;
+    const [, c] = eff; const key = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
     setCourse({ lat: c.lat, lng: c.lng });
     if (greensFor.current !== key) { greensFor.current = key; fetchGreens(c.lat, c.lng, orgRef.current); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -330,9 +334,12 @@ export default function CourseMgmt() {
   const canEvents = role === "owner" || role === "admin" || role === "manager";
   // P1 — physical courses present on the board; everything below is scoped to the selected one so a
   // group is never estimated or drawn using another course's geometry.
-  const courses = Array.from(new Map(rounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => { const k = `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}`; return [k, { key: k, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }]; })).values());
+  // F2 — physical courses come from the server's stable facility key (coordinates within 800 m or the same
+  // course name share one), so a Cup snapshot or a shared round on the same course lands with the outings.
+  const facRounds = resolveFacilities(rounds);
+  const courses = Array.from(new Map(facRounds.filter((r: any) => r.state && isFinite(r.state.lat) && isFinite(r.state.lng)).map((r: any) => [r.facility, { key: r.facility as string, name: r.state.courseName || r.name || "Course", lat: r.state.lat, lng: r.state.lng }])).values());
   const effCourseKey = (courses.find((c) => c.key === selCourse) || courses[0])?.key || "";
-  const courseRounds = effCourseKey ? rounds.filter((r: any) => r.state && isFinite(r.state.lat) && `${r.state.lat.toFixed(4)},${r.state.lng.toFixed(4)}` === effCourseKey) : rounds;
+  const courseRounds = effCourseKey ? facRounds.filter((r: any) => r.facility === effCourseKey) : facRounds;
   const nowB = Date.now();
   const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap);
   // P5 — ranger list + bottlenecks (selected physical course).
@@ -359,7 +366,7 @@ export default function CourseMgmt() {
       if (fGroup !== "all" && (p.group || "—") !== fGroup) return;
       if (fShare === "off") return;
       const f = posById[p.id];
-      if (f && isFinite(f.lat) && (nowI - (f.ts || 0)) <= FRESH_MS) indivDots.push({ key: rnd.code + ":" + p.id, label: (p.name || "?").slice(0, 1).toUpperCase(), lat: f.lat, lng: f.lng, hole: f.hole, color: DOT_COLORS[ci++ % DOT_COLORS.length], fresh: true, estimated: false });
+      if (f && isFinite(f.lat) && isFinite(f.lng) && isFreshFix(f, nowI, FRESH_MS)) indivDots.push({ key: rnd.code + ":" + p.id, label: (p.name || "?").slice(0, 1).toUpperCase(), lat: f.lat, lng: f.lng, hole: f.hole, color: DOT_COLORS[ci++ % DOT_COLORS.length], fresh: true, estimated: false });
     });
   });
   const fDots = markerMode === "individual" ? indivDots : groupDots;
@@ -391,9 +398,14 @@ export default function CourseMgmt() {
   };
   const doPaceSave = async () => {
     if (!orgId || !paceForm) return;
-    const r = await savePaceSettings(orgId, paceForm);
-    if (r.ok && r.pace) { setPaceCfg(normPaceSettings(r.pace)); setPaceForm(normPaceSettings(r.pace)); setMsg("Pace targets saved."); }
+    const r: any = await savePaceSettings(orgId, { ...paceForm, acceptShared: paceOpen });
+    if (r.ok && r.pace) { setPaceCfg(normPaceSettings(r.pace)); setPaceForm(normPaceSettings(r.pace)); setPaceOpen(!!r.paceOpen); setMsg("Pace targets saved."); }
     else setMsg(r.error === "forbidden" ? "Only owners, admins and event managers can change pace targets." : (r.error || "Couldn't save pace targets."));
+  };
+  const doUnlink = async (code: string) => {
+    if (!orgId) return;
+    const r = await removePaceLink(orgId, code);
+    if (r.ok) { setPaceLinks(r.paceLinks || []); poll(); } else setMsg(r.status === 403 ? "Only pro-shop staff and above can remove shared rounds." : (r.error || "Couldn't remove that round."));
   };
   const markAge = (m?: RangerMark | null) => m ? fmtAge(Date.now() - m.at) : "";
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
@@ -487,10 +499,11 @@ export default function CourseMgmt() {
   );
 
   const gpsNoteText = (n: string) => ({ stale: "Not used: last fix is too old", inaccurate: "Not used: fix accuracy worse than 50 m", "behind-scores": "Not used: behind the scorecard (looking back)", "far-ahead": "Not used: too far ahead of the scorecard", "not-in-layout": "Not used: hole not in this layout", "not-on-route": "Not used: hole not on this group's route", future: "Not used: fix time is in the future", "no-time": "Not used: fix has no time", "no-hole": "No hole reported" } as Record<string, string>)[n] || "Not used";
-  const PaceChip = ({ p }: { p: any }) => !p ? null : <span className={`pz-chip pz-${p.status}`}>{paceLabel(p)}</span>;
+  const PaceChip = ({ p }: { p: any }) => !p ? null : <span className={`pz-chip pz-${p.status}`} title={p.basis === "estimated" ? "Estimated (no score submission time behind this figure)" : p.basis === "measured" ? "From score submission times" : undefined}>{p.basis === "estimated" && /min (behind|ahead)/.test(paceLabel(p)) ? "~" : ""}{paceLabel(p)}</span>;
   // F-A/B — say where a verdict came from, so staff know how much to trust it.
+  // F2 — provenance: score submission times vs estimates; app-reported hole vs estimated position.
   const basisText = (p: any) => !p || p.status === "unknown" || p.status === "notstarted" ? "" :
-    `${p.basis === "measured" ? "Measured from recorded hole times" : "Estimated (mid-hole assumption)"} · position from ${p.posSource === "gps" ? "live GPS" : "holes scored"}${p.anchor === "actual" && p.startDelayMin != null ? ` · teed off ${Math.round(p.startDelayMin)} min late` : ""}`;
+    `${p.basis === "measured" ? "From score submission times" : "Estimated (mid-hole assumption)"} · position ${p.posSource === "gps" ? "from the hole open in the app (fresh GPS fix)" : "estimated from holes scored"}${p.anchor === "actual" && p.startDelayMin != null ? ` · teed off ${Math.round(p.startDelayMin)} min late` : ""}${p.anchor === "first-hole" ? " · no tee time: clock starts at the first hole's completion" : ""}`;
   const gapText = (p: any) => !p?.ahead ? "—" : p.ahead.holes === 0 ? `same hole as ${p.ahead.label}` : `${p.ahead.holes} hole${p.ahead.holes === 1 ? "" : "s"} · ~${Math.round(p.ahead.minutes)} min`;
   const Bottlenecks = () => board.bottlenecks.length === 0 ? null : (
     <div className="pz-alerts">
@@ -536,7 +549,7 @@ export default function CourseMgmt() {
           );
         })}
       {unknownN > 0 && <p className="cm-help">{unknownN} group{unknownN === 1 ? " has" : "s have"} no usable start time, so pace can't be measured. Set the outing's start time in its detail page.</p>}
-      <p className="cm-help">Pace compares each group's hole (live GPS, else holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from its tee time ({paceCfg.teeIntervalMin} min apart on each tee; shotgun and split-tee starts follow each group's starting hole). Where hole times have been recorded, pace is measured rather than estimated. A slow group that is held up by the group ahead is listed after the group causing the queue. {canBoard ? "" : "Your role can view this list; recording contacts is for pro-shop staff and above."}</p>
+      <p className="cm-help">Pace compares each group's hole (the hole open in the app with a fresh GPS fix, else estimated from holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from its tee time ({paceCfg.teeIntervalMin} min apart on each tee; shotgun and split-tee starts follow each group's starting hole). Where score submission times have been recorded, pace comes from them rather than from the mid-hole estimate; rounds shared without a tee time start their clock at the first hole's completion. A slow group that is held up by the group ahead is listed after the group causing the queue. {canBoard ? "" : "Your role can view this list; recording contacts is for pro-shop staff and above."}</p>
     </div>
   );
 
@@ -587,11 +600,11 @@ export default function CourseMgmt() {
           <div className="cm-detail">
             {selG ? (
               <>
-                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.eventName} · TV #{selG.tvNo}</div></div></div>
+                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.srcLabel} · {selG.eventName} · TV #{selG.tvNo ?? "—"}</div></div></div>
                 <div className="cm-dl"><span className="k">Position source</span><span className={"v " + (selG.live ? "meas" : selG.estimated ? "est" : "stale")}>{selG.source}</span></div>
                 <div className="cm-dl"><span className="k">Sharing</span><span className="v">{selG.sharingCount} of {selG.total} golfers</span></div>
                 <div className="cm-dl"><span className="k">Scoring progress</span><span className="v">{selG.thru} of {selG.holes} holes</span></div>
-                <div className="cm-dl"><span className="k">On hole</span><span className="v">{selG.pace?.curHole ? `${selG.pace.curHole} (${selG.pace.posSource === "gps" ? "from GPS" : "from scorecard"})` : "—"}</span></div>
+                <div className="cm-dl"><span className="k">On hole</span><span className="v">{selG.pace?.curHole ? `${selG.pace.curHole} (${selG.pace.posSource === "gps" ? "hole open in the app, device-reported" : "estimated from holes scored"})` : "—"}</span></div>
                 {selG.pace?.gpsNote && selG.pace.posSource !== "gps" && <div className="cm-dl"><span className="k">GPS hole</span><span className="v">{gpsNoteText(selG.pace.gpsNote)}</span></div>}
                 <div className="cm-dl"><span className="k">GPS freshness</span><span className="v">{selG.live ? `Fresh · ${fmtAge(selG.ageMs)}` : selG.ageMs != null ? `Stale · ${fmtAge(selG.ageMs)}` : "No live fix"}</span></div>
                 <div className="cm-dl"><span className="k">Accuracy</span><span className="v">{selG.acc != null ? `±${Math.round(selG.acc)} m` : "—"}</span></div>
@@ -620,9 +633,9 @@ export default function CourseMgmt() {
               <table className="cm-gtable"><thead><tr><th>Group</th><th>Event</th><th>Hole</th><th>Progress</th><th>Location</th><th>Pace</th><th>Gap ahead</th></tr></thead>
                 <tbody>{fGroups.map((g) => (
                   <tr key={g.key} style={{ cursor: "pointer", background: sel === g.key ? "rgba(15,90,55,.05)" : "" }} onClick={() => setSel(g.key)}>
-                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} /><span style={{ whiteSpace: "nowrap" }}>{g.label}</span><span className="pz-tvref">TV #{g.tvNo}</span></td>
-                    <td>{g.eventName}</td><td>{g.done ? "Done" : g.curHole || "—"}</td><td>{g.thru} of {g.holes}</td>
-                    <td className={g.live ? "share-on" : "share-off"} style={{ color: g.live ? "var(--under)" : "var(--mut)" }}>{g.live ? `Sharing · ${g.acc != null ? "±" + Math.round(g.acc) + " m" : fmtAge(g.ageMs)}` : g.ageMs != null ? `Stale · ${fmtAge(g.ageMs)}` : "Estimated"}</td>
+                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} /><span style={{ whiteSpace: "nowrap" }}>{g.label}</span><span className="pz-tvref">TV #{g.tvNo ?? "—"}</span></td>
+                    <td><span className={"pz-src pz-src-" + g.src} data-src={g.src}>{g.srcLabel}</span> {g.eventName}</td><td>{g.done ? "Done" : g.curHole || "—"}</td><td>{g.thru} of {g.holes}</td>
+                    <td className={g.live ? "share-on" : "share-off"} style={{ color: g.live ? "var(--under)" : "var(--mut)" }}>{g.live ? `Sharing · ${g.acc != null ? "±" + Math.round(g.acc) + " m" : fmtAge(g.ageMs)}` : g.ageMs != null ? `Stale · ${fmtAge(g.ageMs)}` : g.paceOnly ? "Scores only" : "Estimated"}</td>
                     <td><PaceChip p={g.pace} />{g.pace?.isCause && <span className="pz-cause">holding {g.pace.waitingBehind}</span>}</td>
                     <td className="pz-gap">{gapText(g.pace)}</td>
                   </tr>
@@ -638,7 +651,7 @@ export default function CourseMgmt() {
       {lcTab === "lb" && (
         <div className="cm-panel"><h3>Live leaderboard</h3>
           {rounds.length === 0 ? <Empty icon={BarChart3} title="No live events right now." sub2="A leaderboard appears here as scores come in from your outings." />
-            : rounds.map((rnd: any) => {
+            : rounds.filter((rnd: any) => !rnd.paceOnly).map((rnd: any) => {
               const st = rnd.state || {}; const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
               const useNet = st?.handicapMode !== "gross" && fmt === "net";
               const standings = computeStandings(st, fmt).filter((s: any) => s.thru > 0).slice(0, 8);
@@ -737,7 +750,15 @@ export default function CourseMgmt() {
           ))}
         </div>
         <p className="cm-help">Currently {fmtDuration(normPaceSettings(paceForm).targetMin18)} per 18 holes.</p>
-        <button className="cm-btn primary sm" onClick={doPaceSave}>Save pace targets</button></div>}
+        <label className="pz-accept"><input type="checkbox" checked={paceOpen} onChange={(e) => setPaceOpen(e.target.checked)} /> <span><b>Accept shared rounds.</b> Golfers can share an everyday or league round, and a Ryder Cup commissioner can share a Cup, with this club from the share link below. You see their pace from score submission times only: no names, scores or locations.</span></label>
+        {paceOpen && orgId && <p className="cm-help">Share link for golfers: <code style={{ wordBreak: "break-all" }}>{`${location.origin}${location.pathname}#/pace-share/${orgId}`}</code></p>}
+        <button className="cm-btn primary sm" onClick={doPaceSave}>Save pace settings</button>
+        {paceLinks.length > 0 && <div className="pz-links"><div className="sh" style={{ marginTop: 14 }}>Shared with this club ({paceLinks.length})</div>
+          {paceLinks.slice().reverse().slice(0, 30).map((l) => (
+            <div className="cm-roster" key={l.code}><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{l.type === "cup" ? "Ryder Cup" : "Everyday or league round"} · {l.code}</div><div className="sub">Shared {new Date(l.at).toLocaleDateString([], { month: "short", day: "numeric" })}</div></div>
+              {canBoard && <button className="cm-btn ghost sm" onClick={() => doUnlink(l.code)}>Remove</button>}</div>
+          ))}</div>}
+      </div>}
       <div className="cm-sec"><div className="sh">Account security</div>
         <div className="cm-roster"><span className="av"><KeyRound size={15} /></span><div style={{ flex: 1 }}><div className="nm">Recovery codes</div><div className="sub">One-time codes to recover your account</div></div><button className="cm-btn ghost sm" onClick={doRecovery}>Generate</button></div>
         {recovery && <div style={{ margin: "8px 0" }}><p className="cm-help" style={{ marginTop: 0 }}>Save these — shown once. Each works a single time; generating a new set replaces them.</p>

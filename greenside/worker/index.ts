@@ -5,7 +5,7 @@ import { UserProfile } from "./UserProfile";
 import { League } from "./League";
 import { CupEvent } from "./CupEvent";
 import { AccountCred } from "./AccountCred";
-import { RateLimit, rateLimited } from "./ratelimit";
+import { RateLimit, rateLimited, rateOver } from "./ratelimit";
 import { Organization } from "./Organization";
 import { deriveGeom } from "./holeMerge";
 import type { Env } from "./GolfRound";
@@ -14,9 +14,9 @@ import {
   genRecoveryCodeSet, hashRecoveryCode,
 } from "./security";
 import { normEnv, can } from "./org";
-import { computeField, groupKey } from "../src/lib/paceField";
-import { tvPayload, normPaceSettings } from "../src/lib/pace";
-import { buildPaceReport } from "../src/lib/paceReport";
+import { computeField, cupFieldRounds, paceOnlyState, resolveFacilities, tvKeys } from "../src/lib/paceField";
+import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource } from "../src/lib/pace";
+import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 
@@ -1923,12 +1923,16 @@ export default {
     // Every management call authenticates the account, then delegates to the Org DO with the PROVEN
     // actor id in x-actor. The DO reads the role live and enforces the action — no cached roles here.
     const orgStub = (orgId: string) => env.ORG!.get(env.ORG!.idFromName(orgId));
-    // F — load an org's outings for the live/TV/report routes: state (+ positions, + recorded progression),
-    // with the resource-level ownership and sandbox-environment checks applied to every round.
-    const loadOrgRounds = async (orgId: string, orgEnv: string, outings: any[], opt: { positions: boolean; progress: boolean }) => {
+    // F — load an org's pace rounds for the live/TV/report routes: OWNED outings and tournaments (org event
+    // index; resource-level ownership + sandbox-environment checks on every round) and F2 SHARED rounds
+    // (everyday / league rounds attached by their host, Ryder Cups attached by their commissioner). A shared
+    // round is read only while ITS OWN consent record still names this org (re-verified on every read), only
+    // in the org's environment, and only its score-submission stamps are used (never positions). Every round
+    // carries `src`; shared rounds carry `paceOnly` (callers that answer a client strip them to paceOnlyState).
+    const loadOrgRounds = async (orgId: string, orgEnv: string, events: any[], opt: { positions: boolean; progress: boolean; links?: any[]; since?: number }) => {
       const now = Date.now();
       const STALE_MS = 120000, FRESH_MS = 45000; // F2 freshness: >STALE dropped; ≤FRESH shown "live"
-      const rounds = await Promise.all(outings.map(async (e: any) => {
+      const owned = await Promise.all(events.filter((e: any) => e.type === "outing" || e.type === "tournament").map(async (e: any) => {
         try {
           const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
           const rr = await stub.fetch("https://do/");
@@ -1939,25 +1943,57 @@ export default {
           const positions: Record<string, any> = {};
           if (opt.positions) try {
             const raw = ((await (await stub.fetch("https://do/positions")).json()) as any).positions || {};
-            // F2 — server-authoritative freshness: drop fixes past the stale window and annotate age,
-            // so a precise coordinate never surfaces as "live" after updates stop.
+            // F2 — server-authoritative freshness: drop fixes past the stale window and annotate age, so a
+            // precise coordinate never surfaces as "live" after updates stop. A fix with no usable server time
+            // is dropped outright (never treated as age 0 / fresh).
             for (const [pid, p] of Object.entries<any>(raw)) {
-              const ageMs = now - (Number(p?.ts) || 0);
-              if (ageMs <= STALE_MS) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts: p.ts, ageMs, fresh: ageMs <= FRESH_MS };
+              const ts = Number(p?.ts);
+              if (!Number.isFinite(ts) || ts <= 0) continue;
+              const ageMs = now - ts;
+              if (ageMs <= STALE_MS && ageMs >= -5000) positions[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts, ageMs, fresh: ageMs <= FRESH_MS };
             }
           } catch { /* */ }
           let progress: Record<string, any> = {};
           if (opt.progress) try { progress = ((await (await stub.fetch("https://do/progress")).json()) as any).groups || {}; } catch { /* */ }
           // P5 — the scheduled start (org event index) rides along so pace is computed against the real tee
           // time; absent ⇒ pace is reported as unknown rather than invented.
-          return { code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, state: st, positions, progress };
+          const src: PaceSource = e.type === "tournament" || st.tournament ? "tournament" : "outing";
+          return [{ code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, createdAt: e.createdAt ?? st.createdAt ?? null, state: st, positions, progress, src }];
         } catch { return null; }
       }));
-      return rounds.filter(Boolean) as any[];
+      const links = (opt.links || []).slice(-80);
+      const shared = await Promise.all(links.map(async (l: any) => {
+        try {
+          const code = String(l.code || "").toUpperCase();
+          if (l.type === "cup") {
+            if (orgEnv !== "prod") return null; // Cups are production-only: never on a sandbox club's board
+            const d: any = await (await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-progress")).json();
+            if (!d?.ok || d.attach?.orgId !== orgId) return null; // commissioner's consent must name THIS club
+            const rs = cupFieldRounds(d.state, d.progress || {}, code);
+            return opt.since ? rs.filter((r) => (Number(r.createdAt) || 0) >= opt.since! || Object.values<any>(r.progress || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) : rs;
+          }
+          const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
+          const rr = await stub.fetch("https://do/");
+          if (!rr.ok) return null;
+          const st: any = await rr.json();
+          if (st.outing || String(st.env || "prod") !== orgEnv) return null;
+          const pr: any = await (await stub.fetch("https://do/progress")).json();
+          if (!pr?.ok || pr.attach?.orgId !== orgId) return null; // host's consent must name THIS club
+          if (opt.since && (Number(st.createdAt) || 0) < opt.since && !Object.values<any>(pr.groups || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) return null;
+          const src: PaceSource = pr.attach.src === "league" ? "league" : "everyday";
+          const t = new Date(Number(st.createdAt) || now);
+          return [{ code, name: `${src === "league" ? "League round" : "Everyday group"} · ${t.toISOString().slice(0, 10)}`, startsAt: null, createdAt: st.createdAt ?? null, state: st, positions: {}, progress: pr.groups || {}, src, paceOnly: true }];
+        } catch { return null; }
+      }));
+      return resolveFacilities([...owned, ...shared].filter(Boolean).flat() as any[]);
     };
+    // F2 — what a client may receive for a round: owned rounds as before; shared rounds reduced to the
+    // pace-only view (no names, scores or coordinates).
+    const clientRounds = (rounds: any[]) => rounds.map((r: any) => r.paceOnly ? { code: r.code, name: r.name, src: r.src, paceOnly: true, facility: r.facility, startsAt: null, state: paceOnlyState(r.state), positions: {}, progress: r.progress || {} } : r);
+    // F-D/F2 — tracking numbers for every group on the board, with each group's latest activity so the
+    // registry releases a number only after 36 h of inactivity (see assignTracking).
     const tvAssign = async (orgId: string, rounds: any[]): Promise<Record<string, number>> => {
-      const keys: string[] = [];
-      for (const r of rounds) { const gs = new Set<string>(); for (const p of (r.state?.players || [])) gs.add(p.group != null && p.group !== "" ? String(p.group) : "\u2014"); for (const g of gs) keys.push(groupKey(r.code, g)); }
+      const keys = tvKeys(rounds, Date.now());
       if (!keys.length) return {};
       try { const d: any = await (await orgStub(orgId).fetch("https://do/tv-assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })).json(); return d.map || {}; } catch { return {}; }
     };
@@ -2567,12 +2603,11 @@ export default {
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const orgEnv = String(view.org?.env || "prod");
-      const outings = (view.events || []).filter((e: any) => e.type === "outing");
-      const rounds = await loadOrgRounds(orgId, orgEnv, outings, { positions: true, progress: true });
-      // F-D — server-side tracking numbers (stable, never reused within the event/day) for the staff "TV #".
+      const rounds = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS });
+      // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
       const tv = await tvAssign(orgId, rounds);
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, rounds }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds) }, { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -2583,24 +2618,29 @@ export default {
     if (otv && request.method === "GET") {
       if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
       const orgId = otv[1];
-      const rl = await rateLimited(env, [{ key: "tv:ip:" + clientIp(request), windowMs: 60000, max: 30 }]);
+      const ipk = clientIp(request);
+      const rl = await rateLimited(env, [{ key: "tv:ip:" + ipk, windowMs: 60000, max: 30 }]);
       if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+      // F2 — the display key travels only in the x-tv-key header (the page keeps it in the URL fragment, which
+      // browsers never send). It is never logged, echoed or put in a query string; only its SHA-256 is compared
+      // (constant-time) by the Org DO. Wrong keys are additionally limited per IP (10 / 10 min) so a guessing
+      // run is cut off long before the 30/min board budget.
       const key = request.headers.get("x-tv-key") || "";
       let info: any = null;
       if (key) {
-        if (key.length > 100) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        const r = await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
-        const d: any = await r.json().catch(() => ({}));
-        if (!d.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: d.env, club: d.club, pace: d.pace, events: d.events };
+        const badB = { key: "tvbad:ip:" + ipk, windowMs: 600000, max: 10 };
+        if (await rateOver(env, badB)) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+        const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
+        const d: any = r ? await r.json().catch(() => ({})) : {};
+        if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); }
+        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [] };
       } else {
         const a = await accountAuth(env, request); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
         if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [] };
+        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [] };
       }
-      const outings = (info.events || []).filter((e: any) => e.type === "outing");
-      const rounds = await loadOrgRounds(orgId, String(info.env || "prod"), outings, { positions: true, progress: true });
+      const rounds = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
       const field = computeField(rounds, settings, now);
@@ -2623,6 +2663,56 @@ export default {
       return Response.json({ ok: true, key }, { headers: { "cache-control": "no-store" } });
     }
 
+    // ---- F2: rounds shared with a club for pace (everyday / league rounds, Ryder Cups) ----
+    // Consent is two-sided: the CLUB must accept shared rounds (pace settings, off by default) and the round's
+    // HOST (host token) or the Cup's COMMISSIONER (admin token) attaches it. The credential is verified at the
+    // round's / Cup's own Durable Object, which also stores the consent record that every later read
+    // re-checks; the club keeps only a code list. Detaching deletes the consent and every recorded stamp.
+    // Sandbox isolation: the round's environment must equal the club's (a casual round is production, so the
+    // GSS Test Golf Club can never receive one); Cups are production-only.
+    const pshare = path.match(/^\/api\/(round|cup)\/([A-Za-z0-9]+)\/pace-share$/);
+    if (pshare && request.method === "POST") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const rl = await rateLimited(env, [{ key: "paceshare:ip:" + clientIp(request), windowMs: 600000, max: 20 }]);
+      if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+      const kind = pshare[1], code = pshare[2].toUpperCase();
+      const b = await request.json<any>().catch(() => ({}));
+      const orgId = String(b?.orgId || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400 });
+      const token = String(b?.token || "").slice(0, 80);
+      const on = b?.on !== false;
+      const info: any = await (await orgStub(orgId).fetch("https://do/pace-share-info")).json().catch(() => ({}));
+      if (!info?.ok) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (on && !info.open) return Response.json({ ok: false, error: "not-accepting", message: "This club is not accepting shared rounds." }, { status: 403 });
+      if (kind === "cup" && on && String(info.env || "prod") !== "prod") return Response.json({ ok: false, error: "env" }, { status: 403 });
+      const att = kind === "cup"
+        ? await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on }) })
+        : await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on, env: String(info.env || "prod") }) });
+      const d: any = await att.json().catch(() => ({}));
+      if (!d.ok) return Response.json({ ok: false, error: d.error || "refused" }, { status: att.status === 200 ? 400 : att.status });
+      if (on) { const r: any = await (await orgStub(orgId).fetch("https://do/pace-link-add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: kind, code }) })).json().catch(() => ({})); if (!r.ok) return Response.json({ ok: false, error: r.error || "refused" }, { status: 403 }); }
+      else await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
+      return Response.json({ ok: true, shared: on, club: info.club || null }, { headers: { "cache-control": "no-store" } });
+    }
+    // Public: the club name for the golfer's "share pace" screen, only while the club accepts shares.
+    const pinfo = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/pace-share-info$/);
+    if (pinfo && request.method === "GET") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const rl = await rateLimited(env, [{ key: "paceinfo:ip:" + clientIp(request), windowMs: 60000, max: 30 }]);
+      if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+      const d: any = await (await orgStub(pinfo[1]).fetch("https://do/pace-share-info")).json().catch(() => ({}));
+      return Response.json({ ok: !!d.ok, open: !!d.open, club: d.club || null }, { status: d.ok ? 200 : 404, headers: { "cache-control": "no-store" } });
+    }
+    // Staff: remove a shared round from the club's board (runBoard, enforced by the Org DO).
+    const plinks = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/pace-links$/);
+    if (plinks && request.method === "POST") {
+      if (!env.ORG || (env.COURSE_MGMT !== "pilot" && env.COURSE_MGMT !== "ga")) return Response.json({ ok: false, error: "Course management is not enabled." }, { status: 503 });
+      const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
+      const b = await request.json<any>().catch(() => ({}));
+      const r = await orgFwd(plinks[1], "/pace-links", a.id, { code: String(b?.code || "") });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+
     // F-E — historical pace report (any org member who may view). Recent outings in the org's index (by
     // schedule, else creation), their recorded progression and the ranger audit trail → buildPaceReport.
     const orep = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/reports$/);
@@ -2634,12 +2724,20 @@ export default {
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const days = Math.max(1, Math.min(180, Number(url.searchParams.get("days")) || 30));
       const to = Date.now(), from = to - days * 86400000;
+      // F2 — source filter (?src=outing,league,cup,tournament,everyday); absent = every source.
+      const srcQ = String(url.searchParams.get("src") || "").split(",").map((x) => x.trim()).filter((x) => (PACE_SOURCES as string[]).includes(x)) as PaceSource[];
+      const srcs = new Set<PaceSource>(srcQ.length ? srcQ : PACE_SOURCES);
       const when = (e: any) => Number(e.startsAt ?? e.createdAt) || 0;
-      const outings = (view.events || []).filter((e: any) => e.type === "outing" && when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)).slice(0, 40);
-      const rounds = await loadOrgRounds(orgId, String(view.org?.env || "prod"), outings, { positions: false, progress: true });
+      const owned = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament")))
+        .filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)).slice(0, 40);
+      const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
+      const rounds = (await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from })).filter((r: any) => srcs.has(r.src));
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
-      return Response.json({ ok: true, days, report }, { headers: { "cache-control": "no-store" } });
+      // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
+      // no card, name or single golfer's score is returned.
+      const scoring = buildScoringStats(rounds);
+      return Response.json({ ok: true, days, sources: [...srcs], report, scoring }, { headers: { "cache-control": "no-store" } });
     }
 
     // View one org-owned outing (read-only), with a resource-level ownership check.
@@ -2863,10 +2961,14 @@ export default {
             if (v?.player) proof = { playerId: asPlayerId, method: "player-key" }; else if (v?.host) proof = { playerId: asPlayerId, method: "round-host" };
           } catch { /* unverified: the submission still runs, without a round proof */ }
         }
-        return pass(await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
+        const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
           body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
-            ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) }));
+            ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
+        // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league
+        // accepted it (verified submission). No-op for rounds that are not shared.
+        if (sr.ok) ctx.waitUntil(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/pace-tag-league", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ league: lm[1].toUpperCase() }) }).catch(() => null) as any);
+        return pass(sr);
       }
     }
 

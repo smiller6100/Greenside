@@ -89,3 +89,126 @@ in), `desktop_1280_reports.png`, `mobile_390_signature_ranger.png`.
 Also fixed while verifying (systemic, inside this area): the golfer-app global `.primary` and `.num` styles
 leaked into course-management ranger buttons and stat tiles (button stretched across the row and squeezed
 group details into a one-word column; stat numbers boxed and wrapped). Scoped overrides appended in styles.css.
+
+---
+
+# Phase 2 (F2): progression beyond outings, provenance, layout identity, TV robustness, reports
+
+All storage changes are additive. There are no new DO classes, no migrations and no paid services. GSS Test
+Golf Club sandbox isolation is preserved: a round's env must equal the org's env, and Ryder Cups (prod-only)
+are refused for sandbox orgs. Small edits in files owned by other workstreams are labelled for merging:
+`[F2 pace-attach]` in `worker/GolfRound.ts` and `[F2 cup-pace]` in `worker/CupEvent.ts` (progression
+recording only).
+
+## Status (7-state)
+
+| Item | State |
+|---|---|
+| Progression: outings (unchanged) and tournaments (org-owned `tournament` events) | Implemented and tested (backend + running app) |
+| Progression: managed everyday groups (two-sided consent share) | Implemented and tested (backend); golfer entry point is the share link only |
+| Progression: leagues (labelled League after a verified league submission) | Implemented and tested (backend) |
+| Progression: Ryder Cup matches (commissioner share; per-match stamps) | Implemented and tested (backend) |
+| Source labels on Live Course, Clubhouse/TV and Reports, with source filters | Implemented and tested |
+| Provenance (measured GPS / app hole / score time / est. position / est. wait); missing GPS ts never fresh | Implemented and tested; all board consumers audited (CourseMgmt, Clubhouse, server field) |
+| Stable layout identity (physical hole ids, 27-hole combos, facility clustering) | Implemented and tested (unit) |
+| TV: active groups keep their number; 36 h only after inactivity; 900-key exhaustion; rotation; concurrency | Implemented and tested |
+| Display-key protection (no key in logs/URLs, constant-time compare, rate limit) | Implemented and tested |
+| Reports: playing/waiting/spacing/bottlenecks/ranger/distributions/coverage + scoring by hole | Implemented and tested (running app screenshot) |
+| Round.tsx / Cup.tsx in-round "Share with the club" button | Deferred (owned by the UX workstream) |
+
+## Consent model (shared rounds)
+
+Two sides must agree, and both are re-verified on every board, TV and report read:
+1. The club opts in. Settings has an "Accept shared rounds" checkbox (`paceOpen`), which is off by default.
+2. The host (round admin token) or the Cup commissioner (admin token) shares from `#/pace-share/<orgId>`.
+   The consent record lives in the round's or Cup's own DO (`paceAttach {orgId, src, ref, at}`). The org
+   keeps only a code list (`paceLinks`, cap 300).
+
+Withdrawing consent deletes every progression stamp. So does moving the share to another club. Staff can
+remove a shared round. Outings and retired rounds are refused. Shared rounds give the club score
+submission times only: no names, ids, scores or GPS positions (`paceOnlyState`). The GPS hole stamps stay
+outing-only.
+
+## Data model changes (additive)
+
+- GolfRound storage:
+  - `paceAttach`;
+  - `prog:<group>` is now also written for attached casual and league rounds (ungrouped players use group "—").
+- CupEvent storage:
+  - `paceAttach`;
+  - `cprog:<matchId>` = `{h:{<position+1>:{s,c}}}`. c is set when every slot has scored (team-ball: A/B slots).
+- Organization storage:
+  - `paceLinks [{code, kind:"round"|"cup", at}]` and `paceOpen`;
+  - TV registry entries gain `act` (last activity), merged before pruning;
+  - `/tv-key-check` compares in constant time and returns tournaments plus links.
+- RateLimit DO: read-only `/peek` path (`rateOver`).
+- Routes:
+  - `POST /api/(round|cup)/:code/pace-share`, rate-limited 20/10 min/IP;
+  - `GET /api/org/:org/pace-share-info`, 30/min;
+  - `POST /api/org/:org/pace-links` (staff remove);
+  - `GET /api/org/:org/pace-report?src=`;
+  - the TV route rate-limits wrong keys at 10/10 min/IP (429) and ignores keys passed in a query string.
+- Payloads:
+  - TvRow gains `kind` and `est`;
+  - board rounds gain `src`, `facility` and `paceOnly`, plus `paceOpen` and `paceLinks`;
+  - the report gains `sources`, `coverage.bySource`, `provenance`, `facilities`, facility-keyed holes and
+    bottlenecks, event `src`/`srcLabel`, and a `scoring` block.
+- Pace engine:
+  - with no tee time, the anchor is the first-hole completion minus the hole-1 allowance (`first-hole`);
+  - with neither, the status is unknown;
+  - estimates are prefixed "~" on staff and TV surfaces and never called measured.
+
+## Scoring stats (reports)
+
+Average score versus par by hole, per facility and layout. Eligible cards only:
+- individual gross scores;
+- cards with at least half the holes.
+
+Excluded:
+- scramble, team-score groups and Cup team-ball formats;
+- holes with fewer than 3 cards, which are withheld ("Fewer than 3 cards").
+
+## Tests
+
+| Suite | Result |
+|---|---|
+| `worker/p5_intel_test.mjs` (unit: provenance, freshness, TV lifetime, facilities, Cup adapter, privacy, reports, scoring) | 117 passed, 0 failed |
+| `worker/p5_intel_routes_test.mjs` | 39 passed, 0 failed |
+| `worker/p5_intel2_routes_test.mjs` (new, full worker: consent both sides, sanitising, withdrawal, staff remove, org move, league label, Cup share/record/unshare, tournament, sandbox refusal, parallel polls, rotation, no key echo, rate limit) | 51 passed, 0 failed |
+| `worker/p5_pace_test.mjs` | 57 passed, 0 failed |
+| `ux/p5_pace_test.mjs` (running app, 3 appearance modes; now also contrast-checks the source filter and provenance note) | 79 passed, 0 failed |
+| `bash run_all_tests.sh` | 2743 passed, 0 failed, 81 suites green (baseline before F2: 2605 / 78) |
+
+## Limitations (phase 2)
+
+1. The GPS hole is still device-reported, not geofenced (limitation 1 above stands).
+2. Shared everyday, league and Cup rounds contribute score submission times only. They have no GPS
+   arrivals, so the starting time on hole 1 is less precise.
+3. A shared round without a tee time gets hole times but no round time. Its pace anchors on the hole-1
+   completion minus the hole-1 allowance. If hole 1 was batch-entered, pace is unknown.
+4. A group suspended (no activity) for more than 36 h loses its tracking number and gets a new one on return.
+5. The host consents for the whole group. Individual golfers in a shared round are not asked separately;
+   no names, scores or positions reach the club.
+6. There is no in-round share button in Round.tsx or Cup.tsx (owned by other workstreams). Golfers reach
+   the share screen from the club's link (`#/pace-share/<orgId>`, shown in course Settings).
+7. A round is labelled League only after a verified league submission. Before that it shows as an
+   everyday group.
+8. Facility clustering (800 m or the same normalised course name) can merge two distinct courses that sit
+   very close together and share a name.
+9. Phase-1 limitation 8 (leagues and Cups do not record progression) is resolved.
+
+## Owner acceptance items (phase 2)
+
+- Accept the two-sided consent model (the club opts in, then the host or commissioner shares), with
+  host-level consent for the group.
+- Accept that shared rounds expose only score timing (no names, scores or GPS) to the club.
+- Accept the source labels: Outing, Tournament, League, Ryder Cup, Everyday group.
+- Accept the "~" estimate marker and the provenance wording on staff and TV surfaces.
+- Accept the scoring-stats eligibility rules and the 3-card suppression threshold.
+- Agree with the UX workstream where the in-round share entry point goes in Round.tsx and Cup.tsx.
+
+Screenshot: `desktop_1280_reports.png` (source filters, provenance note, events by source, scoring by hole),
+regenerated by `ux/p5_pace_test.mjs`.
+Fixed during the screenshot review: the active source-filter chip had light text on a light chip in
+Signature mode. It now uses the shared active-selection tokens (`--primary` / `--on-primary`) and is
+contrast-checked in all three appearance modes.

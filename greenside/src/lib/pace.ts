@@ -34,6 +34,47 @@ export const GPS_MAX_AHEAD = 4;
 // Two hole completions closer together than this are a batch entry (scores typed in later), not timing.
 export const BATCH_MS = 90000;
 
+// ---------------------------------------------------------------- provenance (F2) ----
+// Every figure staff or the public see carries WHERE it came from. The vocabulary is deliberately narrow:
+//   gps         a measured GPS observation: server-received, fresh (<= 45 s), accurate (<= 50 m) fix. It
+//               proves where the DEVICE was and when; it does not by itself say which hole that is.
+//   app-hole    the hole the golfer has open in the app, reported by the device alongside a fresh, accurate
+//               fix and validated (in layout, on route, not behind / far ahead of the scorecard). Not geofenced.
+//   score-time  the server receipt time of a score submission (first score / last member's score on a hole).
+//   est-position a position inferred from holes scored (the next hole on the route), not observed.
+//   est-wait    waiting time inferred from completion order (held up behind the group in front).
+//   scheduled   the outing's scheduled tee time (an input, not an observation).
+// Rule: nothing estimated is ever labelled gps / app-hole / score-time.
+export type Prov = "gps" | "app-hole" | "score-time" | "est-position" | "est-wait" | "scheduled" | "none";
+export const PROV_LABEL: Record<Prov, string> = {
+  gps: "Measured GPS fix",
+  "app-hole": "Hole open in the golfer's app (device-reported, with a fresh GPS fix)",
+  "score-time": "Score submission times",
+  "est-position": "Estimated from holes scored",
+  "est-wait": "Estimated waiting (from completion order)",
+  scheduled: "Scheduled tee time",
+  none: "No data",
+};
+
+// Where a group's round comes from. Every live and report surface labels its rows with this.
+export type PaceSource = "outing" | "tournament" | "league" | "cup" | "everyday";
+export const PACE_SOURCES: PaceSource[] = ["outing", "tournament", "league", "cup", "everyday"];
+export const SOURCE_LABEL: Record<PaceSource, string> = { outing: "Outing", tournament: "Tournament", league: "League", cup: "Ryder Cup", everyday: "Everyday group" };
+export const normSource = (x: unknown): PaceSource => (PACE_SOURCES as string[]).includes(String(x)) ? (x as PaceSource) : "outing";
+
+// GPS fix age (ms) — null when the fix carries no usable time. A missing, zero or non-numeric timestamp is
+// NEVER fresh (it must not fall through to age 0). Every consumer (staff map, roster chips, clubhouse,
+// pace adapter) goes through these two helpers.
+export function fixAgeMs(fix: { ts?: unknown } | null | undefined, now: number): number | null {
+  const ts = Number(fix?.ts);
+  return Number.isFinite(ts) && ts > 0 ? now - ts : null;
+}
+// Fresh = has a time, not more than 5 s in the future (clock skew) and not older than the window.
+export function isFreshFix(fix: { ts?: unknown } | null | undefined, now: number, windowMs = GPS_FRESH_MS): boolean {
+  const a = fixAgeMs(fix, now);
+  return a != null && a >= -5000 && a <= windowMs;
+}
+
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
@@ -203,6 +244,7 @@ export type PaceGroupIn = {
   layoutKey?: string;
   prog?: GroupProg | null;   // recorded progression (absent = estimate only)
   gpsNote?: string;          // why a GPS report was not used (stale / inaccurate / unknown hole)
+  src?: PaceSource;          // F2 — where the round comes from (outing, tournament, league, Cup, everyday)
 };
 
 export type PaceStatus = "ahead" | "onpace" | "behind" | "wellbehind" | "notstarted" | "done" | "unknown";
@@ -219,7 +261,8 @@ export type PaceGroupOut = PaceGroupIn & {
   finishAt: number | null;     // projected finish (ms)
   basis: "measured" | "estimated" | null;   // measured = from recorded completion times; estimated = mid-hole assumption
   posSource: "gps" | "score" | null;        // where the current hole came from
-  anchor: "actual" | "scheduled" | null;    // pace clock started at the measured start or the scheduled tee
+  anchor: "actual" | "scheduled" | "first-hole" | null; // pace clock: GPS start, scheduled tee, or (no tee time) first hole's completion
+  prov: { position: Prov; pace: Prov; start: Prov }; // F2 — provenance of the hole shown, the pace verdict and the pace clock
   startDelayMin: number | null;             // measured start minus scheduled tee (late start), when known
   timeline: Timeline | null;
   ahead: { key: string; label: string; holes: number; minutes: number } | null;  // gap to the group ahead
@@ -267,8 +310,8 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     const G = geoOf(g, s); geo.set(g.key, G);
     const holes = G.holes;
     const timeline = g.prog ? groupTimeline(g.prog, G.nums, G.pids, g.teeAt) : null;
-    const base: PaceGroupOut = { ...g, curHole: 0, curPid: "", progress: 0, status: "unknown", deltaMin: null, elapsedMin: null, expectedMin: null, finishAt: null, basis: null, posSource: null, anchor: null, startDelayMin: null, timeline, ahead: null, blockedByKey: null, rootKey: null, waitingBehind: 0, isCause: false, causeConfidence: "none" };
-    if (g.done) return { ...base, status: "done" as PaceStatus, progress: holes, finishAt: timeline?.finishAt ?? null };
+    const base: PaceGroupOut = { ...g, curHole: 0, curPid: "", progress: 0, status: "unknown", deltaMin: null, elapsedMin: null, expectedMin: null, finishAt: null, basis: null, posSource: null, anchor: null, prov: { position: "none", pace: "none", start: g.teeAt != null ? "scheduled" : "none" }, startDelayMin: null, timeline, ahead: null, blockedByKey: null, rootKey: null, waitingBehind: 0, isCause: false, causeConfidence: "none" };
+    if (g.done) return { ...base, status: "done" as PaceStatus, progress: holes, finishAt: timeline?.finishAt ?? null, prov: { ...base.prov, pace: (timeline?.finishAt != null ? "score-time" : "none") as Prov } };
     const scored = Math.min(holes - 1, Math.max(0, g.thru));
     // GPS is used as the current hole only when it is on this group's route, not behind its scorecard
     // (stale / looking back) and not implausibly far ahead of it.
@@ -282,17 +325,22 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     const progress = gpsIdx >= 0 ? gpsIdx : scored;
     const curHole = G.nums[progress], curPid = G.pids[progress];
     const posSource = gpsIdx >= 0 ? "gps" as const : "score" as const;
-    const pos = { ...base, gpsNote, curHole, curPid, progress, posSource };
-    if (g.teeAt == null) return { ...pos, status: "unknown" as PaceStatus };
+    const pos = { ...base, gpsNote, curHole, curPid, progress, posSource, prov: { ...base.prov, position: (posSource === "gps" ? "app-hole" : "est-position") as Prov } };
     // Pace clock: a measured start that is LATER than the scheduled tee (a late start) anchors pace; the
     // late start itself is reported separately so a starter delay is not charged to the group's play.
+    // F2 — with no tee time at all (everyday rounds, leagues, Cup matches) the clock starts from the first
+    // hole's recorded completion (score-time) less that hole's allowance; without that stamp pace stays unknown.
     const ts = timeline?.startAt ?? null;
-    const startDelayMin = ts != null ? (ts - g.teeAt) / 60000 : null;
-    const anchorAt = ts != null && ts > g.teeAt ? ts : g.teeAt;
-    const anchor = ts != null && ts > g.teeAt ? "actual" as const : "scheduled" as const;
+    const h0 = timeline?.holes[0];
+    if (g.teeAt == null && !(h0 && h0.completeAt != null && !h0.batch)) return { ...pos, status: "unknown" as PaceStatus };
+    const teeAt = g.teeAt ?? (h0!.completeAt! - G.mins[0] * 60000);
+    const startDelayMin = ts != null && g.teeAt != null ? (ts - g.teeAt) / 60000 : null;
+    const anchorAt = ts != null && ts > teeAt ? ts : teeAt;
+    const anchor = g.teeAt == null ? "first-hole" as const : ts != null && ts > teeAt ? "actual" as const : "scheduled" as const;
+    const startProv: Prov = anchor === "first-hole" ? "score-time" : anchor === "actual" ? "app-hole" : "scheduled";
     const elapsedMin = (now - anchorAt) / 60000;
     // An implausible elapsed time (e.g. a start time far in the past) is unknown, never "3000 min behind".
-    if (elapsedMin < -5 || elapsedMin > G.cum[holes] * 2.5 + 60) return { ...pos, status: "unknown" as PaceStatus };
+    if (elapsedMin < -5 || elapsedMin > G.cum[holes] * 2.5 + 60) return { ...pos, status: "unknown" as PaceStatus, prov: { ...pos.prov, start: startProv } };
     let expectedMin = G.cum[progress] + G.mins[progress] / 2;
     let deltaMin = elapsedMin - expectedMin;
     let basis: "measured" | "estimated" = "estimated";
@@ -308,7 +356,8 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     }
     const status: PaceStatus = deltaMin >= 2 * s.behindMin ? "wellbehind" : deltaMin >= s.behindMin ? "behind" : deltaMin <= -s.behindMin ? "ahead" : "onpace";
     const finishAt = now + Math.max(0, G.cum[holes] - G.cum[progress] - G.mins[progress] / 2) * 60000;
-    return { ...pos, status, deltaMin, elapsedMin, expectedMin, finishAt, basis, anchor, startDelayMin };
+    const prov = { position: pos.prov.position, pace: (basis === "measured" ? "score-time" : "est-position") as Prov, start: startProv };
+    return { ...pos, status, deltaMin, elapsedMin, expectedMin, finishAt, basis, anchor, startDelayMin, prov };
   });
 
   // ---- spacing: the nearest group ahead on this group's remaining route (same facility, physical holes) ----
@@ -416,8 +465,9 @@ export function bottleneckText(b: Bottleneck, name: (key: string) => string): st
   const held = b.queue.filter((k) => k !== b.causeKey).map(name);
   const heldTxt = held.length ? held.join(", ") : "the groups behind";
   const mins = Math.round(b.causeDeltaMin || 0);
-  if (b.causeKey && b.confidence === "confirmed") return `Confirmed: ${name(b.causeKey)} is ${mins} min behind with open space ahead (measured), holding up ${heldTxt}.`;
-  if (b.causeKey) return `Likely cause: ${name(b.causeKey)} is about ${mins} min behind with open space ahead, holding up ${heldTxt}. Estimated from ${b.evidence === "observed" ? "live positions" : "holes scored"}; confirm on course.`;
+  // F2 — "Confirmed" names its evidence: score submission times (and the app hole when GPS backed it).
+  if (b.causeKey && b.confidence === "confirmed") return `Confirmed: ${name(b.causeKey)} is ${mins} min behind with open space ahead (from score submission times${b.evidence === "observed" ? " and the hole open in the app" : ""}), holding up ${heldTxt}.`;
+  if (b.causeKey) return `Likely cause: ${name(b.causeKey)} is about ${mins} min behind with open space ahead, holding up ${heldTxt}. Estimated from ${b.evidence === "observed" ? "app-reported holes" : "holes scored"}; confirm on course.`;
   return `${b.queue.length} groups queued at hole ${b.hole}${b.evidence === "estimated" ? " (estimated from holes scored)" : ""}. The front group is not behind pace, so no single group is the cause; the course is full here.`;
 }
 
@@ -445,7 +495,7 @@ export const facilityKey = (st: any, code: string) => Number.isFinite(st?.lat) &
 // When a group row carries `gps` (the raw latest fix) it is validated here (fresh, accurate, in the layout);
 // a row with only a numeric `gpsHole` is trusted as already validated (unit tests / legacy callers).
 export function roundPaceInputs(
-  rnd: { code: string; startsAt?: number | null; state?: any; progress?: Record<string, GroupProg> | null },
+  rnd: { code: string; startsAt?: number | null; state?: any; progress?: Record<string, GroupProg> | null; src?: PaceSource; facility?: string },
   groups: { key: string; groupId: string; label: string; thru: number; gpsHole?: number; gps?: GpsEvidence; done: boolean }[],
   settings: PaceSettings,
   now?: number,
@@ -457,13 +507,13 @@ export function roundPaceInputs(
   const nums = layout.holes.length ? layout.holes.map((h) => h.num) : undefined;
   const start = rnd.startsAt != null && Number.isFinite(Number(rnd.startsAt)) ? Number(rnd.startsAt) : null;
   const tees = teeTimes(groups.map((g) => g.groupId), st.groupStarts, start, holes, settings, nums);
-  const courseKey = facilityKey(st, rnd.code);
+  const courseKey = rnd.facility || facilityKey(st, rnd.code);
   return groups.map((g) => {
     let gpsHole = Number(g.gpsHole) || 0, gpsNote: string | undefined;
     if ("gps" in g) { const r = gpsHoleOf(g.gps ?? null, now ?? Date.now(), layout); gpsHole = r.hole; gpsNote = r.note; }
     const { gps: _omit, ...rest } = g as any;
     return {
-      ...rest, gpsHole, gpsNote, eventCode: rnd.code, courseKey, pars, nums, pids: layout.holes.length ? layout.holes.map((h) => h.pid) : undefined, layoutKey: layout.key,
+      ...rest, gpsHole, gpsNote, eventCode: rnd.code, courseKey, src: rnd.src ? normSource(rnd.src) : (rest.src ?? undefined), pars, nums, pids: layout.holes.length ? layout.holes.map((h) => h.pid) : undefined, layoutKey: layout.key,
       prog: rnd.progress ? (rnd.progress[g.groupId] || null) : undefined,
       teeAt: tees[g.groupId]?.teeAt ?? null, startHole: tees[g.groupId]?.startHole || 1,
     };
@@ -476,24 +526,44 @@ export function roundPaceInputs(
 // anonymous three-digit tracking number, assigned SERVER-SIDE (Organization DO, `tvreg`) the first time it
 // appears and never reused while the assignment is live, so numbers stay stable as groups enter and leave
 // the board and every screen shows the same number. Numbers are drawn at random from the free pool so they
-// carry no tee order. Assignments expire TV_KEEP_MS after the group was last seen (a later event/day may
-// reuse a number; the same event/day never does).
-export type TvEntry = { n: number; at: number; seen: number };
+// carry no tee order.
+//
+// F2 — lifetime follows ACTIVITY, not board polling: each request names the group's latest activity (a score
+// stamp, a GPS fix, the scheduled start, creation). An entry is released only after TV_KEEP_MS (36 h) with no
+// activity, so a group in a multi-day event that keeps playing never loses its number, however long the event
+// runs and whether or not any screen polled overnight; a group idle for 36 h is released and stops appearing.
+// Requested activity is merged BEFORE expiry is applied, so an active group is never pruned and renumbered.
+export type TvEntry = { n: number; at: number; seen: number; act?: number };
 export type TvRegistry = Record<string, TvEntry>;
+export type TvKeyIn = string | { k: string; act: number };
 export const TV_KEEP_MS = 36 * 3600 * 1000;
 export const TV_MIN = 101, TV_MAX = 998;
+const lastLive = (e: TvEntry) => Math.max(Number(e.act) || 0, Number(e.seen) || 0, Number(e.at) || 0);
 
-export function assignTracking(reg: TvRegistry, keys: string[], now: number, rand: () => number = Math.random): { reg: TvRegistry; map: Record<string, number>; changed: boolean } {
+export function assignTracking(reg: TvRegistry, keysIn: TvKeyIn[], now: number, rand: () => number = Math.random): { reg: TvRegistry; map: Record<string, number>; changed: boolean } {
+  // Latest activity per requested key (a bare string = active now: legacy callers / tests).
+  const want = new Map<string, number>();
+  for (const x of keysIn || []) {
+    const k = typeof x === "string" ? x : String(x?.k || "");
+    const act = typeof x === "string" ? now : Math.min(now, Number(x?.act) || 0);
+    if (!k) continue;
+    want.set(k, Math.max(want.get(k) ?? 0, act));
+  }
   const next: TvRegistry = {};
   let changed = false;
-  for (const [k, e] of Object.entries(reg || {})) {
-    if (e && Number.isInteger(e.n) && now - (e.seen || e.at || 0) <= TV_KEEP_MS) next[k] = e; else changed = true;
+  for (const [k, e0] of Object.entries(reg || {})) {
+    if (!e0 || !Number.isInteger(e0.n)) { changed = true; continue; }
+    let e = e0;
+    const a = want.get(k);
+    if (a != null && a > (Number(e.act) || 0) + 60000) { e = { ...e, act: a }; changed = true; } // merge activity first
+    if (now - lastLive(e) <= TV_KEEP_MS) next[k] = e; else changed = true;
   }
   const used = new Set(Object.values(next).map((e) => e.n));
   const map: Record<string, number> = {};
-  for (const k of [...new Set(keys)]) {
+  for (const [k, act] of want) {
     const cur = next[k];
-    if (cur) { map[k] = cur.n; if (now - cur.seen > 60000) { next[k] = { ...cur, seen: now }; changed = true; } continue; }
+    if (cur) { map[k] = cur.n; continue; }
+    if (now - act > TV_KEEP_MS) continue; // idle for 36 h: not on the board, no number
     // Random free number; when the 3-digit pool is exhausted, continue into 4 digits rather than reuse.
     const span = TV_MAX - TV_MIN + 1;
     let n = 0;
@@ -502,7 +572,7 @@ export function assignTracking(reg: TvRegistry, keys: string[], now: number, ran
       for (let x = TV_MIN; x <= TV_MAX; x++) { if (used.has(x)) continue; if (pick-- === 0) { n = x; break; } }
     }
     if (!n) { n = 1000; while (used.has(n)) n++; }
-    used.add(n); next[k] = { n, at: now, seen: now }; map[k] = n; changed = true;
+    used.add(n); next[k] = { n, at: now, seen: now, act }; map[k] = n; changed = true;
   }
   return { reg: next, map, changed };
 }
@@ -510,13 +580,16 @@ export function assignTracking(reg: TvRegistry, keys: string[], now: number, ran
 // The ONLY shape the public TV endpoint may return (F-D). Built server-side from the computed field; carries
 // no names, group ids, round codes, coordinates, scores or event names. Rows are ordered by tracking number
 // (easy to find your number; reveals no tee order).
-export type TvRow = { no: number; hole: number | null; thru: number; status: PaceStatus; pace: string };
+// F2 — `kind` is the generic event type (Outing / League / ...; never an event name) and `est` says the pace
+// figure is estimated (no score submission times behind it), so the board never shows an estimate as fact.
+export type TvRow = { no: number; hole: number | null; thru: number; status: PaceStatus; pace: string; kind: string; est: boolean };
 export type TvPayload = { ok: true; club: string; updatedAt: number; targetMin18: number; onPace: number; behind: number; rows: TvRow[]; notes: string[] };
 
 export function tvPayload(paceGroups: PaceGroupOut[], bottlenecks: Bottleneck[], tv: Record<string, number>, club: string, settings: PaceSettings, now: number): TvPayload {
   const rows: TvRow[] = paceGroups.filter((g) => tv[g.key] != null).map((g) => ({
     no: tv[g.key], hole: g.status === "done" || !g.curHole ? null : g.curHole, thru: Math.max(0, Math.min(36, Math.round(g.thru))),
-    status: g.status, pace: paceLabel(g),
+    status: g.status, pace: paceLabel(g), kind: SOURCE_LABEL[normSource(g.src)],
+    est: (g.status === "behind" || g.status === "wellbehind" || g.status === "ahead" || g.status === "onpace") && g.basis !== "measured",
   })).sort((a, b) => a.no - b.no);
   const notes = [...new Set(bottlenecks.map((b) => b.hole))].filter((h) => h > 0).map((h) => `Groups are waiting around hole ${h}. Thank you for keeping up with the group ahead.`);
   return {

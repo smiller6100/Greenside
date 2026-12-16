@@ -128,7 +128,7 @@ const tvV = await J(await get(`/api/org/${org}/tv`, V));
 const { s: _s, ...tvBody } = tvV;
 ok(tvV.ok && Array.isArray(tvV.rows) && tvV.rows.length === 3, `viewer (staff preview) gets the board (${tvV.rows?.length} rows)`);
 ok(JSON.stringify(Object.keys(tvBody).sort()) === JSON.stringify(["behind", "club", "notes", "ok", "onPace", "rows", "targetMin18", "updatedAt"]), `public payload has only the allowed fields (${Object.keys(tvBody)})`);
-ok(tvV.rows.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(["hole", "no", "pace", "status", "thru"])), "rows carry only tracking no. / hole / thru / status / pace");
+ok(tvV.rows.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(["est", "hole", "kind", "no", "pace", "status", "thru"])), "rows carry only tracking no. / hole / thru / status / pace / generic kind / est flag");
 ok(JSON.stringify(tvV.rows.map((r) => r.no)) === JSON.stringify([n1, n2, n3].sort((a, c) => a - c)), "rows are the server tracking numbers, ordered by number");
 const hits = forbidden(JSON.stringify(tvBody).replace(/"club":"[^"]*"/, ""));
 ok(hits.length === 0, `ADVERSARIAL: public TV payload leaks nothing identifying (found: ${hits.join(", ")})`);
