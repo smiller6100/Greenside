@@ -1,6 +1,6 @@
 # A1 — Shared ScoreEditor + Cup score-operation integrity
 
-Status: **committed in worktree `__SHA__`, not yet merged/deployed.** No push, no deploy, no new DO class,
+Status: **committed in worktree `a4cb428`, not yet merged/deployed.** No push, no deploy, no new DO class,
 no migration (Cup op ledger lives in the existing CupEvent DO's key/value storage).
 
 ## What changed
