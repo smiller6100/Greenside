@@ -37,3 +37,6 @@ ux/b8_shots/
 ux/b9_shots/
 hist_bundle.mjs
 hcp_bundle.mjs
+
+ux/scard_shots/
+ux/_scard_bundle.js

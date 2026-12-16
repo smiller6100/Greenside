@@ -2890,3 +2890,61 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 
 /* GS2 SVG wordmark in the top bar (placeholder rendition pending the official logo asset). */
 .gs2mark { height: 34px; width: auto; max-width: 150px; object-fit: contain; display: block; }
+
+/* ============================================================================
+   R-SHARED-1 / P2 — Shared Scorecard (<Scorecard>), GS2 design. One styling for
+   every format; adapts to Signature / Daylight / Battery via the appearance
+   tokens. Familiar nine-based golf layout, readable on the forest surface,
+   subtle alternating tones (never white stripes), overflow-safe names, aligned
+   numerics, clear current-player highlight, interactive editable cells, and
+   traditional circle(under)/square(over) scoring indicators with a legend.
+   ============================================================================ */
+.scard { display: flex; flex-direction: column; gap: 12px; }
+.scard-nine, .scard-totals { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.scard-grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.scard-grid th, .scard-grid td { text-align: center; padding: 7px 2px; font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--line); }
+.scard-grid tr:last-child th, .scard-grid tr:last-child td { border-bottom: none; }
+/* Header + par rows: a touch stronger than the surface (no stark white), ivory/pine text. */
+.scard-hrow th { background: var(--card-2); color: var(--pine); font-weight: 800; font-size: 12px; letter-spacing: .02em; }
+.scard-parrow td, .scard-parrow th { background: var(--card-2); color: var(--mut); font-size: 11.5px; font-weight: 700; }
+/* Player name column: left-aligned, sticky-ish width, NEVER overflow into scores. */
+/* Name column: fixed-narrow in the nine tables so all 9 holes + the nine total always fit a phone width
+   (no horizontal clipping); the totals table (fewer columns) gives names more room via its own rule below. */
+.scard-pl, .scard-pl-h { text-align: left; font-weight: 700; width: 84px; max-width: 84px; min-width: 84px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 10px; box-sizing: border-box; }
+.scard-totals .scard-pl, .scard-totals .scard-pl-h { width: auto; max-width: 42vw; min-width: 84px; }
+.scard-grid { table-layout: fixed; }
+.scard-pl-h { color: var(--pine); font-weight: 800; }
+.scard-hole { color: var(--mut); font-weight: 700; font-size: 11.5px; }
+/* Subtle alternating player rows — a translucent tint that reads on light AND dark, not white stripes. */
+.scard-prow:nth-child(even) td, .scard-prow:nth-child(even) th { background: rgba(127,127,127,.06); }
+/* Current player: brand-soft wash + a gold accent edge, so "you" is obvious without shouting. */
+.scard-prow.me th, .scard-prow.me td { background: var(--brand-soft); }
+.scard-prow.me .scard-pl { box-shadow: inset 3px 0 0 var(--select); }
+.scard-tot, .scard-tot-h, .scard-gross { font-weight: 800; background: var(--card-2); }
+.scard-gross { color: var(--pine); }
+.scard-v { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; line-height: 22px; }
+/* Traditional scoring indicators on the number: circle = under par, square = over par; doubled = eagle/double. */
+/* The NUMBER stays readable ink (AA on every row); the colored ring (under) / box (over) is the indicator,
+   doubled for eagle / double-bogey. This keeps contrast high and matches the traditional golf convention. */
+.scard-cell.sc-eagle .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2.5px var(--card), 0 0 0 4px var(--under); }
+.scard-cell.sc-bird .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--under); border-radius: 50%; }
+.scard-cell.sc-par .scard-v { color: var(--ink); }
+.scard-cell.sc-bog .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--over); border-radius: 5px; }
+.scard-cell.sc-dbl .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--over); border-radius: 5px; box-shadow: 0 0 0 2.5px var(--card), 0 0 0 4px var(--over); }
+.scard-cell.unc { outline: 2px solid var(--even); outline-offset: -2px; border-radius: 4px; }
+/* Editable cells look interactive; read-only numbers do not. */
+.scard[data-editable="1"] .scard-cell input { width: 100%; max-width: 40px; height: 30px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums;
+  color: var(--ink); background: var(--card-2); border: 1px solid var(--line); border-radius: 7px; color-scheme: inherit; }
+.scard[data-editable="1"] .scard-cell input:focus { outline: none; border-color: var(--select); box-shadow: 0 0 0 2px var(--select); background: var(--card); }
+.scard[data-editable="1"] .scard-cell input::placeholder { color: var(--mut); opacity: .7; }
+/* Legend */
+.scard-legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 4px; font-size: 12px; color: var(--mut); }
+.scard-legend .scl { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.scard-legend .scm { width: 14px; height: 14px; display: inline-block; }
+.scard-legend .ring1 { border: 1.5px solid var(--under); border-radius: 50%; }
+.scard-legend .ring2 { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--under); }
+.scard-legend .box1 { border: 1.5px solid var(--over); border-radius: 3px; }
+.scard-legend .box2 { border: 1.5px solid var(--over); border-radius: 3px; box-shadow: 0 0 0 2px var(--over); }
+.scard-foot { font-size: 12px; color: var(--mut); font-weight: 700; text-align: right; padding-right: 4px; }
+/* Battery appearance: flat, so drop the heavier shadows on indicators to stay crisp on the darkest surface. */
+:root[data-appearance="battery"] .scard-cell.sc-eagle .scard-v, :root[data-appearance="battery"] .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card-2); }

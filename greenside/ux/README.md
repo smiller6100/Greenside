@@ -33,6 +33,15 @@ Satellite TILES and the in-app GPS sensor readout still need a device (checklist
 the GPS *policy* is covered by the gpsPolicy unit tests, `worker/gps_lifecycle_test.mjs`
 (the useGps fix-adoption lifecycle) and `worker/format_parity_test.mjs`.
 
+## Scorecard visual gate (permanent; DOM, fully headless)
+`node ux/scorecard_visual_test.mjs` mounts the shared `<Scorecard>` with populated data (long names, multiple
+golfers, a complete and an incomplete round) across **Signature / Daylight / Battery**, and VERIFIES — not
+just screenshots — that: text/background contrast meets AA (names + score values ≥4.5, hole labels ≥3.0, with
+semi-transparent tints composited), player names never overflow into the scores (ellipsis guard applied), and
+no nine table is horizontally clipped (all 9 holes + the nine total fit a phone width). Screenshots land in
+`ux/scard_shots/` (gitignored) for eyeballing. This is the owner directive that "passing functional tests
+does not establish visual quality" — it's a computed-contrast + overflow gate, not just a picture.
+
 ### Implemented vs planned coverage (R-SHARED-1)
 - **Implemented (browser):** everyday-golf GL hole view — map mounts, shared club-recommendation overlay
   renders, eligibility gating (pref off / empty bag). Above.
