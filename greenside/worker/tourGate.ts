@@ -89,12 +89,27 @@ export async function tourGateDetail(storage: DurableObjectStorage, pid: string,
     const lease = opts.leaseMs ?? TOUR_LEASE_MS;
     const fresh = !!c && Date.now() - (Number(c.leaseAt) || 0) <= lease;
     const stored = c ? childVerdict(c, pid, hole) : null;
+    // P0-TOUR — a projection whose mirrored state lags it (an apply interrupted between two writes by an earlier
+    // version of the apply) is healed by the refresh before anything is written on top of that state.
+    let lagging = false;
+    if (c && c.p) { const st: any = await storage.get("state"); lagging = !(Number(st?.tourProjSeq) >= Number(c.seq)); }
     // A TERMINAL refusal makes the device drop the score for good, so it is only ever issued after verifying with
     // the parent (a reinstatement that was not yet delivered must not cost the golfer a score). Refusals are rare,
     // so this costs at most one parent read per refused op.
-    if (!fresh || (stored && !stored.transient)) {
+    if (!fresh || lagging || (stored && !stored.transient)) {
       const nc = await opts.refresh();
-      if (nc) c = nc;
+      if (nc) {
+        c = nc;
+        // P0-TOUR — a verification answer is only as good as WHEN it was asked. The refreshed lease starts at the
+        // earlier of the request-issue time and the parent's own issue time (never at arrival), so an answer that
+        // arrives after that lease would already have expired cannot grant permission. A restrictive verdict from
+        // it still refuses (failing closed is always safe) but only transiently, since it may already be out of
+        // date; a permissive one never grants: the score waits on the device and is retried.
+        const late = Date.now() - (Number(nc.leaseAt) || 0) > lease;
+        const v = childVerdict(nc, pid, hole);
+        if (late) return v ? { ...v, transient: true } : { error: "gate-unverified", transient: true };
+        return v;
+      }
       else if (!c) return { error: "not-ready", transient: true };
       // Parent unreachable with a stale lease: restrictive-wins. A stored refusal stands (as transient: it may be
       // lifted by a projection we could not fetch); a stored permission does NOT — the score waits on the device.

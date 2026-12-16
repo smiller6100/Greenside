@@ -29,6 +29,8 @@ export interface TourView {
   field: { pid: string; name: string; playingHcp: number; flight: string | null; group: string | null; status: EntryStatus; cut?: { after: number; made: boolean } | null }[];
   rounds: TourRoundView[]; cur: number; multi: boolean; agg: AggBoard[] | null; playoffs: Playoff[]; shortRule: string[];
   officialLog: { version: number; at: number; kind: string; reason?: string | null }[];
+  // P0-TOUR — corrections an interruption left unfinished (staff only); "Retry now" finishes them exactly once.
+  pendingCorrections?: { correctionId: string; pid: string; name: string; round: number; hole: number; to: number | null; at: number }[];
   cutRule: CutRule | null; cutText: string | null; hcpSources?: Record<string, number>;
   playoffCandidates?: { competition: "gross" | "net"; flight: string | null; pos?: number; pids: string[] }[];
   // T3/T4
@@ -133,7 +135,7 @@ export const ERR_TEXT: Record<string, string> = {
   waitlisted: "You're on the waitlist — you'll get a tee time if a place opens.", "not-entered": "You're not entered in this tournament.",
   "too-early": "Check-in opens on the day of the event.", "rate-limited": "Too many requests — wait a moment and try again.",
   "rounds-remaining": "Rounds remain. Complete this round and start the next, or finalize as a shortened event.",
-  "round-not-live": "That round isn't in play.", "round-not-complete": "Complete the current round first.", "round-unreachable": "That round couldn't be reached. Try again in a moment.",
+  "round-not-live": "That round isn't in play.", "round-not-complete": "Complete the current round first.", "round-unreachable": "That round couldn't be reached. Try again in a moment.", "correction-id-reused": "That correction was already started with different details. Close this and start it again.", "injected-crash": "The change didn't finish. Try again.",
   "not-tied": "Those golfers aren't tied for first.", "bad-playoff": "Choose at least two golfers.", "late-entry-closed": "Entries are closed after round 1.",
   "checkin-off": "Check-in isn't used for this tournament.",
   "index-too-high": "Your handicap index is above this event's limit.", "index-too-low": "Your handicap index is below this event's limit.",

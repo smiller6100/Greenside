@@ -102,6 +102,11 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           <p key={x.n} className="tn-gate pending" role="status"><Timer size={14} /><span><b>Round {x.n}: change pending</b> — waiting for round {x.n} to confirm.{x.gate?.effectiveBy ? ` Scoring there follows it by ${fmtWhen(x.gate.effectiveBy, { date: false })} at the latest.` : ""}</span>
             <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> {busy === "sync" ? "Retrying…" : "Retry now"}</button></p>
         ))}
+        {/* P0-TOUR — a correction an interruption left half-done stays visible until it is finished (exactly once). */}
+        {(v.pendingCorrections || []).map((x) => (
+          <p key={x.correctionId} className="tn-gate pending" role="status"><Timer size={14} /><span><b>Correction not finished</b> — {x.name}{v.multi ? `, round ${x.round}` : ""}, hole {x.hole} {x.to == null ? "cleared" : `to ${x.to} stroke${x.to === 1 ? "" : "s"}`}. It is published once, when finished.</span>
+            <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> {busy === "sync" ? "Finishing…" : "Finish now"}</button></p>
+        ))}
         {!pending.length && cr && cr.n > 1 && cr.gate && !cr.gate.atomic && cr.gate.ackAt && (cr.status === "live" || cr.status === "suspended") && (
           <p className="tn-gate done" role="status"><CheckCircle2 size={14} /><span>Round {cr.n} confirmed the latest change at {fmtWhen(cr.gate.ackAt, { date: false })}.</span></p>
         )}
@@ -288,6 +293,9 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
   </TnSheet>;
 }
 
+// P0-TOUR — correction ids for changes not yet confirmed by the server (per page session).
+const CORR_IDS = new Map<string, string>();
+
 function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; act: (b: Record<string, unknown>, k?: string) => Promise<string | null>; onClose: () => void }) {
   const pre = isPreStart(v.status), official = isOfficial(v.status);
   const [mode, setMode] = useState<"menu" | "status" | "penalty" | "hcp" | "correct" | "move" | "sub">("menu");
@@ -297,6 +305,17 @@ function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; ac
   const holes = (v.frozen?.course || v.cfg.course)?.holeNums || [];
   const groups = Math.max(1, ...v.groups.map((g) => Number(g.group)));
   const done = (x: string | null) => { if (!x) onClose(); return x; };
+  // P0-TOUR — one correction id per intended change, reused on every retry of it (a lost response, an interrupted
+  // save, the sheet closed and reopened, or a reload while the server still lists it as unfinished): it is never
+  // published twice. A different change gets a new id.
+  const correctionId = (round: number, h: number, to: number) => {
+    const p = (v.pendingCorrections || []).find((x) => x.pid === e.pid && x.round === round && x.hole === h && x.to === to);
+    if (p) return p.correctionId;
+    const key = `${v.code}|${e.pid}|${round}|${h}|${to}`;
+    let id = CORR_IDS.get(key);
+    if (!id) { id = "cor_" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); CORR_IDS.set(key, id); }
+    return id;
+  };
   if (mode === "status") return <ReasonSheet title={`Status — ${e.name}`} danger={status === "dq"} intro="Withdrawn, disqualified and no-card golfers leave the standings; their scores are kept." confirm="Save status" onClose={onClose} onSubmit={(reason) => act({ action: "status", pid: e.pid, status, reason }).then(done)}>
     <Seg label="Status" value={status} onChange={setStatus} options={[{ id: "active", label: "Playing" }, { id: "wd", label: "WD" }, { id: "dq", label: "DQ" }, { id: "nc", label: "No card" }]} />
   </ReasonSheet>;
@@ -304,7 +323,7 @@ function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; ac
     <div className="tn-row2"><label className="tn-field"><span>Strokes</span><select value={strokes} onChange={(x) => setStrokes(x.target.value)}>{[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select></label>
       <label className="tn-field"><span>Hole</span><select value={hole} onChange={(x) => setHole(x.target.value)}><option value="">Not hole-specific</option>{holes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label></div>
   </ReasonSheet>;
-  if (mode === "correct") return <ReasonSheet title={`Correct a score — ${e.name}`} intro="Publishes a new official version. The change, its reason and who made it are recorded." confirm="Publish correction" onClose={onClose} onSubmit={(reason) => act({ action: "correct", pid: e.pid, round: Number(rnd), hole: Number(hole || holes[0]), strokes: Number(strokes), reason }).then(done)}>
+  if (mode === "correct") return <ReasonSheet title={`Correct a score — ${e.name}`} intro="Publishes a new official version. The change, its reason and who made it are recorded." confirm="Publish correction" onClose={onClose} onSubmit={(reason) => { const h = Number(hole || holes[0]); const id = correctionId(Number(rnd), h, Number(strokes)); return act({ action: "correct", correctionId: id, pid: e.pid, round: Number(rnd), hole: h, strokes: Number(strokes), reason }).then((x) => { if (!x) for (const [k, val] of CORR_IDS) if (val === id) CORR_IDS.delete(k); return done(x); }); }}>
     {v.multi && <label className="tn-field"><span>Round</span><select value={rnd} onChange={(x) => setRnd(x.target.value)}>{v.rounds.filter((x) => x.status !== "scheduled").map((x) => <option key={x.n} value={x.n}>Round {x.n}</option>)}</select></label>}
     <div className="tn-row2"><label className="tn-field"><span>Hole</span><select value={hole || String(holes[0])} onChange={(x) => setHole(x.target.value)}>{holes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="tn-field"><span>Strokes</span><input inputMode="numeric" value={strokes} onChange={(x) => setStrokes(x.target.value)} /></label></div>
