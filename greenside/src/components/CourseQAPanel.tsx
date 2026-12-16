@@ -25,6 +25,19 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
     await fetch("/api/admin/courses/verify", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, verified: v }) }).catch(() => {});
     load();
   };
+  // WS-G — confirm / assign / clear the mapped tee box for the selected card tee on one hole.
+  const [pickBox, setPickBox] = useState<Record<number, number>>({});
+  const [assocMsg, setAssocMsg] = useState("");
+  const saveAssoc = async (hole: number, box: number | null) => {
+    setAssocMsg("");
+    try {
+      const r = await fetch("/api/admin/courses/teeassoc", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(box == null ? { id, tee: geoTee(), hole, clear: true } : { id, tee: geoTee(), hole, box }) });
+      const j: any = await r.json();
+      if (!j.ok) setAssocMsg(j.error === "no-saved-map" ? "Save the course map first (open a round there, or use live OSM)." : "Couldn't save that tee box.");
+    } catch { setAssocMsg("Couldn't save that tee box."); }
+    load();
+  };
+  const geoTee = () => d?.geometry?.tee || tee;
   if (busy && !d) return <div className="cqa"><span className="spin xs" /> Checking course data…</div>;
   if (err) return <div className="cqa"><span className="cqa-err">{err}</span></div>;
   if (!d) return null;
@@ -67,6 +80,38 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
             </tbody>
           </table>
         </>
+      )}
+      {d.teeAssoc && geo?.tee && (
+        <div className="wsg-ta" data-testid="tee-assoc">
+          <div className="cqa-h">Tee boxes · {geo.tee} tee</div>
+          <div className="cqa-row cqa-info">Which mapped tee box the {geo.tee} card belongs to. Confirmed boxes become the golfer's measuring origin; unconfirmed holes keep "≈ mapped tee".</div>
+          {assocMsg && <div className="cqa-row cqa-warn">{assocMsg}</div>}
+          <div className="wsg-ta-list">
+            {d.teeAssoc.filter((h: any) => h.mapped).map((h: any) => {
+              const t = h.tees.find((x: any) => x.name === geo.tee);
+              if (!t) return null;
+              const onHole = h.boxes.filter((b: any) => b.onHole);
+              const sel = pickBox[h.num] ?? (t.box ?? (onHole[0]?.idx ?? -1));
+              const st = t.status;
+              return (
+                <div key={h.num} className={`wsg-ta-row st-${st}`} data-hole={h.num}>
+                  <span className="wsg-ta-n">{h.num}</span>
+                  <span className="wsg-ta-c">{t.cardYds ?? "—"}</span>
+                  <span className={`wsg-ta-s st-${st}`}>{st === "verified" ? <><ShieldCheck size={12} /> confirmed</> : st === "probable" ? `probable ${Math.round(t.confidence * 100)}%` : st === "uncertain" ? (t.confidence ? `uncertain ${Math.round(t.confidence * 100)}%` : "uncertain") : "no match"}</span>
+                  {onHole.length > 0 ? (
+                    <select aria-label={`Tee box for hole ${h.num}`} value={sel} onChange={(e) => setPickBox((m) => ({ ...m, [h.num]: Number(e.target.value) }))}>
+                      {onHole.map((b: any) => <option key={b.idx} value={b.idx}>≈{b.distYds} yds{b.lineStart ? " · line start" : ""}</option>)}
+                    </select>
+                  ) : <span className="wsg-ta-none">no box on this hole</span>}
+                  {onHole.length > 0 && (st === "verified" && sel === t.box
+                    ? <button className="ghostbtn xs" onClick={() => saveAssoc(h.num, null)}>Clear</button>
+                    : <button className="ghostbtn xs" onClick={() => saveAssoc(h.num, sel)}>{t.box === sel && st !== "verified" ? "Confirm" : "Assign"}</button>)}
+                  <span className="wsg-ta-why">{t.reasons[0]}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
       {d.candidates.length > 0 && (
         <>

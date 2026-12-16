@@ -41,7 +41,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -65,6 +65,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
   trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void } | undefined;
   distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
+  teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
   // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
   // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
   // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
@@ -464,7 +465,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
   // Say what the numbers are measured FROM: the golfer's GPS, or the mapped tee point (the start of the mapped
   // hole line — usually the back tee, which can differ from the scorecard's selected tee set).
-  const distCap = meLL ? "From you" : teeLL ? (distApprox ? "≈ mapped tee" : "From mapped tee") : "No reference yet";
+  const distCap = meLL ? "From you" : teeLL ? (teeCaption || (distApprox ? "≈ mapped tee" : "From mapped tee")) : "No reference yet";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = td.show;

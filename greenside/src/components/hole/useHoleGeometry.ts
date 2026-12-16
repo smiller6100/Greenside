@@ -6,6 +6,7 @@
 // previously had a thinner copy with no offline cache and no timeout.
 import { useEffect, useState } from "react";
 import type { CardHole } from "./types";
+import { mapScope } from "../../lib/teeAssoc";
 
 const HOLEMAP_CACHE_MAX = 8;
 // B-4 — bounded offline hole-map cache (moved verbatim from Round.tsx: same keys, same LRU index format).
@@ -23,7 +24,17 @@ export function cacheHoleMap(key: string, data: any) {
     try { localStorage.removeItem(key); } catch { /* */ }
   }
 }
-export const holeMapCacheKey = (lat: number, lng: number, n: number) => `gs:holemap:${lat.toFixed(4)},${lng.toFixed(4)}:${n}`;
+// WS-G: course-scoped offline key (two courses at one facility share a coordinate). The legacy key (no scope)
+// is still READ as an offline fallback when the cached map is not stamped for a different course.
+export const holeMapCacheKey = (lat: number, lng: number, n: number, scope?: string | null) => `gs:holemap:${lat.toFixed(4)},${lng.toFixed(4)}:${n}${scope ? ":" + scope : ""}`;
+export function readCachedHoleMap(lat: number, lng: number, n: number, scope: string | null): any | null {
+  const rd = (k: string) => { try { const raw = localStorage.getItem(k); return raw ? JSON.parse(raw) : null; } catch { return null; } };
+  const own = scope ? rd(holeMapCacheKey(lat, lng, n, scope)) : null;
+  if (own && own.available) return own;
+  const old = rd(holeMapCacheKey(lat, lng, n));
+  if (old && old.available && (!scope || !old.scope || old.scope === scope)) return old;
+  return null;
+}
 
 export type SaveEnds = { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } };
 
@@ -67,22 +78,22 @@ export function useHoleGeometry(opts: {
     const ctrl = new AbortController();
     const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
     const card = opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }));
-    const cacheKey = holeMapCacheKey(lat, lng, n);
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card }) })
+    const scope = mapScope(opts.courseName);
+    const cacheKey = holeMapCacheKey(lat, lng, n, scope);
+    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}) }) })
       .then((r) => r.json())
       .then((d: any) => { if (!alive) return; done = true; setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKey, d); })
       .catch(() => {
         if (!alive) return;
         done = true;
-        let cached: any = null;
-        try { const raw = localStorage.getItem(cacheKey); if (raw) cached = JSON.parse(raw); } catch { /* */ }
+        const cached: any = readCachedHoleMap(lat, lng, n, scope);
         if (cached && cached.available) setHoleMap({ ...cached, offline: true });
         else setHoleMap({ available: false, error: "timeout", retry: true });
       })
       .finally(() => clearTimeout(timer));
     return () => { alive = false; clearTimeout(timer); ctrl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, lat, lng, n, nonce, opts.reloadKey]);
+  }, [enabled, lat, lng, n, nonce, opts.reloadKey, opts.courseName]);
 
   const saveHole = async (holeNum: number, par: number | null, ends: SaveEnds) => {
     if (lat == null || lng == null) return;
@@ -91,7 +102,7 @@ export function useHoleGeometry(opts: {
     if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !opts.gpsReliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
     setSaving(true); setSaveMsg("");
     try {
-      const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", tee: ends.tee, green: ends.green };
+      const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", ...(mapScope(opts.courseName) ? { mapCourse: opts.courseName, holes: n } : {}), tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d: any = await r.json();
       if (d && d.ok) setNonce((x) => x + 1);
