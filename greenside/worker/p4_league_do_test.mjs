@@ -2,7 +2,8 @@
 // rounds scored over the real socket protocol). Covers: create/join/info, member tokens, admin-only edits with
 // permission DENIAL (no credential, member credential, wrong secret), seasons/events/roster/flights/subs
 // validation, authoritative round submission (scores read from the GolfRound, never the client), event
-// matching by date, re-submission rules, submission restricted to golfers IN the round (or the admin),
+// matching by date, re-submission rules, submission restricted to golfers IN the round (or the admin), claim-only
+// roster ownership, own-card-official / teammates-pending attribution (full adversarial set: p4_league_integrity_test),
 // per-event locks (snapshot at first result, roster edits leave the week unchanged, re-lock, finalize/reopen),
 // weekly + season standings, test/prod isolation, and the
 // legacy /standings shape. Run: node worker/p4_league_do_test.mjs (after building worker_bundle.mjs)
@@ -41,7 +42,7 @@ async function run() {
   ok(c.ok && /^[A-Z0-9]{5}$/.test(c.code) && c.adminSecret?.length === 16, "create returns a code + admin secret");
   const code = c.code; const ADMIN = { "x-league-admin": c.adminSecret };
   const info = await get(`/api/league/${code}/info`);
-  ok(info.ok && info.name === "Thursday Men's" && info.memberCount === 0, "public info: name + member count only");
+  ok(info.ok && info.name === "Thursday Men's" && info.memberCount === 0 && !("members" in info), "public info: name + member count only (no roster)");
   const jSam = await post(`/api/league/${code}/join`, { name: "Sam Host", hcp: 10.2 });
   ok(jSam.ok && jSam.memberToken && jSam.memberId, "join issues a member id + private member token");
   const SAM = { "x-league-token": jSam.memberToken };
@@ -84,10 +85,14 @@ async function run() {
   ok(M["Bo Lee"].hcpSource === "league" && M["Sam Host"].hcpSource === "gs2", "handicap source recorded (league-entered vs GS2 index at join)");
   const fl = st.computed[sid].flights;
   ok(fl[M["Bo Lee"].id] === "A" && fl[M["Sam Host"].id] === "B" && fl[M["Eli Ray"].id] === "A" && fl[M["Dee Moss"].id] === "B", "flights assigned by handicap band (A ≤ 9.9)");
-  // Roster member claims their spot from a device (name match, once)
-  const jBo = await post(`/api/league/${code}/join`, { name: "Bo Lee" });
-  ok(jBo.ok && jBo.memberId === M["Bo Lee"].id, "an admin-added member claims their roster spot by name");
-  ok(!(await post(`/api/league/${code}/join`, { name: "Bo Lee" })).ok, "…only once");
+  // A roster position is NOT claimable by name: the admin issues a claim credential (link / QR / code).
+  const byName = await post(`/api/league/${code}/join`, { name: "Bo Lee" });
+  ok(!byName.ok && byName.status === 409 && byName.error === "claim_required", "joining with the code + a roster name does NOT take that position (claim_required)");
+  const inv = await post(`/api/league/${code}/admin`, { op: "member.invite", memberId: M["Bo Lee"].id }, ADMIN);
+  ok(inv.ok && /^[A-Z2-9]{12}$/.test(inv.claim.code), "admin issues a claim code for Bo's position");
+  const jBo = await post(`/api/league/${code}/join`, { claim: inv.claim.code });
+  ok(jBo.ok && jBo.memberId === M["Bo Lee"].id, "Bo claims his roster spot with the admin-issued code");
+  ok(!(await post(`/api/league/${code}/join`, { claim: inv.claim.code })).ok, "…the code works only once");
   await post(`/api/league/${code}/admin`, { op: "member.remove", memberId: (st.members.find((m) => m.name === "Spoofer")).id }, ADMIN);
 
   // ---- events ----
@@ -114,7 +119,9 @@ async function run() {
     [["p1", plus(flat(4), 12)], ["p2", plus(flat(4), 6)], ["p3", plus(flat(4), 10)], ["p4", flat(4)]]);
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today })).status === 403, "submit without a member credential → 403");
   const sb1 = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today, entries: [{ name: "Sam Host", netToPar: -40 }] }, SAM);
-  ok(sb1.ok && sb1.eventId === ev1 && sb1.matched === 3, `member submits: 3 matched (incl. the sub) for today's event (${JSON.stringify(sb1)})`);
+  ok(sb1.ok && sb1.eventId === ev1 && sb1.matched === 1 && sb1.recorded[0] === "Sam Host" && sb1.pending.includes("Bo Lee") && sb1.pending.includes("Sid Sub"), `member submits: their OWN card is official; Bo + the sub await confirmation (${JSON.stringify(sb1)})`);
+  const cAll = await post(`/api/league/${code}/admin`, { op: "result.confirm", eventId: ev1, all: true }, ADMIN);
+  ok(cAll.ok && cAll.confirmed === 2, "admin confirms the two pending cards");
   ok(sb1.unmatched.includes("Guest Gary"), "non-members are reported as unmatched");
   st = await get(`/api/league/${code}/state`, SAM);
   const evS = st.events.find((e) => e.id === ev1);
@@ -130,7 +137,7 @@ async function run() {
   ok(B.rows[0].name === "Sam Host" && B.rows[0].points === 10 && B.rows[1].name === "Dee Moss" && B.rows[1].isSub && B.rows[1].points === 8, "flight B weekly board: Sam 1st, Dee (via sub) 2nd");
   // Group 2 via admin: Cy (12 → net +6) and Eli (8 → net +3)
   const r2 = await makeRound([{ id: "q1", name: "Cy Park", hcp: 0 }, { id: "q2", name: "Eli Ray", hcp: 0 }], [["q1", plus(flat(4), 18)], ["q2", plus(flat(4), 11)]]);
-  const sb2 = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, ADMIN);
+  const sb2 = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today, assign: { q1: "m:" + M["Cy Park"].id, q2: "m:" + M["Eli Ray"].id } }, ADMIN);
   ok(sb2.ok && sb2.matched === 2, "admin can submit a group's round");
   // Re-submit attempts
   const r3 = await makeRound([{ id: "z1", name: "Sam Host", hcp: 0 }], [["z1", flat(3)]]);
@@ -149,7 +156,7 @@ async function run() {
   ok(nipB.status === 403 && nipB.error === "not_in_round", "…the same for any other non-player member");
   const okP = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, { "x-league-token": jBo.memberToken });
   ok(okP.ok && okP.matched === 3, "a member who IS a player in the round may submit it");
-  const okA = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, ADMIN);
+  const okA = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today, assign: { q1: "m:" + M["Cy Park"].id, q2: "m:" + M["Eli Ray"].id } }, ADMIN);
   ok(okA.ok && okA.matched === 2, "the league admin may submit a round they did not play in");
   // The player check reads the round's OWN players (server-side) — a forged roundState is never accepted from the client.
   const forged = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today, roundState: { players: [{ id: "x", name: "Sam Host" }] } }, SAM);
@@ -177,7 +184,7 @@ async function run() {
   const fay = await post(`/api/league/${code}/admin`, { op: "member.save", member: { name: "Fay Late", hcp: 3 } }, ADMIN);
   const fayId = fay.members.find((m) => m.name === "Fay Late").id;
   const rF = await makeRound([{ id: "f1", name: "Fay Late", hcp: 0 }], [["f1", plus(flat(4), 30)]]);
-  await post(`/api/league/${code}/submit`, { roundCode: rF, localDate: today }, ADMIN);
+  await post(`/api/league/${code}/submit`, { roundCode: rF, localDate: today, assign: { f1: "m:" + fayId } }, ADMIN);
   st = await get(`/api/league/${code}/state`, ADMIN);
   evL = st.events.find((e) => e.id === ev1);
   ok(evL.lock.members[fayId]?.hcp === 3 && evL.lock.members[jSam.memberId].hcp === 10.2, "a member added after the lock joins the snapshot at their first result; existing entries untouched");
@@ -214,16 +221,18 @@ async function run() {
   const fin = await post(`/api/league/${code}/admin`, { op: "event.finalize", eventId: ev1 }, ADMIN);
   ok(fin.ok && fin.events.find((e) => e.id === ev1).finalizedAt > 0, "admin finalizes the week");
   const relFin = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
-  ok(!relFin.ok && relFin.status === 400 && /finalized/.test(relFin.error), "re-lock is refused once the week is finalized");
+  ok(!relFin.ok && relFin.status === 409 && relFin.code === "finalized" && /Reopen/.test(relFin.error), "re-lock is refused once the week is finalized (one lifecycle policy)");
   const subFin = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
   ok(subFin.status === 409 && subFin.error === "finalized", "a member can't submit to a finalized week");
   const edFin = await post(`/api/league/${code}/admin`, { op: "event.save", event: { id: ev1, seasonId: sid, date: today, holes: 18, course: pick, name: "Week 3" } }, ADMIN);
   ok(edFin.events.find((e) => e.id === ev1).finalizedAt && edFin.events.find((e) => e.id === ev1).lock, "editing the event keeps its lock + finalized state");
-  const reo = await post(`/api/league/${code}/admin`, { op: "event.reopen", eventId: ev1 }, ADMIN);
+  const reoNo = await post(`/api/league/${code}/admin`, { op: "event.reopen", eventId: ev1 }, ADMIN);
+  ok(!reoNo.ok && /reason/.test(reoNo.error), "reopening requires a reason");
+  const reo = await post(`/api/league/${code}/admin`, { op: "event.reopen", eventId: ev1, reason: "Late card correction" }, ADMIN);
   ok(reo.ok && !reo.events.find((e) => e.id === ev1).finalizedAt && boardKey(reo.computed[sid].boards[ev1]) === lockedBoard, "admin reopens the week; board unchanged");
   // Partial card: Eli's later round isn't complete and doesn't replace (admin path tests partial on last week)
   const r4 = await makeRound([{ id: "w1", name: "Eli Ray", hcp: 0 }], [["w1", [4, 4, 4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]]);
-  const sb4 = await post(`/api/league/${code}/submit`, { roundCode: r4, eventId: ev0 }, ADMIN);
+  const sb4 = await post(`/api/league/${code}/submit`, { roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date"] }, ADMIN);
   ok(sb4.ok && sb4.incomplete.includes("Eli Ray"), "an unfinished card is recorded as incomplete");
   st = await get(`/api/league/${code}/state`, SAM);
   const b0 = st.computed[sid].boards[ev0];
@@ -239,6 +248,7 @@ async function run() {
   ok(rm.ok && !rm.events.find((e) => e.id === ev1).results[M["Dee Moss"].id], "admin removes a result");
   ok((await post(`/api/league/${code}/admin`, { op: "result.remove", eventId: ev1, memberId: jSam.memberId }, SAM)).status === 403, "member cannot remove results");
   await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
+  await post(`/api/league/${code}/admin`, { op: "result.confirm", eventId: ev1, memberId: M["Dee Moss"].id }, ADMIN); // the sub's card is re-proposed; the admin confirms it
   const noSub = await post(`/api/league/${code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid, subsCount: false } }, ADMIN);
   const bB = noSub.computed[sid].boards[ev1].find((b) => b.flight === "B").rows;
   ok(bB.find((r) => r.name === "Dee Moss").counted === false && bB.find((r) => r.name === "Cy Park").points === 8, "season switched to 'subs don't count': sub unranked, Cy moves up");
@@ -257,7 +267,8 @@ async function run() {
   ok(st.league.env === "prod", "public create never makes a test league (env forced prod)");
 
   // ---- legacy standings endpoint still answers ----
-  const leg = await get(`/api/league/${code}/standings`);
+  ok((await get(`/api/league/${code}/standings`)).status === 403, "legacy /standings refuses callers without a league credential");
+  const leg = await get(`/api/league/${code}/standings`, ADMIN);
   ok(leg.ok && Array.isArray(leg.standings) && leg.memberCount >= 5, "legacy /standings shape preserved");
   // ---- option: handicap locked at season start ----
   {
@@ -269,10 +280,10 @@ async function run() {
     const w1 = (await post(`/api/league/${c2.code}/admin`, { op: "event.save", event: { seasonId: sid2, date: addDays(today, -7), holes: 18 } }, AD2)).events[0].id;
     const w2 = (await post(`/api/league/${c2.code}/admin`, { op: "event.save", event: { seasonId: sid2, date: today, holes: 18 } }, AD2)).events.find((e) => e.id !== w1).id;
     const rr1 = await makeRound([{ id: "a", name: "Ann Fox", hcp: 0 }], [["a", flat(5)]]);
-    ok((await post(`/api/league/${c2.code}/submit`, { roundCode: rr1, eventId: w1 }, AD2)).matched === 1, "week 1 recorded (locks Ann at 8.0)");
+    ok((await post(`/api/league/${c2.code}/submit`, { roundCode: rr1, eventId: w1, assign: { a: "m:" + ann.id }, override: ["date"] }, AD2)).matched === 1, "week 1 recorded (locks Ann at 8.0)");
     await post(`/api/league/${c2.code}/admin`, { op: "member.save", member: { id: ann.id, name: "Ann Fox", hcp: 11 } }, AD2);
     const rr2 = await makeRound([{ id: "a", name: "Ann Fox", hcp: 0 }], [["a", flat(5)]]);
-    await post(`/api/league/${c2.code}/submit`, { roundCode: rr2, eventId: w2 }, AD2);
+    await post(`/api/league/${c2.code}/submit`, { roundCode: rr2, eventId: w2, assign: { a: "m:" + ann.id } }, AD2);
     let st2 = await get(`/api/league/${c2.code}/state`, AD2);
     const e2 = st2.events.find((e) => e.id === w2);
     ok(e2.lock.members[ann.id].hcp === 8 && e2.results[ann.id].hcpIndex === 8 && e2.results[ann.id].courseHcp === 8, "season start: week 2 plays off Ann's week-1 index (8), not today's 11");
