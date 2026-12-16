@@ -298,9 +298,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         {ev && season ? (
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
-            onDelete={async () => { if (!confirm(`Delete the ${fmtDay(ev.date)} event and its results?`)) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (!e) setEventId(null); else alert(e); }}
-            onRemoveResult={async (mid) => { if (!confirm(`Remove ${nameOf(mid)}'s result for this week? It stays in the week's history.`)) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
-            onRelock={async () => { if (!confirm("Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored.")) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
+            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = (prompt(`Delete the ${fmtDay(ev.date)} event and its ${cards} card${cards === 1 ? "" : "s"}? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; } else if (!confirm(`Delete the ${fmtDay(ev.date)} event?`)) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else alert(e); }}
+            onRemoveResult={async (mid) => { const reason = (prompt(`Remove ${nameOf(mid)}'s result for this week? Give the reason (kept in the week's history).`) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
+            onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = (prompt(msg + " Give the reason (kept in the week's history).") || "").trim(); if (!reason) return; } else if (!confirm(msg)) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
             onFinalize={async (fin) => {
               if (fin) { if (!confirm("Finalize this week? Results, handicaps, flights and scoring rules are frozen. Changes after this need the week reopened.")) return; const e = await act("event.finalize", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); return; }
               const reason = prompt("Why are you reopening this week? (kept in the week's history)"); if (!reason) return;
@@ -448,6 +448,14 @@ function RosterPanel({ members, formers, season, comp, admin, meId, onEdit, onAd
   );
 }
 
+// Week history labels (the server's audit op names).
+const AUDIT_LABEL: Record<string, string> = {
+  "event.create": "Week created", "event.save": "Week edited", "result.record": "Card recorded", "result.correct": "Card corrected", "result.propose": "Card awaiting confirmation",
+  "result.confirm": "Card confirmed", "result.reject": "Card rejected", "result.remove": "Card removed", "result.replace": "Card replaced", "result.replace.apply": "Replacement recorded",
+  "eligibility.override": "Filed despite eligibility", "sub.set": "Substitute set", "sub.clear": "Substitute removed", "event.relock": "Re-locked from roster",
+  "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set",
+};
+
 function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
   ev: LeagueEvent; season: Season; comp: any; admin: boolean; meId: string | null; nameOf: (id: string) => string;
   onEdit: () => void; onSubs: () => void; onPairings: () => void; onFile: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
@@ -491,6 +499,16 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
             {started && !ev.finalizedAt && <em className="lgx-fhelp">Re-takes this week's handicaps and flights from the roster and re-scores it.</em>}
             {!final && <button className="lgx-link danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /> Delete event</button>}
             {final && <em className="lgx-fhelp">A final week can't be changed or deleted. Reopen it (with a reason) to make a correction.</em>}
+            {(ev.audit?.length || 0) > 0 && (
+              <details className="lgx-hist">
+                <summary>Week history ({ev.audit!.length})</summary>
+                <ol>{[...ev.audit!].reverse().slice(0, 60).map((a, i) => (
+                  <li key={i}><time>{new Date(a.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+                    <b>{AUDIT_LABEL[a.op] || a.op}</b>{a.memberId ? ` · ${nameOf(a.memberId)}` : ""}{a.by && a.by !== "admin" && a.by !== a.memberId ? ` · by ${nameOf(a.by)}` : a.by === "admin" ? " · admin" : ""}
+                    {a.reason ? <em>Reason: {a.reason}</em> : null}{a.detail ? <small>{a.detail}</small> : null}</li>
+                ))}</ol>
+              </details>
+            )}
           </div>
         )}
       </div>
@@ -674,7 +692,7 @@ function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }
         </div>
         {err && <p className="err" role="alert">{err}</p>}
         <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>{season ? "Save season" : "Create season"}</button></div>
-        {season && <button className="lgx-link danger" onClick={async () => { if (!confirm(`Delete ${season.name} with all its events and results?`)) return; const e = await act("season.delete", { seasonId: season.id }); if (e) setErr(e); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
+        {season && <button className="lgx-link danger" onClick={async () => { const reason = (prompt(`Delete ${season.name} with all its events and results? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; const e = await act("season.delete", { seasonId: season.id, reason }); if (e) setErr(e); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
       </div>
     </Sheet>
   );
@@ -744,7 +762,9 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
   const file = async (override?: "date" | "tee") => {
     if (!ev) return;
     setBusy(true); setErr(""); setMsg("");
-    const r = await adminFileRound(l, code, ev.id, ev.rev ?? 0, override ? [override] : undefined);
+    let reason = "";
+    if (override) { reason = (prompt(`File this card anyway (${override === "date" ? "played on another date" : "different tees"})? Give the reason (kept in the week's history).`) || "").trim(); if (!reason) { setBusy(false); return; } }
+    const r = await adminFileRound(l, code, ev.id, ev.rev ?? 0, override ? [override] : undefined, reason || undefined);
     setBusy(false);
     if (r?.ok) { setMsg(submitMessage(r)); setCanOverride(null); setCode(""); onFiled(); return; }
     setErr(r?.message || r?.error || "Couldn't file that round.");
@@ -782,7 +802,7 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
           {ev.subs.map((s) => (
             <div className="lgx-subrow" key={s.memberId}>
               <span><b>{s.name}</b> for {nameOf(s.memberId)}<em>Index {fmtHcp(s.hcp)}</em></span>
-              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId, ifRev: ev.rev ?? 0 }); if (e) setErr(e); }}><X size={16} /></button>
+              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { let reason = ""; if (ev.results?.[s.memberId]?.isSub || (ev as any).pending?.[s.memberId]?.isSub) { reason = (prompt(`${s.name} already has a card this week. Give the reason for removing them (kept in the week's history).`) || "").trim(); if (!reason) return; } const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId, ifRev: ev.rev ?? 0, reason }); if (e) setErr(e); }}><X size={16} /></button>
             </div>
           ))}
         </div>

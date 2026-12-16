@@ -3108,7 +3108,7 @@ export default {
         const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
           body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
-            ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
+            reason: b.reason ? String(b.reason).slice(0, 200) : null, ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
         // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league
         // accepted it (verified submission). No-op for rounds that are not shared.
         if (sr.ok) ctx.waitUntil(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/pace-tag-league", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ league: lm[1].toUpperCase() }) }).catch(() => null) as any);

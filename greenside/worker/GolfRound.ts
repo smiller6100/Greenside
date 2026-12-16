@@ -2,7 +2,7 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { tourScoreGate, tourGateDetail } from "./tourGate.ts";
+import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 
 export interface Env {
@@ -1922,7 +1922,17 @@ export class GolfRound implements DurableObject {
       if (!v || now - (Number(v.ts) || 0) > POS_STALE_MS) await this.ctx.storage.delete(k);
       else remaining++;
     }
-    if (remaining > 0) await this.ctx.storage.setAlarm(now + POS_SWEEP_MS);
+    let next: number | null = remaining > 0 ? now + POS_SWEEP_MS : null;
+    // Integrity 3 — a tournament PARENT re-delivers any projection a child round has not acknowledged (lost push,
+    // lost ack, interrupted fan-out). The alarm is shared with the position sweep: the earlier wake-up wins.
+    if (await this.ctx.storage.get("tour")) {
+      try {
+        const { retryTourDeliveries } = await import("./tournament.ts");
+        const delay = await retryTourDeliveries(this);
+        if (delay != null) next = next == null ? Date.now() + delay : Math.min(next, Date.now() + delay);
+      } catch { next = next == null ? Date.now() + 30000 : Math.min(next, Date.now() + 30000); }
+    }
+    if (next != null) await this.ctx.storage.setAlarm(next);
   }
 
   // F2 — a credential change (revoke OR rotate) must take effect on ALREADY-OPEN sockets too: ident()
@@ -2218,7 +2228,7 @@ export class GolfRound implements DurableObject {
     await this.withWriteLock(async () => {
       const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
-      if (st.tournament) { const g = await tourGateDetail(this.ctx.storage, playerId, hole); if (g) { tourRefuse(g); return; } }
+      if (st.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
       const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
@@ -2388,6 +2398,19 @@ export class GolfRound implements DurableObject {
   // `state` copies and lose each other's updates. Each waiter runs to completion before the next starts.
   // (Scoring is spread over a round in practice, so serialization adds no meaningful latency.)
   _wlock: Promise<any> = Promise.resolve();
+  // Integrity 3 — the AUTHORITATIVE tournament gate for a caller that HOLDS the write lock. In a later round's child
+  // object a stale permissive lease is re-verified with the parent here, synchronously, before the score is
+  // accepted (see tourGate.ts). The parent answers lock-free from its durable record, so a parent that is itself
+  // waiting on this child's lock (delivering a projection) can never deadlock with it.
+  async tourGateLocked(pid: string, hole: number) {
+    return tourGateDetail(this.ctx.storage, pid, hole, { refresh: () => this.tourRefreshLocked(), leaseMs: tourLeaseMs(this.env) });
+  }
+  async tourRefreshLocked(): Promise<any | null> {
+    const st: any = await this.ctx.storage.get("state");
+    if (!st?.tourParent) return null;
+    const { refreshChildFromParent } = await import("./tournament.ts");
+    return refreshChildFromParent(this);
+  }
   async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this._wlock; let release: () => void = () => {};
     this._wlock = new Promise<void>((r) => { release = r; });
@@ -2431,7 +2454,7 @@ export class GolfRound implements DurableObject {
         const parts = cellKey.split(":");
         if (parts[0] === "team") return null;
         const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
-        if (await tourGateDetail(this.ctx.storage, pid, hole)) return null;
+        if (await this.tourGateLocked(pid, hole)) return null;
       }
       mutate(state);
       const shardKey = this.cmShardKey(cellKey);

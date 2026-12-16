@@ -98,7 +98,13 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
         <p>{step.body}</p>
         {step.acts.length > 0 && <div className="tn-acts">{step.acts}</div>}
         {msg && <p className="tn-err" role="alert">{msg}</p>}
-        {pending.length > 0 && <p className="tn-err" role="status">Round {pending.map((x) => x.n).join(", ")} hasn't received the latest changes yet. <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> Retry now</button></p>}
+        {pending.map((x) => (
+          <p key={x.n} className="tn-gate pending" role="status"><Timer size={14} /><span><b>Round {x.n}: change pending</b> — waiting for round {x.n} to confirm.{x.gate?.effectiveBy ? ` Scoring there follows it by ${fmtWhen(x.gate.effectiveBy, { date: false })} at the latest.` : ""}</span>
+            <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> {busy === "sync" ? "Retrying…" : "Retry now"}</button></p>
+        ))}
+        {!pending.length && cr && cr.n > 1 && cr.gate && !cr.gate.atomic && cr.gate.ackAt && (cr.status === "live" || cr.status === "suspended") && (
+          <p className="tn-gate done" role="status"><CheckCircle2 size={14} /><span>Round {cr.n} confirmed the latest change at {fmtWhen(cr.gate.ackAt, { date: false })}.</span></p>
+        )}
         {can && openTies.length > 0 && <p className="tn-muted"><Trophy size={14} /> Tie for {openTies.map((c) => ord(c.pos || 1)).filter((x, i, a) => a.indexOf(x) === i).join(" and ")}{openTies.length > 1 ? " across boards" : ""}. <button className="tn-link" onClick={() => setSheet({ kind: "playoff" })}>Record a playoff result</button></p>}
         {(v.officialLog?.length || 0) > 0 && <p className="tn-muted small">Official versions: {v.officialLog.map((x) => `v${x.version} ${x.kind}${x.reason ? ` (${x.reason})` : ""}`).join(" · ")}</p>}
       </section>

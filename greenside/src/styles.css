@@ -4518,3 +4518,20 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 .wsg-ta-row select { grid-column: 2 / 4; }
 .wsg-ta-s { grid-column: 3 / -1; }
 /* ==== end WS-G ==== */
+
+/* ==== Integrity 3: tournament gate delivery (pending vs confirmed) ==== */
+.tn-gate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.35; color: var(--ink); border: 1px solid var(--line); }
+.tn-gate > span { flex: 1 1 200px; min-width: 0; }
+.tn-gate.pending { border-color: var(--even); }
+.tn-gate.pending > svg { color: var(--even); flex: none; }
+.tn-gate.done { color: var(--mut); }
+.tn-gate.done > svg { color: var(--under); flex: none; }
+.tn-gate .tn-link { padding: 4px 2px; min-height: 36px; }
+/* League week history (admin, under More event actions) */
+.lgx-hist { width: 100%; margin-top: 6px; font-size: 13px; }
+.lgx-hist summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 36px; display: flex; align-items: center; }
+.lgx-hist ol { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
+.lgx-hist li { display: grid; gap: 1px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--ink); }
+.lgx-hist time, .lgx-hist small { color: var(--mut); font-size: 12px; overflow-wrap: anywhere; }
+.lgx-hist em { font-style: normal; color: var(--ink); }
+/* ==== end Integrity 3 ==== */

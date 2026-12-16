@@ -16,6 +16,8 @@ export interface TourRoundView {
   n: number; code: string; status: RoundStatus; startsAt: number | null; startedAt: number | null; completedAt: number | null;
   course: { name: string; teeName: string | null; holes: number; par: number } | null;
   count: number | null; shortReason: string | null; suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; pending: boolean;
+  // Integrity 3 — delivery of the parent's latest change to this round's scoring gate (rounds 2+). Round 1 is atomic.
+  gate?: { seq: number; ack: number; pending: boolean; status?: string; since?: number; ackAt?: number | null; lastErr?: string | null; tries?: number; effectiveBy?: number | null; atomic: boolean } | null;
 }
 export interface TourView {
   ok: boolean; error?: string; code: string; env: string; status: TourStatus; rev: number; cfg: TourConfig; regOpen: boolean;
