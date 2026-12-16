@@ -94,7 +94,10 @@ ok(c.body.status === "candidate" && g.body.tees.length === 3, "contribution to a
 // ---- 5. Course QA with a SAVED map (crowd-placed tee + green for hole 8 ≈ 409 yds) ----
 const green = [LAT + 0.004, LNG];
 const teeAt = (yds) => [green[0] - (yds / 1.09361) / 110540, green[1]];
-const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } });
+// WS-CID (corrected): this crowd placement used to be sent with no course at all (coordinate-only key) and QA read
+// it for "Fixture Hills" although "Fixture Hills North" shares the coordinate — an unidentified map at a multi-course
+// facility attributed by guess. The current client sends the round's catalog course id, so the map is this course's.
+const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, courseName: "Fixture Hills", mapCourse: "Fixture Hills", holes: 18, courseId: cid, green: { lat: green[0], lng: green[1], src: "tap" }, tee: { lat: teeAt(409)[0], lng: teeAt(409)[1], src: "tap" } });
 ok(sh.body.ok, "saved crowd map for hole 8");
 qa = await api(`/api/admin/courses/qa?id=${cid}&tee=White`, null, { "x-admin-key": "K" });
 const h8 = (qa.body.geometry?.holes || []).find((h) => h.num === 8);

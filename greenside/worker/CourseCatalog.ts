@@ -1,6 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
-import { legacyAdoptable } from "../src/lib/teeAssoc";
+import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
+import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -89,9 +90,11 @@ export class CourseCatalog implements DurableObject {
   // WS-G — read a saved hole map by its course-scoped key, falling back to the legacy coordinate-only key.
   // A legacy map is COPIED into the scoped key (migration: read old, write new; the old row is never changed)
   // only when it is plausibly this course's (see legacyAdoptable). adopt=false reads without migrating.
-  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean } = {}): { row: any; migrated: boolean; via: "scoped" | "legacy" | "none" } {
+  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean; nameKey?: string | null } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
     const sql = this.ctx.storage.sql;
     const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    // WS-CID — an id key ("cid:<catalogId>[/n:...]") resolves through resolveIdMap (name-scoped, then coordinate rows).
+    if (isIdKey(key)) return this.resolveIdMap(key, opts.nameKey || null, legacy, opts);
     const row = sql.exec(sel, key).toArray()[0] as any;
     if (row) return { row, migrated: false, via: String(row.coordkey).includes("|") ? "scoped" : "legacy" };
     if (!legacy || legacy === key || !opts.scope) return { row: null, migrated: false, via: "none" };
@@ -108,6 +111,58 @@ export class CourseCatalog implements DurableObject {
     return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: "legacy" };
   }
 
+  // WS-CID — parse an id key back into its identity (the DO never trusts free text: id + layout are re-validated).
+  static identOf(key: string): MapIdent | null {
+    const m = /^cid:(c_[A-Za-z0-9-]{4,40})(?:\/(.+))?$/.exec(key);
+    if (!m) return null;
+    if (m[2] && !validLayout(m[2])) return null;
+    return { cid: m[1], layout: m[2] || null };
+  }
+
+  // WS-CID — read a saved map by its immutable course/layout key. If none exists yet, copy ONE earlier map into it
+  // (read old, write new): the WS-G name-scoped row first, then the coordinate-only row, each only when
+  // idAdoptable says it belongs to this course and could not belong to another catalog course at the facility.
+  // Source rows are never modified or deleted; a verified map stays verified (and so write-protected) when copied.
+  resolveIdMap(key: string, nameKey: string | null, legacy: string | null, opts: { courseName?: string | null; wantHoles?: number; adopt?: boolean } = {}): { row: any; migrated: boolean; via: "id" | "scoped" | "legacy" | "none"; reason?: string } {
+    const sql = this.ctx.storage.sql;
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    const row = sql.exec(sel, key).toArray()[0] as any;
+    if (row) return { row, migrated: false, via: "id" };
+    const ident = CourseCatalog.identOf(key);
+    if (!ident) return { row: null, migrated: false, via: "none", reason: "bad id key" };
+    const course: any = sql.exec("SELECT id,name,lat,lng FROM courses WHERE id = ?", ident.cid).toArray()[0];
+    const selfName = course ? String(course.name || "") : (opts.courseName || null);
+    // Other catalog courses at this facility (within 1.5 km of the map coordinate or of the course itself).
+    const ll = (legacy || "").split(",").map(Number);
+    const cLat = Number.isFinite(ll[0]) && ll.length === 2 ? ll[0] : Number(course?.lat), cLng = Number.isFinite(ll[1]) && ll.length === 2 ? ll[1] : Number(course?.lng);
+    let siblings: string[] = [];
+    if (Number.isFinite(cLat) && Number.isFinite(cLng)) {
+      const d = 0.02;
+      siblings = (sql.exec("SELECT id,name,lat,lng FROM courses WHERE id <> ? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", ident.cid, cLat - d, cLat + d, cLng - d * 1.5, cLng + d * 1.5).toArray() as any[])
+        .filter((r) => haversineM(cLat, cLng, Number(r.lat), Number(r.lng)) <= 1500).map((r) => String(r.name || ""));
+    }
+    let lastReason = "no earlier map";
+    const sources: { k: string; kind: "scoped" | "coord" }[] = [];
+    if (nameKey && nameKey.includes("|")) sources.push({ k: nameKey, kind: "scoped" });
+    if (legacy && !legacy.includes("|")) sources.push({ k: legacy, kind: "coord" });
+    for (const src of sources) {
+      const lrow = sql.exec(sel, src.k).toArray()[0] as any;
+      if (!lrow) continue;
+      let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+      const claimedBy = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", src.k).toArray() as any[]).map((r) => String(r.coordkey));
+      const dec = idAdoptable({ ident, key, selfName, source: src.kind, srcScope: src.kind === "scoped" ? src.k.split("|")[1] || null : null, siblings, claimedBy,
+        legacyName: lrow.name, legacyMapScope: lmap?.scope || null, legacyOsmName: lmap?.osmName || null, legacyCid: lmap?.cid || null, legacyLayout: lmap?.layout || null,
+        legacyHoles: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, wantHoles: opts.wantHoles });
+      if (!dec.ok) { lastReason = dec.reason; continue; }
+      if (opts.adopt === false) return { row: lrow, migrated: false, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+      const m = lmap && typeof lmap === "object" ? { ...lmap, cid: ident.cid, layout: ident.layout } : lmap;
+      sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+        key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src.k);
+      return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
+    }
+    return { row: null, migrated: false, via: "none", reason: lastReason };
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
@@ -120,7 +175,7 @@ export class CourseCatalog implements DurableObject {
       const name = String(b.name || "");
       // WS-G — make sure a scoped key has adopted its legacy map before deciding precedence (a verified legacy
       // map must keep protecting the course after the key change).
-      if (b.legacy && b.scope) this.resolveMap(coordkey, String(b.legacy), { scope: String(b.scope), courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
       // Phase 0 metadata. Legacy callers send none → inferred from name, so their behavior is unchanged.
       const provenance = String(b.provenance || (name && name !== "osm" ? "crowd" : "osm"));
       const verified = b.verified ? 1 : 0;
@@ -150,6 +205,9 @@ export class CourseCatalog implements DurableObject {
         }
       }
       if (b.scope && incoming && typeof incoming === "object") incoming.scope = String(b.scope);
+      // WS-CID — an id-keyed map records the course id + layout it was written for (adoption / offline checks).
+      const idn = isIdKey(coordkey) ? CourseCatalog.identOf(coordkey) : null;
+      if (idn && incoming && typeof incoming === "object") { incoming.cid = idn.cid; incoming.layout = idn.layout; }
       sql.exec(
         "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1, verified=excluded.verified",
         coordkey, name, JSON.stringify(incoming), Date.now(), provenance, confidence, verified
@@ -188,12 +246,13 @@ export class CourseCatalog implements DurableObject {
       const teeConf = Number.isFinite(Number(b.teeConf)) ? Number(b.teeConf) : 0.7;
       const greenConf = Number.isFinite(Number(b.greenConf)) ? Number(b.greenConf) : 0.7;
       const incoming = b.hole; incoming.ref = holeNum;
-      if (b.legacy && b.scope) this.resolveMap(coordkey, String(b.legacy), { scope: String(b.scope), courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      if (b.legacy && (b.scope || isIdKey(coordkey))) this.resolveMap(coordkey, String(b.legacy), { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.mapCourse ? String(b.mapCourse) : (b.courseName ? String(b.courseName) : null), wantHoles: Number(b.wantHoles) || 0 });
       const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let map: any = null; let mapName = String(b.courseName || "crowd");
       if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
       if (!map || typeof map !== "object") map = { available: true, holes: [], counts: { found: 0, greens: 0, bunkers: 0, water: 0 }, source: "crowd" };
       if (!Array.isArray(map.holes)) map.holes = [];
+      { const idn = isIdKey(coordkey) ? CourseCatalog.identOf(coordkey) : null; if (idn) { map.cid = idn.cid; map.layout = idn.layout; } } // WS-CID stamp
       const idx = map.holes.findIndex((h: any) => Number(h.ref) === holeNum);
       const { hole: merged } = mergeHole(idx < 0 ? null : map.holes[idx], incoming, { hasTee, hasGreen, teeConf, greenConf, now: Date.now() });
       if (idx < 0) map.holes.push(merged); else map.holes[idx] = merged;
@@ -214,7 +273,7 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/setteeassoc") && request.method === "POST") {
       const b = await request.json<any>().catch(() => null);
       if (!b || !b.coordkey || !b.tee || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false, error: "bad-input" });
-      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, nameKey: b.nameKey ? String(b.nameKey) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
       if (!res.row) return Response.json({ ok: false, error: "no-saved-map" });
       let map: any = null; try { map = JSON.parse(res.row.map); } catch { /* */ }
       const h = map && Array.isArray(map.holes) ? map.holes.find((x: any) => Number(x?.ref) === Number(b.holeNum)) : null;
@@ -231,12 +290,65 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, key: res.row.coordkey, teeSets: h.teeSets });
     }
 
+    // WS-CID — validate a client-claimed map identity before it is used as a key: the catalog course must exist,
+    // lie within 5 km of the map coordinate (when both are known), and a composed-nines layout must name nines
+    // that this course actually has. Anything else -> ok:false and the caller keeps the WS-G name-scoped key.
+    if (url.pathname.endsWith("/courseident")) {
+      const cid = url.searchParams.get("cid") || "", layout = url.searchParams.get("layout") || "";
+      // A round / Cup with no catalog id (created before WS-CID, or typed by name): resolve its identity ONLY when
+      // exactly one catalog course at this facility carries that normalized name and it has no named nines
+      // (composed nines need the played combination, which a name-only round does not record).
+      const byName = url.searchParams.get("name");
+      if (!cid && byName) {
+        const sc = mapScope(byName);
+        const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
+        if (!sc || !Number.isFinite(lat) || !Number.isFinite(lng)) return Response.json({ ok: false, reason: "no-name" });
+        const d = 0.02;
+        const near = (sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", lat - d, lat + d, lng - d * 1.5, lng + d * 1.5).toArray() as any[])
+          .filter((r) => haversineM(lat, lng, Number(r.lat), Number(r.lng)) <= 1500 && mapScope(String(r.name || "")) === sc);
+        if (near.length !== 1) return Response.json({ ok: false, reason: near.length ? "ambiguous-name" : "no-match" });
+        let holes: any[] = []; try { holes = JSON.parse(near[0].holes || "[]"); } catch { /* */ }
+        if (holes.some((h: any) => h && h.nine)) return Response.json({ ok: false, reason: "nines-unknown" });
+        return Response.json({ ok: true, cid: near[0].id, name: near[0].name, byName: true });
+      }
+      const r: any = sql.exec("SELECT id,name,lat,lng,holes FROM courses WHERE id = ?", cid).toArray()[0];
+      if (!r) return Response.json({ ok: false, reason: "unknown-course" });
+      const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
+      if (r.lat != null && r.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && haversineM(lat, lng, Number(r.lat), Number(r.lng)) > 5000) return Response.json({ ok: false, reason: "far" });
+      if (layout) {
+        if (!validLayout(layout)) return Response.json({ ok: false, reason: "bad-layout" });
+        let holes: any[] = []; try { holes = JSON.parse(r.holes || "[]"); } catch { /* */ }
+        const have = new Set(holes.map((h: any) => String(h?.nine ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16)).filter(Boolean));
+        if (!layout.slice(2).split("+").every((n) => have.has(n))) return Response.json({ ok: false, reason: "unknown-nines" });
+      }
+      return Response.json({ ok: true, name: r.name });
+    }
+    // WS-CID — admin: explicitly assign an earlier (name-scoped or coordinate-only) map to a course id when the
+    // automatic copy refused it as ambiguous. Copy only (the source row is untouched); never over an existing id map.
+    if (url.pathname.endsWith("/claimmap") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const key = String(b?.key || ""), src = String(b?.source || "");
+      const idn = CourseCatalog.identOf(key);
+      if (!idn || !src || isIdKey(src)) return Response.json({ ok: false, error: "bad-input" });
+      if (sql.exec("SELECT 1 FROM holemaps WHERE coordkey = ?", key).toArray().length) return Response.json({ ok: false, error: "exists" });
+      const lrow: any = sql.exec("SELECT coordkey,map,name,provenance,confidence,version,verified FROM holemaps WHERE coordkey = ?", src).toArray()[0];
+      if (!lrow) return Response.json({ ok: false, error: "no-source" });
+      let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+      if (lmap?.cid && lmap.cid !== idn.cid) return Response.json({ ok: false, error: "stamped-other-course" });
+      const other = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", src).toArray() as any[]).map((r) => String(r.coordkey)).filter((k) => isIdKey(k) && k !== key);
+      if (other.length) return Response.json({ ok: false, error: "assigned", to: other[0] });
+      const m = lmap && typeof lmap === "object" ? { ...lmap, cid: idn.cid, layout: idn.layout } : lmap;
+      sql.exec("INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+        key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, src);
+      return Response.json({ ok: true, key, from: src, verified: !!Number(lrow.verified) });
+    }
+
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
       // WS-G — optional legacy fallback (?legacy=&scope=&holes=&adopt=0). Without them: the old exact-key read.
       const legacy = url.searchParams.get("legacy");
-      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: url.searchParams.get("adopt") !== "0" });
-      if (!res.row) return Response.json({ found: false });
+      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), nameKey: url.searchParams.get("namekey"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: url.searchParams.get("adopt") !== "0" });
+      if (!res.row) return Response.json({ found: false, reason: res.reason || null });
       const r = res.row as any;
       try {
         return Response.json({

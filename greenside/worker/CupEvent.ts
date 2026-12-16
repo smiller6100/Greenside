@@ -251,34 +251,46 @@ export class CupEvent implements DurableObject {
       if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       if (!isCommissioner(await this.ctx.storage.get("adminToken"), b?.token)) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
       if (b?.on === false) {
-        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
-        for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
-        return Response.json({ ok: true, attached: false });
+        const ep = await this.paceWithdraw(); // [WS-CID consent] durable epoch + idempotent purge
+        return Response.json({ ok: true, attached: false, epoch: ep });
       }
       const orgId = String(b?.orgId || "");
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400 });
-      const prev = await this.ctx.storage.get<any>("paceAttach");
-      if (prev && prev.orgId !== orgId) for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      await this.paceFinishPending(); // [WS-CID consent]
+      let prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
-      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
       return Response.json({ ok: true, attached: true });
+    }
+    // [WS-CID consent] TEST_MODE-only seams: crash the next purge after N deletions; replay a stale stamp at an old epoch.
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_purge_crash") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({})); this._purgeCrashAfter = Number(b?.after) || 0; return Response.json({ ok: true });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_stale_stamp") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({}));
+      const state = await this.ctx.storage.get<any>("state");
+      const mt = state?.matches?.find((m: any) => m.id === b?.match);
+      if (mt) await this.cupProg(mt, Number(b?.hole) || 0, Number(b?.epoch));
+      return Response.json({ ok: !!mt });
     }
     // [WS-F cup-pace] the club removed this Cup from its board (staff; Worker-internal only): drop the
     // attachment and every stamp, but only when attached to THAT club.
     if (url.hostname === "do" && url.pathname.endsWith("/pace-detach-org") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const att = await this.ctx.storage.get<any>("paceAttach");
-      if (!att || att.orgId !== String(b?.orgId || "")) return Response.json({ ok: true, detached: false });
-      await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
-      for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      if (!att || att.orgId !== String(b?.orgId || "")) { await this.paceFinishPending(); return Response.json({ ok: true, detached: false }); }
+      await this.paceWithdraw(); // [WS-CID consent]
       return Response.json({ ok: true, detached: true });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/pace-progress") && request.method === "GET") {
       const state = await this.ctx.storage.get<any>("state");
       if (!state) return Response.json({ ok: false }, { status: 404 });
+      await this.paceFinishPending(); // [WS-CID consent] an interrupted purge completes before anything is read
       const progress: Record<string, any> = {};
       for (const [k, v] of await this.ctx.storage.list<any>({ prefix: "cprog:" })) progress[k.slice(6)] = v;
-      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress });
+      const wd = await this.ctx.storage.get<any>("paceWd");
+      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress, epoch: wd ? Number(wd.epoch) || 0 : 0 });
     }
     // ---- [F2 cup-pace] END ----
 
@@ -364,19 +376,54 @@ export class CupEvent implements DurableObject {
 
   // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
   _paceAttach: any = undefined;
-  async cupProg(mt: CupState["matches"][number], hole: number): Promise<void> {
+  // [WS-CID consent] the epoch is captured when the score op starts; the stamp is written on the progression lock only
+  // if the Cup is still attached and no withdrawal happened since (a stale op can never recreate purged stamps).
+  async cupProg(mt: CupState["matches"][number], hole: number, epochIn?: number): Promise<void> {
+    const epoch = Number.isFinite(epochIn) ? Number(epochIn) : await this.paceEpoch();
     if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
-    if (!this._paceAttach) return;
+    if (!this._paceAttach && !Number.isFinite(epochIn)) return;
     const teamBall = mt.format === "foursomes" || mt.format === "scramble";
     const slots = teamBall ? ["A", "B"] : [...mt.sideA, ...mt.sideB];
     const complete = slots.length > 0 && slots.every((sl) => mt.scores[sl]?.[hole] != null);
     const k = "cprog:" + mt.id, key = String(hole + 1), now = Date.now();
-    const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
-    const h = (rec.h[key] ||= {}); let ch = false;
-    if (!h.s) { h.s = now; ch = true; }
-    if (complete && !h.c) { h.c = now; ch = true; }
-    if (!rec.first) { rec.first = now; ch = true; }
-    if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+    await this.progChain(async () => {
+      const att = await this.ctx.storage.get<any>("paceAttach"), wd = await this.ctx.storage.get<any>("paceWd");
+      if (!att || (wd ? Number(wd.epoch) || 0 : 0) !== epoch || (wd && wd.pending)) return;
+      const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+      const h = (rec.h[key] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (complete && !h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+    });
+  }
+  // ---- [WS-CID consent] durable withdrawal epoch, same design as GolfRound (`paceWd` = { epoch, at, pending }) ----
+  _plock: Promise<any> = Promise.resolve();
+  _purgeCrashAfter: number | null = null;
+  progChain<T>(fn: () => Promise<T>): Promise<T> { const run = this._plock.then(fn); this._plock = run.catch(() => {}); return run; }
+  async paceEpoch(): Promise<number> { const wd = await this.ctx.storage.get<any>("paceWd"); return wd ? Number(wd.epoch) || 0 : 0; }
+  paceWithdraw(): Promise<number> {
+    return this.progChain(async () => {
+      const wd = (await this.ctx.storage.get<any>("paceWd")) || { epoch: 0 };
+      const next = { epoch: (Number(wd.epoch) || 0) + 1, at: Date.now(), pending: true };
+      this._paceAttach = null;
+      const w1 = this.ctx.storage.put("paceWd", next), w2 = this.ctx.storage.delete("paceAttach"); // one atomic batch
+      await Promise.all([w1, w2]);
+      await this.pacePurge(next);
+      return next.epoch;
+    });
+  }
+  async pacePurge(wd: any): Promise<void> {
+    const keys = [...(await this.ctx.storage.list({ prefix: "cprog:" })).keys()];
+    let done = 0;
+    for (const k of keys) {
+      if (this._purgeCrashAfter != null && done >= this._purgeCrashAfter) { this._purgeCrashAfter = null; throw new Error("test-crash-mid-purge"); }
+      await this.ctx.storage.delete(k); done++;
+    }
+    await this.ctx.storage.put("paceWd", { ...wd, pending: false });
+  }
+  paceFinishPending(): Promise<void> {
+    return this.progChain(async () => { const wd = await this.ctx.storage.get<any>("paceWd"); if (wd && wd.pending) await this.pacePurge(wd); });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {

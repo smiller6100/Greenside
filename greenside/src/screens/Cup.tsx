@@ -1323,7 +1323,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // renders). The Cup supplies only its HoleFormatAdapter below: match status, score ownership, team-ball vs
   // individual-ball entities, pops and permissions.
   const geo = useHoleGps({ mapVisible: tab === "map" });
-  const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", gpsReliable: geo.reliable });
+  const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", /* WS-CID */ courseId: (course as any).catalogCourseId ?? null, courseLayout: (course as any).layout ?? null, nines: (course as any).nines ?? null, gpsReliable: geo.reliable });
   const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
 
   const baseValAt = (slot: string, hh: number): number | null => valAt(slot, hh);

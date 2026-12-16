@@ -380,7 +380,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // R-SHARED-1 — the shared hole-geometry lifecycle (fetch + timeout + offline cache + two-point mapping) and
   // hole navigation (prev/next + confirmed GPS hole suggestion), consumed by the shared <HoleExperience>.
   const hcard = useMemo(() => (Array.isArray((state as any)?.course) ? (state as any).course : []), [state?.course]);
-  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
+  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", /* WS-CID */ courseId: (state as any)?.courseId ?? null, courseLayout: (state as any)?.courseLayout ?? null, nines: (state as any)?.nines ?? null, saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;

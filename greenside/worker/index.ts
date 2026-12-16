@@ -21,6 +21,7 @@ import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
+import { idMapKey, validCourseId, validLayout, courseMapIdent, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 
@@ -175,8 +176,8 @@ async function overpassJson(q: string): Promise<any | null> {
 // Fetch a hole map and, on a fresh success, bank it permanently in the global catalog so the
 // course is instant and reliable from then on and never re-fetched. Never overwrites a hand-drawn
 // map (those are saved under the course name; auto-built maps are saved under "osm").
-async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null): Promise<Response> {
-  const mk = mapKeysFor(lat, lng, courseName, wantHoles);
+async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: MapIdent | null = null): Promise<Response> {
+  const mk = mapKeysFor(lat, lng, courseName, wantHoles, true, ident);
   const resp = await holeMapFor(lat, lng, wantHoles, courseName);
   try {
     if (resp.ok) {
@@ -198,11 +199,33 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // WS-G — the saved-map key for a course: "lat,lng|scope" when the course name is known, else the legacy
 // "lat,lng". `q` is the catalog /getmap query (scoped key + legacy fallback/migration), `body` the matching
 // /savemap|/savehole fields. With no course name everything is exactly the pre-WS-G legacy behaviour.
-function mapKeysFor(lat: number, lng: number, courseName: string | null | undefined, wantHoles: number, adopt = true) {
-  const legacy = legacyMapKey(lat, lng), key = scopedMapKey(lat, lng, courseName), scope = mapScope(courseName);
-  const q = key === legacy ? `key=${encodeURIComponent(key)}` : `key=${encodeURIComponent(key)}&legacy=${encodeURIComponent(legacy)}&scope=${encodeURIComponent(scope as string)}&course=${encodeURIComponent(String(courseName))}&holes=${wantHoles || 0}${adopt ? "" : "&adopt=0"}`;
-  const body = key === legacy ? {} : { legacy, scope, courseName, wantHoles: wantHoles || 0 };
-  return { key, legacy, scope, q, body };
+// WS-CID: with a validated course identity (`ident`, see mapIdentFor) the key is the immutable "cid:<catalogId>[/n:..]"
+// and the name-scoped + coordinate keys become read-only migration sources (the catalog copies one only when it is
+// unambiguously this course's). Without an identity: exactly the WS-G behaviour.
+function mapKeysFor(lat: number, lng: number, courseName: string | null | undefined, wantHoles: number, adopt = true, ident: MapIdent | null = null) {
+  const legacy = legacyMapKey(lat, lng), nameKey = scopedMapKey(lat, lng, courseName), scope = mapScope(courseName);
+  const key = ident ? idMapKey(ident) : nameKey;
+  const q = key === legacy ? `key=${encodeURIComponent(key)}` : `key=${encodeURIComponent(key)}&legacy=${encodeURIComponent(legacy)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}${ident && nameKey !== legacy ? `&namekey=${encodeURIComponent(nameKey)}` : ""}&course=${encodeURIComponent(String(courseName ?? ""))}&holes=${wantHoles || 0}${adopt ? "" : "&adopt=0"}`;
+  const body = key === legacy ? {} : { legacy, scope, ...(ident && nameKey !== legacy ? { nameKey } : {}), courseName, mapCourse: courseName ?? null, wantHoles: wantHoles || 0 };
+  return { key, legacy, scope, q, body, ident };
+}
+// WS-CID — accept a client-claimed course identity only if the catalog confirms it (course exists, near the map
+// coordinate, and the composed nines are this course's). Otherwise null: the caller falls back to the name scope.
+async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<MapIdent | null> {
+  if (!validCourseId(courseId)) {
+    // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
+    if (!courseName || (layout != null && layout !== "")) return null;
+    try {
+      const d: any = await catalog(env).fetch(`https://do/courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`).then((r) => r.json());
+      return d && d.ok && validCourseId(d.cid) ? { cid: d.cid, layout: null } : null;
+    } catch { return null; }
+  }
+  const lay = layout == null || layout === "" ? null : (validLayout(layout) ? layout : undefined);
+  if (lay === undefined) return null;
+  try {
+    const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
+    return d && d.ok ? { cid: courseId, layout: lay } : null;
+  } catch { return null; }
 }
 
 // ---- Bulk OSM import (admin) ----
@@ -925,7 +948,9 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
       body: JSON.stringify({ code, coordkey: ck, name: cfg.name || cfg.courseName || "", outing: !!cfg.outing }) }).catch(() => {}));
   }
   if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
-    ctx.waitUntil(holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null).catch(() => {}));
+    // WS-CID — bank under the course's immutable identity when the round carries a catalog id (else the WS-G key).
+    const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
+    ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null))))().catch(() => {}));
   }
   return { code, adminToken };
 }
@@ -1539,8 +1564,8 @@ export default {
         let map: any = null, mapSource = "none";
         if (rec.lat != null && rec.lng != null) {
           // WS-G: course-scoped key, legacy fallback WITHOUT migrating (QA stays read-only).
-          const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, false);
-          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1}${sm.via === "legacy" && mk.key !== mk.legacy ? ", legacy key" : ""})`; } } catch { /* */ }
+          const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, false, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
+          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1}${sm.via === "legacy" && mk.key !== mk.legacy ? ", legacy key" : sm.via === "scoped" && mk.ident ? ", name key" : ""})`; } else if (sm && sm.reason && sm.reason !== "no earlier map") mapSource = `none (earlier map not assigned: ${sm.reason})`; } catch { /* */ }
           if (!map && url.searchParams.get("live") === "1") { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length, rec.name)).json(); mapSource = "live OSM"; } catch { /* */ } }
         }
         const teeNames = (rec.tees || []).map((t: any) => t.name);
@@ -1563,7 +1588,7 @@ export default {
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
         const tee = String(b.tee || ""), holeNum = Number(b.hole);
         if (!(rec.tees || []).some((t: any) => t.name === tee) || !Number.isInteger(holeNum)) return Response.json({ ok: false, error: "bad-input" });
-        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length);
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
         let c: number[] | null = null, box: number | null = null;
         if (!b.clear) {
           const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
@@ -1574,6 +1599,21 @@ export default {
           c = bx.c; box = bx.idx;
         }
         const r: any = await (await catalog(env).fetch("https://do/setteeassoc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, ...mk.body, holeNum, tee, c, box, clear: !!b.clear }) })).json();
+        return Response.json(r);
+      }
+      // WS-CID — course QA: explicitly assign an earlier name-keyed / coordinate-keyed saved map to this catalog course
+      // (used when the automatic copy refused it as ambiguous, e.g. two catalog rows of the same name at one facility).
+      // Copy only: the earlier row is never changed, and an existing id-keyed map is never overwritten.
+      if (path === "/api/admin/courses/claimmap" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(b.id || ""))}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
+        const layout = b.layout ? String(b.layout) : null;
+        if (layout && !validLayout(layout)) return Response.json({ ok: false, error: "bad-layout" });
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, { cid: rec.id, layout });
+        const source = b.source === "name" ? scopedMapKey(Number(rec.lat), Number(rec.lng), String(b.name || rec.name)) : mk.legacy;
+        const r: any = await (await catalog(env).fetch("https://do/claimmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, source }) })).json();
         return Response.json(r);
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
@@ -2043,6 +2083,12 @@ export default {
     // round is read only while ITS OWN consent record still names this org (re-verified on every read), only
     // in the org's environment, and only its score-submission stamps are used (never positions). Every round
     // carries `src`; shared rounds carry `paceOnly` (callers that answer a client strip them to paceOnlyState).
+    // [WS-CID consent] self-heal: the round / Cup itself says it is no longer shared with this club (its own consent
+    // record is authoritative) but the club still lists it — e.g. the withdrawal's club-side step was interrupted.
+    // Complete the club-side withdrawal (tombstone + idempotent purge) in the background.
+    const healLink = (orgId: string, code: string) => {
+      ctx.waitUntil(orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).then(() => {}).catch(() => {}));
+    };
     const loadOrgRounds = async (orgId: string, orgEnv: string, events: any[], opt: { positions: boolean; progress: boolean; links?: any[]; since?: number }) => {
       const now = Date.now();
       const STALE_MS = 120000, FRESH_MS = 45000; // F2 freshness: >STALE dropped; ≤FRESH shown "live"
@@ -2082,7 +2128,7 @@ export default {
           if (l.type === "cup") {
             if (orgEnv !== "prod") return null; // Cups are production-only: never on a sandbox club's board
             const d: any = await (await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-progress")).json();
-            if (!d?.ok || d.attach?.orgId !== orgId) return null; // commissioner's consent must name THIS club
+            if (!d?.ok || d.attach?.orgId !== orgId) { if (d?.ok) healLink(orgId, code); return null; } // commissioner's consent must name THIS club
             const rs = cupFieldRounds(d.state, d.progress || {}, code);
             return opt.since ? rs.filter((r) => (Number(r.createdAt) || 0) >= opt.since! || Object.values<any>(r.progress || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) : rs;
           }
@@ -2092,7 +2138,7 @@ export default {
           const st: any = await rr.json();
           if (st.outing || String(st.env || "prod") !== orgEnv) return null;
           const pr: any = await (await stub.fetch("https://do/progress")).json();
-          if (!pr?.ok || pr.attach?.orgId !== orgId) return null; // host's consent must name THIS club
+          if (!pr?.ok || pr.attach?.orgId !== orgId) { if (pr?.ok) healLink(orgId, code); return null; } // host's consent must name THIS club
           if (opt.since && (Number(st.createdAt) || 0) < opt.since && !Object.values<any>(pr.groups || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) return null;
           const src: PaceSource = pr.attach.src === "league" ? "league" : "everyday";
           const t = new Date(Number(st.createdAt) || now);
@@ -2110,6 +2156,18 @@ export default {
       const keys = tvKeys(rounds, Date.now());
       if (!keys.length) return {};
       try { const d: any = await (await orgStub(orgId).fetch("https://do/tv-assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })).json(); return d.map || {}; } catch { return {}; }
+    };
+    // [WS-CID consent] in-flight re-check: a board / TV / report read captured the org's withdrawal epoch when it
+    // started; right before responding it drops every round withdrawn since (a withdrawal that landed while the read
+    // was building its payload). TEST_MODE seam `x-test-midflight-withdraw: CODE` withdraws CODE mid-read.
+    const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => {
+      const mid = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-withdraw") || "").toUpperCase() : "";
+      if (mid) await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: mid }) }).catch(() => null);
+      try {
+        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}`)).json();
+        const gone = new Set<string>((d?.codes || []).map((c: any) => String(c).toUpperCase()));
+        return gone.size ? rounds.filter((r: any) => !gone.has(String(r.code || "").toUpperCase())) : rounds;
+      } catch { return rounds.filter((r: any) => !r.paceOnly); } // re-check unavailable: fail closed for shared rounds
     };
     const orgFwd = (orgId: string, sub: string, actorId: string, bodyObj?: any) =>
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
@@ -2717,7 +2775,8 @@ export default {
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const orgEnv = String(view.org?.env || "prod");
-      const rounds = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS });
+      const rounds0 = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS });
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
       const tv = await tvAssign(orgId, rounds);
       // F3 — never cache or retain a GPS board response across org/account changes.
@@ -2747,14 +2806,15 @@ export default {
         const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
         const d: any = r ? await r.json().catch(() => ({})) : {};
         if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); }
-        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {} };
+        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0 };
       } else {
         const a = await accountAuth(env, request); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
         if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {} };
+        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0 };
       }
-      const rounds = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
+      const rounds0 = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
+      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent]
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
       const field = computeField(rounds, settings, now, info.seen || null);
@@ -2852,7 +2912,8 @@ export default {
       const owned = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament")))
         .filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)).slice(0, 40);
       const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
-      const rounds = (await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from })).filter((r: any) => srcs.has(r.src));
+      const rounds0 = (await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from })).filter((r: any) => srcs.has(r.src));
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
@@ -3141,7 +3202,8 @@ export default {
       // A saved map (hand-mapped, or a persisted OSM success) wins — instant and reliable,
       // no Overpass round-trip. Falls through to the live OSM fetch when there isn't one.
       const gCourse = url.searchParams.get("course");
-      const mk = mapKeysFor(lat, lng, gCourse, wantHoles);
+      const gIdent = await mapIdentFor(env, lat, lng, url.searchParams.get("cid"), url.searchParams.get("layout"), gCourse); // WS-CID
+      const mk = mapKeysFor(lat, lng, gCourse, wantHoles, true, gIdent);
       // The DO read is capped at 3s: a slow or wedged catalog can never leave the client
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> =>
@@ -3152,9 +3214,10 @@ export default {
         if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm"); }
       } catch { /* fall through to OSM */ }
       // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
       if (!map) return Response.json({ available: false });
       if (mk.scope) map.scope = mk.scope;
+      if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
       map.coverage = coverageReport(map);
       return Response.json(map);
@@ -3169,12 +3232,13 @@ export default {
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ available: false, error: "no-location" });
       // WS-G: `course` (sent by current clients) scopes the saved map to this course; absent = legacy key.
       const pCourse = typeof b.course === "string" ? b.course : null;
-      const mk = mapKeysFor(lat, lng, pCourse, wantHoles);
+      const pIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, pCourse); // WS-CID — immutable course/layout key
+      const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
       const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
       let map: any = null;
       try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) map = sm.map; } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse); try { map = await resp.json(); } catch { /* */ } }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent); try { map = await resp.json(); } catch { /* */ } }
       if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
         const added = numberHolesFromCard(map, card);
         if (added > 0) {
@@ -3185,6 +3249,7 @@ export default {
         }
       }
       if (map && mk.scope) map.scope = mk.scope;
+      if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); }
       return Response.json(map || { available: false });
     }
@@ -3223,7 +3288,8 @@ export default {
         if (sepM < 20 || sepM > 1000) return Response.json({ ok: false, reason: "bad-separation" });
       }
       // WS-G: current clients send `mapCourse` → the course-scoped key (legacy map adopted first); else legacy.
-      const smk = mapKeysFor(lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0);
+      const sIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, typeof b.mapCourse === "string" ? b.mapCourse : null); // WS-CID
+      const smk = mapKeysFor(lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0, true, sIdent);
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
       const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
@@ -3245,7 +3311,8 @@ export default {
       if (!map.available) return Response.json({ ok: false, error: "no-holes-mapped" });
       // WS-G: saved under the course-scoped key; the legacy key is written only if no map is there yet (never
       // over another course's map at a shared coordinate).
-      const cmk = mapKeysFor(lat, lng, exp.course || null, map.holes.length);
+      const cIdent = await mapIdentFor(env, lat, lng, exp.courseId, exp.layout, exp.course || null); // WS-CID — optional catalog id in the export
+      const cmk = mapKeysFor(lat, lng, exp.course || null, map.holes.length, true, cIdent);
       await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: exp.course || "", map, ...cmk.body }) });
       if (cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true }) }).catch(() => {});
       return Response.json({ ok: true, holes: map.holes.length });

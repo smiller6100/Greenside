@@ -14,7 +14,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8917, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P5_PORT || 8917), DO = (c) => ({ className: c, useSQLite: true });
 // WS-F — evidence for this phase goes to docs/review/pace2/ (docs/review/pace/ keeps the earlier phases' shots).
 const SHOTS = join(ROOT, "docs", "review", "pace2"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
