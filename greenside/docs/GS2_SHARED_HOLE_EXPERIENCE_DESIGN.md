@@ -79,15 +79,14 @@ and permission gates (who can edit/score).
 - **S2 — DONE** (ffd7a7b, gs2-design): `useHoleExperience()` is the single authoritative source of the
   viewer's bag + club-rec preference; Round and Cup both consume it, neither re-derives it. Parity gate
   extended with a structural single-source guard. Suite 1634/0.
-- **S3–S5 — GATED, not self-authorized.** S4 removes the `cupLayout` fork and routes both formats through a
-  single `<HoleExperience>` layout. The owner requirement is explicit: "retire duplicated components and
-  cupLayout branches ONLY after replacement parity is demonstrated," and "a personal hole-view refactor
-  must not change official competition results, score ownership or locked competition rules." `HoleMapGL`
-  is WebGL and does not render in the headless test harness, so layout parity between the old cup/everyday
-  views and the unified one cannot be demonstrated by automated tests here — it requires on-device visual
-  review (checklist Journey D). Proceeding would be an unverifiable, hard-to-reverse change to the scoring
-  surface. S3+ therefore waits for: (a) independent review of S1/S2, and (b) an on-device parity pass that
-  can confirm the unified layout matches the current cup and everyday hole views before any fork removal.
+- **S3–S5 — authorized, in progress, built alongside the existing paths.** The adapter, the shared
+  `<HoleExperience>` component and the unified map are developed in parallel with the current cup/everyday
+  views behind a reversible fallback; nothing is retired on authority of automated tests alone. The gate is
+  on RETIREMENT and FINAL acceptance only: the old presentation paths are removed, and the feature accepted,
+  after replacement parity is demonstrated AND physical on-device acceptance passes (checklist Journey D).
+  Implementation itself is authorized and does not wait on physical acceptance. Running-app parity is
+  asserted by the browser integration harness (below); competition results, score ownership and locked
+  rules must remain unchanged throughout, verified by the harness and the existing scoring suites.
 
 ## WebGL test-coverage finding (R-SHARED-1 QA)
 Probed this environment's headless Chromium (Playwright): a software WebGL context IS available (ANGLE/Mesa
@@ -99,9 +98,10 @@ long-standing "HoleMapGL is not headless-testable" assumption is only partly tru
 - **Still device-only:** the actual satellite imagery (Esri tiles need network the sandbox blocks) and true
   pixel rendering/interaction feel. On-device acceptance (Journey D) remains mandatory before retiring the
   old presentation paths.
-- **Next-package task:** build a `ux/` harness that serves the app, seeds a round + a Ryder Cup match at a
-  mapped hole with a configured bag, and asserts the overlay parity between everyday and cup (same geometry →
-  same club chip, same distances, same reliability marker). This is the "actual running-app parity" coverage.
+- **Permanent regression gate:** a `ux/` harness serves the app, mocks geolocation, drives the everyday and
+  Ryder Cup hole views, and asserts the overlay parity (same geometry → same club chip, same distances, same
+  reliability marker), hole transitions, bag changes, unit preference, GPS staleness expiry, and cup score
+  ownership. This is the "actual running-app parity" coverage, retained as a regression gate.
 
 Tracked as R-SHARED-1 (register area 9 / Shared components); S5 also advances R-SHARED-2 (AddGolfers reuse)
 and R-SHARED-3 (shared CoursePicker).

@@ -29,7 +29,16 @@ function readFrom(key: string): Club[] {
 }
 function writeTo(key: string, list: Club[]) {
   try { localStorage.setItem(key, JSON.stringify(list.slice(0, 60))); } catch { /* quota — best-effort */ }
+  notifyBagChange();
 }
+
+// Reactive subscription — lets mounted components (the shared hole experience) re-read the bag the instant it
+// changes in THIS document (a bag edit, a club removal, a sync merge), without waiting for a refocus or a
+// cross-tab storage event. Account switches also notify (account.ts calls notifyBagChange), because the
+// effective bag is account-scoped. This is the same-document reactive source the cross-screen sync needs.
+const _bagSubs = new Set<() => void>();
+export function subscribeBag(fn: () => void): () => void { _bagSubs.add(fn); return () => { _bagSubs.delete(fn); }; }
+export function notifyBagChange(): void { _bagSubs.forEach((f) => { try { f(); } catch { /* subscriber threw; ignore */ } }); }
 function readAll(): Club[] { return readFrom(keyFor(currentAcctId())); }   // includes tombstones
 function write(list: Club[]) {
   writeTo(keyFor(currentAcctId()), list);

@@ -4,7 +4,7 @@
 
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
-import { applyRemoteBag, setBagPusher } from "./bag";
+import { applyRemoteBag, setBagPusher, notifyBagChange } from "./bag";
 
 // B3/B5 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
 // partners, My Bag). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
@@ -34,7 +34,7 @@ function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSO
 // Note: guest courses are NOT auto-migrated on sign-in (that could fold a shared device's guest favorites
 // into whoever signs in). Migration is EXPLICIT — the golfer confirms it (see guestCourseCandidates /
 // confirmGuestCourseMigration, surfaced as a one-tap prompt in the course picker).
-export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); }
+export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while

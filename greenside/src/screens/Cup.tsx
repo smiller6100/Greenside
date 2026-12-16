@@ -9,7 +9,7 @@ const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
-import { distanceMode, distanceModeLabel } from "../lib/gpsPolicy";
+import { useGps } from "../lib/useGps";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -1319,23 +1319,19 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     return () => ctrl.abort();
   }, [lat, lng, course.holes.length, reload]);
 
-  // GPS for personal distances (optional). Each phone tracks its own location independently.
-  const [gps, setGps] = useState<{ lat: number; lng: number; acc?: number; ts?: number } | null>(null);
-  const [gpsErr, setGpsErr] = useState("");
   // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
   // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
   const { bag: myBag, clubRecOn } = useHoleExperience();
-  const watch = useRef<number | null>(null);
-  const toggleGps = () => {
-    if (watch.current != null) { navigator.geolocation.clearWatch(watch.current); watch.current = null; setGps(null); return; }
-    if (!navigator.geolocation) { setGpsErr("Location isn't available on this device."); return; }
-    setGpsErr("locating");
-    watch.current = navigator.geolocation.watchPosition(
-      (p) => { setGpsErr(""); setGps({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, ts: Date.now() }); },
-      () => setGpsErr("Couldn't get your location."),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
-  };
-  useEffect(() => () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); }, []);
+  // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
+  // original-fix-time freshness, teleport guard, foreground/background handling and stale expiry. This
+  // replaced a thinner cup-only watch that stamped cached fixes with Date.now() and never expired them.
+  // Casual match play does not broadcast positions, so no onFix. Each phone tracks independently.
+  const geo = useGps({ mapVisible: true });
+  const gps = geo.gps;
+  // Save-hole (capture) messages share the single error channel the GPS control reads, as before — the watch
+  // error comes from the shared hook, capture messages from here; combined for display.
+  const [saveMsg, setSaveMsg] = useState("");
+  const gpsErr = geo.gpsErr || saveMsg;
 
   // Mapped hole = banked geometry for this hole; otherwise, if we have a course location, drop into
   // progressive capture so the hole view is never a dead-end (and the course gets mapped in play).
@@ -1355,14 +1351,14 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
     if (lat == null || lng == null) return;
     if (!ends.tee && !ends.green) return;
-    setSavingHole(true);
+    setSavingHole(true); setSaveMsg("");
     try {
       const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", tee: ends.tee, green: ends.green };
       const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d: any = await r.json();
       if (d && d.ok) setReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setGpsErr("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
-      else if (d && d.reason === "bad-separation") setGpsErr("Those tee and green pins look too far apart (or too close) — double-check them.");
+      else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
+      else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
     } catch { /* */ } finally { setSavingHole(false); }
   };
 
@@ -1411,11 +1407,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const gpsState: "off" | "locating" | "on" | "error" | "unavailable" =
     gps ? "on" : gpsErr === "locating" ? "locating" : gpsErr ? "error"
     : (typeof navigator !== "undefined" && navigator.geolocation ? "off" : "unavailable");
-  const gpsCtl = { state: gpsState, onToggle: toggleGps };
-  // R-SHARED-1 — cup golfers get the SAME GPS freshness/accuracy policy as everyday golf. Previously Cup
-  // passed no distReliable, so every cup distance rendered with the "≈ approximate" marker regardless of fix
-  // quality. One shared policy (gpsPolicy.ts) now classifies the fix; a current, accurate fix reads exact.
-  const dmode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: gps?.ts != null ? Date.now() - gps.ts : null });
+  const gpsCtl = { state: gpsState, onToggle: geo.toggle };
 
   return (
     <div className="gs"><div className="frame home">
@@ -1520,7 +1512,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               track={!capture ? statTrack : undefined}
               bag={!capture ? myBag : undefined}
               clubRecOn={clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: false })}
-              distLabel={!capture ? distanceModeLabel(dmode) : undefined} distReliable={!capture ? dmode === "current" : undefined}
+              distLabel={!capture ? geo.modeLabel : undefined} distReliable={!capture ? geo.reliable : undefined}
               onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
               onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
           </Suspense>

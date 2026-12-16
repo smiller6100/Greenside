@@ -134,9 +134,13 @@ On-device acceptance uses `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
 | Import + course association (R-IMPORT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
 | Account IA subpages + Friends (R-ACCT-1) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
 | Historical scorecard entry (R-HIST-ENTRY) | ✓ | ✓ | ✓ | — | — | — | — | (pre-GS2 branch) | IR → Dep → IV → PA |
-| R-SHARED-1 S1 (PARTIAL): Cup club rec only | ✓ | ◐ | ◐ | — | — | — | — | gs2-design | remaining personal gaps: shot tracking, GPS freshness, hole-nav parity in Cup |
-| R-SHARED-1 S2 (PARTIAL): shared hook — bag+clubRec only | ✓ | ◐ | ◐ | — | — | — | — | gs2-design | still to centralize: GPS, shot tracking, hole nav, stats, settings |
-| R-SHARED-1 S3–S5: adapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build ALONGSIDE existing w/ reversible fallback; fork retirement needs demonstrated parity + on-device PA |
+| R-SHARED-1: Cup club rec + shared eligibility rule | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | running-app gate asserts it (ux/rshared_hole_experience_test) |
+| R-SHARED-1: shared useHoleExperience (reactive store) | ✓ | ✓ | ✓ | — | — | — | — | gs2-design | useSyncExternalStore; immediate same-doc + cross-tab sync |
+| R-SHARED-1: shared GPS lifecycle (useGps) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | Round+Cup centralized; fixes cached-fix-as-fresh; policy unit+logic tested; in-app readout = PA |
+| R-SHARED-1: running-app hole-view gate (SW-WebGL) | ✓ | ✓ | ✓ | ✓ | — | — | — | gs2-design | ux/rshared_hole_experience_test — GL mounts + shared overlays |
+| R-SHARED-1 remaining: shot tracking / hole-nav / stats / settings into hook | ✓ | — | — | — | — | — | — | — | next package |
+| R-SHARED-1 remaining: HoleFormatAdapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build WITH consumer (no dead adapter); reversible; retire after parity + PA |
+| R-SHARED-1 remaining: outings & leagues integration | ✓ | — | — | — | — | — | — | — | next package |
 | Leagues full system | ✓ | — | — | — | — | — | — | — | P4; shell only today |
 
 ## Top outstanding items (priority order)
