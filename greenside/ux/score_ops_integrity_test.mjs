@@ -216,8 +216,8 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await cellBtn(pg, 12).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} button[aria-label='set score 5']`).click(); await pg.waitForTimeout(250);
   await pg.locator(`${ED} .se-pq button[aria-label='2 putts']`).click(); await pg.waitForTimeout(250);
-  // meanwhile the commissioner finalizes the Cup and turns stats off
-  A({ type: "cupFinalize", reason: "Darkness" }); A({ type: "meta", statsOn: false }); await sleep(300);
+  // meanwhile the commissioner turns stats off, then finalizes the Cup (a finalized Cup's settings are locked — WS-B)
+  A({ type: "meta", statsOn: false }); await sleep(150); A({ type: "cupFinalize", reason: "Darkness" }); await sleep(300);
   await goOnline(ctx); await pg.waitForTimeout(4500);
   const issues = await pg.locator(`${ED} .se-issue`).count();
   ok(issues === 2, `3: the open editor lists the refused score AND the refused statistic (${issues})`);
