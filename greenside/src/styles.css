@@ -2910,7 +2910,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 /* Player name column: left-aligned, sticky-ish width, NEVER overflow into scores. */
 /* Name column: fixed-narrow in the nine tables so all 9 holes + the nine total always fit a phone width
    (no horizontal clipping); the totals table (fewer columns) gives names more room via its own rule below. */
-.scard-pl, .scard-pl-h { text-align: left; font-weight: 700; width: 84px; max-width: 84px; min-width: 84px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 10px; box-sizing: border-box; }
+.scard-pl, .scard-pl-h { text-align: left; font-weight: 700; width: clamp(54px, 18vw, 84px); max-width: 84px; min-width: 54px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; box-sizing: border-box; }
 .scard-totals .scard-pl, .scard-totals .scard-pl-h { width: auto; max-width: 42vw; min-width: 84px; }
 .scard-grid { table-layout: fixed; }
 .scard-pl-h { color: var(--pine); font-weight: 800; }
@@ -2948,3 +2948,13 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .scard-foot { font-size: 12px; color: var(--mut); font-weight: 700; text-align: right; padding-right: 4px; }
 /* Battery appearance: flat, so drop the heavier shadows on indicators to stay crisp on the darkest surface. */
 :root[data-appearance="battery"] .scard-cell.sc-eagle .scard-v, :root[data-appearance="battery"] .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card-2); }
+
+/* R-SHARED-1 P2 scorecard corrections: running (partial) totals are marked so an incomplete round never reads
+   as final; the name cell reveals the full name on focus/tap (touch disclosure beyond the ellipsis). */
+.scard-v.partial { opacity: .9; }
+.scard-v.partial::before { content: "\00B7"; color: var(--select); font-weight: 800; margin-right: 1px; }
+.scard-pl { position: relative; cursor: default; }
+.scard-pl:focus { outline: 2px solid var(--select); outline-offset: -2px; }
+.scard-pl:focus::after { content: attr(data-name); position: absolute; left: 6px; top: calc(100% - 2px); z-index: 30;
+  background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px;
+  white-space: nowrap; font-weight: 700; font-size: 13px; box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; }

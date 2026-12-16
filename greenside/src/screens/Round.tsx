@@ -79,7 +79,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // (account if signed in, else this round's player) + round, so another golfer on the same device never
   // inherits these shots; the old round-only key is migrated once.
   const shotIdentity = getAccount()?.id || me || "guest";
-  const shotTrack = useShotTracking(`gs:shots:${code}:${shotIdentity}`, `gs:shots:${code}`);
+  const shotTrack = useShotTracking(`gs:shots:${code}:${shotIdentity}`);
   const shots = shotTrack.shots;
   const shotsOpen = shotTrack.open;
   const setShotsOpen = shotTrack.setOpen;
@@ -191,7 +191,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const r = shotTrack.mark(holeNumRef.current, selShot, gps, teePos); // stable ClubRef, no name lookup
     setShotMsg(r.ok ? "" : r.reason);
   };
-  const undoShot = (h: number) => { setShotMsg(""); shotTrack.undo(h); };
+  const undoShot = (h: number) => { const r = shotTrack.undo(h); setShotMsg(r.ok ? "" : r.reason); };
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
@@ -322,11 +322,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
     ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
     : CLUBS.map((n) => ({ name: n }));
-  // Default/keep the selection valid as the bag changes (reselect by id, else by name, else the first club).
+  // Keep the shot-club selection valid + CURRENT as the bag changes: match by stable id (else name); if the
+  // club was renamed its id still matches, so refresh the selection to the new name; if it's gone, fall back.
   useEffect(() => {
     if (!shotClubs.length) return;
-    const stillThere = shotClubs.some((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
-    if (!stillThere) setSelShot(shotClubs[0]);
+    const cur = shotClubs.find((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
+    if (!cur) setSelShot(shotClubs[0]);
+    else if (cur.id !== selShot.id || cur.name !== selShot.name) setSelShot(cur); // rename: keep id, update name
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myBag]);
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole

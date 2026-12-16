@@ -63,21 +63,14 @@ export interface ShotTracking {
   undo: (holeNum: number) => ShotResult;
 }
 
-function loadWithMigration(storageKey: string, legacyKey?: string): Record<number, Shot[]> {
-  const map = loadMap(storageKey);
-  if (Object.keys(map).length > 0 || !legacyKey) return map;
-  const legacy = loadMap(legacyKey);
-  if (Object.keys(legacy).length === 0) return map;
-  // Device-local (guest) legacy data migrates into the identity key; the write+removal happen in the effect.
-  return legacy;
-}
-
-// `storageKey` already encodes identity + round/match. `legacyKey` (the pre-identity key) is passed ONLY when
-// migration is safe (device-local/guest play) — a signed-in account must not auto-claim unowned legacy data.
-export function useShotTracking(storageKey: string, legacyKey?: string): ShotTracking {
+// `storageKey` already encodes identity + round/match. Pre-identity ("legacy") shot records are NOT
+// auto-attributed to whichever identity opens the round first (not even a guest) — ownership is unknown, so
+// they are RETAINED under their old key for recovery and simply not shown here. (A future explicit "recover
+// my old shots" action can claim them deliberately.)
+export function useShotTracking(storageKey: string): ShotTracking {
   // Store the key alongside the map so a prop (identity) change is reflected on the SAME render — the previous
   // identity's shots never render or persist under the new key.
-  const [store, setStore] = useState(() => ({ key: storageKey, map: loadWithMigration(storageKey, legacyKey) }));
+  const [store, setStore] = useState(() => ({ key: storageKey, map: loadMap(storageKey) }));
   const [open, setOpen] = useState(false);
   let shots = store.map;
   if (store.key !== storageKey) { shots = loadMap(storageKey); setStore({ key: storageKey, map: shots }); } // adjust on identity change
@@ -85,19 +78,13 @@ export function useShotTracking(storageKey: string, legacyKey?: string): ShotTra
   const shotsRef = useRef(shots); shotsRef.current = shots;
   const keyRef = useRef(storageKey); keyRef.current = storageKey;
 
-  useEffect(() => {
-    const map = loadMap(storageKey);
-    if (Object.keys(map).length === 0 && legacyKey) {
-      const legacy = loadMap(legacyKey);
-      if (Object.keys(legacy).length > 0) { if (persist(storageKey, legacy)) { try { localStorage.removeItem(legacyKey); } catch { /* */ } } setStore({ key: storageKey, map: legacy }); return; }
-    }
-    setStore({ key: storageKey, map });
-  }, [storageKey, legacyKey]);
+  useEffect(() => { setStore({ key: storageKey, map: loadMap(storageKey) }); }, [storageKey]);
 
   const mark = useCallback((holeNum: number, club: ClubRef, fix: FixInput | null, teePos: number[] | null): ShotResult => {
     const r = appendShot(shotsRef.current, holeNum, club, fix, teePos);
     if ("ok" in r) return r;                                  // validation failed — reason returned
     if (!persist(keyRef.current, r.next)) return { ok: false, reason: "Couldn't save the shot — device storage may be full." }; // no false success
+    shotsRef.current = r.next;                                // update the ref synchronously so a rapid 2nd mark/undo chains (no stale-ref overwrite)
     setStore({ key: keyRef.current, map: r.next });
     return { ok: true };
   }, []);
@@ -106,7 +93,8 @@ export function useShotTracking(storageKey: string, legacyKey?: string): ShotTra
     const cur = shotsRef.current; const list = cur[holeNum] || [];
     if (!list.length) return { ok: true };
     const next = { ...cur, [holeNum]: list.slice(0, -1) };
-    if (!persist(keyRef.current, next)) return { ok: false, reason: "Couldn't update storage." };
+    if (!persist(keyRef.current, next)) return { ok: false, reason: "Couldn't update storage — the undo wasn't saved." };
+    shotsRef.current = next;                                  // synchronous update guards rapid mark/undo sequences
     setStore({ key: keyRef.current, map: next });
     return { ok: true };
   }, []);

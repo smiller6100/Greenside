@@ -1334,11 +1334,12 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
     ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
     : ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"].map((n) => ({ name: n }));
-  // Keep the shot-club selection valid as the bag changes (a removed/renamed selected club falls back).
+  // Keep the shot-club selection valid + current as the bag changes (rename keeps id, refreshes the name).
   useEffect(() => {
     if (!shotClubs.length) return;
-    const stillThere = shotClubs.some((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
-    if (!stillThere) setSelShot(shotClubs[0]);
+    const cur = shotClubs.find((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
+    if (!cur) setSelShot(shotClubs[0]);
+    else if (cur.id !== selShot.id || cur.name !== selShot.name) setSelShot(cur);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myBag]);
   // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
@@ -1545,7 +1546,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               </button>
               {shotTrack.open && (
                 <div className="shots-body">
-                  <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, selShot, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { setShotMsg(""); shotTrack.undo(hole.num); }} note={shotMsg} />
+                  <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, selShot, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { const r = shotTrack.undo(hole.num); setShotMsg(r.ok ? "" : r.reason); }} note={shotMsg} />
                   <div className="hm-note">Your shots are personal to you — they don't change the match score.</div>
                 </div>
               )}

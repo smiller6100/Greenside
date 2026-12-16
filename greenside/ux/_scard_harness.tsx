@@ -13,5 +13,16 @@ const players = [
   { name: "Christopher Wellington III", scores: incomplete },
 ];
 
+// A back-nine-only round (holes 10–18) to exercise correct "In" labeling, and a no-par round for par gating.
+const backNine = Array.from({ length: 9 }, (_, i) => i + 10);
 const root = createRoot(document.getElementById("root")!);
-root.render(<Scorecard holeNums={holeNums} pars={pars} players={players} editable={false} />);
+root.render(
+  <div>
+    <h3 style={{ color: "var(--ink)", font: "700 14px system-ui", margin: "4px 0 8px" }}>Read-only (18 holes, par)</h3>
+    <Scorecard holeNums={holeNums} pars={pars} players={players} editable={false} />
+    <h3 style={{ color: "var(--ink)", font: "700 14px system-ui", margin: "16px 0 8px" }}>Editable (direct entry)</h3>
+    <Scorecard holeNums={holeNums} pars={pars} players={[{ name: "You", isMe: true, scores: incomplete }]} editable />
+    <h3 style={{ color: "var(--ink)", font: "700 14px system-ui", margin: "16px 0 8px" }}>Back nine only, no par</h3>
+    <Scorecard holeNums={backNine} players={[{ name: "You", isMe: true, scores: complete.slice(9) }]} editable={false} />
+  </div>
+);

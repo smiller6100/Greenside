@@ -57,6 +57,20 @@ ok(before[5] === undefined, "appendShot does not mutate the input map");
 const two = appendShot(r2.next, 2, DR, fix(TEE[0], TEE[1], 6, NOW), TEE, NOW);
 ok(two.next[1].length === 2 && two.next[2].length === 1, "shots are independent per hole");
 
+// Rapid consecutive marks chain (each append feeds the next) — the hook updates its ref synchronously so a
+// fast 2nd mark cannot overwrite the 1st. Here we verify the pure chaining the hook relies on.
+let chain = {};
+for (const c of [DR, I7, DR]) { const rr = appendShot(chain, 9, c, fix(TEE[0] + 0.001 * Math.random(), TEE[1], 6, NOW), TEE, NOW); chain = rr.next; }
+ok(chain[9].length === 3, "three rapid marks accumulate (no stale-ref overwrite)");
+
+// Structural: the hook no longer auto-attributes legacy shots to whichever identity opens first, and it
+// updates its shots ref synchronously for rapid mark/undo safety.
+import { readFileSync } from "node:fs";
+const src = readFileSync(cwd + "/src/lib/useShotTracking.ts", "utf8");
+ok(!/removeItem\(legacyKey\)/.test(src) && !/loadWithMigration/.test(src), "no auto-migration/auto-claim of legacy shot records (retained for recovery)");
+ok(/shotsRef\.current = r\.next/.test(src) && /shotsRef\.current = next/.test(src), "hook updates its shots ref synchronously (rapid mark/undo safe)");
+ok(/useShotTracking\(storageKey: string\)/.test(src), "useShotTracking takes only an identity-scoped key (no legacy key)");
+
 try { unlinkSync(out); } catch {}
 console.log(`Shot tracking: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

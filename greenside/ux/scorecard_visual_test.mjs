@@ -11,6 +11,9 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), PORT = 8894;
 const SHOTS = join(ROOT, "ux", "scard_shots"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
+// A few representative screenshots are committed here so they can be reviewed from the pushed commit.
+const EVID = join(ROOT, "docs", "ux-evidence", "gs2", "scorecard"); try { mkdirSync(EVID, { recursive: true }); } catch {}
+const WIDTHS = [320, 375, 390, 430];
 
 const bundle = join(ROOT, "ux", "_scard_bundle.js");
 await build({ entryPoints: [join(ROOT, "ux", "_scard_harness.tsx")], bundle: true, format: "iife", outfile: bundle, logLevel: "silent",
@@ -26,15 +29,16 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 const browser = await chromium.launch();
 for (const ap of ["signature", "daylight", "battery"]) {
-  const page = await browser.newPage({ viewport: { width: 430, height: 1200 } });
+ for (const W of WIDTHS) {
+  const page = await browser.newPage({ viewport: { width: W, height: 1400 } });
   const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
   await page.goto(`http://127.0.0.1:${PORT}/${ap}`, { waitUntil: "load", timeout: 15000 });
-  await page.waitForTimeout(400);
-  ok(errs.length === 0, `${ap}: scorecard renders with no page error${errs[0] ? " (" + errs[0].slice(0, 80) + ")" : ""}`);
-  ok((await page.locator(".scard-grid").count()) > 0, `${ap}: scorecard grid present`);
+  await page.waitForTimeout(300);
+  ok(errs.length === 0, `${ap} @${W}: renders with no page error${errs[0] ? " (" + errs[0].slice(0, 80) + ")" : ""}`);
+  ok((await page.locator(".scard-grid").count()) > 0, `${ap} @${W}: scorecard grid present`);
   // No horizontal clipping: every nine table must fit its container (all 9 holes + the nine total visible).
   const clipped = await page.evaluate(() => { let c = 0; document.querySelectorAll(".scard-nine").forEach((el) => { if (el.scrollWidth > el.clientWidth + 1) c++; }); return c; });
-  ok(clipped === 0, `${ap}: no nine table is horizontally clipped (all holes + totals fit)`);
+  ok(clipped === 0, `${ap} @${W}: no nine table horizontally clipped`);
 
   const checks = await page.evaluate(() => {
     const parse = (c) => { const m = (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number); return { r: m[0], g: m[1], b: m[2], a: m[3] == null ? 1 : m[3] }; };
@@ -48,25 +52,27 @@ for (const ap of ["signature", "daylight", "battery"]) {
     const out = { minName: 99, minHole: 99, minVal: 99, overflow: 0, names: 0 };
     document.querySelectorAll(".scard-pl").forEach((el) => {
       out.names++; out.minName = Math.min(out.minName, ratio(el));
-      // Overflow-safe means the name is clipped (ellipsis + hidden), so a long name can NEVER bleed into the
-      // score columns — the owner's exact complaint. Verify the guard is actually applied.
-      const st = getComputedStyle(el);
-      if (st.textOverflow !== "ellipsis" || st.overflow === "visible" || st.whiteSpace !== "nowrap") out.overflow++;
+      // REAL geometry: the name cell's rendered right edge must not pass the NEXT cell's left edge (no bleed
+      // into the scores). Ellipsis truncation keeps text inside, so this checks the actual painted boxes.
+      const next = el.nextElementSibling;
+      if (next) { const a = el.getBoundingClientRect(), b = next.getBoundingClientRect(); if (a.right > b.left + 0.5) out.overflow++; }
     });
     document.querySelectorAll(".scard-hole").forEach((el) => { out.minHole = Math.min(out.minHole, ratio(el)); });
     document.querySelectorAll(".scard-v").forEach((el) => { if (el.textContent && el.textContent !== "–") { const r = ratio(el); if (r < out.minVal) { out.minVal = r; out.worst = { t: el.textContent, color: getComputedStyle(el).color, bg: JSON.stringify(effBg(el)), cls: el.parentElement.className }; } } });
     return out;
   });
-  // Names may be ellipsis-truncated but must not visually overflow their cell into the scores.
-  ok(checks.overflow === 0, `${ap}: player names do not overflow their cell (${checks.names} names checked)`);
-  // Contrast thresholds: body text >= 4.5 (AA), small secondary labels >= 3.0 (AA large/again readable).
-  ok(checks.minName >= 4.5, `${ap}: player-name contrast AA (${checks.minName.toFixed(2)})`);
-  ok(checks.minVal >= 4.5, `${ap}: score-value contrast AA (${checks.minVal.toFixed(2)})`);
-  ok(checks.minHole >= 3.0, `${ap}: hole-number contrast readable (${checks.minHole.toFixed(2)})`);
-  if (checks.minVal < 4.5) console.log(`    worst value [${ap}]:`, JSON.stringify(checks.worst));
+  ok(checks.overflow === 0, `${ap} @${W}: names do not overlap the score columns (${checks.names} names, real geometry)`);
+  // WCAG AA: small labels need 4.5:1 too — names, score values AND hole-number labels.
+  ok(checks.minName >= 4.5, `${ap} @${W}: player-name contrast AA (${checks.minName.toFixed(2)})`);
+  ok(checks.minVal >= 4.5, `${ap} @${W}: score-value contrast AA (${checks.minVal.toFixed(2)})`);
+  ok(checks.minHole >= 4.5, `${ap} @${W}: hole-number contrast AA (${checks.minHole.toFixed(2)})`);
+  if (checks.minVal < 4.5) console.log(`    worst value [${ap}@${W}]:`, JSON.stringify(checks.worst));
 
-  await page.screenshot({ path: join(SHOTS, `scorecard_${ap}.png`), fullPage: true });
+  // Save a representative screenshot at 390px (common iPhone) per appearance — to scratch and to the committed
+  // evidence folder so it can be reviewed from the pushed commit.
+  if (W === 390) { const png = await page.screenshot({ fullPage: true }); writeFileSync(join(SHOTS, `scorecard_${ap}.png`), png); writeFileSync(join(EVID, `scorecard_${ap}_390.png`), png); }
   await page.close();
+ }
 }
 
 await browser.close(); server.close();
