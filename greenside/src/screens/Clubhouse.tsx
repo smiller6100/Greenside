@@ -3,6 +3,7 @@ import { ChevronLeft, RotateCcw, Shield } from "lucide-react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import type { Green, GroupDot } from "../components/CourseMap";
 import { getAccount, authHeaders } from "../lib/account";
+import { computePace, roundPaceInputs, normPaceSettings, paceLabel, fmtDuration, type PaceSettings } from "../lib/pace";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 // Stable palette for group dots on the map (cycled). Chosen to read against the fairway-green board.
@@ -23,6 +24,7 @@ export default function Clubhouse() {
   const greensFor = useRef("");
 
   const [rounds, setRounds] = useState<any[]>([]);
+  const [paceCfg, setPaceCfg] = useState<PaceSettings>(normPaceSettings(null)); // P5 — org pace targets
   const [greens, setGreens] = useState<Green[]>([]);
   const [holesGeo, setHolesGeo] = useState<any[]>([]);
   const [holePos, setHolePos] = useState<Record<number, { tee: number[]; green: number[] }>>({});
@@ -44,7 +46,7 @@ export default function Clubhouse() {
       const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
       if (r.ok) {
         const d: any = await r.json();
-        setRounds(d.rounds || []); setUpdated(Date.now());
+        setRounds(d.rounds || []); setUpdated(Date.now()); setPaceCfg(normPaceSettings(d.pace));
         // Derive a map center from the first event that carries coordinates; load its hole map once.
         const withCoord = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
         if (withCoord) {
@@ -85,11 +87,12 @@ export default function Clubhouse() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId]);
 
-  const paceOf = (expected: number, thru: number) => {
-    const b = expected - thru;
-    if (b >= 2) return { label: "Behind", cls: "behind" };
-    if (b <= -1) return { label: "Ahead", cls: "ahead" };
-    return { label: "On pace", cls: "onpace" };
+  // P5 — pace comes from the shared pure module (same verdict as Live Course + the ranger list): the hole a
+  // group is on vs a par-weighted org target from its tee time. No start time ⇒ "Pace unknown".
+  const paceOf = (p: any) => {
+    if (!p) return { label: "Pace unknown", cls: "unknown" };
+    const cls = p.status === "wellbehind" ? "behind" : p.status;
+    return { label: paceLabel(p), cls };
   };
 
   // ---------- Gate: a signed-in Greenside account (no shared password) ----------
@@ -118,10 +121,17 @@ export default function Clubhouse() {
     const standings = computeStandings(st, fmt);
     const byId: Record<string, any> = Object.fromEntries(standings.map((s: any) => [s.id, s]));
     const holes = st?.course?.length || 18;
-    const elapsedMin = st?.createdAt ? (now - st.createdAt) / 60000 : 0;
-    const expected = Math.max(0, Math.min(holes, Math.floor(elapsedMin / 13)));
     const groups: Record<string, any[]> = {};
     (st?.players || []).forEach((p: any) => { const g = p.group || "—"; (groups[g] ||= []).push(p); });
+    // Pace for this round's groups (progress first, then the shared pace computation).
+    const prog = Object.keys(groups).map((g) => {
+      const thru = Math.max(0, ...groups[g].map((p: any) => byId[p.id]?.thru || 0));
+      let f: any = null;
+      for (const p of groups[g]) { const x = posById[p.id]; if (x && isFinite(x.lat) && (!f || (x.ts || 0) > (f.ts || 0))) f = x; }
+      const gpsHole = f && now - (f.ts || 0) < FRESH_MS && f.hole ? Number(f.hole) : 0;
+      return { key: rnd.code + g, groupId: g, label: g, thru, gpsHole, done: thru >= holes && thru > 0 };
+    });
+    const paceBy = new Map(computePace(roundPaceInputs(rnd, prog, paceCfg), now, paceCfg).groups.map((p) => [p.groupId, p]));
     const gs = Object.keys(groups).sort().map((g) => {
       const thru = Math.max(0, ...groups[g].map((p: any) => byId[p.id]?.thru || 0));
       const done = thru >= holes && thru > 0;
@@ -132,14 +142,14 @@ export default function Clubhouse() {
       const gpsHole = live && fix.hole ? Number(fix.hole) : 0;
       // Pace compares the hole they're actually ON (GPS) to where the clock says they should be,
       // falling back to holes scored when there's no live fix.
-      const atHole = gpsHole || thru;
-      const pace = paceOf(expected, atHole);
+      const pg = paceBy.get(g);
+      const pace = paceOf(pg);
       const mem = groups[g].map((p: any) => {
         const s = byId[p.id];
         return { name: p.name, txt: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
       });
       // The hole the group is playing now: GPS hole, else the one after their last score.
-      const curHole = gpsHole || (thru > 0 ? Math.min(holes, thru + 1) : 0);
+      const curHole = gpsHole || pg?.curHole || (thru > 0 ? Math.min(holes, thru + 1) : 0);
       // Position the dot: live GPS if we have it, otherwise the tee of the hole they're on.
       let pos: { lat: number; lng: number } | null = null;
       let estimated = false;
@@ -156,7 +166,7 @@ export default function Clubhouse() {
   });
   const allGroups = views.flatMap((v) => v.gs);
   const outCount = allGroups.filter((x) => !x.done).length;
-  const behindCount = allGroups.filter((x) => x.pace.cls === "behind" && !x.done).length;
+  const behindCount = allGroups.filter((x) => (x.pace.cls === "behind") && !x.done).length;
   const liveCount = allGroups.filter((x) => x.live && !x.done).length;
 
   return (
@@ -216,7 +226,7 @@ export default function Clubhouse() {
                         <div className="grpcard-top">
                           {grp.dotColor && <span className={`livedot ${grp.live ? "" : "stale"}`} style={{ background: grp.dotColor }} />}
                           <b>{grp.g === "—" ? "Group" : `Group ${grp.g}`}</b>
-                          {grp.done ? <span className="pacebadge onpace">Done</span> : (grp.thru > 0 || grp.live) ? <span className={`pacebadge ${grp.pace.cls}`}>{grp.pace.label}</span> : null}
+                          {grp.done ? <span className="pacebadge onpace">Done</span> : (grp.thru > 0 || grp.live) && grp.pace.cls !== "unknown" ? <span className={`pacebadge ${grp.pace.cls}`}>{grp.pace.label}</span> : null}
                           <span className="grpthru">{grp.done ? "finished" : grp.curHole ? `hole ${grp.curHole}${grp.live ? " · live" : ""}` : "not started"}</span>
                         </div>
                         <div className="grpmem">{grp.mem.map((m, i) => (<div className="grpm" key={i}><span>{m.name}</span><em>{m.txt}</em></div>))}</div>
@@ -226,7 +236,7 @@ export default function Clubhouse() {
                 </div>
               ))
             )}
-            <p className="hint">Pace compares the hole each group is on (live GPS, or holes scored) against the clock at ~13 min/hole. Dots on the map update as phones share location.</p>
+            <p className="hint">Pace compares the hole each group is on (live GPS, or holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from the group's tee time. Outings without a start time show no pace. Dots on the map update as phones share location.</p>
           </>
         )}
       </div>

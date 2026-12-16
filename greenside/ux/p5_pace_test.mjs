@@ -1,0 +1,251 @@
+// P5 — running-app test for live course intelligence (pace, spacing, bottlenecks, ranger list, clubhouse
+// pace board). Real worker (miniflare) + real built SPA (dist/) + Chromium. Seeds an org outing through the
+// REAL paths: org outing create, schedule endpoint, and the GolfRound WebSocket (self-join player per group,
+// verified identify, hole scores, consented GPS share + position). Then asserts, as the course employee sees
+// it: the bottleneck callout, the ranger "Needs attention" order + "Mark contacted" persistence, the viewer
+// role's read-only view + server-side 403, outsider 403, the clubhouse TV board (no names/scores), and
+// rendered contrast >= 4.5:1 for small P5 text in all three appearances. Screenshots (DPR 2) at
+// 390 / 820 / 1280 go to docs/review/pace/.
+// Build first (from greenside/):  npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+// Run:                            node ux/p5_pace_test.mjs
+import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
+import { createServer } from "node:http";
+import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
+
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8917, DO = (c) => ({ className: c, useSQLite: true });
+const SHOTS = join(ROOT, "docs", "review", "pace"); mkdirSync(SHOTS, { recursive: true });
+const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+  bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
+  durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
+await mf.ready;
+const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
+const server = createServer(async (req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); if (u.pathname.startsWith("/api")) { const c = []; for await (const x of req) c.push(x); const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) }); res.statusCode = r.status; res.setHeader("content-type", r.headers.get("content-type") || "application/json"); res.end(Buffer.from(await r.arrayBuffer())); return; } let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
+await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
+const base = `http://127.0.0.1:${PORT}`;
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
+const signup = async (u, n) => J(await mf.dispatchFetch(`${base}/api/account/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: u, password: "secret123", name: n }) }));
+const H = (a) => ({ "x-account-id": a.accountId, "x-account-secret": a.secret, "content-type": "application/json" });
+const post = async (p, a, b) => J(await mf.dispatchFetch(`${base}${p}`, { method: "POST", headers: a ? H(a) : { "content-type": "application/json" }, body: JSON.stringify(b || {}) }));
+const get = async (p, a) => J(await mf.dispatchFetch(`${base}${p}`, { headers: a ? H(a) : {} }));
+
+// ---------- seed: org, staff, outing, schedule ----------
+const owner = await signup("p5owner", "Sam");
+const viewer = await signup("p5viewer", "Val");
+const outsider = await signup("p5outsider", "Oz");
+const orgId = (await post("/api/org/create", owner, { name: "Riverside Golf Club" })).orgId;
+const inv = await post(`/api/org/${orgId}/invite`, owner, { role: "viewer" });
+await post(`/api/org/${orgId}/accept`, viewer, { code: inv.code });
+const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5];
+const LAT = 43.0731, LNG = -89.4012;
+const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
+const code = (await post(`/api/org/${orgId}/outing`, owner, { name: "Member-Guest", courseName: "Riverside", lat: LAT, lng: LNG, course, players: [], formats: { gross: true }, handicapMode: "gross", teamMode: false })).code;
+ok(!!code, "outing created");
+const startsAt = Date.now() - 130 * 60000;   // group 1 teed 130 min ago; 10-min intervals after
+ok((await post(`/api/org/${orgId}/outing/${code}/schedule`, owner, { startsAt, tz: "America/Chicago" })).ok, "outing start time scheduled");
+
+// One player per group through the real GolfRound socket (self-join, verified identify, scores, GPS).
+const PLAYERS = [
+  { id: "pAmy", name: "Amy Lee", group: "1", thru: 9 },
+  { id: "pBen", name: "Ben Ortiz", group: "2", thru: 6 },
+  { id: "pCal", name: "Cal Wren", group: "3", thru: 6, gpsHole: 7 },
+  { id: "pDee", name: "Dee Park", group: "4", thru: 5 },
+  { id: "pEli", name: "Eli Shaw", group: "5", thru: 0 },
+];
+async function seedPlayer(p) {
+  const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
+  const ws = res.webSocket; const inbox = [];
+  ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
+  const waitFor = async (pred, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { const m = inbox.find(pred); if (m) return m; await sleep(15); } return null; };
+  ws.send(JSON.stringify({ type: "addPlayer", id: p.id, name: p.name, hcp: 10, group: p.group }));
+  const sess = await waitFor((m) => m.type === "session" && m.pid === p.id);
+  ok(!!sess?.sk, `${p.name}: session key minted on self-join`);
+  ws.send(JSON.stringify({ type: "identify", pid: p.id, sk: sess?.sk, rid: 1 }));
+  await waitFor((m) => m.type === "identified");
+  for (let h = 1; h <= p.thru; h++) ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: h, strokes: PARS[h - 1] + (h % 3 === 0 ? 1 : 0) }));
+  if (p.gpsHole) {
+    ws.send(JSON.stringify({ type: "shareStart", id: p.id, op: "s1" }));
+    const ack = await waitFor((m) => m.type === "shareAck" && m.id === p.id);
+    ok(!!ack, `${p.name}: GPS share acknowledged (${JSON.stringify(inbox.filter((m) => m.type !== "state").map((m) => m.type))})`);
+    ws.send(JSON.stringify({ type: "pos", id: p.id, lat: LAT + 0.004, lng: LNG + 0.003, acc: 6, hole: p.gpsHole, gen: ack?.gen }));
+  }
+  await sleep(150);
+  // A GPS-sharing phone stays connected (closing the socket drops its fix, by design); others hang up.
+  if (p.gpsHole) openSockets.push(ws); else { try { ws.close(); } catch { /* */ } }
+}
+const openSockets = [];
+for (const p of PLAYERS) await seedPlayer(p);
+const board0 = await get(`/api/org/${orgId}/board`, owner);
+const st0 = board0.rounds?.[0]?.state;
+ok(st0 && st0.players.length === 5 && Object.keys(st0.scores || {}).length === 4, "board shows 5 groups, 4 with scores");
+ok(!!board0.rounds?.[0]?.positions?.pCal, `GPS fix for group 3 on the board (${JSON.stringify(board0.rounds?.[0]?.positions)})`);
+ok(board0.rounds?.[0]?.startsAt === startsAt, `scheduled start on the board (${board0.rounds?.[0]?.startsAt} vs ${startsAt})`);
+
+// ---------- server-side permission checks (non-staff) ----------
+ok((await post(`/api/org/${orgId}/ranger`, viewer, { code, group: "2", action: "contacted" })).s === 403, "viewer (non-staff) is refused the ranger action by the server");
+ok((await post(`/api/org/${orgId}/ranger`, outsider, { code, group: "2", action: "contacted" })).s === 403, "outsider is refused the ranger action");
+ok((await get(`/api/org/${orgId}/board`, outsider)).s === 403, "outsider cannot read the board");
+
+// ---------- browser ----------
+const browser = await chromium.launch();
+const ctxFor = async (acc, width, height, mode) => {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: { id: acc.accountId, secret: acc.secret, name: acc.name || "Staff", username: acc.username }, mode });
+  return ctx;
+};
+const openSection = async (pg, label) => {
+  const side = pg.locator(".cm-side .cm-nav button", { hasText: label });
+  if (await side.count() && await side.first().isVisible()) { await side.first().click(); }
+  else { await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: label }).first().click(); }
+  await pg.waitForTimeout(400);
+};
+const openTab = async (pg, label) => { await pg.locator(".cm-lctabs button", { hasText: label }).first().click(); await pg.waitForTimeout(250); };
+const load = async (pg) => { await pg.goto(`${base}/#/org`, { waitUntil: "load", timeout: 30000 }); await pg.waitForSelector(".cm-main", { timeout: 10000 }); await pg.waitForTimeout(1800); };
+
+// Compositing-aware rendered contrast of an element's text against what is actually painted beneath it.
+const CONTRAST = (sels) => {
+  const parse = (s) => {
+    s = String(s || "");
+    let m = s.match(/rgba?\(([^)]+)\)/);
+    if (m) { const p = m[1].split(/[ ,/]+/).filter(Boolean).map(parseFloat); return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]]; }
+    m = s.match(/color\(srgb ([^)]+)\)/);
+    if (m) { const p = m[1].split(/[ /]+/).filter(Boolean).map(parseFloat); return [p[0] * 255, p[1] * 255, p[2] * 255, p[3] === undefined ? 1 : p[3]]; }
+    return null;
+  };
+  const over = (top, bot) => { const a = top[3]; return [top[0] * a + bot[0] * (1 - a), top[1] * a + bot[1] * (1 - a), top[2] * a + bot[2] * (1 - a), 1]; };
+  const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const L = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const ratio = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const out = [];
+  for (const sel of sels) {
+    for (const el of Array.from(document.querySelectorAll(sel)).slice(0, 6)) {
+      if (!el.textContent.trim() || el.getBoundingClientRect().width === 0) continue;
+      const layers = []; let n = el; let opacity = 1;
+      while (n && n.nodeType === 1) {
+        const cs = getComputedStyle(n); opacity *= parseFloat(cs.opacity || "1");
+        let c = parse(cs.backgroundColor);
+        if ((!c || c[3] === 0) && cs.backgroundImage && /gradient/.test(cs.backgroundImage)) c = parse(cs.backgroundImage);
+        if (c && c[3] > 0) { layers.push(c); if (c[3] >= 0.999) break; }
+        n = n.parentElement;
+      }
+      let bg = [255, 255, 255, 1];
+      for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
+      let fg = parse(getComputedStyle(el).color) || [0, 0, 0, 1];
+      fg = over([fg[0], fg[1], fg[2], fg[3] * opacity], bg);
+      out.push({ sel, text: el.textContent.trim().slice(0, 30), fs: parseFloat(getComputedStyle(el).fontSize), r: Math.round(ratio(fg, bg) * 100) / 100 });
+    }
+  }
+  return out;
+};
+const SMALL = [".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-row .nm", ".pz-cause", ".pz-gap", ".pz-count", ".pz-tv-sub", ".pz-tv-table th", ".pz-tv-table td", ".pz-tv-note", ".pz-tv-foot", ".pz-tv-sum span"];
+
+// ===== Owner, desktop: callout, table, ranger list, mark contacted =====
+{
+  const ctx = await ctxFor(owner, 1280, 900, "signature");
+  const pg = await ctx.newPage();
+  await load(pg);
+  await openSection(pg, "Live Course");
+  const alerts = await pg.locator(".pz-alert").allInnerTexts();
+  ok(alerts.length === 1, `exactly one bottleneck callout (got ${alerts.length})`);
+  ok(/Bottleneck at hole 7/.test(alerts[0] || ""), `callout names hole 7 (${(alerts[0] || "").replace(/\s+/g, " ")})`);
+  ok(/Group 2 is \d+ min behind and holding up Group 3/.test((alerts[0] || "").replace(/\s+/g, " ")), "callout identifies Group 2 as the cause holding up Group 3");
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_live_callout.png") });
+
+  await openTab(pg, "Groups & pace");
+  const rows = await pg.$$eval(".cm-gtable tbody tr", (trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => td.textContent.trim())));
+  const row = (g) => rows.find((r) => r[0] === `Group ${g}`) || [];
+  ok(/On pace/.test(row(1)[5] || ""), `Group 1 on pace (${row(1)[5]})`);
+  ok(/min behind/.test(row(2)[5] || "") && /holding 1/.test(row(2)[5] || ""), `Group 2 behind + holding 1 (${row(2)[5]})`);
+  ok(/3 holes/.test(row(2)[6] || ""), `Group 2 gap ahead = 3 holes (${row(2)[6]})`);
+  ok(/same hole as Group 2/.test(row(3)[6] || ""), `Group 3 shares hole 7 with Group 2 (${row(3)[6]})`);
+  ok(row(3)[2] === "7" && row(4)[2] === "6", `current holes: G3 7 (GPS), G4 6 (${row(3)[2]}, ${row(4)[2]})`);
+  ok(/Not started/.test(row(5)[5] || ""), `Group 5 not started (${row(5)[5]})`);
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_groups_pace.png") });
+
+  await openTab(pg, "Needs attention");
+  const order = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
+  ok(order.join(",") === [`${code}:2`, `${code}:4`, `${code}:3`].join(","), `ranger order: cause, then furthest behind (${order.join(",")})`);
+  ok(!(await pg.locator(".pz-row", { hasText: "Group 1" }).count()), "on-pace group not in the ranger list");
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_ranger.png") });
+  await pg.locator(`.pz-row[data-key="${code}:2"] button`, { hasText: "Mark contacted" }).click();
+  await pg.waitForTimeout(600);
+  const order2 = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
+  ok(order2[order2.length - 1] === `${code}:2`, `contacted group moves to the end (${order2.join(",")})`);
+  ok(/Contacted .* by you/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText()), "row shows who contacted and when");
+  const b1 = await get(`/api/org/${orgId}/board`, owner);
+  ok(b1.ranger?.[`${code}:2`]?.by === owner.accountId && Date.now() - b1.ranger[`${code}:2`].at < 60000, "contact persisted in the Organization DO with actor + timestamp");
+  await pg.reload({ waitUntil: "load" }); await pg.waitForTimeout(1800);
+  await openSection(pg, "Live Course"); await openTab(pg, "Needs attention");
+  ok(/Contacted/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText().catch(() => "")), "contact survives a reload");
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_ranger_contacted.png") });
+
+  await openSection(pg, "Clubhouse");
+  const tv = await pg.locator(".pz-tv").innerText();
+  ok(/Group 1/.test(tv) && /Group 4/.test(tv), "clubhouse board lists groups");
+  ok(!PLAYERS.some((p) => tv.includes(p.name) || tv.includes(p.name.split(" ")[0])), "clubhouse board shows no golfer names");
+  ok(/waiting around hole 7/.test(tv) && !/Group 2 is/.test(tv), "clubhouse announces the delay hole without blaming a group");
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_clubhouse.png") });
+  await pg.locator(".pz-tv-btn").click(); await pg.waitForTimeout(300);
+  ok(await pg.evaluate(() => getComputedStyle(document.querySelector(".pz-tv")).position === "fixed"), "TV mode fills the screen");
+  await pg.screenshot({ path: join(SHOTS, "desktop_1280_clubhouse_tv.png") });
+  await pg.locator(".pz-tv-btn").click(); await pg.waitForTimeout(200);
+
+  await openSection(pg, "Settings");
+  ok(await pg.locator("#pz-targetMin18").inputValue() === "255", "settings show the 4h15 default");
+  await ctx.close();
+}
+
+// ===== Viewer (non-staff role): can read, cannot act =====
+{
+  const ctx = await ctxFor(viewer, 390, 844, "signature");
+  const pg = await ctx.newPage();
+  await load(pg);
+  await openSection(pg, "Live Course");
+  await openTab(pg, "Needs attention");
+  ok(await pg.locator(".pz-row").count() === 3, "viewer sees the ranger list");
+  ok(await pg.locator(".pz-row button").count() === 0, "viewer gets no Mark contacted control");
+  const st = await pg.evaluate(async (a) => (await fetch(`/api/org/${a.orgId}/ranger`, { method: "POST", headers: { "x-account-id": a.id, "x-account-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify({ code: a.code, group: "4", action: "contacted" }) })).status, { orgId, id: viewer.accountId, secret: viewer.secret, code });
+  ok(st === 403, `viewer's direct ranger request is refused by the server (${st})`);
+  await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250);
+  ok(await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: "Settings" }).count() === 0 && await pg.locator("#pz-targetMin18").count() === 0, "viewer has no settings / pace-target controls");
+  await pg.keyboard.press("Escape");
+  await ctx.close();
+}
+
+// ===== Screenshots: mobile 390 / tablet 820 / desktop 1280, + contrast in all appearances =====
+for (const mode of ["signature", "daylight", "battery"]) {
+  for (const [w, h, name] of [[390, 844, "mobile_390"], [820, 1180, "tablet_820"], [1280, 900, "desktop_1280"]]) {
+    const ctx = await ctxFor(owner, w, h, mode);
+    const pg = await ctx.newPage();
+    await load(pg);
+    await openSection(pg, "Live Course");
+    await openTab(pg, "Needs attention");
+    const hOverflow = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    ok(hOverflow <= 1, `[${mode}/${name}] no horizontal page overflow on the ranger view (${hOverflow}px)`);
+    if (mode === "signature" || w === 390) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: true });
+    let samples = await pg.evaluate(CONTRAST, SMALL);
+    await openTab(pg, "Groups & pace");
+    samples = samples.concat(await pg.evaluate(CONTRAST, [".pz-chip", ".pz-cause", ".pz-gap"]));
+    if (mode === "signature" || w === 390) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_groups.png`), fullPage: true });
+    await openSection(pg, "Clubhouse");
+    samples = samples.concat(await pg.evaluate(CONTRAST, SMALL));
+    if (mode === "signature" || w === 390) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_clubhouse.png`), fullPage: true });
+    if (w === 1280) {
+      const bad = samples.filter((s) => s.r < 4.5);
+      ok(samples.length >= 10, `[${mode}] sampled ${samples.length} small-text elements`);
+      ok(bad.length === 0, `[${mode}] all P5 small text >= 4.5:1 (min ${Math.min(...samples.map((s) => s.r))}; failing: ${bad.map((b) => `${b.sel} "${b.text}" ${b.r}`).join(" | ")})`);
+    }
+    await ctx.close();
+  }
+}
+
+for (const ws of openSockets) { try { ws.close(); } catch { /* */ } }
+await browser.close(); server.close(); await mf.dispose();
+console.log(`P5 pace intelligence (running app): ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

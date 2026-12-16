@@ -9,6 +9,14 @@ holes where reliably measurable; group spacing; pace vs course-defined targets; 
 **origin** vs downstream congestion; projected finish times; ranger-friendly mobile views; clubhouse
 desktop + TV monitoring (reuse the existing Clubhouse board).
 
+**P5 increment (review branch, not deployed):** active groups + current hole, pace vs a course-defined
+target (org setting; par-weighted per hole; 9 holes = half), group spacing (holes + estimated minutes,
+shotgun-aware), bottleneck origin (stacking or tight gap behind a behind-pace group; the most-behind group is
+named as the cause), projected finish, ranger list with persisted "contacted" marks, clubhouse TV board.
+Limits: no per-hole timestamps exist, so time-on-hole / waiting time are NOT measured — position is GPS hole or
+holes scored, gaps are estimated from the target; pace needs the outing's scheduled start (no start ⇒
+"Pace unknown"); sequential tee times assume the org's fixed interval.
+
 ## B. Historical pace analytics
 Average / median / percentile round durations; **9 vs 18 separately**; per-hole playing + waiting times;
 bottleneck frequency + severity; pace by day/time/season/group-size; pace by event + scoring format; % of

@@ -4,6 +4,7 @@ import {
   can, canChangeRole, wouldRemoveLastOwner, canApplyOwnershipTransfer, normEnv,
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
+import { normPaceSettings } from "../src/lib/pace";
 
 // One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
 // source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
@@ -27,6 +28,12 @@ type OrgMeta = {
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
 type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
+// P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
+// every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
+type RangerMark = { at: number; by: string };
+type RangerAudit = { code: string; group: string; action: "contacted" | "clear"; at: number; by: string };
+const RANGER_KEEP_MS = 24 * 3600 * 1000;
+const RANGER_AUDIT_CAP = 500;
 
 export class Organization implements DurableObject {
   ctx: DurableObjectState;
@@ -80,7 +87,11 @@ export class Organization implements DurableObject {
       const role = members[this.actor(request)];
       if (!can(role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
-      return Response.json({ ok: true, org: meta, members, events, role });
+      // P5 — pace settings (defaults when never set) + current ranger marks travel with the view so the
+      // board/clubhouse can compute pace without a second round trip.
+      const pace = normPaceSettings(await this.ctx.storage.get("pace"));
+      const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
@@ -159,6 +170,39 @@ export class Organization implements DurableObject {
     const actor = this.actor(request);
     const actorRole = members[actor];
     if (!actorRole) return Response.json({ ok: false, error: "not-a-member" }, { status: 403 });
+
+    // P5 — org pace targets (expected round time etc.). Event managers set them; validated + clamped by the
+    // same pure normalizer the client uses.
+    if (path.endsWith("/pace-settings") && request.method === "POST") {
+      if (!can(actorRole, "manageEvents")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const pace = normPaceSettings(b);
+      await this.ctx.storage.put("pace", pace);
+      return Response.json({ ok: true, pace });
+    }
+
+    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). Anyone who can run the
+    // live board (owner/admin/manager/proshop) may; viewers may not. The outing must be indexed to THIS org
+    // (so its env matches the org by construction). Server timestamp + acting account are recorded.
+    if (path.endsWith("/ranger") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase(), group = String(b?.group ?? "");
+      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : "";
+      if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      if (!events.some((e) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const now = Date.now();
+      const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
+      const key = `${code}:${group}`;
+      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
+      const audit = (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [];
+      audit.push({ code, group, action, at: now, by: actor });
+      await this.ctx.storage.put("ranger", ranger);
+      await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+      return Response.json({ ok: true, key, mark: ranger[key] || null });
+    }
 
     if (path.endsWith("/branding") && request.method === "POST") {
       if (!can(actorRole, "editBranding")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
