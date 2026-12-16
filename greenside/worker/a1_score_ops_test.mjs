@@ -4,7 +4,7 @@
 //        2 an older replayed op never overwrites a newer one (no reordering); opId bound to its cell
 //        3 score permission does NOT grant stat permission (personal mode); group mode only fills unrecorded
 //          stats and never changes/clears the golfer's own; commissioner may
-//        4 putts can never exceed recorded strokes; lowering strokes keeps putts (no data loss)
+//        4 putts can never exceed recorded strokes; lowering strokes below putts is refused (WS-SV; was: accepted)
 //        5 score-only edits preserve putts/fairway; "missed, side unknown" stored as fir:false without fwMiss
 //        6 team-ball eligibility: no individual stats, no per-player slots
 //        7 finalize: a queued player op replayed after finalize is refused; commissioner corrections to scores
@@ -124,9 +124,13 @@ const stat = async (who, o) => { const opId = o.opId || oid("t"); const from = w
   ok(bad?.ok === false && bad.reason === "putts-exceed", "4: putts above recorded strokes are refused (putts-exceed)");
   const good = await stat(P1, { playerId: "gst_p1", hole: 6, key: "putts", value: 4 });
   ok(good?.ok === true, "4: putts equal to strokes are accepted");
+  // WS-SV — CORRECTED: this used to assert that lowering strokes (3) below recorded putts (4) was ACCEPTED and both
+  // impossible values stored. That is the defect: the server now REFUSES the edit with a structured reason (both
+  // values) and keeps the authoritative 4 / 4; the editor turns it into the fix prompt. Putts are never erased.
   const low = await score(P1, { slot: "gst_p1", hole: 6, value: 3 });
   st = await cupState(C); const mm = st.matches.find((m) => m.id === M);
-  ok(low?.ok === true && mm.scores.gst_p1[6] === 3 && mm.stats.gst_p1[6].putts === 4, "4: lowering strokes below putts keeps BOTH values (the editor prompts the fix; no silent loss)");
+  ok(low?.ok === false && low.reason === "strokes-below-putts" && low.detail?.strokes === 3 && low.detail?.putts === 4, `4: lowering strokes below recorded putts is refused with both values (${JSON.stringify(low)})`);
+  ok(mm.scores.gst_p1[6] === 4 && mm.stats.gst_p1[6].putts === 4, "4: nothing changed — strokes 4 and putts 4 kept (never 3 strokes with 4 putts)");
   const zero = await stat(P1, { playerId: "gst_p1", hole: 6, key: "putts", value: 0 });
   st = await cupState(C);
   ok(zero?.ok === true && st.matches.find((m) => m.id === M).stats.gst_p1[6].putts === 0, "4: 0 putts is stored as 0 (not unknown)");
@@ -174,6 +178,15 @@ const stat = async (who, o) => { const opId = o.opId || oid("t"); const from = w
   const dupA = await stat({ s: admin }, { token: ADM, playerId: "gst_p1", hole: 7, key: "fir", value: "R", reason: "Card check fairway", opId: (st.audit.length, oid("x")) });
   st = await cupState(C);
   ok(dupA?.ok && (st.audit || []).filter((e) => e.key === "fir").length === 1, "7: re-sending the same value adds no audit entry");
+  // WS-SV — a commissioner correction can't create putts > strokes either: refused with both values; lowering the
+  // putts first (audited) then the strokes is the recoverable path.
+  await stat({ s: admin }, { token: ADM, playerId: "gst_p1", hole: 6, key: "putts", value: 3, reason: "Card check six" });
+  const cb = await score({ s: admin }, { token: ADM, slot: "gst_p1", hole: 6, value: 1, reason: "Card check six" });
+  ok(cb?.ok === false && cb.reason === "strokes-below-putts" && cb.detail?.putts === 3, `WS-SV 7: commissioner strokes below putts refused (${JSON.stringify(cb)})`);
+  const cp = await stat({ s: admin }, { token: ADM, playerId: "gst_p1", hole: 6, key: "putts", value: 1, reason: "Card check six" });
+  const cs = await score({ s: admin }, { token: ADM, slot: "gst_p1", hole: 6, value: 1, reason: "Card check six" });
+  st = await cupState(C); const m6 = st.matches.find((m) => m.id === M);
+  ok(cp?.ok && cs?.ok && m6.scores.gst_p1[6] === 1 && m6.stats.gst_p1[6].putts === 1, "WS-SV 7: putts corrected first, then strokes: 1 / 1 stored, both audited");
 }
 for (const x of [admin, P1.s, P2.s, P3.s, P4.s]) x.close();
 

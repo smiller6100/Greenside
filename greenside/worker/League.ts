@@ -6,6 +6,7 @@ import {
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
+import { svCardIssues } from "./svRecord.ts"; // WS-SV
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
 // handicaps + flights, event substitutes, weekly leaderboards (stroke formats or match play) and season standings.
@@ -575,6 +576,17 @@ export class League implements DurableObject {
         return fail(as.selfError === "not_in_round" ? 403 : 409, { error: as.selfError, message: msg });
       }
 
+      // WS-SV — a card with putts above strokes (unresolved statistics) is not filed: the golfer fixes it on the
+      // scorecard first. Structured: the client lists each hole to fix. Strokes alone never block it.
+      {
+        const bad = svCardIssues(st, as.assocs.map((x) => x.playerId));
+        if (bad.length) {
+          const nm = (pid: string) => (st.players || []).find((p: any) => p?.id === pid)?.name || "A golfer";
+          const first = bad[0];
+          return fail(409, { error: "stats_unresolved", cells: bad.map((c) => ({ ...c, name: nm(c.pid) })),
+            message: `${nm(first.pid)}: ${first.putts} putts is more than ${first.strokes} strokes on hole ${first.hole}${bad.length > 1 ? ` (and ${bad.length - 1} more)` : ""}. Fix the putts or strokes on the scorecard, then file again.` });
+        }
+      }
       // Lock this week's indexes + flights at its first recorded card (persisted only if something is recorded).
       const cur = weekBasis(season, events, activePub, ev);
       const hadLock = !!ev.lock;

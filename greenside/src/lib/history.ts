@@ -5,6 +5,8 @@
 //
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
+import { unresolvedCells, validHoleStat, type UnresolvedCell } from "./statValidity";
+
 export type Source = "casual" | "outing" | "league" | "cup" | "import" | "tournament";
 export type Env = "prod" | "test";
 
@@ -185,6 +187,22 @@ export function dedupeRecords(rounds: RoundRecord[]): RoundRecord[] {
     if (i === undefined) { slot.set(id, out.length); out.push(r); continue; }
     if (supersedes(r, out[i])) out[i] = r;
   }
+  return out;
+}
+
+// WS-SV — the participant's UNRESOLVED holes (putts recorded above strokes). A record that has them stays in
+// History and its strokes still count; those holes contribute no statistics until fixed, and History flags them.
+export function statIssuesOf(r: RoundRecord): UnresolvedCell[] {
+  const me = String((r as any).me);
+  return unresolvedCells(((r as any).scores || {})[me] || {}, ((r as any).stats || {})[me] || {});
+}
+// WS-SV — the participant's statistics with every unresolved hole removed: the ONLY stats view a derivation of
+// finalized statistics may read (personalStats.roundMetrics applies the same rule hole by hole).
+export function validStatsOf(r: RoundRecord): Record<string, any> {
+  const me = String((r as any).me);
+  const sc = ((r as any).scores || {})[me] || {}; const st = ((r as any).stats || {})[me] || {};
+  const out: Record<string, any> = {};
+  for (const k of Object.keys(st)) { const v = validHoleStat(sc[k], st[k]); if (!v.excluded && v.cell) out[k] = v.cell; }
   return out;
 }
 

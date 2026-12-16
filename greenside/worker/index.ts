@@ -1837,11 +1837,11 @@ export default {
       //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
       //      resolution is treated as a legitimate offline/manual casual round.
       let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null; let tourn = false;
-      let resolved = false, retired = false;
+      let resolved = false, retired = false; let clientAuthored = false;   // WS-SV — historical/imported (no live round)
       try {
         const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": a.id } });
         if (rr.status === 410) { retired = true; resolved = true; }
-        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; } }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; clientAuthored = rs.exists === false; } }
       } catch { /* transient — leave resolved=false */ }
       if (retired) return Response.json({ ok: false, error: "retired" });
       // C-1 — FAIL CLOSED. The round's classification (sandbox vs prod, managed vs casual) is established ONLY
@@ -1863,8 +1863,11 @@ export default {
       } else {
         snap.source = "casual"; delete snap.provisional; delete snap.participant;
       }
-      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
-      return new Response(r.body, { status: r.status });
+      // WS-SV — a client-authored record (historical entry / scorecard import) has no live round that validated its
+      // edits, so the account store validates it: putts above strokes are refused with the holes to fix (cells that
+      // are identical in the already-stored copy are grandfathered and stay flagged, never rewritten).
+      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json", ...(clientAuthored ? { "x-sv-validate": "1" } : {}) }, body: JSON.stringify(snap) });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/round" && request.method === "DELETE") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });

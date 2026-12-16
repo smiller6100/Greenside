@@ -13,6 +13,7 @@
 //   - `unrecorded` counts par 4/5 holes that were SCORED but have no fairway result, so the screen can say
 //     how much is missing instead of silently treating it as a miss.
 import { fairwayOf } from "./fairway";
+import { validHoleStat } from "./statValidity";
 import { sourceOf, playedAtOf, type RoundRecord, type Source } from "./history";
 
 export type FairwayTally = { hit: number; left: number; right: number; miss: number; opps: number; unrecorded: number; par3: number };
@@ -30,7 +31,10 @@ export function fairwayTally(course: any[], scores: Record<string, any>, stats: 
     const scored = scores && scores[h.num] != null && scores[h.num] !== "";
     if (par === 3) { if (scored) t.par3++; continue; }
     if (!(par >= 4)) continue;                       // unknown par: not a fairway opportunity
-    const v = fairwayOf(stats ? stats[h.num] : null);
+    // WS-SV — an unresolved hole (putts > strokes) has no trustworthy fairway result either: not counted.
+    const vs = validHoleStat(scores ? scores[h.num] : null, stats ? stats[h.num] : null);
+    if (vs.excluded) continue;
+    const v = fairwayOf(vs.cell);
     if (v === null) { if (scored) t.unrecorded++; continue; }
     t.opps++;
     if (v === "hit") t.hit++; else if (v === "left") t.left++; else if (v === "right") t.right++; else t.miss++;
@@ -45,16 +49,20 @@ export type RM = {
   byPar: Record<number, { d: number; n: number }>; ended: boolean;
   dist: { eagle: number; birdie: number; par: number; bogey: number; dbl: number };
   putt1: number; putt3: number; scrTries: number; scrMade: number;
+  statExcluded: number;   // WS-SV — holes with unresolved statistics (putts > strokes), left out of every stat figure
 };
 
 export function roundMetrics(r: RoundRecord): RM | null {
   const course: any[] = (r as any).course || []; const sc = ((r as any).scores || {})[String(r.me)] || {}; const st = ((r as any).stats || {})[String(r.me)] || {};
   let gross = 0, par = 0, hp = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
-  let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0;
+  let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0, statExcluded = 0;
   const byPar: Record<number, { d: number; n: number }> = { 3: { d: 0, n: 0 }, 4: { d: 0, n: 0 }, 5: { d: 0, n: 0 } };
   const dist = { eagle: 0, birdie: 0, par: 0, bogey: 0, dbl: 0 };
   for (const h of course) {
-    const raw = sc[h.num]; const s = raw == null || raw === "" ? null : Number(raw); const cl = st[h.num] || {};
+    const raw = sc[h.num]; const s = raw == null || raw === "" ? null : Number(raw);
+    // WS-SV — shared validity rule: an unresolved hole keeps its strokes (score) but contributes no statistics.
+    const vs = validHoleStat(raw, st[h.num]); if (vs.excluded) statExcluded++;
+    const cl = vs.cell || {};
     if (s != null && Number.isFinite(s)) {
       gross += s; par += h.par; hp++; const b = byPar[h.par]; if (b) { b.d += s - h.par; b.n++; }
       const rel = s - h.par;
@@ -70,7 +78,7 @@ export function roundMetrics(r: RoundRecord): RM | null {
   const norm = 18 / hp;
   return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r),
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
-    dist, putt1, putt3, scrTries, scrMade };
+    dist, putt1, putt3, scrTries, scrMade, statExcluded };
 }
 
 // ---- filters ---------------------------------------------------------------------------------------

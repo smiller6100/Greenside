@@ -103,8 +103,9 @@ export default function Stats() {
     const distTotal = dist.eagle + dist.birdie + dist.par + dist.bogey + dist.dbl;
     const putt1 = sum((r) => r.putt1), putt3 = sum((r) => r.putt3);
     const scrTries = sum((r) => r.scrTries), scrMade = sum((r) => r.scrMade);
+    const statExcluded = sum((r) => r.statExcluded || 0);   // WS-SV — unresolved holes (putts > strokes), not counted
     return { fw, holes, girC, girElig, puttsN, avgToPar, best, byPar, puttsPerHole, puttsPerRound: puttsPerHole * 18,
-      dist, distTotal, putt1, putt3, scrTries, scrMade };
+      dist, distTotal, putt1, putt3, scrTries, scrMade, statExcluded };
   }, [rms, N]);
 
   const hasAny = allRms.length > 0;
@@ -162,6 +163,7 @@ export default function Stats() {
             <p className="st-sample" role="status">
               <b>n={N} round{N === 1 ? "" : "s"}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter)}</> : null}
               {allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
+              {agg.statExcluded > 0 ? <span className="st-sample-x sv-excl"> · {agg.statExcluded} hole{agg.statExcluded === 1 ? "" : "s"} with putts above strokes left out of the stats until fixed</span> : null}
             </p>
             <div className="st-tiles">
               <div className="st-tile"><b>{N}</b><span>rounds</span></div>

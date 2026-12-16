@@ -4,6 +4,7 @@ import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, de
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
+import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -101,7 +102,8 @@ export class GolfRound implements DurableObject {
         // A.3 Phase 3 — new OUTINGS default to a scramble (team) format; staff can switch to best ball or
         // individual. Casual/cup rounds are never defaulted to a team mode.
         const teamMode = rest.outing ? (rest.teamMode ?? "scramble") : (rest.teamMode ?? null);
-        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, wolf: {}, createdAt: Date.now() });
+        // WS-SV — a round starts with no statistics: a creation payload can't inject stats or their provenance.
+        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -128,7 +130,9 @@ export class GolfRound implements DurableObject {
       } else if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
+      // WS-SV — `exists`: false = no live round behind this code (a client-authored historical/imported record), so
+      // the account store validates its scores/stats itself.
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st }, { headers: { "cache-control": "no-store" } });
     }
 
     // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
@@ -1444,6 +1448,15 @@ export class GolfRound implements DurableObject {
     if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
     // Fix C test seam — force the revision shard to be unreadable, to exercise the fail-safe (transient) path.
     if (data.type === "__test_fail_shard" && (this.env as any).TEST_MODE === "1") { this._failShard = !!data.on; return; }
+    // WS-SV test seam — write a LEGACY cell exactly as a pre-fix build could have stored it (e.g. 3 strokes, 4 putts),
+    // to exercise the unresolved-state handling. TEST_MODE only; production never binds it.
+    if (data.type === "__test_legacy_cell" && (this.env as any).TEST_MODE === "1") {
+      await this.withWriteLock(async () => { const st = await this.ctx.storage.get<any>("state"); if (!st) return; const pid = String(data.pid), h = Number(data.hole);
+        st.scores[pid] = st.scores[pid] || {}; st.scores[pid][h] = Number(data.strokes); st.stats = st.stats || {}; st.stats[pid] = st.stats[pid] || {}; st.stats[pid][h] = { ...(st.stats[pid][h] || {}), putts: Number(data.putts) };
+        await this.ctx.storage.put("state", st); this.broadcast({ type: "state", state: st }); });
+      try { ws.send(JSON.stringify({ type: "__test_legacy_ok" })); } catch { /* */ }
+      return;
+    }
     // F-E test seam — seed recorded progression with historical timestamps (reports need real hole times that a
     // test cannot wait for). TEST_MODE only; production never binds it.
     if (data.type === "__test_prog" && (this.env as any).TEST_MODE === "1") {
@@ -1732,7 +1745,8 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
-      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
+      // WS-SV — strokes below the recorded putts are refused (the op path returns the structured reason).
+      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (svScoreCheck(st, String(data.playerId), hole, strokes)) return false; st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
       if (s1) await this.progScore(s1, String(data.playerId), hole);
     } else if (data.type === "clear") {
@@ -1748,16 +1762,21 @@ export class GolfRound implements DurableObject {
       const hole = Number(data.hole);
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
-      if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      const whoS = await this.identLive(ws);
+      if (!this.canEditWho(whoS, state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
+      const svRoleL = svStatRole(whoS, state, String(data.playerId));   // WS-SV — stat permission + validity
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
+        if (svStatPermit(svRoleL, st, String(data.playerId), hole, key)) return false;
+        if (key === "putts" && data.val != null && svPuttsCheck(st, String(data.playerId), hole, Number(data.val))) return false;
         st.stats = st.stats || {}; st.stats[data.playerId] = st.stats[data.playerId] || {};
         const cell = { ...(st.stats[data.playerId][hole] || {}) };
         if (key === "fir") applyFirWire(cell, validFirWire(data.val) ? data.val : !!data.val);
         else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
         if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
+        svStampStat(st, String(data.playerId), hole, key, svRoleL);
       });
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "contest") {
@@ -2240,6 +2259,11 @@ export class GolfRound implements DurableObject {
         else { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, dup: true, cellKey: prev.cellKey, rev: prev.rev })); } catch { /* */ } }
         return;
       }
+      // WS-SV — statistic permission (score permission never implies it): a group scorer may fill an unrecorded
+      // stat or change one they recorded, never change/clear one the golfer or an admin recorded. Not recorded in
+      // the ledger, so a replay is re-evaluated.
+      const svRole = kind === "stat" ? svStatRole(who, st, playerId) : "";
+      if (kind === "stat") { const perm = svStatPermit(svRole, st, playerId, hole, String(op.key || "")); if (perm) { ackBad(perm); return; } }
       // Obligation 1 — the AUTHORITATIVE per-cell revision ({rev,scorer,seq}) lives in a PARTITIONED durable
       // store (sharded keys `cmv:<n>`), NEVER evicted; the broadcast `state` carries only a compact {rev}.
       const shardKey = this.cmShardKey(cellKey2);
@@ -2278,8 +2302,14 @@ export class GolfRound implements DurableObject {
         return;
       }
 
+      // WS-SV — putts may never exceed strokes: refuse the edit that would create it, with both values, so the
+      // client can offer the fix (correct strokes / set putts / clear putts). Nothing is erased to make it fit.
+      const svRej = kind === "score" ? svScoreCheck(st, playerId, hole, Number.isFinite(Number(op.value)) ? Number(op.value) : null)
+        : kind === "stat" && String(op.key) === "putts" && op.value != null && Number.isInteger(Number(op.value)) ? svPuttsCheck(st, playerId, hole, Number(op.value)) : null;
+      if (svRej) { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: svRej.error, detail: { strokes: svRej.strokes, putts: svRej.putts } })); } catch { /* */ } return; }
       const err = this.writeCell(st, kind, playerId, hole, op);
       if (err) { ackBad(err); return; }
+      if (kind === "stat") svStampStat(st, playerId, hole, String(op.key || ""), svRole);
       const rev = meta.rev + 1;
       shard[cellKey2] = { rev, scorer: author, seq };
       delete st.cellMeta[cellKey2]; st.cellMeta[cellKey2] = { rev };
@@ -2439,12 +2469,12 @@ export class GolfRound implements DurableObject {
   // cell, including one no op has touched: it advances the cell revision (in the PARTITIONED durable store, so
   // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
   // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
-  async writeLegacyCell(cellKey: string, mutate: (state: any) => void): Promise<any> {
+  async writeLegacyCell(cellKey: string, mutate: (state: any) => void | false): Promise<any> {
     return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false));
   }
   // The body of writeLegacyCell for a caller that ALREADY holds the write lock (tournament corrections run inside
   // the lock; the lock is not re-entrant). `bypassTourGate` is only for an audited committee correction.
-  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void, bypassTourGate: boolean): Promise<any> {
+  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void | false, bypassTourGate: boolean): Promise<any> {
     {
       const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!state || state.retired || this.retiredNow) return null;
@@ -2456,7 +2486,7 @@ export class GolfRound implements DurableObject {
         const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
         if (await this.tourGateLocked(pid, hole)) return null;
       }
-      mutate(state);
+      if (mutate(state) === false) return null;   // WS-SV — the mutation refused the write (validity/permission)
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
       try { shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey); }

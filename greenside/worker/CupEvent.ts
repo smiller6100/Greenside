@@ -863,7 +863,7 @@ export class CupEvent implements DurableObject {
         // a real pending/saved/failed state and retry safely by request id (== opId for outbox ops).
         const reqId = data.reqId ?? data.opId;
         const isStat = data.type === "stat";
-        const nack = (reason: string) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: false, reason })); } catch { /* */ } } };
+        const nack = (reason: string, detail?: Record<string, unknown>) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: false, reason, ...(detail ? { detail } : {}) })); } catch { /* */ } } };
         const okAck = (extra: Record<string, unknown> = {}) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: true, ...extra })); } catch { /* */ } } };
         const opId = typeof data.opId === "string" && data.opId.length <= 240 ? data.opId : "";
         const scorer = typeof data.scorer === "string" ? data.scorer.slice(0, 80) : "";
@@ -938,6 +938,10 @@ export class CupEvent implements DurableObject {
           if (v != null && !Number.isFinite(v)) return nack("bad-value");
           const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
           const prev = mt.scores[slot]?.[hole] ?? null;
+          // WS-SV — strokes may not go below the golfer's recorded putts (commissioner corrections included):
+          // refused with both values so the editor offers the fix; the putts are never erased to make it fit.
+          const svP = (mt.stats as any)?.[slot]?.[hole]?.putts;
+          if (val != null && svP != null && val < Number(svP)) return nack("strokes-below-putts", { strokes: val, putts: Number(svP) });
           if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
           mt.scores[slot][hole] = val;
           // Audit trail: any commissioner change to a score someone else entered (not their own match),
@@ -989,7 +993,7 @@ export class CupEvent implements DurableObject {
             const p = Number(data.value); if (!Number.isInteger(p) || p < 0 || p > 20) return nack("bad-value");
             // A1 — putts can never exceed the hole's recorded strokes (unknown strokes: no constraint).
             const strokes = mt.scores[playerId]?.[hole];
-            if (strokes != null && p > strokes) return nack("putts-exceed");
+            if (strokes != null && p > strokes) return nack("putts-exceed", { strokes, putts: p });
             cell.putts = p;
           }
         }

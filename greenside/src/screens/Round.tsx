@@ -822,7 +822,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const st = stats[pid] || {};
       let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
       for (const h of course) {
-        const cell = st[h.num] || {}; const sc = sp(pid, h.num);
+        const sc = sp(pid, h.num);
+        const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cell = vh.cell || {}; // WS-SV — unresolved hole: no stats
         if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
         if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
         if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
