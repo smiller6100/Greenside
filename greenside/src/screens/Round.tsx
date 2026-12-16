@@ -226,7 +226,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     sharing: share,
     // Freshness at point of use: only broadcast a CURRENT-quality fix to partners (same rule as shot
     // recording), so a stale/weak fix is never shared as the golfer's live position.
-    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current); } },
+    onFix: (c) => { if (shareRef.current && me && validateFixForShot(c).ok && c.ts - lastSent.current > 4000) { lastSent.current = c.ts; sendPos(me, c.lat, c.lng, c.acc, holeNumRef.current, c.ts); } },
   });
   const gps = geo.gps;
   const toggleGps = () => {
