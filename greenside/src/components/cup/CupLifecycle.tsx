@@ -4,7 +4,7 @@
 //   FinalizeCup   — holders (retain on a tie), finalize / reopen, audited result corrections + the trail
 // All writes go through the Cup socket `send`; the Durable Object enforces commissioner-only.
 import { useMemo, useState } from "react";
-import { Play, Lock, Unlock, Shield, History, Check, PencilLine } from "lucide-react";
+import { Play, Lock, Unlock, History, Check, PencilLine, ChevronRight } from "lucide-react";
 import { LiveStatus } from "../competition";
 import { sessionSummaries, cupStanding, setupSteps, rosterIndex, namesOf, courseForSession, isTeamBall, matchResultFor } from "../../lib/cupState";
 import { matchStatus, formatPoints as fp } from "../../lib/matchStatus";
@@ -20,8 +20,9 @@ export function SetupProgress({ state }: { state: any }) {
   );
 }
 
-export function StartMonitor({ state, send }: { state: any; send: (o: any) => boolean }) {
+export function StartMonitor({ state, send, onOpenMatch }: { state: any; send: (o: any) => boolean; onOpenMatch?: (id: string) => void }) {
   const sums = sessionSummaries(state);
+  const byId = rosterIndex(state);
   if (!sums.length) return <p className="hint">Add sessions and pairings first.</p>;
   return (
     <div className="cupl-sessions">
@@ -34,10 +35,26 @@ export function StartMonitor({ state, send }: { state: any; send: (o: any) => bo
             {s.phase === "complete" ? <LiveStatus phase="final" label={`Final ${fp(s.banked.A)}–${fp(s.banked.B)}`} />
               : started ? <LiveStatus phase="live" label={`${s.live} live · ${s.final}/${s.matches} final`} />
               : <button className="cupl-start" disabled={!s.matches} onClick={() => send({ type: "sessionStart", id: s.id })}><Play size={14} aria-hidden="true" /> Start session</button>}
+            {/* WS-B: monitor every match of a started session; one tap opens it (resume / check / correct). */}
+            {started && onOpenMatch && (
+              <ul className="cupl-mlist">
+                {(state.matches || []).filter((m: any) => m.sessionId === s.id).map((m: any) => {
+                  const ms = matchStatus(matchResultFor(state, m, byId));
+                  const lead = ms.leader ? state.teams[ms.leader].name : "";
+                  return (
+                    <li key={m.id}><button className="cupl-mrow" onClick={() => onOpenMatch(m.id)}>
+                      <span className="cupl-mn">{namesOf(m.sideA, byId).join(" & ")} <i>v</i> {namesOf(m.sideB, byId).join(" & ")}</span>
+                      <span className={`cupl-ms is-${ms.phase}`}>{ms.phase === "upcoming" ? "Not started" : `${ms.score}${lead && ms.phase !== "final" ? ` ${lead}` : ""}${ms.phase === "final" ? (lead ? ` · ${lead}` : "") : ms.detail ? ` · ${ms.detail}` : ""}`}</span>
+                      <ChevronRight size={15} aria-hidden="true" />
+                    </button></li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         );
       })}
-      <p className="hint" style={{ margin: "6px 2px 0" }}>Starting a session announces its pairings as live on everyone's board. Golfers can tee off and score any time — scoring never waits on this.</p>
+      <p className="hint" style={{ margin: "6px 2px 0" }}>Starting a session announces its pairings as live on everyone's board. Golfers can tee off and score any time — scoring never waits on this. Tap a match to open it.</p>
     </div>
   );
 }
@@ -146,7 +163,7 @@ function AuditTrail({ state }: { state: any }) {
         {items.map((e: any, i: number) => (
           <li key={i}>
             <span className="cupl-at">{new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : `${who(e)} · hole ${e.hole + 1}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
+            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
           </li>
         ))}
       </ul>

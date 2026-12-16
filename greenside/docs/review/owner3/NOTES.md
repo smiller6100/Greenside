@@ -1,9 +1,11 @@
 # OWNER-3 — Ryder Cup = everyday round, one score editor site-wide, prominent hole info, compact Cup header
 
-Branch: worktree off `claude/cool-gates-flb7v7` (b9c336f). Not pushed. Not deployed.
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `6031c64`** (dev `8edf83d`, Actions run 49828648937, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
+Branch: worktree off `claude/cool-gates-flb7v7` (b9c336f). Since merged and deployed as `6031c64` (see above).
 Status uses the register's seven states: **Des** designed · **Imp** implemented · **FV** functionally verified
 (automated, running app) · **IV** integration verified (real endpoints) · **IR** independently reviewed ·
-**Dep** deployed · **PA** physically accepted on the owner's iPhone. Nothing here is IR/Dep/PA yet.
+**Dep** deployed · **PA** physically accepted on the owner's iPhone. When written nothing here was IR/Dep/PA; **Dep** is now met for every row (`6031c64`). IR/PA remain open.
 
 ## Owner feedback → what changed
 

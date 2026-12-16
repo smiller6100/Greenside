@@ -23,6 +23,7 @@ import {
   holesSig, snapshotToLegacy, newCourseId, makeSnapshot, snapshotInputProblems,
   type CourseSnapshot,
 } from "./competition";
+import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -50,15 +51,42 @@ type CupState = {
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
   sessions: { id: string; name: string; format: string; order: number; startedAt?: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
-  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
-  chat?: { id: string; name: string; text: string; ts: number }[];
+  // P0-CUP — `rev`: the match's score/stat revision counter (bumped on every accepted write; clients send the one
+  // they saw as `basis`). The authoritative per-cell {r, a, q} lives in the never-evicted key "crev:<matchId>".
+  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; rev?: number; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; statBy?: Record<string, Record<number, { putts?: string; fir?: string }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
+  chat?: { id: string; name: string; by?: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
-  audit?: { ts: number; matchId: string; slot: string; hole: number; from: number | null; to: number | null; reason: string }[];
+  // A1 — `key` is present for a STATISTIC correction ("putts" | "fir"); absent for a score.
+  audit?: { ts: number; matchId: string; slot: string; hole: number; from: any; to: any; reason: string; key?: "putts" | "fir" }[];
 };
 
-const rid = () => Math.random().toString(36).slice(2, 9);
+// WS-B: every server-minted id comes from the CSPRNG (ids are public and prove nothing, but they must not be
+// guessable either). Guest seat ids are 14 base-36 chars; session/match/chat ids 7.
+const rid = (n = 7) => { const b = crypto.getRandomValues(new Uint8Array(n)); let o = ""; for (const x of b) o += (x % 36).toString(36); return o; };
+// A1 — score-operation integrity. Clients send each score/stat change from the SHARED durable outbox with a
+// globally-unique `opId`, the device `scorer` tag and a per-cell monotonic `seq`. The DO records every APPLIED
+// op (bounded ledger) so a replay after a lost ack / reconnect / reload is acknowledged again WITHOUT applying
+// twice. Ordering is the client's: the outbox replays a device's ops strictly in the order they were made, and
+// the DO handles one socket message at a time, so the last write per field wins with no reordering. Rejections are not recorded: a replayed rejected op is simply
+// re-evaluated (and still rejected), never silently accepted.
+type OpLedger = Record<string, { ck: string; a: string; ts: number }>;
+// P0-CUP — DURABLE per-cell revision (the ledger above is bounded, so it is not permanent idempotence). Key
+// "crev:<matchId>" -> { <cellKey>: { r: match revision of the last accepted write, a: its author (verified
+// actor + device tag), q: that author's per-cell seq } } — never pruned (bounded by the match's cells). An op that
+// carries `basis` (the match revision its client saw) is accepted when it saw the cell's last write
+// (basis >= r) or is the SAME author's strictly newer edit (seq > q); otherwise it is STALE: a stale op whose value
+// equals the stored one is acknowledged (`same`), any other is refused "superseded" with the stored value, so a
+// late/out-of-order/replayed-after-eviction op can never overwrite a newer accepted write. Ops without `basis`
+// (older clients) keep the previous last-write-wins behaviour, and still advance the revision.
+type CellRev = Record<string, { r: number; a: string; q: number }>;
+const OPS_MAX = 2500;
+function pruneOps(l: OpLedger) {
+  const ks = Object.keys(l); if (ks.length <= OPS_MAX) return;
+  ks.sort((x, y) => l[x].ts - l[y].ts); for (const k of ks.slice(0, ks.length - OPS_MAX)) delete l[k];
+}
+
 // R-SHARED-2 invites — clear, user-facing refusals (the client shows these verbatim).
 const INVITE_ONLY_MSG = "Joining this Cup is by invitation only. Ask the commissioner for an invite link.";
 const INVITE_BAD_MSG = "This invite link is no longer valid. Ask the commissioner for a new one.";
@@ -90,6 +118,12 @@ const SEAT_TAKEN_MSG = "This seat is already in use on another device. Ask the c
 // Integrity 2: a guest recovery code is single-use AND short-lived (a forwarded link can't be redeemed weeks later).
 const SEAT_CODE_TTL = 72 * 3600000;
 const FINAL_MSG = "The Cup is final — results are locked. The commissioner can still make audited corrections.";
+// WS-B: once a Cup is finalized NOTHING changes except (a) the commissioner's audited score corrections (the
+// "score" path, reason required) and (b) reopening it (itself audited). Every other mutation, every seat claim
+// and every recovery-code / rotation request is refused. Chat (social, not event data) stays open.
+const FINAL_LOCKED = new Set(["meta", "course", "addCourse", "setDefaultCourse", "setSessionCourse", "rosterUpdate", "rosterRemove", "rosterAdd",
+  "setCaptain", "teamMode", "draftFirst", "draftStart", "draftReset", "draftPick", "sessionAdd", "sessionStart", "sessionRemove", "matchAdd",
+  "matchRemove", "inviteReset", "seatCode", "seatRotate", "join", "claim"]);
 function playerInScoredMatch(state: CupState, id: string): boolean {
   return (state.matches || []).some((mt) => (mt.sideA.includes(id) || mt.sideB.includes(id)) && matchHasScore(mt));
 }
@@ -229,26 +263,53 @@ export class CupEvent implements DurableObject {
       if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       if (!isCommissioner(await this.ctx.storage.get("adminToken"), b?.token)) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
       if (b?.on === false) {
-        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
-        for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
-        return Response.json({ ok: true, attached: false });
+        const ep = await this.paceWithdraw(); // [WS-CID consent] durable epoch + idempotent purge
+        return Response.json({ ok: true, attached: false, epoch: ep });
       }
       const orgId = String(b?.orgId || "");
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400 });
-      const prev = await this.ctx.storage.get<any>("paceAttach");
-      if (prev && prev.orgId !== orgId) for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      await this.paceFinishPending(); // [WS-CID consent]
+      let prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
-      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
       return Response.json({ ok: true, attached: true });
+    }
+    // [WS-CID consent] TEST_MODE-only seams: crash the next purge after N deletions; replay a stale stamp at an old epoch.
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_purge_crash") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({})); this._purgeCrashAfter = Number(b?.after) || 0; return Response.json({ ok: true });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_stale_stamp") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({}));
+      const state = await this.ctx.storage.get<any>("state");
+      const mt = state?.matches?.find((m: any) => m.id === b?.match);
+      if (mt) await this.cupProg(mt, Number(b?.hole) || 0, Number(b?.epoch));
+      return Response.json({ ok: !!mt });
+    }
+    // [WS-F cup-pace] the club removed this Cup from its board (staff; Worker-internal only): drop the
+    // attachment and every stamp, but only when attached to THAT club.
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-detach-org") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      if (!att || att.orgId !== String(b?.orgId || "")) { await this.paceFinishPending(); return Response.json({ ok: true, detached: false }); }
+      await this.paceWithdraw(); // [WS-CID consent]
+      return Response.json({ ok: true, detached: true });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/pace-progress") && request.method === "GET") {
       const state = await this.ctx.storage.get<any>("state");
       if (!state) return Response.json({ ok: false }, { status: 404 });
+      await this.paceFinishPending(); // [WS-CID consent] an interrupted purge completes before anything is read
       const progress: Record<string, any> = {};
       for (const [k, v] of await this.ctx.storage.list<any>({ prefix: "cprog:" })) progress[k.slice(6)] = v;
-      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress });
+      const wd = await this.ctx.storage.get<any>("paceWd");
+      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress, epoch: wd ? Number(wd.epoch) || 0 : 0 });
     }
     // ---- [F2 cup-pace] END ----
+
+    // [WS-CUPSTATS] per-golfer played-match export (Worker-internal only; the Worker authenticates). Read-only.
+    if (url.hostname === "do" && url.pathname.endsWith("/history-export") && request.method === "POST") {
+      return cupHistoryExport(this.ctx.storage, await request.json<any>().catch(() => ({})), normalize);
+    }
 
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const state = await this.ctx.storage.get("state");
@@ -285,6 +346,8 @@ export class CupEvent implements DurableObject {
       const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
       const action = b.action === "join" ? "join" : "claim";
       const existing = state.roster.find((r) => r.id === id);
+      // WS-B: a finalized Cup binds no seats (no claims) — the board stays readable without one.
+      if (state.finalizedAt) return Response.json({ ok: false, error: FINAL_MSG, reason: "finalized" }, { status: 409 });
       let changed = false;
       if (!existing) {
         if (action !== "join") return Response.json({ ok: false, error: "not-on-roster", message: "You're not on this Cup's roster yet. Ask the commissioner for an invite." }, { status: 404 });
@@ -296,7 +359,6 @@ export class CupEvent implements DurableObject {
           if (!b.invite) return Response.json({ ok: false, error: INVITE_ONLY_MSG }, { status: 403 });
           if (!inv || !sameSecret(String(b.invite), inv.token)) return Response.json({ ok: false, error: INVITE_BAD_MSG }, { status: 403 });
         }
-        if (state.finalizedAt) return Response.json({ ok: false, error: FINAL_MSG }, { status: 409 });
         if (state.roster.length >= 64) return Response.json({ ok: false, error: "This Cup's roster is full." }, { status: 409 });
         const name = String(b.name || "").trim().slice(0, 40);
         if (!name) return Response.json({ ok: false, error: "Add your name to join." }, { status: 400 });
@@ -316,6 +378,7 @@ export class CupEvent implements DurableObject {
       // Persist roster + credential together (one atomic multi-key put) BEFORE acknowledging.
       if (changed || minted) await this.ctx.storage.put(changed ? { state, playerTokens: tokens } : { playerTokens: tokens });
       if (changed) this.broadcast({ type: "state", state });
+      else if (minted) this.broadcast({ type: "seatsChanged" });
       return Response.json({ ok: true, id, token: tokens[id], joined: !existing });
     }
 
@@ -330,19 +393,54 @@ export class CupEvent implements DurableObject {
 
   // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
   _paceAttach: any = undefined;
-  async cupProg(mt: CupState["matches"][number], hole: number): Promise<void> {
+  // [WS-CID consent] the epoch is captured when the score op starts; the stamp is written on the progression lock only
+  // if the Cup is still attached and no withdrawal happened since (a stale op can never recreate purged stamps).
+  async cupProg(mt: CupState["matches"][number], hole: number, epochIn?: number): Promise<void> {
+    const epoch = Number.isFinite(epochIn) ? Number(epochIn) : await this.paceEpoch();
     if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
-    if (!this._paceAttach) return;
+    if (!this._paceAttach && !Number.isFinite(epochIn)) return;
     const teamBall = mt.format === "foursomes" || mt.format === "scramble";
     const slots = teamBall ? ["A", "B"] : [...mt.sideA, ...mt.sideB];
     const complete = slots.length > 0 && slots.every((sl) => mt.scores[sl]?.[hole] != null);
     const k = "cprog:" + mt.id, key = String(hole + 1), now = Date.now();
-    const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
-    const h = (rec.h[key] ||= {}); let ch = false;
-    if (!h.s) { h.s = now; ch = true; }
-    if (complete && !h.c) { h.c = now; ch = true; }
-    if (!rec.first) { rec.first = now; ch = true; }
-    if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+    await this.progChain(async () => {
+      const att = await this.ctx.storage.get<any>("paceAttach"), wd = await this.ctx.storage.get<any>("paceWd");
+      if (!att || (wd ? Number(wd.epoch) || 0 : 0) !== epoch || (wd && wd.pending)) return;
+      const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+      const h = (rec.h[key] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (complete && !h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+    });
+  }
+  // ---- [WS-CID consent] durable withdrawal epoch, same design as GolfRound (`paceWd` = { epoch, at, pending }) ----
+  _plock: Promise<any> = Promise.resolve();
+  _purgeCrashAfter: number | null = null;
+  progChain<T>(fn: () => Promise<T>): Promise<T> { const run = this._plock.then(fn); this._plock = run.catch(() => {}); return run; }
+  async paceEpoch(): Promise<number> { const wd = await this.ctx.storage.get<any>("paceWd"); return wd ? Number(wd.epoch) || 0 : 0; }
+  paceWithdraw(): Promise<number> {
+    return this.progChain(async () => {
+      const wd = (await this.ctx.storage.get<any>("paceWd")) || { epoch: 0 };
+      const next = { epoch: (Number(wd.epoch) || 0) + 1, at: Date.now(), pending: true };
+      this._paceAttach = null;
+      const w1 = this.ctx.storage.put("paceWd", next), w2 = this.ctx.storage.delete("paceAttach"); // one atomic batch
+      await Promise.all([w1, w2]);
+      await this.pacePurge(next);
+      return next.epoch;
+    });
+  }
+  async pacePurge(wd: any): Promise<void> {
+    const keys = [...(await this.ctx.storage.list({ prefix: "cprog:" })).keys()];
+    let done = 0;
+    for (const k of keys) {
+      if (this._purgeCrashAfter != null && done >= this._purgeCrashAfter) { this._purgeCrashAfter = null; throw new Error("test-crash-mid-purge"); }
+      await this.ctx.storage.delete(k); done++;
+    }
+    await this.ctx.storage.put("paceWd", { ...wd, pending: false });
+  }
+  paceFinishPending(): Promise<void> {
+    return this.progChain(async () => { const wd = await this.ctx.storage.get<any>("paceWd"); if (wd && wd.pending) await this.pacePurge(wd); });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
@@ -384,6 +482,12 @@ export class CupEvent implements DurableObject {
     const pool = () => state.roster.filter((p) => !p.team);
     // A private 403-style refusal to this socket only (WebSocket has no status line, so it rides the frame).
     const deny = (action: string, error: string) => { try { ws.send(JSON.stringify({ type: "denied", status: 403, action, error, reqId: data.reqId || null })); } catch { /* */ } };
+
+    if (state.finalizedAt && FINAL_LOCKED.has(data.type)) {
+      if (data.type === "join") { try { ws.send(JSON.stringify({ type: "joindenied", status: 409, error: FINAL_MSG, reason: "finalized" })); } catch { /* */ } return; }
+      if (data.type === "claim") { try { ws.send(JSON.stringify({ type: "claimdenied", id: String(data.id || ""), reason: "finalized", error: FINAL_MSG })); } catch { /* */ } return; }
+      return deny(data.type, FINAL_MSG);
+    }
 
     switch (data.type) {
       case "meta": {
@@ -516,6 +620,10 @@ export class CupEvent implements DurableObject {
             exists[a] = !!j.exists;
           } catch { exists[a] = false; }
         }));
+        // WS-B: the profile lookups above leave the DO's input gate open, so another message may have changed
+        // the Cup meanwhile — re-read before mutating so this batch can never overwrite that change (lost update).
+        { const fresh = await this.ctx.storage.get<CupState>("state"); if (fresh) Object.assign(state, normalize(fresh)); }
+        if (state.finalizedAt) return deny("rosterAdd", FINAL_MSG);
         const results: { name: string; id: string | null; status: string }[] = [];
         let added = 0, skipped = 0;
         for (const raw of list) {
@@ -526,7 +634,7 @@ export class CupEvent implements DurableObject {
           if (state.roster.length >= 64) { res("full"); continue; }
           const acct = acctOf(raw);
           if (acct && !exists[acct]) { res("unknown-account"); continue; }
-          const id = acct ? "acct_" + acct : rid() + rid();
+          const id = acct ? "acct_" + acct : rid(14);
           const dupName = !acct && state.roster.some((r) => !r.id.startsWith("acct_") && r.name.trim().toLowerCase() === name.toLowerCase());
           if (state.roster.some((r) => r.id === id) || dupName) { res("duplicate", state.roster.find((r) => r.id === id)?.id || null); continue; }
           const h = Number(raw.hcp);
@@ -647,6 +755,9 @@ export class CupEvent implements DurableObject {
         const clean = (arr: any) => (Array.isArray(arr) ? arr.slice(0, 2).map(String).filter((id: string) => state.roster.some((r) => r.id === id)) : []);
         const sideA = clean(data.sideA), sideB = clean(data.sideB);
         if (!sideA.length || !sideB.length || sideA.some((id: string) => sideB.includes(id)) || new Set(sideA).size !== sideA.length || new Set(sideB).size !== sideB.length) return deny("matchAdd", "Pick a golfer for each side (nobody on both sides).");
+        // WS-B: a golfer plays one match per session.
+        const booked = new Set(state.matches.filter((m) => m.sessionId === sess.id).flatMap((m) => [...m.sideA, ...m.sideB]));
+        if ([...sideA, ...sideB].some((id: string) => booked.has(id))) return deny("matchAdd", "That golfer already has a match in this session.");
         state.matches.push({ id: rid(), sessionId: data.sessionId, format: sess.format, sideA, sideB, scores: {} });
         return this.save(state);
       }
@@ -730,7 +841,9 @@ export class CupEvent implements DurableObject {
           tokens[id] = mintToken(); // rotate: the lost device's credential stops working
           const nn = await joinNonces(); delete nn[id];
           await this.ctx.storage.put({ playerTokens: tokens, seatCodes: sc, joinNonces: nn });
-          return youare(id);
+          youare(id);
+          this.broadcast({ type: "seatsChanged" }); // no data — an open commissioner seat list re-asks
+          return;
         }
         if (typeof data.nonce === "string" && data.nonce && tokens[id]) {
           const nn = await joinNonces();
@@ -752,129 +865,257 @@ export class CupEvent implements DurableObject {
         return;
       }
       case "seatRotate": {
-        // Integrity 2 — an ACCOUNT golfer lost a device: the commissioner rotates the seat's credential, which cuts
-        // the lost device off at its next message; the golfer signs in on their new device (authenticated /acct
-        // bind) and receives the new credential. Never delivered to the commissioner's socket. Guest seats use a
-        // recovery code instead (seatCode), which rotates on redemption.
+        // WS-B — the commissioner's ONE recovery action for a seat (lost / stolen / new phone, or a guest who
+        // was added from the app and has never opened the Cup):
+        //   • guest seat — mints a NEW one-time recovery code (72 h, single use) that REPLACES any earlier code
+        //     (the old link is dead at once) and rotates the seat's credential NOW, so a lost device is cut off
+        //     immediately rather than at redemption. The code goes to this commissioner socket only, once; it is
+        //     never in state and never re-readable (seatList reports only whether one is pending + its expiry).
+        //   • account seat — rotates the credential (lost device cut off); the golfer signs in on the new device
+        //     (authenticated /acct bind) and receives the new one. No code: the account IS the recovery path.
+        // The commissioner never receives a scoring credential.
         if (!isAdmin) return deny("seatRotate", COMMISH_ONLY_MSG);
         const id = String(data.id || "");
         if (!state.roster.find((r) => r.id === id)) return deny("seatRotate", "That golfer isn't on the roster.");
-        if (!isAcctId(id)) return deny("seatRotate", "Guest golfers recover with a recovery link (seat code).");
-        if (tokens[id]) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
-        try { ws.send(JSON.stringify({ type: "seatRotated", id, reqId: data.reqId || null })); } catch { /* */ }
+        const wasLinked = !!tokens[id];
+        if (isAcctId(id)) {
+          if (wasLinked) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
+          try { ws.send(JSON.stringify({ type: "seatRotated", id, kind: "account", wasLinked, reqId: data.reqId || null })); } catch { /* */ }
+          this.broadcast({ type: "seatsChanged" });
+          return;
+        }
+        const sc = await seatCodes(); const nn = await joinNonces();
+        const createdAt = Date.now();
+        sc[id] = { code: mintToken().replace(/-/g, ""), createdAt };
+        delete nn[id]; // the old device's retry nonce can't re-fetch anything either
+        if (wasLinked) tokens[id] = mintToken();
+        await this.ctx.storage.put({ playerTokens: tokens, seatCodes: sc, joinNonces: nn });
+        const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+        try { ws.send(JSON.stringify({ type: "seatRotated", id, kind: "guest", wasLinked, code: sc[id].code, expiresAt: createdAt + ttl, reqId: data.reqId || null })); } catch { /* */ }
+        this.broadcast({ type: "seatsChanged" });
+        return;
+      }
+      case "seatList": {
+        // WS-B — commissioner-only seat overview: is each seat linked to a device, and is a recovery code
+        // outstanding (with its expiry)? Never a credential, nonce or code.
+        if (!isAdmin) return deny("seatList", COMMISH_ONLY_MSG);
+        const sc = await seatCodes();
+        const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+        const now = Date.now();
+        const seats: Record<string, { linked: boolean; account: boolean; codeExpiresAt: number | null }> = {};
+        for (const p of state.roster) {
+          const c = sc[p.id]; const exp = c ? (c.createdAt || 0) + ttl : 0;
+          seats[p.id] = { linked: !!tokens[p.id], account: isAcctId(p.id), codeExpiresAt: c && exp > now ? exp : null };
+        }
+        try { ws.send(JSON.stringify({ type: "seats", seats, reqId: data.reqId || null })); } catch { /* */ }
         return;
       }
       case "chat": {
+        // WS-B: the sender is proven (seat credential or commissioner token) and the name is taken from the
+        // roster — a client-supplied name proves nothing, so nobody can post as someone else.
         const text = String(data.text || "").trim().slice(0, 280);
-        const name = String(data.name || "").trim().slice(0, 24) || "Guest";
         if (!text) return;
-        state.chat = [...(state.chat || []), { id: rid(), name, text, ts: Date.now() }].slice(-100);
+        const who = actorId ? state.roster.find((r) => r.id === actorId) : null;
+        if (!who && !isAdmin) return deny("chat", "Join the Cup to chat.");
+        const name = who ? who.name.slice(0, 24) : "Commissioner";
+        state.chat = [...(state.chat || []), { id: rid(), name, by: who ? who.id : "commissioner", text, ts: Date.now() }].slice(-100);
         return this.save(state);
       }
-      case "score": {
+      case "score":
+      case "stat": {
         // Private accept/reject acknowledgment (separate from broadcast state) so the client can show
-        // a real pending/saved/failed state and retry safely by request id.
-        const reqId = data.reqId;
-        const nack = (reason: string) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: false, reason })); } catch { /* */ } } };
+        // a real pending/saved/failed state and retry safely by request id (== opId for outbox ops).
+        const reqId = data.reqId ?? data.opId;
+        const isStat = data.type === "stat";
+        const nack = (reason: string, detail?: Record<string, unknown>) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: false, reason, ...(detail ? { detail } : {}) })); } catch { /* */ } } };
+        const okAck = (extra: Record<string, unknown> = {}) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: true, ...extra })); } catch { /* */ } } };
+        const opId = typeof data.opId === "string" && data.opId.length <= 240 ? data.opId : "";
+        const scorer = typeof data.scorer === "string" ? data.scorer.slice(0, 80) : "";
+        const author = `${isAdmin ? "adm" : actorId || "-"}:${scorer}`;
+        if (isStat && !state.statsOn) return nack("stats-off");
+        if (isStat && state.finalizedAt && !isAdmin) return nack("finalized");
         const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return nack("no-match");
-        // Only a player in this match (or the commissioner) may enter/edit its scores.
-        if (!canScore(mt)) return nack("not-authorized");
-        const slot = String(data.slot || "");
-        if (!slot) return nack("bad-slot");
-        // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
-        // formats by a player id that actually plays in this match. Anything else is rejected.
-        const teamBall = mt.format === "foursomes" || mt.format === "scramble";
-        const legalSlot = teamBall ? (slot === "A" || slot === "B") : (mt.sideA.includes(slot) || mt.sideB.includes(slot));
-        if (!legalSlot) return nack("bad-slot");
         const sess = state.sessions.find((s) => s.id === mt.sessionId);
         const n = holeCountForSession(state, mt.sessionId);
         const hole = Number(data.hole);
+        const participant = !!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId));
+        const reason = String(data.reason || "").trim().slice(0, 140);
+        // P0-CUP — a clearer refusal for a pending op whose seat was retired or whose credential was rotated (the
+        // client keeps it, recoverable). `data.seat` only picks the message; authorization is unchanged.
+        const authFail = (): string => {
+          if (isAdmin) return "not-authorized";
+          const seat = typeof data.seat === "string" ? data.seat.slice(0, 40) : "";
+          if (actorId) return state.roster.some((r) => r.id === actorId) ? "not-authorized" : "seat-retired";
+          if (data.ptoken) return seat && !state.roster.some((r) => r.id === seat) ? "seat-retired" : "credential-revoked";
+          return "not-authorized";
+        };
+        let ck: string;
+        if (!isStat) {
+          // Only a player in this match (or the commissioner) may enter/edit its scores.
+          if (!canScore(mt)) return nack(authFail());
+          const slot = String(data.slot || "");
+          if (!slot) return nack("bad-slot");
+          // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
+          // formats by a player id that actually plays in this match. Anything else is rejected.
+          const teamBall = mt.format === "foursomes" || mt.format === "scramble";
+          const legalSlot = teamBall ? (slot === "A" || slot === "B") : (mt.sideA.includes(slot) || mt.sideB.includes(slot));
+          if (!legalSlot) return nack("bad-slot");
+          ck = `s|${mt.id}|${slot}|${hole}`;
+        } else {
+          // Individual stats apply only to per-player formats (a team ball is never attributed to one golfer).
+          if (mt.format !== "singles" && mt.format !== "fourball") return nack("format-na");
+          const playerId = String(data.playerId || "");
+          if (!(mt.sideA.includes(playerId) || mt.sideB.includes(playerId))) return nack("bad-player");
+          if (data.key !== "fir" && data.key !== "putts") return nack("bad-key");
+          // A1 — permission to enter another golfer's SCORE never grants permission to change their individual
+          // STATISTICS. Personal mode (default): only the golfer (or the commissioner). Group mode (an explicit
+          // commissioner opt-in): a match participant may record a teammate/opponent's stat only while it is
+          // unrecorded or was recorded by that same participant — never change or clear a value the golfer (or
+          // the commissioner) recorded.
+          const group = state.statEntryMode === "group";
+          const own = !!actorId && actorId === playerId;
+          if (!isAdmin && !own) {
+            if (!group || !participant) return nack(authFail());
+            const cur = mt.stats?.[playerId]?.[hole] as any;
+            const has = data.key === "fir" ? cur?.fir != null : cur?.putts != null;
+            const by = mt.statBy?.[playerId]?.[hole]?.[data.key as "putts" | "fir"];
+            if (has && by !== actorId) return nack("stat-owner");
+          }
+          ck = `t|${mt.id}|${playerId}|${hole}|${data.key}`;
+        }
         if (!Number.isInteger(hole) || hole < 0 || hole >= n) return nack("bad-hole");
+        // Idempotent replay: an op already applied is acknowledged again, never applied twice.
+        const ops = opId ? ((await this.ctx.storage.get<OpLedger>("cupOps")) || {}) : null;
+        if (ops && opId && ops[opId]) {
+          if (ops[opId].ck !== ck || ops[opId].a !== author) return nack("opid-mismatch");
+          return okAck({ dup: true });
+        }
         // Stale-scorecard guard: an updated client sends the course snapshot id it is scoring
         // against. If the commissioner swapped the course underneath them, reject the write.
         if (data.expectedCourseId != null) {
           const effId = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
           if (String(data.expectedCourseId) !== String(effId || "")) return nack("stale-course");
         }
-        // A score is either an explicit clear (null) or a finite integer in range — reject anything
-        // malformed rather than coercing it (which could store NaN or an unintended value).
-        const v = data.value;
-        if (v != null && !Number.isFinite(v)) return nack("bad-value");
-        const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
-        const prev = mt.scores[slot]?.[hole] ?? null;
-        // Finalized Cup: players are locked out; the commissioner may correct with a stated reason.
-        const participant = !!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId));
-        const reason = String(data.reason || "").trim().slice(0, 140);
+        // Finalized Cup: players are locked out; the commissioner may correct with a stated reason (scores AND stats).
         if (state.finalizedAt && !isAdmin) return nack("finalized");
         if (state.finalizedAt && !reason) return nack("reason-required");
-        if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
-        mt.scores[slot][hole] = val;
-        // Audit trail: any commissioner change to a score someone else entered (not their own match),
-        // and every change after finalize, is recorded in the public Cup state.
-        if (prev !== val && (state.finalizedAt || (isAdmin && !participant && prev != null))) {
-          state.audit = [...(state.audit || []), { ts: Date.now(), matchId: mt.id, slot, hole, from: prev, to: val, reason: reason || "Commissioner correction" }].slice(-60);
+        const recordOp = (writes: Record<string, unknown>) => {
+          if (ops && opId) { ops[opId] = { ck, a: author, ts: Date.now() }; pruneOps(ops); writes.cupOps = ops; }
+        };
+        // P0-CUP — durable per-cell revision gate (see CellRev).
+        const rk = "crev:" + mt.id;
+        const rshard = (await this.ctx.storage.get<CellRev>(rk)) || {};
+        const cmeta = rshard[ck] || { r: 0, a: "", q: -1 };
+        const hasBasis = Number.isInteger(data.basis) && data.basis >= 0 && data.basis <= 1e9;
+        const seqN = Number.isInteger(data.seq) && data.seq >= 0 && data.seq <= 1e7 ? (data.seq as number) : null;
+        const stale = hasBasis && !(data.basis >= cmeta.r || (author === cmeta.a && seqN != null && seqN > cmeta.q));
+        const bumpRev = (writes: Record<string, unknown>) => {
+          mt.rev = (mt.rev || 0) + 1;
+          rshard[ck] = { r: mt.rev, a: author, q: seqN ?? -1 };
+          writes[rk] = rshard;
+        };
+        // A stale op: equal value -> acknowledged without a write; otherwise refused with the stored value.
+        const staleOutcome = async (same: boolean, cur: unknown) => {
+          if (same) {
+            const w: Record<string, unknown> = {}; recordOp(w); if (Object.keys(w).length) await this.ctx.storage.put(w);
+            return okAck({ same: true, rev: cmeta.r });
+          }
+          if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: false, reason: "superseded", cur: cur ?? null, rev: cmeta.r })); } catch { /* */ } }
+        };
+
+        if (!isStat) {
+          const slot = String(data.slot || "");
+          // A score is either an explicit clear (null) or a finite integer in range — reject anything
+          // malformed rather than coercing it (which could store NaN or an unintended value).
+          const v = data.value;
+          if (v != null && !Number.isFinite(v)) return nack("bad-value");
+          const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
+          const prev = mt.scores[slot]?.[hole] ?? null;
+          if (stale) return staleOutcome(prev === val, prev);
+          // WS-SV — strokes may not go below the golfer's recorded putts (commissioner corrections included):
+          // refused with both values so the editor offers the fix; the putts are never erased to make it fit.
+          const svP = (mt.stats as any)?.[slot]?.[hole]?.putts;
+          if (val != null && svP != null && val < Number(svP)) return nack("strokes-below-putts", { strokes: val, putts: Number(svP) });
+          if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
+          mt.scores[slot][hole] = val;
+          // Audit trail: any commissioner change to a score someone else entered (not their own match),
+          // and every change after finalize, is recorded in the public Cup state.
+          if (prev !== val && (state.finalizedAt || (isAdmin && !participant && prev != null))) {
+            state.audit = [...(state.audit || []), { ts: Date.now(), matchId: mt.id, slot, hole, from: prev, to: val, reason: reason || "Commissioner correction" }].slice(-60);
+          }
+          // The first accepted non-null score freezes every result-affecting input so later edits can't
+          // rewrite history. Session-level: course + handicap method + scoring type. Match-level: the
+          // effective playing handicaps. All resolved from these frozen values thereafter.
+          if (val != null && sess && !sess.courseLockedAt) {
+            if (!sess.courseId) sess.courseId = state.defaultCourseId || null;
+            sess.courseLockedAt = Date.now();
+            sess.lockedMethod = state.method;
+            sess.lockedScoring = state.scoring;
+          }
+          if (val != null && !mt.lockedHcps) {
+            mt.lockedHcps = {};
+            for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
+          }
+          const writes: Record<string, unknown> = { state };
+          recordOp(writes); bumpRev(writes);
+          await this.ctx.storage.put(writes);
+          this.broadcast({ type: "state", state });
+          okAck({ rev: mt.rev });
+          if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
+          return;
         }
-        // The first accepted non-null score freezes every result-affecting input so later edits can't
-        // rewrite history. Session-level: course + handicap method + scoring type. Match-level: the
-        // effective playing handicaps. All resolved from these frozen values thereafter.
-        if (val != null && sess && !sess.courseLockedAt) {
-          if (!sess.courseId) sess.courseId = state.defaultCourseId || null;
-          sess.courseLockedAt = Date.now();
-          sess.lockedMethod = state.method;
-          sess.lockedScoring = state.scoring;
-        }
-        if (val != null && !mt.lockedHcps) {
-          mt.lockedHcps = {};
-          for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
-        }
-        await this.save(state);
-        if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
-        if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
-        return;
-      }
-      case "stat": {
-        // Optional putts/fairway capture — never affects match results or marks a hole complete.
-        const reqId = data.reqId;
-        const nack = (reason: string) => { if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: false, reason })); } catch { /* */ } } };
-        if (!state.statsOn) return nack("stats-off");
-        if (state.finalizedAt && !isAdmin) return nack("finalized");
-        const mt = state.matches.find((x) => x.id === data.matchId); if (!mt) return nack("no-match");
-        // Individual stats apply only to per-player formats.
-        if (mt.format !== "singles" && mt.format !== "fourball") return nack("format-na");
+
+        // ---- statistic (optional putts/fairway — never affects match results or marks a hole complete) ----
         const playerId = String(data.playerId || "");
-        if (!(mt.sideA.includes(playerId) || mt.sideB.includes(playerId))) return nack("bad-player");
-        // Personal: only the subject may record their own stats. Group: any match participant may.
-        const group = state.statEntryMode === "group";
-        const allowed = isAdmin || (group ? (!!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId))) : actorId === playerId);
-        if (!allowed) return nack("not-authorized");
-        const sess = state.sessions.find((s) => s.id === mt.sessionId);
         // Stats attach to a locked course only — a gross score must establish the hole first, so a
         // pre-score course change can't strand stats on the wrong course.
         if (!sess || !sess.courseLockedAt) return nack("score-first");
-        const n = holeCountForSession(state, mt.sessionId);
-        const hole = Number(data.hole);
-        if (!Number.isInteger(hole) || hole < 0 || hole >= n) return nack("bad-hole");
-        if (data.expectedCourseId != null) {
-          const effId = sess.courseId ? sess.courseId : state.defaultCourseId;
-          if (String(data.expectedCourseId) !== String(effId || "")) return nack("stale-course");
-        }
         const snap = sessionCourse(state, mt.sessionId);
         const par = snap?.holes?.[hole]?.par;
         if (!mt.stats) mt.stats = {};
         if (!mt.stats[playerId]) mt.stats[playerId] = {};
-        const cell = mt.stats[playerId][hole] || {};
+        const before = { ...(mt.stats[playerId][hole] || {}) } as any;
+        const cell = { ...before } as any;
         if (data.key === "fir") {
           if (par != null && par <= 3) return nack("par3-fir-na"); // fairway not applicable on a par 3
           // OWNER-3 — true | false | "L" | "R" | null; the miss side is stored additively as fwMiss.
           if (validFirWire(data.value)) applyFirWire(cell, data.value);
           else return nack("bad-value");
-        } else if (data.key === "putts") {
+        } else {
           if (data.value === null) delete cell.putts;
-          else { const p = Number(data.value); if (!Number.isInteger(p) || p < 0 || p > 20) return nack("bad-value"); cell.putts = p; }
-        } else return nack("bad-key");
-        mt.stats[playerId][hole] = cell;
-        await this.save(state);
-        if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
+          else {
+            const p = Number(data.value); if (!Number.isInteger(p) || p < 0 || p > 20) return nack("bad-value");
+            // A1 — putts can never exceed the hole's recorded strokes (unknown strokes: no constraint).
+            const strokes = mt.scores[playerId]?.[hole];
+            if (strokes != null && p > strokes) return nack("putts-exceed", { strokes, putts: p });
+            cell.putts = p;
+          }
+        }
+        if (stale) {
+          const fv = (c: any) => data.key === "fir" ? (c.fir == null ? null : c.fir === true ? "hit" : c.fwMiss ? "miss " + c.fwMiss : "miss") : (c.putts ?? null);
+          return staleOutcome(fv(before) === fv(cell), data.key === "fir" ? (before.fir == null ? null : before.fir === true ? true : before.fwMiss || false) : (before.putts ?? null));
+        }
+        if (Object.keys(cell).length) mt.stats[playerId][hole] = cell; else delete mt.stats[playerId][hole];
+        // Provenance (who recorded this field) — backs the group-mode rule above.
+        const k = data.key as "putts" | "fir";
+        const cleared = k === "fir" ? cell.fir == null : cell.putts == null;
+        if (!mt.statBy) mt.statBy = {};
+        if (!mt.statBy[playerId]) mt.statBy[playerId] = {};
+        const byCell = { ...(mt.statBy[playerId][hole] || {}) };
+        if (cleared) delete byCell[k]; else byCell[k] = isAdmin ? "commissioner" : actorId;
+        if (Object.keys(byCell).length) mt.statBy[playerId][hole] = byCell; else delete mt.statBy[playerId][hole];
+        // Audit: every statistic change after finalize (reason required above), and any commissioner change
+        // to a statistic someone else recorded.
+        const fromV = k === "fir" ? (before.fir == null ? null : before.fir === true ? "hit" : before.fwMiss ? "miss " + before.fwMiss : "miss") : (before.putts ?? null);
+        const toV = k === "fir" ? (cell.fir == null ? null : cell.fir === true ? "hit" : cell.fwMiss ? "miss " + cell.fwMiss : "miss") : (cell.putts ?? null);
+        if (fromV !== toV && (state.finalizedAt || (isAdmin && !participant && fromV != null))) {
+          state.audit = [...(state.audit || []), { ts: Date.now(), matchId: mt.id, slot: playerId, hole, from: fromV, to: toV, reason: reason || "Commissioner correction", key: k }].slice(-60);
+        }
+        const writes: Record<string, unknown> = { state };
+        recordOp(writes); bumpRev(writes);
+        await this.ctx.storage.put(writes);
+        this.broadcast({ type: "state", state });
+        okAck({ rev: mt.rev });
         return;
       }
     }

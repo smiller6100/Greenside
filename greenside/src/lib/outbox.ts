@@ -18,7 +18,19 @@ export type OutboxEntry = {
   value: any; seq: number; basis: number; savedAt: number;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
   rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
+  // A1 — format-specific wire fields that must travel with the op on replay (e.g. a Ryder Cup op's
+  // expectedCourseId and a finalized-Cup correction reason). Opaque to the outbox.
+  extra?: Record<string, unknown>;
+  // P0-CUP — the exact authorization context the op was made under (account, seat, credential FINGERPRINTS,
+  // Cup code — never a secret). A transport re-verifies it immediately before every transmission; an op is never
+  // sent under a different account, seat, credential or Cup. Absent on ops queued before P0-CUP.
+  ctx?: Record<string, string>;
 };
+
+// A1 — the outbox is SHARED by every scoring entity. Round ops use the bare round code; a Ryder Cup's ops use
+// "cup:<code>" (the CupEvent socket replays them — see lib/cupOps). `group` scopes a Cup op to its match.
+export const CUP_PREFIX = "cup:";
+export const isCupCode = (code: string) => String(code || "").startsWith(CUP_PREFIX);
 
 // A backend runs a unit of work inside a single durable transaction and resolves on COMMIT.
 export interface Backend {
@@ -56,16 +68,17 @@ function memBackend(): Backend {
 function idbBackend(): Backend {
   const DB = "gss-outbox", STORE = "kv";
   let dbp: Promise<IDBDatabase> | null = null;
+  let broken = false;   // P0-CUP — IndexedDB can't be opened here (private mode / disabled): report NOT durable
   const open = () => (dbp ||= new Promise<IDBDatabase>((resolve, reject) => {
     let req: IDBOpenDBRequest;
-    try { req = indexedDB.open(DB, 1); } catch (e) { reject(e); return; }
+    try { req = indexedDB.open(DB, 1); } catch (e) { broken = true; reject(e); return; }
     req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error("idb-open-error"));
+    req.onerror = () => { broken = true; reject(req.error || new Error("idb-open-error")); };
     req.onblocked = () => reject(new Error("idb-blocked"));
   }));
   return {
-    durable: true,
+    get durable() { return !broken; },
     async tx(mode, fn) {
       const db = await open();
       // Collect pending writes and apply them within the transaction; resolve on oncomplete (COMMIT).
@@ -103,8 +116,11 @@ function cellMetaKey(code: string, env: string, authId: string, scorer: string, 
 }
 export function cellKeyFor(kind: string, player: string, hole: number, key?: string, group?: string): string {
   if (kind === "teamScore") return `team:${group || ""}:${hole}`;
-  if (kind === "stat") return `stat:${key || ""}:${player}:${hole}`;
-  return `score:${player}:${hole}`;
+  // A1 — a group-scoped (Ryder Cup match) score/stat cell carries the match id so the same golfer in two
+  // matches (or the "A"/"B" team-ball slot in every match) never shares a cell. Round cells have no group here.
+  const g = group ? `@${group}` : "";
+  if (kind === "stat") return `stat:${key || ""}:${player}:${hole}${g}`;
+  return `score:${player}:${hole}${g}`;
 }
 
 // B1-C01/C02 — allocate the per-cell SEQUENCE and persist the op ATOMICALLY in one transaction, resolving on
@@ -112,18 +128,49 @@ export function cellKeyFor(kind: string, player: string, hole: number, key?: str
 // (from broadcast state.cellMeta), so an incoming broadcast naturally updates the basis of the next edit
 // (B1-C04). The cell record here tracks ONLY the monotonic seq, so concurrent tabs cannot reuse a sequence.
 // Returns the entry on durable success; THROWS on storage failure (caller must surface it, never show saved).
-export async function enqueueOp(args: { code: string; env: string; scorer: string; authId: string; kind: OutboxEntry["kind"]; player: string; hole: number; value: any; key?: string; group?: string; basis: number }): Promise<OutboxEntry> {
+export type EnqueueArgs = { code: string; env: string; scorer: string; authId: string; kind: OutboxEntry["kind"]; player: string; hole: number; value: any; key?: string; group?: string; basis: number; extra?: Record<string, unknown>; ctx?: Record<string, string> };
+async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
   const ck = cellKeyFor(args.kind, args.player, args.hole, args.key, args.group);
   const mk = cellMetaKey(args.code, args.env, args.authId, args.scorer, ck);
+  const cell = (await s.get(mk)) || { seq: 0 };
+  const seq = cell.seq + 1;
+  const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
+  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
+  s.put(opKey(opId), entry);
+  s.put(mk, { seq });
+  return entry;
+}
+export async function enqueueOp(args: EnqueueArgs): Promise<OutboxEntry> {
+  return backend.tx("readwrite", (s) => putNewOp(s, args));
+}
+
+// P0-CUP — retry a refused op as a NEW op ATOMICALLY: the replacement is persisted and the original refusal is
+// removed in ONE transaction, so the original is dropped only if the replacement is durable. A storage failure
+// (unavailable, quota, abort) leaves the original refusal exactly as it was. THROWS on storage failure.
+export async function replaceOp(oldOpId: string, args: EnqueueArgs): Promise<OutboxEntry> {
   return backend.tx("readwrite", async (s) => {
-    const cell = (await s.get(mk)) || { seq: 0 };
-    const seq = cell.seq + 1;
-    const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
-    const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now() };
-    s.put(opKey(opId), entry);
-    s.put(mk, { seq });
-    return entry;
+    const e = await putNewOp(s, args);
+    if (await s.get(opKey(oldOpId))) s.del(opKey(oldOpId));
+    return e;
   });
+}
+
+// P0-CUP — the server refused an op as SUPERSEDED (a newer accepted write exists for that cell). Kept, flagged
+// like a terminal refusal (never replayed) with the authoritative value, so the golfer can keep theirs (retry with
+// a fresh basis) or accept the stored value (discard).
+export async function markSuperseded(opId: string, serverValue: any, serverRev?: number): Promise<void> {
+  await backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return;
+    e.acked = true; e.rejected = "superseded"; e.serverValue = serverValue ?? null; if (serverRev != null) e.serverRev = serverRev;
+    s.put(opKey(opId), e);
+  });
+}
+
+// P0-CUP — every op of one outbox code (all identities), or of every Ryder Cup on this device (code omitted).
+// Used by the identity-checking Cup transport and the app-level "unsaved Cup changes" indicator.
+export async function entriesFor(code: string): Promise<OutboxEntry[]> { return entries(code); }
+export async function cupEntries(): Promise<OutboxEntry[]> {
+  return backend.tx("readonly", async (s) => (await s.getAll()).filter((r) => r.key.startsWith("op:") && r.val && isCupCode(r.val.code)).map((r) => r.val as OutboxEntry));
 }
 
 // A durable server ACK: drop the op from the outbox — ATOMICALLY (B1-C02).
@@ -182,7 +229,8 @@ export async function pendingRoundCodes(): Promise<{ code: string; authId: strin
     const seen = new Set<string>(); const out: { code: string; authId: string }[] = [];
     for (const r of await s.getAll()) {
       const e = r.val as OutboxEntry;
-      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId) {
+      // A1 — Ryder Cup ops replay over the CupEvent socket (lib/cupOps), never through a GolfRound worker.
+      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId && !isCupCode(e.code)) {
         const k = e.code + "|" + e.authId;
         if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId) }); }
       }

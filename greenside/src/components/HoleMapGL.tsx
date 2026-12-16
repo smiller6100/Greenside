@@ -6,6 +6,11 @@ import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
+import { useFocusReturn } from "./hole/useHoleViewport";
+
+// WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
+// unmounts) for the same group on the same hole. Keyed by the score entities + hole; in memory only, never stored.
+const selMemo = new Map<string, string>();
 
 // The parsed hole from /api/holemap. All coordinates are [lat, lon] (OSM order).
 type Hole = {
@@ -41,7 +46,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -65,6 +70,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
   trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void } | undefined;
   distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
+  teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
+  // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
+  scorePending?: boolean;
   // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
   // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
   // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
@@ -93,6 +101,8 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const [unavailable, setUnavailable] = useState(false);
   const [mapFail, setMapFail] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(menuOpen, () => gearRef.current);
   const fitRef = useRef<{ bounds: maplibregl.LngLatBounds; bearing: number; padding: any } | null>(null);
   const [target, setTarget] = useState<LL | null>(null);
   // Two-point capture: each endpoint carries its position, how it was placed, and whether the golfer
@@ -464,7 +474,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
   // Say what the numbers are measured FROM: the golfer's GPS, or the mapped tee point (the start of the mapped
   // hole line — usually the back tee, which can differ from the scorecard's selected tee set).
-  const distCap = meLL ? "From you" : teeLL ? (distApprox ? "≈ mapped tee" : "From mapped tee") : "No reference yet";
+  const distCap = meLL ? "From you" : teeLL ? (teeCaption || (distApprox ? "≈ mapped tee" : "From mapped tee")) : "No reference yet";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = td.show;
@@ -480,8 +490,16 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // The on-map stepper edits the "active" player — the viewer by default; when score-target selection
   // is enabled, whichever rail chip is tapped. In the Cup facelift the viewer's own chip opens by
   // default on a new hole; the plain selectable mode resets to no explicit selection (falls to viewer).
-  const [selId, setSelId] = useState<string | null>(null);
-  useEffect(() => { setSelId(null); }, [nav?.num]);
+  const selKey = `${(players || []).map((p) => p.id).sort().join(",")}#${nav?.num ?? ""}`;
+  const [selId, setSelIdRaw] = useState<string | null>(() => selMemo.get(selKey) ?? null);
+  useEffect(() => { setSelIdRaw(selMemo.get(selKey) ?? null); setSwitchAsk(null); }, [selKey]);
+  const setSelId = (id: string) => { selMemo.set(selKey, id); setSelIdRaw(id); };
+  // WS-A2 — while a score/stat write is in flight the selected golfer can't change by accident: the first tap on
+  // another row only asks ("tap again to switch"); a second tap on the same row switches. Never a dead lock —
+  // a write that never acknowledges (dropped connection) still lets the scorer move on deliberately.
+  const [switchAsk, setSwitchAsk] = useState<string | null>(null);
+  useEffect(() => { if (!scorePending) setSwitchAsk(null); }, [scorePending]);
+  useEffect(() => { if (!switchAsk) return; const t = setTimeout(() => setSwitchAsk(null), 4000); return () => clearTimeout(t); }, [switchAsk]);
   const selectable = !!selectableScoreTarget;
   const canScoreAny = !!(onAdjust || onScorePar); // a watcher/commissioner-not-in-match gets read-only chips
   // Group scoring defaults to the viewer's own ball; a commissioner not in the match defaults to the first ball.
@@ -532,11 +550,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
       {!capture && (
         <div className="glmap-gear">
-          <button className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="map tools" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
+          <button ref={gearRef} className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="map tools" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
           {menuOpen && (
             <>
               <div className="glmap-gearback" onClick={() => setMenuOpen(false)} />
-              <div className="glmap-menu" role="menu" onClick={() => setMenuOpen(false)}>
+              <div className="glmap-menu" role="menu" onClick={() => setMenuOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(false); }}>
                 <button className="glmenu-item" onClick={recenter}><Crosshair size={16} /> Recenter hole</button>
                 {menu}
               </div>
@@ -600,7 +618,13 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
               const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span>{nm}{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
               if (selectable && canScoreAny) {
                 const sel = activeP?.id === p.id;
-                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""}`} onClick={() => setSelId(p.id)} aria-pressed={sel} aria-label={`Score for ${nm}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}, total ${p.toParTxt || "E"}`}>{inner}</button>;
+                const locked = !!scorePending && !sel;
+                const pick = () => {
+                  if (sel) return;
+                  if (scorePending && switchAsk !== p.id) { setSwitchAsk(p.id); return; }
+                  setSwitchAsk(null); setSelId(p.id);
+                };
+                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${locked ? "locked" : ""} ${switchAsk === p.id ? "ask" : ""}`} onClick={pick} aria-pressed={sel} aria-label={`Score for ${nm}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}, total ${p.toParTxt || "E"}${locked ? (switchAsk === p.id ? ". Saving — tap again to switch" : ". Saving") : ""}`}>{inner}</button>;
               }
               return <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}>{inner}</div>;
             })}
@@ -610,8 +634,12 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {activeP && canScoreAny && (
         <div className="glmap-dock" style={capture ? { display: "none" } : undefined}>
           <div className="gdk-row">
-            <div className="gdk-grp gdk-scoregrp">
-              <span className="gdk-lbl">{selectableScoreTarget && !activeP.isMe ? activeP.name.split(" ")[0] : "Score"}</span>
+            <div className="gdk-grp gdk-scoregrp" role="group" aria-label={`Score for ${activeP.isMe ? "you" : activeP.name}`}>
+              {/* WS-A2 — whose score the dock enters is always visible: in group/match scoring the label is the
+                  selected ball ("You" or the golfer / team), with its team swatch, matching the highlighted row. */}
+              {selectable && (players?.length || 0) > 1
+                ? <span className="gdk-lbl gdk-who">{activeP.color && <i className="gmt-sw" style={{ background: activeP.color }} aria-hidden="true" />}{activeP.isMe ? "You" : activeP.name.split(" ")[0]}</span>
+                : <span className="gdk-lbl">Score</span>}
               <div className="gdk-score">
                 <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
                 {/* OWNER-4 — the number never opens the editor. Empty: one tap RECORDS the shown par suggestion. Scored:
@@ -646,8 +674,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             const strokes = activePops > 0 ? `${who ? `${who} gets` : "You get"} ${activePops} stroke${activePops > 1 ? "s" : ""} here`
               : activePops < 0 ? `${who ? `${who} gives` : "Gives"} back ${-activePops} stroke${activePops < -1 ? "s" : ""} here` : "";
             const act = activeP.val == null ? (par != null ? "Tap the number to record par" : "") : (strokes ? "" : "Use − / + to change");
-            const txt = [strokes, act].filter(Boolean).join(" · ");
-            return txt ? <div className="gdk-cap">{txt}</div> : null;
+            const askP = switchAsk ? players?.find((p) => p.id === switchAsk) : null;
+            const txt = askP ? `Saving ${who ? `${who}'s` : "your"} score · tap ${askP.isMe ? "You" : askP.name.split(" ")[0]} again to switch`
+              : [strokes, act].filter(Boolean).join(" · ");
+            return txt ? <div className={`gdk-cap${askP ? " ask" : ""}`} aria-live="polite">{txt}</div> : null;
           })()}
         </div>
       )}

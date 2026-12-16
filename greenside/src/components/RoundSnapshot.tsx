@@ -1,5 +1,6 @@
 import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
 import Scorecard, { ScorecardStats } from "./Scorecard";
+import { validHoleStat, statIssueOf } from "../lib/statValidity";
 
 // A-01 — the OFFLINE historical scorecard. Renders entirely from a saved round SNAPSHOT (course, scores,
 // players, stats) with NO network and NO live session, so a completed round is always reviewable — even
@@ -24,7 +25,8 @@ function tp(net: number, gross: number): string {
   return Number.isFinite(v) ? fmtToPar(v) : "";
 }
 
-export default function RoundSnapshot({ snap }: { snap: any }) {
+// WS-CUPSTATS: `board={false}` drops the standings board (a one-golfer Cup record has no field to rank).
+export default function RoundSnapshot({ snap, board = true }: { snap: any; board?: boolean }) {
   const res = roundResult(snap);
   const useHcp = snap.handicapMode !== "gross";
   const course = snap.course || [];
@@ -39,7 +41,8 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
   const anyStats = players.some((p: any) => Object.keys(rstats[p.id] || {}).length);
   const pStat = (pid: string) => {
     const st = rstats[pid] || {}; let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, pt = 0, ph = 0;
-    for (const h of course) { const cl = st[h.num] || {}; const sc = (scores[pid] || {})[h.num];
+    for (const h of course) { const sc = (scores[pid] || {})[h.num];
+      const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cl = vh.cell || {}; // WS-SV — unresolved hole: no stats
       if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
       if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= h.par - 2) girC++; }
       if (cl.putts != null) { pt += cl.putts; ph++; } }
@@ -47,7 +50,7 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
   };
   return (
     <>
-      {res && (
+      {board && res && (
         <div className="rd-board">
           {res.st.map((s: any, i: number) => (
             <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
@@ -67,6 +70,7 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
         players={players.map((p: any) => ({
           key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
           scores: course.map((h: any) => (scores[p.id] || {})[h.num] ?? null),
+          cellStatus: (hi: number) => (statIssueOf((scores[p.id] || {})[course[hi]?.num], (rstats[p.id] || {})[course[hi]?.num]) ? "fix" as const : undefined),   // WS-SV
           pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si)) : undefined,
         }))}
       />

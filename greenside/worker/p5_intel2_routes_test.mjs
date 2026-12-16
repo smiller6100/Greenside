@@ -126,6 +126,12 @@ const LJ = await J(await post(`/api/league/${lc.code}/join`, null, { name: "Lee 
 ok((await J(await post(`/api/round/${lr.code}/pace-share`, null, { orgId: org, token: lr.adminToken }))).ok, "league golfer shares the round with the club");
 let lrnd = (await board()).rounds.find((x) => x.code === lr.code);
 ok(lrnd?.src === "everyday", "before the league accepts it, the round is an everyday group");
+// WS-LG: the league now files only a finished card (every hole on the round's authoritative card), so Lee plays all
+// nine first. Before this the test filed a card with no scores at all, which the league accepted as "incomplete".
+{ const lws = (await mf.dispatchFetch(`${base}/api/round/${lr.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; lws.accept();
+  PARS.forEach((p, i) => lws.send(JSON.stringify({ type: "score", playerId: "q1", hole: i + 1, strokes: p })));
+  for (let i = 0; i < 300; i++) { const st = await J(await get(`/api/round/${lr.code}`)); if (Object.keys((st.state || st).scores?.q1 || {}).length >= PARS.length) break; await sleep(20); }
+  try { lws.close(); } catch { /* */ } }
 const sub = await J(await post(`/api/league/${lc.code}/submit`, null, { roundCode: lr.code, localDate: today, asPlayerId: "q1", roundToken: lr.adminToken }, { "x-league-token": LJ.memberToken }));
 await sleep(200);
 lrnd = (await board()).rounds.find((x) => x.code === lr.code);

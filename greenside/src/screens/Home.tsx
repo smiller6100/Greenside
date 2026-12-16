@@ -1,3 +1,4 @@
+import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import { useState, useEffect, useRef } from "react";
 import { NavDrawer } from "../components/NavDrawer";
 import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
@@ -681,6 +682,8 @@ export default function Home() {
           </div>
         )}
 
+        <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
+
         <div className="seg big">
           <button className={`seg-btn ${mode === "create" ? "on" : ""}`} onClick={() => { setMode("create"); setErr(""); }}>Start</button>
           <button className={`seg-btn ${mode === "quick" ? "on" : ""}`} onClick={() => { setMode("quick"); setErr(""); if (qState === "idle" || qState === "denied" || qState === "error") locateQuick(); }}>Quick</button>
@@ -1075,7 +1078,7 @@ export default function Home() {
                 return (
                   <>
                     <div className="rounds-head">
-                      <button className="backbtn" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
+                      <button className="backbtn" aria-label="Back" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
                       <h3 className="rd-title">{snap.name || snap.code}</h3>
                       <button className="xbtn" onClick={() => { setRoundsOpen(false); setViewRound(null); }}>✕</button>
                     </div>

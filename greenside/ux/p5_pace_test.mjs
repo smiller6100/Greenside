@@ -14,8 +14,9 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8917, DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs", "review", "pace"); mkdirSync(SHOTS, { recursive: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P5_PORT || 8917), DO = (c) => ({ className: c, useSQLite: true });
+// WS-F — evidence for this phase goes to docs/review/pace2/ (docs/review/pace/ keeps the earlier phases' shots).
+const SHOTS = join(ROOT, "docs", "review", "pace2"); mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" }, // TEST_MODE: only for the __test_prog history seam (reports)
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -143,7 +144,7 @@ const CONTRAST = (sels) => {
   }
   return out;
 };
-const SMALL = [".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-row .nm", ".pz-cause", ".pz-gap", ".pz-count", ".pz-tv-sub", ".pz-tv-table th", ".pz-tv-table td", ".pz-tv-note", ".pz-tv-foot", ".pz-tv-sum span"];
+const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-row .nm", ".pz-cause", ".pz-gap", ".pz-count", ".pz-tv-sub", ".pz-tv-table th", ".pz-tv-table td", ".pz-tv-note", ".pz-tv-foot", ".pz-tv-sum span"];
 
 // ===== Owner, desktop: callout, table, ranger list, mark contacted =====
 {
@@ -177,7 +178,13 @@ const SMALL = [".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".
   const order = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
   ok(order.join(",") === [`${code}:2`, `${code}:4`, `${code}:3`].join(","), `ranger order: cause, then free-running slow group, then held-up group (${order.join(",")})`);
   ok(/Held up by Group 2; not the cause/.test(await pg.locator(`.pz-row[data-key="${code}:3"]`).innerText()), "Group 3 (behind, but stuck behind Group 2) is labelled held up, not the cause");
-  ok(/Estimated \(mid-hole assumption\)/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText()), "ranger row states the pace basis");
+  // WS-F — provenance as tags: pace / hole / clock, each with its source; estimates are tagged Estimated.
+  const basis2 = await pg.$$eval(`.pz-row[data-key="${code}:2"] .pz-basis .pv-tag`, (ts) => ts.map((t) => `${t.textContent}|${t.getAttribute("data-prov")}`));
+  ok(basis2.length === 3 && /^Pace Estimated\|est-position$/.test(basis2[0]) && /^Clock Tee sheet\|scheduled$/.test(basis2[2]), `ranger row tags the pace basis, hole and clock (${basis2.join(", ")})`);
+  const basis3 = await pg.$$eval(`.pz-row[data-key="${code}:3"] .pz-basis .pv-tag`, (ts) => ts.map((t) => t.getAttribute("data-prov")));
+  ok(basis3[1] === "app-hole", `GPS-backed hole is tagged as the app hole, not measured (${basis3.join(",")})`);
+  ok(await pg.locator(".pz-ranger .pv-legend").count() === 1 && /Estimated from holes scored/.test(await pg.locator(".pz-ranger .pv-legend").innerText()), "ranger list carries a compact provenance legend");
+  ok(!/measured/i.test(await pg.locator(".pz-ranger").innerText()), "the ranger list never calls score timing or estimates measured");
   ok(!(await pg.locator(".pz-row", { hasText: "Group 1" }).count()), "on-pace group not in the ranger list");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_ranger.png") });
   await pg.locator(`.pz-row[data-key="${code}:2"] button`, { hasText: "Mark contacted" }).click();
@@ -185,7 +192,15 @@ const SMALL = [".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".
   const order2 = await pg.$$eval(".pz-row", (rs) => rs.map((r) => r.getAttribute("data-key")));
   ok(order2[order2.length - 1] === `${code}:2`, `contacted group moves to the end (${order2.join(",")})`);
   ok(/Contacted .* by you/.test(await pg.locator(`.pz-row[data-key="${code}:2"]`).innerText()), "row shows who contacted and when");
+  // WS-F — physical observation: the ranger records where they saw group 4.
+  await pg.locator(`.pz-row[data-key="${code}:4"] .pz-seen select`).selectOption("6");
+  await pg.locator(`.pz-row[data-key="${code}:4"] .pz-seen button`).click();
+  await pg.waitForTimeout(600);
+  const t4 = await pg.locator(`.pz-row[data-key="${code}:4"]`).innerText();
+  const prov4 = await pg.$$eval(`.pz-row[data-key="${code}:4"] .pz-basis .pv-tag`, (ts) => ts.map((t) => t.getAttribute("data-prov")));
+  ok(/Seen on hole 6/.test(t4) && prov4[1] === "observed", `sighting recorded and the group's hole is tagged as a staff sighting (${prov4.join(",")})`);
   const b1 = await get(`/api/org/${orgId}/board`, owner);
+  ok(b1.seen?.[`${code}:4`]?.hole === 6 && b1.seen[`${code}:4`].by === owner.accountId, "sighting persisted in the Organization DO with hole, time and actor");
   ok(b1.ranger?.[`${code}:2`]?.by === owner.accountId && Date.now() - b1.ranger[`${code}:2`].at < 60000, "contact persisted in the Organization DO with actor + timestamp");
   await pg.reload({ waitUntil: "load" }); await pg.waitForTimeout(1800);
   await openSection(pg, "Live Course"); await openTab(pg, "Needs attention");
@@ -217,8 +232,18 @@ const SMALL = [".pz-basis", ".pz-blocked", ".pz-tvlink .cm-help", ".pz-chip", ".
   const tvNos2 = await tvPg.$$eval(".pz-tv-table tbody tr td:first-child", (tds) => tds.map((td) => td.textContent.trim()));
   ok(JSON.stringify([...tvNos2].sort()) === JSON.stringify([...tvNos].sort()), "standalone clubhouse display (display key, not signed in) shows the same tracking numbers");
   ok(!(await tvPg.evaluate(() => localStorage.getItem("gs:account"))), "the clubhouse display holds no staff account");
-  await tvPg.screenshot({ path: join(SHOTS, "tv_1920_display_link.png") });
+  await tvPg.screenshot({ path: join(SHOTS, "tv_1920_signature_display_link.png") });
   await tvCtx.close();
+  // WS-F — the same display in Daylight appearance (TV evidence, both appearances)
+  const tvCtxD = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  await tvCtxD.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  await tvCtxD.addInitScript(() => { try { localStorage.setItem("gs:appearance", "daylight"); } catch { /* */ } });
+  const tvPgD = await tvCtxD.newPage();
+  await tvPgD.goto(link.replace(/^https?:\/\/[^/]+/, base), { waitUntil: "load" }); await tvPgD.waitForSelector(".pz-tv-table", { timeout: 10000 });
+  const tvSamples = await tvPgD.evaluate(CONTRAST, [".pz-tv-table td", ".pz-tv-table th", ".pz-tv-foot", ".pz-tv-sub", ".pz-chip"]);
+  ok(tvSamples.length >= 5 && tvSamples.every((x) => x.r >= 4.5), `[daylight] TV display text >= 4.5:1 (min ${Math.min(...tvSamples.map((x) => x.r))})`);
+  await tvPgD.screenshot({ path: join(SHOTS, "tv_1920_daylight_display_link.png") });
+  await tvCtxD.close();
   // tracking numbers stay put when a new group joins the board
   await seedPlayer({ id: "pFay", name: "Fay Moss", group: "6", thru: 0 });
   await pg.waitForTimeout(21500);
@@ -261,7 +286,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
     await openTab(pg, "Needs attention");
     const hOverflow = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(hOverflow <= 1, `[${mode}/${name}] no horizontal page overflow on the ranger view (${hOverflow}px)`);
-    if (mode === "signature" && w === 390) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: true });
+    if ((mode === "signature" || mode === "daylight") && (w === 390 || w === 1280)) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: w === 390 });
     let samples = await pg.evaluate(CONTRAST, SMALL);
     await openTab(pg, "Groups & pace");
     samples = samples.concat(await pg.evaluate(CONTRAST, [".pz-chip", ".pz-cause", ".pz-gap"]));
@@ -307,11 +332,29 @@ for (const mode of ["signature", "daylight", "battery"]) {
   ok(conf === "good" || conf === "partial", `reports show a coverage/confidence banner (${conf})`);
   ok(await pg.locator(".pr-table tbody tr").count() === 18, "hole-by-hole table lists every hole with recorded times");
   ok(/hole 7|^7/m.test(await pg.locator(".cm-panel", { hasText: "Recurring bottlenecks" }).innerText()) || (await pg.locator(".cm-panel", { hasText: "Recurring bottlenecks" }).innerText()).includes("7"), "hole 7 appears among the bottlenecks");
-  if (mode === "signature") await pg.screenshot({ path: join(SHOTS, "desktop_1280_reports.png"), fullPage: true });
-  const rs = await pg.evaluate(CONTRAST, [".pr-conf", ".pr-tag", ".pr-over", ".pr-table td", ".cm-stat .lab", ".cm-stat .h", ".cm-help", ".pr-srcbtn", ".pr-prov"]);
+  // WS-F — every figure family carries a sample count + confidence and its provenance tag; nothing is "measured".
+  ok(await pg.locator(".pr-stats .cm-stat .pv-conf").count() === 4 && await pg.locator(".pr-stats .cm-stat .pv-tag").count() >= 4, "each headline figure shows n + confidence and its source tag");
+  ok(await pg.locator(".pr-table tbody tr .pv-conf").count() === 18, "every hole row shows its sample count + confidence");
+  ok(await pg.locator(".pr-ranger .pv-conf").count() === 1 && /Ranger effectiveness/.test(await pg.locator(".pr-ranger").innerText()), "ranger effectiveness panel with sample count + confidence");
+  ok(await pg.locator(".pr .pv-legend").count() === 1 && /Est\. wait/.test(await pg.locator(".pr .pv-legend").innerText()), "reports carry one provenance legend");
+  ok(!/measured/i.test(await pg.locator(".pr").innerText()), "reports never call score timing measured");
+  ok(/Middle half/i.test(await pg.locator(".pr-table thead").innerText()), "hole table shows the distribution (middle half)");
+  if (mode === "signature" || mode === "daylight") await pg.screenshot({ path: join(SHOTS, `desktop_1280_${mode}_reports.png`), fullPage: true });
+  const rs = await pg.evaluate(CONTRAST, [".pr-conf", ".pr-tag", ".pr-over", ".pr-table td", ".cm-stat .lab", ".cm-stat .h", ".cm-help", ".pr-srcbtn", ".pv-tag", ".pv-conf", ".pv-legend-t", ".pv-legend-h"]);
   const badR = rs.filter((x) => x.r < 4.5);
   ok(rs.length >= 8 && badR.length === 0, `[${mode}] reports small text >= 4.5:1 (n=${rs.length}; failing: ${badR.map((b) => `${b.sel} "${b.text}" ${b.r}`).join(" | ")})`);
   await ctx.close();
+  if (mode === "signature" || mode === "daylight") {
+    const mctx = await ctxFor(owner, 390, 844, mode);
+    const mp = await mctx.newPage();
+    await load(mp);
+    await openSection(mp, "Reports");
+    await mp.waitForSelector(".pr-conf", { timeout: 10000 });
+    const ov = await mp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    ok(ov <= 1, `[${mode}/390] reports have no horizontal page overflow (${ov}px)`);
+    await mp.screenshot({ path: join(SHOTS, `mobile_390_${mode}_reports.png`), fullPage: true });
+    await mctx.close();
+  }
   }
 
 }

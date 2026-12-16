@@ -40,7 +40,7 @@ export default function OrgCourse() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
           <p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first, then come back here.</p>
@@ -85,7 +85,7 @@ export default function OrgCourse() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={() => (selected ? (setSelected(null), setView(null)) : goHome())}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={() => (selected ? (setSelected(null), setView(null)) : goHome())}><ChevronLeft size={20} /></button>
         <h2>{selected && view ? view.org.name : "Course management"}</h2>
         {selected ? <button className="backbtn" onClick={() => selected && open(selected)} aria-label="refresh"><RotateCcw size={17} /></button> : <span />}
       </header>

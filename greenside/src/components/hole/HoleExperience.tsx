@@ -11,8 +11,10 @@ import HoleMap from "../HoleMap";
 import ShotTracker from "../ShotTracker";
 import { useHoleExperience, clubRecEligible } from "../../lib/useHoleExperience";
 import { geometryIntegrity } from "../../lib/holeNav";
+import { associateTee, holeForTee } from "../../lib/teeAssoc";
 import { dispDist, dispUnit } from "../../lib/prefs";
 import { useHoleShots } from "./useHoleShots";
+import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
 import type { HoleGeometry } from "./useHoleGeometry";
 import type { HoleNavState } from "./useHoleNav";
@@ -33,6 +35,7 @@ export interface HoleExperienceProps {
   locating?: boolean;                     // the format is still resolving the course location
   courseName?: string;
   teeName?: string | null;                // the scorecard's tee set, when known (yardage semantics)
+  allTees?: { name: string; yards: number | null }[] | null; // WS-G: every card tee's yardage for THIS hole, when known
   others?: { lat: number; lng: number; name: string; color: string }[];  // diagram: partners sharing position
   weather?: any;
 }
@@ -42,11 +45,17 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const satView = p.satView !== false;
   const [infoOpen, setInfoOpen] = useState(false);
   useEffect(() => { setInfoOpen(false); }, [hole.num]);
+  // WS-A2 — closing the yardage info or shot tracking returns focus to what opened it (the gear button when the
+  // menu item is gone); the fixed-height playing view snaps back after the keyboard / rotation / toolbar changes.
+  const gearBtn = () => document.querySelector(".hx .glmap-gearbtn");
+  useFocusReturn(infoOpen, gearBtn);
+  useFillViewportGuard(satView);
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
   const recOn = clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: a.adviceRestricted });
   const shots = useHoleShots(p.shotsKey, myBag);
+  useFocusReturn(!!shots.open, gearBtn);
   const toggleGps = p.gpsToggle || g.toggle;
   const gpsErr = g.gpsErr || geo.saveMsg;
   const holeMap = geo.holeMap;
@@ -85,7 +94,12 @@ export default function HoleExperience(p: HoleExperienceProps) {
       </div>, scoringBelow);
   }
   const seedTee = found && Array.isArray(found.tee) ? found.tee : null;
-  const hm = playable || found || { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } };
+  // WS-G — tee-specific origin. A course-QA-verified tee box for the selected tee (or, with full rank evidence,
+  // a probable one) moves the measuring origin to that MAPPED box; otherwise the hole line start stays and the
+  // caption remains "≈ mapped tee". Never a coordinate computed from a yardage.
+  const teeA = playable ? associateTee({ mapHole: playable, card: { num: hole.num, par: hole.par, yards: hole.yards }, tee: p.teeName || null, allTees: p.allTees || null }) : null;
+  const teeHole = playable && teeA && teeA.origin ? holeForTee(playable, teeA) : playable;
+  const hm = teeHole || found || { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } };
   const hasHole = !!playable;
 
   // Yardage semantics: the card is the selected tee set's official yardage; the map's distances are straight
@@ -95,13 +109,17 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // card-vs-map diagnostics live behind "About these yardages" in the gear menu. Never auto-corrects.
   const geoRow = holeMap?.available && Array.isArray(holeMap.holes)
     ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0] : null;
-  const conflict = geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
+  const assocOn = !!(teeA && teeA.origin);
+  const conflict = !assocOn && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
+  const teeCaption = assocOn ? teeA!.label : null;
   const yardInfo = (
-    <div className="hx-info" role="dialog" aria-label="About these yardages">
+    <div className="hx-info" role="dialog" aria-label="About these yardages" onKeyDown={(e) => { if (e.key === "Escape") setInfoOpen(false); }}>
       <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="close"><X size={18} /></button></div>
       <p><b>Card {dispDist(hole.yards)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
       <p>Map distances (B / C / F) are straight lines measured live <b>from you</b> once GPS is on, or from the mapped tee before that.</p>
-      {conflict
+      {assocOn
+        ? <p className="hx-yardinfo">{teeA!.status === "verified" ? <>Before GPS, distances are measured from the <b>{p.teeName} tee box</b> confirmed for this hole (≈{dispDist(teeA!.originYds as number)} {dispUnit()} to the green).</> : <>Before GPS, distances are measured from the mapped box that best fits the <b>{p.teeName}</b> card (≈{dispDist(teeA!.originYds as number)} {dispUnit()}); not yet confirmed, so marked <b>≈</b>.</>}</p>
+        : conflict
         ? <p className="hx-yardinfo">The mapped tee here measures <b>≈{dispDist(geoRow!.mappedYds as number)} {dispUnit()}</b> to the green — usually the back tee, so before GPS the numbers are marked <b>Approx.</b></p>
         : <p>The mapped hole agrees with the card.</p>}
     </div>
@@ -137,11 +155,12 @@ export default function HoleExperience(p: HoleExperienceProps) {
               pops={a.pops}
               selectableScoreTarget={a.selectableScoreTarget}
               bag={myBag} clubRecOn={recOn}
-              distLabel={g.modeLabel} distReliable={g.reliable} distApprox={conflict}
+              distLabel={g.modeLabel} distReliable={g.reliable} distApprox={conflict || teeA?.status === "probable"} teeCaption={teeCaption}
               trackFor={a.trackFor}
               menu={toolsMenu}
               onAdjust={a.canScore ? a.onAdjust : undefined}
-              onScorePar={a.canScore ? a.onScorePar : undefined} /></Suspense>
+              onScorePar={a.canScore ? a.onScorePar : undefined}
+              scorePending={a.scorePending} /></Suspense>
           : <HoleMap hole={hm as any} me={gps} others={p.others} weather={p.weather} shots={holeShots} />}
       {infoOpen && !capture && satView && yardInfo}
       {/* B-4 — GPS hole suggestion. Advisory only; tap to jump or dismiss (never re-offered this round). */}
@@ -154,7 +173,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
         </div>
       )}
       {satView && gps && shots.open && !capture && (
-        <div className="shots-sheet" role="dialog" aria-label="shot tracking">
+        <div className="shots-sheet" role="dialog" aria-label="shot tracking" onKeyDown={(e) => { if (e.key === "Escape") shots.setOpen(false); }}>
           <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => shots.setOpen(false)} aria-label="close"><X size={16} /></button></div>
           <ShotTracker clubs={shots.clubs} selected={shots.sel} onSelect={shots.setSel} shots={holeShots} onMark={mark} onUndo={undo} note={shots.msg} />
           {a.shotsNote && <div className="hm-note">{a.shotsNote}</div>}

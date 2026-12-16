@@ -5,45 +5,13 @@ import { useHandicap } from "../lib/handicap";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 import { personalBests } from "../lib/highlights";
 import { getAccount } from "../lib/account";
+import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, pct, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
+  type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally } from "../lib/personalStats";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
 // same round history the "My rounds" list shows, keyed to whoever you were in each round (snap.me).
 
-type RM = {
-  date: number; name: string; code: string; courseName: string;
-  hp: number; gross: number; par: number; toPar: number; toPar18: number;
-  fwHit: number; fwAtt: number; girC: number; girElig: number; putts: number; puttsN: number;
-  byPar: Record<number, { d: number; n: number }>; ended: boolean;
-  dist: { eagle: number; birdie: number; par: number; bogey: number; dbl: number };
-  putt1: number; putt3: number; scrTries: number; scrMade: number;
-};
-
-function roundMetrics(r: any): RM | null {
-  const course = r.course || []; const sc = (r.scores || {})[r.me] || {}; const st = (r.stats || {})[r.me] || {};
-  let gross = 0, par = 0, hp = 0, fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, putts = 0, puttsN = 0;
-  let putt1 = 0, putt3 = 0, scrTries = 0, scrMade = 0;
-  const byPar: Record<number, { d: number; n: number }> = { 3: { d: 0, n: 0 }, 4: { d: 0, n: 0 }, 5: { d: 0, n: 0 } };
-  const dist = { eagle: 0, birdie: 0, par: 0, bogey: 0, dbl: 0 };
-  for (const h of course) {
-    const s = sc[h.num]; const cl = st[h.num] || {};
-    if (s != null) {
-      gross += s; par += h.par; hp++; const b = byPar[h.par]; if (b) { b.d += s - h.par; b.n++; }
-      const rel = s - h.par;
-      if (rel <= -2) dist.eagle++; else if (rel === -1) dist.birdie++; else if (rel === 0) dist.par++; else if (rel === 1) dist.bogey++; else dist.dbl++;
-    }
-    if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
-    if (s != null && cl.putts != null) {
-      girElig++; const gir = s - cl.putts <= h.par - 2; if (gir) girC++;
-      if (!gir) { scrTries++; if (s <= h.par) scrMade++; } // scrambling: saved par after missing the green
-    }
-    if (cl.putts != null) { putts += cl.putts; puttsN++; if (cl.putts <= 1) putt1++; if (cl.putts >= 3) putt3++; }
-  }
-  if (hp === 0) return null;
-  const norm = 18 / hp;
-  return { date: r.endedAt || r.savedAt, name: r.name || r.code, code: r.code, courseName: r.courseName || "",
-    hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fwHit, fwAtt, girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
-    dist, putt1, putt3, scrTries, scrMade };
-}
+// Per-round metrics, filters and the fairway rule live in lib/personalStats (pure, unit-tested).
 
 const fmtPar = (n: number) => (n > 0 ? `+${Math.round(n)}` : n < 0 ? `${Math.round(n)}` : "E");
 const fmtParF = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? n.toFixed(1) : "E");
@@ -61,11 +29,13 @@ export default function Stats() {
   const [seedBusy, setSeedBusy] = useState(false);
   // Validation + persistence go through the shared seed service; the save is account-guarded (a late save
   // can't update another account's displayed seed).
+  // WS-H — focus restoration: closing the inline index editor (Save or Cancel) returns focus to its trigger.
+  const refocusSeed = () => setTimeout(() => (document.querySelector(".st-seed-btn") as HTMLElement | null)?.focus(), 0);
   const saveSeed = async () => {
     setSeedBusy(true); setSeedErr("");
     const res = await saveSeedGuarded(seedInput);
     setSeedBusy(false);
-    if (res.ok) { setEditingSeed(false); setSeedInput(""); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
+    if (res.ok) { setEditingSeed(false); setSeedInput(""); refocusSeed(); if (getAccount() && !res.synced) setSeedErr("Saved on this device — will sync when back online."); }
     else setSeedErr(res.error);
   };
   const renderSeed = () => (
@@ -73,9 +43,9 @@ export default function Stats() {
       <span className="st-seed-info">{seed ? <>Entered index <b>{fmtIndex(seed.index)}</b> <em>golfer-reported{seed.synced === false ? " · not yet synced" : ""} · {new Date(seed.enteredAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</em></> : <>No entered index — add your current GHIN/index as a starting point.</>}</span>
       {getAccount() ? (editingSeed ? (
         <span className="st-seed-edit">
-          <input className="st-seed-in" inputMode="decimal" value={seedInput} onChange={(e) => { setSeedInput(e.target.value.replace(/[^0-9.\-]/g, "")); setSeedErr(""); }} placeholder="e.g. 12.4" autoFocus />
+          <input className="st-seed-in" aria-label="Your handicap index" inputMode="decimal" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditingSeed(false); setSeedErr(""); refocusSeed(); } else if (e.key === "Enter") { e.preventDefault(); saveSeed(); } }} value={seedInput} onChange={(e) => { setSeedInput(e.target.value.replace(/[^0-9.\-]/g, "")); setSeedErr(""); }} placeholder="e.g. 12.4" autoFocus />
           <button className="st-seed-save" disabled={seedBusy} onClick={saveSeed}>Save</button>
-          <button className="st-seed-x" onClick={() => { setEditingSeed(false); setSeedErr(""); }}>Cancel</button>
+          <button className="st-seed-x" onClick={() => { setEditingSeed(false); setSeedErr(""); refocusSeed(); }}>Cancel</button>
         </span>
       ) : (
         <button className="st-seed-btn" onClick={() => { setSeedInput(seed ? String(seed.index) : ""); setEditingSeed(true); }}>{seed ? "Update" : "Enter your index"}</button>
@@ -89,7 +59,13 @@ export default function Stats() {
   // wording. rawRounds/settled/hcp all come from the shared handicap hook so Stats and Account agree.
   const eligible = useMemo(() => eligibleForIndividualStats(settled, "prod"), [settled]);
   const played = useMemo(() => historyForDisplay(rawRounds, "prod").length, [rawRounds]);
-  const rms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
+  const allRms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
+  // WS-H — performance filters (date range / format / course). They narrow the PERFORMANCE figures only; the
+  // handicap estimate and personal bests always use the full eligible history (an index is never "filtered").
+  const [filter, setFilter] = useState<StatsFilter>(DEFAULT_FILTER);
+  const opts = useMemo(() => filterOptions(allRms), [allRms]);
+  const rms = useMemo(() => filterRounds(allRms, filter, Date.now()), [allRms, filter]);
+  const filtered = isFiltered(filter);
   const pb = useMemo(() => personalBests(settled, "prod"), [settled]);
 
   // Per-club average distance from every tracked shot across all rounds on this device.
@@ -113,7 +89,8 @@ export default function Stats() {
   const agg = useMemo(() => {
     if (!N) return null;
     const sum = (f: (r: RM) => number) => rms.reduce((t, r) => t + f(r), 0);
-    const fwHit = sum((r) => r.fwHit), fwAtt = sum((r) => r.fwAtt);
+    const fw: FairwayTally = rms.reduce((t, r) => addFairway(t, r.fw), emptyFairway());
+    const holes = sum((r) => r.hp);
     const girC = sum((r) => r.girC), girElig = sum((r) => r.girElig);
     const putts = sum((r) => r.putts), puttsN = sum((r) => r.puttsN);
     const avgToPar = sum((r) => r.toPar18) / N;
@@ -126,11 +103,13 @@ export default function Stats() {
     const distTotal = dist.eagle + dist.birdie + dist.par + dist.bogey + dist.dbl;
     const putt1 = sum((r) => r.putt1), putt3 = sum((r) => r.putt3);
     const scrTries = sum((r) => r.scrTries), scrMade = sum((r) => r.scrMade);
-    return { fwHit, fwAtt, girC, girElig, puttsN, avgToPar, best, byPar, puttsPerHole, puttsPerRound: puttsPerHole * 18,
-      dist, distTotal, putt1, putt3, scrTries, scrMade };
+    const statExcluded = sum((r) => r.statExcluded || 0);   // WS-SV — unresolved holes (putts > strokes), not counted
+    return { fw, holes, girC, girElig, puttsN, avgToPar, best, byPar, puttsPerHole, puttsPerRound: puttsPerHole * 18,
+      dist, distTotal, putt1, putt3, scrTries, scrMade, statExcluded };
   }, [rms, N]);
 
-  const hasStats = !!agg && (agg.fwAtt > 0 || agg.girElig > 0 || agg.puttsN > 0);
+  const hasAny = allRms.length > 0;
+  const hasStats = !!agg && (agg.fw.opps > 0 || agg.girElig > 0 || agg.puttsN > 0);
 
   // Trend: oldest→newest, last 12 rounds, normalized to par per 18.
   const trend = useMemo(() => [...rms].sort((a, b) => a.date - b.date).slice(-12), [rms]);
@@ -138,17 +117,17 @@ export default function Stats() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
+        <button className="backbtn" onClick={goHome} aria-label="Back to home"><ChevronLeft size={20} /></button>
         <h2>My stats</h2><span />
       </header>
 
       <div className="panel">
-        {!agg && syncing && played === 0 ? (
+        {!hasAny && syncing && played === 0 ? (
           <div className="st-empty">
             <BarChart3 size={30} />
             <p>Loading your rounds…</p>
           </div>
-        ) : !agg && played > 0 ? (
+        ) : !hasAny && played > 0 ? (
           <>
             <div className="st-empty">
               <BarChart3 size={30} />
@@ -156,7 +135,7 @@ export default function Stats() {
             </div>
             {renderSeed()}
           </>
-        ) : !agg ? (
+        ) : !hasAny ? (
           <>
             <div className="st-empty">
               <BarChart3 size={30} />
@@ -171,11 +150,23 @@ export default function Stats() {
             )}
             <div className="st-hcp">
               <div className="st-hcp-v">{hcpStatus === "unavailable" ? "n/a" : !hcpReady ? "…" : hcp ? fmtIndex(hcp.index) : "–"}</div>
-              <div className="st-hcp-l"><b>GS2 estimate</b><span>{hcpStatus === "unavailable" ? "unavailable — retrying" : !hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - N)} more eligible round${3 - N === 1 ? "" : "s"}`}</span></div>
+              <div className="st-hcp-l"><b>GS2 estimate</b><span>{hcpStatus === "unavailable" ? "unavailable — retrying" : !hcpReady ? "calculating…" : hcp ? `unofficial · best ${hcp.used} of your last ${hcp.n} eligible` : `building — ${seed ? "" : "enter your index, or "}play ${Math.max(0, 3 - allRms.length)} more eligible round${3 - allRms.length === 1 ? "" : "s"}`}</span></div>
             </div>
             {renderSeed()}
+            <FilterBar filter={filter} setFilter={setFilter} kinds={opts.kinds} courses={opts.courses} />
+            {!agg ? (
+              <div className="st-nomatch" role="status">
+                <p>No eligible rounds match {describeFilter(filter)}.</p>
+                <button className="ghostbtn st-clear" onClick={() => setFilter(DEFAULT_FILTER)}>Show all rounds</button>
+              </div>
+            ) : (<>
+            <p className="st-sample" role="status">
+              <b>n={N} round{N === 1 ? "" : "s"}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter)}</> : null}
+              {allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
+              {agg.statExcluded > 0 ? <span className="st-sample-x sv-excl"> · {agg.statExcluded} hole{agg.statExcluded === 1 ? "" : "s"} with putts above strokes left out of the stats until fixed</span> : null}
+            </p>
             <div className="st-tiles">
-              <div className="st-tile"><b>{played}</b><span>rounds</span></div>
+              <div className="st-tile"><b>{N}</b><span>rounds</span></div>
               <div className="st-tile"><b className={agg.avgToPar > 0 ? "over" : "under"}>{fmtParF(agg.avgToPar)}</b><span>avg vs par</span></div>
               <div className="st-tile"><b className={agg.best.toPar18 > 0 ? "over" : "under"}>{fmtPar(agg.best.toPar18)}</b><span>best round</span></div>
               <div className="st-tile"><b>{hasStats && agg.puttsN ? Math.round(agg.puttsPerRound) : "–"}</b><span>putts / round</span></div>
@@ -203,15 +194,12 @@ export default function Stats() {
               );
             })()}
 
+            <FairwaySection fw={agg.fw} rounds={N} />
+
             {hasStats ? (
               <div className="st-section">
-                <div className="st-h">Tee to green</div>
+                <div className="st-h">Tee to green <span className="st-h-sub">greens &amp; putting</span></div>
                 <div className="st-bars">
-                  <div className="st-bar">
-                    <div className="st-bar-top"><span>Fairways hit</span><b>{agg.fwAtt ? `${Math.round((agg.fwHit / agg.fwAtt) * 100)}%` : "–"}</b></div>
-                    <div className="st-track"><span style={{ width: `${agg.fwAtt ? (agg.fwHit / agg.fwAtt) * 100 : 0}%` }} /></div>
-                    <div className="st-bar-sub">{agg.fwHit} of {agg.fwAtt}</div>
-                  </div>
                   <div className="st-bar">
                     <div className="st-bar-top"><span>Greens in regulation</span><b>{agg.girElig ? `${Math.round((agg.girC / agg.girElig) * 100)}%` : "–"}</b></div>
                     <div className="st-track"><span style={{ width: `${agg.girElig ? (agg.girC / agg.girElig) * 100 : 0}%` }} /></div>
@@ -313,6 +301,7 @@ export default function Stats() {
               </div>
             )}
 
+            </>)}
             <p className="hint" style={{ textAlign: "center" }}>Saved on this device — scoring normalizes 9-hole rounds to 18 so they compare fairly.</p>
           </>
         )}
@@ -338,5 +327,81 @@ function Spark({ rounds }: { rounds: RM[] }) {
         <circle key={i} cx={x(i)} cy={y(r.toPar18)} r="3.5" className={`st-spark-dot ${r.toPar18 > 0 ? "over" : "under"}`} />
       ))}
     </svg>
+  );
+}
+
+// ---- WS-H: filters + the full fairway experience ------------------------------------------------------
+function describeFilter(f: StatsFilter): string {
+  const parts: string[] = [];
+  if (f.range !== "all") parts.push(RANGE_LABEL[f.range].toLowerCase());
+  if (f.kind !== "all") parts.push(KIND_LABEL[f.kind].toLowerCase() + " rounds");
+  if (f.course) parts.push("at " + f.course);
+  return parts.length ? parts.join(", ") : "all time";
+}
+
+function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter; setFilter: (f: StatsFilter) => void; kinds: KindKey[]; courses: string[] }) {
+  return (
+    <div className="st-filters" role="group" aria-label="Filter performance stats">
+      <label className="st-fsel"><span>Dates</span>
+        <select value={filter.range} onChange={(e) => setFilter({ ...filter, range: e.target.value as RangeKey })}>
+          {(Object.keys(RANGE_LABEL) as RangeKey[]).map((k) => <option key={k} value={k}>{RANGE_LABEL[k]}</option>)}
+        </select>
+      </label>
+      <label className="st-fsel"><span>Format</span>
+        <select value={filter.kind} onChange={(e) => setFilter({ ...filter, kind: e.target.value as KindKey })}>
+          <option value="all">{KIND_LABEL.all}</option>
+          {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          {filter.kind !== "all" && !kinds.includes(filter.kind) ? <option value={filter.kind}>{KIND_LABEL[filter.kind]}</option> : null}
+        </select>
+      </label>
+      <label className="st-fsel"><span>Course</span>
+        <select value={filter.course} onChange={(e) => setFilter({ ...filter, course: e.target.value })}>
+          <option value="">All courses</option>
+          {courses.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+const SMALL_SAMPLE = 20;
+function FairwaySection({ fw, rounds }: { fw: FairwayTally; rounds: number }) {
+  const rows: { k: "hit" | "left" | "right" | "miss"; label: string; n: number }[] = [
+    { k: "hit", label: "Hit", n: fw.hit },
+    { k: "left", label: "Missed left", n: fw.left },
+    { k: "right", label: "Missed right", n: fw.right },
+    { k: "miss", label: "Missed, side unknown", n: fw.miss },
+  ];
+  const known = fw.left + fw.right;
+  const tendency = known >= 3 && fw.left !== fw.right && Math.max(fw.left, fw.right) >= 1.5 * Math.min(fw.left, fw.right)
+    ? `Misses lean ${fw.left > fw.right ? "left" : "right"} — ${Math.max(fw.left, fw.right)} of ${known} misses with a recorded side.` : null;
+  const hitPct = pct(fw.hit, fw.opps);
+  return (
+    <section className="st-section st-fw" aria-labelledby="st-fw-h">
+      <h3 className="st-h" id="st-fw-h">Off the tee <span className="st-h-sub">fairways · par 4s &amp; 5s</span></h3>
+      {fw.opps === 0 ? (
+        <p className="st-fw-none">No fairway results recorded{fw.unrecorded ? ` — ${fw.unrecorded} par 4/5 hole${fw.unrecorded === 1 ? "" : "s"} scored without one (not counted)` : ""}. Mark hit, left or right on each par 4 and 5 to build this.</p>
+      ) : (
+        <>
+          <div className="st-fw-head"><b>{hitPct}%</b><span>fairways hit <em>{fw.hit} of {fw.opps}</em></span></div>
+          <div className="st-fw-strip" role="img" aria-label={rows.filter((r) => r.n).map((r) => `${r.label} ${pct(r.n, fw.opps)}%`).join(", ")}>
+            {rows.map((r) => r.n ? <span key={r.k} className={`fw-${r.k}`} style={{ width: `${(r.n / fw.opps) * 100}%` }} /> : null)}
+          </div>
+          <div className="st-fw-rows">
+            {rows.map((r) => (
+              <div className={`st-fw-row fwr-${r.k}`} key={r.k}>
+                <span className={`st-fw-sw fw-${r.k}`} aria-hidden="true" />
+                <span className="st-fw-l">{r.label}</span>
+                <span className="st-fw-v"><b className="st-fw-c">{r.n}</b><span className="st-fw-p">{pct(r.n, fw.opps)}%</span></span>
+              </div>
+            ))}
+          </div>
+          {tendency && <p className="st-fw-tend">{tendency}</p>}
+          <p className="st-fw-n">n={fw.opps} par 4/5 hole{fw.opps === 1 ? "" : "s"} with a fairway result · {rounds} round{rounds === 1 ? "" : "s"}
+            {fw.unrecorded ? ` · ${fw.unrecorded} not recorded (not counted)` : ""} · par 3s excluded</p>
+          {fw.opps < SMALL_SAMPLE && <p className="st-fw-small">Small sample — these percentages steady after about {SMALL_SAMPLE} holes.</p>}
+        </>
+      )}
+    </section>
   );
 }

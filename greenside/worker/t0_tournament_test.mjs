@@ -196,6 +196,16 @@ for (let h = 3; h <= 9; h++) { burst.push(submit(c1, opScore(P1pid, h, 4))); bur
 const res = await Promise.all(burst);
 ok(res.every((a) => a && a.applied === true), "concurrent submissions from two devices all apply");
 void others; void g2; void ack2;
+// WS-SV — score/stat integrity on a tournament card: putts recorded, strokes may not go below them (structured).
+{
+  const pOp = { opId: "op_" + rnd(12), kind: "stat", key: "putts", player: P1pid, hole: 4, value: 3, scorer: "dev", seq: 1, basis: 0 };
+  ack = await submit(c1, pOp);
+  ok(ack && ack.applied === true, "WS-SV: golfer records 3 putts on hole 4 (4 strokes)");
+  ack = await submit(c1, opScore(P1pid, 4, 2, { seq: 2, basis: 1 }));
+  ok(ack && ack.applied === false && ack.error === "strokes-below-putts" && ack.detail?.strokes === 2 && ack.detail?.putts === 3, `WS-SV: lowering strokes below putts is refused with both values (${JSON.stringify(ack)})`);
+  const rs = await J(await get(`/api/round/${CODE}`));
+  ok(rs.scores[P1pid][4] === 4 && rs.stats[P1pid][4].putts === 3, "WS-SV: tournament card unchanged (4 strokes, 3 putts)");
+}
 
 // ---- suspend / resume ----
 ok((await J(await admin(MGR, { action: "suspend" }))).error === "reason-required", "suspension needs a reason");
@@ -256,6 +266,16 @@ const corr = v.audit.find((a) => a.action === "correction");
 ok(corr && corr.detail.from === 4 && corr.detail.to === 3 && corr.detail.reason && corr.actor === MGR.id, "audit records who/what/from/to/why");
 for (const a of ["created", "published", "registered", "started", "suspended", "resumed", "penalty", "entry-status", "finalized", "correction"]) ok(v.audit.some((x) => x.action === a), `audit history includes ${a}`);
 ok((await J(await admin(MGR, { action: "cancel", reason: "x" }))).error === "bad-transition", "a final result cannot be cancelled");
+// WS-SV — a committee correction may not create putts > strokes; it can correct strokes and putts together (audited).
+r = await J(await admin(MGR, { action: "correct", pid: P1pid, hole: 4, strokes: 2, reason: "Card check hole 4" }));
+ok(r.s === 409 && r.error === "strokes-below-putts" && r.strokes === 2 && r.putts === 3, `WS-SV: correction below recorded putts refused, structured (${JSON.stringify(r)})`);
+ok((await J(await get(`/api/round/${CODE}`))).scores[P1pid][4] === 4, "WS-SV: the refused correction wrote nothing");
+r = await J(await admin(MGR, { action: "correct", pid: P1pid, hole: 4, strokes: 2, putts: 2, reason: "Card check hole 4" }));
+ok(r.ok && r.status === "corrected", `WS-SV: correcting strokes AND putts together is accepted (${JSON.stringify(r).slice(0,200)})`);
+{ const rs = await J(await get(`/api/round/${CODE}`)); ok(rs.scores[P1pid][4] === 2 && rs.stats[P1pid][4].putts === 2, "WS-SV: corrected card 2 strokes / 2 putts"); }
+{ const v2 = await view(MGR); const cc = v2.audit.find((a) => a.action === "correction" && a.detail && a.detail.puttsTo !== undefined); ok(cc && cc.detail.puttsFrom === 3 && cc.detail.puttsTo === 2 && cc.detail.from === 4 && cc.detail.to === 2, "WS-SV: audit records the putts correction (3 -> 2) with the strokes"); }
+r = await J(await admin(MGR, { action: "correct", pid: P1pid, hole: 4, strokes: 4, putts: 11, reason: "x y z" }));
+ok(r.s === 400 && r.error === "bad-putts", "WS-SV: invalid putts in a correction refused");
 
 // ---- personal history: exactly once, official ----
 await sleep(200);

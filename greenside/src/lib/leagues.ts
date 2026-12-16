@@ -81,10 +81,10 @@ export async function confirmCard(l: MyLeague, eventId: string, accept: boolean,
 }
 // Admin: file a round into a chosen week by its round code (same server path as every submission: authoritative
 // round state, eligibility, identity rules, audit). Unverified cards come back as pending suggestions to confirm.
-export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: ("date" | "tee")[]): Promise<any> {
+export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: FileOverride[], reason?: string): Promise<any> {
   const code = roundCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   try {
-    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...roundProof(code) }) });
+    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...(reason ? { reason } : {}), ...roundProof(code) }) });
     return await r.json().catch(() => ({ ok: false, message: "Something went wrong" }));
   } catch { return { ok: false, message: "You're offline — try again." }; }
 }
@@ -135,6 +135,9 @@ function roundProof(roundCode: string): Record<string, string> {
   } catch { return {}; }
 }
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+// WS-LG: golfers the league didn't file because their card isn't ready on the round (server's per-golfer reasons).
+export const notReadyText = (list: { message: string }[]) => `Not filed yet: ${list.map((g) => g.message).join(" ")}`;
+export type FileOverride = "date" | "tee" | "incomplete" | "unsynced";
 export function submitMessage(d: any): string {
   const parts: string[] = [];
   const own = d.matched || 0;
@@ -143,18 +146,22 @@ export function submitMessage(d: any): string {
   if (d.incomplete?.length) parts.push(`${d.incomplete.length} card${d.incomplete.length === 1 ? " is" : "s are"} not finished yet.`);
   if (d.kept?.length) parts.push(`${d.kept.join(", ")} already ${plural(d.kept.length, "has", "have")} a card from another round this week.`);
   if (d.conflicts?.length) parts.push(`${d.conflicts.join(", ")} ${plural(d.conflicts.length, "is", "are")} already matched to another member.`);
+  if (d.notReady?.length) parts.push(notReadyText(d.notReady)); // WS-LG
   return parts.join(" ");
 }
-export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now()): Promise<{ ok: boolean; matched: number; message: string }> {
+export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now()): Promise<{ ok: boolean; matched: number; message: string; partial?: boolean }> {
   const l = getLeagues().find((x) => x.code === code);
-  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode) });
+  // WS-LG: this phone's device id, so the league ignores only THIS phone's own unsynced-score report (Round.tsx has
+  // just checked this phone's outbox); every other phone's report still blocks filing.
+  let dev = ""; try { dev = localStorage.getItem("gs:deviceId") || ""; } catch { /* */ }
+  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}) });
   const send = () => fetch(`/api/league/${code}/submit`, { method: "POST", headers: lhead(l), body });
   try {
     // One automatic retry on a dropped connection, with the SAME idempotency key (never double-files).
     const r = await send().catch(() => send());
     const d: any = await r.json().catch(() => ({}));
     if (!d.ok) return { ok: false, matched: 0, message: d.message || (r.status === 403 ? "Rejoin this league to submit rounds." : "Couldn't submit. Try again.") };
-    return { ok: true, matched: d.matched, message: submitMessage(d) };
+    return { ok: true, matched: d.matched, message: submitMessage(d), partial: !!d.notReady?.length };
   } catch { return { ok: false, matched: 0, message: "Couldn't submit. Try again." }; }
 }
 // Back-compat shape for older call sites: returns matched count, or -1 on failure. Client totals are ignored.

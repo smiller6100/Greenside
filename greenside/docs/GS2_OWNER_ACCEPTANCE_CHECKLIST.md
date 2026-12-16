@@ -4,11 +4,13 @@ One consolidated physical-acceptance (PA) pass for the owner, grouped by journey
 iPhone** (Safari and the installed PWA). Physical acceptance is required for final completion but is not an
 app-wide development blocker — new work continues in parallel.
 
-- **Build under test (LIVE):** `fcf7044` — served assets `index-C0Dzo8sL.css` / `index-BqzHErlV.js`.
-  Confirm before testing: open the app, hard-refresh (pull down) once so the latest build loads.
-- **Scope of this build:** GS2 theme + logo + shared-component navigation + responsive + keyboard a11y +
-  GSS→GS2 branding + GPS/satellite + account/history/stats/handicap **display**. It does **not** include the
-  handicap starting-index integrity work (in review, not deployed) — those tests come in a later checklist.
+- **Build under test (LIVE):** production `0c42f26` (Actions run 49841288988; rollback target `6031c64`; see
+  `docs/GS2_DEPLOY_ROLLBACK.md`). Confirm before testing: open the app, hard-refresh (pull down) once so the latest
+  build loads. (Reconciled 2026-12-16 by WS-LG: this line previously named `fcf7044`, the build Journeys A–F were
+  first written for.)
+- **Scope:** Journeys A–L are all in production `0c42f26` (A–F since `fcf7044` / `94b20ed`, which also added the
+  handicap starting-index integrity work; G since `66f18bb`; H–L since `02dd0e4` / `6031c64`; OWNER-4 fixes in
+  `0c42f26`). Journey M is on dev only and is **not deployed**.
 - **How to record:** mark **P** (pass) or **F** (fail) in the Result column; add a note on any F.
 
 ---
@@ -72,7 +74,7 @@ app-wide development blocker — new work continues in parallel.
 - Historical scorecard entry + course association and the full account subpage split are **not in this
   build** (in review, not deployed).
 
-## Journey G — Owner UX requirements from iPhone testing (BUILT on `claude/cool-gates-flb7v7`, NOT deployed)
+## Journey G — Owner UX requirements from iPhone testing (DEPLOYED since `66f18bb`; in production `0c42f26`)
 These need a preview/deploy authorization before they can be tested on the phone. Mark P/F when available.
 | # | Screen / path | Action | Expected | Req | Result |
 |---|---------------|--------|----------|-----|--------|
@@ -113,14 +115,14 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] H4 At the real Cup course, Hole 8: re-pick the course for an unlocked session; the card shows the intended tee's yardage and tee name; note where the map's tee marker sits and whether the "Card vs map" note appears.
 - [ ] H5 With GPS on, distances switch to "From you" and the next-hole suggestion appears walking to the next tee.
 
-## Journey I — Ryder Cup hub, journey and commissioner (WS-B; BUILT, NOT deployed)
+## Journey I — Ryder Cup hub, journey and commissioner (WS-B; DEPLOYED `02dd0e4`; in production `0c42f26`)
 - [ ] I1 Open a Cup you play in: at a glance — your team, your match, opponent, status and one Resume/Start button. Tap it, play a hole, go back: the hub reflects it.
 - [ ] I2 Board readability in sun (Daylight) and on a dark Signature screen: team panels clearly distinct; confirmed vs projected points obvious.
 - [ ] I3 Win a match / clinch the Cup: the celebration appears once and feels fun, not noisy; Battery Saver shows none.
 - [ ] I4 As commissioner from a blank Cup: follow the next-step card through setup without hunting; start a session; correct a score after finalize (reason required) and see it in the audit trail.
 - [ ] I5 Security spot-check: on a second phone you can watch but cannot take an account golfer's seat; a guest who lost their phone gets back in only via your recovery link.
 
-## Journey J — Tournaments T0/T1 (WS-C; BUILT, NOT deployed; test-env only)
+## Journey J — Tournaments T0/T1 (WS-C; DEPLOYED `02dd0e4`; test-env only)
 - [ ] J1 Organizer on a phone: Tournaments → New tournament → three decisions → Publish. Check the defaults (Net, 100%, card-off, foursomes 10 min apart).
 - [ ] J2 Register as an account golfer and as a guest; check the guest wording.
 - [ ] J3 Draw groups, check golfers in, start. Confirm that start is the moment rules and handicaps lock.
@@ -129,7 +131,7 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] J6 Finalize with an open card ("Record No card and finalize"); the round appears once in History.
 - [ ] J7 Accept the storage choice (tournament record in its round's GolfRound object, indexed in Organization).
 
-## Journey K — League integrity and match play (WS-D; BUILT, NOT deployed)
+## Journey K — League integrity and match play (WS-D; DEPLOYED `02dd0e4` / `6031c64`)
 - [ ] K1 Admin: Roster → a golfer → Create invite link; scan the QR on a second phone → "Join as …". Joining with the league code and the same name on a third phone is refused.
 - [ ] K2 Score a foursome; one golfer submits → their own card counts; the others confirm "It's mine" on the league home.
 - [ ] K3 Admin: Awaiting confirmation → Confirm / Reject / Confirm all; Finalize is refused while cards wait; after finalize, Substitutes/Delete are gone; Reopen asks for a reason.
@@ -138,11 +140,40 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] K6 Match play season: set or auto-pair a week, file two cards → match status ("2 & 1") and points.
 - [ ] K7 "Est." / "Prov." handicap tags and the card caption (index + rating/slope) in all three appearances.
 
-## Journey L — Course intelligence and clubhouse TV (WS-F; BUILT, NOT deployed)
+## Journey L — Course intelligence and clubhouse TV (WS-F; DEPLOYED `02dd0e4`)
 - [ ] L1 Clubhouse TV via the display link on a real TV: only tracking number, hole, thru, pace and delay-hole notes; numbers stay the same as groups join and leave.
 - [ ] L2 Staff wording: "Confirmed" (measured), "Likely cause … confirm on course" (estimated), "Congestion … no single group is the cause", "Held up by … not the cause".
 - [ ] L3 Reports: coverage banner, median round, playing vs waiting, hole-by-hole, recurring bottlenecks, ranger effect — numbers make sense for a real outing.
 - [ ] L4 Accept random tracking numbers (not tee order) and the 36-hour reservation window.
+
+## Journey M — Review package 4 (BUILT on dev, NOT deployed)
+- [ ] M1 Cup four-ball on the iPhone: the top-right card is a 2×2 grid; each name is easy to tap with a thumb; the dock label says whose score you are entering.
+- [ ] M2 Put the phone in airplane mode mid-hole, enter a score and putts, close the editor, switch holes, reload the app, then reconnect: the score arrives once, and "On this device" turns to "Saved".
+- [ ] M3 Enter putts higher than strokes, or lower strokes below putts: the editor offers "Set putts to N" or "Clear putts", and nothing is lost.
+- [ ] M4 Fairway "Missed (side unknown)" is available; Stats → Off the tee shows hit / left / right / unknown with "n=… par 4/5 holes".
+- [ ] M5 Rotate the phone, pull the Safari toolbar up and down, open the keyboard in chat or a contest sheet: no dead band, nothing clipped, and the home bar doesn't cover the dock.
+- [ ] M6 Commissioner: Seats & devices → reset a guest's link → the new QR works on a second phone; the old phone is signed out; the old link is refused.
+- [ ] M7 Commissioner: create a Cup on one screen with "I'm playing too"; Balance by handicap; Pair the rest; finalize → setup locks.
+- [ ] M8 Tournament organizer (test env): template → shotgun start → each group opens on its own starting hole; waitlist; substitution asks for a reason.
+- [ ] M9 Tournament organizer: withdraw a golfer in round 2 → "change pending" then "confirmed at …"; that golfer can't post a score.
+- [ ] M10 League admin: deleting a week or replacing a card asks for a reason; Week history shows it.
+- [ ] M11 Ranger list: "Seen here" on a group; tags and legend read clearly; Reports never call estimates "measured".
+- [ ] M12 Course admin: Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee".
+- [ ] M13 History: tournament titles are readable in Signature; a league-linked everyday round appears once.
+
+## Journey N — Review package 5 (BUILT on dev `f0fb8d3`, NOT deployed)
+- [ ] N1 Cup offline: airplane mode, enter three Cup scores, then reconnect from the Home screen without opening the Cup. A "changes not sent" line appears on Home and clears once the scores land.
+- [ ] N2 Cup account switch: queue a Cup score while offline, sign out and sign in as someone else, then reconnect. The score is held (listed, not sent) and never appears under the other account.
+- [ ] N3 Cup two phones: both phones edit the same hole at the same time. The later phone shows "changed on another device" with Try again / Discard. Nothing is silently overwritten.
+- [ ] N4 Putts vs strokes: enter 4 putts, then try to set strokes to 3. The editor offers "Set putts to 3 / Clear putts / Keep strokes", and nothing invalid is saved. Check in an everyday round and in the Cup.
+- [ ] N5 Stats: a hole flagged "unresolved" (dashed red cell) is left out of GIR/putting until fixed. Stats shows how many holes were left out.
+- [ ] N6 League filing: submit a card with a hole missing. The refusal names the golfer and hole; a commissioner can "File anyway" only with a reason.
+- [ ] N7 Tournament (test club): a commissioner correction interrupted (close the app mid-save) shows "Correction not finished … Finish now"; finishing makes one correction, not two.
+- [ ] N8 Tournament (test club): manual pairing board (swap / move / lock), shotgun Next wraps 18 → 1, match play bracket records a 5&4 result.
+- [ ] N9 Spectator link: open the spectator link on a second phone; names show as initials. Revoke the link; the page shows "no longer available".
+- [ ] N10 Live board: with several phones scoring, the leaderboard and the other phones update within about a second.
+- [ ] N11 Courses: two courses with the same name at one club show their own maps. Renaming a course keeps its map.
+- [ ] N12 Ryder Cup in Stats (needs `CUP_HISTORY=on`, off by default): singles/four-ball holes appear in Stats; foursomes/scramble appear in History only; handicap is unchanged.
 
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID

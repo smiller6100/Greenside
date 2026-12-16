@@ -35,6 +35,11 @@ import {
   playingHandicap, flightFor, computeBoards, boardHoles, teeTimeFor, roundStart, competitionsOf,
   computeAggregateBoards, computeAggregateBoard, applyCut, applyPlayoffs, playoffCandidates, cutText, courseHandicapWHS,
 } from "../src/lib/tournament.ts";
+// WS-C T3/T4 — administration + formats beside this engine (pairings, starts, substitutions, eligibility, skins, series)
+import { adminT3, viewT3, holesByFor, countedNumsFor, startHoleOf, groupStart, retime, applyRoundStarts, cutResult, seriesRowsOf } from "./tourPairings.ts";
+import { eligibilityProblem } from "../src/lib/tourFormats.ts";
+import { matchRoundGroups } from "./tourMatch.ts"; // WS-T5
+import { handleTourX } from "./tourShare.ts";     // WS-T5
 
 export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
 export interface TourEntry {
@@ -88,6 +93,7 @@ export interface Tour {
   playoffs: Playoff[];
   officialLog: { version: number; at: number; by: string; kind: string; reason?: string | null }[];
   shortRule: string[];
+  corrIds?: Record<string, { version: number; at: number }>;   // P0-TOUR: committed correction ids (idempotent replay)
 }
 
 const H = { "cache-control": "no-store" } as const;
@@ -101,8 +107,47 @@ export const childCode = (code: string, n: number) => `${code}R${n}`;
 
 // The scoring gate lives in ./tourGate.ts (dependency-free, statically imported by GolfRound).
 export { tourScoreGate } from "./tourGate.ts";
+import { tourLeaseMs } from "./tourGate.ts";
+import { svCorrection, svApplyCorrection } from "./scoreRules.ts"; // WS-SV
+
+// ---------------------------------------------------------------- Integrity 3: gate revocation protocol
+// A later round's scoring gate lives in ANOTHER object (its child GolfRound), so a parent change cannot be atomic
+// with it. The protocol (docs/review/integrity3/NOTES.md):
+//   1. INTENT FIRST. Every change to what a child may accept is staged as a projection with a strictly increasing
+//      version (`seq`, per round) and written to the parent's storage (`tourProj:<n>`) in the SAME atomic put as the
+//      tournament record and its audit rows — BEFORE any fan-out. An interrupted parent therefore either never
+//      made the change, or made it AND holds the undelivered intent.
+//   2. FAN-OUT + VERIFIED ACK. The parent pushes the exact stored projection. The child applies it only if its
+//      version is newer, and echoes the version it now holds; the parent records the ack only when the echo equals
+//      the version it sent. Until then the change is PENDING (shown to the organizer), not complete.
+//   3. RECOVERY. An undelivered intent is re-pushed at the start of every organizer action, on "sync", and by a
+//      backoff alarm in the parent object (no queues, no paid services).
+//   4. LEASES. A child's permissive projection is valid for at most TOUR_LEASE_MS after the parent issued it; a
+//      stale lease is re-verified with the parent (lock-free read of the durable intent) inside the child's write
+//      lock before a score is accepted. A missed revocation governs the child within one lease of the parent's
+//      commit — immediately once acknowledged.
+//   5. MONOTONIC, RESTRICTIVE-WINS. Older versions are ignored; a closed (complete/cancelled) child round reopens
+//      only on an explicit, audited parent rollback (`reopen`), never through a replay.
+const TERMINAL_ROUND = new Set(["complete", "cancelled"]);
+export interface ProjRecord { seq: number; p: any; reopen: boolean; at: number; ack: number; lastErr: string | null; tries: number; floor?: number; ackAt?: number | null }
+const projKey = (n: number) => `tourProj:${n}`;
+const MAX_RETRIES = 120;
+function retryBase(env: any): number { const v = Number(env?.TOUR_RETRY_MS); return env?.TEST_MODE === "1" && Number.isFinite(v) && v > 0 ? v : 2000; }
+// P0-TOUR — named crash points (TEST_MODE only): `__tourCrashAt` = "<point>" makes the action stop dead at that point
+// (between two durable writes), exactly as a process death there would. Consumed on use.
+export class InjectedCrash extends Error { constructor(public at: string) { super("injected-crash:" + at); } }
+export async function crashPoint(gr: any, at: string): Promise<void> {
+  if ((gr.env as any).TEST_MODE !== "1") return;
+  const v = await gr.ctx.storage.get("__tourCrashAt");
+  if (v === at) { await gr.ctx.storage.delete("__tourCrashAt"); throw new InjectedCrash(at); }
+}
+async function testFlag(gr: any, k: string): Promise<any> {
+  if ((gr.env as any).TEST_MODE !== "1") return null;
+  const v = await gr.ctx.storage.get(k); if (v) await gr.ctx.storage.delete(k); return v ?? null;
+}
 
 type GR = any; // the GolfRound instance
+export class RoundUnreachable extends Error { n: number; constructor(n: number) { super("round-unreachable"); this.n = n; } }
 
 function auditInit(sql: SqlStorage) {
   sql.exec(`CREATE TABLE IF NOT EXISTS tour_audit (
@@ -154,7 +199,7 @@ const isEligible = (e: TourEntry) => !e.wait && e.status === "active" && !(e.cut
 const penaltyIn = (e: TourEntry, n: number) => e.penalties.filter((p) => (p.round || 1) === n).reduce((a, p) => a + p.strokes, 0);
 const penaltyTotal = (e: TourEntry) => e.penalties.reduce((a, p) => a + p.strokes, 0);
 
-function hcpFor(t: Tour, e: TourEntry): { courseHcp: number; playingHcp: number; flight: string | null } {
+export function hcpFor(t: Tour, e: TourEntry): { courseHcp: number; playingHcp: number; flight: string | null } {
   const fr = t.frozen?.players[e.pid];
   if (fr) return { courseHcp: fr.courseHcp, playingHcp: fr.playingHcp, flight: fr.flight };
   const cfg = t.cfg;
@@ -173,19 +218,21 @@ export function boardsOf(t: Tour, state: any, breakTies: boolean): Board[] {
   const holes = boardHoles(course).slice(0, r1?.count || undefined);
   const groupOf: Record<string, string | null> = {};
   for (const p of state?.players || []) groupOf[p.id] = p.group != null ? String(p.group) : null;
+  const hb = r1 ? holesByFor(t, r1, groupOf, state) : undefined;
   const entries = Object.values(t.entries).filter((e) => !e.wait).map((e) => {
     const h = hcpFor(t, e);
-    return { pid: e.pid, name: e.name, status: e.status, playingHcp: h.playingHcp, flight: h.flight, penalty: penaltyTotal(e), group: groupOf[e.pid] ?? null };
+    return { pid: e.pid, name: e.name, status: e.status, playingHcp: h.playingHcp, flight: h.flight, penalty: penaltyTotal(e), group: groupOf[e.pid] ?? null, holes: hb?.[e.pid], start: r1 ? startHoleOf(t, r1, e.pid, groupOf, state) : null };
   });
   const src = t.frozen || t.cfg;
   const boards = computeBoards({ holes, entries, scores: state?.scores || {}, format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
-  if (breakTies) for (const b of boards) { const po = (t.playoffs || []).find((p) => p.competition === b.competition && (p.flight ?? null) === b.flight); if (po) b.rows = applyPlayoffs(b.rows, po); }
+  if (breakTies) for (const b of boards) for (const po of (t.playoffs || []).filter((p) => p.competition === b.competition && (p.flight ?? null) === b.flight).sort((x, y) => (x.pos || 1) - (y.pos || 1))) b.rows = applyPlayoffs(b.rows, po);
   return boards;
 }
 
 export class TourEngine {
   gr: GR; storage: DurableObjectStorage; sql: SqlStorage; store: RegStore;
   pending: { at: number; actor: string | null; action: string; detail: string }[] = [];
+  projs = new Map<number, ProjRecord | null>(); dirty = new Set<number>(); staged = new Set<number>();
   constructor(gr: GR) {
     this.gr = gr; this.storage = gr.ctx.storage; this.sql = (this.storage as any).sql;
     this.store = new RegStore(this.storage); this.store.init(); auditInit(this.sql);
@@ -195,12 +242,38 @@ export class TourEngine {
   }
   async load(): Promise<Tour | null> { const t = await this.storage.get<Tour>("tour"); return t ? normalize(t) : null; }
   // Audit rows + the record in ONE synchronous block (no await between them) -> one implicit SQLite transaction.
+  // Staged projections (intent) are part of the SAME put, so a committed change always carries its intent.
   async save(t: Tour) {
     t.rev = (t.rev || 0) + 1;
     if (isPreStart(t.status)) roundsFromCfg(t);
+    // A pending intent arms the retry alarm in the SAME commit, so even a parent that dies right after this put
+    // (before any fan-out) re-delivers it.
+    const intents = [...this.dirty].some((n) => this.isPending(this.projs.get(n) || null));
+    const at = Date.now() + retryBase(this.gr.env);
+    const alarm = intents ? await this.storage.getAlarm() : null;
     for (const a of this.pending.splice(0)) this.sql.exec("INSERT INTO tour_audit (at, actor, action, detail) VALUES (?1,?2,?3,?4)", a.at, a.actor, a.action, a.detail);
-    await this.storage.put("tour", t);
+    const w = this.storage.put({ tour: t, ...this.takeDirty() });
+    if (intents && (alarm == null || alarm > at)) this.storage.setAlarm(at);
+    await w;
   }
+  takeDirty(): Record<string, ProjRecord> {
+    const out: Record<string, ProjRecord> = {};
+    for (const n of this.dirty) { const pr = this.projs.get(n); if (pr) out[projKey(n)] = pr; }
+    this.dirty.clear(); return out;
+  }
+  // Projection-only durable write (no record change): ack bookkeeping, or a close intent staged before the record
+  // commits (settleCurrent).
+  async persistProjs() {
+    const intents = [...this.dirty].some((n) => this.isPending(this.projs.get(n) || null));
+    const w = this.takeDirty(); if (!Object.keys(w).length) return;
+    await this.storage.put(w);
+    if (intents) await scheduleTourRetry(this.gr, retryBase(this.gr.env));
+  }
+  async getProj(n: number): Promise<ProjRecord | null> {
+    if (!this.projs.has(n)) this.projs.set(n, (await this.storage.get<ProjRecord>(projKey(n))) || null);
+    return this.projs.get(n) || null;
+  }
+  isPending(pr: ProjRecord | null) { return !!pr && pr.ack < pr.seq; }
 
   // Mirror config/lifecycle/handicaps into the everyday round state (round 1) so the Round screen shows exactly
   // what the tournament computes. Handicaps follow the frozen basis once started.
@@ -309,7 +382,7 @@ export class TourEngine {
         const e = t.entries[p.id]; if (!e || e.status !== "active") continue;
         let target: string | null = null;
         for (let g = 1; g <= maxG; g++) if ((counts[String(g)] || 0) < t.cfg.groupSize) { target = String(g); break; }
-        if (!target) { maxG++; target = String(maxG); t.teeTimes[target] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, maxG); }
+        if (!target) { maxG++; target = String(maxG); const gs = groupStart(t, maxG, maxG, t.frozen?.course || t.cfg.course); t.teeTimes[target] = gs?.teeTime ?? teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, maxG); if (gs) { state.groupStarts = state.groupStarts || {}; state.groupStarts[target] = gs.label; } }
         p.group = target; counts[target] = (counts[target] || 0) + 1;
       }
     });
@@ -337,7 +410,7 @@ export class TourEngine {
     try {
       const res = await this.childStub(r).fetch("https://do/tour/child/" + seg, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d: any = await res.json().catch(() => ({}));
-      return res.ok ? d : { ok: false, error: d.error || "child-" + res.status };
+      return res.ok ? d : { ...d, ok: false, error: d.error || "child-" + res.status };   // WS-SV — keep structured detail
     } catch { return { ok: false, error: "child-unreachable" }; }
   }
   // What a child's gate + Round screen need. `status` may override the round's status (closing before the
@@ -355,20 +428,87 @@ export class TourEngine {
     }
     return { parent: t.code, n: r.n, rounds: t.rounds.length, name: t.cfg.name, status: status || r.status, tourStatus: t.status,
       holes: roundHoleNums(r, t), course: toStateCourse(r.course), courseName: r.course?.name || "", teeName: r.course?.teeName || null,
-      format: t.frozen?.format || t.cfg.format, checkin: t.cfg.checkin, entries, players, owners, teeTimes: r.teeTimes || {} };
+      format: t.frozen?.format || t.cfg.format, checkin: t.cfg.checkin, entries, players, owners, teeTimes: r.teeTimes || {}, groupStarts: (r as any).starts || {} };
   }
-  // Push a projection (monotonic seq: survives a lost save). Returns the child's cards as of the applied seq.
-  async project(t: Tour, r: TourRound, status?: RoundStatus): Promise<{ ok: boolean; scores?: any; error?: string }> {
-    if (r.n === 1) return { ok: true };
-    const seq = Math.max(r.seq + 1, Date.now());
+  // Stage a new version of round r's projection (intent). Not durable until save()/persistProjs().
+  async stage(t: Tour, r: TourRound, status?: RoundStatus, reopen = false): Promise<ProjRecord> {
+    const cur = await this.getProj(r.n);
+    const seq = Math.max(cur?.seq || 0, cur?.floor || 0, r.seq || 0) + 1;
+    const p = this.projection(t, r, status);
+    // An earlier CLOSE intent that the record never committed (interrupted completion/finalize) is rolled back
+    // explicitly: the record is the authority, and the rollback is audited.
+    if (!reopen && cur && TERMINAL_ROUND.has(String(cur.p?.status)) && !TERMINAL_ROUND.has(String(p.status))) {
+      reopen = true; this.audit("system", "round-close-rolled-back", { round: r.n, version: cur.seq });
+    }
+    const pr: ProjRecord = { seq, p, reopen, at: Date.now(), ack: cur?.ack ?? (r.ack || 0), lastErr: null, tries: 0, ...(cur?.floor ? { floor: cur.floor } : {}), ackAt: cur?.ackAt ?? null };
+    this.projs.set(r.n, pr); this.dirty.add(r.n); this.staged.add(r.n);
     r.seq = seq;
-    const d = await this.childCall(r, "project", { seq, p: this.projection(t, r, status) });
-    if (d.ok) { r.ack = Math.max(r.ack, seq); r.lastErr = null; return { ok: true, scores: d.scores || {} }; }
-    r.lastErr = d.error || "failed";
-    return { ok: false, error: r.lastErr || "failed" };
+    return pr;
+  }
+  // Push the STORED intent for round n and verify the echoed version. Never pushes an unpersisted projection.
+  async deliver(t: Tour, r: TourRound): Promise<{ ok: boolean; scores?: any; error?: string }> {
+    const pr = await this.getProj(r.n);
+    if (!pr) return { ok: true };
+    if (!this.isPending(pr)) return { ok: true };
+    const lost = await testFlag(this.gr, "__tourLoseAck");
+    const d = await this.childCall(r, "project", { seq: pr.seq, p: pr.p, reopen: pr.reopen, issuedAt: Date.now() });
+    pr.tries = (pr.tries || 0) + 1;
+    const echo = Number(d?.seq);
+    if (d.ok && echo === pr.seq && !lost) {
+      pr.ack = pr.seq; pr.ackAt = Date.now(); pr.lastErr = null; r.ack = pr.seq;
+      this.dirty.add(r.n);
+      return { ok: true, scores: d.scores || {} };
+    }
+    if (Number.isFinite(echo) && echo > pr.seq) {
+      // The child holds a NEWER version than our intent (only possible for a pre-protocol record). Re-version the
+      // same intent above it so it is applied; the record stays the authority.
+      pr.floor = echo; pr.seq = echo + 1; r.seq = pr.seq; pr.lastErr = "child-ahead";
+    } else pr.lastErr = lost ? "ack-lost" : (d.error || "failed");
+    this.dirty.add(r.n);
+    await scheduleTourRetry(this.gr, retryBase(this.gr.env));
+    return { ok: false, error: pr.lastErr || "failed" };
+  }
+  // Stage + persist + deliver one round (used where the CALLER is not about to save the record).
+  async project(t: Tour, r: TourRound, status?: RoundStatus, reopen = false): Promise<{ ok: boolean; scores?: any; error?: string }> {
+    if (r.n === 1) return { ok: true };
+    await this.stage(t, r, status, reopen);
+    await this.persistProjs();
+    await crashPoint(this.gr, "project-afterIntent");
+    const d = await this.deliver(t, r);
+    await crashPoint(this.gr, "project-afterDeliver");
+    await this.persistProjs();
+    return d;
   }
   async ensureProjections(t: Tour) {
-    for (const r of t.rounds) if (r.n > 1 && r.status !== "scheduled" && r.ack < r.seq) await this.project(t, r);
+    if (await this.reconcileOrphans(t)) await this.save(t);
+    for (const r of t.rounds) if (r.n > 1 && this.isPending(await this.getProj(r.n))) await this.deliver(t, r);
+    await this.persistProjs();
+  }
+  // P0-TOUR — an interrupted completion/finalize can leave a CLOSE intent (delivered or not) for a round the record
+  // still says is live. Callers run this only under the write lock and never inside a settle, so such an intent is
+  // always an orphan: stage the record's own projection over it (stage() marks it an audited reopen rollback). Run
+  // by the retry alarm too, so the round does not stay closed until the organizer's next action.
+  async reconcileOrphans(t: Tour): Promise<boolean> {
+    let changed = false;
+    for (const r of t.rounds) {
+      if (r.n === 1 || TERMINAL_ROUND.has(r.status) || r.status === "scheduled") continue;
+      const pr = await this.getProj(r.n);
+      if (pr && TERMINAL_ROUND.has(String(pr.p?.status))) { await this.stage(t, r); changed = true; }
+    }
+    return changed;
+  }
+  async pendingRounds(t: Tour): Promise<number[]> {
+    const out: number[] = [];
+    for (const r of t.rounds) if (r.n > 1 && this.isPending(await this.getProj(r.n))) out.push(r.n);
+    return out;
+  }
+  async gateView(t: Tour, r: TourRound) {
+    if (r.n === 1) return { seq: 0, ack: 0, pending: false, status: r.status, atomic: true };
+    const pr = await this.getProj(r.n);
+    if (!pr) return r.status === "scheduled" ? null : { seq: r.seq, ack: r.ack, pending: r.ack < r.seq, status: r.status, atomic: false };
+    const pending = this.isPending(pr);
+    return { seq: pr.seq, ack: pr.ack, pending, status: pr.p?.status, since: pr.at, ackAt: pr.ackAt ?? null, lastErr: pending ? pr.lastErr : null, tries: pr.tries || 0,
+      effectiveBy: pending ? pr.at + tourLeaseMs(this.gr.env) : null, atomic: false };
   }
   async roundScores(t: Tour, r: TourRound, ownState?: any): Promise<Record<string, Record<string, number>> | null> {
     if (r.n === 1) return (ownState || (await this.storage.get<any>("state")))?.scores || {};
@@ -376,17 +516,24 @@ export class TourEngine {
     const d = await this.childCall(r, "scores", {});
     return d.ok ? (d.scores || {}) : null;
   }
-  async allScores(t: Tour, ownState?: any): Promise<Record<number, Record<string, Record<string, number>>>> {
+  // Every round's authoritative cards. Anything AUTHORITATIVE (an official version, the cut, next-round pairings, a
+  // playoff check) reads them STRICTLY: an unreachable round throws (-> 503, nothing committed) instead of silently
+  // counting as an empty card. Read-only views degrade and say which rounds they could not read.
+  async allScores(t: Tour, ownState?: any, strict = true, missing?: number[]): Promise<Record<number, Record<string, Record<string, number>>>> {
     const out: Record<number, any> = {};
-    for (const r of t.rounds) out[r.n] = (await this.roundScores(t, r, ownState)) || {};
+    for (const r of t.rounds) {
+      const sc = await this.roundScores(t, r, ownState);
+      if (sc == null) { if (strict) throw new RoundUnreachable(r.n); missing?.push(r.n); }
+      out[r.n] = sc || {};
+    }
     return out;
   }
-  aggInput(t: Tour, scores: Record<number, any>, upTo?: number): AggRoundInput[] {
+  aggInput(t: Tour, scores: Record<number, any>, upTo?: number, groupOf1?: Record<string, string | null>, state?: any): AggRoundInput[] {
     return t.rounds.filter((r) => r.status !== "scheduled" && (upTo == null || r.n <= upTo)).map((r) => {
       const c = r.course || (r.n === 1 ? (t.frozen?.course || t.cfg.course) : null);
       const hcp: Record<string, number> = {}, penalty: Record<string, number> = {};
       for (const e of Object.values(t.entries)) { if (e.wait) continue; hcp[e.pid] = roundHcp(t, r, e).playingHcp; penalty[e.pid] = penaltyIn(e, r.n); }
-      return { n: r.n, status: r.status, holes: boardHoles(c).slice(0, r.count || undefined), scores: scores[r.n] || {}, hcp, penalty };
+      return { n: r.n, status: r.status, holes: boardHoles(c).slice(0, r.count || undefined), scores: scores[r.n] || {}, hcp, penalty, holesBy: r.count ? holesByFor(t, r, r.n === 1 ? (groupOf1 || {}) : {}, state) : undefined };
     });
   }
   aggEntries(t: Tour, groupOf: Record<string, string | null>) {
@@ -394,8 +541,8 @@ export class TourEngine {
   }
   aggBoards(t: Tour, scores: Record<number, any>, groupOf: Record<string, string | null>, breakTies: boolean, upTo?: number): AggBoard[] {
     const src = t.frozen || t.cfg;
-    const boards = computeAggregateBoards({ rounds: this.aggInput(t, scores, upTo), entries: this.aggEntries(t, groupOf), format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
-    if (breakTies) for (const b of boards) { const po = t.playoffs.find((p) => p.competition === b.competition && (p.flight ?? null) === b.flight); if (po) b.rows = applyPlayoffs(b.rows, po); }
+    const boards = computeAggregateBoards({ rounds: this.aggInput(t, scores, upTo, groupOf), entries: this.aggEntries(t, groupOf), format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
+    if (breakTies) for (const b of boards) for (const po of t.playoffs.filter((p) => p.competition === b.competition && (p.flight ?? null) === b.flight).sort((x, y) => (x.pos || 1) - (y.pos || 1))) b.rows = applyPlayoffs(b.rows, po);
     return boards;
   }
   // Field-wide board on the cut competition through round `upTo` (no card-off: ties at the line make it).
@@ -404,21 +551,21 @@ export class TourEngine {
   }
 
   // Unsettled = an eligible golfer whose authoritative card for round r is not complete (counted holes).
-  unsettledIn(t: Tour, r: TourRound, scores: Record<string, Record<string, number>>): { pid: string; name: string; missing: number[] }[] {
+  unsettledIn(t: Tour, r: TourRound, scores: Record<string, Record<string, number>>, groupOf?: Record<string, string | null>, state?: any): { pid: string; name: string; missing: number[] }[] {
     const nums = roundHoleNums(r, t);
     const out: { pid: string; name: string; missing: number[] }[] = [];
     for (const e of Object.values(t.entries)) {
       if (!isEligible(e)) continue;
       if (r.n > 1 && !(r.groups && e.pid in r.groups)) continue;
       const sc = scores?.[e.pid] || {};
-      const missing = nums.filter((n) => !(Number(sc[n]) >= 1));
+      const missing = countedNumsFor(t, r, e.pid, groupOf, state, nums).filter((n) => !(Number(sc[n]) >= 1));
       if (missing.length) out.push({ pid: e.pid, name: e.name, missing });
     }
     return out;
   }
   async unsettled(t: Tour): Promise<{ pid: string; name: string; missing: number[] }[]> {
-    const r = curRound(t); const sc = await this.roundScores(t, r);
-    return this.unsettledIn(t, r, sc || {});
+    const r = curRound(t); const sc = await this.roundScores(t, r); const st = await this.storage.get<any>("state");
+    return this.unsettledIn(t, r, sc || {}, await this.groupMap(t, st), st);
   }
 
   async officialize(t: Tour, actor: string, kind: string, reason?: string) {
@@ -440,14 +587,22 @@ export class TourEngine {
     if (r.status !== "live" && r.status !== "suspended") return { ok: true };
     let scores = await this.roundScores(t, r);
     if (scores == null) return { ok: false, res: J({ ok: false, error: "round-unreachable", round: r.n }, 503) };
-    let open = this.unsettledIn(t, r, scores);
+    const st0 = r.count ? await this.storage.get<any>("state") : null; const gm0 = r.count ? await this.groupMap(t, st0) : undefined;
+    let open = this.unsettledIn(t, r, scores, gm0, st0);
     if (open.length && !nc) return { ok: false, res: J({ ok: false, error: "unsettled", round: r.n, unsettled: open }, 409) };
     if (r.n > 1) {
+      // The close intent is durable before the push; the child closes and returns its final cards in ONE locked
+      // section. If the close is not acknowledged (unreachable, lost ack) or cards turn out open, the close is
+      // rolled back by a NEWER explicit reopen intent (the alarm delivers whichever is latest), so a failed
+      // completion can never leave the child closed while the record says the round is live.
       const p = await this.project(t, r, closeAs);
-      if (!p.ok) { await this.save(t); return { ok: false, res: J({ ok: false, error: "round-unreachable", round: r.n }, 503) }; }
+      const rollback = async (why: string) => { this.audit(actor, "round-close-rolled-back", { round: r.n, why }); await this.project(t, r, undefined, true); await this.save(t); };
+      if (!p.ok) { await rollback("unacknowledged"); return { ok: false, res: J({ ok: false, error: "round-unreachable", round: r.n }, 503) }; }
       scores = p.scores || {};
-      open = this.unsettledIn(t, r, scores);
-      if (open.length && !nc) { await this.project(t, r); await this.save(t); return { ok: false, res: J({ ok: false, error: "unsettled", round: r.n, unsettled: open }, 409) }; }
+      open = this.unsettledIn(t, r, scores, gm0, st0);
+      if (open.length && !nc) { await rollback("unsettled"); return { ok: false, res: J({ ok: false, error: "unsettled", round: r.n, unsettled: open }, 409) }; }
+      // TEST_MODE: the parent dies after the child closed but before the record commits (interrupted completion).
+      if (await testFlag(this.gr, "__tourCrashSettle")) return { ok: false, res: J({ ok: false, error: "injected-crash" }, 500) };
     }
     for (const u of open) { const e = t.entries[u.pid]; e.status = "nc"; e.reason = `Incomplete card at the close of round ${r.n}`; this.audit(actor, "no-card", { pid: u.pid, name: u.name, missing: u.missing, round: r.n }); }
     r.status = closeAs; r.completedAt = Date.now(); r.suspended = null;
@@ -521,11 +676,12 @@ export class TourEngine {
     for (const e of pubEntries) {
       if (!e.group || e.wait || e.status === "wd") continue;
       if (r.n > 1 && !isEligible(t.entries[e.pid])) continue;
-      const g = groups[e.group] || (groups[e.group] = { group: e.group, teeTime: teeTimes[e.group] ?? null, start: r.n === 1 ? (state?.groupStarts?.[e.group] || null) : String(r.course?.holeNums?.[0] || 1), players: [] });
+      const g = groups[e.group] || (groups[e.group] = { group: e.group, teeTime: teeTimes[e.group] ?? null, start: r.n === 1 ? (state?.groupStarts?.[e.group] || null) : ((r as any).starts?.[e.group] || String(r.course?.holeNums?.[0] || 1)), players: [] });
       g.players.push({ pid: e.pid, name: e.name, playingHcp: e.playingHcp, checkedIn: e.checkedIn });
     }
     const isMulti = multi(t);
-    const scores = isMulti ? await this.allScores(t, state) : { 1: state?.scores || {} };
+    const unreadable: number[] = [];
+    const scores = isMulti ? await this.allScores(t, state, false, unreadable) : { 1: state?.scores || {} };
     const live = boardsOf(t, state, false);
     let agg: AggBoard[] | null = null;
     if (isMulti) {
@@ -552,15 +708,16 @@ export class TourEngine {
       }
     }
     const counts = { entered: entries.filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status))).length, waitlist: entries.filter((e) => e.wait).length, checkedIn: entries.filter((e) => e.checkedIn && isEligible(e)).length };
+    const gates: Record<number, any> = {}; for (const x of t.rounds) gates[x.n] = await this.gateView(t, x);
     const rounds = t.rounds.map((x) => ({ n: x.n, code: x.code, status: x.status, startsAt: x.startsAt, startedAt: x.startedAt, completedAt: x.completedAt,
       course: x.course ? { name: x.course.name, teeName: x.course.teeName, holes: x.course.holeNums.length, par: (x.course.pars || []).reduce((a: number, b) => a + (Number(b) || 0), 0) } : null,
-      count: x.count, shortReason: x.shortReason || null, suspended: x.suspended, cancelled: x.cancelled || null, pending: x.n > 1 && x.status !== "scheduled" && x.ack < x.seq }));
+      count: x.count, shortReason: x.shortReason || null, suspended: x.suspended, cancelled: x.cancelled || null, pending: !!gates[x.n]?.pending, gate: gates[x.n] || null }));
     const meEntry = o.me || null;
     const view: any = {
       ok: true, code: t.code, env: t.env, status: t.status, rev: t.rev, cfg: t.cfg, regOpen: this.regOpen(t),
       frozen: t.frozen ? { at: t.frozen.at, method: t.frozen.method, allowance: t.frozen.allowance, maxHcp: t.frozen.maxHcp, format: t.frozen.format, tieBreak: t.frozen.tieBreak, flights: t.frozen.flights, course: t.frozen.course, rounds: t.frozen.rounds ?? t.rounds.length, cut: t.frozen.cut ?? null } : null,
       suspended: t.suspended, cancelled: t.cancelled, startedAt: t.startedAt,
-      rounds, cur: t.cur, multi: isMulti, agg, playoffs: t.playoffs, shortRule: t.shortRule, officialLog: t.officialLog,
+      rounds, cur: t.cur, multi: isMulti, agg, unreadable, playoffs: t.playoffs, shortRule: t.shortRule, officialLog: t.officialLog,
       cutRule: t.frozen?.cut ?? t.cfg.cut ?? null, cutText: (t.frozen?.cut ?? t.cfg.cut) ? cutText((t.frozen?.cut ?? t.cfg.cut)!) : null,
       counts, groups: Object.values(groups).sort((a, b) => Number(a.group) - Number(b.group)),
       boards: live, official: t.official,
@@ -573,11 +730,13 @@ export class TourEngine {
       const own = new Map(this.store.listOwnership().map((x) => [x.golferId, x]));
       view.roster = pubEntries.map((e) => ({ ...e, owner: own.get(t.entries[e.pid].gid)?.state || "open", thru: Object.keys(scores[r.n]?.[e.pid] || {}).length }));
       view.audit = auditList(this.sql, 200);
-      view.unsettled = isOfficial(t.status) || isPreStart(t.status) || !(r.status === "live" || r.status === "suspended") ? [] : this.unsettledIn(t, r, scores[r.n] || {});
+      view.pendingCorrections = (await pendingCorrections(this.gr, t)).map((x) => ({ correctionId: x.cid, pid: x.pid, name: t.entries[x.pid]?.name || "", round: x.round, hole: x.hole, to: x.to, at: x.at }));
+      view.unsettled = isOfficial(t.status) || isPreStart(t.status) || !(r.status === "live" || r.status === "suspended") ? [] : this.unsettledIn(t, r, scores[r.n] || {}, groupOf, state);
       // Playoff candidates on each board (tied for first on score, complete cards).
       const src = isMulti ? (t.official?.agg || agg || []) : (t.official?.boards || live);
       view.playoffCandidates = (src as any[]).map((b) => ({ competition: b.competition, flight: b.flight, pids: playoffCandidates(b.rows) })).filter((x) => x.pids.length > 1);
     }
+    viewT3(t, view, { state, scores, groupOf, staff: !!o.staff, boards: isMulti ? ((t.official?.agg || agg || []) as any[]) : (t.official?.boards || live) });
     return view;
   }
 }
@@ -591,39 +750,245 @@ function balancedGroups(pids: string[], size: number): Record<string, string> {
   return assign;
 }
 
+// ---------------------------------------------------------------- Integrity 3: child side of the protocol
+// Apply a parent projection inside the child's write lock. Monotonic: only a strictly newer version is applied; the
+// reply always ECHOES the version the child now holds (the parent acks only an exact echo). A closed round
+// (complete/cancelled) reopens only with the parent's explicit `reopen` (audited rollback), never via a replay.
+// The lease starts when the parent ISSUED the message (never later than now), so a delayed delivery cannot extend it.
+//
+// P0-TOUR — ATOMIC APPLY + APPLIED-VERSION MARKER. The projection ("tourChild", which now carries its full payload
+// `p`) and the round state it mirrors into (players, course, round status; marker `state.tourProjSeq`) are written in
+// ONE storage.put, so there is no point at which one is durable without the other. A child whose state still lags
+// its projection (a record written by the earlier two-step apply, interrupted between the two writes) is healed
+// before anything is acknowledged: a same-version redelivery re-applies the payload, and any delivery or
+// verification rebuilds the state from the stored payload. The reply is only ever sent after the put resolved.
+async function testOnce(storage: DurableObjectStorage, env: any, k: string): Promise<any> {
+  if (env?.TEST_MODE !== "1") return null;
+  const v = await storage.get(k); if (v) await storage.delete(k); return v ?? null;
+}
+function mirrorProjection(s: any, p: any, seq: number) {
+  s.tournament = true; s.outing = true; s.regManaged = true; s.teamMode = null;
+  s.tourStatus = p.tourStatus; s.tourRoundStatus = p.status; s.tourName = p.name; s.tourRound = p.n; s.tourRounds = p.rounds;
+  s.name = `${p.name} · Round ${p.n}`;
+  if (p.course) s.course = p.course; s.courseName = p.courseName; s.teeName = p.teeName;
+  s.formats = { net: p.format !== "gross", gross: p.format !== "net", stableford: false, chicago: false, skins: false };
+  s.handicapMode = p.format === "gross" ? "gross" : "perHole";
+  s.players = s.players || [];
+  for (const q of p.players || []) {
+    const ex = s.players.find((x: any) => x.id === q.id);
+    if (ex) Object.assign(ex, q); else s.players.push({ ...q });
+  }
+  s.groupTimes = { ...(p.teeTimes || {}) };
+  if (p.groupStarts) s.groupStarts = { ...p.groupStarts };
+  s.tourProjSeq = seq;
+}
+// One atomic write of projection + mirrored state. Runs under blockConcurrencyWhile (like mutateState) so no other
+// state writer interleaves between the read and the put.
+async function commitChildProjection(gr: GR, rec: any): Promise<any | null> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const run = async () => {
+    const s: any = await storage.get("state"); if (!s) return null;
+    mirrorProjection(s, rec.p, rec.seq);
+    const crash = await testOnce(storage, gr.env, "__tourCrashApply");
+    if (crash === "beforePut") return { crashed: true };
+    // TEST_MODE: reproduce the interruption the earlier two-step apply allowed (projection durable, state not).
+    if (crash === "legacyPartial") { await storage.put("tourChild", rec); return { crashed: true }; }
+    await storage.put({ tourChild: rec, state: s });
+    return { state: s };
+  };
+  const bcw = (gr.ctx as any).blockConcurrencyWhile;
+  return typeof bcw === "function" ? await bcw.call(gr.ctx, run) : await run();
+}
+export async function applyChildProjectionLocked(gr: GR, seq: number, p: any, reopen: boolean, issuedAt: number): Promise<any> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const st: any = await storage.get("state");
+  if (!st || !p || st.tourParent !== p.parent) return { ok: false, error: "not-a-child" };
+  const cur: any = await storage.get("tourChild");
+  const leaseAt = Math.min(Date.now(), Number(issuedAt) || Date.now());
+  const applied = Number(st.tourProjSeq);
+  const lags = (v: number) => !(Number.isFinite(applied) && applied >= v);
+  const apply = async (v: number, payload: any, lease: number, appliedAt: number) => {
+    const rec = { seq: v, parent: payload.parent, n: payload.n, status: payload.status, holes: payload.holes, checkin: payload.checkin, entries: payload.entries, owners: payload.owners, p: payload, leaseAt: lease, appliedAt };
+    const out = await commitChildProjection(gr, rec);
+    if (!out) return { ok: false, error: "not-a-child" };
+    if (out.crashed) return { ok: false, error: "injected-crash" };
+    gr.broadcast({ type: "state", state: out.state });
+    return { ok: true, seq: v, scores: out.state?.scores || {} };
+  };
+  if (cur && cur.seq > seq) {
+    // Older version: ignored. If our state lags the projection we hold, heal it from the stored payload first.
+    if (cur.p && lags(cur.seq)) { const h = await apply(cur.seq, cur.p, Number(cur.leaseAt) || 0, Date.now()); if (!h.ok) return h; return { ...h, dup: true }; }
+    return { ok: true, seq: cur.seq, dup: true, scores: st.scores || {} };
+  }
+  if (cur && cur.seq === seq) {
+    const lease = Math.max(leaseAt, Number(cur.leaseAt) || 0);
+    // Same version, state lags (interrupted earlier apply): re-apply before acknowledging.
+    if (lags(seq)) { const h = await apply(seq, cur.p || p, lease, Date.now()); return h.ok ? { ...h, dup: true, healed: true } : h; }
+    // Same version again (a retry, or the parent confirming it is still current): renew the lease.
+    if (lease > (Number(cur.leaseAt) || 0)) await storage.put("tourChild", { ...cur, leaseAt: lease });
+    return { ok: true, seq: cur.seq, dup: true, scores: st.scores || {} };
+  }
+  if (cur && TERMINAL_ROUND.has(String(cur.status)) && !TERMINAL_ROUND.has(String(p.status)) && !reopen) return { ok: false, error: "round-closed", seq: cur.seq };
+  return apply(seq, p, leaseAt, Date.now());
+}
+
+// Lease verification: called by the child's scoring gate WHILE IT HOLDS THE CHILD'S WRITE LOCK. Reads the parent's
+// durable intent (the parent answers lock-free), applies it if newer, and returns the child's current projection
+// with a renewed lease — or null when the parent cannot be reached (the gate then fails closed, transiently).
+// P0-TOUR: the renewed lease starts at the EARLIER of the moment this request was issued and the parent's issue
+// time, never at arrival; the gate refuses to grant on an answer that arrived after that lease ran out.
+export async function refreshChildFromParent(gr: GR): Promise<any | null> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const st: any = await storage.get("state");
+  if (!st?.tourParent) return null;
+  if ((gr.env as any).TEST_MODE === "1" && (await storage.get("__tourFailGate"))) return null;
+  const asked = Date.now();
+  let d: any;
+  try {
+    const res = await gr.env.GOLF_ROUND.get(gr.env.GOLF_ROUND.idFromName(String(st.tourParent))).fetch("https://do/tour/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: Number(st.tourRound) || 0, child: String(st.code || "") }) });
+    d = await res.json();
+  } catch { return null; }
+  // TEST_MODE: the verification answer is delayed in transit (arrives this many ms after it was asked).
+  const delay = Number(await testOnce(storage, gr.env, "__tourGateDelay")) || 0;
+  if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+  if (!d?.ok || !d.p) return null;
+  const issued = Math.min(asked, Number(d.issuedAt) || asked);
+  const out = await applyChildProjectionLocked(gr, Number(d.seq) || 0, d.p, !!d.reopen, issued);
+  if (!out.ok) return null;
+  const c: any = await storage.get("tourChild");
+  // The child holds a NEWER version than the parent's intent (not possible under this protocol): don't trust it.
+  if (!c || c.seq !== Number(d.seq)) return null;
+  return c;
+}
+
+// Parent: arm the shared alarm no later than `delay` from now (the position sweep may already have one).
+export async function scheduleTourRetry(gr: GR, delay: number) {
+  try {
+    const storage: DurableObjectStorage = gr.ctx.storage;
+    const at = Date.now() + delay; const cur = await storage.getAlarm();
+    if (cur == null || cur > at) await storage.setAlarm(at);
+  } catch { /* the next organizer action / sync retries */ }
+}
+// Parent alarm: re-deliver every unacknowledged intent under the write lock. Returns the next retry delay (ms), or
+// null when nothing is pending (or retries are exhausted: the organizer's next action or "Retry now" resumes them).
+export async function retryTourDeliveries(gr: GR): Promise<number | null> {
+  return gr.withWriteLock(async () => {
+    const eng = new TourEngine(gr);
+    const t = await eng.load(); if (!t) return null;
+    if (await eng.reconcileOrphans(t)) await eng.save(t);
+    let maxTries = 0, any = false;
+    for (const r of t.rounds) {
+      if (r.n === 1) continue;
+      const pr = await eng.getProj(r.n); if (!eng.isPending(pr)) continue;
+      if ((pr!.tries || 0) >= MAX_RETRIES) continue;
+      const d = await eng.deliver(t, r);
+      if (!d.ok) { any = true; maxTries = Math.max(maxTries, pr!.tries || 0); }
+    }
+    await eng.persistProjs();
+    if (!any) return null;
+    return Math.min(60000, retryBase(gr.env) * 2 ** Math.min(5, Math.max(0, maxTries - 1)));
+  });
+}
+
+// ---------------------------------------------------------------- P0-TOUR: recoverable commissioner corrections
+// A finalized score correction touches up to two objects (the round's card, the parent's record + audit), so it is
+// made recoverable with an idempotent CORRECTION ID chosen by the organizer's device and reused on every retry:
+//   1. INTENT. The parent stores `tourCorr:<id>` (who, what, reason) before touching any card. Shown to the
+//      organizer as pending ("Finish correction") until step 3 commits.
+//   2. CARD. The card cell and a marker `tourCorrCard:<id>` holding the value it replaced are written in ONE put
+//      (in this object for round 1, in the child for later rounds). A repeat with the same id finds the marker and
+//      returns the ORIGINAL before-value without writing again, so the audit's "from" survives any number of retries.
+//   3. RECORD. The new official version, the audit row (same synchronous block = one transaction) and
+//      `corrIds[id]` are committed by one save(). A repeat after this point is answered as a replay: no second
+//      version, no second audit row.
+// An interruption anywhere leaves either nothing, or an intent (+ maybe the card) that the same id, or "Retry now"
+// (sync), rolls forward to exactly one audited version.
+const cleanCid = (v: any) => { const x = String(v ?? "").trim(); return /^[A-Za-z0-9_-]{6,64}$/.test(x) ? x : ""; };
+const corrKey = (cid: string) => `tourCorr:${cid}`;
+const MAX_CORR_IDS = 300;
+export interface CorrIntent { cid: string; pid: string; round: number; hole: number; to: number | null; putts?: number | null /* WS-SV: undefined = keep */; reason: string; actor: string; at: number }
+async function correctCardLocked(gr: GR, pid: string, hole: number, strokes: number | null, cid: string, putts?: number | null): Promise<{ ok: boolean; prev?: any; prevPutts?: any; dup?: boolean; error?: string; strokes?: any; putts?: any }> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const mk = cid ? `tourCorrCard:${cid}` : "";
+  if (mk) {
+    const m: any = await storage.get(mk);
+    if (m) {
+      if (m.pid !== pid || m.hole !== hole || (m.to ?? null) !== strokes || m.putts !== putts) return { ok: false, error: "correction-id-reused" };
+      return { ok: true, prev: m.prev ?? null, prevPutts: m.prevPutts ?? null, dup: true };
+    }
+  }
+  const st0 = await storage.get<any>("state");
+  const prev = st0?.scores?.[pid]?.[hole] ?? null;
+  const prevPutts = st0?.stats?.[pid]?.[hole]?.putts ?? null;
+  const bad = svCorrection(st0, pid, hole, strokes, putts);   // WS-SV — strokes below putts refused (structured), nothing written
+  if (bad) return { ok: false, ...bad };
+  const extra = mk ? { [mk]: { pid, hole, prev, prevPutts, to: strokes, ...(putts !== undefined ? { putts } : {}), at: Date.now() } } : undefined;
+  const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; svApplyCorrection(st, pid, hole, putts); }, true, extra);
+  if (!s1) return { ok: false, error: "write-failed" };
+  gr.broadcast({ type: "state", state: s1 });
+  return { ok: true, prev, prevPutts };
+}
+async function pendingCorrections(gr: GR, t: Tour): Promise<CorrIntent[]> {
+  const done = (t as any).corrIds || {};
+  const out: CorrIntent[] = [];
+  const m = await gr.ctx.storage.list({ prefix: "tourCorr:" }) as Map<string, CorrIntent>;
+  for (const [k, it] of m) { if (done[it?.cid]) await gr.ctx.storage.delete(k); else if (it) out.push(it); }
+  return out.sort((a, b) => a.at - b.at);
+}
+// Steps 2 + (in memory) 3 for one intent. The caller's save() commits the record. Returns a refusal or null.
+async function rollForwardCorrection(gr: GR, eng: TourEngine, t: Tour, it: CorrIntent, by: string): Promise<Response | null> {
+  if (!isOfficial(t.status)) return J({ ok: false, error: "not-final" }, 409);
+  const e = t.entries[it.pid]; const x = t.rounds[it.round - 1];
+  if (!e || !x) return J({ ok: false, error: "no-entry" }, 404);
+  if (multi(t)) await eng.allScores(t); // the new official version reads every round: check BEFORE writing the card
+  let prev: any = null; let prevPutts: any = null;
+  const svRefuse = async (r: any) => { await gr.ctx.storage.delete(corrKey(it.cid)); return J({ ok: false, error: r.error, strokes: r.strokes, putts: r.putts, round: x.n }, 409); };   // WS-SV — nothing written: drop the intent
+  if (x.n === 1) {
+    const c = await correctCardLocked(gr, it.pid, it.hole, it.to, it.cid, it.putts);
+    if (!c.ok && c.error === "strokes-below-putts") return svRefuse(c);
+    if (!c.ok) return J({ ok: false, error: c.error || "write-failed" }, c.error === "correction-id-reused" ? 409 : 503);
+    prev = c.prev ?? null; prevPutts = c.prevPutts ?? null;
+  } else {
+    const d = await eng.childCall(x, "correct", { pid: it.pid, hole: it.hole, strokes: it.to, cid: it.cid, ...(it.putts !== undefined ? { putts: it.putts } : {}) });
+    if (!d.ok && d.error === "strokes-below-putts") return svRefuse(d);
+    if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable", round: x.n }, d.error === "correction-id-reused" ? 409 : 503);
+    prev = d.prev ?? null; prevPutts = d.prevPutts ?? null;
+  }
+  await crashPoint(gr, "corr-afterCard");
+  t.status = "corrected";
+  await eng.officialize(t, it.actor, "correction", it.reason);
+  const version = t.official!.version;
+  eng.audit(it.actor, "correction", { what: "score", reason: it.reason, version, pid: it.pid, name: e.name, round: x.n, hole: it.hole, from: prev, to: it.to, ...(it.putts !== undefined ? { puttsFrom: prevPutts, puttsTo: it.putts } : {}), correctionId: it.cid, ...(by && by !== it.actor ? { completedBy: by } : {}) });
+  const ids: Record<string, { version: number; at: number }> = (t as any).corrIds || ((t as any).corrIds = {});
+  ids[it.cid] = { version, at: Date.now() };
+  const keys = Object.keys(ids); if (keys.length > MAX_CORR_IDS) for (const k of keys.sort((a, b) => ids[a].at - ids[b].at).slice(0, keys.length - MAX_CORR_IDS)) delete ids[k];
+  return null;
+}
+
 // ---------------------------------------------------------------- CHILD round object (/tour/child/*)
 // Reached only from the parent tournament's object (the Worker never routes here). The child keeps that round's
 // authoritative cards + the projection its gate reads.
 async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
   const storage: DurableObjectStorage = gr.ctx.storage;
-  if (seg === "scores") { const st: any = await storage.get("state"); return J({ ok: true, scores: st?.scores || {} }); }
+  if (seg === "scores") {
+    if ((gr.env as any).TEST_MODE === "1" && (await storage.get("__tourFailScores"))) return J({ ok: false, error: "injected" }, 503);
+    const st: any = await storage.get("state"); return J({ ok: true, scores: st?.scores || {} });
+  }
   if (seg === "state") { const st: any = await storage.get("state"); return J({ ok: true, state: st ? { players: st.players, scores: st.scores, stats: st.stats, formats: st.formats, handicapMode: st.handicapMode } : null }); }
-  if (seg === "__fail" && (gr.env as any).TEST_MODE === "1") { await storage.put("__tourFailProject", !!b.on); return J({ ok: true }); }
+  if (seg === "__fail" && (gr.env as any).TEST_MODE === "1") {
+    // mode "before": refuse the push (network failure on fan-out); "after": apply it, then fail the response (lost
+    // ack). gate: the parent cannot be reached for lease verification.
+    await storage.put("__tourFailProject", b.on ? (b.mode === "after" ? "after" : "before") : false);
+    if (b.gate !== undefined) await storage.put("__tourFailGate", !!b.gate);
+    return J({ ok: true });
+  }
   if (seg === "project") {
-    if ((gr.env as any).TEST_MODE === "1" && (await storage.get("__tourFailProject"))) return J({ ok: false, error: "injected" }, 503);
-    const p = b.p || {}; const seq = Number(b.seq) || 0;
+    const fail = (gr.env as any).TEST_MODE === "1" ? await storage.get("__tourFailProject") : false;
+    if (fail === "before" || fail === true) return J({ ok: false, error: "injected" }, 503);
     return gr.withWriteLock(async () => {
-      const st: any = await storage.get("state");
-      if (!st || st.tourParent !== p.parent) return J({ ok: false, error: "not-a-child" }, 409);
-      const cur: any = await storage.get("tourChild");
-      if (cur && cur.seq >= seq) return J({ ok: true, seq: cur.seq, dup: true, scores: st.scores || {} }); // idempotent / stale
-      await storage.put("tourChild", { seq, parent: p.parent, n: p.n, status: p.status, holes: p.holes, checkin: p.checkin, entries: p.entries, owners: p.owners });
-      const res = await gr.mutateState((s: any) => {
-        s.tournament = true; s.outing = true; s.regManaged = true; s.teamMode = null;
-        s.tourStatus = p.tourStatus; s.tourRoundStatus = p.status; s.tourName = p.name; s.tourRound = p.n; s.tourRounds = p.rounds;
-        s.name = `${p.name} · Round ${p.n}`;
-        if (p.course) s.course = p.course; s.courseName = p.courseName; s.teeName = p.teeName;
-        s.formats = { net: p.format !== "gross", gross: p.format !== "net", stableford: false, chicago: false, skins: false };
-        s.handicapMode = p.format === "gross" ? "gross" : "perHole";
-        s.players = s.players || [];
-        for (const q of p.players || []) {
-          const ex = s.players.find((x: any) => x.id === q.id);
-          if (ex) Object.assign(ex, q); else s.players.push({ ...q });
-        }
-        s.groupTimes = { ...(p.teeTimes || {}) };
-      });
-      if (res) gr.broadcast({ type: "state", state: res.state });
-      return J({ ok: true, seq, scores: res?.state?.scores || {} });
+      const out = await applyChildProjectionLocked(gr, Number(b.seq) || 0, b.p || {}, !!b.reopen, Number(b.issuedAt) || Date.now());
+      if (fail === "after") return J({ ok: false, error: "injected-after-apply" }, 503);
+      return J(out, out.ok ? 200 : 409);
     });
   }
   if (seg === "play") {
@@ -635,12 +1000,10 @@ async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
   }
   if (seg === "correct") {
     const pid = String(b.pid || ""), hole = Number(b.hole), strokes = b.strokes == null ? null : Number(b.strokes);
+    const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);   // WS-SV — optional
     return gr.withWriteLock(async () => {
-      const prev = (await storage.get<any>("state"))?.scores?.[pid]?.[hole] ?? null;
-      const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; }, true);
-      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
-      gr.broadcast({ type: "state", state: s1 });
-      return J({ ok: true, prev });
+      const out: any = await correctCardLocked(gr, pid, hole, strokes, cleanCid(b.cid), putts);
+      return J(out, out.ok ? 200 : (out.error === "correction-id-reused" || out.error === "strokes-below-putts") ? 409 : 503);
     });
   }
   return J({ ok: false, error: "bad-request" }, 400);
@@ -651,6 +1014,28 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
   const state = await gr.ctx.storage.get("state");
   const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
   if (seg.startsWith("child/")) return handleChild(gr, seg.slice(6), b);
+  // Integrity 3 — lease verification for a child round. LOCK-FREE on purpose (the caller holds the child's lock and
+  // this parent may be waiting on that lock): it reads only the durable intent, which is written before any fan-out.
+  if (seg === "gate" && request.method === "POST") {
+    const n = Number(b.n) || 0;
+    const t0: any = await gr.ctx.storage.get("tour");
+    if (!t0 || n < 2) return J({ ok: false, error: "not-a-tournament" }, 404);
+    const t = normalize(t0); const r = t.rounds[n - 1];
+    if (!r || String(b.child || "") !== r.code) return J({ ok: false, error: "not-a-child" }, 403);
+    const pr = await gr.ctx.storage.get<ProjRecord>(projKey(n));
+    if (pr) return J({ ok: true, seq: pr.seq, p: pr.p, reopen: pr.reopen, issuedAt: Date.now() });
+    if (r.status === "scheduled") return J({ ok: false, error: "not-started" }, 409);
+    // A record from before this protocol: answer with the record's own projection at its recorded version.
+    return J({ ok: true, seq: r.seq, p: new TourEngine(gr).projection(t, r), reopen: false, issuedAt: Date.now() });
+  }
+  if (seg === "__test" && (gr.env as any).TEST_MODE === "1") {
+    // Failure injection + raw reads for the integrity suites only (TEST_MODE; 404 otherwise).
+    if (b.set) for (const [k, v] of Object.entries(b.set)) { if (v === null) await gr.ctx.storage.delete(k); else await gr.ctx.storage.put(k, v); }
+    const out: any = {};
+    for (const k of (Array.isArray(b.get) ? b.get : [])) out[k] = (await gr.ctx.storage.get(String(k))) ?? null;
+    if (b.alarm) out.alarm = await gr.ctx.storage.getAlarm();
+    return J({ ok: true, ...out });
+  }
   if (!state) return J({ ok: false, error: "not-found" }, 404);
   if (state.retired) return J({ ok: false, error: "retired" }, 410);
   const eng = new TourEngine(gr);
@@ -681,7 +1066,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
       const cfg = cleanConfig(b.cfg || {}, DEFAULT_CONFIG);
       const t: Tour = normalize({ v: 2, code: String(state.code || "").toUpperCase(), orgId: selfOrgId, env: selfEnv, status: "draft", cfg, createdAt: Date.now(), createdBy: String(b.actorId), rev: 0, entries: {}, teeTimes: {}, frozen: null, suspended: null, official: null, cancelled: null, startedAt: null } as any);
       eng.store.setConfig({ mode: "individual", capacity: cfg.capacity, waitlist: cfg.waitlist } as any);
-      eng.audit(String(b.actorId), "created", { name: cfg.name, rounds: cfg.rounds });
+      eng.audit(String(b.actorId), "created", { name: cfg.name, rounds: cfg.rounds, ...(b.from ? { from: String(b.from).slice(0, 12) } : {}) });
       await eng.save(t); await eng.syncState(t);
       return J({ ok: true, status: t.status });
     });
@@ -700,18 +1085,42 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
     return J(await eng.view(t, { me: await resolveMe(t), staff: !!b.staff }));
   }
+  if (seg === "series-rows") { const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404); return J(await seriesRowsOf(t)); }
   if (seg === "history" && request.method === "POST") {
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
     return J({ ok: true, records: await eng.historyRecords(t) });
   }
 
   // Finish a mutation: project the live child round (entries/check-in/handicaps may have changed), save, mirror.
+  // Integrity 3: the record, its audit rows and the staged child intent are committed in ONE put BEFORE any
+  // fan-out; then every round with an undelivered intent is pushed and the verified acks recorded. The response
+  // says which rounds confirmed and which are still pending (the UI shows the difference).
   const finish = async (t: Tour, extra: any = {}) => {
     const r = curRound(t);
-    if (r.n > 1 && r.status !== "scheduled") await eng.project(t, r);
-    await eng.save(t); await eng.syncState(t);
-    return J({ ok: true, status: t.status, rev: t.rev, ...extra });
+    if (r.n > 1 && r.status !== "scheduled") {
+      const cur = await eng.getProj(r.n);
+      if (JSON.stringify(cur?.p) !== JSON.stringify(eng.projection(t, r))) await eng.stage(t, r);
+    }
+    const crash = await testFlag(gr, "__tourCrash");
+    if (crash === "beforeIntent") return J({ ok: false, error: "injected-crash" }, 500);
+    await eng.save(t);
+    if (crash === "afterIntent") return J({ ok: false, error: "injected-crash" }, 500);
+    return J({ ok: true, status: t.status, rev: t.rev, gate: await fanOut(t), ...extra });
   };
+  const fanOut = async (t: Tour) => {
+    const confirmed: number[] = [];
+    for (const x of t.rounds) {
+      if (x.n === 1 || !eng.isPending(await eng.getProj(x.n))) continue;
+      const d = await eng.deliver(t, x); if (d.ok) confirmed.push(x.n);
+    }
+    await crashPoint(gr, "fanout-afterDeliver");
+    await eng.persistProjs();
+    await crashPoint(gr, "fanout-beforeMirror");
+    await eng.syncState(t);
+    return { confirmed, pending: await eng.pendingRounds(t) };
+  };
+
+  if (seg.startsWith("x/")) return handleTourX(gr, eng, seg.slice(2), b, { locked, finish, resolveMe }); // WS-T5 — spectator, display, consent, series pass
 
   if (seg === "register" && request.method === "POST") {
     return locked(async () => {
@@ -722,6 +1131,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
       if (!acct && !t.cfg.guests) return J({ ok: false, error: "account-required" }, 403);
       if (acct) { const mine = eng.entryByAccount(t, acct); if (mine) return J({ ok: true, already: true, pid: mine.pid, wait: mine.wait }); }
       if (!eng.regOpen(t)) return J({ ok: false, error: t.status === "registration" ? "registration-closed" : `tournament-${t.status}` }, 409);
+      const elig = eligibilityProblem(t.cfg.eligibility, cleanIndex(b.hcpIndex)); if (elig) return J({ ok: false, error: elig }, 403);
       const opKey = acct ? "acct:" + acct : "guest:" + String(b.opId || guestToken).slice(0, 80);
       const src: HcpSource = acct && b.hcpSource === "gs2" ? "gs2" : "self";
       const r = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), hcpSource: src, accountId: acct || null, kind: acct ? "account" : "guest", opKey, guestToken: acct ? undefined : guestToken, actor: acct || "guest" });
@@ -788,7 +1198,13 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     const deny = await requireStaff(action === "checkin" ? "runBoard" : "manageEvents"); if (deny) return deny;
     return locked(async () => {
       const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
-      return adminAction(gr, eng, t, b, action, finish);
+      try { return await adminAction(gr, eng, t, b, action, finish); }
+      catch (e) {
+        // Nothing was committed: the record is only written by save(), which an unreachable read precedes.
+        if (e instanceof RoundUnreachable) { eng.pending.length = 0; return J({ ok: false, error: "round-unreachable", round: e.n }, 503); }
+        if (e instanceof InjectedCrash) { eng.pending.length = 0; return J({ ok: false, error: "injected-crash", at: e.at }, 500); }
+        throw e;
+      }
     });
   }
 
@@ -811,16 +1227,26 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
   // Recoverable coordination: re-deliver any projection a child has not acknowledged yet.
   await eng.ensureProjections(t);
 
-  if (action === "sync") { await eng.save(t); return J({ ok: true, pending: t.rounds.filter((x) => x.n > 1 && x.status !== "scheduled" && x.ack < x.seq).map((x) => x.n) }); }
+  { const t3 = await adminT3(gr, eng, t, b, action, finish); if (t3) return t3; }
+  // "Retry now": re-deliver (done above), reconcile the live round's projection with the record (e.g. a close that an
+  // interrupted completion left behind is rolled back, audited), and report what is still pending.
+  if (action === "sync") {
+    // P0-TOUR — "Retry now" also finishes any correction an interruption left half-done (same id, so exactly once).
+    const corr = await pendingCorrections(gr, t);
+    for (const it of corr) { const refused = await rollForwardCorrection(gr, eng, t, it, actor); if (refused) return refused; }
+    const res = await finish(t); const d: any = await res.json();
+    if (res.ok) for (const it of corr) await gr.ctx.storage.delete(corrKey(it.cid));
+    return J({ ...d, pending: d.gate?.pending || [], ...(corr.length ? { corrected: corr.map((x) => x.cid) } : {}) }, res.status);
+  }
   if (action === "__failChild" && (gr.env as any).TEST_MODE === "1") {
     const x = t.rounds[Number(b.n) - 1]; if (!x || x.n < 2) return J({ ok: false, error: "bad-round" }, 400);
-    await eng.childCall(x, "__fail", { on: !!b.on }); return J({ ok: true });
+    await eng.childCall(x, "__fail", { on: !!b.on, mode: b.mode, gate: b.gate }); return J({ ok: true });
   }
 
   if (action === "config") {
     const patch = b.patch && typeof b.patch === "object" ? b.patch : {};
     if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-    const INTEGRITY = ["course", "format", "allowance", "maxHcp", "flights", "tieBreak", "rounds", "cut"];
+    const INTEGRITY = ["course", "format", "allowance", "maxHcp", "flights", "tieBreak", "rounds", "cut", "start", "skins", "prizePlaces"];
     if (!isPreStart(t.status)) {
       if (Object.keys(patch).some((k) => INTEGRITY.includes(k))) return J({ ok: false, error: "rules-frozen" }, 409);
       // Later rounds: dates of rounds not yet started may move; their course/tee is frozen at the start.
@@ -837,7 +1263,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       if (!rr.ok) { t.cfg = before; return J({ ok: false, error: "capacity-below-field" }, 409); }
       await eng.promoteWaitlist(t, actor);
     }
-    if (("startsAt" in patch || "teeInterval" in patch) && isPreStart(t.status)) for (const g of Object.keys(t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
+    if (("startsAt" in patch || "teeInterval" in patch || "start" in patch || "course" in patch) && isPreStart(t.status)) await retime(eng, t);
     if ("laterRounds" in patch) for (const x of t.rounds) if (x.n > 1 && x.status === "scheduled") x.startsAt = roundStart(t.cfg, x.n);
     eng.audit(actor, "config", { fields: Object.keys(patch) });
     return done();
@@ -882,7 +1308,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (a === "cancel") {
       if (!reason) return needReason();
       t.status = "cancelled"; t.cancelled = { at: Date.now(), by: actor, reason };
-      for (const x of t.rounds) if (x.status === "live" || x.status === "suspended") { x.status = "cancelled"; x.cancelled = t.cancelled; if (x.n > 1) await eng.project(t, x); }
+      for (const x of t.rounds) if (x.status === "live" || x.status === "suspended") { x.status = "cancelled"; x.cancelled = t.cancelled; if (x.n > 1) await eng.stage(t, x); }
       eng.audit(actor, "cancelled", { reason });
       return done();
     }
@@ -893,6 +1319,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       const shorten = b.shorten === true;
       if (multi(t) && t.cur < last && !shorten) return J({ ok: false, error: "rounds-remaining", round: t.cur, rounds: last }, 409);
       if (shorten && !reason) return needReason();
+      if (multi(t)) await eng.allScores(t); // every round readable BEFORE anything closes (strict: throws -> 503)
       const s = await eng.settleCurrent(t, actor, b.ncIncomplete === true, "complete");
       if (!s.ok) return s.res;
       if (shorten && multi(t)) {
@@ -917,6 +1344,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!multi(t) || t.cur >= t.rounds.length) return J({ ok: false, error: "use-finalize" }, 409);
     if (!(r.status === "live" || r.status === "suspended")) return J({ ok: false, error: "round-not-live", round: r.n }, 409);
     if (!(t.status === "in_progress" || t.status === "resumed" || t.status === "suspended")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    await eng.allScores(t); // strict pre-read: the cut and the positions need every round's cards
     const s = await eng.settleCurrent(t, actor, b.ncIncomplete === true, "complete");
     if (!s.ok) return s.res;
     if (t.status === "suspended") { t.status = "in_progress"; t.suspended = null; }
@@ -929,10 +1357,10 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     eng.audit(actor, "round-complete", { round: r.n });
     const cut = t.frozen?.cut;
     if (cut && cut.after === r.n) {
-      const res = applyCut(eng.cutBoard(t, scores, r.n, cut.competition), cut);
+      const res = cutResult(eng, t, scores, r.n, cut);
       let made = 0, missed = 0;
       for (const e of Object.values(t.entries)) { if (!isEligible(e)) continue; const ok = res.made.has(e.pid); e.cut = { after: r.n, made: ok }; if (ok) made++; else missed++; }
-      eng.audit(actor, "cut", { round: r.n, rule: cutText(cut), line: res.line, made, missed });
+      eng.audit(actor, "cut", { round: r.n, rule: cutText(cut), line: res.line, made, missed, ...(cut.perFlight ? { lines: res.lines } : {}) });
     }
     return done({ round: r.n });
   }
@@ -950,12 +1378,12 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     const scores = await eng.allScores(t, state);
     const comp = competitionsOf((t.frozen || t.cfg).format)[0];
     const order = computeAggregateBoard({ rounds: eng.aggInput(t, scores), entries: eng.aggEntries(t, {}), competition: comp, breakTies: false }).rows.filter((x) => eligible.some((e) => e.pid === x.pid)).map((x) => x.pid).reverse();
-    const groups = balancedGroups(order, t.cfg.groupSize);
+    const groups = matchRoundGroups(t, nx.n, scores) || balancedGroups(order, t.cfg.groupSize); // WS-T5: bracket pairings for match play
     const ng = Object.values(groups).reduce((m, g) => Math.max(m, Number(g)), 0);
     const first = nx.startsAt || roundStart(t.cfg, nx.n) || Date.now();
-    nx.teeTimes = {}; for (let g = 1; g <= ng; g++) nx.teeTimes[String(g)] = teeTimeFor(first, t.cfg.teeInterval, g);
     nx.groups = groups;
     nx.course = course ? JSON.parse(JSON.stringify(course)) : null;
+    applyRoundStarts(t, nx, ng, first);
     nx.hcp = {};
     for (const e of eligible) { const idx = t.frozen?.players[e.pid]?.hcpIndex ?? e.hcpIndex; nx.hcp[e.pid] = playingHandicap(idx, nx.course, t.frozen!.allowance, t.frozen!.maxHcp); }
     // Create (idempotently) the child round object; refuse a code already used by something else.
@@ -971,10 +1399,12 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     }
     for (const e of Object.values(t.entries)) e.checkedIn = false; // check-in is per round
     nx.status = "live"; nx.startedAt = Date.now(); t.cur = nx.n;
-    const p = await eng.project(t, nx);
-    eng.audit(actor, "round-started", { round: nx.n, field: eligible.length, groups: ng, course: nx.course?.name, tee: nx.course?.teeName, delivered: p.ok });
-    await eng.save(t); await eng.syncState(t);
-    return J({ ok: true, status: t.status, round: nx.n, code: nx.code, projection: p.ok ? "delivered" : "pending" });
+    const pr = await eng.stage(t, nx);
+    eng.audit(actor, "round-started", { round: nx.n, field: eligible.length, groups: ng, course: nx.course?.name, tee: nx.course?.teeName, version: pr.seq });
+    return finish(t, { round: nx.n, code: nx.code }).then(async (res) => {
+      const d: any = await res.clone().json().catch(() => ({}));
+      return d.ok ? J({ ...d, projection: (d.gate?.pending || []).includes(nx.n) ? "pending" : "delivered" }) : res;
+    });
   }
 
   if (action === "cancelRound") {
@@ -982,7 +1412,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!reason) return needReason();
     if (!(r.status === "live" || r.status === "suspended")) return J({ ok: false, error: "round-not-live", round: r.n }, 409);
     r.status = "cancelled"; r.cancelled = { at: Date.now(), by: actor, reason }; r.completedAt = Date.now(); r.suspended = null;
-    if (r.n > 1) await eng.project(t, r);
+    if (r.n > 1) await eng.stage(t, r);
     if (t.status === "suspended") { t.status = "in_progress"; t.suspended = null; }
     t.shortRule.push(`Round ${r.n} cancelled (${reason}); its scores do not count.`);
     const cut = t.frozen?.cut;
@@ -1010,26 +1440,31 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!reason && official) return needReason();
     const comp = b.competition === "gross" ? "gross" : "net";
     const flight = b.flight == null || b.flight === "" ? null : String(b.flight);
+    const pos = Math.max(1, Math.min(t.cfg.prizePlaces || 1, Number(b.pos) || 1));
     const order: string[] = Array.isArray(b.order) ? b.order.map(String).slice(0, 10) : [];
     const method = ["sudden-death", "aggregate", "card-off", "committee"].includes(b.method) ? b.method : "sudden-death";
     if (order.length < 2 || new Set(order).size !== order.length) return J({ ok: false, error: "bad-playoff" }, 400);
     // Validate against the ranking BEFORE any playoff (score only): the golfers must be exactly those tied for first.
     const state = await eng.storage.get<any>("state");
-    const prev = t.playoffs; t.playoffs = t.playoffs.filter((p) => !(p.competition === comp && (p.flight ?? null) === flight));
+    const prev = t.playoffs; t.playoffs = t.playoffs.filter((p) => !(p.competition === comp && (p.flight ?? null) === flight && (p.pos || 1) === pos));
     const rows: any[] = multi(t)
       ? (eng.aggBoards(t, await eng.allScores(t, state), {}, false).find((x) => x.competition === comp && x.flight === flight)?.rows || [])
       : (boardsOf(t, state, false).find((x) => x.competition === comp && x.flight === flight)?.rows || []);
-    const cands = playoffCandidates(rows);
+    const cands = playoffCandidates(rows, pos);
     if (!(cands.length === order.length && order.every((p) => cands.includes(p)))) { t.playoffs = prev; return J({ ok: false, error: "not-tied", candidates: cands }, 409); }
-    const po: Playoff = { id: rid("po_"), competition: comp, flight, order, method, detail: String(b.detail || "").slice(0, 200), at: Date.now(), by: actor };
+    const po: Playoff = { id: rid("po_"), competition: comp, flight, ...(pos > 1 ? { pos } : {}), order, method, detail: String(b.detail || "").slice(0, 200), at: Date.now(), by: actor };
     t.playoffs.push(po);
     const names = order.map((p) => t.entries[p]?.name || p);
-    if (official) await correction("playoff", { competition: comp, flight, winner: names[0], order: names, method });
-    else eng.audit(actor, "playoff", { competition: comp, flight, winner: names[0], order: names, method, detail: po.detail });
+    if (official) await correction("playoff", { competition: comp, flight, pos, winner: names[0], order: names, method });
+    else eng.audit(actor, "playoff", { competition: comp, flight, pos, winner: names[0], order: names, method, detail: po.detail });
     return done(official ? { version: t.official!.version } : {});
   }
 
   if (action === "correct") {
+    // P0-TOUR — idempotent: the organizer's device sends the same correctionId on every retry of one correction.
+    const cid = cleanCid(b.correctionId) || rid("cor_");
+    const prior = (t as any).corrIds?.[cid];
+    if (prior) return J({ ok: true, replay: true, status: t.status, rev: t.rev, version: prior.version, correctionId: cid });
     if (!official) return J({ ok: false, error: "not-final" }, 409);
     if (!reason) return needReason();
     const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
@@ -1038,20 +1473,26 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!nums.includes(hole)) return J({ ok: false, error: "bad-hole" }, 400);
     const strokes = b.strokes == null ? null : Number(b.strokes);
     if (strokes != null && !(Number.isInteger(strokes) && strokes >= 1 && strokes <= 30)) return J({ ok: false, error: "bad-strokes" }, 400);
-    let prev: any = null;
-    if (x.n === 1) {
-      prev = (await gr.ctx.storage.get("state"))?.scores?.[e.pid]?.[hole] ?? null;
-      // We already hold the write lock: write through the locked variant, bypassing the (closed) scoring gate.
-      const s1 = await gr.writeLegacyCellLocked(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; }, true);
-      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
-      gr.broadcast({ type: "state", state: s1 });
-    } else {
-      const d = await eng.childCall(x, "correct", { pid: e.pid, hole, strokes });
-      if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable" }, 503);
-      prev = d.prev ?? null;
+    // WS-SV — the committee may correct putts in the same audited correction (undefined = keep, null = clear).
+    const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);
+    if (putts != null && !(Number.isInteger(putts) && putts >= 0 && putts <= 10)) return J({ ok: false, error: "bad-putts" }, 400);
+    let it = await gr.ctx.storage.get<CorrIntent>(corrKey(cid));
+    if (it && (it.pid !== e.pid || it.round !== x.n || it.hole !== hole || (it.to ?? null) !== strokes || it.putts !== putts)) return J({ ok: false, error: "correction-id-reused" }, 409);
+    if (!it) {
+      if (x.n === 1) {   // WS-SV — round 1 is hosted here: refuse strokes below putts BEFORE recording any intent
+        const bad = svCorrection(await gr.ctx.storage.get<any>("state"), e.pid, hole, strokes, putts);
+        if (bad) return J({ ok: false, ...bad }, 409);
+      }
+      if (multi(t)) await eng.allScores(t); // refuse up front (nothing recorded) when a round can't be read
+      it = { cid, pid: e.pid, round: x.n, hole, to: strokes, ...(putts !== undefined ? { putts } : {}), reason, actor, at: Date.now() };
+      await gr.ctx.storage.put(corrKey(cid), it);
+      await crashPoint(gr, "corr-afterIntent");
     }
-    await correction("score", { pid: e.pid, name: e.name, round: x.n, hole, from: prev, to: strokes });
-    return done({ version: t.official!.version });
+    const refused = await rollForwardCorrection(gr, eng, t, it, actor);
+    if (refused) return refused;
+    const res = await done({ version: t.official!.version, correctionId: cid });
+    if (res.ok) await gr.ctx.storage.delete(corrKey(cid));
+    return res;
   }
 
   if (action === "status") {
@@ -1159,7 +1600,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     const st: any = await gr.ctx.storage.get("state");
     if (!isPreStart(t.status) && Object.keys(st?.scores?.[e.pid] || {}).length) return J({ ok: false, error: "has-scores" }, 409);
     await gr.mutateState((s: any) => { const p = (s.players || []).find((x: any) => x.id === e.pid); if (p) p.group = g; });
-    if (!(g in t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
+    if (!(g in t.teeTimes)) { const gs = groupStart(t, Number(g), Number(g), t.frozen?.course || t.cfg.course); t.teeTimes[g] = gs?.teeTime ?? teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g)); if (gs) await gr.mutateState((s: any) => { s.groupStarts = s.groupStarts || {}; if (!s.groupStarts[g]) s.groupStarts[g] = gs.label; }); }
     eng.audit(actor, "moved", { pid: e.pid, name: e.name, group: g });
     return done();
   }

@@ -19,6 +19,9 @@ import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource 
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
+import { visionReplyToScan } from "../src/lib/scorecardImport";
+import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
+import { idMapKey, validCourseId, validLayout, courseMapIdent, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 
@@ -70,8 +73,11 @@ async function accountAuth(env: Env, request: Request): Promise<{ id: string; se
 }
 
 // Produce (and cache) a hole map for a coordinate. Shared by the public route and the admin probe.
-async function holeMapFor(lat: number, lng: number, wantHoles: number): Promise<Response> {
-  return cachedJson(`https://cache/holemap/v16/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`, 7 * 86400, async () => {
+// WS-G: `courseName` (optional) scopes the edge cache and lets parseHoleMap prefer the boundary whose OSM name
+// matches the course — two courses geocoded to one clubhouse point no longer resolve to the same boundary.
+async function holeMapFor(lat: number, lng: number, wantHoles: number, courseName?: string | null): Promise<Response> {
+  const sc = mapScope(courseName);
+  return cachedJson(sc ? `https://cache/holemap/v16s/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles},${sc}` : `https://cache/holemap/v16/${lat.toFixed(4)},${lng.toFixed(4)},${wantHoles}`, 7 * 86400, async () => {
     // A course fits inside ~2.5km of its center, so we ask only for that plus nearby water.
     const qFull = `[out:json][timeout:20];(way["golf"](around:2500,${lat},${lng});relation["golf"](around:2500,${lat},${lng});way["leisure"="golf_course"](around:2500,${lat},${lng});relation["leisure"="golf_course"](around:2500,${lat},${lng});way["natural"="water"](around:2000,${lat},${lng});relation["natural"="water"](around:2000,${lat},${lng}););out geom;`;
     const servers = [
@@ -97,7 +103,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number): Promise<
     // 1) Overpass (fast when the volunteer mirrors are healthy).
     try {
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
-      const result: any = parseHoleMap(data, lat, lng, wantHoles);
+      const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null);
       if (result && result.available) return Response.json(result);
       errs.push("overpass-empty");
     } catch { errs.push("overpass-failed"); }
@@ -109,7 +115,7 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number): Promise<
     for (const half of [1700, 1100]) {
       const els = await osmMapElements(lat, lng, half).catch(() => null);
       if (els && els.length) {
-        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles);
+        const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null);
         if (result && result.available) return Response.json(result);
       }
     }
@@ -170,17 +176,17 @@ async function overpassJson(q: string): Promise<any | null> {
 // Fetch a hole map and, on a fresh success, bank it permanently in the global catalog so the
 // course is instant and reliable from then on and never re-fetched. Never overwrites a hand-drawn
 // map (those are saved under the course name; auto-built maps are saved under "osm").
-async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number): Promise<Response> {
-  const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  const resp = await holeMapFor(lat, lng, wantHoles);
+async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: number, courseName?: string | null, ident: MapIdent | null = null): Promise<Response> {
+  const mk = mapKeysFor(lat, lng, courseName, wantHoles, true, ident);
+  const resp = await holeMapFor(lat, lng, wantHoles, courseName);
   try {
     if (resp.ok) {
       const map: any = await resp.clone().json();
       if (map && map.available) {
-        const existing: any = await catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`).then((r) => r.json()).catch(() => null);
+        const existing: any = await catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()).catch(() => null);
         const handMapped = existing && existing.found && existing.name && existing.name !== "osm";
         if (!handMapped) {
-          await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map }) }).catch(() => {});
+          await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
         }
       }
     }
@@ -189,6 +195,38 @@ async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: num
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// WS-G — the saved-map key for a course: "lat,lng|scope" when the course name is known, else the legacy
+// "lat,lng". `q` is the catalog /getmap query (scoped key + legacy fallback/migration), `body` the matching
+// /savemap|/savehole fields. With no course name everything is exactly the pre-WS-G legacy behaviour.
+// WS-CID: with a validated course identity (`ident`, see mapIdentFor) the key is the immutable "cid:<catalogId>[/n:..]"
+// and the name-scoped + coordinate keys become read-only migration sources (the catalog copies one only when it is
+// unambiguously this course's). Without an identity: exactly the WS-G behaviour.
+function mapKeysFor(lat: number, lng: number, courseName: string | null | undefined, wantHoles: number, adopt = true, ident: MapIdent | null = null) {
+  const legacy = legacyMapKey(lat, lng), nameKey = scopedMapKey(lat, lng, courseName), scope = mapScope(courseName);
+  const key = ident ? idMapKey(ident) : nameKey;
+  const q = key === legacy ? `key=${encodeURIComponent(key)}` : `key=${encodeURIComponent(key)}&legacy=${encodeURIComponent(legacy)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}${ident && nameKey !== legacy ? `&namekey=${encodeURIComponent(nameKey)}` : ""}&course=${encodeURIComponent(String(courseName ?? ""))}&holes=${wantHoles || 0}${adopt ? "" : "&adopt=0"}`;
+  const body = key === legacy ? {} : { legacy, scope, ...(ident && nameKey !== legacy ? { nameKey } : {}), courseName, mapCourse: courseName ?? null, wantHoles: wantHoles || 0 };
+  return { key, legacy, scope, q, body, ident };
+}
+// WS-CID — accept a client-claimed course identity only if the catalog confirms it (course exists, near the map
+// coordinate, and the composed nines are this course's). Otherwise null: the caller falls back to the name scope.
+async function mapIdentFor(env: any, lat: number, lng: number, courseId: unknown, layout: unknown, courseName?: string | null): Promise<MapIdent | null> {
+  if (!validCourseId(courseId)) {
+    // No id (older round, typed name): the catalog may still resolve it when the name is unambiguous at this facility.
+    if (!courseName || (layout != null && layout !== "")) return null;
+    try {
+      const d: any = await catalog(env).fetch(`https://do/courseident?name=${encodeURIComponent(courseName)}&lat=${lat}&lng=${lng}`).then((r) => r.json());
+      return d && d.ok && validCourseId(d.cid) ? { cid: d.cid, layout: null } : null;
+    } catch { return null; }
+  }
+  const lay = layout == null || layout === "" ? null : (validLayout(layout) ? layout : undefined);
+  if (lay === undefined) return null;
+  try {
+    const d: any = await catalog(env).fetch(`https://do/courseident?cid=${encodeURIComponent(courseId)}&lat=${lat}&lng=${lng}${lay ? `&layout=${encodeURIComponent(lay)}` : ""}`).then((r) => r.json());
+    return d && d.ok ? { cid: courseId, layout: lay } : null;
+  } catch { return null; }
+}
 
 // ---- Bulk OSM import (admin) ----
 const OVERPASS_SERVERS = [
@@ -641,7 +679,7 @@ function hmAlong(c: number[], tee: number[], gEnd: number[]): number {
   return (C[0] * G[0] + C[1] * G[1]) / L;
 }
 
-function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) {
+function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, nameHint?: string | null) {
   const els = (data && data.elements) || [];
   const ways = els.filter((e: any) => e.type === "way" && Array.isArray(e.geometry) && e.geometry.length);
   const g = (v: string) => ways.filter((w: any) => w.tags && w.tags.golf === v);
@@ -682,12 +720,14 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) 
 
   // Course boundaries (to isolate ONE course when several are nearby). Ways + relation outers.
   const boundaries: number[][][] = [];
+  const bName = new Map<number[][], string>(); // WS-G: boundary -> OSM name (course identity at a facility)
   els.forEach((e: any) => {
     if (!e.tags || e.tags.leisure !== "golf_course") return;
-    if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) boundaries.push(hmRing(e.geometry));
+    const nm = String(e.tags.name || "");
+    if (e.type === "way" && Array.isArray(e.geometry) && e.geometry.length >= 4) { const r = hmRing(e.geometry); boundaries.push(r); if (nm) bName.set(r, nm); }
     else if (e.type === "relation" && Array.isArray(e.members)) {
       e.members.forEach((m: any) => {
-        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) boundaries.push(hmRing(m.geometry));
+        if ((m.role === "outer" || !m.role) && Array.isArray(m.geometry) && m.geometry.length >= 4) { const r = hmRing(m.geometry); boundaries.push(r); if (nm) bName.set(r, nm); }
       });
     }
   });
@@ -709,8 +749,10 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) 
     let relevant = courses.filter((c) => hmInside(q, c.ring) || distToCourse(c) < 400);
     if (!relevant.length) relevant = courses;
     // Order: the course under the query point first, then nearest, then larger.
-    const scored = relevant.map((c) => ({ c, contains: hmInside(q, c.ring) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
-    scored.sort((a, b) => b.contains - a.contains || a.dist - b.dist || b.n - a.n);
+    // WS-G: a boundary whose OSM name matches the course name ranks first (shared clubhouse coordinates).
+    const named = (c: any) => (nameHint && bName.get(c.ring) && sameCourseName(nameHint, bName.get(c.ring)) ? 1 : 0);
+    const scored = relevant.map((c) => ({ c, named: named(c), contains: hmInside(q, c.ring) ? 1 : 0, dist: distToCourse(c), n: c.holes.length }));
+    scored.sort((a, b) => b.named - a.named || b.contains - a.contains || a.dist - b.dist || b.n - a.n);
     // Accumulate boundaries that move the running hole count TOWARD wantHoles. A 27/36-hole
     // facility is often drawn as separate pieces (an 18 plus a 9, or three 9s); this gathers all
     // of them while still stopping before it pulls in a genuinely different course nearby.
@@ -768,6 +810,8 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) 
     water = water.filter((x: any) => x.golf);
   }
 
+  // WS-G: the OSM name of the (first) chosen course boundary, so a saved map records which course it is.
+  const osmName = chosenGroups.length ? (bName.get(chosenGroups[0].ring) || null) : null;
   const counts = { found: g("hole").length, courses: boundaries.length, holes: holeWays.length, greens: greens.length, fairways: fairways.length, rawFairways, rough: rough.length, rawRough, tees: tees.length, bunkers: bunkers.length, water: water.length };
   if (!holeWays.length) return { available: false, counts };
 
@@ -819,7 +863,7 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number) 
   const seen = new Set<number>();
   holes = holes.filter((h: any) => { if (h.ref == null) return true; if (seen.has(h.ref)) return false; seen.add(h.ref); return true; });
 
-  return { available: true, counts, holes };
+  return { available: true, counts, holes, ...(osmName ? { osmName } : {}) };
 }
 
 // ---- Phase 0: normalized per-feature coverage metadata ----
@@ -904,7 +948,9 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
       body: JSON.stringify({ code, coordkey: ck, name: cfg.name || cfg.courseName || "", outing: !!cfg.outing }) }).catch(() => {}));
   }
   if (lat != null && lng != null && Array.isArray(cfg.course) && cfg.course.length) {
-    ctx.waitUntil(holeMapPersist(env, lat, lng, cfg.course.length).catch(() => {}));
+    // WS-CID — bank under the course's immutable identity when the round carries a catalog id (else the WS-G key).
+    const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
+    ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null))))().catch(() => {}));
   }
   return { code, adminToken };
 }
@@ -1432,11 +1478,11 @@ export default {
           `Each player is one row; "scores" are that player's gross strokes for holes 1 to ${holes} in order. ` +
           `Read left to right, ${holes === 18 ? "front nine then back nine" : "holes 1 to 9"}. Ignore OUT, IN, TOTAL, HANDICAP/NET and PAR rows — give only the real per-hole strokes. ` +
           `If a handwritten digit is unreadable or blank, use 0 for that hole (do NOT guess). Return every player row you can see. ` +
-          `ALSO, only from PRINTED text on the card (never handwriting), fill "printed": {"course":"<printed course name>","city":"<printed town/city or empty>","par":[${holes} numbers],"handicap":[${holes} numbers],"tees":[{"name":"<tee colour/name>","yards":[${holes} numbers],"rating":<number or 0>,"slope":<number or 0>}]} — one tee entry per printed yardage row. Use 0 for anything not printed or unreadable. Return only the JSON.`;
+          `ALSO, only from PRINTED text on the card (never handwriting), fill "printed": {"course":"<printed course name>","city":"<printed town/city or empty>","par":[${holes} numbers],"handicap":[${holes} numbers],"rows":<how many yardage rows are printed on the card>,"tees":[{"name":"<tee colour/name>","yards":[${holes} numbers],"rating":<number or 0>,"slope":<number or 0>}]} — one tee entry per printed yardage row. Use 0 for anything not printed or unreadable. Return only the JSON.`;
         const schema = { type: "object", properties: {
           course: { type: "string" },
           players: { type: "array", items: { type: "object", properties: { name: { type: "string" }, scores: { type: "array", items: { type: "number" } } }, required: ["name", "scores"] } },
-          printed: { type: "object", properties: { course: { type: "string" }, city: { type: "string" }, par: { type: "array", items: { type: "number" } }, handicap: { type: "array", items: { type: "number" } },
+          printed: { type: "object", properties: { course: { type: "string" }, city: { type: "string" }, rows: { type: "number" }, par: { type: "array", items: { type: "number" } }, handicap: { type: "array", items: { type: "number" } },
             tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } }, rating: { type: "number" }, slope: { type: "number" } } } } } },
         }, required: ["players"] };
         const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
@@ -1444,18 +1490,9 @@ export default {
         const runMoon = async () => asText((await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", { task: "query", image: dataUrl, question: prompt, max_tokens: 2400, temperature: 0.1 }) as any)?.answer);
         const runSmall = async () => asText((await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { image, prompt }) as any)?.response);
         // Normalize one reply; score by how many plausible cells were read (best-of across models).
-        const build = (parsed: any) => {
-          const playersIn = Array.isArray(parsed?.players) ? parsed.players : [];
-          const players = playersIn.slice(0, 8).map((p: any) => ({
-            name: String(p?.name || "").slice(0, 40).trim(),
-            scores: (Array.isArray(p?.scores) ? p.scores : []).slice(0, holes).map((v: any) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0; }),
-          })).filter((p: any) => p.scores.length);
-          if (!players.length) return null;
-          const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);
-          // P3 — printed course metadata (course identification evidence), sanitized; never part of the score.
-          const printed = sanitizePrinted(parsed?.printed ? { ...parsed.printed, course: parsed.printed.course || parsed?.course } : null, holes);
-          return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players, ...(printed ? { printed } : {}) } };
-        };
+        // WS-G: the reply normalisation lives in src/lib/scorecardImport.ts (visionReplyToScan) so the scorecard
+        // test corpus exercises exactly this code.
+        const build = (parsed: any) => visionReplyToScan(parsed, holes);
         let best: any = null;
         const target = holes * 0.8;
         for (const run of [runScout, runMoon, runSmall]) {
@@ -1526,16 +1563,58 @@ export default {
         const report = validateCard(card);
         let map: any = null, mapSource = "none";
         if (rec.lat != null && rec.lng != null) {
-          const ck = `${Number(rec.lat).toFixed(4)},${Number(rec.lng).toFixed(4)}`;
-          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1})`; } } catch { /* */ }
-          if (!map && url.searchParams.get("live") === "1") { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length)).json(); mapSource = "live OSM"; } catch { /* */ } }
+          // WS-G: course-scoped key, legacy fallback WITHOUT migrating (QA stays read-only).
+          const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, false, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
+          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1}${sm.via === "legacy" && mk.key !== mk.legacy ? ", legacy key" : sm.via === "scoped" && mk.ident ? ", name key" : ""})`; } else if (sm && sm.reason && sm.reason !== "no earlier map") mapSource = `none (earlier map not assigned: ${sm.reason})`; } catch { /* */ }
+          if (!map && url.searchParams.get("live") === "1") { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length, rec.name)).json(); mapSource = "live OSM"; } catch { /* */ } }
         }
         const teeNames = (rec.tees || []).map((t: any) => t.name);
         const tee = url.searchParams.get("tee") || rec.defaultTee || teeNames[0] || null;
         const geo = map && map.available !== false ? geometryVsCard(card, map, { tee, courseLat: rec.lat, courseLng: rec.lng }) : null;
-        return Response.json({ ok: true, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        // WS-G — tee-box association per hole for every card tee (confidence + reasons; verified ones marked).
+        const layoutOk = !(geo && geo.facility.some((f: any) => f.code === "boundary-par" && f.severity === "error"));
+        const teeAssoc = map && map.available !== false ? associateCourse(card, map, { layoutOk }) : null;
+        return Response.json({ ok: true, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
+      }
+      // WS-G — course QA: confirm or assign the mapped tee box for one card tee on one hole (or clear it). The
+      // coordinate is taken from the SAVED map (a box centroid, or the hole line's start for box -1) — never from
+      // the request and never computed from a yardage. Verified card data and played snapshots are untouched.
+      if (path === "/api/admin/courses/teeassoc" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(b.id || ""))}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
+        const tee = String(b.tee || ""), holeNum = Number(b.hole);
+        if (!(rec.tees || []).some((t: any) => t.name === tee) || !Number.isInteger(holeNum)) return Response.json({ ok: false, error: "bad-input" });
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, validCourseId(rec.id) ? { cid: rec.id, layout: null } : null); // WS-CID
+        let c: number[] | null = null, box: number | null = null;
+        if (!b.clear) {
+          const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
+          const mh = sm && sm.found && Array.isArray(sm.map?.holes) ? sm.map.holes.find((h: any) => Number(h?.ref) === holeNum) : null;
+          if (!mh) return Response.json({ ok: false, error: sm && sm.found ? "hole-not-mapped" : "no-saved-map" });
+          const bx = teeBoxes(mh).find((x) => x.idx === Number(b.box));
+          if (!bx) return Response.json({ ok: false, error: "bad-box" });
+          c = bx.c; box = bx.idx;
+        }
+        const r: any = await (await catalog(env).fetch("https://do/setteeassoc", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, ...mk.body, holeNum, tee, c, box, clear: !!b.clear }) })).json();
+        return Response.json(r);
+      }
+      // WS-CID — course QA: explicitly assign an earlier name-keyed / coordinate-keyed saved map to this catalog course
+      // (used when the automatic copy refused it as ambiguous, e.g. two catalog rows of the same name at one facility).
+      // Copy only: the earlier row is never changed, and an existing id-keyed map is never overwritten.
+      if (path === "/api/admin/courses/claimmap" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(b.id || ""))}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
+        const layout = b.layout ? String(b.layout) : null;
+        if (layout && !validLayout(layout)) return Response.json({ ok: false, error: "bad-layout" });
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, { cid: rec.id, layout });
+        const source = b.source === "name" ? scopedMapKey(Number(rec.lat), Number(rec.lng), String(b.name || rec.name)) : mk.legacy;
+        const r: any = await (await catalog(env).fetch("https://do/claimmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, source }) })).json();
+        return Response.json(r);
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
         const body = await request.text();
@@ -1798,11 +1877,11 @@ export default {
       //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
       //      resolution is treated as a legitimate offline/manual casual round.
       let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null; let tourn = false;
-      let resolved = false, retired = false;
+      let resolved = false, retired = false; let clientAuthored = false;   // WS-SV — historical/imported (no live round)
       try {
         const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": a.id } });
         if (rr.status === 410) { retired = true; resolved = true; }
-        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; } }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; clientAuthored = rs.exists === false; } }
       } catch { /* transient — leave resolved=false */ }
       if (retired) return Response.json({ ok: false, error: "retired" });
       // C-1 — FAIL CLOSED. The round's classification (sandbox vs prod, managed vs casual) is established ONLY
@@ -1824,8 +1903,11 @@ export default {
       } else {
         snap.source = "casual"; delete snap.provisional; delete snap.participant;
       }
-      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json" }, body: JSON.stringify(snap) });
-      return new Response(r.body, { status: r.status });
+      // WS-SV — a client-authored record (historical entry / scorecard import) has no live round that validated its
+      // edits, so the account store validates it: putts above strokes are refused with the holes to fix (cells that
+      // are identical in the already-stored copy are grandfathered and stay flagged, never rewritten).
+      const r = await a.stub.fetch("https://do/round", { method: "PUT", headers: { "x-secret": a.secret, "content-type": "application/json", ...(clientAuthored ? { "x-sv-validate": "1" } : {}) }, body: JSON.stringify(snap) });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (path === "/api/account/round" && request.method === "DELETE") {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
@@ -2004,6 +2086,12 @@ export default {
     // round is read only while ITS OWN consent record still names this org (re-verified on every read), only
     // in the org's environment, and only its score-submission stamps are used (never positions). Every round
     // carries `src`; shared rounds carry `paceOnly` (callers that answer a client strip them to paceOnlyState).
+    // [WS-CID consent] self-heal: the round / Cup itself says it is no longer shared with this club (its own consent
+    // record is authoritative) but the club still lists it — e.g. the withdrawal's club-side step was interrupted.
+    // Complete the club-side withdrawal (tombstone + idempotent purge) in the background.
+    const healLink = (orgId: string, code: string) => {
+      ctx.waitUntil(orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).then(() => {}).catch(() => {}));
+    };
     const loadOrgRounds = async (orgId: string, orgEnv: string, events: any[], opt: { positions: boolean; progress: boolean; links?: any[]; since?: number }) => {
       const now = Date.now();
       const STALE_MS = 120000, FRESH_MS = 45000; // F2 freshness: >STALE dropped; ≤FRESH shown "live"
@@ -2043,7 +2131,7 @@ export default {
           if (l.type === "cup") {
             if (orgEnv !== "prod") return null; // Cups are production-only: never on a sandbox club's board
             const d: any = await (await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-progress")).json();
-            if (!d?.ok || d.attach?.orgId !== orgId) return null; // commissioner's consent must name THIS club
+            if (!d?.ok || d.attach?.orgId !== orgId) { if (d?.ok) healLink(orgId, code); return null; } // commissioner's consent must name THIS club
             const rs = cupFieldRounds(d.state, d.progress || {}, code);
             return opt.since ? rs.filter((r) => (Number(r.createdAt) || 0) >= opt.since! || Object.values<any>(r.progress || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) : rs;
           }
@@ -2053,7 +2141,7 @@ export default {
           const st: any = await rr.json();
           if (st.outing || String(st.env || "prod") !== orgEnv) return null;
           const pr: any = await (await stub.fetch("https://do/progress")).json();
-          if (!pr?.ok || pr.attach?.orgId !== orgId) return null; // host's consent must name THIS club
+          if (!pr?.ok || pr.attach?.orgId !== orgId) { if (pr?.ok) healLink(orgId, code); return null; } // host's consent must name THIS club
           if (opt.since && (Number(st.createdAt) || 0) < opt.since && !Object.values<any>(pr.groups || {}).some((p) => (Number(p?.upd) || 0) >= opt.since!)) return null;
           const src: PaceSource = pr.attach.src === "league" ? "league" : "everyday";
           const t = new Date(Number(st.createdAt) || now);
@@ -2071,6 +2159,18 @@ export default {
       const keys = tvKeys(rounds, Date.now());
       if (!keys.length) return {};
       try { const d: any = await (await orgStub(orgId).fetch("https://do/tv-assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })).json(); return d.map || {}; } catch { return {}; }
+    };
+    // [WS-CID consent] in-flight re-check: a board / TV / report read captured the org's withdrawal epoch when it
+    // started; right before responding it drops every round withdrawn since (a withdrawal that landed while the read
+    // was building its payload). TEST_MODE seam `x-test-midflight-withdraw: CODE` withdraws CODE mid-read.
+    const consentRecheck = async (orgId: string, epoch0: number, rounds: any[], req: Request): Promise<any[]> => {
+      const mid = (env as any).TEST_MODE === "1" ? String(req.headers.get("x-test-midflight-withdraw") || "").toUpperCase() : "";
+      if (mid) await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: mid }) }).catch(() => null);
+      try {
+        const d: any = await (await orgStub(orgId).fetch(`https://do/pace-wd-since?epoch=${Number(epoch0) || 0}`)).json();
+        const gone = new Set<string>((d?.codes || []).map((c: any) => String(c).toUpperCase()));
+        return gone.size ? rounds.filter((r: any) => !gone.has(String(r.code || "").toUpperCase())) : rounds;
+      } catch { return rounds.filter((r: any) => !r.paceOnly); } // re-check unavailable: fail closed for shared rounds
     };
     const orgFwd = (orgId: string, sub: string, actorId: string, bodyObj?: any) =>
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
@@ -2678,11 +2778,12 @@ export default {
       const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
       if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const orgEnv = String(view.org?.env || "prod");
-      const rounds = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS });
+      const rounds0 = await loadOrgRounds(orgId, orgEnv, view.events || [], { positions: true, progress: true, links: view.paceLinks || [], since: Date.now() - TV_KEEP_MS });
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
       const tv = await tvAssign(orgId, rounds);
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, seen: view.rangerSeen || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds) }, { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -2708,17 +2809,18 @@ export default {
         const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
         const d: any = r ? await r.json().catch(() => ({})) : {};
         if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); }
-        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [] };
+        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {}, wdEpoch: Number(d.paceWdEpoch) || 0 };
       } else {
         const a = await accountAuth(env, request); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
         if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [] };
+        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {}, wdEpoch: Number(view.paceWdEpoch) || 0 };
       }
-      const rounds = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
+      const rounds0 = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
+      const rounds = await consentRecheck(orgId, info.wdEpoch || 0, rounds0, request); // [WS-CID consent]
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
-      const field = computeField(rounds, settings, now);
+      const field = computeField(rounds, settings, now, info.seen || null);
       const tv = await tvAssign(orgId, rounds);
       return Response.json(tvPayload(field.groups, field.bottlenecks, tv, info.club || "", settings, now), { headers: { "cache-control": "no-store" } });
     }
@@ -2785,7 +2887,14 @@ export default {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const b = await request.json<any>().catch(() => ({}));
       const r = await orgFwd(plinks[1], "/pace-links", a.id, { code: String(b?.code || "") });
-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      const d: any = await r.json().catch(() => ({}));
+      // WS-F — staff removal also ends recording at the round / Cup: its attachment to THIS club and every
+      // stamp it recorded for the club are deleted (a round attached to another club is untouched).
+      if (d?.ok && d.removed && /^[A-Z0-9]{3,12}$/.test(String(d.removed.code || ""))) {
+        const ns = d.removed.type === "cup" ? env.CUP_EVENT : env.GOLF_ROUND;
+        await ns.get(ns.idFromName(d.removed.code)).fetch("https://do/pace-detach-org", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: plinks[1] }) }).catch(() => null);
+      }
+      return Response.json(d, { status: r.status, headers: { "cache-control": "no-store" } });
     }
 
     // F-E — historical pace report (any org member who may view). Recent outings in the org's index (by
@@ -2806,7 +2915,8 @@ export default {
       const owned = (view.events || []).filter((e: any) => (e.type === "outing" && srcs.has("outing")) || (e.type === "tournament" && srcs.has("tournament")))
         .filter((e: any) => when(e) >= from && when(e) <= to).sort((x: any, y: any) => when(y) - when(x)).slice(0, 40);
       const links = (view.paceLinks || []).filter((l: any) => (l.type === "cup" ? srcs.has("cup") : (srcs.has("everyday") || srcs.has("league"))) && (Number(l.at) || 0) <= to);
-      const rounds = (await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from })).filter((r: any) => srcs.has(r.src));
+      const rounds0 = (await loadOrgRounds(orgId, String(view.org?.env || "prod"), owned, { positions: false, progress: true, links, since: from })).filter((r: any) => srcs.has(r.src));
+      const rounds = await consentRecheck(orgId, Number(view.paceWdEpoch) || 0, rounds0, request); // [WS-CID consent]
       const au: any = await (await orgStub(orgId).fetch("https://do/ranger-audit", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       const report = buildPaceReport(rounds, normPaceSettings(view.pace), Array.isArray(au?.audit) ? au.audit : [], { from, to });
       // Scoring statistics are aggregates over eligible individual cards only (computed here, server-side);
@@ -2990,15 +3100,16 @@ export default {
       // by GolfRound's internal /league-verify — the per-player key minted for that player, the round's host token, or
       // (managed outings) the caller's VERIFIED account owning that player's slot. Only booleans come back, plus the
       // round's unresolved authoritative score conflicts (E). Never trusts a client-supplied proof.
-      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[] }> => {
+      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[]; devicePending: any[] }> => {
         try {
           const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ pid: pid || "", sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80), acct: acctId || "" }) });
-          if (!r.ok) return { ok: false, proof: null, conflicts: [] };
+            body: JSON.stringify({ pid: pid || "", sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80), acct: acctId || "", dev: String(b.dev || "").slice(0, 80) }) });
+          if (!r.ok) return { ok: false, proof: null, conflicts: [], devicePending: [] };
           const v: any = await r.json();
           const proof = !pid ? null : v?.player ? { playerId: pid, method: "player-key" } : v?.account ? { playerId: pid, method: "account", accountId: acctId } : v?.host ? { playerId: pid, method: "round-host" } : null;
-          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [] };
-        } catch { return { ok: false, proof: null, conflicts: [] }; }
+          // WS-LG: other phones' unsynced-score reports travel with the authoritative card (never from the client).
+          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [], devicePending: Array.isArray(v?.devicePending) ? v.devicePending.slice(0, 200) : [] };
+        } catch { return { ok: false, proof: null, conflicts: [], devicePending: [] }; }
       };
       const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
@@ -3060,9 +3171,9 @@ export default {
         if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
         const proof = v.proof;
         const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
-          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
-            ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
+            reason: b.reason ? String(b.reason).slice(0, 200) : null, ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
         // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league
         // accepted it (verified submission). No-op for rounds that are not shared.
         if (sr.ok) ctx.waitUntil(env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/pace-tag-league", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ league: lm[1].toUpperCase() }) }).catch(() => null) as any);
@@ -3094,19 +3205,23 @@ export default {
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ available: false, error: "no-location" });
       // A saved map (hand-mapped, or a persisted OSM success) wins — instant and reliable,
       // no Overpass round-trip. Falls through to the live OSM fetch when there isn't one.
-      const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      const gCourse = url.searchParams.get("course");
+      const gIdent = await mapIdentFor(env, lat, lng, url.searchParams.get("cid"), url.searchParams.get("layout"), gCourse); // WS-CID
+      const mk = mapKeysFor(lat, lng, gCourse, wantHoles, true, gIdent);
       // The DO read is capped at 3s: a slow or wedged catalog can never leave the client
       // stuck on "Loading…" — it just falls through to the live OSM fetch.
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> =>
         Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
       let map: any = null, prov = "osm";
       try {
-        const sm: any = await withTimeout(catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`).then((r) => r.json()), 3000);
+        const sm: any = await withTimeout(catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json()), 3000);
         if (sm && sm.found && sm.map && sm.map.available) { map = sm.map; prov = sm.provenance || (sm.name && sm.name !== "osm" ? "crowd" : "osm"); }
       } catch { /* fall through to OSM */ }
       // Live fetch, banked permanently on success so the next visit is instant and offline-proof.
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, gCourse, gIdent); try { map = await resp.json(); } catch { /* */ } prov = "osm"; }
       if (!map) return Response.json({ available: false });
+      if (mk.scope) map.scope = mk.scope;
+      if (gIdent) { map.cid = gIdent.cid; map.layout = gIdent.layout; } else { delete map.cid; delete map.layout; }
       normalizeHoleMap(map, prov);
       map.coverage = coverageReport(map);
       return Response.json(map);
@@ -3119,21 +3234,26 @@ export default {
       const wantHoles = parseInt(b.holes) || 0;
       const card = Array.isArray(b.card) ? b.card : [];
       if (!isFinite(lat) || !isFinite(lng)) return Response.json({ available: false, error: "no-location" });
-      const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-      const getmap = () => catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`).then((r) => r.json());
+      // WS-G: `course` (sent by current clients) scopes the saved map to this course; absent = legacy key.
+      const pCourse = typeof b.course === "string" ? b.course : null;
+      const pIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, pCourse); // WS-CID — immutable course/layout key
+      const mk = mapKeysFor(lat, lng, pCourse, wantHoles, true, pIdent);
+      const getmap = () => catalog(env).fetch(`https://do/getmap?${mk.q}`).then((r) => r.json());
       const withTimeout = (p: Promise<any>, ms: number): Promise<any> => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("do-timeout")), ms))]);
       let map: any = null;
       try { const sm: any = await withTimeout(getmap(), 3000); if (sm && sm.found && sm.map && sm.map.available) map = sm.map; } catch { /* */ }
-      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles); try { map = await resp.json(); } catch { /* */ } }
+      if (!map) { const resp = await holeMapPersist(env, lat, lng, wantHoles, pCourse, pIdent); try { map = await resp.json(); } catch { /* */ } }
       if (map && map.available && card.length && Array.isArray(map.holes) && map.holes.some((h: any) => !Number.isFinite(h.ref))) {
         const added = numberHolesFromCard(map, card);
         if (added > 0) {
           // Re-bank the now-numbered map, but never over a hand-mapped one.
           let handMapped = false;
           try { const ex: any = await getmap(); handMapped = ex && ex.found && ex.name && ex.name !== "osm"; } catch { /* */ }
-          if (!handMapped) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: "osm", map }) }).catch(() => {});
+          if (!handMapped) await catalog(env).fetch(`https://do/savemap`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: mk.key, name: "osm", map, ...mk.body }) }).catch(() => {});
         }
       }
+      if (map && mk.scope) map.scope = mk.scope;
+      if (map) { if (pIdent) { map.cid = pIdent.cid; map.layout = pIdent.layout; } else { delete map.cid; delete map.layout; } }
       if (map) { normalizeHoleMap(map); map.coverage = coverageReport(map); }
       return Response.json(map || { available: false });
     }
@@ -3171,13 +3291,15 @@ export default {
         const sepM = Math.hypot((tee.coord[0] - green.coord[0]) * mPerLat, (tee.coord[1] - green.coord[1]) * mPerLng);
         if (sepM < 20 || sepM > 1000) return Response.json({ ok: false, reason: "bad-separation" });
       }
-      const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      // WS-G: current clients send `mapCourse` → the course-scoped key (legacy map adopted first); else legacy.
+      const sIdent = await mapIdentFor(env, lat, lng, b.courseId, b.layout, typeof b.mapCourse === "string" ? b.mapCourse : null); // WS-CID
+      const smk = mapKeysFor(lat, lng, typeof b.mapCourse === "string" ? b.mapCourse : null, parseInt(b.holes) || 0, true, sIdent);
       // A tap on imagery ~0.7; a GPS fix scales with accuracy (≤5 m → ~0.79, 15 m → ~0.66).
       const confOf = (e: any) => e ? (e.src === "gps" ? Math.max(0.6, 0.85 - (Number(e.acc) || 10) * 0.013) : 0.7) : 0.7;
       const hole = buildCrowdHole(holeNum, b.par != null ? Number(b.par) : null, green ? green.coord : null, tee ? tee.coord : null);
       const r = await catalog(env).fetch("https://do/savehole", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ coordkey: ck, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
+        body: JSON.stringify({ coordkey: smk.key, ...smk.body, holeNum, hole, hasTee: !!tee, hasGreen: !!green, teeConf: confOf(tee), greenConf: confOf(green), provenance: "crowd", courseName: b.courseName || "crowd" }),
       });
       return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }
@@ -3191,8 +3313,12 @@ export default {
       if (!exp || !isFinite(lat) || !isFinite(lng)) return Response.json({ ok: false, error: "bad-input" });
       const map = mapperToHoleMap(exp);
       if (!map.available) return Response.json({ ok: false, error: "no-holes-mapped" });
-      const ck = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-      await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: ck, name: exp.course || "", map }) });
+      // WS-G: saved under the course-scoped key; the legacy key is written only if no map is there yet (never
+      // over another course's map at a shared coordinate).
+      const cIdent = await mapIdentFor(env, lat, lng, exp.courseId, exp.layout, exp.course || null); // WS-CID — optional catalog id in the export
+      const cmk = mapKeysFor(lat, lng, exp.course || null, map.holes.length, true, cIdent);
+      await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.key, name: exp.course || "", map, ...cmk.body }) });
+      if (cmk.key !== cmk.legacy) await catalog(env).fetch("https://do/savemap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: cmk.legacy, name: exp.course || "", map, ifAbsent: true }) }).catch(() => {});
       return Response.json({ ok: true, holes: map.holes.length });
     }
 
@@ -3224,6 +3350,28 @@ export default {
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupAcct[1].toUpperCase()));
       const r = await stub.fetch("https://do/acct", { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, ["action", "name", "hcp", "invite", "token"], { acctId: a.id }) });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+    // [WS-CUPSTATS] Cup matches into personal History / Stats — the golfer's OWN played matches only. Identity is
+    // proven by a verified account (x-account-id + x-account-secret) or by the golfer's seat credential (ptoken);
+    // no target id is ever forwarded. TEST-GATED until the owner accepts it: enabled only when the deployment binds
+    // CUP_HISTORY="on" (or the TEST_MODE harness). Production binds neither, so the route answers 404 "disabled"
+    // and the client shows nothing new.
+    const cupHist = path.match(/^\/api\/cup\/([A-Za-z0-9]+)\/history$/);
+    if (cupHist && request.method === "POST") {
+      const nostoreH = { "content-type": "application/json", "cache-control": "no-store" };
+      if ((env as any).CUP_HISTORY !== "on" && (env as any).TEST_MODE !== "1") return new Response(JSON.stringify({ ok: false, error: "disabled" }), { status: 404, headers: nostoreH });
+      const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupHist[1].toUpperCase()));
+      let fwd: string;
+      if (request.headers.get("x-account-id")) {
+        const a = await accountAuth(env, request);
+        if (!a) return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), { status: 401, headers: nostoreH });
+        fwd = JSON.stringify({ acctId: a.id });
+      } else {
+        const b = await request.json<any>().catch(() => ({}));
+        fwd = JSON.stringify({ ptoken: typeof b?.ptoken === "string" ? b.ptoken.slice(0, 80) : "" }); // never acctId from the client
+      }
+      const r = await stub.fetch("https://do/history-export", { method: "POST", headers: { "content-type": "application/json" }, body: fwd });
+      return new Response(r.body, { status: r.status, headers: nostoreH });
     }
     const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect|\/invite)?$/); // /invite: R-SHARED-2 invite-link check
     if (cupM) {

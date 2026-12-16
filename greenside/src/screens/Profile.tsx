@@ -155,7 +155,7 @@ export default function Profile() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={() => (acc && section ? setSection("") : goHome())}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={() => (acc && section ? setSection("") : goHome())}><ChevronLeft size={20} /></button>
         <h2>{!acc ? "Sign in" : section === "personal" ? "Personal info" : section === "handicap" ? "Handicap" : section === "prefs" ? "Golf preferences" : section === "appearance" ? "Appearance" : section === "security" ? "Security & devices" : section === "data" ? "Privacy & data" : "Account"}</h2><span />
       </header>
 

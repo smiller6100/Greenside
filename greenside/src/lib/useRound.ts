@@ -3,6 +3,7 @@ import type { RoundState } from "./golf";
 import { getAccount } from "./account";
 import * as outbox from "./outbox";
 import { applyFirWire, validFirWire } from "./fairway";
+import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -144,7 +145,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect`);
+      // WS-DELTA — opt in to versioned delta frames; a server that doesn't know the flag ignores it and keeps
+      // sending full state, which this client still handles. One tracker per socket: a reconnect starts over
+      // from the snapshot the server sends on connect.
+      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta`);
+      const tracker = new DeltaTracker();
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
       // `identified` ack, never on the pre-auth initial state broadcast.
@@ -159,10 +164,18 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             if (req && req.sock === sock && d.rid === req.rid && String(d.pid || "") === req.pid && authIdOf() === req.authId && sessionGen() === req.gen) {
               readyRef.current = { sock, authId: authIdOf(), gen: sessionGen(), verified: !!d.verified };
               replayOutbox(sock);
+              reportRef.current = null; reportSyncRef.current(); // WS-LG
             }
           }
           else if (d.type === "state") {
-            reconcile(d.state);                                    // B1-C07 — base + pending overlay (no erase)
+            reconcile(tracker.onState(d));                         // B1-C07 — base + pending overlay (no erase)
+          }
+          // WS-DELTA — a delta applies to the last AUTHORITATIVE base (never the optimistic overlay), then goes
+          // through the same reconcile as a full state. A sequence gap asks the server for a snapshot.
+          else if (d.type === "delta") {
+            const r = tracker.onDelta(serverBaseRef.current, d);
+            if (r.resync) { try { sock.send(JSON.stringify({ type: "snapshot" })); } catch { /* */ } }
+            if (r.state) reconcile(r.state);
           }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
@@ -192,7 +205,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // error) can never succeed, so flag it for discard rather than leaving it to replay forever as "Saving".
           // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued and is
           // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
+          // A1 — on a terminal rejection the display reverts to the authoritative value (server base + the still-
+          // pending overlay); the refused attempt stays listed (editor issue + review bar) for Try again / Discard.
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
           else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
@@ -350,6 +365,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     refreshSync();
   }, []);
 
+  // A1 — "Try again" for a terminally-rejected op: re-enqueue the SAME value as a NEW op (new opId, fresh basis)
+  // and drop the rejected record only once the replacement is durably stored. Never a duplicate apply: the old
+  // op was never applied and is never replayed; the new op is idempotent by its own opId.
+  const retryRejected = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    await sendOp(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group);
+    if (!storageErrRef.current) await outbox.discardRejected(entry.opId);
+    refreshSync();
+  }, [sendOp]);
+
   // B2 — per-cell sync status for the ScorePad: empty / confirmed (acked) / pending (durably queued, not yet
   // acked) / conflict (needs Keep-mine/Use-theirs) / rejected (needs discard). Scoped to this identity.
   const cellStatus = useCallback((kind: outbox.OutboxEntry["kind"], player: string, hole: number, hasValue: boolean, key?: string, group?: string): CellStatus => {
@@ -466,6 +491,21 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);
 
+  // WS-LG — tell the round how many score changes this phone still holds per player that the round hasn't accepted
+  // (queued, refused or in conflict here). The league refuses to file a golfer whose scores another phone still holds
+  // (worker/roundSync.ts). Sent once per change, and again on every (re)identify; an empty report clears it.
+  const reportRef = useRef<{ sock: WebSocket; key: string } | null>(null);
+  const reportSync = () => {
+    const sock = wsRef.current; if (!sock || !isReady(sock)) return;
+    const pend: Record<string, number> = {};
+    for (const e of [...syncInfo.pendingList, ...syncInfo.conflicts, ...syncInfo.rejections]) if (e && (e.kind === "score" || e.kind === "clear") && e.player) pend[e.player] = (pend[e.player] || 0) + 1;
+    const key = JSON.stringify(pend);
+    if (reportRef.current && reportRef.current.sock === sock && reportRef.current.key === key) return;
+    try { sock.send(JSON.stringify({ type: "syncReport", dev: devRef.current, pend })); reportRef.current = { sock, key }; } catch { /* */ }
+  };
+  const reportSyncRef = useRef(reportSync); reportSyncRef.current = reportSync;
+  useEffect(() => { reportSyncRef.current(); }, [syncInfo]);
+
   // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
   useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);
 
@@ -481,5 +521,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

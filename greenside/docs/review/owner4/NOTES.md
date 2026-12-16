@@ -1,9 +1,11 @@
 # OWNER-4 — Cup scores top-right, tap-to-record par, full-screen hole view, no clipped rims
 
-Branch: worktree off `claude/cool-gates-flb7v7` (b1b0af3). Not pushed. Not deployed.
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `0c42f26`** (dev `8a51f87`, Actions run 49841288988, success). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
+Branch: worktree off `claude/cool-gates-flb7v7` (b1b0af3). Merged as dev `8a51f87` and deployed to production as `0c42f26` (Actions run 49841288988).
 States: **Des** designed · **Imp** implemented · **FV** functionally verified (automated, running app) · **IV**
 integration verified (real endpoints) · **IR** independently reviewed · **Dep** deployed · **PA** physically
-accepted on the owner's iPhone. Nothing here is IR/Dep/PA yet.
+accepted on the owner's iPhone. **Dep** is met for every row (`0c42f26`); IR/PA remain open (the owner is reviewing on his phone).
 
 All changes are in the shared hole experience (`HoleMapGL` via `HoleExperience`), so everyday, outing, league,
 tournament and Ryder Cup behave the same.

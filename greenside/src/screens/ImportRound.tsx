@@ -1,12 +1,13 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight, ScanSearch } from "lucide-react";
-import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
+import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
 import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
 import Scorecard from "../components/Scorecard";
 import ScoreEditor from "../components/ScoreEditor";
 import { fairwayOf, applyFirWire, firWire } from "../lib/fairway";
+import { statIssueOf } from "../lib/statValidity";   // WS-SV
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -191,7 +192,13 @@ export default function ImportRound() {
   useEffect(() => { setDupChoice(""); }, [dupCode, meIdx, whenISO, review?.course, coursePick?.id, coursePick?.layout]);
   const base = review ? readyToImport(review) : { ready: false, reason: "" };
   const meHasScore = meCells.some((c) => c.value != null);
+  // WS-SV — an explicit unresolved state for this local draft: a hole whose putts exceed its strokes is flagged on
+  // the card ("putts exceed strokes — fix") and the round can't be saved until it is fixed (correct the strokes,
+  // set or clear the putts). Nothing is changed for the golfer.
+  const svBad: { pi: number; hole: number }[] = [];
+  if (review) review.players.forEach((p, pi) => p.cells.forEach((c) => { if (statIssueOf(c.value, hstats[pi]?.[c.hole])) svBad.push({ pi, hole: c.hole }); }));
   const gate = !base.ready ? base
+    : svBad.length ? { ready: false, reason: `Putts are more than strokes on hole ${svBad.map((b) => b.hole).join(", ")} — tap ${svBad.length === 1 ? "it" : "each"} on the card to fix the strokes or the putts.` }
     : !dateOk ? { ready: false, reason: "Enter a valid date for this round." }
     : meIdx == null ? { ready: false, reason: "Tap “This is me” on your own row." }
     : !meHasScore ? { ready: false, reason: "Your row needs at least one score." }
@@ -210,19 +217,23 @@ export default function ImportRound() {
       courseId: coursePick?.id ?? null, version: coursePick?.version ?? null, teeName: coursePick?.teeName ?? null,
       rating: coursePick?.rating ?? null, slope: coursePick?.slope ?? null, layout: coursePick?.layout ?? null,
       parsComplete: coursePick?.parsComplete ?? false,
+      // WS-SV — the hole editor's putts/fairway were never passed in, so historical entry silently dropped them.
+      stats: hstats,
     });
     if (reuse) round.code = reuse;
-    if (attachCode) round.code = attachCode;   // later association updates the SAME imported round
+    // Later association updates the SAME imported round, keeping its identity, played date and stats (WS-G).
+    let toSave = round;
+    if (attachCode) { const orig = loadRounds().find((r: any) => r.code === attachCode); toSave = orig ? attachCourseToRound(orig, round) : { ...round, code: attachCode }; }
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
     try {
-      const list = loadRounds().filter((r) => r.code !== round.code);
-      list.unshift(round);
+      const list = loadRounds().filter((r) => r.code !== toSave.code);
+      list.unshift(toSave);
       localStorage.setItem("gs:rounds", JSON.stringify(list));
       ok = true;
     } catch { ok = false; }
     if (!ok) { setSaveErr("Couldn't save on this device — storage may be full. Nothing was added."); return; }
-    if (getAccount()) pushRound(round); // syncs in the background; the on-device save is what we confirm here
+    if (getAccount()) pushRound(toSave); // syncs in the background; the on-device save is what we confirm here
     setSaved(true);
     setTimeout(() => { location.hash = "#/history"; }, 900);
   };
@@ -230,7 +241,7 @@ export default function ImportRound() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={back}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={back}><ChevronLeft size={20} /></button>
         <h2>Add a past round</h2><span />
       </header>
       <div className="panel">
@@ -349,6 +360,7 @@ export default function ImportRound() {
                 isMe: selfOnly || meIdx === pi,
                 scores: holeNums.map((_, i) => p.cells[i]?.value ?? null),
                 uncertain: holeNums.map((_, i) => !!p.cells[i]?.uncertain),
+                cellStatus: (i: number) => (statIssueOf(p.cells[i]?.value ?? null, hstats[pi]?.[holeNums[i]]) ? "fix" as const : undefined),   // WS-SV
               }));
               return (
                 <div className="ihe">

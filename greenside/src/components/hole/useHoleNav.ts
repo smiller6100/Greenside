@@ -4,7 +4,7 @@
 // prev/next with no suggestion. The hole index itself stays owned by the format screen (keyboard shortcuts,
 // "first open hole" on entry, etc.), so this hook takes it + its setter.
 import { useEffect, useRef, useState } from "react";
-import { suggestAdvance, confirmRepeat } from "../../lib/holeNav";
+import { suggestAdvance, confirmRepeat, playStep, playPos } from "../../lib/holeNav";
 import type { CardHole } from "./types";
 
 export interface HoleNavState {
@@ -14,6 +14,7 @@ export interface HoleNavState {
   prev: () => void; next: () => void;
   goTo: (num: number) => void;
   suggestion: number | null;            // a confirmed "you're on Hole N" (null = none)
+  pos: number;                          // WS-T5 — 1-based position in the golfer's play order (progress)
   dismiss: (num: number) => void;
 }
 
@@ -24,8 +25,10 @@ export function useHoleNav(opts: {
   holeMap: any;
   gps: { lat: number; lng: number } | null;
   reliable: boolean;
+  startIdx?: number;                    // WS-T5 — card index the group started on (shotgun / two tees); prev/next wrap past the last hole
 }): HoleNavState {
   const { card, idx, setIdx, holeMap, gps, reliable } = opts;
+  const start = opts.startIdx && opts.startIdx > 0 && opts.startIdx < card.length ? opts.startIdx : 0;
   const count = card.length;
   const curNum = card[idx]?.num ?? null;
   const [dismissed, setDismissed] = useState<number[]>([]);
@@ -45,9 +48,10 @@ export function useHoleNav(opts: {
   }, [gps, reliable, holeMap, curNum, dismissed]);
   return {
     idx, count,
-    canPrev: idx > 0, canNext: idx < count - 1,
-    prev: () => setIdx((i) => Math.max(0, i - 1)),
-    next: () => setIdx((i) => Math.min(count - 1, i + 1)),
+    canPrev: playStep(idx, count, start, -1) !== idx, canNext: playStep(idx, count, start, 1) !== idx,
+    prev: () => setIdx((i) => playStep(i, count, start, -1)),
+    next: () => setIdx((i) => playStep(i, count, start, 1)),
+    pos: playPos(idx, count, start),
     goTo: (num) => { const i = card.findIndex((h) => h.num === num); if (i >= 0) setIdx(() => i); },
     suggestion: confirmed,
     dismiss: (num) => setDismissed((d) => (d.includes(num) ? d : [...d, num])),

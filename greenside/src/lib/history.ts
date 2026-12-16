@@ -5,6 +5,8 @@
 //
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
+import { unresolvedCells, validHoleStat, type UnresolvedCell } from "./statValidity";
+
 export type Source = "casual" | "outing" | "league" | "cup" | "import" | "tournament";
 export type Env = "prod" | "test";
 
@@ -83,7 +85,8 @@ export function revisionOf(r: RoundRecord): number {
 // produce individual statistics. Shared-ball and UNKNOWN/unsupported formats are NOT eligible (they never
 // default to individual eligibility). Participation is always recorded; only individual-stat contribution
 // is gated here.
-const OWN_BALL = new Set(["", "individual", "singles", "stroke", "bestball", "best-ball", "best2"]);
+// WS-CUPSTATS: Ryder Cup "fourball" (better ball: every golfer plays their own ball) is own-ball too.
+const OWN_BALL = new Set(["", "individual", "singles", "stroke", "bestball", "best-ball", "best2", "fourball", "four-ball"]);
 const SHARED_BALL = new Set(["scramble", "altshot", "alternate", "alternateshot", "foursomes"]);
 export function isIndividualEligible(r: RoundRecord): boolean {
   const tm = String(r.teamMode || "").toLowerCase();
@@ -122,8 +125,12 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // A-06 — handicap-differential eligibility is STRICTER than individual-stats eligibility: it additionally
 // requires a complete, active, non-hidden round. (Course rating/slope capture is a Package D refinement;
 // until then the GSS index is an explicitly UNofficial estimate — never presented as a posted differential.)
+// WS-CUPSTATS — handicap eligibility is decided SEPARATELY from stats eligibility. Ryder Cup match play never
+// posts a differential (conceded holes/putts, no "most likely score" capture): a record marked
+// `handicapExcluded`, and every source "cup" record (fail closed), counts toward Stats but never the handicap.
+export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup"; }
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
+  return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
@@ -149,28 +156,59 @@ export function isActive(r: RoundRecord): boolean {
 // Revision-safe, identity-keyed merge of two record lists (local + cloud). The higher revision wins;
 // endedAt breaks ties (a finalized copy beats a provisional one at the same revision). Hidden records are
 // kept (so a hide syncs) but can be filtered for display. Newest first, capped.
+// Does candidate `r` replace the current winner `cur` for the same identity? (authority first, then revision)
+function supersedes(r: RoundRecord, cur: RoundRecord): boolean {
+  // A-03 — authority first: a server-revisioned (authoritative) record outranks a client one regardless
+  // of any numeric timestamp. A client savedAt can never outrank a server rev.
+  const rt = authorityTier(r), ct = authorityTier(cur);
+  if (rt !== ct) return rt > ct;
+  // Both authoritative: a higher server revision wins; EQUAL revision is idempotent (no silent overwrite —
+  // a genuine same-revision content conflict is reconciled at the authoritative source).
+  if (rt === 1) return (r.rev as number) > (cur.rev as number);
+  // Both client (casual): newer savedAt wins; a finalized copy breaks a tie over an in-progress one.
+  return (r.savedAt || 0) > (cur.savedAt || 0) || ((r.savedAt || 0) === (cur.savedAt || 0) && (r.endedAt || 0) > (cur.endedAt || 0));
+}
 export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): RoundRecord[] {
   const map = new Map<string, RoundRecord>();
   for (const r of [...(a || []), ...(b || [])]) {
     if (!r || !r.code) continue;
     const id = recordId(r);
     const cur = map.get(id);
-    if (!cur) { map.set(id, r); continue; }
-    // A-03 — authority first: a server-revisioned (authoritative) record outranks a client one regardless
-    // of any numeric timestamp. A client savedAt can never outrank a server rev.
-    const rt = authorityTier(r), ct = authorityTier(cur);
-    if (rt > ct) { map.set(id, r); continue; }
-    if (rt < ct) { continue; }
-    if (rt === 1) {
-      // Both authoritative: a higher server revision wins; EQUAL revision is idempotent (no silent
-      // overwrite — a genuine same-revision content conflict is reconciled at the authoritative source).
-      if ((r.rev as number) > (cur.rev as number)) map.set(id, r);
-    } else {
-      // Both client (casual): newer savedAt wins; a finalized copy breaks a tie over an in-progress one.
-      if ((r.savedAt || 0) > (cur.savedAt || 0) || ((r.savedAt || 0) === (cur.savedAt || 0) && (r.endedAt || 0) > (cur.endedAt || 0))) map.set(id, r);
-    }
+    if (!cur || supersedes(r, cur)) map.set(id, r);
   }
   return Array.from(map.values()).sort((x, y) => revisionOf(y) - revisionOf(x)).slice(0, cap);
+}
+// WS-H — ONE personal record per played round + participant, even if a stored list somehow carries the same
+// round twice (e.g. an everyday round that was ALSO linked to a league / filed as a league week, arriving once
+// as the local casual copy and once as the league-associated server copy). Same winner rule as mergeRecords,
+// but order-preserving (the winner takes the first occurrence's slot) and uncapped, so it can sit in front of
+// every History / Stats / handicap projection without reordering anything. Records without a code pass through.
+export function dedupeRecords(rounds: RoundRecord[]): RoundRecord[] {
+  const list = rounds || [];
+  const slot = new Map<string, number>(); const out: RoundRecord[] = [];
+  for (const r of list) {
+    if (!r || !r.code) { if (r) out.push(r); continue; }
+    const id = recordId(r); const i = slot.get(id);
+    if (i === undefined) { slot.set(id, out.length); out.push(r); continue; }
+    if (supersedes(r, out[i])) out[i] = r;
+  }
+  return out;
+}
+
+// WS-SV — the participant's UNRESOLVED holes (putts recorded above strokes). A record that has them stays in
+// History and its strokes still count; those holes contribute no statistics until fixed, and History flags them.
+export function statIssuesOf(r: RoundRecord): UnresolvedCell[] {
+  const me = String((r as any).me);
+  return unresolvedCells(((r as any).scores || {})[me] || {}, ((r as any).stats || {})[me] || {});
+}
+// WS-SV — the participant's statistics with every unresolved hole removed: the ONLY stats view a derivation of
+// finalized statistics may read (personalStats.roundMetrics applies the same rule hole by hole).
+export function validStatsOf(r: RoundRecord): Record<string, any> {
+  const me = String((r as any).me);
+  const sc = ((r as any).scores || {})[me] || {}; const st = ((r as any).stats || {})[me] || {};
+  const out: Record<string, any> = {};
+  for (const k of Object.keys(st)) { const v = validHoleStat(sc[k], st[k]); if (!v.excluded && v.cell) out[k] = v.cell; }
+  return out;
 }
 
 // D-1 — a PROVISIONAL managed round is a client-submitted participation copy whose scorecard content is NOT
@@ -184,24 +222,24 @@ export function isProvisional(r: RoundRecord): boolean { return (r as any).provi
 // individually eligible, finalized, and NOT provisional. Participation-only (scramble) and provisional
 // managed records are excluded here but remain in the full history for display.
 export function eligibleForIndividualStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
+  return dedupeRecords(rounds).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r) && hasUsablePar(r));
 }
 // B5 §2D — GROSS-score eligibility is BROADER than par-dependent eligibility: a completed gross-only import
 // (par unknown) still has a valid total, so it counts toward gross personal bests — but NOT to-par, birdie/
 // eagle or handicap metrics (those need par and use eligibleForIndividualStats / eligibleForHandicap). This
 // set is the same as individual-stats eligibility WITHOUT the usable-par requirement.
 export function eligibleForGrossStats(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
+  return dedupeRecords(rounds).filter((r) => !r.hidden && !isProvisional(r) && isActive(r) && envOf(r) === env && isIndividualEligible(r) && isFinalized(r));
 }
 // The STRICTER set used to derive the (unofficial) handicap differential — complete rounds only.
 export function eligibleForHandicapInput(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => envOf(r) === env && eligibleForHandicap(r));
+  return dedupeRecords(rounds).filter((r) => envOf(r) === env && eligibleForHandicap(r));
 }
 
 // Full personal history for display in an env: visible records, newest first. Scramble participation is
 // included here (shown as participation), unlike the individual-stats set above.
 export function historyForDisplay(rounds: RoundRecord[], env: Env = "prod"): RoundRecord[] {
-  return (rounds || []).filter((r) => !r.hidden && isActive(r) && envOf(r) === env).sort((x, y) => revisionOf(y) - revisionOf(x));
+  return dedupeRecords(rounds).filter((r) => !r.hidden && isActive(r) && envOf(r) === env).sort((x, y) => revisionOf(y) - revisionOf(x));
 }
 
 // ---- guest migration & account-switch isolation (ownership-safe) --------------------------------

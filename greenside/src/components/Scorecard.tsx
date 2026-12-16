@@ -25,7 +25,7 @@ export interface ScorecardPlayer {
   uncertain?: boolean[];                   // OCR-uncertain cells (historical import)
   pops?: number[];                         // handicap strokes received per hole (dots)
   canEdit?: boolean;                       // default true when the card is editable/activatable
-  cellStatus?: (holeIdx: number) => "pending" | "attn" | undefined; // live sync state
+  cellStatus?: (holeIdx: number) => "pending" | "attn" | "fix" | undefined; // live sync state; WS-SV "fix" = putts exceed strokes
   emphasis?: boolean[];                    // e.g. four-ball: this ball counted for the side
   accent?: string;                         // side/team colour (shown as a swatch, never as text colour)
   sub?: string;                            // short secondary label (e.g. "HCP 12")
@@ -113,6 +113,8 @@ export default function Scorecard(props: ScorecardProps) {
   const hasSi = !!sis && sis.some(validSi);
   const anyPops = players.some((p) => p.pops?.some((x) => x > 0));
   const anyPartial = model.some((m) => m.thru > 0 && !m.complete);
+  // WS-SV — explain the "putts exceed strokes — fix" flag only when a card actually has one.
+  const anyFix = players.some((p) => !!p.cellStatus && holeNums.some((_, hi) => p.cellStatus!(hi) === "fix"));
   const anyIndicator = model.some((m) => m.scores.some((s, i) => s != null && m.pars[i] != null && s !== m.pars[i]));
   const showToPar = model.some((m) => m.toPar != null);
   const canEditP = (p: ScorecardPlayer) => p.canEdit !== false;
@@ -152,8 +154,8 @@ export default function Scorecard(props: ScorecardProps) {
     const emph = p.emphasis?.[hi];
     const editableCell = canEditP(p);
     const dots = pops > 0 ? <span className="scard-pops" aria-hidden="true">{Array.from({ length: pops }, (_, k) => <i key={k} />)}</span> : null;
-    const tdCls = `scard-cell ${cls} ${unc ? "unc" : ""} ${st === "pending" ? "pend" : st === "attn" ? "attn" : ""} ${emph ? "emph" : ""}`;
-    const label = `Hole ${holeNums[hi]}${players.length > 1 || p.isMe === false ? `, ${p.name}` : ""}${s != null ? `, ${s}` : ", no score"}${pops ? `, ${pops} handicap stroke${pops > 1 ? "s" : ""}` : ""}${unc ? ", check this score" : ""}`;
+    const tdCls = `scard-cell ${cls} ${unc ? "unc" : ""} ${st === "pending" ? "pend" : st === "attn" ? "attn" : st === "fix" ? "sv-fix" : ""} ${emph ? "emph" : ""}`;
+    const label = `Hole ${holeNums[hi]}${players.length > 1 || p.isMe === false ? `, ${p.name}` : ""}${s != null ? `, ${s}` : ", no score"}${pops ? `, ${pops} handicap stroke${pops > 1 ? "s" : ""}` : ""}${unc ? ", check this score" : ""}${st === "fix" ? ", putts exceed strokes — fix" : ""}`;
     if (inputMode && editableCell) {
       const raw = p.scores[hi];
       return (
@@ -176,7 +178,7 @@ export default function Scorecard(props: ScorecardProps) {
     if (onCellActivate && editableCell) {
       return (
         <td key={hi} className={`${tdCls} tap`}>
-          <button type="button" className="scard-tap" aria-label={`Edit ${label}`} onClick={() => onCellActivate(pi, hi)}>{dots}{inner}</button>
+          <button type="button" className="scard-tap" data-cell={`${pi}:${hi}`} aria-label={`Edit ${label}`} onClick={() => onCellActivate(pi, hi)}>{dots}{inner}</button>
         </td>
       );
     }
@@ -293,6 +295,7 @@ export default function Scorecard(props: ScorecardProps) {
             {anyPops && <span className="scl"><i className="scm popdot" />Handicap stroke</span>}
           </div>
         )}
+        {anyFix && <p className="scard-note sv-fix-note"><i className="sv-fix-dot" aria-hidden="true" /> Putts are more than strokes on a marked hole. Tap it to fix the strokes or the putts — that hole is left out of the stats until then.</p>}
         {anyPartial && <p className="scard-note">Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</p>}
         {showToPar && model.some((m) => m.thru > 0 && m.toPar == null) && <p className="scard-note">±Par is left blank when a played hole has no par on record.</p>}
         {notes}

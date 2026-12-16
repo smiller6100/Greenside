@@ -1,5 +1,7 @@
 # Leagues — identity & result integrity (workstream D)
 
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `02dd0e4`** (dev `82ddc77`, Actions run 49799894376, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open. The **Dep** column below was written before deployment and is now met for every implemented row.
+
 Branch base: `claude/cool-gates-flb7v7` @ `ddb5e3a`. Scope: the nine gaps (A–I) from the independent league audit.
 All enforcement is server-side in the League Durable Object (`worker/League.ts`) through pure policy functions in
 `src/lib/leagueCore.ts` (+ `src/lib/leagueMatch.ts`). No new DO classes, no Wrangler migrations: every new field is

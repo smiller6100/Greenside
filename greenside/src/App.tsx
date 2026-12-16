@@ -17,7 +17,9 @@ import ImportRound from "./screens/ImportRound";
 import MyBag from "./components/MyBag";
 import Friends from "./screens/Friends";
 import PendingReconciler from "./components/PendingReconciler";
+import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 import ClubTv from "./screens/ClubTv";
+import TourWatch from "./screens/TourWatch"; // WS-T5 — public spectator board (revocable link)
 import PaceShare from "./screens/PaceShare";
 
 function parseHash(): { code: string; group: string | null } | null {
@@ -66,6 +68,7 @@ export default function App() {
     }
   }, [route, dash, club, stats, profile, leagues]);
   const screen = (() => {
+    if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (hash.startsWith("#/pace-share/")) return <PaceShare key={hash} />; // F2 — share a round's pace with a club
     if (imp) return <ImportRound key={hash} />;
@@ -88,5 +91,6 @@ export default function App() {
   // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound
   // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
   // is excluded here to avoid a duplicate connection.
-  return <>{screen}<PendingReconciler currentCode={route?.code} /></>;
+  // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
+  return <>{screen}<PendingReconciler currentCode={route?.code} /><CupOpsFlusher /></>;
 }

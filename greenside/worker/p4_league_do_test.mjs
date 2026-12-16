@@ -28,7 +28,11 @@ async function makeRound(players, rows) {
   const r = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players, course, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); });
-  await sleep(300); try { ws.close(); } catch {}
+  // Integrity 3: wait for the round's AUTHORITATIVE state, never a fixed sleep (a fixed sleep was the load-dependent flake).
+  const until = async (pred) => { for (let i = 0; i < 400; i++) { const s = await get(`/api/round/${r.code}`); if (pred(s)) return s; await sleep(20); } return null; };
+  const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
+  const want = rows.reduce((n, [, arr]) => n + arr.filter((v) => v != null).length, 0);
+  await until((s) => cnt(s) >= want); try { ws.close(); } catch {}
   HOST[r.code] = r.adminToken;
   return r.code;
 }
@@ -195,11 +199,11 @@ async function run() {
   st = await get(`/api/league/${code}/state`, ADMIN);
   evL = st.events.find((e) => e.id === ev1);
   ok(evL.lock.members[fayId]?.hcp === 3 && evL.lock.members[jSam.memberId].hcp === 10.2, "a member added after the lock joins the snapshot at their first result; existing entries untouched");
-  await post(`/api/league/${code}/admin`, { op: "result.remove", eventId: ev1, memberId: fayId }, ADMIN);
+  await post(`/api/league/${code}/admin`, { op: "result.remove", reason: "Committee ruling (test)", eventId: ev1, memberId: fayId }, ADMIN);
   await post(`/api/league/${code}/admin`, { op: "member.remove", memberId: fayId }, ADMIN);
   // Admin re-lock from the current roster (not finalized): Sam plays off index 2 (course handicap 2), flight still B (fixed).
   ok((await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, SAM)).status === 403, "member cannot re-lock");
-  const rl = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  const rl = await post(`/api/league/${code}/admin`, { op: "event.relock", reason: "Handicaps revised (test)", eventId: ev1 }, ADMIN);
   const rlSam = rl.events.find((e) => e.id === ev1).results[jSam.memberId];
   ok(rl.ok && rl.events.find((e) => e.id === ev1).lock.by === "admin" && rlSam.courseHcp === 2 && rlSam.toParNet === 10 && rlSam.gross === 84, `re-lock re-scores the week from the current roster (CH 2, net +10, gross kept 84)`);
   ok(rl.computed[sid].boards[ev1].find((b) => b.flight === "B").rows.some((r) => r.memberId === jSam.memberId), "…and Sam stays in flight B (flights fixed for the season)");
@@ -207,7 +211,7 @@ async function run() {
   const wk = await post(`/api/league/${code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid, flightBasis: "weekly" } }, ADMIN);
   ok(wk.ok && wk.seasons[0].flightBasis === "weekly" && wk.computed[sid].flights[jSam.memberId] === "A", "option 'Re-flight each week': current flights follow the index (Sam A)");
   ok(wk.computed[sid].boards[ev1].find((b) => b.flight === "B").rows.some((r) => r.memberId === jSam.memberId), "…but the locked week keeps Sam in flight B until it is re-locked");
-  const rlw = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  const rlw = await post(`/api/league/${code}/admin`, { op: "event.relock", reason: "Handicaps revised (test)", eventId: ev1 }, ADMIN);
   ok(rlw.computed[sid].boards[ev1].find((b) => b.flight === "A").rows.some((r) => r.memberId === jSam.memberId), "…re-locking the week re-flights Sam to A");
   const back = await post(`/api/league/${code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid } }, ADMIN);
   ok(back.seasons[0].flightBasis === "fixed" && back.computed[sid].flights[jSam.memberId] === "A", "back to fixed: flights re-drawn once from current indexes (a flight set-up change)");
@@ -221,13 +225,13 @@ async function run() {
   await post(`/api/league/${code}/admin`, { op: "member.save", member: { id: jSam.memberId, name: "Sam Host", flight: "B", seasonId: sid } }, ADMIN);
   // Restore Sam and re-lock back to the original snapshot.
   await post(`/api/league/${code}/admin`, { op: "member.save", member: { id: jSam.memberId, name: "Sam Host", hcp: 10.2 } }, ADMIN);
-  const rl2 = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  const rl2 = await post(`/api/league/${code}/admin`, { op: "event.relock", reason: "Handicaps revised (test)", eventId: ev1 }, ADMIN);
   ok(boardKey(rl2.computed[sid].boards[ev1]) === lockedBoard, "re-lock after restoring the roster reproduces the original week exactly");
   // Finalize: lock frozen; member submissions refused; re-lock refused; admin can reopen.
   ok((await post(`/api/league/${code}/admin`, { op: "event.finalize", eventId: ev1 }, SAM)).status === 403, "member cannot finalize");
   const fin = await post(`/api/league/${code}/admin`, { op: "event.finalize", eventId: ev1 }, ADMIN);
   ok(fin.ok && fin.events.find((e) => e.id === ev1).finalizedAt > 0, "admin finalizes the week");
-  const relFin = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  const relFin = await post(`/api/league/${code}/admin`, { op: "event.relock", reason: "Handicaps revised (test)", eventId: ev1 }, ADMIN);
   ok(!relFin.ok && relFin.status === 409 && relFin.code === "finalized" && /Reopen/.test(relFin.error), "re-lock is refused once the week is finalized (one lifecycle policy)");
   const subFin = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
   ok(subFin.status === 409 && subFin.error === "finalized", "a member can't submit to a finalized week");
@@ -239,8 +243,13 @@ async function run() {
   ok(reo.ok && !reo.events.find((e) => e.id === ev1).finalizedAt && boardKey(reo.computed[sid].boards[ev1]) === lockedBoard, "admin reopens the week; board unchanged");
   // Partial card: Eli's later round isn't complete and doesn't replace (admin path tests partial on last week)
   const r4 = await makeRound([{ id: "w1", name: "Eli Ray", hcp: 0 }], [["w1", [4, 4, 4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]]);
-  const sb4 = await post(`/api/league/${code}/submit`, { roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date"] }, ADMIN);
-  ok(sb4.ok && sb4.incomplete.includes("Eli Ray"), "an unfinished card is recorded as incomplete");
+  // WS-LG (assertion corrected): an unfinished card used to be filed silently. The league now verifies the round's
+  // authoritative card server-side and refuses it with a per-golfer reason; only an admin override ("incomplete",
+  // with a reason kept in the week's history) files it, still as incomplete.
+  const sb4no = await post(`/api/league/${code}/submit`, { reason: "Committee ruling (test)", roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date"] }, ADMIN);
+  ok(sb4no.status === 409 && sb4no.error === "card_not_ready" && /Eli Ray: no score on holes 4-18/.test(sb4no.message) && sb4no.canOverride?.includes("incomplete"), `an unfinished card is refused with the golfer's missing holes (${sb4no.message})`);
+  const sb4 = await post(`/api/league/${code}/submit`, { reason: "Committee ruling (test)", roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date", "incomplete"] }, ADMIN);
+  ok(sb4.ok && sb4.incomplete.includes("Eli Ray"), "with the admin's audited override an unfinished card is recorded as incomplete");
   st = await get(`/api/league/${code}/state`, SAM);
   const b0 = st.computed[sid].boards[ev0];
   ok(b0[0].rows[0].counted === false && b0[0].rows[0].points === 0, "…and is not ranked or awarded points");
@@ -251,7 +260,7 @@ async function run() {
   ok(sA[0].name === "Bo Lee" && sA[0].total === 10, `season A leader Bo 10 (${sA.map((r) => r.name + ":" + r.total)})`);
   ok(sB[0].name === "Sam Host" && sB[0].total === 10 && sB[1].name === "Dee Moss" && sB[1].total === 8, `season B: Sam 10, Dee 8 (${sB.map((r) => r.name + ":" + r.total)})`);
   // Result removal + sub settings
-  const rm = await post(`/api/league/${code}/admin`, { op: "result.remove", eventId: ev1, memberId: M["Dee Moss"].id }, ADMIN);
+  const rm = await post(`/api/league/${code}/admin`, { op: "result.remove", reason: "Committee ruling (test)", eventId: ev1, memberId: M["Dee Moss"].id }, ADMIN);
   ok(rm.ok && !rm.events.find((e) => e.id === ev1).results[M["Dee Moss"].id], "admin removes a result");
   ok((await post(`/api/league/${code}/admin`, { op: "result.remove", eventId: ev1, memberId: jSam.memberId }, SAM)).status === 403, "member cannot remove results");
   await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
@@ -287,7 +296,7 @@ async function run() {
     const w1 = (await post(`/api/league/${c2.code}/admin`, { op: "event.save", event: { seasonId: sid2, date: addDays(today, -7), holes: 18 } }, AD2)).events[0].id;
     const w2 = (await post(`/api/league/${c2.code}/admin`, { op: "event.save", event: { seasonId: sid2, date: today, holes: 18 } }, AD2)).events.find((e) => e.id !== w1).id;
     const rr1 = await makeRound([{ id: "a", name: "Ann Fox", hcp: 0 }], [["a", flat(5)]]);
-    ok((await post(`/api/league/${c2.code}/submit`, { roundCode: rr1, eventId: w1, assign: { a: "m:" + ann.id }, override: ["date"] }, AD2)).matched === 1, "week 1 recorded (locks Ann at 8.0)");
+    ok((await post(`/api/league/${c2.code}/submit`, { reason: "Committee ruling (test)", roundCode: rr1, eventId: w1, assign: { a: "m:" + ann.id }, override: ["date"] }, AD2)).matched === 1, "week 1 recorded (locks Ann at 8.0)");
     await post(`/api/league/${c2.code}/admin`, { op: "member.save", member: { id: ann.id, name: "Ann Fox", hcp: 11 } }, AD2);
     const rr2 = await makeRound([{ id: "a", name: "Ann Fox", hcp: 0 }], [["a", flat(5)]]);
     await post(`/api/league/${c2.code}/submit`, { roundCode: rr2, eventId: w2, assign: { a: "m:" + ann.id } }, AD2);
@@ -298,12 +307,12 @@ async function run() {
     // switching the option back to the default does not rewrite the locked week 2
     const dflt = await post(`/api/league/${c2.code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid2 } }, AD2);
     ok(dflt.seasons[0].hcpBasis === "day" && dflt.events.find((e) => e.id === w2).results[ann.id].courseHcp === 8, "switching to 'index on the day' leaves locked weeks unchanged");
-    const rl3 = await post(`/api/league/${c2.code}/admin`, { op: "event.relock", eventId: w2 }, AD2);
+    const rl3 = await post(`/api/league/${c2.code}/admin`, { op: "event.relock", reason: "Handicaps revised (test)", eventId: w2 }, AD2);
     ok(rl3.events.find((e) => e.id === w2).results[ann.id].courseHcp === 11, "…re-locking week 2 then uses her index on the day (11)");
   }
 
   // event delete
-  const del = await post(`/api/league/${code}/admin`, { op: "event.delete", eventId: ev0 }, ADMIN);
+  const del = await post(`/api/league/${code}/admin`, { op: "event.delete", reason: "Committee ruling (test)", eventId: ev0 }, ADMIN);
   ok(del.ok && !del.events.some((e) => e.id === ev0), "admin deletes an event");
 }
 

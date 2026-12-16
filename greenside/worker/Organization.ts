@@ -5,6 +5,7 @@ import {
   type OrgRole, type OrgMembership, type EnvClass,
 } from "./org";
 import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
+import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
 
 // One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
 // source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
@@ -31,7 +32,20 @@ type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
 type RangerMark = { at: number; by: string };
-type RangerAudit = { code: string; group: string; action: "contacted" | "clear"; at: number; by: string };
+type RangerAudit = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by: string; hole?: number };
+// WS-F — a ranger's physical sighting of a group on a hole (latest per "<code>:<group>"), the "observed"
+// provenance on the live board. Same retention as contact marks.
+type RangerSeenRec = { hole: number; at: number; by: string };
+// WS-F — consent withdrawal (a shared round's host / commissioner stops sharing, or staff remove it): every
+// club-side record keyed by that round's code is purged or de-identified in this org's own storage:
+//   ranger marks + sightings          deleted;
+//   ranger audit entries              de-identified (code -> "WITHDRAWN", group/hole dropped; the staff
+//                                     action, time and actor stay for staff accountability and contact counts);
+//   tracking-number registry entries  re-keyed to an anonymous tombstone that keeps the number reserved until
+//                                     its normal 36 h expiry, so the number is never handed to another group
+//                                     while a screen may still show it, and nothing links it to the round.
+// The round's own progression stamps are deleted at the round's / Cup's object (see pace-attach / detach).
+const WITHDRAWN = "WITHDRAWN";
 const RANGER_KEEP_MS = 24 * 3600 * 1000;
 const RANGER_AUDIT_CAP = 500;
 // F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
@@ -46,6 +60,67 @@ function sameHash(a: string, b: string): boolean {
   return d === 0;
 }
 const PACE_TYPES = new Set(["outing", "tournament"]);
+// WS-CID consent — every step is idempotent (a re-run finds nothing left to delete / de-identify / re-key), so a
+// purge interrupted part-way is completed by simply running it again. `crashAfter` is a TEST_MODE-only seam that
+// throws after that many committed steps (failure injection for the interrupted-purge tests).
+async function purgeCode(storage: DurableObjectStorage, codeIn: string, crashAfter: number | null = null): Promise<{ marks: number; seen: number; audit: number; tv: number }> {
+  const code = String(codeIn || "").toUpperCase();
+  const pre = code + ":";
+  const out = { marks: 0, seen: 0, audit: 0, tv: 0 };
+  if (!code) return out;
+  let step = 0;
+  const tick = () => { step++; if (crashAfter != null && step >= crashAfter) throw new Error("test-crash-mid-purge"); };
+  const ranger = (await storage.get<Record<string, RangerMark>>("ranger")) || {};
+  for (const k of Object.keys(ranger)) if (k.startsWith(pre)) { delete ranger[k]; out.marks++; }
+  if (out.marks) await storage.put("ranger", ranger);
+  tick();
+  const seen = (await storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+  for (const k of Object.keys(seen)) if (k.startsWith(pre)) { delete seen[k]; out.seen++; }
+  if (out.seen) await storage.put("rangerSeen", seen);
+  tick();
+  const audit = (await storage.get<RangerAudit[]>("rangerAudit")) || [];
+  const audit2 = audit.map((a) => { if (a && a.code === code) { out.audit++; return { code: WITHDRAWN, group: "-", action: a.action, at: a.at, by: a.by }; } return a; });
+  if (out.audit) await storage.put("rangerAudit", audit2);
+  tick();
+  const reg = (await storage.get<TvRegistry>("tvreg")) || {};
+  const reg2: TvRegistry = {};
+  for (const [k, e] of Object.entries(reg)) {
+    if (k.startsWith(pre)) { out.tv++; reg2["~wd:" + crypto.randomUUID().slice(0, 12)] = e; } else reg2[k] = e;
+  }
+  if (out.tv) await storage.put("tvreg", reg2);
+  tick();
+  return out;
+}
+
+// WS-CID consent — withdraw a round / Cup code: tombstone + link removal in ONE atomic write (so from this
+// instant every write path refuses the code), then the purge, then the tombstone is marked complete. `force`
+// tombstones a code even when it was not linked (the host withdrew); without it an unknown code is a no-op.
+async function withdrawCode(storage: DurableObjectStorage, codeIn: string, o: { force?: boolean; crashAfter?: number | null } = {}) {
+  const code = String(codeIn || "").toUpperCase();
+  const now = Date.now();
+  const tombs = pruneTombs(await storage.get<WdMap>("paceWd"), now);
+  const links = (await storage.get<PaceLink[]>("paceLinks")) || [];
+  const gone = links.find((l) => l.code === code) || null;
+  const prev = tombs[code] || null;
+  if (!gone && !prev && !o.force) return { removed: null as PaceLink | null, purged: null as any, tomb: null as any };
+  if (gone || !prev) {
+    const epoch = ((await storage.get<number>("paceWdEpoch")) || 0) + 1;
+    tombs[code] = { epoch, at: now, pending: true, type: gone?.type || prev?.type };
+    // One put of several keys = one atomic batch: the link and the tombstone change together.
+    await storage.put({ paceWd: tombs, paceWdEpoch: epoch, paceLinks: links.filter((l) => l.code !== code) } as any);
+  }
+  const purged = await purgeCode(storage, code, o.crashAfter ?? null);
+  const t2 = (await storage.get<WdMap>("paceWd")) || {};
+  if (t2[code]) { t2[code] = { ...t2[code], pending: false }; await storage.put("paceWd", t2); }
+  return { removed: gone || (prev ? { type: prev.type || "round", code, at: prev.at } as PaceLink : null), purged, tomb: t2[code] || null };
+}
+// WS-CID consent — complete any purge left pending by an interruption (called on board / TV reads).
+async function finishPending(storage: DurableObjectStorage): Promise<number> {
+  const tombs = (await storage.get<WdMap>("paceWd")) || {};
+  let n = 0;
+  for (const [code, t] of Object.entries(tombs)) if (t && t.pending) { await withdrawCode(storage, code, { force: true }); n++; }
+  return n;
+}
 
 export class Organization implements DurableObject {
   ctx: DurableObjectState;
@@ -87,6 +162,13 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, role: members[id] || null });
     }
 
+    // WS-C T4 — Worker-internal: the org's tournament codes (an order-of-merit series reads each event's official
+    // result). Codes only; no members, no names of other event types. Worker-only like /member and /meta.
+    if (path.endsWith("/tour-index")) {
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, env: meta.env, events: events.filter((e) => e.type === "tournament").slice(0, 200).map((e) => ({ code: e.code, createdAt: e.createdAt })) });
+    }
+
     // Worker-internal meta + the actor's live role, so a route can both authorize an action and read
     // the org's env (to stamp child resources) in one call. Authoritative; no cache.
     if (path.endsWith("/meta")) {
@@ -98,17 +180,20 @@ export class Organization implements DurableObject {
     if (path.endsWith("/get")) {
       const role = members[this.actor(request)];
       if (!can(role, "view")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      await finishPending(this.ctx.storage); // WS-CID consent — an interrupted purge completes before any read
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       // P5 — pace settings (defaults when never set) + current ranger marks travel with the view so the
       // board/clubhouse can compute pace without a second round trip.
       const pace = normPaceSettings(await this.ctx.storage.get("pace"));
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      const rangerSeen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
       // F-D — whether a public clubhouse display link is enabled (never the key itself; only its hash is stored).
       const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
       // F2 — shared rounds (codes only) + whether the club accepts them.
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen });
+      const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch });
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -125,19 +210,47 @@ export class Organization implements DurableObject {
       const code = String(b?.code || "").toUpperCase();
       if (!type || !/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
       if (!(await this.ctx.storage.get<boolean>("paceOpen"))) return Response.json({ ok: false, error: "not-accepting" }, { status: 403 });
+      // WS-CID consent — a new explicit share: finish any interrupted purge of the previous share first, then lift
+      // the tombstone together with adding the link (one atomic write).
+      const tombs = (await this.ctx.storage.get<WdMap>("paceWd")) || {};
+      if (tombs[code]?.pending) await withdrawCode(this.ctx.storage, code, { force: true });
+      const t2 = (await this.ctx.storage.get<WdMap>("paceWd")) || {}; delete t2[code];
       const links = ((await this.ctx.storage.get<PaceLink[]>("paceLinks")) || []).filter((l) => l.code !== code);
       links.push({ type, code, at: Date.now() });
-      await this.ctx.storage.put("paceLinks", links.slice(-PACE_LINK_CAP));
+      await this.ctx.storage.put({ paceLinks: links.slice(-PACE_LINK_CAP), paceWd: t2 } as any);
       return Response.json({ ok: true });
     }
     if (path.endsWith("/pace-link-remove") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase();
-      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
-      const next = links.filter((l) => l.code !== code);
-      if (next.length !== links.length) await this.ctx.storage.put("paceLinks", next);
-      return Response.json({ ok: true, removed: links.length - next.length });
+      if (!/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      // WS-F — withdrawal also purges / de-identifies every club-side record of that round (see purgeCode).
+      // WS-CID consent — durable tombstone first (atomic with the link removal), idempotent purge, then complete.
+      const crashAfter = this.env?.TEST_MODE === "1" && request.headers.get("x-test-crash-after") ? Number(request.headers.get("x-test-crash-after")) : null;
+      const w = await withdrawCode(this.ctx.storage, code, { force: true, crashAfter });
+      return Response.json({ ok: true, removed: w.removed ? 1 : 0, purged: w.purged, epoch: w.tomb?.epoch ?? null });
     }
+
+    /* WS-T5 — tournament spectator-link pointers (Worker-internal; the Worker only calls these after it has
+       authorized the organizer or is resolving a presented key). Maps SHA-256(key) -> event code, one link per
+       event: setting a new hash for a code drops the old one (rotation), {hash:null} drops it (revocation). */
+    if (path.endsWith("/tour-spec-set") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase(); if (!/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      for (const [h, c] of Object.entries(map)) if (c === code) delete map[h];
+      if (b?.hash && /^[0-9a-f]{64}$/.test(String(b.hash))) map[String(b.hash)] = code;
+      await this.ctx.storage.put("tourSpec", map);
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/tour-spec-get") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const map = (await this.ctx.storage.get<Record<string, string>>("tourSpec")) || {};
+      const h = String(b?.hash || "");
+      const code = Object.keys(map).find((k) => sameHash(k, h));
+      return code ? Response.json({ ok: true, code: map[code], env: meta.env }) : Response.json({ ok: false }, { status: 403 });
+    }
+    /* WS-T5 end */
 
     // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
     // authorized the staff board or a valid display key). Assigns each "<code>:<group>" key a stable
@@ -148,8 +261,11 @@ export class Organization implements DurableObject {
       const KEY_RE = /^[A-Z0-9]{1,12}:[A-Za-z0-9\u2014 _-]{1,24}$/;
       const keys = (Array.isArray(b?.keys) ? b.keys : []).map((k: any) => typeof k === "string" ? k : (k && typeof k === "object" ? { k: String(k.k || ""), act: Number(k.act) || 0 } : null))
         .filter((k: any) => k && KEY_RE.test(typeof k === "string" ? k : k.k)).slice(0, 2000);
+      // WS-CID consent — a stale board / TV refresh that read a round before its withdrawal must not recreate its
+      // tracking numbers: keys of tombstoned codes are dropped.
+      const consented = consentedKeys(keys, await this.ctx.storage.get<WdMap>("paceWd"));
       const reg = (await this.ctx.storage.get<TvRegistry>("tvreg")) || {};
-      const r = assignTracking(reg, keys, Date.now());
+      const r = assignTracking(reg, consented, Date.now());
       if (r.changed) await this.ctx.storage.put("tvreg", r.reg);
       return Response.json({ ok: true, map: r.map });
     }
@@ -160,9 +276,21 @@ export class Organization implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
       if (!tvk || !b?.hash || !sameHash(String(b.hash), tvk.hash)) return Response.json({ ok: false }, { status: 403 });
+      await finishPending(this.ctx.storage); // WS-CID consent
       const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => PACE_TYPES.has(e.type)).map((e) => ({ type: e.type, code: e.code, name: e.name, env: e.env, startsAt: e.startsAt, createdAt: e.createdAt }));
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks });
+      // WS-F — sightings travel as hole + time only (never the staff actor) to the Worker's TV builder.
+      const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+      const seen: Record<string, { hole: number; at: number }> = {};
+      for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen, paceWdEpoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0 });
+    }
+
+    // WS-CID consent — in-flight re-check (worker-internal): codes withdrawn after `epoch`. A board / TV / report
+    // read that started at `epoch` drops these before it responds.
+    if (path.endsWith("/pace-wd-since") && request.method === "GET") {
+      const ep = Number(url.searchParams.get("epoch")) || 0;
+      return Response.json({ ok: true, epoch: (await this.ctx.storage.get<number>("paceWdEpoch")) || 0, codes: withdrawnSince(await this.ctx.storage.get<WdMap>("paceWd"), ep) });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
@@ -254,25 +382,40 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
     }
 
-    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). Anyone who can run the
+    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). WS-F: or record a sighting
+    // ("seen" + hole number): staff physically saw the group on that hole. Anyone who can run the
     // live board (owner/admin/manager/proshop) may; viewers may not. The outing must be indexed to THIS org
     // (so its env matches the org by construction). Server timestamp + acting account are recorded.
     if (path.endsWith("/ranger") && request.method === "POST") {
       if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase(), group = String(b?.group ?? "");
-      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : "";
+      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : "";
       if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
+      const hole = Number(b?.hole);
+      if (action === "seen" && !(Number.isInteger(hole) && hole >= 1 && hole <= 36)) return this.bad("bad-hole");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
       if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
+      if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
       const now = Date.now();
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
       for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
       const key = `${code}:${group}`;
-      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       const audit = (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [];
+      if (action === "seen") {
+        // WS-F — physical observation: latest sighting per group (server time + actor), plus the audit row.
+        const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+        for (const k of Object.keys(seen)) if (now - (seen[k]?.at || 0) > RANGER_KEEP_MS) delete seen[k];
+        seen[key] = { hole, at: now, by: actor };
+        audit.push({ code, group, action, at: now, by: actor, hole });
+        await this.ctx.storage.put("rangerSeen", seen);
+        await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+        return Response.json({ ok: true, key, seen: seen[key] });
+      }
+      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       audit.push({ code, group, action, at: now, by: actor });
       await this.ctx.storage.put("ranger", ranger);
       await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
@@ -297,10 +440,14 @@ export class Organization implements DurableObject {
       if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase();
-      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
-      const next = links.filter((l) => l.code !== code);
-      await this.ctx.storage.put("paceLinks", next);
-      return Response.json({ ok: true, paceLinks: next });
+      // WS-F — staff removal ends the club's side of the consent: purge / de-identify club-side records. The
+      // Worker then asks the round / Cup to drop its attachment and stamps for THIS club (`removed`).
+      // WS-CID consent — tombstoned + idempotent: a retry after an interruption (link already gone, tombstone
+      // pending or complete) completes the purge and still reports `removed`, so the Worker re-sends the detach.
+      const crashAfter = this.env?.TEST_MODE === "1" && request.headers.get("x-test-crash-after") ? Number(request.headers.get("x-test-crash-after")) : null;
+      const w = /^[A-Z0-9]{3,12}$/.test(code) ? await withdrawCode(this.ctx.storage, code, { crashAfter }) : { removed: null, purged: null };
+      const next = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      return Response.json({ ok: true, paceLinks: next, removed: w.removed ? { type: w.removed.type, code: w.removed.code } : null, purged: w.purged });
     }
 
     // F-E — ranger audit trail for historical reports (any member who may view).

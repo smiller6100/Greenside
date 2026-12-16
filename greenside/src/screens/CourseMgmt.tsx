@@ -21,7 +21,9 @@ import {
 } from "../lib/pace";
 import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
+import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import PaceReports from "../components/PaceReports";
+import { ProvTag, ProvLegend } from "../components/PaceProv";
 
 // Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
 // so a refresh or a shared link reopens exactly this outing (re-authorized server-side on every load).
@@ -70,7 +72,7 @@ const fmtAge = (ms?: number) => {
 // from the server (position.fresh / ageMs); nothing here is fabricated. P5: pace, spacing and bottlenecks
 // come from the shared pure module (src/lib/pace.ts) — computed once across every event on the board so
 // groups from two outings on the same course are spaced against each other.
-function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; green: number[] }>, paceSettings: PaceSettings, nowT: number, tvMap: Record<string, number> = {}) {
+function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; green: number[] }>, paceSettings: PaceSettings, nowT: number, tvMap: Record<string, number> = {}, seen: Record<string, { hole: number; at: number }> = {}) {
   const dots: GroupDot[] = [];
   let colorI = 0;
   const raw: any[] = [];
@@ -106,7 +108,7 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
         const share = isFreshFix(f, nowT, FRESH_MS) ? "sharing" : f ? "stale" : "off";
         return { name: p.name, share, score: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
       });
-      return { key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, gps, done: r.done, holes: r.holes, fix, live, sharingCount, total: mem.length, roster,
+      return { key: r.key, groupId: r.groupId, label: r.label, thru: r.thru, gps, seen: seen[r.key] ? { hole: Number(seen[r.key].hole), at: Number(seen[r.key].at) } : null, done: r.done, holes: r.holes, fix, live, sharingCount, total: mem.length, roster,
         eventCode: rnd.code, eventName: r.eventName, src, srcLabel: SOURCE_LABEL[src], paceOnly: !!rnd.paceOnly };
     });
     paceIn.push(...roundPaceInputs(rnd, rows, paceSettings, nowT));
@@ -126,7 +128,7 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
     if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "—" ? "•" : r.groupId.slice(0, 3), lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: r.live, estimated }); colorI++; }
     // F2 — provenance wording: a fresh fix is a measured GPS observation; an old one is stale; a marker on a
     // tee is an estimate from holes scored. Shared rounds never carry coordinates.
-    const source = r.live ? "Measured GPS fix" : r.fix ? "Stale (last GPS fix)" : r.paceOnly ? "Score submissions only (shared round)" : (pos ? "Estimated from holes scored" : "No location");
+    const source = r.live ? "Measured GPS fix" : pg?.posSource === "observed" ? `Staff sighting on hole ${pg.curHole}` : r.fix ? "Stale (last GPS fix)" : r.paceOnly ? "Score submissions only (shared round)" : (pos ? "Estimated from holes scored" : "No location");
     return {
       ...r, color: pos && !r.done ? color : null, curHole, estimated, source,
       ageMs: r.fix ? fixAgeMs(r.fix, nowT) : null, acc: r.fix && isFinite(r.fix.acc) ? r.fix.acc : null,
@@ -166,6 +168,8 @@ export default function CourseMgmt() {
   const [paceCfg, setPaceCfg] = useState<PaceSettings>(DEFAULT_PACE);           // P5 — org pace targets
   const [ranger, setRanger] = useState<Record<string, RangerMark>>({});         // P5 — ranger contact marks
   const [rangerBusy, setRangerBusy] = useState("");
+  const [seenMap, setSeenMap] = useState<Record<string, { hole: number; at: number; by?: string }>>({}); // WS-F — staff sightings
+  const [seenPick, setSeenPick] = useState<Record<string, number>>({});
   const [paceForm, setPaceForm] = useState<PaceSettings | null>(null);
   const [tvFull, setTvFull] = useState(false);
   const [tvMap, setTvMap] = useState<Record<string, number>>({});              // F-D — server tracking numbers (staff "TV #")
@@ -227,7 +231,7 @@ export default function CourseMgmt() {
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
-    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({});
+    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({}); setSeenMap({});
     setSel(null); setFocus(null); greensFor.current = ""; lastOkRef.current = 0;
   };
   const openOrg = async (id: string) => {
@@ -258,7 +262,7 @@ export default function CourseMgmt() {
       const d: any = await r.json(); if (!fresh()) return;
       appliedSeqRef.current = seq;
       setRounds(d.rounds || []); setUpdated(Date.now());
-      setPaceCfg(normPaceSettings(d.pace)); setRanger(d.ranger || {}); setTvMap(d.tv || {}); setTvDisplay(d.tvDisplay || { enabled: false }); setPaceLinks(d.paceLinks || []); lastOkRef.current = Date.now(); setConnErr("");
+      setPaceCfg(normPaceSettings(d.pace)); setRanger(d.ranger || {}); setSeenMap(d.seen || {}); setTvMap(d.tv || {}); setTvDisplay(d.tvDisplay || { enabled: false }); setPaceLinks(d.paceLinks || []); lastOkRef.current = Date.now(); setConnErr("");
       // Geometry is loaded per SELECTED course by the effect below — not from the first round — so one
       // course's layout is never used for another.
     } catch {
@@ -321,7 +325,7 @@ export default function CourseMgmt() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
         <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button></div>
       </div></div>
@@ -341,7 +345,7 @@ export default function CourseMgmt() {
   const effCourseKey = (courses.find((c) => c.key === selCourse) || courses[0])?.key || "";
   const courseRounds = effCourseKey ? facRounds.filter((r: any) => r.facility === effCourseKey) : facRounds;
   const nowB = Date.now();
-  const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap);
+  const board = buildBoard(courseRounds, holePos, paceCfg, nowB, tvMap, seenMap);
   // P5 — ranger list + bottlenecks (selected physical course).
   const canBoard = role === "owner" || role === "admin" || role === "manager" || role === "proshop";
   const attention = needsAttention(board.paceGroups, ranger, nowB);
@@ -406,6 +410,14 @@ export default function CourseMgmt() {
     if (!orgId) return;
     const r = await removePaceLink(orgId, code);
     if (r.ok) { setPaceLinks(r.paceLinks || []); poll(); } else setMsg(r.status === 403 ? "Only pro-shop staff and above can remove shared rounds." : (r.error || "Couldn't remove that round."));
+  };
+  // WS-F — record a physical sighting (staff saw this group on a hole): the "observed" source on the board.
+  const doSeen = async (eventCode: string, groupId: string, hole: number) => {
+    if (!orgId || !hole) return; const k = `${eventCode}:${groupId}`; setRangerBusy(k);
+    const r = await markRanger(orgId, eventCode, groupId, "seen", hole);
+    setRangerBusy("");
+    if (r.ok && r.seen) setSeenMap((m) => ({ ...m, [k]: r.seen! }));
+    else setMsg(r.status === 403 ? "Your role can view the course but not record sightings." : (r.error || "Couldn't save that."));
   };
   const markAge = (m?: RangerMark | null) => m ? fmtAge(Date.now() - m.at) : "";
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
@@ -490,6 +502,7 @@ export default function CourseMgmt() {
             return <div className="cm-roster od-row" key={e.code} role="button" tabIndex={0} onClick={() => openOutingDetail(e.code)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openOutingDetail(e.code); } }}><span className="av"><Flag size={15} /></span><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={(ev) => { ev.stopPropagation(); openOutingLive(e.code); }}>Live Course</button><ChevronLeft size={16} style={{ transform: "rotate(180deg)", opacity: 0.4, flexShrink: 0 }} /></div>;
           })}
       </div>
+      <OrgTournaments orgId={orgRef.current || orgId} events={view?.events || []} canEvents={canEvents} isTest={isTest} />{/* WS-T5 */}
     </>
   );
 
@@ -502,8 +515,16 @@ export default function CourseMgmt() {
   const PaceChip = ({ p }: { p: any }) => !p ? null : <span className={`pz-chip pz-${p.status}`} title={p.basis === "estimated" ? "Estimated (no score submission time behind this figure)" : p.basis === "measured" ? "From score submission times" : undefined}>{p.basis === "estimated" && /min (behind|ahead)/.test(paceLabel(p)) ? "~" : ""}{paceLabel(p)}</span>;
   // F-A/B — say where a verdict came from, so staff know how much to trust it.
   // F2 — provenance: score submission times vs estimates; app-reported hole vs estimated position.
-  const basisText = (p: any) => !p || p.status === "unknown" || p.status === "notstarted" ? "" :
-    `${p.basis === "measured" ? "From score submission times" : "Estimated (mid-hole assumption)"} · position ${p.posSource === "gps" ? "from the hole open in the app (fresh GPS fix)" : "estimated from holes scored"}${p.anchor === "actual" && p.startDelayMin != null ? ` · teed off ${Math.round(p.startDelayMin)} min late` : ""}${p.anchor === "first-hole" ? " · no tee time: clock starts at the first hole's completion" : ""}`;
+  // WS-F — provenance as short tags (tooltip + legend carry the full meaning): pace figure, hole shown, clock.
+  const Basis = ({ p }: { p: any }) => !p || p.status === "unknown" || p.status === "notstarted" ? null : (
+    <span className="pv-basis">
+      <ProvTag lead="Pace " p={p.prov?.pace || (p.basis === "measured" ? "score-time" : "est-position")} />
+      <ProvTag lead="Hole " p={p.prov?.position || "est-position"} />
+      <ProvTag lead="Clock " p={p.prov?.start || "scheduled"} />
+      {p.anchor === "actual" && p.startDelayMin != null ? <span className="pv-note">teed off {Math.round(p.startDelayMin)} min late</span> : null}
+      {p.anchor === "first-hole" ? <span className="pv-note">no tee time</span> : null}
+    </span>
+  );
   const gapText = (p: any) => !p?.ahead ? "—" : p.ahead.holes === 0 ? `same hole as ${p.ahead.label}` : `${p.ahead.holes} hole${p.ahead.holes === 1 ? "" : "s"} · ~${Math.round(p.ahead.minutes)} min`;
   const Bottlenecks = () => board.bottlenecks.length === 0 ? null : (
     <div className="pz-alerts">
@@ -539,17 +560,27 @@ export default function CourseMgmt() {
                 <div className="nm">{p.label}{board.events.length > 1 ? ` · ${g?.eventName || p.eventCode}` : ""} <PaceChip p={p} /></div>
                 <div className="sub">Hole {p.curHole}{p.isCause ? ` · ${p.causeConfidence === "confirmed" ? "confirmed" : "likely"} cause, holding up ${p.waitingBehind} group${p.waitingBehind === 1 ? "" : "s"}` : ""} · gap ahead {gapText(p)}{p.finishAt ? ` · finish ~${new Date(p.finishAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
                 {blocked && <div className="sub pz-blocked">Held up by {(gByKey.get(p.blockedByKey!) as any)?.label || "the group ahead"}; not the cause. Speak to the front of the queue first.</div>}
-                <div className="sub pz-basis">{basisText(p)}</div>
+                <div className="sub pz-basis"><Basis p={p} /></div>
                 {mark && <div className="sub pz-mark">Contacted {markAge(mark)} by {byWho(mark)}</div>}
+                {seenMap[k] && <div className="sub pz-mark">Seen on hole {seenMap[k].hole} {markAge(seenMap[k] as any)}</div>}
               </div>
-              {canBoard && (recent
-                ? <button className="cm-btn ghost sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "clear")}>Undo</button>
-                : <button className="cm-btn primary sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "contacted")}>Mark contacted</button>)}
+              {canBoard && <div className="pz-acts">
+                {recent
+                  ? <button className="cm-btn ghost sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "clear")}>Undo</button>
+                  : <button className="cm-btn primary sm" disabled={rangerBusy === k} onClick={() => doRanger(p.eventCode, p.groupId, "contacted")}>Mark contacted</button>}
+                <span className="pz-seen">
+                  <select className="cm-input sm" aria-label={`Hole where ${p.label} was seen`} value={seenPick[k] || p.curHole || ""} onChange={(e) => setSeenPick((m) => ({ ...m, [k]: Number(e.target.value) }))}>
+                    {(p.nums && p.nums.length ? p.nums : Array.from({ length: p.pars?.length || 18 }, (_: any, i: number) => i + 1)).map((n: number) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <button className="cm-btn ghost sm" disabled={rangerBusy === k} onClick={() => doSeen(p.eventCode, p.groupId, seenPick[k] || p.curHole)}>Seen here</button>
+                </span>
+              </div>}
             </div>
           );
         })}
-      {unknownN > 0 && <p className="cm-help">{unknownN} group{unknownN === 1 ? " has" : "s have"} no usable start time, so pace can't be measured. Set the outing's start time in its detail page.</p>}
-      <p className="cm-help">Pace compares each group's hole (the hole open in the app with a fresh GPS fix, else estimated from holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from its tee time ({paceCfg.teeIntervalMin} min apart on each tee; shotgun and split-tee starts follow each group's starting hole). Where score submission times have been recorded, pace comes from them rather than from the mid-hole estimate; rounds shared without a tee time start their clock at the first hole's completion. A slow group that is held up by the group ahead is listed after the group causing the queue. {canBoard ? "" : "Your role can view this list; recording contacts is for pro-shop staff and above."}</p>
+      {attention.length > 0 && <ProvLegend only={[...new Set<any>(attention.flatMap(({ g }) => [g.prov?.pace, g.prov?.position, g.prov?.start]).filter((x) => x && x !== "none"))]} />}
+      {unknownN > 0 && <p className="cm-help">{unknownN} group{unknownN === 1 ? " has" : "s have"} no usable start time, so pace can't be worked out. Set the outing's start time in its detail page.</p>}
+      <p className="cm-help">Pace compares each group's hole (the hole open in the app with a fresh GPS fix, else estimated from holes scored) with a {fmtDuration(paceCfg.targetMin18)} round spread by par, from its tee time ({paceCfg.teeIntervalMin} min apart on each tee; shotgun and split-tee starts follow each group's starting hole). Where score submission times have been recorded, pace comes from them rather than from the mid-hole estimate, and "Seen here" records where you saw a group (used for 15 minutes); rounds shared without a tee time start their clock at the first hole's completion. A slow group that is held up by the group ahead is listed after the group causing the queue. {canBoard ? "" : "Your role can view this list; recording contacts is for pro-shop staff and above."}</p>
     </div>
   );
 
@@ -610,7 +641,7 @@ export default function CourseMgmt() {
                 <div className="cm-dl"><span className="k">Accuracy</span><span className="v">{selG.acc != null ? `±${Math.round(selG.acc)} m` : "—"}</span></div>
                 <div className="cm-dl"><span className="k">Pace</span><span className="v"><PaceChip p={selG.pace} /></span></div>
                 <div className="cm-dl"><span className="k">Gap to group ahead</span><span className="v">{gapText(selG.pace)}{selG.pace?.blockedByKey && !selG.pace?.isCause ? " (held up)" : ""}</span></div>
-                {basisText(selG.pace) && <div className="cm-dl"><span className="k">Pace basis</span><span className="v">{basisText(selG.pace)}</span></div>}
+                {selG.pace && selG.pace.status !== "unknown" && selG.pace.status !== "notstarted" && <div className="cm-dl"><span className="k">Sources</span><span className="v"><Basis p={selG.pace} /></span></div>}
                 {selG.pace?.finishAt && <div className="cm-dl"><span className="k">Projected finish</span><span className="v">{new Date(selG.pace.finishAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div>}
                 <div className="cm-dl" style={{ gap: 8 }}><span className="k" /><span className="v">
                   {selG.lat != null && <button className="cm-btn ghost sm" onClick={() => { setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key }); setLcTab("map"); }}><Crosshair size={13} /> Center on map</button>}

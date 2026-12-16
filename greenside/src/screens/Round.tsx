@@ -3,14 +3,23 @@ import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, 
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import ScorePad from "../components/ScorePad";
-import ScoreEditor from "../components/ScoreEditor";
-import { fairwayOf, firWire } from "../lib/fairway";
+import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
+import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
+import type { OutboxEntry } from "../lib/outbox";
+import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
+import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";    // WS-SV
+
+// A1 — plain-language labels for an outbox op shown in the editor's issue list and the review bar.
+const opWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : e.kind === "teamScore" ? "Team score" : "Strokes";
+const opVal = (e: { kind: string; key?: string; value: any }) => e.kind === "clear" || e.value == null ? "—" : e.kind === "stat" && e.key === "fir" ? fairwayLabel(e.value === true ? "hit" : e.value === "L" ? "left" : e.value === "R" ? "right" : "miss") : String(e.value);
+const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change this golfer's card" : r === "bad-strokes" ? "invalid score" : r === "no-player" ? "player not in round" : r === "putts-exceed" ? "putts can't be more than strokes" : r === "strokes-below-putts" ? "strokes can't be fewer than the putts recorded" : r === "stat-owner" ? "only the golfer (or an organizer) can change a stat they recorded" : "the round didn't accept it";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
 import { pushRound, getAccount } from "../lib/account";
 import { validateFixForShot } from "../lib/useShotTracking";
 import HoleExperience from "../components/hole/HoleExperience";
+import { useFocusReturn } from "../components/hole/useHoleViewport";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
@@ -41,7 +50,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const isCreator = localStorage.getItem(`gs:creator:${code}`) === "1";
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
-  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
+  const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
   const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
@@ -53,7 +62,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [editCell, setEditCell] = useState<{ pid: string; hole: number; seq?: boolean; from?: "hole" | "card" } | null>(null);
   const editOpenerRef = useRef<HTMLElement | null>(null); // 2C — element to restore focus to when the edit dialog closes
   const openEditCell = (pid: string, hole: number, from: "hole" | "card" = "card") => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } const has = state?.scores?.[pid]?.[hole] != null; setEditCell({ pid, hole, seq: pid === me && !has, from }); };
-  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
+  // WS-H — the card cell that opened the editor can be re-rendered while the editor is open (the scorecard
+  // re-keys on a score change), leaving the remembered node detached and focus on <body>. Fall back to the SAME
+  // cell by its stable data-cell key, so keyboard/screen-reader users always land back where they were.
+  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; const key = el?.getAttribute?.("data-cell"); setTimeout(() => { try { const target = el && document.contains(el) ? el : key ? document.querySelector<HTMLElement>(`.scard-tap[data-cell="${key}"]`) : null; target?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
@@ -134,8 +146,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       if (k === "Backspace" || k === "Delete" || k === "c" || k === "C") { cancelBuffer(); clear(); e.preventDefault(); return; }
       // Hole navigation flushes the buffer to its captured hole FIRST, then moves — the score can never bleed
       // onto the hole navigated to.
-      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); setHoleIdx((i) => Math.max(0, i - 1)); e.preventDefault(); return; }
-      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); setHoleIdx((i) => Math.min((kbRef.current?.nHoles || 1) - 1, i + 1)); e.preventDefault(); return; }
+      if (k === "[" || k === "," || k === "p" || k === "P") { commit(); hnavRef.current.prev(); e.preventDefault(); return; } // WS-T5 play order
+      if (k === "]" || k === "." || k === "n" || k === "N") { commit(); hnavRef.current.next(); e.preventDefault(); return; }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); const b = kbBufRef.current; if (b.t) clearTimeout(b.t); };
@@ -155,10 +167,15 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
   const submitLeague = async (leagueCode: string) => {
     if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
+    // Integrity 3: the league files the round's AUTHORITATIVE card, so never submit while this phone still holds
+    // scores the round hasn't accepted (the card would be filed without them) or unresolved conflicts/rejections.
+    const unsynced = syncInfo?.pending || 0, unresolved = (syncInfo?.conflicts?.length || 0) + (syncInfo?.rejections?.length || 0);
+    if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
+    if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
     const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
     setLeagueMsg(res.message);
-    if (res.ok) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600);
+    if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
@@ -319,7 +336,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (n > chatLen.current) { if (!chatOpen) setChatUnread((u) => u + (n - chatLen.current!)); }
     chatLen.current = n;
   }, [chatMsgs.length]);
-  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "end" }); }, [chatOpen, chatMsgs.length]);
+  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "nearest" }); }, [chatOpen, chatMsgs.length]);
+  // WS-A2 — closing chat or the contest sheet (opened from the hole view's gear menu) returns focus to the control
+  // that opened it; the gear button when the menu item is gone.
+  useFocusReturn(chatOpen, () => document.querySelector(".chatbtn"));
+  useFocusReturn(contestOpen, () => document.querySelector(".hx .glmap-gearbtn"));
   const myName = () => { const p = state?.players.find((x) => x.id === me); return p ? p.name : "Guest"; };
   const sendChatMsg = () => {
     const t = chatText.trim();
@@ -361,11 +382,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // R-SHARED-1 — the shared hole-geometry lifecycle (fetch + timeout + offline cache + two-point mapping) and
   // hole navigation (prev/next + confirmed GPS hole suggestion), consumed by the shared <HoleExperience>.
   const hcard = useMemo(() => (Array.isArray((state as any)?.course) ? (state as any).course : []), [state?.course]);
-  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
+  const hgeoRaw = useHoleGeometry({ lat: hmLat, lng: hmLng, card: hcard, enabled: !!state, courseName: courseName || "crowd", /* WS-CID */ courseId: (state as any)?.courseId ?? null, courseLayout: (state as any)?.courseLayout ?? null, nines: (state as any)?.nines ?? null, saveExtra: { code: (state as any)?.code }, gpsReliable: geo.reliable, reloadKey: hmReload });
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;
-  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable });
+  // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
+  // next after the last card hole wraps to the first, and the round ends on the hole before the start.
+  const tourStartIdx = useMemo(() => {
+    const st: any = state; if (!st?.tournament || !me) return 0;
+    const myG = st.players?.find((p: any) => p.id === me)?.group;
+    const sh = Number((String(myG != null ? st.groupStarts?.[myG] || "" : "").match(/^(\d+)/) || [])[1]);
+    const i = sh ? hcard.findIndex((h: any) => h.num === sh) : -1;
+    return i > 0 ? i : 0;
+  }, [state, me, hcard]);
+  const hnav = useHoleNav({ card: hcard, idx: holeIdx, setIdx: setHoleIdx, holeMap, gps: geo.gps, reliable: geo.reliable, startIdx: tourStartIdx });
+  const hnavRef = useRef(hnav); hnavRef.current = hnav; // WS-T5 — keyboard shortcuts follow the same play order
 
   // Current weather at the course, refreshed every 10 min, for the rangefinder "plays like".
   const [weather, setWeather] = useState<any>(null);
@@ -386,7 +417,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const didInit = useRef(false);
   useEffect(() => {
-    if (state && !didInit.current) { didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams"); }
+    if (state && !didInit.current) {
+      didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams");
+      // WS-C T3 — a tournament golfer in a split-tee / shotgun group opens on their group's starting hole (first visit).
+      const st: any = state; const myG = me ? st.players?.find((p: any) => p.id === me)?.group : null;
+      const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
+      const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
+      if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
+    }
   }, [state]);
 
   useEffect(() => {
@@ -796,7 +834,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const st = stats[pid] || {};
       let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
       for (const h of course) {
-        const cell = st[h.num] || {}; const sc = sp(pid, h.num);
+        const sc = sp(pid, h.num);
+        const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cell = vh.cell || {}; // WS-SV — unresolved hole: no stats
         if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
         if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
         if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
@@ -817,7 +856,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             // 2C — editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
             // coordinator). Other golfers' scores stay readable, never editable.
             canEdit: !state.outing || p.id === me || isAdmin,
-            cellStatus: (hi: number) => { const h = course[hi]; const c = cellStatus("score", p.id, h.num, sp(p.id, h.num) != null); return c === "pending" ? "pending" : c === "conflict" || c === "rejected" ? "attn" : undefined; },
+            // A1 — the cell badge covers the hole's strokes AND its stats: an unresolved stat refusal stays visible
+            // on the card after the editor closes.
+            cellStatus: (hi: number) => { const h = course[hi]; const cs = [cellStatus("score", p.id, h.num, sp(p.id, h.num) != null), cellStatus("stat", p.id, h.num, false, "putts"), cellStatus("stat", p.id, h.num, false, "fir")]; return cs.some((c) => c === "conflict" || c === "rejected") ? "attn" : statIssueOf(sp(p.id, h.num), stats[p.id]?.[h.num]) ? "fix" : cs.includes("pending") ? "pending" : undefined; },   // WS-SV — "fix": putts exceed strokes
           }))}
           onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num, "card")}
           notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
@@ -906,12 +947,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {syncInfo.rejections.slice(0, 4).map((r) => {
               const nm = state.players.find((p) => p.id === r.player)?.name?.split(" ")[0] || (r.kind === "teamScore" ? `Team ${r.group}` : "Player");
               const label = r.kind === "stat" ? `${nm} H${r.hole} ${r.key}` : `${nm} · Hole ${r.hole}`;
-              const why = r.rejected === "forbidden" ? "not allowed" : r.rejected === "bad-strokes" ? "invalid score" : r.rejected === "no-player" ? "player not in round" : "rejected";
+              const why = roundRejectWhy(r.rejected);
               return (
                 <div className="conflictrow" key={r.opId}>
                   <span className="conflict-what">{label}</span>
                   <span className="conflict-vals">tried <b>{String(r.value ?? "—")}</b> · {why}</span>
                   <span className="conflict-acts">
+                    <button className="cf-keep" onClick={() => retryRejected(r)}>Try again</button>
                     <button className="cf-use" onClick={() => discardRejected(r)}>Discard</button>
                   </span>
                 </div>
@@ -929,14 +971,24 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           const ev = (state.scores[editCell.pid] || {})[editCell.hole];
           const est = ((state as any).stats?.[editCell.pid] || {})[editCell.hole] || {};
           const allowed = canEditPid(editCell.pid);
-          const stPend = ["putts", "fir"].some((k) => cellStatus("stat", editCell.pid, editCell.hole, est[k] != null, k) === "pending");
-          const stBad = ["putts", "fir"].some((k) => { const c = cellStatus("stat", editCell.pid, editCell.hole, est[k] != null, k); return c === "rejected" || c === "conflict"; });
           const scSt = cellStatus("score", editCell.pid, editCell.hole, ev != null);
           const next = eIdx >= 0 && eIdx < course.length - 1 ? course[eIdx + 1] : null;
-          const saveNote = !allowed ? null
-            : scSt === "rejected" || stBad ? { tone: "err" as const, text: "Something didn't save — see the review bar at the top of the card." }
-            : (scSt === "pending" || stPend) && !connected ? { tone: "warn" as const, text: "Saved on this device — will sync when you're back online." }
-            : (scSt === "pending" || stPend) ? { tone: "info" as const, text: "Saving…" } : null;
+          // A1 — honest per-field operation state + this cell's unresolved refusals/conflicts with recovery.
+          const opOf = (st: string, has: boolean): OpState => st === "rejected" || st === "conflict" ? "rejected" : st === "pending" ? (!connected ? (syncInfo?.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
+          const ops = allowed ? { score: opOf(scSt, ev != null), putts: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.putts != null, "putts"), est.putts != null), fairway: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.fir != null, "fir"), est.fir != null) } : undefined;
+          const mine = (e: OutboxEntry) => e.player === editCell.pid && e.hole === editCell.hole && (e.kind === "score" || e.kind === "clear" || e.kind === "stat");
+          // WS-SV — who may change this golfer's recorded putts (score permission != stat permission).
+          const svLock = statLockReason({ recorded: est.putts != null, isSelf: editCell.pid === me, isAdmin, by: (state as any).statBy?.[editCell.pid]?.[editCell.hole]?.putts, myTag: "g:" + (me || "-"), golferName: ep?.name });
+          const svSetPutts = (v: number | null) => sendStat(editCell.pid, editCell.hole, "putts", v);
+          const issues: EditorIssue[] = !allowed ? [] : [
+            ...(syncInfo?.rejections || []).filter(mine).map((r) => ({ id: r.opId, what: opWhat(r),
+              why: `tried ${opVal(r)} · ${integrityWhy(r.rejected, { strokes: ev ?? null, putts: est.putts ?? null, value: r.value }) || roundRejectWhy(r.rejected)}`,
+              actions: fixActionsFor(r, { strokes: ev ?? null, putts: est.putts ?? null, locked: svLock, setPutts: svSetPutts, retry: () => retryRejected(r), discard: () => discardRejected(r) })
+                || [{ label: "Try again", onClick: () => retryRejected(r), primary: true }, { label: "Discard", onClick: () => discardRejected(r) }] })),
+            ...(syncInfo?.conflicts || []).filter(mine).map((c) => ({ id: c.opId, what: opWhat(c), why: `changed elsewhere — yours ${opVal(c)}, theirs ${opVal({ ...c, value: c.serverValue })}`,
+              actions: [{ label: "Keep mine", onClick: () => keepMine(c), primary: true }, { label: "Use theirs", onClick: () => useServer(c) }] })),
+          ];
+          const saveNote = !allowed ? null : syncInfo?.storageError ? { tone: "err" as const, text: "Couldn't store this on the device — check storage, then try again." } : undefined;
           return (
             <ScoreEditor
               hole={{ num: eh.num, par: eh.par, yards: eh.yards, si: eh.si }}
@@ -957,8 +1009,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 fairway: fairwayOf(est),
                 onPutts: (v) => sendStat(editCell.pid, editCell.hole, "putts", v),
                 onFairway: (v) => sendStat(editCell.pid, editCell.hole, "fir", firWire(v)),
-                status: stBad ? "error" : stPend ? "pending" : undefined,
               }}
+              ops={ops}
+              issues={issues}
+              puttsLocked={svLock}
               readOnly={!allowed}
               readOnlyNote={state.outing ? "View only — you can score your own group's card." : undefined}
               saveNote={saveNote}
@@ -1207,11 +1261,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 only for the diagram view or while the map is still loading. */}
             {(!satView || !holeMap?.available) && (<>
             <div className="holehead">
-              <button className="nav" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
+              <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
-              <button className="nav" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
+              <button className="nav" aria-label="Next hole" disabled={!hnav.canNext} onClick={hnav.next}><ChevronRight size={20} /></button>
             </div>
-            <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
+            <div className="prog"><span style={{ width: `${(hnav.pos / course.length) * 100}%` }} /></div>
             </>)}
             {state.outing && groups.length > 1 && (
               <div className="grpswitch">
@@ -1362,7 +1416,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <span><kbd>⌫</kbd> clear</span>
               <span><kbd>[</kbd> <kbd>]</kbd> hole</span>
             </div>
-            <ContestCard />
+            {/* WS-A2 — called, not mounted as <ContestCard />: a component defined inside render is a NEW type on every
+                render, so each keystroke remounted the input and dropped focus (and the phone keyboard). */}
+            {ContestCard()}
             <div className="hole-map-col">
             {(() => {
               // R-SHARED-1 — the everyday (stroke-play / outing / league / tournament) HoleFormatAdapter. Rules and
@@ -1597,7 +1653,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Members and this week's substitutes are matched by the names on the scorecard.</p>
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}

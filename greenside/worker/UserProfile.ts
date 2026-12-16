@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { svNewlyInvalid } from "./svRecord.ts"; // WS-SV
 
 // B-02 — server-side authority ordering, enforced at the persistence boundary (not just client merge).
 // A record with a server-assigned revision is AUTHORITATIVE; one with only a client savedAt is not. An
@@ -266,6 +267,13 @@ export class UserProfile implements DurableObject {
       // B-02 — authority + ordering at the persistence boundary: never let an older/weaker snapshot overwrite
       // a newer/stronger one. (Atomic within this single-threaded DO.)
       const existing = (await this.ctx.storage.get<any>(ns)) || (await this.ctx.storage.get<any>(other));
+      // WS-SV — a client-authored record (historical entry / import; the Worker sets x-sv-validate only when no live
+      // round validated its edits) may not introduce putts above strokes. Refused with the holes to fix; a cell that
+      // is identical in the stored copy is grandfathered (kept, flagged by the client, excluded from stats).
+      if (request.headers.get("x-sv-validate") === "1") {
+        const bad = svNewlyInvalid(snap, existing);
+        if (bad.length) return Response.json({ ok: false, error: "stats-invalid", reason: "putts-exceed", cells: bad }, { status: 422 });
+      }
       if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
       await this.ctx.storage.delete(other);
       await this.ctx.storage.put(ns, snap);

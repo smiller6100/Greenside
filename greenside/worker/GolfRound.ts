@@ -2,8 +2,11 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { tourScoreGate, tourGateDetail } from "./tourGate.ts";
+import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
+import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
+import { applySyncReport, readDevicePending } from "./roundSync.ts"; // WS-LG
+import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -62,6 +65,8 @@ export class GolfRound implements DurableObject {
   // ALREADY-RUNNING WebSocket mutation (suspended at an await since before the retired flag was persisted)
   // aborts at its write instead of clobbering retirement with a stale state copy.
   _pruneCapTest = 0; // D04 test seam (TEST_MODE only): overrides the 1000-op dedup cap; 0 = default
+  // WS-DELTA — versioned, coalesced state broadcasts (delta frames for capable clients, full state for legacy).
+  delta = new RoundBroadcaster({ getWebSockets: (t?: string) => this.ctx.getWebSockets(t), getTags: (ws: WebSocket) => (this.ctx as any).getTags(ws) }, () => this.retiredNow);
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -101,7 +106,8 @@ export class GolfRound implements DurableObject {
         // A.3 Phase 3 — new OUTINGS default to a scramble (team) format; staff can switch to best ball or
         // individual. Casual/cup rounds are never defaulted to a team mode.
         const teamMode = rest.outing ? (rest.teamMode ?? "scramble") : (rest.teamMode ?? null);
-        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, wolf: {}, createdAt: Date.now() });
+        // WS-SV — a round starts with no statistics: a creation payload can't inject stats or their provenance.
+        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -128,7 +134,9 @@ export class GolfRound implements DurableObject {
       } else if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
+      // WS-SV — `exists`: false = no live round behind this code (a client-authored historical/imported record), so
+      // the account store validates its scores/stats itself.
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament, exists: !!st }, { headers: { "cache-control": "no-store" } });
     }
 
     // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
@@ -1284,13 +1292,14 @@ export class GolfRound implements DurableObject {
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
-      this.ctx.acceptWebSocket(server); // hibernatable: no idle compute cost
+      if (!(state as any).retired) this.delta.resync(state); // WS-DELTA — existing delta clients reach `state` first
+      this.ctx.acceptWebSocket(server, RoundBroadcaster.tagsFor(request)); // hibernatable: no idle compute cost; WS-DELTA capability tag
       // A.2f-F1 — a RETIRED (reset) sandbox outing accepts no scoring/GPS. A reconnecting device is told the
       // outing is retired and NO state (scores/roster) is served through the old link. The socket is left
       // accepted but inert — webSocketMessage ignores every message on a retired outing — so the `retired`
       // notice is reliably delivered (an immediate close would race the frame out) and the client disconnects.
       if ((state as any).retired) { try { server.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return new Response(null, { status: 101, webSocket: client }); }
-      server.send(JSON.stringify({ type: "state", state }));
+      this.delta.sendInitial(server, state); // WS-DELTA — versioned snapshot (delta client) or the old full state (legacy)
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -1311,12 +1320,15 @@ export class GolfRound implements DurableObject {
     // path). Contains group ids + hole timestamps — no names, scores or coordinates.
     if (url.pathname.endsWith("/progress") && request.method === "GET") {
       if ((await this.ctx.storage.get<any>("state"))?.retired) return Response.json({ ok: false, error: "retired", groups: {} }, { status: 410 });
+      // [WS-CID consent] an interrupted withdrawal purge is completed before anything is read.
+      await this.paceFinishPending();
       const map = await this.ctx.storage.list<any>({ prefix: "prog:" });
       const groups: Record<string, any> = {};
       for (const [k, v] of map) groups[k.slice(5)] = v;
       // [F2 pace-attach] the round's own consent record travels with it, so the Worker verifies the org link
       // against THIS object (not only the org's copy) on every read.
-      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null });
+      const wd = (await this.ctx.storage.get<any>("paceWd")) || null;
+      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, epoch: wd ? Number(wd.epoch) || 0 : 0 });
     }
 
     // ---- [F2 pace-attach] BEGIN — everyday-round consent to share pace with a club (worker-internal only) ----
@@ -1338,19 +1350,29 @@ export class GolfRound implements DurableObject {
       for (let i = 0; i < given.length && tok && i < tok.length; i++) d |= given.charCodeAt(i) ^ tok.charCodeAt(i);
       if (!tok || d !== 0) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
       if (b?.on === false) {
-        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
-        const keys = await this.ctx.storage.list({ prefix: "prog:" });
-        for (const k of keys.keys()) await this.ctx.storage.delete(k);
-        return Response.json({ ok: true, attached: false }, { headers: H });
+        // [WS-CID consent] durable withdrawal: tombstone epoch + attachment removal atomically, then the purge.
+        const ep = await this.paceWithdraw();
+        return Response.json({ ok: true, attached: false, epoch: ep }, { headers: H });
       }
       const orgId = String(b?.orgId || "");
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400, headers: H });
       if (String(b?.env || "") !== String(st.env || "prod")) return Response.json({ ok: false, error: "env" }, { status: 403, headers: H });
-      const prev = await this.ctx.storage.get<any>("paceAttach");
-      if (prev && prev.orgId !== orgId) { const keys = await this.ctx.storage.list({ prefix: "prog:" }); for (const k of keys.keys()) await this.ctx.storage.delete(k); }
+      await this.paceFinishPending(); // [WS-CID consent]
+      let prev = await this.ctx.storage.get<any>("paceAttach");
+      // Moving the share to another club withdraws it from the first one (new epoch, stamps purged).
+      if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
-      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
       return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
+    }
+    // [WS-F pace-attach] the club removed this round from its board (staff; reached only from the Worker's
+    // org-authorized pace-links route): drop the attachment and every stamp, only when attached to THAT club.
+    if (url.pathname.endsWith("/pace-detach-org") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      if (!att || att.orgId !== String(b?.orgId || "")) { await this.paceFinishPending(); return Response.json({ ok: true, detached: false }); }
+      await this.paceWithdraw(); // [WS-CID consent]
+      return Response.json({ ok: true, detached: true });
     }
     if (url.pathname.endsWith("/pace-tag-league") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
@@ -1387,7 +1409,10 @@ export class GolfRound implements DurableObject {
       // Unresolved authoritative score conflicts (read-only indicator; see applyOp / conflictAck).
       const sc = this._sconf ?? await this.loadSconf();
       const conflicts = Object.values(sc).filter((c: any) => st.players.some((p: any) => p?.id === c.pid)).map((c: any) => ({ playerId: String(c.pid), hole: Number(c.hole) }));
-      return Response.json({ ok: true, inRound, player, host, account, conflicts }, { headers: { "cache-control": "no-store" } });
+      // WS-LG — other phones' reports of scores that haven't reached the round (worker/roundSync.ts); the submitting
+      // phone (b.dev) is excluded because the app checks its own outbox before submitting.
+      const devicePending = await readDevicePending(this.ctx.storage, String(b?.dev || "").slice(0, 80));
+      return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
@@ -1428,14 +1453,35 @@ export class GolfRound implements DurableObject {
     // self-join (addPlayer), coordinator claim, score/clear/stat, GPS pos/share — all ignored. This is the
     // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
     if ((await this.ctx.storage.get<any>("state"))?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; }
+    // WS-DELTA — capability hello and snapshot requests (read-only; no scoring path involved).
+    if ((data.type === "hello" || data.type === "snapshot") && await this.delta.onMessage(ws, data, () => this.ctx.storage.get<any>("state"))) return;
 
     // D04 — test-only seam: force the dedup-record cap small so a replay AFTER actual eviction can be
     // exercised deterministically (production never sets TEST_MODE, so this is inert there).
     if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
     // Fix C test seam — force the revision shard to be unreadable, to exercise the fail-safe (transient) path.
     if (data.type === "__test_fail_shard" && (this.env as any).TEST_MODE === "1") { this._failShard = !!data.on; return; }
+    // WS-SV test seam — write a LEGACY cell exactly as a pre-fix build could have stored it (e.g. 3 strokes, 4 putts),
+    // to exercise the unresolved-state handling. TEST_MODE only; production never binds it.
+    if (data.type === "__test_legacy_cell" && (this.env as any).TEST_MODE === "1") {
+      await this.withWriteLock(async () => { const st = await this.ctx.storage.get<any>("state"); if (!st) return; const pid = String(data.pid), h = Number(data.hole);
+        st.scores[pid] = st.scores[pid] || {}; st.scores[pid][h] = Number(data.strokes); st.stats = st.stats || {}; st.stats[pid] = st.stats[pid] || {}; st.stats[pid][h] = { ...(st.stats[pid][h] || {}), putts: Number(data.putts) };
+        await this.ctx.storage.put("state", st); this.broadcast({ type: "state", state: st }); });
+      try { ws.send(JSON.stringify({ type: "__test_legacy_ok" })); } catch { /* */ }
+      return;
+    }
     // F-E test seam — seed recorded progression with historical timestamps (reports need real hole times that a
     // test cannot wait for). TEST_MODE only; production never binds it.
+    // [WS-CID consent] test seams (TEST_MODE only): make the next withdrawal purge crash after N deletions, and replay a
+    // score-time stamp captured at an OLD consent epoch (a stale operation that started before a withdrawal).
+    if (data.type === "__test_purge_crash" && (this.env as any).TEST_MODE === "1") { this._purgeCrashAfter = Number(data.after) || 0; try { ws.send(JSON.stringify({ type: "__test_ok" })); } catch { /* */ } return; }
+    if (data.type === "__test_stale_stamp" && (this.env as any).TEST_MODE === "1") {
+      const st = await this.ctx.storage.get<any>("state");
+      if (data.gps) await this.progWrite(String(data.group), (rec) => { const h = (rec.h[String(data.hole)] ||= {}); h.gf = h.gf || Date.now(); h.gl = Date.now(); return true; }, this.gpsGuard(String(data.pid), Number(data.gen)));
+      else await this.progScore(st, String(data.pid), Number(data.hole), Number(data.epoch));
+      try { ws.send(JSON.stringify({ type: "__test_ok" })); } catch { /* */ }
+      return;
+    }
     if (data.type === "__test_prog" && (this.env as any).TEST_MODE === "1") {
       for (const [g, rec] of Object.entries<any>(data.groups || {})) await this.ctx.storage.put("prog:" + String(g).slice(0, 24), rec);
       try { ws.send(JSON.stringify({ type: "__test_prog_ok" })); } catch { /* */ }
@@ -1487,6 +1533,17 @@ export class GolfRound implements DurableObject {
       const sk = crypto.randomUUID().replace(/-/g, "");
       await this.ctx.storage.put("sk:" + id, sk);
       try { ws.send(JSON.stringify({ type: "session", pid: id, sk })); } catch { /* */ }
+      return;
+    }
+
+    // WS-LG — a phone reports how many score changes it still holds for each player that the round hasn't accepted
+    // (worker/roundSync.ts). Only ever blocks league filing; accepted from an identified player or the host.
+    if (data.type === "syncReport") {
+      const who = this.ident(ws);
+      if (!who.pid && !who.coord) return;
+      const st = await this.ctx.storage.get<any>("state");
+      const ids = Array.isArray(st?.players) ? st.players.map((p: any) => String(p?.id || "")) : [];
+      await applySyncReport(this.ctx.storage, data.dev, data.pend, ids);
       return;
     }
 
@@ -1560,7 +1617,7 @@ export class GolfRound implements DurableObject {
         // that exists in this round's layout.
         const grp = groupOf(stRoster, id);
         if (stRoster.outing && grp && hole && acc !== undefined && acc <= 50 && Array.isArray(stRoster.course) && stRoster.course.some((h: any, i: number) => (Number(h?.num) || i + 1) === hole)) {
-          this.progWrite(grp, (rec) => { const h = (rec.h[String(hole)] ||= {}); if (!h.gf) h.gf = now; h.gl = now; if (!rec.first) rec.first = now; return true; });
+          this.progWrite(grp, (rec) => { const h = (rec.h[String(hole)] ||= {}); if (!h.gf) h.gf = now; h.gl = now; if (!rec.first) rec.first = now; return true; }, sh ? this.gpsGuard(id, sh.gen) : undefined); // [WS-CID consent] re-checked under the lock
         }
       }
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
@@ -1600,6 +1657,10 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.delete("pos:" + id);
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
+      // [WS-F] GPS consent withdrawal also deletes the GPS-derived progression evidence (gf/gl hole-arrival
+      // stamps) of the golfer's group: those stamps are group-level and cannot be attributed to one phone, so
+      // all of them go. Score submission times (s/c) stay: they come from scoring, not from location sharing.
+      if (st && st.outing) { const gw = groupOf(st, id); if (gw) await this.progWrite(gw, (rec) => { let ch = false; for (const h of Object.values<any>(rec.h || {})) { if (h && (h.gf || h.gl)) { delete h.gf; delete h.gl; ch = true; } } return ch; }); }
       if (st && st.outing) await this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
       else await this.relayVerified(ws, { type: "posClear", id }, st);
       // Consent acknowledgment: confirm to the withdrawing socket that the server has durably recorded
@@ -1718,7 +1779,9 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
-      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
+      // WS-SV — strokes below the recorded putts are refused (the op path returns the structured reason).
+      // P0-TOUR — `tourAuthz` re-checks the writer against the state reloaded after the tournament gate.
+      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (svScoreCheck(st, String(data.playerId), hole, strokes)) return false; st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; }, this.tourAuthz(ws, String(data.playerId)));
       if (s1) this.broadcast({ type: "state", state: s1 });
       if (s1) await this.progScore(s1, String(data.playerId), hole);
     } else if (data.type === "clear") {
@@ -1726,7 +1789,7 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       if (state.scores[data.playerId]) {
-        const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; });
+        const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; }, this.tourAuthz(ws, String(data.playerId)));
         if (s1) this.broadcast({ type: "state", state: s1 });
       }
     } else if (data.type === "stat") {
@@ -1734,17 +1797,22 @@ export class GolfRound implements DurableObject {
       const hole = Number(data.hole);
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
-      if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      const whoS = await this.identLive(ws);
+      if (!this.canEditWho(whoS, state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
+      const svRoleL = svStatRole(whoS, state, String(data.playerId));   // WS-SV — stat permission + validity
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
+        if (svStatPermit(svRoleL, st, String(data.playerId), hole, key)) return false;
+        if (key === "putts" && data.val != null && svPuttsCheck(st, String(data.playerId), hole, Number(data.val))) return false;
         st.stats = st.stats || {}; st.stats[data.playerId] = st.stats[data.playerId] || {};
         const cell = { ...(st.stats[data.playerId][hole] || {}) };
         if (key === "fir") applyFirWire(cell, validFirWire(data.val) ? data.val : !!data.val);
         else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
         if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
-      });
+        svStampStat(st, String(data.playerId), hole, key, svRoleL);
+      }, this.tourAuthz(ws, String(data.playerId)));
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "contest") {
       // Field side-contests: closest-to-pin (ctp, lowest wins) and long drive (long, highest wins).
@@ -1908,7 +1976,17 @@ export class GolfRound implements DurableObject {
       if (!v || now - (Number(v.ts) || 0) > POS_STALE_MS) await this.ctx.storage.delete(k);
       else remaining++;
     }
-    if (remaining > 0) await this.ctx.storage.setAlarm(now + POS_SWEEP_MS);
+    let next: number | null = remaining > 0 ? now + POS_SWEEP_MS : null;
+    // Integrity 3 — a tournament PARENT re-delivers any projection a child round has not acknowledged (lost push,
+    // lost ack, interrupted fan-out). The alarm is shared with the position sweep: the earlier wake-up wins.
+    if (await this.ctx.storage.get("tour")) {
+      try {
+        const { retryTourDeliveries } = await import("./tournament.ts");
+        const delay = await retryTourDeliveries(this);
+        if (delay != null) next = next == null ? Date.now() + delay : Math.min(next, Date.now() + delay);
+      } catch { next = next == null ? Date.now() + 30000 : Math.min(next, Date.now() + 30000); }
+    }
+    if (next != null) await this.ctx.storage.setAlarm(next);
   }
 
   // F2 — a credential change (revoke OR rotate) must take effect on ALREADY-OPEN sockets too: ident()
@@ -1978,6 +2056,7 @@ export class GolfRound implements DurableObject {
   }
 
   broadcast(obj: any) {
+    if (obj && obj.type === "state" && obj.state) { this.delta.state(obj.state); return; } // WS-DELTA
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(msg); } catch { /* dropped socket */ }
@@ -2202,9 +2281,18 @@ export class GolfRound implements DurableObject {
     const cellKey2 = cellKey;
     let progHit: any = null; // F-A — progression stamp, recorded after the scoring write lock is released
     await this.withWriteLock(async () => {
-      const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
+      // P0-TOUR — the gate runs BEFORE the state is loaded: a lease refresh inside it may apply a newer parent
+      // projection to `state` (players, groups, round status). The state written below is the one read AFTER it,
+      // and authorization is re-checked against that state, so the write can never persist a pre-refresh snapshot.
+      const st0 = await this.ctx.storage.get<any>("state");
+      if (!st0 || st0.retired || this.retiredNow) return;
+      if (st0.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
+      const st = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
-      if (st.tournament) { const g = await tourGateDetail(this.ctx.storage, playerId, hole); if (g) { tourRefuse(g); return; } }
+      if (st0.tournament && kind !== "teamScore") {
+        if (!(st.players || []).some((p: any) => p.id === playerId)) return ackBad("no-player");
+        if (!this.canEditWho(await this.identLive(ws), st, playerId)) return ackBad("forbidden");
+      }
       const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
@@ -2216,6 +2304,11 @@ export class GolfRound implements DurableObject {
         else { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, dup: true, cellKey: prev.cellKey, rev: prev.rev })); } catch { /* */ } }
         return;
       }
+      // WS-SV — statistic permission (score permission never implies it): a group scorer may fill an unrecorded
+      // stat or change one they recorded, never change/clear one the golfer or an admin recorded. Not recorded in
+      // the ledger, so a replay is re-evaluated.
+      const svRole = kind === "stat" ? svStatRole(who, st, playerId) : "";
+      if (kind === "stat") { const perm = svStatPermit(svRole, st, playerId, hole, String(op.key || "")); if (perm) { ackBad(perm); return; } }
       // Obligation 1 — the AUTHORITATIVE per-cell revision ({rev,scorer,seq}) lives in a PARTITIONED durable
       // store (sharded keys `cmv:<n>`), NEVER evicted; the broadcast `state` carries only a compact {rev}.
       const shardKey = this.cmShardKey(cellKey2);
@@ -2254,8 +2347,14 @@ export class GolfRound implements DurableObject {
         return;
       }
 
+      // WS-SV — putts may never exceed strokes: refuse the edit that would create it, with both values, so the
+      // client can offer the fix (correct strokes / set putts / clear putts). Nothing is erased to make it fit.
+      const svRej = kind === "score" ? svScoreCheck(st, playerId, hole, Number.isFinite(Number(op.value)) ? Number(op.value) : null)
+        : kind === "stat" && String(op.key) === "putts" && op.value != null && Number.isInteger(Number(op.value)) ? svPuttsCheck(st, playerId, hole, Number(op.value)) : null;
+      if (svRej) { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: svRej.error, detail: { strokes: svRej.strokes, putts: svRej.putts } })); } catch { /* */ } return; }
       const err = this.writeCell(st, kind, playerId, hole, op);
       if (err) { ackBad(err); return; }
+      if (kind === "stat") svStampStat(st, playerId, hole, String(op.key || ""), svRole);
       const rev = meta.rev + 1;
       shard[cellKey2] = { rev, scorer: author, seq };
       delete st.cellMeta[cellKey2]; st.cellMeta[cellKey2] = { rev };
@@ -2283,10 +2382,14 @@ export class GolfRound implements DurableObject {
   // overwritten, so a later correction cannot rewrite timing history. Serialized on its own small chain so it
   // never widens the scoring write lock.
   _plock: Promise<any> = Promise.resolve();
-  progWrite(group: string, fn: (rec: any) => boolean): Promise<void> {
+  // [WS-CID consent] `guard` is re-evaluated UNDER the progression lock, immediately before the write: a stamp whose
+  // consent was withdrawn while it waited (score-time: attachment gone or a newer withdrawal epoch; GPS: sharing
+  // turned off or a newer sharing generation) is dropped, so a stale operation can never recreate purged stamps.
+  progWrite(group: string, fn: (rec: any) => boolean, guard?: () => Promise<boolean>): Promise<void> {
     if (!group || group.length > 24) return Promise.resolve();
     const run = this._plock.then(async () => {
       if (this.retiredNow) return;
+      if (guard && !(await guard())) return;
       const k = "prog:" + group;
       const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
       if (!rec.h || typeof rec.h !== "object") rec.h = {};
@@ -2295,6 +2398,59 @@ export class GolfRound implements DurableObject {
     this._plock = run;
     return run;
   }
+  // ---- [WS-CID consent] durable withdrawal epoch (`paceWd` = { epoch, at, pending }) ----
+  // Withdrawal runs on the same lock as every stamp write: the epoch bump and the attachment removal are one atomic
+  // batch, then every `prog:` key is deleted in batches, then `pending` is cleared. A crash part-way leaves
+  // `pending: true`; the next withdrawal retry, re-attach, detach or progress read completes it (idempotent).
+  _purgeCrashAfter: number | null = null;
+  progChain<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this._plock.then(fn);
+    this._plock = run.catch(() => {});
+    return run;
+  }
+  async paceEpoch(): Promise<number> { const wd = await this.ctx.storage.get<any>("paceWd"); return wd ? Number(wd.epoch) || 0 : 0; }
+  paceWithdraw(): Promise<number> {
+    return this.progChain(async () => {
+      const wd = (await this.ctx.storage.get<any>("paceWd")) || { epoch: 0 };
+      const next = { epoch: (Number(wd.epoch) || 0) + 1, at: Date.now(), pending: true };
+      this._paceAttach = null;
+      // No await between the two writes -> they are submitted as one atomic batch.
+      const w1 = this.ctx.storage.put("paceWd", next), w2 = this.ctx.storage.delete("paceAttach");
+      await Promise.all([w1, w2]);
+      await this.pacePurge(next);
+      return next.epoch;
+    });
+  }
+  async pacePurge(wd: any): Promise<void> {
+    const keys = [...(await this.ctx.storage.list({ prefix: "prog:" })).keys()];
+    let done = 0;
+    for (let i = 0; i < keys.length; i += 1) {
+      if (this._purgeCrashAfter != null && done >= this._purgeCrashAfter) { this._purgeCrashAfter = null; throw new Error("test-crash-mid-purge"); }
+      await this.ctx.storage.delete(keys[i]); done++;
+    }
+    await this.ctx.storage.put("paceWd", { ...wd, pending: false });
+  }
+  paceFinishPending(): Promise<void> {
+    return this.progChain(async () => {
+      const wd = await this.ctx.storage.get<any>("paceWd");
+      if (wd && wd.pending) await this.pacePurge(wd);
+    });
+  }
+  // Score-time stamps of an attached everyday round: consent must still hold AND no withdrawal may have happened
+  // since the operation captured `epoch`. Outings (club-managed) always record.
+  scoreGuard(epoch: number): () => Promise<boolean> {
+    return async () => {
+      const st = await this.ctx.storage.get<any>("state");
+      if (st && st.outing) return true;
+      const [att, wd] = [await this.ctx.storage.get<any>("paceAttach"), await this.ctx.storage.get<any>("paceWd")];
+      return !!att && (wd ? Number(wd.epoch) || 0 : 0) === epoch && !(wd && wd.pending);
+    };
+  }
+  // GPS arrival stamps: the player's location sharing must still be ON at the generation the fix was sent under.
+  gpsGuard(pid: string, gen: number): () => Promise<boolean> {
+    return async () => { const sh = await this.ctx.storage.get<any>("share:" + pid); return !!sh && !!sh.on && Number(sh.gen) === Number(gen); };
+  }
+
   // [F2 pace-attach] consent cache: undefined = not loaded yet, null = not attached.
   _paceAttach: any = undefined;
   async paceAttached(): Promise<boolean> {
@@ -2311,8 +2467,9 @@ export class GolfRound implements DurableObject {
     const g = grouped ? String(p.group) : "\u2014";
     return { g, members: (st.players || []).filter((m: any) => grouped ? (m.group != null && String(m.group) === g) : (m.group == null || m.group === "")) };
   }
-  async progScore(st: any, playerId: string, hole: number): Promise<void> {
+  async progScore(st: any, playerId: string, hole: number, epochIn?: number): Promise<void> {
     if (!st) return;
+    const epoch = Number.isFinite(epochIn) ? Number(epochIn) : await this.paceEpoch(); // [WS-CID consent] captured at op start
     const pg = await this.progGroupOf(st, playerId); if (!pg) return;
     const g = pg.g, members = pg.members;
     const complete = members.length > 0 && members.every((m: any) => st.scores?.[m.id]?.[hole] != null);
@@ -2323,9 +2480,10 @@ export class GolfRound implements DurableObject {
       if (complete && !h.c) { h.c = now; ch = true; }
       if (!rec.first) { rec.first = now; ch = true; }
       return ch;
-    });
+    }, this.scoreGuard(epoch));
   }
   async progGroupDone(st: any, group: string, hole: number): Promise<void> {
+    const epoch = await this.paceEpoch(); // [WS-CID consent]
     if (!st || !group || !(st.outing || await this.paceAttached())) return;
     const now = Date.now();
     await this.progWrite(group, (rec) => {
@@ -2334,7 +2492,7 @@ export class GolfRound implements DurableObject {
       if (!h.c) { h.c = now; ch = true; }
       if (!rec.first) { rec.first = now; ch = true; }
       return ch;
-    });
+    }, this.scoreGuard(epoch));
   }
 
   // Obligation 1 — partition the cell-revision metadata across a fixed set of durable keys so no single stored
@@ -2374,6 +2532,23 @@ export class GolfRound implements DurableObject {
   // `state` copies and lose each other's updates. Each waiter runs to completion before the next starts.
   // (Scoring is spread over a round in practice, so serialization adds no meaningful latency.)
   _wlock: Promise<any> = Promise.resolve();
+  // Integrity 3 — the AUTHORITATIVE tournament gate for a caller that HOLDS the write lock. In a later round's child
+  // object a stale permissive lease is re-verified with the parent here, synchronously, before the score is
+  // accepted (see tourGate.ts). The parent answers lock-free from its durable record, so a parent that is itself
+  // waiting on this child's lock (delivering a projection) can never deadlock with it.
+  async tourGateLocked(pid: string, hole: number) {
+    return tourGateDetail(this.ctx.storage, pid, hole, { refresh: () => this.tourRefreshLocked(), leaseMs: tourLeaseMs(this.env) });
+  }
+  // P0-TOUR — re-authorization against the state re-read after the gate (tournament rounds only).
+  tourAuthz(ws: WebSocket, pid: string) {
+    return async (st: any) => !st.tournament || ((st.players || []).some((p: any) => p.id === pid) && this.canEditWho(await this.identLive(ws), st, pid));
+  }
+  async tourRefreshLocked(): Promise<any | null> {
+    const st: any = await this.ctx.storage.get("state");
+    if (!st?.tourParent) return null;
+    const { refreshChildFromParent } = await import("./tournament.ts");
+    return refreshChildFromParent(this);
+  }
   async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this._wlock; let release: () => void = () => {};
     this._wlock = new Promise<void>((r) => { release = r; });
@@ -2402,24 +2577,31 @@ export class GolfRound implements DurableObject {
   // cell, including one no op has touched: it advances the cell revision (in the PARTITIONED durable store, so
   // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
   // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
-  async writeLegacyCell(cellKey: string, mutate: (state: any) => void): Promise<any> {
-    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false));
+  async writeLegacyCell(cellKey: string, mutate: (state: any) => void | false, authz?: (state: any) => Promise<boolean> | boolean): Promise<any> {
+    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false, undefined, authz));
   }
   // The body of writeLegacyCell for a caller that ALREADY holds the write lock (tournament corrections run inside
   // the lock; the lock is not re-entrant). `bypassTourGate` is only for an audited committee correction.
-  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void, bypassTourGate: boolean): Promise<any> {
+  // P0-TOUR: `extra` keys are committed in the SAME put as the cell (a correction's idempotency marker); `authz` is
+  // re-checked against the state read AFTER the tournament gate (a gate refresh may have changed groups/players).
+  // WS-SV: `mutate` may return false to refuse the write (validity/permission) — nothing is persisted.
+  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void | false, bypassTourGate: boolean, extra?: Record<string, any>, authz?: (state: any) => Promise<boolean> | boolean): Promise<any> {
     {
-      const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
-      if (!state || state.retired || this.retiredNow) return null;
+      const st0 = await this.ctx.storage.get<any>("state");
+      if (!st0 || st0.retired || this.retiredNow) return null;
       // Tournaments — the authoritative gate, inside the lock (see tourGate.ts). Cell keys: score:<pid>:<hole>,
       // stat:<key>:<pid>:<hole>, team:<group>:<hole> (no team ball in tournaments).
-      if (state.tournament && !bypassTourGate) {
+      if (st0.tournament && !bypassTourGate) {
         const parts = cellKey.split(":");
         if (parts[0] === "team") return null;
         const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
-        if (await tourGateDetail(this.ctx.storage, pid, hole)) return null;
+        if (await this.tourGateLocked(pid, hole)) return null;
       }
-      mutate(state);
+      // P0-TOUR — reload: the gate above may have written a refreshed projection into `state`.
+      const state = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
+      if (!state || state.retired || this.retiredNow) return null;
+      if (authz && !(await authz(state))) return null;
+      if (mutate(state) === false) return null;   // WS-SV — the mutation refused the write (validity/permission)
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
       try { shard = this.cmShardSync(shardKey) ?? await this.cmShard(shardKey); }
@@ -2431,7 +2613,7 @@ export class GolfRound implements DurableObject {
       delete state.cellMeta[cellKey]; state.cellMeta[cellKey] = { rev };
       this.capMirror(state);
       const sconf = this._sconf ?? await this.loadSconf();
-      const writes: Record<string, any> = { state, [shardKey]: shard };
+      const writes: Record<string, any> = { ...(extra || {}), state, [shardKey]: shard };
       if (sconf[cellKey]) { delete sconf[cellKey]; writes.sconf = sconf; } // a newer authoritative write resolves a conflict
       await this.ctx.storage.put(writes);
       return state;
@@ -2463,7 +2645,17 @@ export class GolfRound implements DurableObject {
       const cell = { ...(state.stats[playerId][hole] || {}) };
       // OWNER-3 — fir accepts true | false | "L" | "R" | null (miss side stored additively as fwMiss).
       if (key === "fir") applyFirWire(cell, validFirWire(op.value) ? op.value : !!op.value);
-      else { const n = Number(op.value); if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
+      else {
+        const n = Number(op.value);
+        if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts;
+        else {
+          // A1 — putts can never exceed the hole's RECORDED strokes (unknown strokes: no constraint). Rejected
+          // terminally; the client's ScoreEditor offers the recoverable fix (set putts to strokes / clear).
+          const strokes = state.scores?.[playerId]?.[hole];
+          if (strokes != null && n > Number(strokes)) return "putts-exceed";
+          cell.putts = n;
+        }
+      }
       if (Object.keys(cell).length) state.stats[playerId][hole] = cell; else delete state.stats[playerId][hole];
       return "";
     }

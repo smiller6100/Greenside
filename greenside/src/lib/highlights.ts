@@ -2,7 +2,7 @@
 // eligible rounds (the same stats-eligible set used elsewhere), so nothing here counts a scramble, a
 // provisional/hidden round, or another player's scores. Returns nulls when there isn't enough data — never
 // a fabricated "record".
-import { eligibleForGrossStats, type RoundRecord, type Env } from "./history";
+import { eligibleForGrossStats, isHandicapExcluded, type RoundRecord, type Env } from "./history";
 
 export type RoundMetrics = {
   code: string; when: number; course: string;
@@ -43,7 +43,9 @@ export type PersonalBests = {
 
 export function personalBests(rounds: RoundRecord[], env: Env = "prod"): PersonalBests {
   // Gross set includes completed gross-only imports; par-dependent metrics use only the parKnown subset.
-  const ms = eligibleForGrossStats(rounds, env).map(roundMetrics).filter((m): m is RoundMetrics => !!m);
+  // WS-CUPSTATS: personal bests are STROKE-PLAY records — match play (conceded holes / putts) is excluded, the
+  // same score-integrity rule that keeps Cup matches out of the handicap. Cup matches still feed performance Stats.
+  const ms = eligibleForGrossStats(rounds, env).filter((r) => !isHandicapExcluded(r)).map(roundMetrics).filter((m): m is RoundMetrics => !!m);
   const pk = ms.filter((m) => m.parKnown);
   const full18 = ms.filter((m) => m.holesPlayed === 18);
   const nine = ms.filter((m) => m.holesPlayed === 9);

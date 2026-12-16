@@ -25,6 +25,11 @@ npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle
 npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
 npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bundle.mjs >/dev/null 2>&1 && echo "  tourcore_bundle ok"
 npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
+npx esbuild worker/_t5_entry.ts      --bundle --format=esm --outfile=t5formats_bundle.mjs >/dev/null 2>&1 && echo "  t5formats_bundle ok"   # WS-T5
+npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bundle.mjs >/dev/null 2>&1 && echo "  pstats_bundle ok"
+npx esbuild worker/_cupstats_entry.ts --bundle --format=esm --outfile=cupstats_bundle.mjs >/dev/null 2>&1 && echo "  cupstats_bundle ok"  # WS-CUPSTATS
+npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
+npx esbuild src/lib/roundDelta.ts    --bundle --format=esm --outfile=rounddelta_bundle.mjs >/dev/null 2>&1 && echo "  rounddelta_bundle ok"   # WS-DELTA
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -44,6 +49,7 @@ run() { # name runner file [env]
 }
 
 echo "== running suites =="
+run "merge-marker guard (first)"    "bash" scripts/check_merge_markers.sh
 run "phase0 (org core)"            "npx tsx" worker/phase0_test.mts
 run "phase0 integration"           "npx tsx" worker/phase0_integration_test.mts
 run "phase1 org"                   "npx tsx" worker/phase1_org_test.mts
@@ -89,6 +95,9 @@ run "cup invite (Ryder R-SHARED-2)" "node" worker/cup_invite_test.mjs
 run "cup match status (Ryder hub)"  "node" worker/cup_matchstatus_test.mjs
 run "cup roster security (Ryder)"  "node" worker/cup_roster_security_test.mjs
 run "cup seat security 2 (Ryder)" "node" worker/cup_seat_security2_test.mjs
+run "cup commissioner security (WS-B)" "node" worker/cup_commish_security_test.mjs
+run "A1 score-op integrity (Cup+Round)" "node" worker/a1_score_ops_test.mjs
+run "P0-CUP Cup op recovery (rev gate)" "node" worker/p0cup_ops_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
 run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs
@@ -103,6 +112,12 @@ run "shared hole logic + eligibility" "node" worker/format_parity_test.mjs
 run "shared hole adapters (pure rules)" "node" worker/hole_adapter_test.mjs
 run "P3 course intel (pure rules)"   "node" worker/p3_course_intel_test.mjs
 run "P3 catalog routes (worker+DOs)" "node" worker/p3_catalog_routes_test.mjs
+run "P3b tee geometry + map keys"   "node" worker/p3b_tee_geometry_test.mjs
+run "P3b map keys routes (worker+DOs)" "node" worker/p3b_map_keys_routes_test.mjs
+run "P3b later course association"  "node" worker/p3b_later_assoc_test.mjs
+run "P3b scorecard corpus"           "node" worker/p3b_scorecard_corpus_test.mjs
+run "WS-CID map identity (pure)"     "node" worker/cid_map_identity_test.mjs
+run "WS-CID map identity routes"     "node" worker/cid_map_identity_routes_test.mjs
 run "owner3 fairway stat schema"     "npx tsx" worker/owner3_fairway_test.mts
 run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
 run "useGps lifecycle"              "node" worker/gps_lifecycle_test.mjs
@@ -121,6 +136,10 @@ run "P5 pace/ranger worker routes"  "node" worker/p5_ranger_test.mjs
 run "F course intelligence (unit)"  "node" worker/p5_intel_test.mjs
 run "F intel routes (TV/prog/rpt)"  "node" worker/p5_intel_routes_test.mjs
 run "F2 intel routes (shared/TV/rpt)" "node" worker/p5_intel2_routes_test.mjs
+run "WS-F intel (unit: obs/conf/TV)"  "node" worker/p5_intel3_test.mjs
+run "WS-F intel routes (consent/TV)" "node" worker/p5_intel3_routes_test.mjs
+run "WS-CID consent tombstones (pure)" "node" worker/cid_consent_test.mjs
+run "WS-CID consent hardening routes" "node" worker/cid_consent_routes_test.mjs
 run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 run "P4 league integrity (pure)"   "node" worker/p4_league_integrity_core_test.mjs
@@ -130,6 +149,23 @@ run "Integrity2 league (DO, adv.)"  "node" worker/integrity2_league_test.mjs
 run "T1 tournament rules (pure)"    "node" worker/t1_tournament_core_test.mjs
 run "T0 tournaments (full worker)"  "node" worker/t0_tournament_test.mjs
 run "T2 tournaments multi-round"    "node" worker/t2_tournament_multiround_test.mjs
+run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
+run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
+run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
+run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
+run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
+run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
+run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
+run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
+run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
+run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs          # WS-T5
+run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
+run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
+run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
+# WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
+run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
+run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
+run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

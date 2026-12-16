@@ -1,6 +1,8 @@
 # P3 — Course & scorecard intelligence, Ryder Cup course/tee selection, Hole 8 — review notes
 
-Branch base: `claude/cool-gates-flb7v7` @ b9c336f. Review branch commit only (not pushed, not deployed).
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `6031c64`** (dev `8edf83d`, Actions run 49828648937, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
+Branch base: `claude/cool-gates-flb7v7` @ b9c336f. Written as a review-branch commit; since merged and deployed as `6031c64` (see above).
 Sandbox note: this environment's network blocks OSM/Overpass/Nominatim/provider hosts. **No real course data
 was fetched.** Everything below was built and verified from code, the stored-catalog model, in-repo data and
 synthetic fixtures (clearly labelled). Nothing fabricates course data, tee coordinates or yardages.
@@ -102,7 +104,7 @@ cause, facility findings, pending contributions, "Mark card verified". Route: `G
 | P3-10 | Safe catalog contribution (confirmed, provenance, never overwriting verified) | Integration verified |
 | P3-11 | Mapping-research doc | Implemented |
 
-None are Independently reviewed / Deployed / Physically accepted.
+All are now **Deployed** (`6031c64`). None is Independently reviewed or Physically accepted.
 
 ## Tests
 - `worker/p3_course_intel_test.mjs` (new, in `run_all_tests.sh`): 65 pure-rule checks (QA, geometry, Hole 8

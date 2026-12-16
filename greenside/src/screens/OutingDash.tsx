@@ -117,7 +117,7 @@ export default function OutingDash() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Outing dashboard</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
           <p className="hint" style={{ textAlign: "center" }}>Sign in with your Greenside account to run an outing. Organizing for a course? Create or join its organization under Course management.</p>
@@ -150,7 +150,7 @@ export default function OutingDash() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button>
         <h2>Outing dashboard</h2>
         {state ? <button className="backbtn" onClick={() => codeRef.current && load(codeRef.current)} aria-label="refresh"><RotateCcw size={17} /></button> : <span />}
       </header>
