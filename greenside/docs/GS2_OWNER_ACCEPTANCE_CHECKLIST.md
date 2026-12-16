@@ -146,7 +146,7 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] L3 Reports: coverage banner, median round, playing vs waiting, hole-by-hole, recurring bottlenecks, ranger effect — numbers make sense for a real outing.
 - [ ] L4 Accept random tracking numbers (not tee order) and the 36-hour reservation window.
 
-## Journey M — Review package 4 (BUILT on dev, NOT deployed)
+## Journey M — Review package 4 (DEPLOYED `0866fa9`)
 - [ ] M1 Cup four-ball on the iPhone: the top-right card is a 2×2 grid; each name is easy to tap with a thumb; the dock label says whose score you are entering.
 - [ ] M2 Put the phone in airplane mode mid-hole, enter a score and putts, close the editor, switch holes, reload the app, then reconnect: the score arrives once, and "On this device" turns to "Saved".
 - [ ] M3 Enter putts higher than strokes, or lower strokes below putts: the editor offers "Set putts to N" or "Clear putts", and nothing is lost.
@@ -161,7 +161,7 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] M12 Course admin: Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee".
 - [ ] M13 History: tournament titles are readable in Signature; a league-linked everyday round appears once.
 
-## Journey N — Review package 5 (BUILT on dev `f0fb8d3`, NOT deployed)
+## Journey N — Review package 5 (DEPLOYED `0866fa9`)
 - [ ] N1 Cup offline: airplane mode, enter three Cup scores, then reconnect from the Home screen without opening the Cup. A "changes not sent" line appears on Home and clears once the scores land.
 - [ ] N2 Cup account switch: queue a Cup score while offline, sign out and sign in as someone else, then reconnect. The score is held (listed, not sent) and never appears under the other account.
 - [ ] N3 Cup two phones: both phones edit the same hole at the same time. The later phone shows "changed on another device" with Try again / Discard. Nothing is silently overwritten.
