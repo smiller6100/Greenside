@@ -293,3 +293,27 @@ Still outstanding (authorized, continuing in this consolidated package): one sha
 everyday Home too; scanner automatic course identification + later association; Ryder Cup shared personal hole
 experience; reuse of the established course QA/QC architecture for import validation; real-endpoint/downstream
 IV for import + account; **unit preference flowing to GPS/club-rec displays** (currently My Bag only).
+
+---
+
+## Owner UX requirements from physical iPhone testing — consolidated delivery (2026-12-16, `claude/cool-gates-flb7v7`)
+Seven states: **Des** designed · **Imp** implemented · **FV** functionally verified (automated, running app) ·
+**IV** integration verified (real endpoints/journey) · **IR** independently reviewed · **Dep** deployed · **PA**
+physically accepted on the owner's iPhone. `◐` = partially met (see note).
+
+| Requirement | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
+|---|---|---|---|---|---|---|---|---|
+| R-SCARD-LIVE — live scorecard on the shared `<Scorecard>` (everyday, managed/outing, scramble, Ryder Cup match card, history detail) | ✓ | ✓ | ✓ | ✓ | — | — | — | `ux/live_scorecard_app_test.mjs` 107/0 on the real Round route + GolfRound DO; `docs/review/scorecard/` |
+| R-SCARD-LIVE-a — preserves course/tee/yards/par/S.I./hole numbers/stroke dots/gross/net/±par/Thru | ✓ | ✓ | ✓ | ✓ | — | — | — | totals asserted numerically per nine and overall |
+| R-SCARD-LIVE-b — ownership/permissions + existing correction sheet | ✓ | ✓ | ✓ | ✓ | — | — | — | managed round: own cells tappable, others read-only; correction round-trips via DO |
+| R-SCARD-LIVE-c — no white columns; evergreen surfaces; AA text; share/chat/settings icons visible | ✓ | ✓ | ✓ | ✓ | — | — | — | contrast ≥4.5 all small text, icons ≥3:1, 3 appearances × 4 widths |
+| R-SCARD-LIVE-d — unclipped full-name disclosure; running totals explained in words; live ±par over played holes | ✓ | ✓ | ✓ | ✓ | — | — | — | replaces CSS tooltip + unexplained dot |
+| R-HIST-ENTRY-3 — historical entry on the same scorecard, real input tested | ✓ | ✓ | ✓ | ◐ | — | — | — | `ux/hist_entry_app_test.mjs` 77/0; IV ◐: real worker for account + sync PUT, catalog served canned |
+| R-HIST-ENTRY-3a — numeric keyboard, auto-advance, multi-digit, replace, clear, final-cell dismissal | ✓ | ✓ | ✓ | n/a | — | — | — | fixed: "2" no longer waits for a 2nd digit (was producing 20) |
+| R-HIST-ENTRY-3b — OCR uncertainty, duplicates, ownership, sync, blanks unknown, date | ✓ | ✓ | ✓ | ◐ | — | — | — | persisted record asserted |
+| R-HIST-ENTRY-3c — imported rounds count toward stats/handicap when complete with full par | ✓ | ✓ | ✓ | ◐ | — | — | — | BUG FIXED: `isFinalized` treated `source:"import"` as managed, so imports never counted |
+| R-BAG-2 — My Bag drag handle reorder (touch, auto-scroll, persistence, keyboard alternative) | ✓ | ✓ | ✓ | ◐ | — | — | — | `ux/mybag_dnd_edit_test.mjs` 107/0; touch = Chromium emulation; new `orderAt` merge field |
+| R-BAG-3 — per-club Edit (all properties, stable id, delete-in-edit with confirmation, immediate rec/shot updates) | ✓ | ✓ | ✓ | ◐ | — | — | — | reactivity harness mounts real MyBag + useHoleExperience + ShotTracker; `docs/review/mybag/` |
+| R-VQA-2 — visual regression on actual app routes (live card, entry, My Bag; 3 appearances; mobile/tablet/desktop) | ✓ | ✓ | ✓ | ✓ | — | — | — | computed contrast + rendered geometry + interaction; screenshots committed under `docs/review/` |
+
+Physical acceptance (PA) and independent review (IR) remain outstanding for every row; nothing here is deployed.

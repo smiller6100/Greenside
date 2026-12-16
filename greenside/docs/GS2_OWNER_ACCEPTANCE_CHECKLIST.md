@@ -72,20 +72,30 @@ app-wide development blocker — new work continues in parallel.
 - Historical scorecard entry + course association and the full account subpage split are **not in this
   build** (in review, not deployed).
 
-## Journey F — Owner UX requirements from iPhone testing (authorized 2026-12-15; most NOT yet built)
-Re-test each as its build lands; recorded here so acceptance is tracked from the start.
-- [ ] **Scorecard visuals** — GS2 Signature (forest/ivory, no harsh white stripes), player names never overlap
-  scores, numbers aligned, current player clear, handicap-stroke + empty-score cells distinguishable,
-  editable cells look interactive and read-only cells do not, birdie/eagle/bogey indicators with a legend.
-  Share / chat / settings icons clearly visible. Daylight + Battery equally deliberate.
-- [ ] **Historical score entry** — looks/behaves like the full scorecard (not plus/minus hole cards); tap a
-  cell to enter, numeric auto-advance, F9/B9/gross/±par totals, blanks stay blank (not zero/par), corrections
-  before submit, course/tee/layout/date preserved, no live round required. Date input is clearly visible (FIXED).
-- [ ] **My Bag** — drag-to-reorder with a visible handle (no accidental reorder while scrolling), order
-  persists; per-club Edit button opens the add-club form, edits all properties, keeps the club's id and its
-  shot history, delete lives inside edit with confirmation; edits show immediately in club tips + shot club list.
-- [ ] **Shot tracking** — your shots are personal to you (another golfer on this phone doesn't see them), never
-  change the match/round score, and a shot you couldn't record explains why.
+## Journey G — Owner UX requirements from iPhone testing (BUILT on `claude/cool-gates-flb7v7`, NOT deployed)
+These need a preview/deploy authorization before they can be tested on the phone. Mark P/F when available.
+| # | Screen / path | Action | Expected | Req | Result |
+|---|---------------|--------|----------|-----|--------|
+| G1 | Round → Scorecard → Full Card | Open during a round with 3 golfers | Evergreen card, no white columns; Hole/Yds/Par/S.I. rows; handicap dots; rings = under par, boxes = over par; a written key under the card | R-SCARD-LIVE | ☐ |
+| G2 | Same | Read the Totals table | Out / In / Gross / Net / ±Par / Thru; unfinished totals in italics with a sentence explaining them; finished golfer shows F | R-SCARD-LIVE-d | ☐ |
+| G3 | Same | Tap a shortened name (e.g. "Alexan…") | The full name appears in a bar above the card; Done hides it | R-SCARD-LIVE-d | ☐ |
+| G4 | Same | Tap one of your own empty cells (shows +) | The usual score sheet opens; set a score; Done; the card updates | R-SCARD-LIVE-b | ☐ |
+| G5 | Outing round | Try to tap another golfer's cell | Not editable (read-only) | R-SCARD-LIVE-b | ☐ |
+| G6 | Round top bar | Look at share / chat / settings | All three icons clearly visible in Signature, Daylight, Battery | R-SCARD-LIVE-c | ☐ |
+| G7 | Ryder Cup → Scorecard | Open a match | Same card style; team colour bar beside each name; Match row (who won each hole) | R-SCARD-LIVE | ☐ |
+| G8 | History → a round | Open details | Same card style as live play | R-SCARD-LIVE | ☐ |
+| G9 | History → Add a past round → Enter by hand | Pick course, Full 18, a tee, a date | Card shows that tee's yardages + S.I.; caption shows course · tee · date | R-HIST-ENTRY-3 | ☐ |
+| G10 | Same | Tap hole 1, type 4 5 3 1 0 2 4 … | Number keypad; each score jumps to the next hole; "10" is a two-digit score; "2" then "4" are two holes (not 24) | R-HIST-ENTRY-3a | ☐ |
+| G11 | Same | Tap a filled hole and type a new number; tap another and Backspace | Replaces the score; Backspace leaves it blank (not 0/par) | R-HIST-ENTRY-3a | ☐ |
+| G12 | Same | Type the 18th hole | Keyboard closes by itself; Out/In/Gross/±Par correct | R-HIST-ENTRY-3a | ☐ |
+| G13 | Same | Save; then add the same round again | Saved to History; second time warns about a duplicate and asks Update/Save separate | R-HIST-ENTRY-3b | ☐ |
+| G14 | Account → Handicap | After saving a complete 18 with par | The imported round now counts toward the estimate | R-HIST-ENTRY-3c | ☐ |
+| G15 | Scan a card with an unclear digit | Review | Unclear box outlined yellow + explained; fixing it clears the outline | R-HIST-ENTRY-3b | ☐ |
+| G16 | Menu → My Bag | Drag a club by its grip handle (left dots) | Row lifts, others make room; order kept after closing the app; scrolling the list never reorders | R-BAG-2 | ☐ |
+| G17 | My Bag | Long bag: drag near the bottom edge | Page scrolls while dragging | R-BAG-2 | ☐ |
+| G18 | My Bag → Edit on a club | Change name, loft, carry; Save | Same club updated (no delete/re-add); club tips + shot club list show the new name/carry right away; past shots keep their record | R-BAG-3 | ☐ |
+| G19 | Edit → Remove from bag | Confirm prompt | "Keep club" cancels; "Remove" removes | R-BAG-3 | ☐ |
+| G20 | All of the above | Switch Signature / Daylight / Battery | Everything legible in each | R-VQA-2 | ☐ |
 
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
