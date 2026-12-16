@@ -86,5 +86,11 @@ conditions on owner authorization is not itself the authorization.
   UserProfile bag `orderAt`. No new DO classes, no Wrangler migrations. A rollback leaves the extra stored
   fields in place; the older build ignores them. League data written after deploy is not readable by the
   older build (it has no league UI) but is not lost.
-- **Follow-up deploy:** clubhouse TV anonymous tracking numbers + league per-event lock and player-only
-  submission, promoted the same way (see the next entry / commit log on `stage-a-live-course`).
+
+### 2026-12-16 — follow-up (owner: "Fix and deploy")
+- **Contents:** clubhouse TV anonymous tracking numbers; league per-week lock, golfer-or-admin submission,
+  "Handicaps & flights" season options (defaults: index on the day of play, flights fixed for the season);
+  Ryder Cup roster by commissioner invite only (in app, text, email, QR; one reusable link per Cup with Reset).
+- **Rollback target:** `94b20ed` (first 2026-12-16 promotion). Same non-destructive revert procedure.
+- **Data notes:** all additive (season `hcpBasis`/`flightBasis`/`flightOf`, event lock snapshot, Cup invite
+  token stored outside the shared Cup state). Rolling back re-opens code-only Cup joins in the older build.
