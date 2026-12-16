@@ -1,6 +1,6 @@
 # WS-DELTA — GolfRound delta broadcasts + large-field re-benchmark
 
-Status: **committed in worktree __SHA__; not merged/deployed.** No new Durable Object classes, no migrations, no new
+Status: **committed in worktree 1cac3d6 (on effa842); not merged/deployed.** No new Durable Object classes, no migrations, no new
 storage keys (versions and the diff base are in memory only), no paid services, no UI change (no screenshots).
 
 ## What changed
