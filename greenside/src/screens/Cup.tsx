@@ -13,7 +13,7 @@ import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
 import { cupMatchStatus, cupHolePops, CupMatchStatus } from "../components/hole/cupAdapter";
 import type { HoleFormatAdapter } from "../components/hole/types";
-import { cardFromCatalog } from "../components/hole/teeCard";
+import SharedCoursePicker, { type CoursePick } from "../components/CoursePicker";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
@@ -659,7 +659,7 @@ function CommissionerSetup({ state, send, meId, onInvite, lastAck }: any) {
 
   const items = [
     { key: "event", icon: <Trophy size={14} />, label: "Event settings", done: true, status: `${SCORINGS.find((s) => s.id === (state.scoring || "match"))!.label} · ${METHODS.find((m) => m.id === state.method)?.label || "handicaps"}` },
-    { key: "course", icon: <MapPin size={14} />, label: "Course & tees", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.holes.length} holes` : "Set the real course" },
+    { key: "course", icon: <MapPin size={14} />, label: "Course & tees", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.teeName ? defCourse.teeName + " tees · " : ""}${defCourse.holes.length} holes` : "Set the real course" },
     { key: "teams", icon: <Users size={14} />, label: "Players & teams", done: teamsDone, status: rosterCount === 0 ? "Invite golfers" : teamsDone ? `${rosterCount} players · all on teams` : `${rosterCount} in · ${unassigned.length} to assign` },
     { key: "schedule", icon: <Flag size={14} />, label: "Schedule & pairings", done: scheduleDone, status: state.sessions.length === 0 ? "Add sessions" : scheduleDone ? `${state.sessions.length} sessions · ${state.matches.length} matches` : `${state.sessions.length} sessions · add pairings` },
     // Workstream B — the rest of the commissioner's journey: start + monitor, then finalize (shared model).
@@ -898,47 +898,30 @@ function TeamColumns({ state, send }: any) {
   );
 }
 
-// Shared course search (same catalog search the rest of the app uses). Calls back with a course
-// object carrying its catalog id, so the Cup can snapshot it. Used for the default and per session.
-function CourseSearchBox({ onPicked, onCancel }: any) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<any[]>([]);
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return; }
-    const t = setTimeout(async () => {
-      try { const r = await fetch(`/api/courses/search?q=${encodeURIComponent(q.trim())}`); const d = await r.json(); setResults(d.courses || []); } catch { /* */ }
-    }, 250);
-    return () => clearTimeout(t);
-  }, [q]);
-  const pick = async (hit: any) => {
-    setBusy(true); setMsg("");
-    try {
-      const r = await fetch(`/api/courses/${hit.id}`);
-      const d = await r.json();
-      const { holes, teeName } = cardFromCatalog(d); // an explicit tee set (see hole/teeCard.ts — Hole 8 finding)
-      if (!holes.length) { setMsg("That course has no scorecard yet — scan it from the main screen first."); setBusy(false); return; }
-      // Keep catalog id + coordinates so the Cup can snapshot it and matches can show the satellite view.
-      onPicked({ catalogCourseId: String(hit.id), name: d.name || hit.name, where: d.where || hit.where || "", lat: d.lat ?? hit.lat ?? null, lng: d.lng ?? hit.lng ?? null, holes, teeName });
-    } catch { setMsg("Couldn't load that course."); } finally { setBusy(false); }
+// P3 — the commissioner chooses each course EXPLICITLY through the ONE shared course picker (sheet variant,
+// competition purpose): course, layout (Full 18 / Front 9 / Back 9 / nines) and tee, with per-tee yardage, par
+// and rating/slope, a structural card check and a card-vs-map check. Replaces the Cup-only search box that
+// silently took the catalog's default card (whichever tee the latest everyday round had saved — Hole 8).
+// The snapshot records catalog id + version, layout, tee, hole ids, par, SI, yardages, rating/slope and the
+// validation result; CupEvent keeps snapshots immutable (a locked session is never re-pointed).
+function cupCourseFromPick(p: CoursePick): any {
+  const holes = p.holeNums.map((num, i) => ({ num, par: p.pars ? p.pars[i] : null, si: p.si ? p.si[i] : null, yards: p.yards && typeof p.yards[i] === "number" ? p.yards[i] : undefined }));
+  return {
+    catalogCourseId: p.id, catalogVersion: p.version, name: p.name, where: p.where || "", lat: p.lat ?? null, lng: p.lng ?? null,
+    holes, teeName: p.teeName || null, layout: p.layout, nines: p.nines || null, rating: p.rating ?? null, slope: p.slope ?? null, qa: p.qa || null,
   };
-  return (
-    <div className="cup-course">
-      <div className="cc-search">
-        <Search size={15} />
-        <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setMsg(""); }} placeholder="Search course name…" />
-        <button className="linkbtn" onClick={onCancel}>Cancel</button>
-      </div>
-      {busy && <p className="hint"><span className="spin sm" /> Loading…</p>}
-      {msg && <p className="hint">{msg}</p>}
-      {results.map((hit) => (
-        <button key={hit.id} className="cc-hit" onClick={() => pick(hit)}>
-          <b>{hit.name}</b>{hit.where ? <em>{hit.where}</em> : null}
-        </button>
-      ))}
-    </div>
-  );
+}
+// One line describing a snapshot's selection: "Blue tees · 6,486 yds · Par 72 · 71.2/129 · 18 holes".
+function cupCourseLine(c: any): string {
+  if (!c) return "";
+  const hs = c.holes || [];
+  const par = hs.length && hs.every((h: any) => Number.isInteger(h.par)) ? hs.reduce((a: number, h: any) => a + h.par, 0) : null;
+  const yds = c.teeTotal || (hs.length && hs.every((h: any) => Number(h.yards) > 0) ? hs.reduce((a: number, h: any) => a + Number(h.yards), 0) : null);
+  const lay = c.layout === "front9" ? "Front 9" : c.layout === "back9" ? "Back 9" : c.layout === "nines" && Array.isArray(c.nines) ? c.nines.join(" + ") : `${hs.length} holes`;
+  return [c.teeName ? `${c.teeName} tees` : "tee not recorded", yds ? `${Number(yds).toLocaleString()} yds` : null, par ? `Par ${par}` : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null, lay].filter(Boolean).join(" · ");
+}
+function CourseSearchBox({ onPicked, onCancel, title }: any) {
+  return <SharedCoursePicker open purpose="competition" title={title || "Choose course & tees"} onClose={onCancel} onPick={(p: CoursePick) => onPicked(cupCourseFromPick(p))} />;
 }
 
 // Commissioner sets the Cup's default course.
@@ -946,16 +929,16 @@ function CoursePicker({ state, send }: any) {
   const [editing, setEditing] = useState(false);
   const cur = state.defaultCourseId && state.courses?.[state.defaultCourseId] ? state.courses[state.defaultCourseId] : state.course;
   const isDemo = !cur || cur.name === "Demo Course";
-  if (editing) return <CourseSearchBox onCancel={() => setEditing(false)} onPicked={(c: any) => { send({ type: "addCourse", setDefault: true, course: c }); setEditing(false); }} />;
   return (
     <div className="cup-course">
+      {editing && <CourseSearchBox title="Cup default course & tees" onCancel={() => setEditing(false)} onPicked={(c: any) => { send({ type: "addCourse", setDefault: true, course: c }); setEditing(false); }} />}
       <div className="cc-cur">
         <div>
           <b>{cur?.name || "No course set"}</b>{cur?.where ? <em>{cur.where}</em> : null}
-          {cur?.holes ? <span className="cc-holes">{cur.holes.length} holes</span> : null}
+          {cur?.holes && !isDemo ? <span className="cc-holes">{cupCourseLine(cur)}</span> : null}
           {isDemo && <span className="cc-demo">placeholder par-72 — set the real course</span>}
         </div>
-        <button className="linkbtn" onClick={() => setEditing(true)}>Change</button>
+        <button className="linkbtn" onClick={() => setEditing(true)}>{isDemo ? "Choose" : "Change"}</button>
       </div>
     </div>
   );
@@ -968,17 +951,17 @@ function SessionCourseRow({ s, state, send }: any) {
   const snap = courseForSession(state, s.id);
   const inherited = !s.courseId;
   const locked = !!s.courseLockedAt;
-  if (editing) return <CourseSearchBox onCancel={() => setEditing(false)} onPicked={(c: any) => { send({ type: "addCourse", sessionId: s.id, course: c }); setEditing(false); }} />;
   return (
     <div className="cup-sesscourse">
+      {editing && <CourseSearchBox title={`${s.name}: course & tees`} onCancel={() => setEditing(false)} onPicked={(c: any) => { send({ type: "addCourse", sessionId: s.id, course: c }); setEditing(false); }} />}
       <div className="csc-info">
-        <MapPin size={12} /> <b>{snap.name}</b> <span>· {snap.holes.length} holes</span>
+        <MapPin size={12} /> <b>{snap.name}</b> <span className="csc-line">· {cupCourseLine(snap)}</span>
         {inherited ? <em className="csc-tag">default</em> : <em className="csc-tag override">override</em>}
         {locked && <em className="csc-tag locked">locked · scores in</em>}
       </div>
       {!locked && (
         <div className="csc-btns">
-          <button className="linkbtn" onClick={() => setEditing(true)}>Change course</button>
+          <button className="linkbtn" onClick={() => setEditing(true)}>Change course &amp; tees</button>
           {!inherited && <button className="linkbtn" onClick={() => send({ type: "setSessionCourse", sessionId: s.id, courseId: null })}>Use default</button>}
         </div>
       )}

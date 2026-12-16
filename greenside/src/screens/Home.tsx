@@ -26,6 +26,7 @@ import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/A
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
 import RoundSnapshot from "../components/RoundSnapshot";
+import CourseQAPanel from "../components/CourseQAPanel";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
 import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
@@ -179,6 +180,7 @@ export default function Home() {
   const [adminAuthed, setAdminAuthed] = useState(false);
   const [adminCourses, setAdminCourses] = useState<{ id: string; name: string; where: string; plays: number }[]>([]);
   const [adminMsg, setAdminMsg] = useState("");
+  const [qaId, setQaId] = useState("");           // P3 — course QA panel open for this catalog course
   const [osmJob, setOsmJob] = useState<any>(null);
   const [osmDry, setOsmDry] = useState(true);
   const [engineBuild, setEngineBuild] = useState("");
@@ -1182,10 +1184,12 @@ export default function Home() {
                         <>
                           <input type="checkbox" className="covpick" checked={covSel.includes(c.id)} onChange={() => toggleCovSel(c.id)} aria-label="select for coverage" />
                           <div className="adminrow-info"><b>{c.name}</b>{c.where ? <span> · {c.where}</span> : null}<span className="dim"> · {c.plays}×</span></div>
+                          <button className="editbtn" onClick={() => setQaId(qaId === c.id ? "" : c.id)} aria-expanded={qaId === c.id}>QA</button>
                           <button className="editbtn" onClick={() => startEdit(c)}>Edit</button>
                           <button className="delbtn" onClick={() => deleteAdminCourse(c.id)}>Delete</button>
                         </>
                       )}
+                      {qaId === c.id && <CourseQAPanel id={c.id} adminKey={adminKey} />}
                     </div>
                   ))}
                 </div>
