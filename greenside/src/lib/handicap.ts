@@ -18,12 +18,16 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { roundDiffs, estimateHandicap } from "./golf";
 import { eligibleForHandicapInput, type Env } from "./history";
 import { unsettledRoundCodes } from "./outbox";
+import { withCupRecords, refreshCupRecords } from "./cupHistory";
 import { getAccount, syncDown, getHcpSeed, setHcpSeed, removeHcpSeed, type HcpSeed } from "./account";
 
 export type HcpEstimate = { index: number; n: number; used: number } | null;
 
 function loadRawRounds(): any[] {
-  try { return JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { return []; }
+  // WS-CUPSTATS: + the golfer's Ryder Cup match records (lib/cupHistory). They go through the SAME eligibility
+  // gates; history.eligibleForHandicap excludes them from the estimate (match play never posts a differential).
+  let rs: any[] = []; try { rs = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { rs = []; }
+  return withCupRecords(rs);
 }
 
 // The settled-only gate, shared with Stats: a round that is not yet authoritative — un-sent/finished
@@ -102,6 +106,11 @@ export function useHandicap(env: Env = "prod") {
       if (!mounted.current || done || gen.current !== myGen) return;   // stale generation — discard
       done = true; setSyncing(false); setSeedState(getHcpSeed()); setDataRev((v) => v + 1);
     });
+  }, [acctId]);
+  // WS-CUPSTATS — refresh this golfer's Ryder Cup match records (guest seats too); re-derive when they change.
+  useEffect(() => {
+    const myGen = gen.current;
+    refreshCupRecords().then((changed) => { if (changed && mounted.current && gen.current === myGen) setDataRev((v) => v + 1); }).catch(() => {});
   }, [acctId]);
   // Live settlement poll. A FAILED scan — including one that follows a successful scan — must NOT retain
   // authoritative readiness: scanOk reflects the MOST RECENT result. Generation-guarded against stale results.

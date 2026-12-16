@@ -75,11 +75,11 @@ export function roundMetrics(r: RoundRecord): RM | null {
 
 // ---- filters ---------------------------------------------------------------------------------------
 export type RangeKey = "all" | "30" | "90" | "365";
-export type KindKey = "all" | "casual" | "import" | "league" | "outing" | "tournament";
+export type KindKey = "all" | "casual" | "import" | "league" | "outing" | "tournament" | "cup";
 export type StatsFilter = { range: RangeKey; kind: KindKey; course: string };
 export const DEFAULT_FILTER: StatsFilter = { range: "all", kind: "all", course: "" };
 export const RANGE_LABEL: Record<RangeKey, string> = { all: "All time", "30": "Last 30 days", "90": "Last 90 days", "365": "Last 12 months" };
-export const KIND_LABEL: Record<KindKey, string> = { all: "All formats", casual: "Casual", import: "Imported", league: "League", outing: "Outing", tournament: "Tournament" };
+export const KIND_LABEL: Record<KindKey, string> = { all: "All formats", casual: "Casual", import: "Imported", league: "League", outing: "Outing", tournament: "Tournament", cup: "Ryder Cup" };
 export const isFiltered = (f: StatsFilter) => f.range !== "all" || f.kind !== "all" || !!f.course;
 
 export function filterRounds(rms: RM[], f: StatsFilter, now: number): RM[] {
@@ -92,7 +92,7 @@ export function filterRounds(rms: RM[], f: StatsFilter, now: number): RM[] {
 export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: string[] } {
   const kinds = new Set<KindKey>(); const courses = new Set<string>();
   for (const r of rms) { if (r.source in KIND_LABEL) kinds.add(r.source as KindKey); if (r.courseName) courses.add(r.courseName); }
-  return { kinds: (["casual", "import", "league", "outing", "tournament"] as KindKey[]).filter((k) => kinds.has(k)), courses: [...courses].sort((a, b) => a.localeCompare(b)) };
+  return { kinds: (["casual", "import", "league", "outing", "tournament", "cup"] as KindKey[]).filter((k) => kinds.has(k)), courses: [...courses].sort((a, b) => a.localeCompare(b)) };
 }
 
 export const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 100) : null);

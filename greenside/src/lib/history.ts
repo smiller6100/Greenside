@@ -83,7 +83,8 @@ export function revisionOf(r: RoundRecord): number {
 // produce individual statistics. Shared-ball and UNKNOWN/unsupported formats are NOT eligible (they never
 // default to individual eligibility). Participation is always recorded; only individual-stat contribution
 // is gated here.
-const OWN_BALL = new Set(["", "individual", "singles", "stroke", "bestball", "best-ball", "best2"]);
+// WS-CUPSTATS: Ryder Cup "fourball" (better ball: every golfer plays their own ball) is own-ball too.
+const OWN_BALL = new Set(["", "individual", "singles", "stroke", "bestball", "best-ball", "best2", "fourball", "four-ball"]);
 const SHARED_BALL = new Set(["scramble", "altshot", "alternate", "alternateshot", "foursomes"]);
 export function isIndividualEligible(r: RoundRecord): boolean {
   const tm = String(r.teamMode || "").toLowerCase();
@@ -122,8 +123,12 @@ export function isCompleteRound(r: RoundRecord): boolean {
 // A-06 — handicap-differential eligibility is STRICTER than individual-stats eligibility: it additionally
 // requires a complete, active, non-hidden round. (Course rating/slope capture is a Package D refinement;
 // until then the GSS index is an explicitly UNofficial estimate — never presented as a posted differential.)
+// WS-CUPSTATS — handicap eligibility is decided SEPARATELY from stats eligibility. Ryder Cup match play never
+// posts a differential (conceded holes/putts, no "most likely score" capture): a record marked
+// `handicapExcluded`, and every source "cup" record (fail closed), counts toward Stats but never the handicap.
+export function isHandicapExcluded(r: RoundRecord): boolean { return r.handicapExcluded === true || sourceOf(r) === "cup"; }
 export function eligibleForHandicap(r: RoundRecord): boolean {
-  return !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
+  return !isHandicapExcluded(r) && !r.hidden && !isProvisional(r) && isActive(r) && isIndividualEligible(r) && isCompleteRound(r) && hasUsablePar(r);
 }
 
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
