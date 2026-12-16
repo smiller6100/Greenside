@@ -139,7 +139,18 @@ On-device acceptance uses `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
 | R-SHARED-1: shared GPS lifecycle (useGps) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | Round+Cup centralized; fixes cached-fix-as-fresh; policy unit+logic tested; in-app readout = PA |
 | R-SHARED-1: running-app hole-view gate (SW-WebGL) | ✓ | ✓ | ✓ | ✓ | — | — | — | gs2-design | ux/rshared_hole_experience_test — GL mounts + shared overlays |
 | R-SHARED-1 P2: shared shot tracking (useShotTracking + ShotTracker) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | Round + Cup share it; cup golfers gained it; shots never affect match score |
+| R-SHARED-1 P2: shot integrity (identity scope + point-of-record validate + stable club id) | ✓ | ✓ | ✓ | ◐ | — | — | — | gs2-design | shots scoped per golfer; re-validated at record; clubId+name snapshot; sharing freshness at point of use |
 | R-SHARED-1 remaining: hole-nav / stats / settings into shared units | ✓ | — | — | — | — | — | — | — | continuing P2 |
+
+## Owner UX requirements — physical iPhone testing (authorized 2026-12-15)
+From the owner's device testing; explicit per-interface changes, NOT a wholesale redesign. Seven-state tracked.
+| Requirement | Des | Imp | FV | IV | IR | Dep | PA | Notes |
+|---|---|---|---|---|---|---|---|---|
+| One authoritative scorecard component (editable + read-only; shared across everyday/history/cup/outings/leagues) | ✓ | — | — | — | — | — | — | foundation for the two below; format-specific scoring/permissions, no per-format style/calc duplication |
+| Scorecard visual redesign (GS2 Signature forest/ivory/accents; fix stripes, name overflow, contrast, icon visibility; birdie/eagle/bogey indicators + legend; Daylight+Battery too) | ✓ | — | — | — | — | — | — | current scorecard FAILS owner visual acceptance; the share/chat/settings icon-contrast fix lives here |
+| Historical score entry as a full scorecard (direct cell entry, numeric auto-advance, F9/B9/gross/±par, blanks stay unknown, preserve selections/numbering/ownership/dedup/sync/handicap) | ✓ | ◐ | — | — | — | — | — | reuse the shared scorecard; must not require a live round; date-input visibility FIXED |
+| My Bag: drag reorder (handle, touch, scroll, no accidental, persist, a11y alt) + per-club Edit (reuse add form, stable id, delete-in-edit w/ confirm, preserve data+shot history, reflect in rec+shot selectors) | ✓ | — | — | — | — | — | — | GS2 tactile; no paid dep |
+| Permanent visual QA/QC (contrast + overflow + screenshots; scorecards, history, My Bag, date/form controls, nav icons, name overflow, numeric alignment; 3 appearances; Safari/Android/tablet/desktop; populated data) | ✓ | — | — | — | — | — | — | automated functional pass ≠ visual acceptance (owner finding) |
 | R-SHARED-1 remaining: HoleFormatAdapter + HoleExperience + unified map | ✓ | — | — | — | — | — | — | — | build WITH consumer (no dead adapter); reversible; retire after parity + PA |
 | R-SHARED-1 remaining: outings & leagues integration | ✓ | — | — | — | — | — | — | — | next package |
 | Leagues full system | ✓ | — | — | — | — | — | — | — | P4; shell only today |

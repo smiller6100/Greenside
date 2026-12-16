@@ -72,6 +72,21 @@ app-wide development blocker — new work continues in parallel.
 - Historical scorecard entry + course association and the full account subpage split are **not in this
   build** (in review, not deployed).
 
+## Journey F — Owner UX requirements from iPhone testing (authorized 2026-12-15; most NOT yet built)
+Re-test each as its build lands; recorded here so acceptance is tracked from the start.
+- [ ] **Scorecard visuals** — GS2 Signature (forest/ivory, no harsh white stripes), player names never overlap
+  scores, numbers aligned, current player clear, handicap-stroke + empty-score cells distinguishable,
+  editable cells look interactive and read-only cells do not, birdie/eagle/bogey indicators with a legend.
+  Share / chat / settings icons clearly visible. Daylight + Battery equally deliberate.
+- [ ] **Historical score entry** — looks/behaves like the full scorecard (not plus/minus hole cards); tap a
+  cell to enter, numeric auto-advance, F9/B9/gross/±par totals, blanks stay blank (not zero/par), corrections
+  before submit, course/tee/layout/date preserved, no live round required. Date input is clearly visible (FIXED).
+- [ ] **My Bag** — drag-to-reorder with a visible handle (no accidental reorder while scrolling), order
+  persists; per-club Edit button opens the add-club form, edits all properties, keeps the club's id and its
+  shot history, delete lives inside edit with confirmation; edits show immediately in club tips + shot club list.
+- [ ] **Shot tracking** — your shots are personal to you (another golfer on this phone doesn't see them), never
+  change the match/round score, and a shot you couldn't record explains why.
+
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.

@@ -9,13 +9,14 @@ import type { Shot } from "../lib/useShotTracking";
 
 const DEFAULT_CLUBS = ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"];
 
-export default function ShotTracker({ bag, club, setClub, shots, onMark, onUndo }: {
+export default function ShotTracker({ bag, club, setClub, shots, onMark, onUndo, note }: {
   bag: Club[];
   club: string;
   setClub: (c: string) => void;
   shots: Shot[];
-  onMark: () => void;   // record a shot for the current hole (gated on a current fix inside the hook)
+  onMark: () => void;   // record a shot for the current hole (validated against a current fix inside the hook)
   onUndo: () => void;   // remove the last shot on the current hole
+  note?: string;        // transient feedback (e.g. why a shot couldn't be recorded)
 }) {
   const names = bag.filter((c) => c.type !== "putter").map((c) => c.name);
   const clubNames = names.length ? names : DEFAULT_CLUBS;
@@ -25,6 +26,7 @@ export default function ShotTracker({ bag, club, setClub, shots, onMark, onUndo 
         {clubNames.map((c) => <button key={c} className={`clubchip ${club === c ? "on" : ""}`} onClick={() => setClub(c)}>{c}</button>)}
       </div>
       <button className="markbtn" onClick={onMark}><MapPin size={15} /> Mark {club} at my spot</button>
+      {note && <div className="shot-note" role="status">{note}</div>}
       {shots.length > 0 && (
         <div className="shotlist">
           {shots.map((s, i) => (

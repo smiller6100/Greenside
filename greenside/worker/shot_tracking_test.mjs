@@ -1,42 +1,53 @@
-// R-SHARED-1 / P2 — shared shot-tracking logic (appendShot). One implementation used by every format's hole
-// view (everyday Round + Ryder Cup). Asserts: only a CURRENT fix records; distance is measured from the
-// previous shot (else the tee); the map is immutable-updated per hole; shots are independent per hole.
+// R-SHARED-1 / P2 — shared shot-tracking logic + integrity (appendShot + validateFixForShot). One
+// implementation for every format. Asserts point-of-record validation (coords/accuracy/timestamp), stable
+// club id + display-name snapshot, measured displacement from previous shot (else tee), per-hole independence.
 import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
 import { unlinkSync } from "node:fs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const cwd = process.cwd();
 const out = cwd + "/_shot_bundle.mjs";
 await build({ entryPoints: [cwd + "/src/lib/useShotTracking.ts"], bundle: true, format: "esm", outfile: out, logLevel: "silent", external: ["react"] });
-const { appendShot } = await import(out + "?t=" + Date.now());
+const { appendShot, validateFixForShot } = await import(out + "?t=" + Date.now());
 
-console.log("R-SHARED-1 shot tracking (appendShot)");
+console.log("R-SHARED-1 shot tracking (integrity)");
+const NOW = 1_000_000_000_000;
 const TEE = [43.1780, -88.1450];
-const fix = (lat, lng) => ({ lat, lng });
+const fix = (lat, lng, acc, ts) => ({ lat, lng, acc, ts });
+const DR = { id: "c1", name: "Dr" };
+const I7 = { id: "c2", name: "7i" };
 
-// Freshness: no fix, or a non-current fix -> no-op (null).
-ok(appendShot({}, 1, "7i", null, true, TEE) === null, "no fix -> no shot recorded");
-ok(appendShot({}, 1, "7i", fix(TEE[0], TEE[1]), false, TEE) === null, "stale (not reliable) fix -> no shot recorded");
+// --- point-of-record validation (not a cached flag) ---
+ok(validateFixForShot(null, NOW).ok === false, "no fix -> cannot record (with reason)");
+ok(validateFixForShot(fix(999, 999, 6, NOW), NOW).ok === false, "invalid coords -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 60, NOW), NOW).ok === false, "weak accuracy -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NOW - 40000), NOW).ok === false, "stale fix (>30s) -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NOW), NOW).ok === true, "valid current fix -> can record");
+{ const r = validateFixForShot(fix(TEE[0], TEE[1], 60, NOW), NOW); ok(!r.ok && typeof r.reason === "string" && r.reason.length > 0, "failure carries an understandable reason"); }
 
-// First shot: distance measured from the tee.
-const s1 = appendShot({}, 1, "Dr", fix(TEE[0] + 0.0025, TEE[1]), true, TEE, 1000);
-ok(s1 && s1[1].length === 1, "first shot recorded on hole 1");
-ok(s1[1][0].club === "Dr" && s1[1][0].dist > 250 && s1[1][0].dist < 320, `first shot distance from tee is sensible (${s1[1][0].dist} yds)`);
+// --- appendShot: stable club id + name snapshot + measured distance ---
+const r1 = appendShot({}, 1, DR, fix(TEE[0] + 0.0025, TEE[1], 6, NOW), TEE, NOW);
+ok(r1.next && r1.next[1].length === 1, "first shot recorded on hole 1");
+const s = r1.next[1][0];
+ok(s.clubId === "c1" && s.club === "Dr", "shot stores STABLE club id + display-name snapshot");
+ok(s.dist > 250 && s.dist < 320, `first shot distance measured from the tee (${s.dist} yds)`);
+ok(s.acc === 6, "shot records the fix accuracy for provenance");
 
-// Second shot: distance measured from the PREVIOUS shot, not the tee.
-const s2 = appendShot(s1, 1, "7i", fix(TEE[0] + 0.0040, TEE[1]), true, TEE, 2000);
-ok(s2[1].length === 2, "second shot appended");
-ok(s2[1][1].dist > 0 && s2[1][1].dist < s1[1][0].dist, `second shot measured from previous shot, not tee (${s2[1][1].dist} yds)`);
+const r2 = appendShot(r1.next, 1, I7, fix(TEE[0] + 0.0040, TEE[1], 6, NOW + 2000), TEE, NOW + 2000);
+ok(r2.next[1].length === 2 && r2.next[1][1].dist < s.dist, "second shot measured from the previous shot, not the tee");
 
-// First shot with no tee reference -> null distance (nothing to measure from).
-const nt = appendShot({}, 3, "PW", fix(TEE[0], TEE[1]), true, null, 1000);
-ok(nt[3][0].dist === null, "first shot with no tee reference -> null distance");
+// A weak/stale fix does not append (returns a reason, not a mutation).
+const bad = appendShot(r1.next, 1, I7, fix(TEE[0], TEE[1], 80, NOW), TEE, NOW);
+ok("ok" in bad && bad.ok === false, "weak fix -> no append, returns reason");
+
+// First shot with no tee reference -> null measured distance.
+ok(appendShot({}, 3, DR, fix(TEE[0], TEE[1], 6, NOW), null, NOW).next[3][0].dist === null, "no tee reference -> null distance");
 
 // Immutability + per-hole independence.
 const before = {};
-const after = appendShot(before, 5, "9i", fix(TEE[0], TEE[1]), true, TEE);
-ok(before[5] === undefined && after[5].length === 1, "appendShot does not mutate the input map");
-const twoHoles = appendShot(s2, 2, "Dr", fix(TEE[0], TEE[1]), true, TEE);
-ok(twoHoles[1].length === 2 && twoHoles[2].length === 1, "shots are independent per hole");
+appendShot(before, 5, DR, fix(TEE[0], TEE[1], 6, NOW), TEE, NOW);
+ok(before[5] === undefined, "appendShot does not mutate the input map");
+const two = appendShot(r2.next, 2, DR, fix(TEE[0], TEE[1], 6, NOW), TEE, NOW);
+ok(two.next[1].length === 2 && two.next[2].length === 1, "shots are independent per hole");
 
 try { unlinkSync(out); } catch {}
 console.log(`Shot tracking: ${PASS} passed, ${FAIL} failed`);

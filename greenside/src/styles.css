@@ -2568,7 +2568,11 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-scanning { display:flex; align-items:center; gap:10px; color:var(--mut); padding:24px 0; justify-content:center; }
 .imp-review { display:flex; flex-direction:column; gap:10px; }
 .imp-field { display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--mut); }
-.imp-field input { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:15px; color:#20321f; }
+/* Owner device fix: the historical-entry date input was dark-green text on the dark GS2 surface (and the
+   native iOS date control inherited that), so it read as nearly invisible. Use the appearance's ink on a
+   defined field surface, and let the native control follow the appearance's color-scheme. */
+.imp-field input { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:15px; color:var(--ink); background:var(--card); color-scheme:inherit; }
+.imp-field input::-webkit-datetime-edit, .imp-field input::-webkit-datetime-edit-fields-wrapper { color:var(--ink); }
 .imp-grid-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; }
 .imp-grid { border-collapse:collapse; font-size:13px; }
 .imp-grid th, .imp-grid td { border:1px solid #eef2ee; padding:2px; text-align:center; }

@@ -1324,10 +1324,13 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
   // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
   const { bag: myBag, clubRecOn } = useHoleExperience();
-  // Shot tracking — the SAME shared implementation as everyday golf; cup golfers no longer lose this. Scoped
-  // per match so each match keeps its own shots; the personal experience is shared, the data is match-scoped.
-  const shotTrack = useShotTracking(`gs:cupshots:${mt.id}`);
+  // Shot tracking — the SAME shared implementation as everyday golf; cup golfers no longer lose this. Keyed
+  // by IDENTITY (account if signed in, else this match's roster id) + match, so another golfer on the same
+  // device never inherits these shots. Shots are personal and never affect the match score.
+  const shotIdentity = getAccount()?.id || meId || "guest";
+  const shotTrack = useShotTracking(`gs:cupshots:${mt.id}:${shotIdentity}`);
   const [shotClub, setShotClub] = useState("Dr");
+  const [shotMsg, setShotMsg] = useState("");
   // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
   // original-fix-time freshness, teleport guard, foreground/background handling and stale expiry. This
   // replaced a thinner cup-only watch that stamped cached fixes with Date.now() and never expired them.
@@ -1532,7 +1535,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               </button>
               {shotTrack.open && (
                 <div className="shots-body">
-                  <ShotTracker bag={myBag} club={shotClub} setClub={setShotClub} shots={shotTrack.shots[hole.num] || []} onMark={() => shotTrack.mark(hole.num, shotClub, gps, geo.reliable, (hm as any)?.tee || null)} onUndo={() => shotTrack.undo(hole.num)} />
+                  <ShotTracker bag={myBag} club={shotClub} setClub={setShotClub} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, { id: myBag.find((c) => c.name === shotClub)?.id, name: shotClub }, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { setShotMsg(""); shotTrack.undo(hole.num); }} note={shotMsg} />
                   <div className="hm-note">Your shots are personal to you — they don't change the match score.</div>
                 </div>
               )}
