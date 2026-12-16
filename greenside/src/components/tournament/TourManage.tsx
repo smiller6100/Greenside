@@ -8,6 +8,10 @@ import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
 import { isPreStart, isOfficial, fmtHcp, parseIndex, HCP_SOURCE_LABEL, PLAYOFF_METHOD_LABEL, type TourConfig, type HcpSource, type Playoff } from "../../lib/tournament";
 import { TnSheet, ReasonSheet, Seg } from "./TourPrimitives";
 import TourSetup from "./TourSetup";
+// WS-T5 — manual pairing board, match play seeding, sharing + privacy
+import PairingBoard from "./PairingBoard";
+import { BracketSetup } from "./Bracket";
+import ShareCard from "./ShareCard";
 
 type Busy = string | null;
 const ACTION_LABEL: Record<string, string> = {
@@ -19,7 +23,13 @@ const ACTION_LABEL: Record<string, string> = {
   "round-complete": "Round complete", "round-started": "Round started", "round-cancelled": "Round cancelled", "round-shortened": "Round shortened", cut: "Cut made",
   playoff: "Playoff recorded", "event-shortened": "Event shortened",
   substituted: "Substitution", "eligibility-override": "Entry rule overridden",
+  // WS-T5
+  swapped: "Golfers swapped", "group-locked": "Group locked", "group-unlocked": "Group unlocked", "bracket-seeded": "Bracket seeded",
+  "match-decided": "Match result recorded", "match-decision-cleared": "Match result cleared", "match-round-complete": "Bracket round complete",
+  "share-settings": "Sharing changed", "spectator-link-created": "Spectator link created", "spectator-link-rotated": "Spectator link replaced",
+  "spectator-link-revoked": "Spectator link turned off", "name-consent": "Name consent", "series-pass-linked": "Series pass linked",
 };
+const HOW_LABEL: Record<string, string> = { concession: "conceded", "extra-holes": "extra holes", committee: "committee ruling" };
 const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
 export default function TourManage({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
@@ -42,7 +52,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     if (!r.ok && body.action === "promote" && !body.reason && (r.error === "full-needs-reason" || r.error === "fifo")) { const w = (v.waitlist || []).find((x) => x.pid === body.pid); setSheet({ kind: "admit", pid: String(body.pid), name: w?.name || "" }); return null; }
     if (!r.ok) {
       if (r.error === "unsettled") { setUnsettled(r.unsettled || []); setSettleAction(body.action === "completeRound" ? "completeRound" : "finalize"); setSheet({ kind: "finalize" }); return null; }
-      const m = r.error === "incomplete" ? (r.problems || []).join(" · ") : errText(r.error);
+      const m = r.error === "incomplete" ? (r.problems || []).join(" · ") : r.error === "matches-undecided" ? `Still to decide: ${(r.matches || []).map((x: any) => `${x.a} v ${x.b} (${x.needs ? "halved — record extra holes" : x.label})`).join("; ")}` : errText(r.error);
       setMsg(m); return m;
     }
     await reload(); return null;
@@ -60,7 +70,10 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
   const pending = (v.rounds || []).filter((x) => x.pending);
   const cands = v.playoffCandidates || [];
   const openTies = cands.filter((c) => !v.playoffs.some((p) => p.competition === c.competition && (p.flight ?? null) === c.flight && (p.pos || 1) === (c.pos || 1)));
-  const step = (() => {
+  // WS-T5 — match play: the open work is undecided matches (not open cards)
+  const mt = v.match;
+  const openMatches = mt?.bracket ? (mt.bracket.matches[v.cur - 1] || []).filter((c) => !c.bye && !c.winner).length : 0;
+  const step0 = (() => {
     const B = (label: string, icon: JSX.Element, onClick: () => void, cls = "primary", key?: string) => <button key={label} className={"tn-btn " + cls} disabled={!can || !!busy} onClick={onClick}>{icon}{busy === key ? "Working…" : label}</button>;
     switch (v.status) {
       case "draft": return { title: "Draft — only staff can see it", body: "Publish to open registration. Golfers join with the code or link.", acts: [B("Publish and open registration", <Send size={16} />, () => act({ action: "publish" }), "primary", "publish"), B("Edit details", <Pencil size={16} />, () => setSheet({ kind: "edit" }), "ghost")] };
@@ -90,6 +103,26 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       case "cancelled": return { title: "Cancelled", body: v.cancelled?.reason || "", acts: [B("Reschedule as a new event", <Repeat size={16} />, () => setSheet({ kind: "duplicate" }), "ghost")] };
     }
   })();
+  const step = (() => {
+    if (!mt) return step0;
+    const B = (label: string, icon: JSX.Element, onClick: () => void, cls = "primary", key?: string) => <button key={label} className={"tn-btn " + cls} disabled={!can || !!busy} onClick={onClick}>{icon}{busy === key ? "Working…" : label}</button>;
+    if (v.status === "registration" || v.status === "published") {
+      const body = !mt.seeded ? "Seed the bracket when the field is set — seeding pairs the first round, gives byes to the top seeds and sets the tee times." : mt.stale ? "The field changed since seeding. Seed the bracket again before starting." : "The bracket is seeded. Start at the first tee — this locks the rules and handicaps.";
+      return { ...step0, body, acts: [B("Start match play", <Play size={16} />, () => act({ action: "start" }), mt.seeded && !mt.stale ? "primary" : "ghost", "start"), ...step0.acts.slice(1)] };
+    }
+    if ((v.status === "in_progress" || v.status === "resumed" || v.status === "suspended") && cr && (cr.status === "live" || cr.status === "suspended")) {
+      const name = mt.bracket?.names[v.cur - 1] || `Round ${v.cur}`;
+      const last = v.cur >= v.rounds.length;
+      return { title: `${name} in play`, body: `${openMatches ? `${openMatches} match${openMatches > 1 ? "es" : ""} still to decide — matches are decided from the cards; record concessions and extra holes on the bracket.` : "Every match is decided."} ${last ? "Finalizing publishes the champion." : "Completing the round sends the winners through."}`,
+        acts: [last ? B("Finalize — publish the champion", <CheckCircle2 size={16} />, () => act({ action: "finalize" }), openMatches ? "ghost" : "primary", "finalize") : B(`Complete the ${name.toLowerCase()}`, <Flag size={16} />, () => act({ action: "completeRound" }), openMatches ? "ghost" : "primary", "completeRound"),
+          ...(v.status === "suspended" ? [B("Resume play", <Play size={16} />, () => act({ action: "resume" }), "ghost", "resume")] : [B("Suspend play", <Pause size={16} />, () => setSheet({ kind: "suspend" }), "ghost")])] };
+    }
+    if ((v.status === "in_progress" || v.status === "resumed") && cr && cr.status === "complete" && v.rounds[v.cur]) {
+      const nx = mt.bracket?.names[v.cur] || `Round ${v.cur + 1}`;
+      return { title: `${mt.bracket?.names[v.cur - 1] || "Round"} complete`, body: `Winners are through. Start the ${nx.toLowerCase()} — groups are the bracket's matches${v.rounds[v.cur].startsAt ? `, from ${fmtWhen(v.rounds[v.cur].startsAt)}` : ""}.`, acts: [B(`Start the ${nx.toLowerCase()}`, <Play size={16} />, () => act({ action: "startRound" }), "primary", "startRound")] };
+    }
+    return step0;
+  })();
 
   return (
     <div className="tn-manage">
@@ -113,7 +146,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
         <div className="tn-card-head"><h3>Field <small>{active.length}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} {ciOn ? ` · ${v.counts.checkedIn} checked in` : ""}</small></h3>
           {can && !official && v.status !== "cancelled" && !(v.multi && (v.cur > 1 || (v.rounds[0] && (v.rounds[0].status === "complete" || v.rounds[0].status === "cancelled")))) && <button className="tn-btn ghost sm" onClick={() => setSheet({ kind: "add" })}><UserPlus size={15} /> Add golfer</button>}
         </div>
-        {pre && can && active.length > 1 && (
+        {pre && can && active.length > 1 && !mt && (
           <div className="tn-draw">
             <span>{v.start?.summary || `Groups of ${v.cfg.groupSize}, ${v.cfg.teeInterval} min apart`}{v.start?.type === "shotgun" ? ` at ${fmtWhen(v.cfg.startsAt, { date: false })}` : ` from ${fmtWhen(v.cfg.startsAt, { date: false })}`}</span>
             <div className="tn-draw-row">
@@ -127,7 +160,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
             {[...active].sort((a, b) => (Number(a.group || 999) - Number(b.group || 999)) || a.name.localeCompare(b.name)).map((e) => (
               <li key={e.pid} className={e.status !== "active" ? "out" : ""}>
                 <button className="tn-ro-main" onClick={() => setSheet({ kind: "golfer", entry: e })}>
-                  <span className="sr-only">Manage </span><span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
+                  <span className="sr-only">Manage </span><span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (mt ? (e.cut.made ? null : `out (${mt.bracket?.names[e.cut.after - 1] || `round ${e.cut.after}`})`) : e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
                   <span className="tn-ro-grp">{e.group ? `Grp ${e.group}` : "—"}</span>
                   <span className={"tn-ro-st st-" + e.status}>{e.status === "active" ? (pre ? "" : `${e.thru || 0}/${(v.frozen?.course || v.cfg.course)?.holeNums.length || 18}`) : e.status.toUpperCase()}{e.penalties.length ? <i>+{e.penalties.reduce((a, p) => a + p.strokes, 0)}</i> : null}</span>
                 </button>
@@ -148,6 +181,11 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           </div>
         )}
       </section>
+
+      {/* WS-T5 — match play seeding; manual pairing board; sharing + privacy */}
+      {mt && pre && can && <BracketSetup v={v} act={act} busy={busy} />}
+      {!mt && can && !official && v.status !== "cancelled" && v.groups.length > 0 && <PairingBoard v={v} act={act} busy={busy} startText={(l) => { const m = String(l).match(/^(\d+)([A-D])?$/); return m ? `Hole ${m[1]}${m[2] ? ` (${m[2]})` : ""}` : ""; }} />}
+      {v.canManage && <ShareCard v={v} reload={reload} />}
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
         <div><h3>Invite golfers</h3><p>Code <b className="tn-code">{v.code}</b> — golfers open GS2, choose Tournaments and enter it, or use the link.</p></div>
@@ -220,6 +258,14 @@ function auditDetail(a: { action: string; detail: any }): string {
     case "playoff": return `${d.pos > 1 ? `For ${ord(d.pos)}: ` : ""}${d.winner} won (${(d.order || []).join(", ")})`;
     case "event-shortened": return `Result over ${d.rounds} round${d.rounds === 1 ? "" : "s"} — ${d.reason || ""}`;
     case "moved": return `${who} → group ${d.group}`;
+    case "swapped": return `${d.a} (group ${d.groupA}) ⇄ ${d.b} (group ${d.groupB})`;
+    case "group-locked": case "group-unlocked": return `Group ${d.group}`;
+    case "bracket-seeded": return `${d.field} golfers · ${d.rounds} rounds${d.byes ? ` · ${d.byes} byes` : ""} · ${d.mode}${d.seed ? ` (seed ${d.seed})` : ""}`;
+    case "match-decided": return `${d.winner} beat ${d.loser} — ${HOW_LABEL[d.how] || d.how}${d.holes ? ` at the ${ord(d.holes)}` : ""}${d.reason ? ` — ${d.reason}` : ""}`;
+    case "match-decision-cleared": return `${d.winner} (${HOW_LABEL[d.how] || d.how}) — ${d.reason || ""}`;
+    case "match-round-complete": return `${d.name || `Round ${d.round}`} · through: ${(d.through || []).join(", ")}`;
+    case "share-settings": return `Names: ${d.names === "full" ? "full" : d.names === "initials" ? "initials" : "with consent"} · display ${d.display ? "on" : "off"}`;
+    case "name-consent": return d.on ? "Name shown" : "Name hidden";
     case "substituted": return `${d.out} → ${d.in}${d.group ? ` (group ${d.group})` : ""} — ${d.reason || ""}`;
     case "eligibility-override": return `${who} (${String(d.problem || "").replace(/-/g, " ")}) — ${d.reason || ""}`;
     case "promoted": return `${who}${d.manual ? " by the committee" : ""}${d.capacity ? ` · limit now ${d.capacity}` : ""}${d.reason ? ` — ${d.reason}` : ""}`;

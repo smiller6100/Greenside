@@ -42,5 +42,8 @@ export async function seriesStandingsFor(env: Env, code: string, orgId: string, 
   }
   events.sort((a, b) => a.at - b.at); pending.sort((a, b) => a.at - b.at);
   const rows = seriesStandings(events);
-  return { ok: true, series: me.series, events: events.map((e) => ({ code: e.code, name: e.name, at: e.at, field: e.rows.length })), upcoming: pending, rows };
+  // WS-T5 — flight standings: per flight name, each event's positions INSIDE that flight
+  const fnames = Array.from(new Set(events.flatMap((e) => e.rows.map((r: any) => r.flight).filter((f: any) => f))));
+  const flights = fnames.map((f) => ({ name: f as string, rows: seriesStandings(events.map((e) => ({ ...e, rows: e.rows.filter((r: any) => r.flight === f).map((r: any) => ({ key: r.key, name: r.name, pos: r.fpos ?? null })) }))) }));
+  return { ok: true, series: me.series, events: events.map((e) => ({ code: e.code, name: e.name, at: e.at, field: e.rows.length })), upcoming: pending, rows, flights };
 }

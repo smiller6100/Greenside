@@ -38,6 +38,8 @@ import {
 // WS-C T3/T4 — administration + formats beside this engine (pairings, starts, substitutions, eligibility, skins, series)
 import { adminT3, viewT3, holesByFor, countedNumsFor, startHoleOf, groupStart, retime, applyRoundStarts, cutResult, seriesRowsOf } from "./tourPairings.ts";
 import { eligibilityProblem } from "../src/lib/tourFormats.ts";
+import { matchRoundGroups } from "./tourMatch.ts"; // WS-T5
+import { handleTourX } from "./tourShare.ts";     // WS-T5
 
 export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
 export interface TourEntry {
@@ -964,6 +966,8 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     return { confirmed, pending: await eng.pendingRounds(t) };
   };
 
+  if (seg.startsWith("x/")) return handleTourX(gr, eng, seg.slice(2), b, { locked, finish, resolveMe }); // WS-T5 — spectator, display, consent, series pass
+
   if (seg === "register" && request.method === "POST") {
     return locked(async () => {
       const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
@@ -1212,7 +1216,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     const scores = await eng.allScores(t, state);
     const comp = competitionsOf((t.frozen || t.cfg).format)[0];
     const order = computeAggregateBoard({ rounds: eng.aggInput(t, scores), entries: eng.aggEntries(t, {}), competition: comp, breakTies: false }).rows.filter((x) => eligible.some((e) => e.pid === x.pid)).map((x) => x.pid).reverse();
-    const groups = balancedGroups(order, t.cfg.groupSize);
+    const groups = matchRoundGroups(t, nx.n, scores) || balancedGroups(order, t.cfg.groupSize); // WS-T5: bracket pairings for match play
     const ng = Object.values(groups).reduce((m, g) => Math.max(m, Number(g)), 0);
     const first = nx.startsAt || roundStart(t.cfg, nx.n) || Date.now();
     nx.groups = groups;

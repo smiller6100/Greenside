@@ -16,6 +16,7 @@ import {
 } from "../src/lib/tourFormats.ts";
 import { sha256Hex } from "./registration.ts";
 import type { Tour, TourEngine, TourRound, TourEntry } from "./tournament.ts";
+import { adminT4, viewT4, applyLocks, seatDraw } from "./tourMatch.ts"; // WS-T5 — manual pairing, match play, teams, sharing
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -76,7 +77,10 @@ export async function drawT3(eng: TourEngine, t: Tour, mode: PairingMode, seed: 
   const active = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
   const pe = active.map((e) => { const h = playingHandicap(e.hcpIndex, t.cfg.course, t.cfg.allowance, t.cfg.maxHcp); return { pid: e.pid, createdAt: e.createdAt, playingHcp: h.playingHcp, flight: flightFor(t.cfg.flights, h.playingHcp) }; });
   const buckets = pairingBuckets(pe, mode, seed, t.cfg.flights.map((f) => f.name));
-  const assign = drawGroupsFrom(buckets, t.cfg.groupSize);
+  // WS-T5 — locked groups keep their golfers and numbers; everyone else is drawn into the free numbers.
+  const cur0: Record<string, string | null> = {}; for (const p of ((await eng.storage.get<any>("state"))?.players || [])) cur0[p.id] = p.group != null ? String(p.group) : null;
+  const assign = applyLocks(t, drawGroupsFrom(buckets, t.cfg.groupSize), cur0);
+  seatDraw(t, assign);
   const n = Object.values(assign).reduce((m, g) => Math.max(m, Number(g)), 0);
   const holes = t.cfg.course?.holeNums.length || 18;
   const max = waveCapacity(t.cfg.start, holes) * t.cfg.start.waves;
@@ -100,6 +104,7 @@ export async function adminT3(gr: any, eng: TourEngine, t: Tour, b: any, action:
   const reason = cleanReason(b.reason);
   const official = isOfficial(t.status);
   const entry = () => t.entries[String(b.pid || "")] || null;
+  { const t4 = await adminT4(gr, eng, t, b, action, finish); if (t4) return t4; } // WS-T5
 
   if (action === "drawGroups") {
     if (!isPreStart(t.status)) return J({ ok: false, error: "already-started" }, 409);
@@ -236,6 +241,7 @@ export function viewT3(t: Tour, view: any, o: { state: any; scores: Record<numbe
   // multi-course summary
   view.courses = t.rounds.map((x) => { const c = roundCourseOf(t, x) || (x.n > 1 ? (t.cfg.laterRounds[x.n - 2]?.course || t.cfg.course) : t.cfg.course); return { n: x.n, name: c?.name || "", teeName: c?.teeName || null }; });
   view.series = t.cfg.series || null;
+  viewT4(t, view, o); // WS-T5 — locks, bracket, team boards, sharing
 }
 
 // ---------------------------------------------------------------- order of merit rows (T4)
@@ -246,18 +252,23 @@ export async function seriesRowsOf(t: Tour): Promise<any> {
   if (!t.official) return { ok: true, official: false, series: t.cfg.series, name: t.cfg.name, at: t.cfg.startsAt || t.createdAt };
   const comp = (t.frozen?.format || t.cfg.format) === "gross" ? "gross" : "net";
   const boards: any[] = (t.official.agg && t.official.agg.length ? t.official.agg : t.official.boards).filter((b: any) => b.competition === comp);
-  let rows: { pid: string; pos: number | null }[];
-  if (boards.length === 1) rows = boards[0].rows.map((r: any) => ({ pid: r.pid, pos: r.pos }));
+  let rows: { pid: string; pos: number | null; flight?: string | null; fpos?: number | null }[];
+  if (boards.length === 1) rows = boards[0].rows.map((r: any) => ({ pid: r.pid, pos: r.pos, flight: r.flight ?? null, fpos: r.pos }));
   else {
-    // flights: field-wide order on score (shared ties) for the series
+    // flights: field-wide order on score (shared ties) for the overall series; WS-T5 — plus each golfer's position
+    // INSIDE their flight (flight standings: series rows of the same flight name accumulate across events)
     const all = boards.flatMap((b) => b.rows).filter((r: any) => r.pos != null).sort((a: any, b: any) => a.toPar - b.toPar);
-    rows = all.map((r: any) => ({ pid: r.pid, pos: all.findIndex((x: any) => x.toPar === r.toPar) + 1 }));
+    rows = boards.flatMap((b) => b.rows).map((r: any) => ({ pid: r.pid, pos: r.pos == null ? null : all.findIndex((x: any) => x.toPar === r.toPar) + 1, flight: r.flight ?? null, fpos: r.pos }));
   }
-  const out: { key: string; name: string; pos: number | null }[] = [];
+  const out: { key: string; name: string; pos: number | null; flight: string | null; fpos: number | null }[] = [];
   for (const r of rows) {
     const e = t.entries[r.pid]; if (!e) continue;
-    const key = e.accountId ? "a:" + (await sha256Hex("series:" + e.accountId)).slice(0, 20) : "p:" + t.code + ":" + e.pid;
-    out.push({ key, name: e.name, pos: e.status === "active" && !(e.cut && e.cut.made === false) ? r.pos : null });
+    // WS-T5 — a guest who proved the same device series pass is keyed by it (accumulates across events); other
+    // guests and desk entries stay keyed to this event only (never name-matched).
+    const sk = (e as any).seriesKey as string | undefined;
+    const key = e.accountId ? "a:" + (await sha256Hex("series:" + e.accountId)).slice(0, 20) : sk ? "g:" + (await sha256Hex("series-g:" + sk)).slice(0, 20) : "p:" + t.code + ":" + e.pid;
+    const inPlay = e.status === "active" && !(e.cut && e.cut.made === false);
+    out.push({ key, name: e.name, pos: inPlay ? r.pos : null, flight: r.flight ?? null, fpos: inPlay ? (r.fpos ?? null) : null });
   }
   return { ok: true, official: true, series: t.cfg.series, name: t.cfg.name, at: t.cfg.startsAt || t.createdAt, rows: out };
 }

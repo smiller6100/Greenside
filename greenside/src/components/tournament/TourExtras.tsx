@@ -53,17 +53,23 @@ export function SkinsBoard({ v }: { v: TourView }) {
 export function SeriesBoard({ v }: { v: TourView }) {
   const [d, setD] = useState<SeriesView | null>(null);
   const [err, setErr] = useState("");
+  const [flight, setFlight] = useState<string | null>(null);
   useEffect(() => { let live = true; (async () => { const r = await getSeries(v.code); if (!live) return; if (!r.ok) setErr(errText((r as any).error)); else setD(r as SeriesView); })(); return () => { live = false; }; }, [v.code, v.status]);
   if (err) return <p className="tn-empty">{err}</p>;
   if (!d) return <p className="tn-empty">Loading standings…</p>;
   const meName = v.me?.name;
+  // WS-T5: flight-specific standings (points by finishing position within each flight).
+  const flights = (d.flights || []).filter((f) => f.rows.length);
+  const fl = flight && flights.find((f) => f.name === flight);
+  const rows = fl ? fl.rows : d.rows;
   return (
     <section className="tn-board tn-series" aria-label="Order of merit">
-      <p className="tn-skins-rule"><Medal size={15} /> <span><b>{d.series}</b> — {d.events.length} official event{d.events.length === 1 ? "" : "s"}{d.upcoming?.length ? `, ${d.upcoming.length} still to finish` : ""}. Points by finishing position (100, 80, 65 …; ties share). GS2 account golfers add up across events.</span></p>
-      {!d.rows.length ? <p className="tn-empty">Standings appear once an event in the series is official.</p> : (
+      {flights.length > 0 && <div className="tn-board-pick"><Seg small label="Standings" value={fl ? fl.name : ""} onChange={(x) => setFlight(x || null)} options={[{ id: "", label: "Overall" }, ...flights.map((f) => ({ id: f.name, label: f.name }))]} /></div>}
+      <p className="tn-skins-rule"><Medal size={15} /> <span><b>{d.series}</b> — {d.events.length} official event{d.events.length === 1 ? "" : "s"}{d.upcoming?.length ? `, ${d.upcoming.length} still to finish` : ""}. Points by finishing position (100, 80, 65 …; ties share). GS2 account golfers, and guests entering from the same phone, add up across events.{fl ? ` Showing the ${fl.name} flight: points by finishing position within the flight.` : ""}</span></p>
+      {!rows.length ? <p className="tn-empty">Standings appear once an event in the series is official.</p> : (
         <div className="tn-lb tn-ser" role="table" aria-label={`${d.series} standings`}>
           <div className="tn-lb-row tn-lb-th" role="row"><span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">Events</span><span role="columnheader">Wins</span><span role="columnheader">Points</span></div>
-          {d.rows.slice(0, 100).map((r) => (
+          {rows.slice(0, 100).map((r) => (
             <div key={r.key} className={"tn-lb-item" + (meName && r.name === meName ? " mine" : "")} role="rowgroup"><div className="tn-lb-row" role="row">
               <span role="cell" className="tn-pos">{r.posLabel}</span>
               <span role="cell" className="tn-who"><b><span className="tn-nm">{r.name}</span></b><small>{r.best ? `Best ${r.best}` : ""}</small></span>
