@@ -157,6 +157,7 @@ run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
 run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs          # WS-T5
 run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
 run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
+run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

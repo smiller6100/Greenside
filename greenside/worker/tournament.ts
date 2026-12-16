@@ -93,6 +93,7 @@ export interface Tour {
   playoffs: Playoff[];
   officialLog: { version: number; at: number; by: string; kind: string; reason?: string | null }[];
   shortRule: string[];
+  corrIds?: Record<string, { version: number; at: number }>;   // P0-TOUR: committed correction ids (idempotent replay)
 }
 
 const H = { "cache-control": "no-store" } as const;
@@ -132,6 +133,14 @@ export interface ProjRecord { seq: number; p: any; reopen: boolean; at: number; 
 const projKey = (n: number) => `tourProj:${n}`;
 const MAX_RETRIES = 120;
 function retryBase(env: any): number { const v = Number(env?.TOUR_RETRY_MS); return env?.TEST_MODE === "1" && Number.isFinite(v) && v > 0 ? v : 2000; }
+// P0-TOUR — named crash points (TEST_MODE only): `__tourCrashAt` = "<point>" makes the action stop dead at that point
+// (between two durable writes), exactly as a process death there would. Consumed on use.
+export class InjectedCrash extends Error { constructor(public at: string) { super("injected-crash:" + at); } }
+export async function crashPoint(gr: any, at: string): Promise<void> {
+  if ((gr.env as any).TEST_MODE !== "1") return;
+  const v = await gr.ctx.storage.get("__tourCrashAt");
+  if (v === at) { await gr.ctx.storage.delete("__tourCrashAt"); throw new InjectedCrash(at); }
+}
 async function testFlag(gr: any, k: string): Promise<any> {
   if ((gr.env as any).TEST_MODE !== "1") return null;
   const v = await gr.ctx.storage.get(k); if (v) await gr.ctx.storage.delete(k); return v ?? null;
@@ -464,13 +473,29 @@ export class TourEngine {
     if (r.n === 1) return { ok: true };
     await this.stage(t, r, status, reopen);
     await this.persistProjs();
+    await crashPoint(this.gr, "project-afterIntent");
     const d = await this.deliver(t, r);
+    await crashPoint(this.gr, "project-afterDeliver");
     await this.persistProjs();
     return d;
   }
   async ensureProjections(t: Tour) {
+    if (await this.reconcileOrphans(t)) await this.save(t);
     for (const r of t.rounds) if (r.n > 1 && this.isPending(await this.getProj(r.n))) await this.deliver(t, r);
     await this.persistProjs();
+  }
+  // P0-TOUR — an interrupted completion/finalize can leave a CLOSE intent (delivered or not) for a round the record
+  // still says is live. Callers run this only under the write lock and never inside a settle, so such an intent is
+  // always an orphan: stage the record's own projection over it (stage() marks it an audited reopen rollback). Run
+  // by the retry alarm too, so the round does not stay closed until the organizer's next action.
+  async reconcileOrphans(t: Tour): Promise<boolean> {
+    let changed = false;
+    for (const r of t.rounds) {
+      if (r.n === 1 || TERMINAL_ROUND.has(r.status) || r.status === "scheduled") continue;
+      const pr = await this.getProj(r.n);
+      if (pr && TERMINAL_ROUND.has(String(pr.p?.status))) { await this.stage(t, r); changed = true; }
+    }
+    return changed;
   }
   async pendingRounds(t: Tour): Promise<number[]> {
     const out: number[] = [];
@@ -705,6 +730,7 @@ export class TourEngine {
       const own = new Map(this.store.listOwnership().map((x) => [x.golferId, x]));
       view.roster = pubEntries.map((e) => ({ ...e, owner: own.get(t.entries[e.pid].gid)?.state || "open", thru: Object.keys(scores[r.n]?.[e.pid] || {}).length }));
       view.audit = auditList(this.sql, 200);
+      view.pendingCorrections = (await pendingCorrections(this.gr, t)).map((x) => ({ correctionId: x.cid, pid: x.pid, name: t.entries[x.pid]?.name || "", round: x.round, hole: x.hole, to: x.to, at: x.at }));
       view.unsettled = isOfficial(t.status) || isPreStart(t.status) || !(r.status === "live" || r.status === "suspended") ? [] : this.unsettledIn(t, r, scores[r.n] || {}, groupOf, state);
       // Playoff candidates on each board (tied for first on score, complete cards).
       const src = isMulti ? (t.official?.agg || agg || []) : (t.official?.boards || live);
@@ -729,41 +755,88 @@ function balancedGroups(pids: string[], size: number): Record<string, string> {
 // reply always ECHOES the version the child now holds (the parent acks only an exact echo). A closed round
 // (complete/cancelled) reopens only with the parent's explicit `reopen` (audited rollback), never via a replay.
 // The lease starts when the parent ISSUED the message (never later than now), so a delayed delivery cannot extend it.
+//
+// P0-TOUR — ATOMIC APPLY + APPLIED-VERSION MARKER. The projection ("tourChild", which now carries its full payload
+// `p`) and the round state it mirrors into (players, course, round status; marker `state.tourProjSeq`) are written in
+// ONE storage.put, so there is no point at which one is durable without the other. A child whose state still lags
+// its projection (a record written by the earlier two-step apply, interrupted between the two writes) is healed
+// before anything is acknowledged: a same-version redelivery re-applies the payload, and any delivery or
+// verification rebuilds the state from the stored payload. The reply is only ever sent after the put resolved.
+async function testOnce(storage: DurableObjectStorage, env: any, k: string): Promise<any> {
+  if (env?.TEST_MODE !== "1") return null;
+  const v = await storage.get(k); if (v) await storage.delete(k); return v ?? null;
+}
+function mirrorProjection(s: any, p: any, seq: number) {
+  s.tournament = true; s.outing = true; s.regManaged = true; s.teamMode = null;
+  s.tourStatus = p.tourStatus; s.tourRoundStatus = p.status; s.tourName = p.name; s.tourRound = p.n; s.tourRounds = p.rounds;
+  s.name = `${p.name} · Round ${p.n}`;
+  if (p.course) s.course = p.course; s.courseName = p.courseName; s.teeName = p.teeName;
+  s.formats = { net: p.format !== "gross", gross: p.format !== "net", stableford: false, chicago: false, skins: false };
+  s.handicapMode = p.format === "gross" ? "gross" : "perHole";
+  s.players = s.players || [];
+  for (const q of p.players || []) {
+    const ex = s.players.find((x: any) => x.id === q.id);
+    if (ex) Object.assign(ex, q); else s.players.push({ ...q });
+  }
+  s.groupTimes = { ...(p.teeTimes || {}) };
+  if (p.groupStarts) s.groupStarts = { ...p.groupStarts };
+  s.tourProjSeq = seq;
+}
+// One atomic write of projection + mirrored state. Runs under blockConcurrencyWhile (like mutateState) so no other
+// state writer interleaves between the read and the put.
+async function commitChildProjection(gr: GR, rec: any): Promise<any | null> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const run = async () => {
+    const s: any = await storage.get("state"); if (!s) return null;
+    mirrorProjection(s, rec.p, rec.seq);
+    const crash = await testOnce(storage, gr.env, "__tourCrashApply");
+    if (crash === "beforePut") return { crashed: true };
+    // TEST_MODE: reproduce the interruption the earlier two-step apply allowed (projection durable, state not).
+    if (crash === "legacyPartial") { await storage.put("tourChild", rec); return { crashed: true }; }
+    await storage.put({ tourChild: rec, state: s });
+    return { state: s };
+  };
+  const bcw = (gr.ctx as any).blockConcurrencyWhile;
+  return typeof bcw === "function" ? await bcw.call(gr.ctx, run) : await run();
+}
 export async function applyChildProjectionLocked(gr: GR, seq: number, p: any, reopen: boolean, issuedAt: number): Promise<any> {
   const storage: DurableObjectStorage = gr.ctx.storage;
   const st: any = await storage.get("state");
   if (!st || !p || st.tourParent !== p.parent) return { ok: false, error: "not-a-child" };
   const cur: any = await storage.get("tourChild");
   const leaseAt = Math.min(Date.now(), Number(issuedAt) || Date.now());
-  if (cur && cur.seq >= seq) {
-    // Same version again (a retry, or the parent confirming it is still current): renew the lease. Older: ignored.
-    if (cur.seq === seq && leaseAt > (Number(cur.leaseAt) || 0)) await storage.put("tourChild", { ...cur, leaseAt });
+  const applied = Number(st.tourProjSeq);
+  const lags = (v: number) => !(Number.isFinite(applied) && applied >= v);
+  const apply = async (v: number, payload: any, lease: number, appliedAt: number) => {
+    const rec = { seq: v, parent: payload.parent, n: payload.n, status: payload.status, holes: payload.holes, checkin: payload.checkin, entries: payload.entries, owners: payload.owners, p: payload, leaseAt: lease, appliedAt };
+    const out = await commitChildProjection(gr, rec);
+    if (!out) return { ok: false, error: "not-a-child" };
+    if (out.crashed) return { ok: false, error: "injected-crash" };
+    gr.broadcast({ type: "state", state: out.state });
+    return { ok: true, seq: v, scores: out.state?.scores || {} };
+  };
+  if (cur && cur.seq > seq) {
+    // Older version: ignored. If our state lags the projection we hold, heal it from the stored payload first.
+    if (cur.p && lags(cur.seq)) { const h = await apply(cur.seq, cur.p, Number(cur.leaseAt) || 0, Date.now()); if (!h.ok) return h; return { ...h, dup: true }; }
+    return { ok: true, seq: cur.seq, dup: true, scores: st.scores || {} };
+  }
+  if (cur && cur.seq === seq) {
+    const lease = Math.max(leaseAt, Number(cur.leaseAt) || 0);
+    // Same version, state lags (interrupted earlier apply): re-apply before acknowledging.
+    if (lags(seq)) { const h = await apply(seq, cur.p || p, lease, Date.now()); return h.ok ? { ...h, dup: true, healed: true } : h; }
+    // Same version again (a retry, or the parent confirming it is still current): renew the lease.
+    if (lease > (Number(cur.leaseAt) || 0)) await storage.put("tourChild", { ...cur, leaseAt: lease });
     return { ok: true, seq: cur.seq, dup: true, scores: st.scores || {} };
   }
   if (cur && TERMINAL_ROUND.has(String(cur.status)) && !TERMINAL_ROUND.has(String(p.status)) && !reopen) return { ok: false, error: "round-closed", seq: cur.seq };
-  await storage.put("tourChild", { seq, parent: p.parent, n: p.n, status: p.status, holes: p.holes, checkin: p.checkin, entries: p.entries, owners: p.owners, leaseAt, appliedAt: Date.now() });
-  const res = await gr.mutateState((s: any) => {
-    s.tournament = true; s.outing = true; s.regManaged = true; s.teamMode = null;
-    s.tourStatus = p.tourStatus; s.tourRoundStatus = p.status; s.tourName = p.name; s.tourRound = p.n; s.tourRounds = p.rounds;
-    s.name = `${p.name} · Round ${p.n}`;
-    if (p.course) s.course = p.course; s.courseName = p.courseName; s.teeName = p.teeName;
-    s.formats = { net: p.format !== "gross", gross: p.format !== "net", stableford: false, chicago: false, skins: false };
-    s.handicapMode = p.format === "gross" ? "gross" : "perHole";
-    s.players = s.players || [];
-    for (const q of p.players || []) {
-      const ex = s.players.find((x: any) => x.id === q.id);
-      if (ex) Object.assign(ex, q); else s.players.push({ ...q });
-    }
-    s.groupTimes = { ...(p.teeTimes || {}) };
-    if (p.groupStarts) s.groupStarts = { ...p.groupStarts };
-  });
-  if (res) gr.broadcast({ type: "state", state: res.state });
-  return { ok: true, seq, scores: res?.state?.scores || {} };
+  return apply(seq, p, leaseAt, Date.now());
 }
 
 // Lease verification: called by the child's scoring gate WHILE IT HOLDS THE CHILD'S WRITE LOCK. Reads the parent's
 // durable intent (the parent answers lock-free), applies it if newer, and returns the child's current projection
 // with a renewed lease — or null when the parent cannot be reached (the gate then fails closed, transiently).
+// P0-TOUR: the renewed lease starts at the EARLIER of the moment this request was issued and the parent's issue
+// time, never at arrival; the gate refuses to grant on an answer that arrived after that lease ran out.
 export async function refreshChildFromParent(gr: GR): Promise<any | null> {
   const storage: DurableObjectStorage = gr.ctx.storage;
   const st: any = await storage.get("state");
@@ -775,8 +848,12 @@ export async function refreshChildFromParent(gr: GR): Promise<any | null> {
     const res = await gr.env.GOLF_ROUND.get(gr.env.GOLF_ROUND.idFromName(String(st.tourParent))).fetch("https://do/tour/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: Number(st.tourRound) || 0, child: String(st.code || "") }) });
     d = await res.json();
   } catch { return null; }
+  // TEST_MODE: the verification answer is delayed in transit (arrives this many ms after it was asked).
+  const delay = Number(await testOnce(storage, gr.env, "__tourGateDelay")) || 0;
+  if (delay > 0) await new Promise((r) => setTimeout(r, delay));
   if (!d?.ok || !d.p) return null;
-  const out = await applyChildProjectionLocked(gr, Number(d.seq) || 0, d.p, !!d.reopen, asked);
+  const issued = Math.min(asked, Number(d.issuedAt) || asked);
+  const out = await applyChildProjectionLocked(gr, Number(d.seq) || 0, d.p, !!d.reopen, issued);
   if (!out.ok) return null;
   const c: any = await storage.get("tourChild");
   // The child holds a NEWER version than the parent's intent (not possible under this protocol): don't trust it.
@@ -798,6 +875,7 @@ export async function retryTourDeliveries(gr: GR): Promise<number | null> {
   return gr.withWriteLock(async () => {
     const eng = new TourEngine(gr);
     const t = await eng.load(); if (!t) return null;
+    if (await eng.reconcileOrphans(t)) await eng.save(t);
     let maxTries = 0, any = false;
     for (const r of t.rounds) {
       if (r.n === 1) continue;
@@ -810,6 +888,81 @@ export async function retryTourDeliveries(gr: GR): Promise<number | null> {
     if (!any) return null;
     return Math.min(60000, retryBase(gr.env) * 2 ** Math.min(5, Math.max(0, maxTries - 1)));
   });
+}
+
+// ---------------------------------------------------------------- P0-TOUR: recoverable commissioner corrections
+// A finalized score correction touches up to two objects (the round's card, the parent's record + audit), so it is
+// made recoverable with an idempotent CORRECTION ID chosen by the organizer's device and reused on every retry:
+//   1. INTENT. The parent stores `tourCorr:<id>` (who, what, reason) before touching any card. Shown to the
+//      organizer as pending ("Finish correction") until step 3 commits.
+//   2. CARD. The card cell and a marker `tourCorrCard:<id>` holding the value it replaced are written in ONE put
+//      (in this object for round 1, in the child for later rounds). A repeat with the same id finds the marker and
+//      returns the ORIGINAL before-value without writing again, so the audit's "from" survives any number of retries.
+//   3. RECORD. The new official version, the audit row (same synchronous block = one transaction) and
+//      `corrIds[id]` are committed by one save(). A repeat after this point is answered as a replay: no second
+//      version, no second audit row.
+// An interruption anywhere leaves either nothing, or an intent (+ maybe the card) that the same id, or "Retry now"
+// (sync), rolls forward to exactly one audited version.
+const cleanCid = (v: any) => { const x = String(v ?? "").trim(); return /^[A-Za-z0-9_-]{6,64}$/.test(x) ? x : ""; };
+const corrKey = (cid: string) => `tourCorr:${cid}`;
+const MAX_CORR_IDS = 300;
+export interface CorrIntent { cid: string; pid: string; round: number; hole: number; to: number | null; putts?: number | null /* WS-SV: undefined = keep */; reason: string; actor: string; at: number }
+async function correctCardLocked(gr: GR, pid: string, hole: number, strokes: number | null, cid: string, putts?: number | null): Promise<{ ok: boolean; prev?: any; prevPutts?: any; dup?: boolean; error?: string; strokes?: any; putts?: any }> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  const mk = cid ? `tourCorrCard:${cid}` : "";
+  if (mk) {
+    const m: any = await storage.get(mk);
+    if (m) {
+      if (m.pid !== pid || m.hole !== hole || (m.to ?? null) !== strokes || m.putts !== putts) return { ok: false, error: "correction-id-reused" };
+      return { ok: true, prev: m.prev ?? null, prevPutts: m.prevPutts ?? null, dup: true };
+    }
+  }
+  const st0 = await storage.get<any>("state");
+  const prev = st0?.scores?.[pid]?.[hole] ?? null;
+  const prevPutts = st0?.stats?.[pid]?.[hole]?.putts ?? null;
+  const bad = svCorrection(st0, pid, hole, strokes, putts);   // WS-SV — strokes below putts refused (structured), nothing written
+  if (bad) return { ok: false, ...bad };
+  const extra = mk ? { [mk]: { pid, hole, prev, prevPutts, to: strokes, ...(putts !== undefined ? { putts } : {}), at: Date.now() } } : undefined;
+  const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; svApplyCorrection(st, pid, hole, putts); }, true, extra);
+  if (!s1) return { ok: false, error: "write-failed" };
+  gr.broadcast({ type: "state", state: s1 });
+  return { ok: true, prev, prevPutts };
+}
+async function pendingCorrections(gr: GR, t: Tour): Promise<CorrIntent[]> {
+  const done = (t as any).corrIds || {};
+  const out: CorrIntent[] = [];
+  const m = await gr.ctx.storage.list({ prefix: "tourCorr:" }) as Map<string, CorrIntent>;
+  for (const [k, it] of m) { if (done[it?.cid]) await gr.ctx.storage.delete(k); else if (it) out.push(it); }
+  return out.sort((a, b) => a.at - b.at);
+}
+// Steps 2 + (in memory) 3 for one intent. The caller's save() commits the record. Returns a refusal or null.
+async function rollForwardCorrection(gr: GR, eng: TourEngine, t: Tour, it: CorrIntent, by: string): Promise<Response | null> {
+  if (!isOfficial(t.status)) return J({ ok: false, error: "not-final" }, 409);
+  const e = t.entries[it.pid]; const x = t.rounds[it.round - 1];
+  if (!e || !x) return J({ ok: false, error: "no-entry" }, 404);
+  if (multi(t)) await eng.allScores(t); // the new official version reads every round: check BEFORE writing the card
+  let prev: any = null; let prevPutts: any = null;
+  const svRefuse = async (r: any) => { await gr.ctx.storage.delete(corrKey(it.cid)); return J({ ok: false, error: r.error, strokes: r.strokes, putts: r.putts, round: x.n }, 409); };   // WS-SV — nothing written: drop the intent
+  if (x.n === 1) {
+    const c = await correctCardLocked(gr, it.pid, it.hole, it.to, it.cid, it.putts);
+    if (!c.ok && c.error === "strokes-below-putts") return svRefuse(c);
+    if (!c.ok) return J({ ok: false, error: c.error || "write-failed" }, c.error === "correction-id-reused" ? 409 : 503);
+    prev = c.prev ?? null; prevPutts = c.prevPutts ?? null;
+  } else {
+    const d = await eng.childCall(x, "correct", { pid: it.pid, hole: it.hole, strokes: it.to, cid: it.cid, ...(it.putts !== undefined ? { putts: it.putts } : {}) });
+    if (!d.ok && d.error === "strokes-below-putts") return svRefuse(d);
+    if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable", round: x.n }, d.error === "correction-id-reused" ? 409 : 503);
+    prev = d.prev ?? null; prevPutts = d.prevPutts ?? null;
+  }
+  await crashPoint(gr, "corr-afterCard");
+  t.status = "corrected";
+  await eng.officialize(t, it.actor, "correction", it.reason);
+  const version = t.official!.version;
+  eng.audit(it.actor, "correction", { what: "score", reason: it.reason, version, pid: it.pid, name: e.name, round: x.n, hole: it.hole, from: prev, to: it.to, ...(it.putts !== undefined ? { puttsFrom: prevPutts, puttsTo: it.putts } : {}), correctionId: it.cid, ...(by && by !== it.actor ? { completedBy: by } : {}) });
+  const ids: Record<string, { version: number; at: number }> = (t as any).corrIds || ((t as any).corrIds = {});
+  ids[it.cid] = { version, at: Date.now() };
+  const keys = Object.keys(ids); if (keys.length > MAX_CORR_IDS) for (const k of keys.sort((a, b) => ids[a].at - ids[b].at).slice(0, keys.length - MAX_CORR_IDS)) delete ids[k];
+  return null;
 }
 
 // ---------------------------------------------------------------- CHILD round object (/tour/child/*)
@@ -849,15 +1002,8 @@ async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
     const pid = String(b.pid || ""), hole = Number(b.hole), strokes = b.strokes == null ? null : Number(b.strokes);
     const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);   // WS-SV — optional
     return gr.withWriteLock(async () => {
-      const st0 = await storage.get<any>("state");
-      const prev = st0?.scores?.[pid]?.[hole] ?? null;
-      const prevPutts = st0?.stats?.[pid]?.[hole]?.putts ?? null;
-      const bad = svCorrection(st0, pid, hole, strokes, putts);   // WS-SV — strokes below putts refused (structured)
-      if (bad) return J({ ok: false, ...bad }, 409);
-      const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; svApplyCorrection(st, pid, hole, putts); }, true);
-      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
-      gr.broadcast({ type: "state", state: s1 });
-      return J({ ok: true, prev, prevPutts });
+      const out: any = await correctCardLocked(gr, pid, hole, strokes, cleanCid(b.cid), putts);
+      return J(out, out.ok ? 200 : (out.error === "correction-id-reused" || out.error === "strokes-below-putts") ? 409 : 503);
     });
   }
   return J({ ok: false, error: "bad-request" }, 400);
@@ -877,10 +1023,10 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     const t = normalize(t0); const r = t.rounds[n - 1];
     if (!r || String(b.child || "") !== r.code) return J({ ok: false, error: "not-a-child" }, 403);
     const pr = await gr.ctx.storage.get<ProjRecord>(projKey(n));
-    if (pr) return J({ ok: true, seq: pr.seq, p: pr.p, reopen: pr.reopen });
+    if (pr) return J({ ok: true, seq: pr.seq, p: pr.p, reopen: pr.reopen, issuedAt: Date.now() });
     if (r.status === "scheduled") return J({ ok: false, error: "not-started" }, 409);
     // A record from before this protocol: answer with the record's own projection at its recorded version.
-    return J({ ok: true, seq: r.seq, p: new TourEngine(gr).projection(t, r), reopen: false });
+    return J({ ok: true, seq: r.seq, p: new TourEngine(gr).projection(t, r), reopen: false, issuedAt: Date.now() });
   }
   if (seg === "__test" && (gr.env as any).TEST_MODE === "1") {
     // Failure injection + raw reads for the integrity suites only (TEST_MODE; 404 otherwise).
@@ -967,7 +1113,9 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
       if (x.n === 1 || !eng.isPending(await eng.getProj(x.n))) continue;
       const d = await eng.deliver(t, x); if (d.ok) confirmed.push(x.n);
     }
+    await crashPoint(gr, "fanout-afterDeliver");
     await eng.persistProjs();
+    await crashPoint(gr, "fanout-beforeMirror");
     await eng.syncState(t);
     return { confirmed, pending: await eng.pendingRounds(t) };
   };
@@ -1054,6 +1202,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
       catch (e) {
         // Nothing was committed: the record is only written by save(), which an unreachable read precedes.
         if (e instanceof RoundUnreachable) { eng.pending.length = 0; return J({ ok: false, error: "round-unreachable", round: e.n }, 503); }
+        if (e instanceof InjectedCrash) { eng.pending.length = 0; return J({ ok: false, error: "injected-crash", at: e.at }, 500); }
         throw e;
       }
     });
@@ -1081,7 +1230,14 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
   { const t3 = await adminT3(gr, eng, t, b, action, finish); if (t3) return t3; }
   // "Retry now": re-deliver (done above), reconcile the live round's projection with the record (e.g. a close that an
   // interrupted completion left behind is rolled back, audited), and report what is still pending.
-  if (action === "sync") { const res = await finish(t); const d: any = await res.json(); return J({ ...d, pending: d.gate?.pending || [] }, res.status); }
+  if (action === "sync") {
+    // P0-TOUR — "Retry now" also finishes any correction an interruption left half-done (same id, so exactly once).
+    const corr = await pendingCorrections(gr, t);
+    for (const it of corr) { const refused = await rollForwardCorrection(gr, eng, t, it, actor); if (refused) return refused; }
+    const res = await finish(t); const d: any = await res.json();
+    if (res.ok) for (const it of corr) await gr.ctx.storage.delete(corrKey(it.cid));
+    return J({ ...d, pending: d.gate?.pending || [], ...(corr.length ? { corrected: corr.map((x) => x.cid) } : {}) }, res.status);
+  }
   if (action === "__failChild" && (gr.env as any).TEST_MODE === "1") {
     const x = t.rounds[Number(b.n) - 1]; if (!x || x.n < 2) return J({ ok: false, error: "bad-round" }, 400);
     await eng.childCall(x, "__fail", { on: !!b.on, mode: b.mode, gate: b.gate }); return J({ ok: true });
@@ -1305,6 +1461,10 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
   }
 
   if (action === "correct") {
+    // P0-TOUR — idempotent: the organizer's device sends the same correctionId on every retry of one correction.
+    const cid = cleanCid(b.correctionId) || rid("cor_");
+    const prior = (t as any).corrIds?.[cid];
+    if (prior) return J({ ok: true, replay: true, status: t.status, rev: t.rev, version: prior.version, correctionId: cid });
     if (!official) return J({ ok: false, error: "not-final" }, 409);
     if (!reason) return needReason();
     const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
@@ -1316,25 +1476,23 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     // WS-SV — the committee may correct putts in the same audited correction (undefined = keep, null = clear).
     const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);
     if (putts != null && !(Number.isInteger(putts) && putts >= 0 && putts <= 10)) return J({ ok: false, error: "bad-putts" }, 400);
-    if (multi(t)) await eng.allScores(t); // the new official version reads every round: check BEFORE writing the card
-    let prev: any = null; let prevPutts: any = null;
-    if (x.n === 1) {
-      const st0: any = await gr.ctx.storage.get("state");
-      prev = st0?.scores?.[e.pid]?.[hole] ?? null; prevPutts = st0?.stats?.[e.pid]?.[hole]?.putts ?? null;
-      const bad = svCorrection(st0, e.pid, hole, strokes, putts);   // WS-SV — structured refusal, nothing written
-      if (bad) return J({ ok: false, ...bad }, 409);
-      // We already hold the write lock: write through the locked variant, bypassing the (closed) scoring gate.
-      const s1 = await gr.writeLegacyCellLocked(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; svApplyCorrection(st, e.pid, hole, putts); }, true);
-      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
-      gr.broadcast({ type: "state", state: s1 });
-    } else {
-      const d = await eng.childCall(x, "correct", { pid: e.pid, hole, strokes, ...(putts !== undefined ? { putts } : {}) });
-      if (!d.ok && (d.error === "strokes-below-putts")) return J({ ok: false, error: d.error, strokes: d.strokes, putts: d.putts }, 409);
-      if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable" }, 503);
-      prev = d.prev ?? null; prevPutts = d.prevPutts ?? null;
+    let it = await gr.ctx.storage.get<CorrIntent>(corrKey(cid));
+    if (it && (it.pid !== e.pid || it.round !== x.n || it.hole !== hole || (it.to ?? null) !== strokes || it.putts !== putts)) return J({ ok: false, error: "correction-id-reused" }, 409);
+    if (!it) {
+      if (x.n === 1) {   // WS-SV — round 1 is hosted here: refuse strokes below putts BEFORE recording any intent
+        const bad = svCorrection(await gr.ctx.storage.get<any>("state"), e.pid, hole, strokes, putts);
+        if (bad) return J({ ok: false, ...bad }, 409);
+      }
+      if (multi(t)) await eng.allScores(t); // refuse up front (nothing recorded) when a round can't be read
+      it = { cid, pid: e.pid, round: x.n, hole, to: strokes, ...(putts !== undefined ? { putts } : {}), reason, actor, at: Date.now() };
+      await gr.ctx.storage.put(corrKey(cid), it);
+      await crashPoint(gr, "corr-afterIntent");
     }
-    await correction("score", { pid: e.pid, name: e.name, round: x.n, hole, from: prev, to: strokes, ...(putts !== undefined ? { puttsFrom: prevPutts, puttsTo: putts } : {}) });
-    return done({ version: t.official!.version });
+    const refused = await rollForwardCorrection(gr, eng, t, it, actor);
+    if (refused) return refused;
+    const res = await done({ version: t.official!.version, correctionId: cid });
+    if (res.ok) await gr.ctx.storage.delete(corrKey(cid));
+    return res;
   }
 
   if (action === "status") {

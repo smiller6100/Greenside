@@ -1774,7 +1774,8 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       // WS-SV — strokes below the recorded putts are refused (the op path returns the structured reason).
-      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (svScoreCheck(st, String(data.playerId), hole, strokes)) return false; st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
+      // P0-TOUR — `tourAuthz` re-checks the writer against the state reloaded after the tournament gate.
+      const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (svScoreCheck(st, String(data.playerId), hole, strokes)) return false; st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; }, this.tourAuthz(ws, String(data.playerId)));
       if (s1) this.broadcast({ type: "state", state: s1 });
       if (s1) await this.progScore(s1, String(data.playerId), hole);
     } else if (data.type === "clear") {
@@ -1782,7 +1783,7 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       if (state.scores[data.playerId]) {
-        const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; });
+        const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; }, this.tourAuthz(ws, String(data.playerId)));
         if (s1) this.broadcast({ type: "state", state: s1 });
       }
     } else if (data.type === "stat") {
@@ -1805,7 +1806,7 @@ export class GolfRound implements DurableObject {
         else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
         if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
         svStampStat(st, String(data.playerId), hole, key, svRoleL);
-      });
+      }, this.tourAuthz(ws, String(data.playerId)));
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "contest") {
       // Field side-contests: closest-to-pin (ctp, lowest wins) and long drive (long, highest wins).
@@ -2273,9 +2274,18 @@ export class GolfRound implements DurableObject {
     const cellKey2 = cellKey;
     let progHit: any = null; // F-A — progression stamp, recorded after the scoring write lock is released
     await this.withWriteLock(async () => {
-      const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
+      // P0-TOUR — the gate runs BEFORE the state is loaded: a lease refresh inside it may apply a newer parent
+      // projection to `state` (players, groups, round status). The state written below is the one read AFTER it,
+      // and authorization is re-checked against that state, so the write can never persist a pre-refresh snapshot.
+      const st0 = await this.ctx.storage.get<any>("state");
+      if (!st0 || st0.retired || this.retiredNow) return;
+      if (st0.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
+      const st = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
-      if (st.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
+      if (st0.tournament && kind !== "teamScore") {
+        if (!(st.players || []).some((p: any) => p.id === playerId)) return ackBad("no-player");
+        if (!this.canEditWho(await this.identLive(ws), st, playerId)) return ackBad("forbidden");
+      }
       const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
@@ -2522,6 +2532,10 @@ export class GolfRound implements DurableObject {
   async tourGateLocked(pid: string, hole: number) {
     return tourGateDetail(this.ctx.storage, pid, hole, { refresh: () => this.tourRefreshLocked(), leaseMs: tourLeaseMs(this.env) });
   }
+  // P0-TOUR — re-authorization against the state re-read after the gate (tournament rounds only).
+  tourAuthz(ws: WebSocket, pid: string) {
+    return async (st: any) => !st.tournament || ((st.players || []).some((p: any) => p.id === pid) && this.canEditWho(await this.identLive(ws), st, pid));
+  }
   async tourRefreshLocked(): Promise<any | null> {
     const st: any = await this.ctx.storage.get("state");
     if (!st?.tourParent) return null;
@@ -2556,23 +2570,30 @@ export class GolfRound implements DurableObject {
   // cell, including one no op has touched: it advances the cell revision (in the PARTITIONED durable store, so
   // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
   // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
-  async writeLegacyCell(cellKey: string, mutate: (state: any) => void | false): Promise<any> {
-    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false));
+  async writeLegacyCell(cellKey: string, mutate: (state: any) => void | false, authz?: (state: any) => Promise<boolean> | boolean): Promise<any> {
+    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false, undefined, authz));
   }
   // The body of writeLegacyCell for a caller that ALREADY holds the write lock (tournament corrections run inside
   // the lock; the lock is not re-entrant). `bypassTourGate` is only for an audited committee correction.
-  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void | false, bypassTourGate: boolean): Promise<any> {
+  // P0-TOUR: `extra` keys are committed in the SAME put as the cell (a correction's idempotency marker); `authz` is
+  // re-checked against the state read AFTER the tournament gate (a gate refresh may have changed groups/players).
+  // WS-SV: `mutate` may return false to refuse the write (validity/permission) — nothing is persisted.
+  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void | false, bypassTourGate: boolean, extra?: Record<string, any>, authz?: (state: any) => Promise<boolean> | boolean): Promise<any> {
     {
-      const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
-      if (!state || state.retired || this.retiredNow) return null;
+      const st0 = await this.ctx.storage.get<any>("state");
+      if (!st0 || st0.retired || this.retiredNow) return null;
       // Tournaments — the authoritative gate, inside the lock (see tourGate.ts). Cell keys: score:<pid>:<hole>,
       // stat:<key>:<pid>:<hole>, team:<group>:<hole> (no team ball in tournaments).
-      if (state.tournament && !bypassTourGate) {
+      if (st0.tournament && !bypassTourGate) {
         const parts = cellKey.split(":");
         if (parts[0] === "team") return null;
         const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
         if (await this.tourGateLocked(pid, hole)) return null;
       }
+      // P0-TOUR — reload: the gate above may have written a refreshed projection into `state`.
+      const state = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
+      if (!state || state.retired || this.retiredNow) return null;
+      if (authz && !(await authz(state))) return null;
       if (mutate(state) === false) return null;   // WS-SV — the mutation refused the write (validity/permission)
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
@@ -2585,7 +2606,7 @@ export class GolfRound implements DurableObject {
       delete state.cellMeta[cellKey]; state.cellMeta[cellKey] = { rev };
       this.capMirror(state);
       const sconf = this._sconf ?? await this.loadSconf();
-      const writes: Record<string, any> = { state, [shardKey]: shard };
+      const writes: Record<string, any> = { ...(extra || {}), state, [shardKey]: shard };
       if (sconf[cellKey]) { delete sconf[cellKey]; writes.sconf = sconf; } // a newer authoritative write resolves a conflict
       await this.ctx.storage.put(writes);
       return state;
