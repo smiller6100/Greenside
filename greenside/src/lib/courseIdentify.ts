@@ -10,7 +10,8 @@
 // course. Unknown fields stay unknown and simply do not contribute evidence.
 
 export type PrintedTee = { name?: string | null; yards: (number | null)[]; rating?: number | null; slope?: number | null };
-export type CardSignature = { name?: string | null; where?: string | null; holes?: number | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: PrintedTee[] | null };
+export type CardSignature = { name?: string | null; where?: string | null; holes?: number | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: PrintedTee[] | null;
+  teeRows?: number | null };   // WS-G: how many yardage rows the card PRINTS (read separately from the rows actually parsed)
 export type CatalogCandidate = { id: string; name: string; where?: string | null; holes: { num: number; par?: number | null; si?: number | null; yards?: number | null; nine?: string | null }[]; tees?: { name: string; rating?: number | null; slope?: number | null; holes?: { num: number; yards?: number | null; nine?: string | null }[] }[] | null; verified?: boolean };
 
 export type TeeMatch = { scanned: string; tee: string; holesMatched: number; holesCompared: number; meanAbs: number };
@@ -65,7 +66,9 @@ export function sanitizePrinted(p: any, holes: number): CardSignature | null {
   const name = String(p.course || p.name || "").trim().slice(0, 120) || null;
   const where = String(p.city || p.where || "").trim().slice(0, 80) || null;
   if (!name && !where && !pars.some((v) => v != null) && !tees.length) return null;
-  return { name, where, holes, pars: pars.length ? pars : null, si: si.length ? si : null, tees };
+  const rowsN = Number(p.rows ?? p.teeRows);
+  const teeRows = Number.isInteger(rowsN) && rowsN >= 1 && rowsN <= 12 ? rowsN : null;
+  return { name, where, holes, pars: pars.length ? pars : null, si: si.length ? si : null, tees, ...(teeRows != null ? { teeRows } : {}) };
 }
 
 type Layout = { layout: Scored["layout"]; nums: number[] };
@@ -125,6 +128,10 @@ export function scoreCandidate(sig: CardSignature, c: CatalogCandidate): Scored 
   if (rsHit) conf = Math.min(1, conf + 0.08);
   if (best?.yard != null && best.yard >= 0.9 && (best.matches[0]?.holesCompared || 0) >= 9) conf = Math.max(conf, 0.85 * (nameS == null || nameS > 0 ? 1 : 0.8));
   if (nameS != null && nameS === 0 && (best?.yard ?? 0) < 0.9) conf *= 0.5;     // a different name needs yardage proof
+  // WS-G (corpus finding): a multi-nine facility (nine-labelled holes) cannot be matched hole-by-hole here, so a
+  // name + town match must not read as "confident" — the golfer chooses which nines they played.
+  const multiNine = c.holes.some((h) => h.nine);
+  if (multiNine) { conf = Math.min(conf, 0.75); ev.push("Multi-nine facility, choose the nines you played"); }
   if (nameS != null) ev.push(nameS === 1 ? "Name matches" : nameS >= 0.5 ? "Name is similar" : nameS > 0 ? "Name partly matches" : "Name differs");
   const tm = best?.matches.slice().sort((a, b) => b.holesMatched - a.holesMatched)[0] || null;
   // Tee recognition: a printed card normally lists EVERY tee, so a tee is only "recognised" when exactly one
@@ -137,7 +144,12 @@ export function scoreCandidate(sig: CardSignature, c: CatalogCandidate): Scored 
   if (rsHit) ev.push(rsTees.size > 1 ? `Ratings/slopes match ${[...rsTees].join(", ")}` : `Rating/slope ${rsHit.rating}/${rsHit.slope} matches ${rsHit.tee}`);
   if (whereS === 1) ev.push("Town matches");
   if (best?.par != null) ev.push(best.par === 1 ? "Par row matches" : `Par row ${Math.round(best.par * 100)}% matches`);
-  const teeT = full.length === 1 ? tees.find((t) => t.name === full[0]) : !full.length && rsHit && rsTees.size === 1 ? tees.find((t) => t.name === rsHit!.tee) : null;
+  // WS-G (corpus finding): a read that DROPPED rows of a multi-tee card looks like a one-row cart card. A tee is
+  // recognised only when the card prints a single yardage row (teeRows when the reader reports it, else exactly
+  // one row read) — never "the one row that happened to match among several".
+  const singleRow = sig.teeRows != null ? sig.teeRows <= 1 : (sig.tees || []).length === 1;
+  const teeT = !singleRow ? null : full.length === 1 ? tees.find((t) => t.name === full[0]) : !full.length && rsHit && rsTees.size === 1 ? tees.find((t) => t.name === rsHit!.tee) : null;
+  if (!singleRow && full.length === 1 && (sig.tees || []).length > 1) ev.push("Several yardage rows printed, choose your tee");
   const layout = best?.lay.layout || (c.holes.length === 9 ? "9" : "18");
   const ratingValid = layout === "18" || layout === "9";   // an 18-hole rating never describes a carved-out nine
   return {

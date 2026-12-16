@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
+import { legacyAdoptable } from "../src/lib/teeAssoc";
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -60,6 +61,9 @@ export class CourseCatalog implements DurableObject {
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN confidence REAL"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
+      // WS-G — collision-safe keys. A course-scoped row ("lat,lng|scope") records the legacy coordinate key it
+      // was migrated from, so one legacy map is adopted by at most one course at a shared-coordinate facility.
+      try { this.ctx.storage.sql.exec("ALTER TABLE holemaps ADD COLUMN legacy_of TEXT"); } catch {}
       // Live field registry: every round that's created at a course registers here, keyed by the
       // course's rounded "lat,lng". The clubhouse board reads it to see the whole course at once.
       this.ctx.storage.sql.exec(
@@ -82,6 +86,28 @@ export class CourseCatalog implements DurableObject {
     sql.exec("UPDATE courses SET candidates=? WHERE id=?", JSON.stringify(list.slice(-10)), id);
   }
 
+  // WS-G — read a saved hole map by its course-scoped key, falling back to the legacy coordinate-only key.
+  // A legacy map is COPIED into the scoped key (migration: read old, write new; the old row is never changed)
+  // only when it is plausibly this course's (see legacyAdoptable). adopt=false reads without migrating.
+  resolveMap(key: string, legacy: string | null, opts: { scope?: string | null; courseName?: string | null; wantHoles?: number; adopt?: boolean } = {}): { row: any; migrated: boolean; via: "scoped" | "legacy" | "none" } {
+    const sql = this.ctx.storage.sql;
+    const sel = "SELECT coordkey,map,name,provenance,confidence,version,verified,legacy_of FROM holemaps WHERE coordkey = ?";
+    const row = sql.exec(sel, key).toArray()[0] as any;
+    if (row) return { row, migrated: false, via: String(row.coordkey).includes("|") ? "scoped" : "legacy" };
+    if (!legacy || legacy === key || !opts.scope) return { row: null, migrated: false, via: "none" };
+    const lrow = sql.exec(sel, legacy).toArray()[0] as any;
+    if (!lrow) return { row: null, migrated: false, via: "none" };
+    let lmap: any = null; try { lmap = JSON.parse(lrow.map); } catch { /* */ }
+    const claimedBy = (sql.exec("SELECT coordkey FROM holemaps WHERE legacy_of = ?", legacy).toArray() as any[]).map((r) => String(r.coordkey).split("|")[1] || "");
+    const ok = legacyAdoptable({ scope: opts.scope, courseName: opts.courseName || null, legacyOsmName: lmap?.osmName || null, legacyName: lrow.name, legacyMapScope: lmap?.scope || null, legacyHoles: Array.isArray(lmap?.holes) ? lmap.holes.length : 0, wantHoles: opts.wantHoles, claimedBy });
+    if (!ok.ok) return { row: null, migrated: false, via: "none" };
+    if (opts.adopt === false) return { row: lrow, migrated: false, via: "legacy" };
+    const m = lmap && typeof lmap === "object" ? { ...lmap, scope: opts.scope } : lmap;
+    sql.exec("INSERT OR IGNORE INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified,legacy_of) VALUES (?,?,?,?,?,?,?,?,?)",
+      key, lrow.name, JSON.stringify(m), Date.now(), lrow.provenance, lrow.confidence, Number(lrow.version) || 1, Number(lrow.verified) ? 1 : 0, legacy);
+    return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: "legacy" };
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
@@ -92,6 +118,9 @@ export class CourseCatalog implements DurableObject {
       if (!b || !b.coordkey || !b.map) return Response.json({ ok: false });
       const coordkey = String(b.coordkey);
       const name = String(b.name || "");
+      // WS-G — make sure a scoped key has adopted its legacy map before deciding precedence (a verified legacy
+      // map must keep protecting the course after the key change).
+      if (b.legacy && b.scope) this.resolveMap(coordkey, String(b.legacy), { scope: String(b.scope), courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
       // Phase 0 metadata. Legacy callers send none → inferred from name, so their behavior is unchanged.
       const provenance = String(b.provenance || (name && name !== "osm" ? "crowd" : "osm"));
       const verified = b.verified ? 1 : 0;
@@ -109,9 +138,21 @@ export class CourseCatalog implements DurableObject {
           return Response.json({ ok: false, skipped: "lower-confidence", prevConfidence: prevConf, prevVerified: !!prevVerified });
         }
       }
+      // WS-G — admin-verified tee associations (hole.teeSets) survive a map refresh: carried over by hole ref.
+      const incoming: any = b.map;
+      if (prev && incoming && Array.isArray(incoming.holes)) {
+        const old: any = sql.exec("SELECT map FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0];
+        let om: any = null; try { om = old ? JSON.parse(old.map) : null; } catch { /* */ }
+        for (const oh of (om && Array.isArray(om.holes) ? om.holes : [])) {
+          if (!oh || !oh.teeSets || !Number.isFinite(Number(oh.ref))) continue;
+          const nh = incoming.holes.find((h: any) => Number(h?.ref) === Number(oh.ref));
+          if (nh && !nh.teeSets) nh.teeSets = oh.teeSets;
+        }
+      }
+      if (b.scope && incoming && typeof incoming === "object") incoming.scope = String(b.scope);
       sql.exec(
         "INSERT INTO holemaps (coordkey,name,map,updated,provenance,confidence,version,verified) VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(coordkey) DO UPDATE SET name=excluded.name, map=excluded.map, updated=excluded.updated, provenance=excluded.provenance, confidence=excluded.confidence, version=holemaps.version+1, verified=excluded.verified",
-        coordkey, name, JSON.stringify(b.map), Date.now(), provenance, confidence, verified
+        coordkey, name, JSON.stringify(incoming), Date.now(), provenance, confidence, verified
       );
       return Response.json({ ok: true, provenance, confidence, verified: !!verified });
     }
@@ -147,6 +188,7 @@ export class CourseCatalog implements DurableObject {
       const teeConf = Number.isFinite(Number(b.teeConf)) ? Number(b.teeConf) : 0.7;
       const greenConf = Number.isFinite(Number(b.greenConf)) ? Number(b.greenConf) : 0.7;
       const incoming = b.hole; incoming.ref = holeNum;
+      if (b.legacy && b.scope) this.resolveMap(coordkey, String(b.legacy), { scope: String(b.scope), courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
       const row = sql.exec("SELECT map,name,provenance,confidence,verified FROM holemaps WHERE coordkey = ?", coordkey).toArray()[0] as any;
       let map: any = null; let mapName = String(b.courseName || "crowd");
       if (row) { try { map = JSON.parse(row.map); } catch { map = null; } mapName = row.name || mapName; }
@@ -166,14 +208,39 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, hole: map.holes.find((h: any) => Number(h.ref) === holeNum), holes: map.holes.length });
     }
 
+    // WS-G — course QA: confirm / assign / clear the mapped tee box for one card tee on one hole. Stored on
+    // the hole as teeSets[tee] = { c:[lat,lng], box, verified:true, src:"admin", at }. Geometry is untouched;
+    // the coordinate is always a mapped box centroid or the hole line start chosen by the admin route.
+    if (url.pathname.endsWith("/setteeassoc") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.coordkey || !b.tee || !Number.isFinite(Number(b.holeNum))) return Response.json({ ok: false, error: "bad-input" });
+      const res = this.resolveMap(String(b.coordkey), b.legacy ? String(b.legacy) : null, { scope: b.scope ? String(b.scope) : null, courseName: b.courseName ? String(b.courseName) : null, wantHoles: Number(b.wantHoles) || 0 });
+      if (!res.row) return Response.json({ ok: false, error: "no-saved-map" });
+      let map: any = null; try { map = JSON.parse(res.row.map); } catch { /* */ }
+      const h = map && Array.isArray(map.holes) ? map.holes.find((x: any) => Number(x?.ref) === Number(b.holeNum)) : null;
+      if (!h) return Response.json({ ok: false, error: "hole-not-mapped" });
+      const tee = String(b.tee).slice(0, 30);
+      h.teeSets = h.teeSets && typeof h.teeSets === "object" ? h.teeSets : {};
+      if (b.clear) delete h.teeSets[tee];
+      else {
+        const c = Array.isArray(b.c) && b.c.length >= 2 && Number.isFinite(Number(b.c[0])) && Number.isFinite(Number(b.c[1])) ? [Number(b.c[0]), Number(b.c[1])] : null;
+        if (!c) return Response.json({ ok: false, error: "bad-coord" });
+        h.teeSets[tee] = { c, box: Number.isInteger(b.box) ? b.box : null, verified: true, src: "admin", at: Date.now() };
+      }
+      sql.exec("UPDATE holemaps SET map=?, updated=?, version=COALESCE(version,1)+1 WHERE coordkey=?", JSON.stringify(map), Date.now(), res.row.coordkey);
+      return Response.json({ ok: true, key: res.row.coordkey, teeSets: h.teeSets });
+    }
+
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
-      const rows = sql.exec("SELECT map,name,provenance,confidence,version,verified FROM holemaps WHERE coordkey = ?", key).toArray();
-      if (!rows.length) return Response.json({ found: false });
-      const r = rows[0] as any;
+      // WS-G — optional legacy fallback (?legacy=&scope=&holes=&adopt=0). Without them: the old exact-key read.
+      const legacy = url.searchParams.get("legacy");
+      const res = this.resolveMap(key, legacy, { scope: url.searchParams.get("scope"), courseName: url.searchParams.get("course"), wantHoles: Number(url.searchParams.get("holes")) || 0, adopt: url.searchParams.get("adopt") !== "0" });
+      if (!res.row) return Response.json({ found: false });
+      const r = res.row as any;
       try {
         return Response.json({
-          found: true, name: r.name || "", map: JSON.parse(r.map),
+          found: true, name: r.name || "", map: JSON.parse(r.map), key: r.coordkey, via: res.via, migrated: res.migrated,
           provenance: r.provenance || null,
           confidence: Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : null,
           version: Number(r.version) || 1,
