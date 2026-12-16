@@ -1,6 +1,6 @@
 # Tournaments T3 / T4 / T5 — WS-T5 notes
 
-Status: **committed in worktree SHA_PLACEHOLDER; not merged/deployed.** Tournaments remain test-environment gated
+Status: **committed in worktree 3bc5f46 (status line updated in the follow-up commit); not merged/deployed.** Tournaments remain test-environment gated
 (the event page, spectator link and clubhouse display all use the existing env gate). No new Durable Object
 classes, no Wrangler migrations (plain storage keys in the existing GolfRound / Organization objects), no paid
 services, no emojis (lucide icons only). Storage keys, identifiers and the `gss-` SW cache are unchanged.
