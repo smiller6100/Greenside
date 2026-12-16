@@ -94,6 +94,7 @@ run "package B2 account convergence"  "node" worker/b2_account_history_test.mjs
 run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
 run "unit display propagation"      "node" worker/unit_display_test.mjs
 run "shared hole logic + eligibility" "node" worker/format_parity_test.mjs
+run "shared hole adapters (pure rules)" "node" worker/hole_adapter_test.mjs
 run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
 run "useGps lifecycle"              "node" worker/gps_lifecycle_test.mjs
 run "shot tracking (shared)"          "node" worker/shot_tracking_test.mjs

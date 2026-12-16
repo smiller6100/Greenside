@@ -53,3 +53,10 @@ does not establish visual quality" — it's a computed-contrast + overflow gate,
   requires driving the commissioner WebSocket flow (the cup DO's `/init` seeds only teams + roster, not
   sessions/matches), so it is a dedicated harness task, not yet automated. Cup score ownership + hole
   transitions are covered today by the worker cup suites; their in-hole-view assertions join that drive.
+
+## R-SHARED-1 hole-experience parity gate (permanent)
+`node ux/hole_parity_test.mjs` renders the everyday hole view and the Ryder Cup singles / four-ball / foursomes
+(and spectator, no-map) hole views through the ONE shared `<HoleExperience>` and asserts the same components,
+positions and features (map, hole nav, F/C/B, target, club rec, GPS, shot tracking, score dock + ownership,
+attribution visible and unobstructed), plus the Hole 8 yardage-semantics note. Side-by-side screenshots land in
+`docs/review/hole/`. Needs `dist/` + `worker_bundle.mjs`.

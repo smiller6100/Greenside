@@ -1,17 +1,19 @@
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { computeMatch, cupTotals, clinch, allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
-const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
-import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
-import { useGps } from "../lib/useGps";
-import { useShotTracking, type ClubRef } from "../lib/useShotTracking";
-import ShotTracker from "../components/ShotTracker";
+import HoleExperience from "../components/hole/HoleExperience";
+import { useHoleGeometry } from "../components/hole/useHoleGeometry";
+import { useHoleNav } from "../components/hole/useHoleNav";
+import { useHoleGps } from "../components/hole/useHoleGps";
+import { cupMatchStatus, cupHolePops, CupMatchStatus } from "../components/hole/cupAdapter";
+import type { HoleFormatAdapter } from "../components/hole/types";
+import { cardFromCatalog } from "../components/hole/teeCard";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 
@@ -1113,10 +1115,10 @@ function CourseSearchBox({ onPicked, onCancel }: any) {
     try {
       const r = await fetch(`/api/courses/${hit.id}`);
       const d = await r.json();
-      const holes = (d.holes || []).filter((h: any) => h.num >= 1 && h.num <= 18).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
+      const { holes, teeName } = cardFromCatalog(d); // an explicit tee set (see hole/teeCard.ts — Hole 8 finding)
       if (!holes.length) { setMsg("That course has no scorecard yet — scan it from the main screen first."); setBusy(false); return; }
       // Keep catalog id + coordinates so the Cup can snapshot it and matches can show the satellite view.
-      onPicked({ catalogCourseId: String(hit.id), name: d.name || hit.name, where: d.where || hit.where || "", lat: d.lat ?? hit.lat ?? null, lng: d.lng ?? hit.lng ?? null, holes });
+      onPicked({ catalogCourseId: String(hit.id), name: d.name || hit.name, where: d.where || hit.where || "", lat: d.lat ?? hit.lat ?? null, lng: d.lng ?? hit.lng ?? null, holes, teeName });
     } catch { setMsg("Couldn't load that course."); } finally { setBusy(false); }
   };
   return (
@@ -1413,133 +1415,119 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const lat = course?.lat ?? resolvedCoords?.lat ?? null;
   const lng = course?.lng ?? resolvedCoords?.lng ?? null;
   const coordsTrusted = (course?.lat != null && course?.lng != null) || (resolvedCoords?.trusted ?? false);
-  const [holeMap, setHoleMap] = useState<any>(null);
-  const [reload, setReload] = useState(0);
-  const [savingHole, setSavingHole] = useState(false);
-  const [skipMap, setSkipMap] = useState<Set<number>>(() => new Set()); // holes the group skipped mapping
-  useEffect(() => {
-    if (lat == null || lng == null) { setHoleMap({ available: false }); return; }
-    setHoleMap(null);
-    const ctrl = new AbortController();
-    const card = course.holes.map((hh: any) => ({ num: hh.num, par: hh.par, yards: hh.yards }));
-    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: course.holes.length, card }) })
-      .then((r) => r.json()).then(setHoleMap).catch(() => setHoleMap({ available: false, retry: true }));
-    return () => ctrl.abort();
-  }, [lat, lng, course.holes.length, reload]);
-
-  // R-SHARED-1 — the SAME personal hole experience everyday golf uses, from the one shared hook. Casual match
-  // play carries no distance-assistance restriction; a restricted format would gate club tips at the call site.
-  const { bag: myBag, clubRecOn } = useHoleExperience();
-  // Shot tracking — the SAME shared implementation as everyday golf; cup golfers no longer lose this. Keyed
-  // by IDENTITY (account if signed in, else this match's roster id) + match, so another golfer on the same
-  // device never inherits these shots. Shots are personal and never affect the match score.
-  const shotIdentity = getAccount()?.id || meId || "guest";
-  const shotTrack = useShotTracking(`gs:cupshots:${mt.id}:${shotIdentity}`);
-  const [selShot, setSelShot] = useState<ClubRef>({ name: "Dr" });
-  const [shotMsg, setShotMsg] = useState("");
-  const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
-    ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
-    : ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"].map((n) => ({ name: n }));
-  // Keep the shot-club selection valid + current as the bag changes (rename keeps id, refreshes the name).
-  useEffect(() => {
-    if (!shotClubs.length) return;
-    const cur = shotClubs.find((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
-    if (!cur) setSelShot(shotClubs[0]);
-    else if (cur.id !== selShot.id || cur.name !== selShot.name) setSelShot(cur);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myBag]);
-  // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
-  // original-fix-time freshness, teleport guard, foreground/background handling and stale expiry. This
-  // replaced a thinner cup-only watch that stamped cached fixes with Date.now() and never expired them.
-  // Casual match play does not broadcast positions, so no onFix. Each phone tracks independently.
-  const geo = useGps({ mapVisible: true });
-  const gps = geo.gps;
-  // Save-hole (capture) messages share the single error channel the GPS control reads, as before — the watch
-  // error comes from the shared hook, capture messages from here; combined for display.
-  const [saveMsg, setSaveMsg] = useState("");
-  const gpsErr = geo.gpsErr || saveMsg;
-
-  // Mapped hole = banked geometry for this hole; otherwise, if we have a course location, drop into
-  // progressive capture so the hole view is never a dead-end (and the course gets mapped in play).
-  const hmFound = holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === hole.num) : null;
-  const hmPlayable = hmFound && Array.isArray(hmFound.greenC) ? hmFound : null; // playable once it has a green
-  const mapResolved = holeMap != null; // the holemap fetch has returned — don't offer capture mid-load
-  // Capture banks geometry to the SHARED course record, so it's only offered with TRUSTED coordinates;
-  // an ambiguous course match can show nothing to bank wrongly. Two-point mapping seeds the tee pin from
-  // any stored tee; Skip dismisses it for this hole so scoring falls back to the stepper.
-  const capture = mapResolved && !hmPlayable && coordsTrusted && lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) && !skipMap.has(hole.num);
-  const seedTee = hmFound && Array.isArray(hmFound.tee) ? hmFound.tee : null;
-  const hm = hmPlayable || (capture ? { ref: hole.num, par: hole.par, line: seedTee ? [seedTee, seedTee] : [], tee: seedTee, green: null, greenC: null, fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 0, endpoints: { tee: !!seedTee, green: false } } : null);
-  const haveMap = !!hm;
-  const mapLoading = lat != null && !mapResolved; // still fetching this hole's geometry
-
-  // Bank one hole's tee and/or green (tap or GPS) to the shared course catalog — same path as a round.
-  const saveHole = async (holeNum: number, par: number | null, ends: { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } }) => {
-    if (lat == null || lng == null) return;
-    if (!ends.tee && !ends.green) return;
-    // A GPS-sourced pin may only bank the shared course map from a CURRENT fix (freshness, not just accuracy).
-    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !geo.reliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
-    setSavingHole(true); setSaveMsg("");
-    try {
-      const body = { lat, lng, holeNum, par, courseName: course.name || "crowd", tee: ends.tee, green: ends.green };
-      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const d: any = await r.json();
-      if (d && d.ok) setReload((n) => n + 1);
-      else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
-      else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
-    } catch { /* */ } finally { setSavingHole(false); }
-  };
+  // R-SHARED-1 — the personal hole experience is the SHARED <HoleExperience> (the same component everyday golf
+  // renders). The Cup supplies only its HoleFormatAdapter below: match status, score ownership, team-ball vs
+  // individual-ball entities, pops and permissions. GPS (casual match play broadcasts nothing), geometry
+  // (fetch + offline cache + two-point mapping — capture only from TRUSTED coordinates), hole navigation and
+  // the GPS hole suggestion come from the shared hooks.
+  const geo = useHoleGps({ mapVisible: tab === "map" });
+  const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", gpsReliable: geo.reliable });
+  const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
+  const playableHere = !!(hgeo.find(hole.num)?.greenC);
 
   const optRef = useRef(optimistic); optRef.current = optimistic;
   const baseVal = (slot: string): number | null => { const k = `${slot}:${h}`; return k in optRef.current ? optRef.current[k] : (mt.scores[slot]?.[h] ?? null); };
   const curVal = (slot: string) => dispVal(slot);
   const adjust = (slot: string, d: number) => { const b = baseVal(slot); if (d < 0 && b == null) return; setScore(slot, Math.max(1, Math.min(20, (b ?? hole.par) + d))); };
   const slotToPar = (slot: string) => { const arr = mt.scores[slot] || []; let tp = 0, n = 0; course.holes.forEach((hh: any, i: number) => { const v = arr[i]; if (v != null) { tp += v - hh.par; n++; } }); return { txt: n ? fmtToPar(tp) : "", cls: toParClass(tp) }; };
+  const sideOf = (id: string): "A" | "B" => (mt.sideA.includes(id) ? "A" : "B");
+  // Score entities: foursomes/scramble play ONE team ball per side (keyed "A"/"B"); singles and four-ball
+  // play individual balls (keyed by roster id). Team colour rides on each entity's swatch.
   const glPlayers = (teamBall
-    ? (["A", "B"] as const).map((side) => { const s = slotToPar(side); return { id: side, name: state.teams[side].name, isMe: mySide === side, val: curVal(side), toParTxt: s.txt, toParCls: s.cls }; })
-    : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), toParTxt: s.txt, toParCls: s.cls }; })
+    ? (["A", "B"] as const).map((side) => { const s = slotToPar(side); return { id: side, name: shortTeam(state.teams[side].name), isMe: mySide === side, val: curVal(side), toParTxt: s.txt, toParCls: s.cls, color: state.teams[side].color }; })
+    : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), toParTxt: s.txt, toParCls: s.cls, color: state.teams[sideOf(id)].color }; })
   ).sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
 
   const stepper = (slot: string, label: string, color?: string) => {
     const v = scoreOf(slot);
     return (
       <div className="mv-row" key={slot}>
-        <span className="mv-name" style={{ color }}>{label}</span>
+        <span className="mv-name">{color && <span className="hx-ms-sw" style={{ background: color }} />}{label}</span>
         <div className="mv-step">
-          <button disabled={!canEdit} onClick={() => adjust(slot, -1)}><Minus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => adjust(slot, -1)} aria-label={`${label} score down`}><Minus size={17} /></button>
           <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => setScore(slot, hole.par)}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
-          <button disabled={!canEdit} onClick={() => adjust(slot, 1)}><Plus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => adjust(slot, 1)} aria-label={`${label} score up`}><Plus size={17} /></button>
         </div>
       </div>
     );
   };
 
-  // Personal putts/fairways live in the map's caddie panel — the viewer's own, just like a regular
-  // round (the map handles par-3 fairway suppression). Group/commissioner entry for other players uses
-  // the picker row, which also carries the viewer's own stats whenever the map panel isn't on screen.
+  // Handicap strokes on THIS hole for every score entity — the exact allocation computeMatch uses.
   const { method: siMethod, hcpOf: siHcpOf } = matchInputs(state, mt, rosterById);
   const siSis = course.holes.map((hh: any) => hh.si);
-  const siAll = [...mt.sideA, ...mt.sideB];
-  const siMinH = siAll.length ? Math.min(...siAll.map(siHcpOf)) : 0;
-  const myStrokesHole = (statsEnabled && iAmIn && !teamBall)
-    ? (allocateStrokes(siMethod === "gross" ? 0 : siMethod === "low" ? siHcpOf(meId) - siMinH : siHcpOf(meId), siSis)[h] || 0) : 0;
+  const pops = cupHolePops({ format: mt.format, method: siMethod, sideA: mt.sideA.map((id: string) => ({ id, hcp: siHcpOf(id) })), sideB: mt.sideB.map((id: string) => ({ id, hcp: siHcpOf(id) })), sis: siSis, h });
+  const myStrokesHole = iAmIn ? (pops[teamBall ? (mySide as string) : meId] || 0) : 0;
   const myHoleStat = (mt.stats && mt.stats[meId] && mt.stats[meId][h]) || {};
   const statTrack = (statsEnabled && iAmIn)
     ? { on: true, strokes: myStrokesHole, fir: myHoleStat.fir ?? null, onFir: (v: boolean | null) => sendStat(meId, "fir", v), putts: myHoleStat.putts ?? null, onPutts: (v: number | null) => sendStat(meId, "putts", v) }
     : undefined;
-  // Personal stats now live in the map's on-demand sheet, so the subject-picker row only shows for
-  // group/commissioner entry (canPickSubject) or whenever the map panel isn't on screen (fallback).
-  const mapPanelOn = tab === "map" && haveMap && !capture; // the satellite caddie panel is on screen
+  // Personal stats live in the shared dock (the viewer's own). The subject-picker row only shows for group/
+  // commissioner entry (canPickSubject) or whenever the map's dock isn't on screen (fallback).
+  const mapPanelOn = tab === "map" && playableHere;
   const showStatRow = statsEnabled && (!mapPanelOn || canPickSubject);
-  // GPS control for the in-map icon (the facelift moves it off the full-width button below the map).
-  const gpsState: "off" | "locating" | "on" | "error" | "unavailable" =
-    gps ? "on" : gpsErr === "locating" ? "locating" : gpsErr ? "error"
-    : (typeof navigator !== "undefined" && navigator.geolocation ? "off" : "unavailable");
-  const gpsCtl = { state: gpsState, onToggle: geo.toggle };
+
+  const statusView = cupMatchStatus(result, mySide, state.teams);
+
+  const statusBar = (
+    <CupMatchStatus view={statusView} teams={state.teams} mySide={mySide} standings={standings}
+      sideANames={teamNames(mt.sideA, rosterById)} sideBNames={teamNames(mt.sideB, rosterById)}
+      sub={`${teamBall ? "Team ball (alternate shot) · " : ""}${sess ? sess.name + " · " : ""}${course.name}${course.teeName ? ` · ${course.teeName} tees` : ""}${holeRes ? ` · Hole ${hole.num}: ${holeRes === "halve" ? "halved" : shortTeam(state.teams[holeRes].name) + " won"}` : ""}`} />
+  );
+  const nassauPanel = result.scoring === "nassau" && result.segments ? (
+    <div className="hx-nassau">
+      <button className="mv-nassaubtn" onClick={() => setNassauOpen((o) => !o)} aria-expanded={nassauOpen}>Nassau segments {nassauOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
+      {nassauOpen && (
+        <div className="mv-nassau">
+          {result.segments.map((s: any) => {
+            const r = s.result; const lead = r.winner;
+            return (
+              <div key={s.key} className={`mvn-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
+                <span className="mvn-lbl">{s.label}</span>
+                <span className="mvn-val">{lead && <span className="hx-ms-sw" style={{ background: state.teams[lead].color }} />}
+                  {r.played === 0 ? "—" : lead ? shortTeam(state.teams[lead].name) : "AS"}{r.tiedBySI && lead ? <em> ·SI</em> : null}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const adapter: HoleFormatAdapter = {
+    kind: "cup",
+    label: fmtLabel(mt.format),
+    ballMode: teamBall ? "team" : "individual",
+    players: glPlayers,
+    canScore: canEdit,
+    selectableScoreTarget: true,          // one phone can score the whole match (group honesty), viewer first
+    onAdjust: (id, d) => adjust(id, d),
+    onScorePar: (id) => setScore(id, hole.par),
+    pops,
+    track: statTrack,
+    adviceRestricted: false,              // casual match play: no distance-assistance restriction
+    statusSlot: <>{statusBar}{nassauPanel}</>,
+    readOnlyNote: "Watching live. Only this match's players and the commissioner can score.",
+    shotsNote: "Your shots are personal to you — they don't change the match score.",
+    noMapScoring: (
+      <div className="panel cup-panel">
+        <div className="mv-teamlbl"><span className="hx-ms-sw" style={{ background: state.teams.A.color }} />{state.teams.A.name}</div>
+        {teamBall ? stepper("A", teamNames(mt.sideA, rosterById) + " (team ball)", state.teams.A.color) : mt.sideA.map((id: string) => stepper(id, rosterById[id]?.name || "—", state.teams.A.color))}
+        <div className="mv-teamlbl" style={{ marginTop: 10 }}><span className="hx-ms-sw" style={{ background: state.teams.B.color }} />{state.teams.B.name}</div>
+        {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)", state.teams.B.color) : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—", state.teams.B.color))}
+        <div className="mv-holebar hx-nomap-nav">
+          <button className="backbtn" disabled={!hnav.canPrev} onClick={hnav.prev} aria-label="previous hole"><ChevronLeft size={20} /></button>
+          <div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}</span></div>
+          <button className="backbtn" disabled={!hnav.canNext} onClick={hnav.next} aria-label="next hole"><ChevronRight size={20} /></button>
+        </div>
+        <p className="hint" style={{ marginTop: 12 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest." : "Watching live. Only this match's players and the commissioner can score."}</p>
+      </div>
+    ),
+  };
 
   return (
-    <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" onClick={onBack}><ChevronLeft size={20} /></button><h2>{fmtLabel(mt.format)}</h2><span /></header>
+    <div className="gs"><div className="frame home hx-cup">
+      <header className="dash-head"><button className="backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={20} /></button><h2>{fmtLabel(mt.format)}</h2><span /></header>
 
       {conn !== "online" && (
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Your scores won't save until you're back on.</>}</div>
@@ -1548,58 +1536,18 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {saveErr && <div className="cup-saveerr">{saveErr}</div>}
       {saving && !saveErr && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
 
-      {/* Compact sticky header: matchup + live status always visible, a small Cup-tally pill in team
-          colors, and (match-play only has none) Nassau segments collapsed behind a tap. */}
-      <div className="mv-head2">
-        <div className="mv-h2row">
-          <div className="mv-h2match">
-            <span className="mv-dot" style={{ background: state.teams.A.color }} /><b>{teamNames(mt.sideA, rosterById)}</b>
-            <span className="mv-h2vs">v</span>
-            <span className="mv-dot" style={{ background: state.teams.B.color }} /><b>{teamNames(mt.sideB, rosterById)}</b>
-          </div>
-          {standings && (
-            <div className="mv-cuppill" aria-label="Cup score">
-              <span style={{ color: state.teams.A.color }}>{shortTeam(state.teams.A.name)} {fmtPts(standings.A)}</span>
-              <span className="mv-cupsep">·</span>
-              <span style={{ color: state.teams.B.color }}>{fmtPts(standings.B)} {shortTeam(state.teams.B.name)}</span>
-            </div>
-          )}
-        </div>
-        <div className="mv-h2row2">
-          <span className={`mv-statusbadge ${result.final ? "fin" : ""}`}>{teamify(result.statusShort, state.teams)}</span>
-          <span className="mv-h2sub">{sess ? sess.name + " · " : ""}{course.name}</span>
-          {result.scoring === "nassau" && result.segments && (
-            <button className="mv-nassaubtn" onClick={() => setNassauOpen((o) => !o)} aria-expanded={nassauOpen}>Nassau {nassauOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
-          )}
-        </div>
-        {nassauOpen && result.scoring === "nassau" && result.segments && (
-          <div className="mv-nassau">
-            {result.segments.map((s: any) => {
-              const r = s.result; const lead = r.winner;
-              return (
-                <div key={s.key} className={`mvn-seg ${r.complete ? "done" : r.played ? "live" : ""}`}>
-                  <span className="mvn-lbl">{s.label}</span>
-                  <span className="mvn-val" style={{ color: lead ? state.teams[lead].color : undefined }}>
-                    {r.played === 0 ? "—" : lead ? state.teams[lead].name : "AS"}{r.tiedBySI && lead ? <em> ·SI</em> : null}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+      {/* ONE connected navigation, the same segmented control everyday golf uses (Hole · Full Card · Games):
+          Hole (the shared hole experience) · Matches (every group's live card, read-only) · Scorecard. */}
+      <div className="seg wrap hx-seg" role="tablist" aria-label="Match views">
+        <button role="tab" aria-selected={tab === "map"} className={`seg-btn ${tab === "map" ? "on" : ""}`} onClick={() => { setTab("map"); setInspect(null); }}><MapIcon size={14} /> Hole</button>
+        <button role="tab" aria-selected={tab === "matches"} className={`seg-btn ${tab === "matches" ? "on" : ""}`} onClick={() => setTab("matches")}><List size={14} /> Matches</button>
+        <button role="tab" aria-selected={tab === "scorecard"} className={`seg-btn ${tab === "scorecard" ? "on" : ""}`} onClick={() => { setTab("scorecard"); setInspect(null); }}><ClipboardList size={14} /> Scorecard</button>
       </div>
 
-      {/* One control: Map (satellite / progressive capture, with automatic scoring fallback) ·
-          Matches (every group's live card, read-only) · Scorecard (this match, full card) */}
-      <div className="mv-pane">
-        <button className={tab === "map" ? "on" : ""} onClick={() => { setTab("map"); setInspect(null); }}><MapIcon size={14} /> Map</button>
-        <button className={tab === "matches" ? "on" : ""} onClick={() => setTab("matches")}><List size={14} /> Matches</button>
-        <button className={tab === "scorecard" ? "on" : ""} onClick={() => { setTab("scorecard"); setInspect(null); }}><ClipboardList size={14} /> Scorecard</button>
-      </div>
-
-      {tab === "scorecard" ? (
+      {tab === "scorecard" ? (<>
+        {statusBar}{nassauPanel}
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId} />
-      ) : tab === "matches" ? (
+      </>) : tab === "matches" ? (
         (inspectId && inspectMt) ? (
           <>
             <button className="mv-backcard" onClick={() => setInspect(null)}><ChevronLeft size={16} /> All matches</button>
@@ -1608,6 +1556,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
           </>
         ) : (
           <div className="mv-matches">
+            {statusBar}
             {state.sessions.map((s: any) => {
               const ms = state.matches.filter((m: any) => m.sessionId === s.id);
               if (!ms.length) return null;
@@ -1623,61 +1572,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
           </div>
         )
       ) : (<>
-      {(mapLoading && !haveMap) ? (
-        <div className="holemap-empty"><span className="spin sm" /> Loading the hole…</div>
-      ) : haveMap ? (
-        <div className="holemap-wrap">
-          <Suspense fallback={<div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>}>
-            <HoleMapGL key={`h${hole.num}-${capture ? "c" : "m"}`} hole={hm} me={gps}
-              capture={capture} center={capture ? [lat, lng] : undefined} saving={savingHole} expectedYards={hole.yards}
-              onSaveHole={capture ? ((ends) => saveHole(hole.num, hole.par, ends)) : undefined}
-              onSkip={capture ? (() => setSkipMap((s) => new Set(s).add(hole.num))) : undefined}
-              nav={{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: () => setH((i) => Math.max(0, i - 1)), onNext: () => setH((i) => Math.min(course.holes.length - 1, i + 1)), canPrev: h > 0, canNext: h < course.holes.length - 1 }}
-              players={capture ? undefined : glPlayers}
-              selectableScoreTarget={!capture && canEdit}
-              cupLayout={!capture}
-              gps={!capture ? gpsCtl : undefined}
-              track={!capture ? statTrack : undefined}
-              bag={!capture ? myBag : undefined}
-              clubRecOn={clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: false })}
-              distLabel={!capture ? geo.modeLabel : undefined} distReliable={!capture ? geo.reliable : undefined}
-              onAdjust={!capture && canEdit ? ((id, d) => adjust(id, d)) : undefined}
-              onScorePar={!capture && canEdit ? ((id) => setScore(id, hole.par)) : undefined} />
-          </Suspense>
-          {gpsErr && gpsErr !== "locating" && <div className="loc-err">{gpsErr}</div>}
-          {!capture && gps && (
-            <div className="shots">
-              <button className="shots-toggle" onClick={() => shotTrack.setOpen((o) => !o)}>
-                <Target size={15} /> {shotTrack.open ? "Hide shot tracking" : "Track my shots"}{shotTrack.countFor(hole.num) > 0 ? ` · ${shotTrack.countFor(hole.num)}` : ""}
-              </button>
-              {shotTrack.open && (
-                <div className="shots-body">
-                  <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, selShot, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { const r = shotTrack.undo(hole.num); setShotMsg(r.ok ? "" : r.reason); }} note={shotMsg} />
-                  <div className="hm-note">Your shots are personal to you — they don't change the match score.</div>
-                </div>
-              )}
-            </div>
-          )}
-          {!capture && !canEdit && <p className="hint" style={{ marginTop: 8 }}>Watching live. Only this match's players and the commissioner can score.</p>}
-        </div>
-      ) : (
-        <>
-          <div className="mv-holebar">
-            <button className="backbtn" disabled={h === 0} onClick={() => setH((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
-            <div className="mv-holemid"><b>Hole {hole.num}</b><span>Par {hole.par} · SI {hole.si}{holeRes && holeRes !== "halve" ? ` · ${state.teams[holeRes].name.split(" ")[0]} won` : holeRes === "halve" ? " · halved" : ""}</span></div>
-            <button className="backbtn" disabled={h === course.holes.length - 1} onClick={() => setH((i) => Math.min(course.holes.length - 1, i + 1))}><ChevronRight size={20} /></button>
-          </div>
-
-          <div className="panel cup-panel">
-            <div className="mv-teamlbl" style={{ color: state.teams.A.color }}>{state.teams.A.name}</div>
-            {teamBall ? stepper("A", teamNames(mt.sideA, rosterById) + " (team ball)") : mt.sideA.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
-            <div className="mv-teamlbl" style={{ color: state.teams.B.color, marginTop: 10 }}>{state.teams.B.name}</div>
-            {teamBall ? stepper("B", teamNames(mt.sideB, rosterById) + " (team ball)") : mt.sideB.map((id: string) => stepper(id, rosterById[id]?.name || "—"))}
-            {holeMap && !holeMap.available && lat == null && <p className="hint" style={{ marginTop: 10 }}>No satellite view for this one yet — scoring still works.</p>}
-            <p className="hint" style={{ marginTop: 12 }}>{canEdit ? "Anyone in this match can enter scores — your group keeps each other honest." : "Watching live. Only this match's players and the commissioner can score."}</p>
-          </div>
-        </>
-      )}
+      <div className="hole-map-col">
+        <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
+          shotsKey={`gs:cupshots:${mt.id}:${getAccount()?.id || meId || "guest"}`}
+          captureAllowed={coordsTrusted} courseName={course.name} teeName={course.teeName || null} />
+      </div>
 
       {showStatRow && (() => {
         const sc = mt.stats?.[statSubj]?.[h] || {};

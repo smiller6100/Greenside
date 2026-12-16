@@ -1,0 +1,109 @@
+// R-SHARED-1 (S3) — ONE hole-geometry lifecycle for every format: fetch the course's hole map (with the
+// scorecard so unlabeled OSM holes can be numbered), bounded by a timeout + abort so the client never sits on
+// "Loading…", an OFFLINE cache with stable identity (course coords + layout size — same key Round always used,
+// so existing caches keep working), progressive two-point mapping (save a hole's tee/green to the shared
+// catalog) and per-hole "skip mapping". Extracted from Round.tsx (the reference experience); the Ryder Cup
+// previously had a thinner copy with no offline cache and no timeout.
+import { useEffect, useState } from "react";
+import type { CardHole } from "./types";
+
+const HOLEMAP_CACHE_MAX = 8;
+// B-4 — bounded offline hole-map cache (moved verbatim from Round.tsx: same keys, same LRU index format).
+export function cacheHoleMap(key: string, data: any) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+    const idxKey = "gs:holemap:index";
+    let idx: string[] = [];
+    try { idx = JSON.parse(localStorage.getItem(idxKey) || "[]"); } catch { idx = []; }
+    idx = idx.filter((k) => k !== key); idx.push(key); // move-to-most-recent
+    while (idx.length > HOLEMAP_CACHE_MAX) { const old = idx.shift(); if (old) { try { localStorage.removeItem(old); } catch { /* */ } } }
+    localStorage.setItem(idxKey, JSON.stringify(idx));
+  } catch {
+    // Storage full — drop this map rather than throwing; the course just won't be available offline.
+    try { localStorage.removeItem(key); } catch { /* */ }
+  }
+}
+export const holeMapCacheKey = (lat: number, lng: number, n: number) => `gs:holemap:${lat.toFixed(4)},${lng.toFixed(4)}:${n}`;
+
+export type SaveEnds = { tee?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number }; green?: { lat: number; lng: number; src: "tap" | "gps"; acc?: number } };
+
+export interface HoleGeometry {
+  holeMap: any;                 // null while loading; { available, holes, offline?, retry? }
+  lat: number | null; lng: number | null;
+  reload: () => void;
+  saving: boolean;
+  saveMsg: string;
+  saveHole: (holeNum: number, par: number | null, ends: SaveEnds) => Promise<void>;
+  skipped: Set<number>;
+  skip: (holeNum: number) => void;
+  unskip: (holeNum: number) => void;
+  find: (num: number) => any | null;   // the mapped hole for a scorecard number (by OSM/crowd ref)
+}
+
+export function useHoleGeometry(opts: {
+  lat: number | null | undefined; lng: number | null | undefined;
+  card: CardHole[];
+  enabled?: boolean;                       // false until the format's state has loaded
+  courseName?: string;                     // crowd-mapping label
+  saveExtra?: Record<string, unknown>;     // e.g. { code } so a TEST round can never write shared geometry
+  gpsReliable: boolean;                    // a GPS-sourced pin may only bank from a CURRENT fix
+  reloadKey?: number;                      // parent-driven reload (e.g. a geocode retry)
+}): HoleGeometry {
+  const lat = opts.lat ?? null, lng = opts.lng ?? null;
+  const n = opts.card.length;
+  const enabled = opts.enabled !== false;
+  const [holeMap, setHoleMap] = useState<any>(null);
+  const [nonce, setNonce] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState("");
+  const [skipped, setSkipped] = useState<Set<number>>(() => new Set());
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (lat == null || lng == null) { setHoleMap({ available: false, counts: null }); return; }
+    setHoleMap(null);
+    let alive = true; // a superseded (aborted/slow) fetch must never overwrite a newer map
+    let done = false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { if (!done) ctrl.abort(); }, 60000);
+    const card = opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }));
+    const cacheKey = holeMapCacheKey(lat, lng, n);
+    fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card }) })
+      .then((r) => r.json())
+      .then((d: any) => { if (!alive) return; done = true; setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKey, d); })
+      .catch(() => {
+        if (!alive) return;
+        done = true;
+        let cached: any = null;
+        try { const raw = localStorage.getItem(cacheKey); if (raw) cached = JSON.parse(raw); } catch { /* */ }
+        if (cached && cached.available) setHoleMap({ ...cached, offline: true });
+        else setHoleMap({ available: false, error: "timeout", retry: true });
+      })
+      .finally(() => clearTimeout(timer));
+    return () => { alive = false; clearTimeout(timer); ctrl.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, lat, lng, n, nonce, opts.reloadKey]);
+
+  const saveHole = async (holeNum: number, par: number | null, ends: SaveEnds) => {
+    if (lat == null || lng == null) return;
+    if (!ends.tee && !ends.green) return;
+    // Freshness, not just accuracy: a stale but accurate fix would map the hole from where the golfer used to be.
+    if ((ends.tee?.src === "gps" || ends.green?.src === "gps") && !opts.gpsReliable) { setSaveMsg("Your GPS fix isn't current — wait for a live fix, or tap the spot on the map instead."); return; }
+    setSaving(true); setSaveMsg("");
+    try {
+      const body = { ...(opts.saveExtra || {}), lat, lng, holeNum, par, courseName: opts.courseName || "crowd", tee: ends.tee, green: ends.green };
+      const r = await fetch("/api/savehole", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d: any = await r.json();
+      if (d && d.ok) setNonce((x) => x + 1);
+      else if (d && d.reason === "low-accuracy") setSaveMsg("That GPS fix is too rough to save — stand on the spot, or tap it on the map instead.");
+      else if (d && d.reason === "bad-separation") setSaveMsg("Those tee and green pins look too far apart (or too close) — double-check them.");
+    } catch { /* */ }
+    setSaving(false);
+  };
+
+  const find = (num: number) => (holeMap?.available && Array.isArray(holeMap.holes) ? holeMap.holes.find((x: any) => x.ref === num) || null : null);
+  return {
+    holeMap, lat, lng, reload: () => setNonce((x) => x + 1), saving, saveMsg, saveHole,
+    skipped, skip: (h) => setSkipped((s) => new Set(s).add(h)), unskip: (h) => setSkipped((s) => { const x = new Set(s); x.delete(h); return x; }), find,
+  };
+}

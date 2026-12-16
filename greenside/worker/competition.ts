@@ -59,6 +59,7 @@ export type CourseSnapshot = {
   lat?: number | null;
   lng?: number | null;
   holes: { num: number; par: number; si: number; yards?: number }[];
+  teeName?: string | null;          // the tee set the card yardage belongs to (when the picker chose one)
   addedAt: number;
 };
 
@@ -66,7 +67,7 @@ export const holesSig = (holes: any[]): string =>
   (holes || []).map((h) => `${h.num}:${h.par}:${h.si}:${h.yards ?? ""}`).join("|");
 
 export function snapshotToLegacy(s: CourseSnapshot) {
-  return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes };
+  return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes, teeName: s.teeName ?? null };
 }
 
 export function newCourseId(courses: Record<string, CourseSnapshot> | undefined): string {
@@ -94,6 +95,7 @@ export function makeSnapshot(courses: Record<string, CourseSnapshot> | undefined
     lat: c.lat ?? null,
     lng: c.lng ?? null,
     holes,
+    teeName: c.teeName ? String(c.teeName).slice(0, 40) : null,
     addedAt: Date.now(),
   };
 }
