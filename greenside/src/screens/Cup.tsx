@@ -10,7 +10,7 @@ const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
 import { useGps } from "../lib/useGps";
-import { useShotTracking } from "../lib/useShotTracking";
+import { useShotTracking, type ClubRef } from "../lib/useShotTracking";
 import ShotTracker from "../components/ShotTracker";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
@@ -1329,8 +1329,18 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // device never inherits these shots. Shots are personal and never affect the match score.
   const shotIdentity = getAccount()?.id || meId || "guest";
   const shotTrack = useShotTracking(`gs:cupshots:${mt.id}:${shotIdentity}`);
-  const [shotClub, setShotClub] = useState("Dr");
+  const [selShot, setSelShot] = useState<ClubRef>({ name: "Dr" });
   const [shotMsg, setShotMsg] = useState("");
+  const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
+    ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
+    : ["Dr", "3w", "5w", "Hyb", "3i", "4i", "5i", "6i", "7i", "8i", "9i", "PW", "GW", "SW", "LW"].map((n) => ({ name: n }));
+  // Keep the shot-club selection valid as the bag changes (a removed/renamed selected club falls back).
+  useEffect(() => {
+    if (!shotClubs.length) return;
+    const stillThere = shotClubs.some((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
+    if (!stillThere) setSelShot(shotClubs[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myBag]);
   // GPS for personal distances — ONE shared lifecycle (identical to everyday golf): validated fixes,
   // original-fix-time freshness, teleport guard, foreground/background handling and stale expiry. This
   // replaced a thinner cup-only watch that stamped cached fixes with Date.now() and never expired them.
@@ -1535,7 +1545,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
               </button>
               {shotTrack.open && (
                 <div className="shots-body">
-                  <ShotTracker bag={myBag} club={shotClub} setClub={setShotClub} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, { id: myBag.find((c) => c.name === shotClub)?.id, name: shotClub }, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { setShotMsg(""); shotTrack.undo(hole.num); }} note={shotMsg} />
+                  <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shotTrack.shots[hole.num] || []} onMark={() => { const r = shotTrack.mark(hole.num, selShot, gps, (hm as any)?.tee || null); setShotMsg(r.ok ? "" : r.reason); }} onUndo={() => { setShotMsg(""); shotTrack.undo(hole.num); }} note={shotMsg} />
                   <div className="hm-note">Your shots are personal to you — they don't change the match score.</div>
                 </div>
               )}

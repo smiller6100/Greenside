@@ -6,7 +6,7 @@
 // re-renders). Position SHARING stays format-specific via the optional onFix callback — the hole experience
 // is shared; who broadcasts a position is a format concern.
 import { useState, useRef, useEffect, useCallback } from "react";
-import { chooseMode, watchOptions, isValidFix, adoptFix, accuracyState, distanceMode, distanceModeLabel,
+import { chooseMode, watchOptions, isValidFix, adoptFix, accuracyState, distanceMode, distanceModeLabel, isCurrentFix,
   type WatchMode, type DistanceMode, type AccuracyState } from "./gpsPolicy";
 
 export interface GpsFix { lat: number; lng: number; acc: number; ts: number; } // ts = original GeolocationPosition.timestamp
@@ -144,5 +144,8 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
   // it as stale/last-known rather than falsely live.
   const rawAge = gps?.ts != null ? Date.now() - gps.ts : null;
   const mode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: rawAge == null ? null : (rawAge < 0 ? STALE_MS + 1 : rawAge) });
-  return { gps, gpsErr, gpsOn, mode, modeLabel: distanceModeLabel(mode), reliable: mode === "current", accState: accuracyState(gps?.acc ?? null), toggle, stop };
+  // `reliable` uses THE one freshness policy (isCurrentFix) so display, shot recording and sharing agree;
+  // `mode`/`modeLabel` keep the richer label (last-known / approximate / tee-reference) for the readout.
+  const reliable = !!gps && isCurrentFix({ accM: gps.acc ?? null, ts: gps.ts ?? null }, Date.now());
+  return { gps, gpsErr, gpsOn, mode, modeLabel: distanceModeLabel(mode), reliable, accState: accuracyState(gps?.acc ?? null), toggle, stop };
 }

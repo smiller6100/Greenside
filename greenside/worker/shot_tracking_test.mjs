@@ -21,6 +21,9 @@ ok(validateFixForShot(null, NOW).ok === false, "no fix -> cannot record (with re
 ok(validateFixForShot(fix(999, 999, 6, NOW), NOW).ok === false, "invalid coords -> cannot record");
 ok(validateFixForShot(fix(TEE[0], TEE[1], 60, NOW), NOW).ok === false, "weak accuracy -> cannot record");
 ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NOW - 40000), NOW).ok === false, "stale fix (>30s) -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 6, undefined), NOW).ok === false, "missing timestamp -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NaN), NOW).ok === false, "non-finite timestamp -> cannot record");
+ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NOW + 5000), NOW).ok === false, "future-dated (negative age) -> cannot record");
 ok(validateFixForShot(fix(TEE[0], TEE[1], 6, NOW), NOW).ok === true, "valid current fix -> can record");
 { const r = validateFixForShot(fix(TEE[0], TEE[1], 60, NOW), NOW); ok(!r.ok && typeof r.reason === "string" && r.reason.length > 0, "failure carries an understandable reason"); }
 
@@ -31,6 +34,11 @@ const s = r1.next[1][0];
 ok(s.clubId === "c1" && s.club === "Dr", "shot stores STABLE club id + display-name snapshot");
 ok(s.dist > 250 && s.dist < 320, `first shot distance measured from the tee (${s.dist} yds)`);
 ok(s.acc === 6, "shot records the fix accuracy for provenance");
+ok(s.fixTs === NOW && s.recordedAt === NOW, "shot stores the ORIGINAL fix time separate from the recording time");
+// Duplicate display names select correctly by stable id: two "Dr" clubs with different ids are distinct shots.
+const dupA = appendShot({}, 7, { id: "cx", name: "Dr" }, fix(TEE[0], TEE[1], 6, NOW), TEE, NOW).next[7][0];
+const dupB = appendShot({}, 7, { id: "cy", name: "Dr" }, fix(TEE[0], TEE[1], 6, NOW), TEE, NOW).next[7][0];
+ok(dupA.clubId === "cx" && dupB.clubId === "cy", "duplicate display names keep distinct stable club ids");
 
 const r2 = appendShot(r1.next, 1, I7, fix(TEE[0] + 0.0040, TEE[1], 6, NOW + 2000), TEE, NOW + 2000);
 ok(r2.next[1].length === 2 && r2.next[1][1].dist < s.dist, "second shot measured from the previous shot, not the tee");

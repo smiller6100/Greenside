@@ -13,7 +13,7 @@ import { distanceModeLabel } from "../lib/gpsPolicy";
 import { useGps } from "../lib/useGps";
 import { pushRound, getAccount } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
-import { useShotTracking, validateFixForShot } from "../lib/useShotTracking";
+import { useShotTracking, validateFixForShot, type ClubRef } from "../lib/useShotTracking";
 import ShotTracker from "../components/ShotTracker";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitToLeague } from "../lib/leagues";
@@ -84,7 +84,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const shotsOpen = shotTrack.open;
   const setShotsOpen = shotTrack.setOpen;
   const [shotMsg, setShotMsg] = useState("");
-  const [club, setClub] = useState("Dr");
+  // Shot-tracking club selection by STABLE ref (id + name) so duplicate display names select correctly.
+  const [selShot, setSelShot] = useState<ClubRef>({ name: "Dr" });
   const [contestVal, setContestVal] = useState("");
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
@@ -187,7 +188,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // Thin wrappers over the shared hook. The fix is re-validated at record time (coords/accuracy/timestamp);
   // the shot stores the STABLE club id + a name snapshot so attribution survives a later rename/edit.
   const markShot = (teePos: number[] | null) => {
-    const r = shotTrack.mark(holeNumRef.current, { id: myBag.find((c) => c.name === club)?.id, name: club }, gps, teePos);
+    const r = shotTrack.mark(holeNumRef.current, selShot, gps, teePos); // stable ClubRef, no name lookup
     setShotMsg(r.ok ? "" : r.reason);
   };
   const undoShot = (h: number) => { setShotMsg(""); shotTrack.undo(h); };
@@ -317,8 +318,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // foreground so edits made in Profile during the round take effect. A competition can disable it via a
   // round rule (noClubAssist); managed-event rule plumbing is NOT built here (that's an authorized phase).
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
-  // Default the shot-tracking club to one in the golfer's bag (when configured) rather than the generic "Dr".
-  useEffect(() => { const list = myBag.filter((c) => c.type !== "putter").map((c) => c.name); if (list.length && !list.includes(club)) setClub(list[0]); }, [myBag]);
+  // The shot-tracking club list: the golfer's own bag (with stable ids) when configured, else the generic set.
+  const shotClubs: ClubRef[] = myBag.filter((c) => c.type !== "putter").length
+    ? myBag.filter((c) => c.type !== "putter").map((c) => ({ id: c.id, name: c.name }))
+    : CLUBS.map((n) => ({ name: n }));
+  // Default/keep the selection valid as the bag changes (reselect by id, else by name, else the first club).
+  useEffect(() => {
+    if (!shotClubs.length) return;
+    const stillThere = shotClubs.some((c) => (selShot.id && c.id ? c.id === selShot.id : c.name === selShot.name));
+    if (!stillThere) setSelShot(shotClubs[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myBag]);
   // B-4 correction — intelligent hole progression with repeated-observation confirmation: a candidate hole
   // must be confident on TWO consecutive GPS reads before the suggestion shows, and only within the actual
   // selected layout. Prevents one noisy fix near an adjacent tee from firing a suggestion.
@@ -1634,7 +1644,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   {satView && gps && shotsOpen && (
                     <div className="shots-sheet" role="dialog" aria-label="shot tracking">
                       <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => setShotsOpen(false)} aria-label="close"><X size={16} /></button></div>
-                      <ShotTracker bag={myBag} club={club} setClub={setClub} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
+                      <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
                     </div>
                   )}
                   {hasHole && !capture && !satView && (<>
@@ -1673,7 +1683,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {/* B5 — shot tracking uses the golfer's own My Bag clubs when configured (so a marked
                               shot ties to a real club), falling back to the generic list otherwise. The marked
                               distance is a MEASURED displacement, kept separate from the bag's entered carry. */}
-                          <ShotTracker bag={myBag} club={club} setClub={setClub} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
+                          <ShotTracker clubs={shotClubs} selected={selShot} onSelect={setSelShot} shots={shots[hole.num] || []} onMark={() => markShot(hm.tee)} onUndo={() => undoShot(hole.num)} note={shotMsg} />
                           <div className="hm-note">Mark your ball after each shot, picking the club you hit — it builds your club distances over time.</div>
                         </div>
                       )}
