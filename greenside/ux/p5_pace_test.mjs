@@ -159,7 +159,9 @@ const SMALL = [".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-ro
 
   await openTab(pg, "Groups & pace");
   const rows = await pg.$$eval(".cm-gtable tbody tr", (trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => td.textContent.trim())));
-  const row = (g) => rows.find((r) => r[0] === `Group ${g}`) || [];
+  const row = (g) => rows.find((r) => new RegExp(`^Group ${g}(?!\\d)`).test(r[0])) || [];
+  const tvRefs = rows.map((r) => (r[0].match(/TV #(\d{3})$/) || [])[1]).filter(Boolean);
+  ok(tvRefs.length === rows.length && new Set(tvRefs).size === tvRefs.length, `staff table shows a unique TV tracking number per group (${tvRefs.join(",")})`);
   ok(/On pace/.test(row(1)[5] || ""), `Group 1 on pace (${row(1)[5]})`);
   ok(/min behind/.test(row(2)[5] || "") && /holding 1/.test(row(2)[5] || ""), `Group 2 behind + holding 1 (${row(2)[5]})`);
   ok(/3 holes/.test(row(2)[6] || ""), `Group 2 gap ahead = 3 holes (${row(2)[6]})`);
@@ -187,7 +189,11 @@ const SMALL = [".pz-chip", ".pz-alert-t", ".pz-alert-s", ".pz-row .sub", ".pz-ro
 
   await openSection(pg, "Clubhouse");
   const tv = await pg.locator(".pz-tv").innerText();
-  ok(/Group 1/.test(tv) && /Group 4/.test(tv), "clubhouse board lists groups");
+  const tvNos = await pg.$$eval(".pz-tv-table tbody tr td:first-child", (tds) => tds.map((td) => td.textContent.trim()));
+  ok(tvNos.length >= 4 && tvNos.every((t) => /^\d{3}$/.test(t)), `clubhouse board lists groups by 3-digit tracking number only (${tvNos.join(",")})`);
+  ok(new Set(tvNos).size === tvNos.length, "tracking numbers are unique on the board");
+  ok(tvNos.every((t) => tvRefs.includes(t)), "every TV tracking number matches a staff-side TV # reference");
+  ok(!/Group\s*\d/i.test(tv), "clubhouse board shows no group numbers");
   ok(!PLAYERS.some((p) => tv.includes(p.name) || tv.includes(p.name.split(" ")[0])), "clubhouse board shows no golfer names");
   ok(/waiting around hole 7/.test(tv) && !/Group 2 is/.test(tv), "clubhouse announces the delay hole without blaming a group");
   await pg.screenshot({ path: join(SHOTS, "desktop_1280_clubhouse.png") });

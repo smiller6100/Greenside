@@ -3318,3 +3318,6 @@ button.lgx-tr { cursor: pointer; }
 .lgx-tabs .seg-btn { color: var(--ink); padding: 10px 6px; font-size: 14.5px; }
 .lgx-tabs .seg-btn.on { color: var(--on-primary); }
 /* end P4 leagues */
+/* P5 clubhouse TV — anonymous tracking numbers (no names / group numbers on the public board) */
+.pz-tvno { font-variant-numeric:tabular-nums; font-weight:800; letter-spacing:.02em; }
+.pz-tvref { display:block; margin:2px 0 0 16px; font-size:11.5px; font-weight:600; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
