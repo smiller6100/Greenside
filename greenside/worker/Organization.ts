@@ -31,7 +31,20 @@ type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
 type RangerMark = { at: number; by: string };
-type RangerAudit = { code: string; group: string; action: "contacted" | "clear"; at: number; by: string };
+type RangerAudit = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by: string; hole?: number };
+// WS-F — a ranger's physical sighting of a group on a hole (latest per "<code>:<group>"), the "observed"
+// provenance on the live board. Same retention as contact marks.
+type RangerSeenRec = { hole: number; at: number; by: string };
+// WS-F — consent withdrawal (a shared round's host / commissioner stops sharing, or staff remove it): every
+// club-side record keyed by that round's code is purged or de-identified in this org's own storage:
+//   ranger marks + sightings          deleted;
+//   ranger audit entries              de-identified (code -> "WITHDRAWN", group/hole dropped; the staff
+//                                     action, time and actor stay for staff accountability and contact counts);
+//   tracking-number registry entries  re-keyed to an anonymous tombstone that keeps the number reserved until
+//                                     its normal 36 h expiry, so the number is never handed to another group
+//                                     while a screen may still show it, and nothing links it to the round.
+// The round's own progression stamps are deleted at the round's / Cup's object (see pace-attach / detach).
+const WITHDRAWN = "WITHDRAWN";
 const RANGER_KEEP_MS = 24 * 3600 * 1000;
 const RANGER_AUDIT_CAP = 500;
 // F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
@@ -46,6 +59,28 @@ function sameHash(a: string, b: string): boolean {
   return d === 0;
 }
 const PACE_TYPES = new Set(["outing", "tournament"]);
+async function purgeCode(storage: DurableObjectStorage, codeIn: string): Promise<{ marks: number; seen: number; audit: number; tv: number }> {
+  const code = String(codeIn || "").toUpperCase();
+  const pre = code + ":";
+  const out = { marks: 0, seen: 0, audit: 0, tv: 0 };
+  if (!code) return out;
+  const ranger = (await storage.get<Record<string, RangerMark>>("ranger")) || {};
+  for (const k of Object.keys(ranger)) if (k.startsWith(pre)) { delete ranger[k]; out.marks++; }
+  if (out.marks) await storage.put("ranger", ranger);
+  const seen = (await storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+  for (const k of Object.keys(seen)) if (k.startsWith(pre)) { delete seen[k]; out.seen++; }
+  if (out.seen) await storage.put("rangerSeen", seen);
+  const audit = (await storage.get<RangerAudit[]>("rangerAudit")) || [];
+  const audit2 = audit.map((a) => { if (a && a.code === code) { out.audit++; return { code: WITHDRAWN, group: "-", action: a.action, at: a.at, by: a.by }; } return a; });
+  if (out.audit) await storage.put("rangerAudit", audit2);
+  const reg = (await storage.get<TvRegistry>("tvreg")) || {};
+  const reg2: TvRegistry = {};
+  for (const [k, e] of Object.entries(reg)) {
+    if (k.startsWith(pre)) { out.tv++; reg2["~wd:" + crypto.randomUUID().slice(0, 12)] = e; } else reg2[k] = e;
+  }
+  if (out.tv) await storage.put("tvreg", reg2);
+  return out;
+}
 
 export class Organization implements DurableObject {
   ctx: DurableObjectState;
@@ -103,12 +138,13 @@ export class Organization implements DurableObject {
       // board/clubhouse can compute pace without a second round trip.
       const pace = normPaceSettings(await this.ctx.storage.get("pace"));
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
+      const rangerSeen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
       // F-D — whether a public clubhouse display link is enabled (never the key itself; only its hash is stored).
       const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
       // F2 — shared rounds (codes only) + whether the club accepts them.
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen });
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen });
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -136,7 +172,9 @@ export class Organization implements DurableObject {
       const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const next = links.filter((l) => l.code !== code);
       if (next.length !== links.length) await this.ctx.storage.put("paceLinks", next);
-      return Response.json({ ok: true, removed: links.length - next.length });
+      // WS-F — withdrawal also purges / de-identifies every club-side record of that round (see purgeCode).
+      const purged = await purgeCode(this.ctx.storage, code);
+      return Response.json({ ok: true, removed: links.length - next.length, purged });
     }
 
     // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
@@ -162,7 +200,11 @@ export class Organization implements DurableObject {
       if (!tvk || !b?.hash || !sameHash(String(b.hash), tvk.hash)) return Response.json({ ok: false }, { status: 403 });
       const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => PACE_TYPES.has(e.type)).map((e) => ({ type: e.type, code: e.code, name: e.name, env: e.env, startsAt: e.startsAt, createdAt: e.createdAt }));
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks });
+      // WS-F — sightings travel as hole + time only (never the staff actor) to the Worker's TV builder.
+      const rs = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+      const seen: Record<string, { hole: number; at: number }> = {};
+      for (const [k, v] of Object.entries(rs)) if (v) seen[k] = { hole: v.hole, at: v.at };
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks, seen });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
@@ -254,15 +296,18 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
     }
 
-    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). Anyone who can run the
+    // P5 — ranger action: mark an on-course group as contacted (or clear the mark). WS-F: or record a sighting
+    // ("seen" + hole number): staff physically saw the group on that hole. Anyone who can run the
     // live board (owner/admin/manager/proshop) may; viewers may not. The outing must be indexed to THIS org
     // (so its env matches the org by construction). Server timestamp + acting account are recorded.
     if (path.endsWith("/ranger") && request.method === "POST") {
       if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase(), group = String(b?.group ?? "");
-      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : "";
+      const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : b?.action === "seen" ? "seen" : "";
       if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
+      const hole = Number(b?.hole);
+      if (action === "seen" && !(Number.isInteger(hole) && hole >= 1 && hole <= 36)) return this.bad("bad-hole");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
@@ -271,8 +316,18 @@ export class Organization implements DurableObject {
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
       for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
       const key = `${code}:${group}`;
-      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       const audit = (await this.ctx.storage.get<RangerAudit[]>("rangerAudit")) || [];
+      if (action === "seen") {
+        // WS-F — physical observation: latest sighting per group (server time + actor), plus the audit row.
+        const seen = (await this.ctx.storage.get<Record<string, RangerSeenRec>>("rangerSeen")) || {};
+        for (const k of Object.keys(seen)) if (now - (seen[k]?.at || 0) > RANGER_KEEP_MS) delete seen[k];
+        seen[key] = { hole, at: now, by: actor };
+        audit.push({ code, group, action, at: now, by: actor, hole });
+        await this.ctx.storage.put("rangerSeen", seen);
+        await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
+        return Response.json({ ok: true, key, seen: seen[key] });
+      }
+      if (action === "contacted") ranger[key] = { at: now, by: actor }; else delete ranger[key];
       audit.push({ code, group, action, at: now, by: actor });
       await this.ctx.storage.put("ranger", ranger);
       await this.ctx.storage.put("rangerAudit", audit.slice(-RANGER_AUDIT_CAP));
@@ -298,9 +353,13 @@ export class Organization implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const code = String(b?.code || "").toUpperCase();
       const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      const gone = links.find((l) => l.code === code) || null;
       const next = links.filter((l) => l.code !== code);
       await this.ctx.storage.put("paceLinks", next);
-      return Response.json({ ok: true, paceLinks: next });
+      // WS-F — staff removal ends the club's side of the consent: purge / de-identify club-side records. The
+      // Worker then asks the round / Cup to drop its attachment and stamps for THIS club (`removed`).
+      const purged = gone ? await purgeCode(this.ctx.storage, code) : null;
+      return Response.json({ ok: true, paceLinks: next, removed: gone ? { type: gone.type, code: gone.code } : null, purged });
     }
 
     // F-E — ranger audit trail for historical reports (any member who may view).

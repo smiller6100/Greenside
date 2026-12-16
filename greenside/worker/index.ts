@@ -2682,7 +2682,7 @@ export default {
       // F-D — server-side tracking numbers (stable while the group is active) for the staff "TV #".
       const tv = await tvAssign(orgId, rounds);
       // F3 — never cache or retain a GPS board response across org/account changes.
-      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, org: { orgId, name: view.org?.name, env: view.org?.env }, role: view.role || null, pace: view.pace || null, ranger: view.ranger || {}, seen: view.rangerSeen || {}, tv, tvDisplay: view.tvDisplay || { enabled: false }, paceOpen: !!view.paceOpen, paceLinks: view.paceLinks || [], rounds: clientRounds(rounds) }, { headers: { "cache-control": "no-store" } });
     }
 
     // F-D — PUBLIC clubhouse TV board. Returns ONLY the minimal TvPayload (anonymous tracking number, hole,
@@ -2708,17 +2708,17 @@ export default {
         const r = key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) ? null : await orgStub(orgId).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: await sha256Hex("tv:" + key) }) });
         const d: any = r ? await r.json().catch(() => ({})) : {};
         if (!d.ok) { await rateLimited(env, [badB]).catch(() => null); return Response.json({ ok: false, error: "forbidden" }, { status: 403 }); }
-        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [] };
+        info = { env: d.env, club: d.club, pace: d.pace, events: d.events, links: d.paceLinks || [], seen: d.seen || {} };
       } else {
         const a = await accountAuth(env, request); if (!a) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
         const view: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json();
         if (!view.ok) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
-        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [] };
+        info = { env: view.org?.env, club: view.org?.branding?.displayName || view.org?.name, pace: view.pace, events: view.events || [], links: view.paceLinks || [], seen: view.rangerSeen || {} };
       }
       const rounds = await loadOrgRounds(orgId, String(info.env || "prod"), info.events || [], { positions: true, progress: true, links: info.links, since: Date.now() - TV_KEEP_MS });
       const settings = normPaceSettings(info.pace);
       const now = Date.now();
-      const field = computeField(rounds, settings, now);
+      const field = computeField(rounds, settings, now, info.seen || null);
       const tv = await tvAssign(orgId, rounds);
       return Response.json(tvPayload(field.groups, field.bottlenecks, tv, info.club || "", settings, now), { headers: { "cache-control": "no-store" } });
     }
@@ -2785,7 +2785,14 @@ export default {
       const a = await accountAuth(env, request); if (!a) return new Response("Unauthorized", { status: 401 });
       const b = await request.json<any>().catch(() => ({}));
       const r = await orgFwd(plinks[1], "/pace-links", a.id, { code: String(b?.code || "") });
-      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      const d: any = await r.json().catch(() => ({}));
+      // WS-F — staff removal also ends recording at the round / Cup: its attachment to THIS club and every
+      // stamp it recorded for the club are deleted (a round attached to another club is untouched).
+      if (d?.ok && d.removed && /^[A-Z0-9]{3,12}$/.test(String(d.removed.code || ""))) {
+        const ns = d.removed.type === "cup" ? env.CUP_EVENT : env.GOLF_ROUND;
+        await ns.get(ns.idFromName(d.removed.code)).fetch("https://do/pace-detach-org", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId: plinks[1] }) }).catch(() => null);
+      }
+      return Response.json(d, { status: r.status, headers: { "cache-control": "no-store" } });
     }
 
     // F-E — historical pace report (any org member who may view). Recent outings in the org's index (by

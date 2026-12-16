@@ -2,7 +2,7 @@
 // rows. PURE (no React / fetch / clock). Used by the Worker's public TV route (so the public payload is built
 // server-side and never needs names, codes or coordinates on the client) and by the staff views, so every
 // surface computes the same verdict from the same inputs.
-import { computePace, roundPaceInputs, normSource, TV_KEEP_MS, type PaceSettings, type GpsEvidence, type GroupProg, type PaceSource } from "./pace";
+import { computePace, roundPaceInputs, normSource, TV_KEEP_MS, type PaceSettings, type GpsEvidence, type GroupProg, type PaceSource, type Sighting } from "./pace";
 
 // `src` labels where the round comes from; `facility` (set by resolveFacilities) is the physical-course key
 // shared by every round played on the same course; `paceOnly` marks a round shared with the club by its host /
@@ -41,12 +41,14 @@ export function fieldGroupRows(rnd: FieldRound): FieldRow[] {
 
 // Pace across every round on the board, computed once so groups from two outings on the same facility are
 // spaced against each other.
-export function computeField(roundsIn: FieldRound[], settings: PaceSettings, now: number) {
+// WS-F — `seen` (optional) holds staff sightings keyed `code:group`; a fresh one positions a group that has no
+// usable app hole (provenance "observed").
+export function computeField(roundsIn: FieldRound[], settings: PaceSettings, now: number, seen?: Record<string, Sighting | null | undefined> | null) {
   const rounds = resolveFacilities(roundsIn);
   const rows: FieldRow[] = [];
   const ins = rounds.flatMap((rnd) => {
     const r = fieldGroupRows(rnd); rows.push(...r);
-    return roundPaceInputs(rnd, r.map((x) => ({ key: x.key, groupId: x.groupId, label: x.label, thru: x.thru, done: x.done, gps: x.gps })), settings, now);
+    return roundPaceInputs(rnd, r.map((x) => ({ key: x.key, groupId: x.groupId, label: x.label, thru: x.thru, done: x.done, gps: x.gps, seen: seen?.[x.key] ? { hole: Number(seen[x.key]!.hole), at: Number(seen[x.key]!.at) } : null })), settings, now);
   });
   const pace = computePace(ins, now, settings);
   return { rows, ...pace };

@@ -8,7 +8,16 @@
 import { geoOf, groupTimeline, normPaceSettings, roundPaceInputs, facilityKey, layoutOf, normSource, PACE_SOURCES, SOURCE_LABEL, type PaceSettings, type Timeline, type PaceSource, type Prov } from "./pace";
 import { fieldGroupRows, resolveFacilities, type FieldRound } from "./paceField";
 
-export type RangerAuditRow = { code: string; group: string; action: "contacted" | "clear"; at: number; by?: string };
+export type RangerAuditRow = { code: string; group: string; action: "contacted" | "clear" | "seen"; at: number; by?: string; hole?: number };
+
+// WS-F — every report section carries its sample count and a confidence level from it. One vocabulary
+// (shared with the coverage banner): good / partial / low / none. Thresholds are per section because a
+// median of 3 round times and a median of 3 hole gaps do not deserve the same trust.
+export type Conf = "good" | "partial" | "low" | "none";
+export const confOf = (n: number, partialAt: number, goodAt: number): Conf => n <= 0 ? "none" : n >= goodAt ? "good" : n >= partialAt ? "partial" : "low";
+export const CONF_RULES = {
+  hole: [3, 8], rounds: [5, 15], wait: [5, 15], spacing: [10, 40], bottleneck: [3, 8], ranger: [3, 8], scoringHole: [5, 20],
+} as const;
 
 const median = (xs: number[]) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const pct = (xs: number[], p: number) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * p)))]; };
@@ -84,7 +93,7 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   });
   const holes = [...holeAgg.values()].map((a) => {
     const med = median(a.durs)!;
-    return { facility: a.facility, pid: a.pid, num: a.num, n: a.durs.length, medianMin: r1(med), expectedMin: r1(a.exp), overMin: r1(med - a.exp), medianWaitMin: r1(median(a.waits)), waitShare: a.waits.length ? r1(a.waits.filter((w) => w >= 2).length / a.waits.length) : null };
+    return { facility: a.facility, pid: a.pid, num: a.num, n: a.durs.length, conf: confOf(a.durs.length, CONF_RULES.hole[0], CONF_RULES.hole[1]), medianMin: r1(med), p25: r1(pct(a.durs, 0.25)), p75: r1(pct(a.durs, 0.75)), expectedMin: r1(a.exp), overMin: r1(med - a.exp), medianWaitMin: r1(median(a.waits)), waitN: a.waits.length, waitShare: a.waits.length ? r1(a.waits.filter((w) => w >= 2).length / a.waits.length) : null };
   }).sort((x, y) => x.facility.localeCompare(y.facility) || (x.num - y.num) || x.pid.localeCompare(y.pid));
 
   // ---- playing vs waiting per group (measured holes only) ----
@@ -105,7 +114,10 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     const a = bn.get(hk) || bn.set(hk, { facility: rec.facility, pid: h.pid, num: h.num, events: new Set(), waits: [], srcs: new Set() }).get(hk)!;
     a.events.add(rec.event); a.waits.push(w); a.srcs.add(rec.src);
   });
-  const bottlenecks = [...bn.values()].map((a) => ({ facility: a.facility, pid: a.pid, num: a.num, sources: [...a.srcs], events: a.events.size, waits: a.waits.length, medianWaitMin: r1(median(a.waits)), recurring: a.events.size >= 2 }))
+  // WS-F — bottleneck confidence: the number of held-up waits behind it, raised one step when it recurs across
+  // events and capped at "partial" when it was seen in a single event (one bad day is not a pattern).
+  const bnConf = (waits: number, events: number): Conf => { const c = confOf(waits, CONF_RULES.bottleneck[0], CONF_RULES.bottleneck[1]); return events < 2 && c === "good" ? "partial" : c; };
+  const bottlenecks = [...bn.values()].map((a) => ({ facility: a.facility, pid: a.pid, num: a.num, sources: [...a.srcs], events: a.events.size, waits: a.waits.length, medianWaitMin: r1(median(a.waits)), recurring: a.events.size >= 2, conf: bnConf(a.waits.length, a.events.size) }))
     .sort((x, y) => (y.events - x.events) || (y.waits - x.waits)).slice(0, 8);
 
   // ---- group spacing: minutes between consecutive groups completing the same hole (same event) ----
@@ -116,14 +128,17 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   const deltaAt = (rec: GroupRec, i: number) => rec.anchorAt == null || rec.tl.holes[i]?.completeAt == null || rec.tl.holes[i].batch ? null : (rec.tl.holes[i].completeAt! - rec.anchorAt) / 60000 - rec.geo.cum[i + 1];
   const recBy = new Map(recs.map((r) => [`${r.event}:${r.group}`, r]));
   const contacts = (audit || []).filter((a) => a.action === "contacted" && a.at >= window.from && a.at <= window.to);
+  // WS-F — staff sightings in the window (physical observations; provenance "observed").
+  const sightings = (audit || []).filter((a) => a.action === "seen" && a.at >= window.from && a.at <= window.to).length;
+  let notEvaluable = 0;
   const changes: number[] = []; let improved = 0, unchanged = 0, worsened = 0;
   for (const c of contacts) {
-    const rec = recBy.get(`${c.code}:${c.group}`); if (!rec) continue;
+    const rec = recBy.get(`${c.code}:${c.group}`); if (!rec) { notEvaluable++; continue; }
     let i = -1; rec.tl.holes.forEach((h, k) => { if (h.completeAt != null && h.completeAt <= c.at) i = k; });
-    if (i < 1) continue;
+    if (i < 1) { notEvaluable++; continue; }
     const i0 = Math.max(0, i - 3), j = Math.min(rec.holes - 1, i + 3);
     const d0 = deltaAt(rec, i0), di = deltaAt(rec, i), dj = deltaAt(rec, j);
-    if (d0 == null || di == null || dj == null || i === i0 || j === i) continue;
+    if (d0 == null || di == null || dj == null || i === i0 || j === i) { notEvaluable++; continue; }
     const before = (di - d0) / (i - i0), after = (dj - di) / (j - i);
     const ch = after - before; changes.push(ch);
     if (ch <= -0.5) improved++; else if (ch >= 0.5) worsened++; else unchanged++;
@@ -145,9 +160,11 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
   }).filter((x) => x.events > 0);
   const arrivals = { score: 0, gps: 0, start: 0 };
   for (const r of recs) for (const h of r.tl.holes) if (h.durMin != null && h.arriveSrc) arrivals[h.arriveSrc]++;
+  // WS-F — "playing" is never measured: it is the time between score submissions less the estimated wait.
   const provenance: Record<string, Prov | Prov[]> = {
     holeTimes: arrivals.gps || arrivals.start ? ["score-time", "app-hole"] : "score-time",
-    roundTimes: "score-time", spacing: "score-time", waiting: "est-wait", ranger: "score-time",
+    roundTimes: arrivals.start ? ["score-time", "app-hole", "scheduled"] : ["score-time", "scheduled"], spacing: "score-time", waiting: "est-wait", playing: ["score-time", "est-wait"],
+    bottlenecks: "est-wait", ranger: sightings ? ["score-time", "observed"] : "score-time",
   };
   return {
     window: { from: window.from, to: window.to },
@@ -156,13 +173,14 @@ export function buildPaceReport(roundsIn: FieldRound[], settingsIn: PaceSettings
     provenance,
     facilities: [...new Set(recs.map((r) => r.facility))],
     holes,
-    rounds: { n: roundMins.length, medianMin: r1(median(roundMins)), p25: r1(pct(roundMins, 0.25)), p75: r1(pct(roundMins, 0.75)), targetMin18: s.targetMin18,
+    rounds: { n: roundMins.length, conf: confOf(roundMins.length, CONF_RULES.rounds[0], CONF_RULES.rounds[1]), medianMin: r1(median(roundMins)), p25: r1(pct(roundMins, 0.25)), p75: r1(pct(roundMins, 0.75)), targetMin18: s.targetMin18,
       buckets: bucket(roundMins, [0, 210, 240, 270, 300], (lo, hi) => hi == null ? `${Math.floor(lo / 60)}h ${lo % 60 || "00"}m +` : lo === 0 ? `under ${Math.floor(hi / 60)}h ${hi % 60 || "00"}m` : `${Math.floor(lo / 60)}h ${lo % 60 || "00"}m to ${Math.floor(hi / 60)}h ${hi % 60 || "00"}m`) },
-    playWait: { n: playTotals.length, medianPlayMin: r1(median(playTotals)), medianWaitMin: r1(median(waitTotals)),
+    playWait: { n: playTotals.length, conf: confOf(playTotals.length, CONF_RULES.wait[0], CONF_RULES.wait[1]), medianPlayMin: r1(median(playTotals)), medianWaitMin: r1(median(waitTotals)),
       waitBuckets: bucket(waitTotals, [0, 5, 15, 30], (lo, hi) => hi == null ? `${lo}+ min` : `${lo} to ${hi} min`) },
     bottlenecks,
-    spacing: { n: gaps.length, medianGapMin: r1(median(gaps)), p25: r1(pct(gaps, 0.25)), p75: r1(pct(gaps, 0.75)), scheduledMin: s.teeIntervalMin },
-    ranger: { contacts: contacts.length, evaluated: changes.length, improved, unchanged, worsened, medianChangePerHoleMin: r1(median(changes)) },
+    spacing: { n: gaps.length, conf: confOf(gaps.length, CONF_RULES.spacing[0], CONF_RULES.spacing[1]), medianGapMin: r1(median(gaps)), p25: r1(pct(gaps, 0.25)), p75: r1(pct(gaps, 0.75)), scheduledMin: s.teeIntervalMin },
+    ranger: { contacts: contacts.length, evaluated: changes.length, notEvaluable, sightings, conf: confOf(changes.length, CONF_RULES.ranger[0], CONF_RULES.ranger[1]), improved, unchanged, worsened, medianChangePerHoleMin: r1(median(changes)),
+      p25ChangeMin: r1(pct(changes, 0.25)), p75ChangeMin: r1(pct(changes, 0.75)) },
   };
 }
 export type PaceReport = ReturnType<typeof buildPaceReport>;
@@ -229,11 +247,11 @@ export function buildScoringStats(roundsIn: FieldRound[]) {
   }
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const holes = [...agg.values()].map((a) => a.n < MIN_CARDS
-    ? { facility: a.facility, pid: a.pid, num: a.num, nine: a.nine, par: a.par, n: a.n, suppressed: true as const, avg: null, vsPar: null, dist: null }
-    : { facility: a.facility, pid: a.pid, num: a.num, nine: a.nine, par: a.par, n: a.n, suppressed: false as const, avg: r2(a.sum / a.n), vsPar: r2(a.sum / a.n - a.par),
+    ? { facility: a.facility, pid: a.pid, num: a.num, nine: a.nine, par: a.par, n: a.n, conf: "none" as Conf, suppressed: true as const, avg: null, vsPar: null, dist: null }
+    : { facility: a.facility, pid: a.pid, num: a.num, nine: a.nine, par: a.par, n: a.n, conf: confOf(a.n, CONF_RULES.scoringHole[0], CONF_RULES.scoringHole[1]), suppressed: false as const, avg: r2(a.sum / a.n), vsPar: r2(a.sum / a.n - a.par),
         dist: { birdieOrBetter: r2(a.birdie / a.n), par: r2(a.par0 / a.n), bogey: r2(a.bogey / a.n), doublePlus: r2(a.dbl / a.n) } })
     .sort((x, y) => x.facility.localeCompare(y.facility) || (x.num - y.num) || x.pid.localeCompare(y.pid));
-  const facilities = [...fac.values()].map((f) => ({ facility: f.facility, course: f.course, cards: f.cards, layouts: [...f.layouts], bySource: f.srcs,
+  const facilities = [...fac.values()].map((f) => ({ facility: f.facility, course: f.course, cards: f.cards, conf: confOf(f.cards, CONF_RULES.scoringHole[0], CONF_RULES.scoringHole[1]), layouts: [...f.layouts], bySource: f.srcs,
     avgVsPar18: f.full.length >= MIN_CARDS ? r2(f.full.reduce((a, b) => a + b, 0) / f.full.length) : null, completeCards: f.full.length,
     hardest: holes.filter((h) => h.facility === f.facility && !h.suppressed).sort((a, b) => (b.vsPar! - a.vsPar!)).slice(0, 3).map((h) => ({ pid: h.pid, num: h.num, vsPar: h.vsPar })) }));
   return { minCards: MIN_CARDS, rule: "Individual gross scores only; team-ball cards (scramble, foursomes, team scores) and cards with fewer than half the holes are excluded.", facilities, holes };

@@ -26,6 +26,7 @@ export default function Clubhouse() {
 
   const [rounds, setRounds] = useState<any[]>([]);
   const [tvMap, setTvMap] = useState<Record<string, number>>({}); // F-D — server tracking numbers (staff "TV #")
+  const [seenMap, setSeenMap] = useState<Record<string, { hole: number; at: number }>>({}); // WS-F — staff sightings
   const [paceCfg, setPaceCfg] = useState<PaceSettings>(normPaceSettings(null)); // P5 — org pace targets
   const [greens, setGreens] = useState<Green[]>([]);
   const [holesGeo, setHolesGeo] = useState<any[]>([]);
@@ -48,7 +49,7 @@ export default function Clubhouse() {
       const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
       if (r.ok) {
         const d: any = await r.json();
-        setRounds(d.rounds || []); setTvMap(d.tv || {}); setUpdated(Date.now()); setPaceCfg(normPaceSettings(d.pace));
+        setRounds(d.rounds || []); setTvMap(d.tv || {}); setSeenMap(d.seen || {}); setUpdated(Date.now()); setPaceCfg(normPaceSettings(d.pace));
         // Derive a map center from the first event that carries coordinates; load its hole map once.
         const withCoord = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
         if (withCoord) {
@@ -117,7 +118,7 @@ export default function Clubhouse() {
   let colorI = 0;
   // F — one shared field computation (validated GPS, recorded hole times, queue-aware attribution); the
   // current hole comes from it, so a stale GPS hole is never shown as where a group is.
-  const field = computeField(rounds, paceCfg, now);
+  const field = computeField(rounds, paceCfg, now, seenMap);
   const paceBy = new Map(field.groups.map((p) => [p.key, p]));
   const views = rounds.map((rnd: any) => {
     const st = rnd.state || {};

@@ -44,9 +44,13 @@ export const BATCH_MS = 90000;
 //   est-position a position inferred from holes scored (the next hole on the route), not observed.
 //   est-wait    waiting time inferred from completion order (held up behind the group in front).
 //   scheduled   the outing's scheduled tee time (an input, not an observation).
-// Rule: nothing estimated is ever labelled gps / app-hole / score-time.
-export type Prov = "gps" | "app-hole" | "score-time" | "est-position" | "est-wait" | "scheduled" | "none";
+//   observed    WS-F: a physical observation: a staff member (ranger / marshal) saw the group on a hole and
+//               recorded it. Trusted for identity, but it ages: used as the position only for OBS_FRESH_MS.
+// Rule: nothing estimated is ever labelled gps / app-hole / score-time / observed, and score-time is never
+// called "measured" playing or waiting time (it is when a score reached the server, not when a shot was hit).
+export type Prov = "gps" | "app-hole" | "score-time" | "est-position" | "est-wait" | "scheduled" | "observed" | "none";
 export const PROV_LABEL: Record<Prov, string> = {
+  observed: "Seen on the course by staff (recorded sighting)",
   gps: "Measured GPS fix",
   "app-hole": "Hole open in the golfer's app (device-reported, with a fresh GPS fix)",
   "score-time": "Score submission times",
@@ -55,6 +59,16 @@ export const PROV_LABEL: Record<Prov, string> = {
   scheduled: "Scheduled tee time",
   none: "No data",
 };
+// WS-F — short provenance tags for staff surfaces (the full PROV_LABEL is the tag's tooltip and the legend).
+export const PROV_TAG: Record<Prov, string> = {
+  observed: "Staff sighting", gps: "GPS fix", "app-hole": "App hole", "score-time": "Score times",
+  "est-position": "Estimated", "est-wait": "Est. wait", scheduled: "Tee sheet", none: "No data",
+};
+// Legend order: strongest evidence first.
+export const PROV_ORDER: Prov[] = ["observed", "gps", "app-hole", "score-time", "scheduled", "est-position", "est-wait"];
+// A staff sighting is the group's position for this long, unless the scorecard has moved past it.
+export const OBS_FRESH_MS = 15 * 60000;
+export type Sighting = { hole: number; at: number };
 
 // Where a group's round comes from. Every live and report surface labels its rows with this.
 export type PaceSource = "outing" | "tournament" | "league" | "cup" | "everyday";
@@ -245,6 +259,7 @@ export type PaceGroupIn = {
   prog?: GroupProg | null;   // recorded progression (absent = estimate only)
   gpsNote?: string;          // why a GPS report was not used (stale / inaccurate / unknown hole)
   src?: PaceSource;          // F2 — where the round comes from (outing, tournament, league, Cup, everyday)
+  seen?: Sighting | null;    // WS-F — latest staff sighting (hole NUMBER + server time), if any
 };
 
 export type PaceStatus = "ahead" | "onpace" | "behind" | "wellbehind" | "notstarted" | "done" | "unknown";
@@ -260,7 +275,7 @@ export type PaceGroupOut = PaceGroupIn & {
   expectedMin: number | null;  // expected elapsed at the current position
   finishAt: number | null;     // projected finish (ms)
   basis: "measured" | "estimated" | null;   // measured = from recorded completion times; estimated = mid-hole assumption
-  posSource: "gps" | "score" | null;        // where the current hole came from
+  posSource: "gps" | "observed" | "score" | null; // where the current hole came from (app hole, staff sighting, holes scored)
   anchor: "actual" | "scheduled" | "first-hole" | null; // pace clock: GPS start, scheduled tee, or (no tee time) first hole's completion
   prov: { position: Prov; pace: Prov; start: Prov }; // F2 — provenance of the hole shown, the pace verdict and the pace clock
   startDelayMin: number | null;             // measured start minus scheduled tee (late start), when known
@@ -284,6 +299,8 @@ export type Bottleneck = {
   causeDeltaMin: number | null;
   confidence: Confidence;               // cause confidence: confirmed (measured) / suspected (estimated) / none
   evidence: "observed" | "estimated";   // congestion itself: positions from GPS / recorded times, or estimated
+  causeBasis?: "measured" | "estimated" | null;   // WS-F — the cause's pace basis (score times vs estimate)
+  causeSeen?: "gps" | "observed" | "score" | null; // WS-F — how the cause's position is known
   reason: "stacked" | "tight-gap";
 };
 
@@ -303,6 +320,9 @@ export function geoOf(g: PaceGroupIn, s: PaceSettings): Geo {
   return { route, nums: route.map((p) => nums[p - 1]), pids, mins: route.map((p) => mins[p - 1]), cum, holes };
 }
 
+// A sighting recorded before the group's tee window (a previous round's mark) is not about this round.
+const teeOk = (g: PaceGroupIn, at: number) => g.teeAt == null || at >= g.teeAt - 30 * 60000;
+
 export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSettings = DEFAULT_PACE) {
   const s = normPaceSettings(settings);
   const geo = new Map<string, Geo>();
@@ -320,12 +340,20 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     if (gpsIdx >= 0 && g.thru > 0 && gpsIdx < scored) { gpsIdx = -1; gpsNote = "behind-scores"; }
     else if (gpsIdx >= 0 && gpsIdx > scored + GPS_MAX_AHEAD) { gpsIdx = -1; gpsNote = "far-ahead"; }
     else if (g.gpsHole > 0 && gpsIdx < 0 && !gpsNote) gpsNote = "not-on-route";
-    const started = gpsIdx >= 0 || g.thru > 0;
+    // WS-F — a fresh staff sighting is the position when there is no usable app hole. Same plausibility rules
+    // as GPS: on the route, not behind the scorecard, not far ahead of it, not from the future.
+    let obsIdx = -1;
+    const sg = g.seen;
+    if (gpsIdx < 0 && sg && Number.isFinite(sg.at) && sg.at <= now + 5000 && now - sg.at <= OBS_FRESH_MS && (teeOk(g, sg.at))) {
+      const i = G.nums.indexOf(Number(sg.hole));
+      if (i >= 0 && !(g.thru > 0 && i < scored) && i <= scored + GPS_MAX_AHEAD) obsIdx = i;
+    }
+    const started = gpsIdx >= 0 || obsIdx >= 0 || g.thru > 0;
     if (!started) return { ...base, gpsNote, status: "notstarted" as PaceStatus };
-    const progress = gpsIdx >= 0 ? gpsIdx : scored;
+    const progress = gpsIdx >= 0 ? gpsIdx : obsIdx >= 0 ? obsIdx : scored;
     const curHole = G.nums[progress], curPid = G.pids[progress];
-    const posSource = gpsIdx >= 0 ? "gps" as const : "score" as const;
-    const pos = { ...base, gpsNote, curHole, curPid, progress, posSource, prov: { ...base.prov, position: (posSource === "gps" ? "app-hole" : "est-position") as Prov } };
+    const posSource = gpsIdx >= 0 ? "gps" as const : obsIdx >= 0 ? "observed" as const : "score" as const;
+    const pos = { ...base, gpsNote, curHole, curPid, progress, posSource, prov: { ...base.prov, position: (posSource === "gps" ? "app-hole" : posSource === "observed" ? "observed" : "est-position") as Prov } };
     // Pace clock: a measured start that is LATER than the scheduled tee (a late start) anchors pace; the
     // late start itself is reported separately so a starter delay is not charged to the group's play.
     // F2 — with no tee time at all (everyday rounds, leagues, Cup matches) the clock starts from the first
@@ -402,7 +430,12 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
   const loopGroups = active.filter((g) => g.blockedByKey && !g.rootKey);
 
   const bottlenecks: Bottleneck[] = [];
-  const observed = (g: PaceGroupOut) => g.posSource === "gps" || g.basis === "measured";
+  // Evidence for the congestion itself: each group's position is backed by something recorded (an app hole,
+  // a staff sighting or score submission times), not inferred from the mid-hole assumption.
+  const observed = (g: PaceGroupOut) => g.posSource === "gps" || g.posSource === "observed" || g.basis === "measured";
+  // WS-F — "confirmed" needs BOTH score submission times behind the pace figure AND a position seen on the
+  // course (app hole or staff sighting). Score timing alone is a likely cause, to be confirmed on course.
+  const seenOnCourse = (g: PaceGroupOut) => g.posSource === "gps" || g.posSource === "observed";
   const mkBn = (front: PaceGroupOut, members: PaceGroupOut[], rootIsFront: boolean) => {
     const ordered = [...members].sort((x, y) => (x.key === front.key ? -1 : y.key === front.key ? 1 : 0) || ((y.progress - x.progress) || ((x.teeAt ?? 0) - (y.teeAt ?? 0))));
     // Flag only meaningful congestion: enough groups stacked on one hole, or a hole-gap link behind a
@@ -416,13 +449,13 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     // Cause: only the FRONT group can be the cause (everyone behind it is held up). It must itself be
     // behind pace; a front group on pace means the field is simply full — congestion without a cause.
     const cause = rootIsFront && isBehind(front.status) ? front : null;
-    const confidence: Confidence = !cause ? "none" : (cause.basis === "measured" && observed(cause) ? "confirmed" : "suspected");
+    const confidence: Confidence = !cause ? "none" : (cause.basis === "measured" && seenOnCourse(cause) ? "confirmed" : "suspected");
     if (cause) {
       cause.isCause = true; cause.causeConfidence = confidence;
       cause.waitingBehind = Math.max(cause.waitingBehind, ordered.length - 1);
     }
     const keys = ordered.map((m) => m.key);
-    bottlenecks.push({ courseKey: front.courseKey, hole: front.curHole, pid: front.curPid, groups: keys, queue: keys, causeKey: cause?.key ?? null, causeLabel: cause?.label ?? null, causeDeltaMin: cause?.deltaMin ?? null, confidence, evidence, reason: stacked ? "stacked" : "tight-gap" });
+    bottlenecks.push({ courseKey: front.courseKey, hole: front.curHole, pid: front.curPid, groups: keys, queue: keys, causeKey: cause?.key ?? null, causeLabel: cause?.label ?? null, causeDeltaMin: cause?.deltaMin ?? null, causeBasis: cause?.basis ?? null, causeSeen: cause?.posSource ?? null, confidence, evidence, reason: stacked ? "stacked" : "tight-gap" });
   };
   for (const [rk, members] of queues) mkBn(byKey.get(rk)!, members, true);
   if (loopGroups.length >= 2) mkBn(loopGroups.slice().sort((x, y) => (x.teeAt ?? 0) - (y.teeAt ?? 0))[0], loopGroups, false);
@@ -431,6 +464,8 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
 }
 
 export type RangerMark = { at: number; by: string };
+// WS-F — a ranger's recorded sighting of a group on a hole (Organization DO `rangerSeen`, keyed code:group).
+export type RangerSeen = { hole: number; at: number; by?: string };
 export const RANGER_RECENT_MS = 30 * 60000;
 
 // Ranger "Needs attention": groups behind pace or causing a backup. Groups not yet contacted (in the last
@@ -466,8 +501,8 @@ export function bottleneckText(b: Bottleneck, name: (key: string) => string): st
   const heldTxt = held.length ? held.join(", ") : "the groups behind";
   const mins = Math.round(b.causeDeltaMin || 0);
   // F2 — "Confirmed" names its evidence: score submission times (and the app hole when GPS backed it).
-  if (b.causeKey && b.confidence === "confirmed") return `Confirmed: ${name(b.causeKey)} is ${mins} min behind with open space ahead (from score submission times${b.evidence === "observed" ? " and the hole open in the app" : ""}), holding up ${heldTxt}.`;
-  if (b.causeKey) return `Likely cause: ${name(b.causeKey)} is about ${mins} min behind with open space ahead, holding up ${heldTxt}. Estimated from ${b.evidence === "observed" ? "app-reported holes" : "holes scored"}; confirm on course.`;
+  if (b.causeKey && b.confidence === "confirmed") return `Confirmed: ${name(b.causeKey)} is ${mins} min behind with open space ahead (from score submission times and ${b.causeSeen === "observed" ? "a staff sighting" : "the hole open in the app"}), holding up ${heldTxt}.`;
+  if (b.causeKey) return `Likely cause: ${name(b.causeKey)} is about ${mins} min behind with open space ahead, holding up ${heldTxt}. ${b.causeBasis === "measured" ? "From score submission times, position not seen on course" : `Estimated from ${b.evidence === "observed" ? "app-reported holes" : "holes scored"}`}; confirm on course.`;
   return `${b.queue.length} groups queued at hole ${b.hole}${b.evidence === "estimated" ? " (estimated from holes scored)" : ""}. The front group is not behind pace, so no single group is the cause; the course is full here.`;
 }
 
@@ -496,7 +531,7 @@ export const facilityKey = (st: any, code: string) => Number.isFinite(st?.lat) &
 // a row with only a numeric `gpsHole` is trusted as already validated (unit tests / legacy callers).
 export function roundPaceInputs(
   rnd: { code: string; startsAt?: number | null; state?: any; progress?: Record<string, GroupProg> | null; src?: PaceSource; facility?: string },
-  groups: { key: string; groupId: string; label: string; thru: number; gpsHole?: number; gps?: GpsEvidence; done: boolean }[],
+  groups: { key: string; groupId: string; label: string; thru: number; gpsHole?: number; gps?: GpsEvidence; done: boolean; seen?: Sighting | null }[],
   settings: PaceSettings,
   now?: number,
 ): PaceGroupIn[] {

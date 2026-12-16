@@ -241,6 +241,16 @@ export class CupEvent implements DurableObject {
       await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
       return Response.json({ ok: true, attached: true });
     }
+    // [WS-F cup-pace] the club removed this Cup from its board (staff; Worker-internal only): drop the
+    // attachment and every stamp, but only when attached to THAT club.
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-detach-org") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      if (!att || att.orgId !== String(b?.orgId || "")) return Response.json({ ok: true, detached: false });
+      await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+      for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      return Response.json({ ok: true, detached: true });
+    }
     if (url.hostname === "do" && url.pathname.endsWith("/pace-progress") && request.method === "GET") {
       const state = await this.ctx.storage.get<any>("state");
       if (!state) return Response.json({ ok: false }, { status: 404 });

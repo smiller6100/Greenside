@@ -378,7 +378,7 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   const rp = buildPaceReport([mkR("O1", "outing", 43, "North"), mkR("L1", "league", 43.0005, "North"), mkR("O2", "outing", 44, "South")], DEFAULT_PACE, [], { from: 0, to: NOW });
   ok(rp.facilities.length === 2 && rp.holes.filter((h) => h.num === 2).length === 2 && new Set(rp.holes.filter((h) => h.num === 2).map((h) => h.facility)).size === 2, "two courses of one club: hole 2 reported once per course, never merged");
   ok(rp.coverage.bySource.map((b) => b.src).join(",") === "outing,league" && rp.events.find((e) => e.code === "L1").srcLabel === "League", "coverage and events carry their source");
-  ok(rp.provenance.waiting === "est-wait" && rp.provenance.roundTimes === "score-time", "report provenance: waiting is estimated; times are score submission times");
+  ok(rp.provenance.waiting === "est-wait" && [].concat(rp.provenance.roundTimes).includes("score-time") && !JSON.stringify(rp.provenance).includes("gps") && [].concat(rp.provenance.playing).includes("est-wait"), "report provenance: waiting is estimated; times are score submission times; playing is never measured (WS-F)");
   ok(rp.rounds.n === 6, "round time only for groups with a known start (the league round has no tee time)");
 
   // ---- scoring statistics: eligible individual cards only ----

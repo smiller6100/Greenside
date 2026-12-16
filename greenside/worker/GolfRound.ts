@@ -1352,6 +1352,16 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
       return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
     }
+    // [WS-F pace-attach] the club removed this round from its board (staff; reached only from the Worker's
+    // org-authorized pace-links route): drop the attachment and every stamp, only when attached to THAT club.
+    if (url.pathname.endsWith("/pace-detach-org") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      if (!att || att.orgId !== String(b?.orgId || "")) return Response.json({ ok: true, detached: false });
+      await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+      for (const k of (await this.ctx.storage.list({ prefix: "prog:" })).keys()) await this.ctx.storage.delete(k);
+      return Response.json({ ok: true, detached: true });
+    }
     if (url.pathname.endsWith("/pace-tag-league") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const att = await this.ctx.storage.get<any>("paceAttach");
@@ -1600,6 +1610,10 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.delete("pos:" + id);
       delete this.lastStore[id];
       const st = await this.ctx.storage.get<any>("state");
+      // [WS-F] GPS consent withdrawal also deletes the GPS-derived progression evidence (gf/gl hole-arrival
+      // stamps) of the golfer's group: those stamps are group-level and cannot be attributed to one phone, so
+      // all of them go. Score submission times (s/c) stay: they come from scoring, not from location sharing.
+      if (st && st.outing) { const gw = groupOf(st, id); if (gw) await this.progWrite(gw, (rec) => { let ch = false; for (const h of Object.values<any>(rec.h || {})) { if (h && (h.gf || h.gl)) { delete h.gf; delete h.gl; ch = true; } } return ch; }); }
       if (st && st.outing) await this.relayScoped(ws, { type: "posClear", id }, groupOf(st, id), st);
       else await this.relayVerified(ws, { type: "posClear", id }, st);
       // Consent acknowledgment: confirm to the withdrawing socket that the server has durably recorded
