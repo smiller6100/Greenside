@@ -5,7 +5,7 @@
 // This module only adds league rules on top: course handicap, flights, substitutes, weekly finish points
 // (ties split), season totals and drop-worst-N.
 import { computeStandings, strokesOn, type RoundState } from "./golf";
-import { playMatch, DEFAULT_MATCH_POINTS, type MatchPointsRule, type MatchOutcome } from "./leagueMatch";
+import { playSides, DEFAULT_MATCH_POINTS, cleanAllowance, defaultAllowance, sideA, sideB, type MatchPointsRule, type MatchOutcome, type LeagueMatchFormat, type Pairing } from "./leagueMatch";
 
 export type ScoringFormat = "net" | "gross" | "stableford" | "match";
 export const SCORING_FORMATS: { id: ScoringFormat; label: string; help: string }[] = [
@@ -44,6 +44,8 @@ export interface Season {
   flightBasis?: FlightBasis;            // absent = "fixed"
   flightOf?: Record<string, string>;    // fixed flights by handicap: memberId -> flight (managed by the League DO)
   matchPoints?: MatchPointsRule;        // format "match": points per hole won + points for winning the match
+  matchFormat?: LeagueMatchFormat;      // format "match": "singles" (absent = singles) or two-man "fourball" (better ball)
+  matchAllowance?: number;              // format "match": handicap allowance % (absent = 100 singles / 90 better ball)
   createdAt?: number;
 }
 export interface Member {
@@ -65,9 +67,11 @@ export interface EventSub { memberId: string; name: string; hcp: number | null; 
 // How a round player was associated with a league member (or substitute). Never a name alone:
 //   player-key  the submitting member proved they are that round player with the round's per-player key
 //   round-host  the submitting member holds the round's host (scorekeeper) token and declared that player as them
-//   member      the member themselves declared/confirmed the card with their league credential
+//               (only when the round player carries the member's own roster name)
+//   account     the round is a managed outing and the member's VERIFIED GS2 account owns that round player's slot
+//   member      legacy: a member confirmation recorded before confirmations required a round credential
 //   admin       the league admin assigned or confirmed it
-export type AssocMethod = "player-key" | "round-host" | "member" | "admin";
+export type AssocMethod = "player-key" | "round-host" | "account" | "member" | "admin";
 export interface ResultAssoc { method: AssocMethod; by: string; at: number; playerId: string }
 // Handicap provenance shown next to every course handicap:
 //   league      index entered by the league admin
@@ -83,13 +87,17 @@ export interface EventResult {
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
   playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
+  elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
 }
 // A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
 // or a card whose association needs the admin. Confirmed by that member (own card) or the admin.
-export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested"; proposedBy: string; proposedAt: number }
+// Reasons: teammate (filed by a playing partner), substitute, name_differs (self card whose round name differs, no
+// usable round credential), unverified (self card with the member's name but NO round credential — a name alone
+// never makes a card official), suggested (admin-filed name suggestion).
+export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified"; proposedBy: string; proposedAt: number }
 export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
 // Scoring rules frozen onto a finalized week so later season edits never silently change it.
-export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule }
+export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule; matchFormat?: LeagueMatchFormat; matchAllowance?: number }
 // Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
 // flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
 // standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
@@ -108,7 +116,7 @@ export interface LeagueEvent {
   pending?: Record<string, PendingResult>;       // memberId -> card awaiting confirmation
   audit?: AuditEntry[];                          // newest last, capped
   final?: { at: number; by: string; rules: FrozenRules; reason?: string } | null;
-  pairings?: { a: string; b: string }[];         // format "match": this week's matches
+  pairings?: Pairing[];                          // format "match": this week's matches (a2/b2 = better-ball partners)
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -141,7 +149,9 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   const flightBasis: FlightBasis = raw?.flightBasis === "weekly" ? "weekly" : "fixed";
   const mpN = (v: any, d: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : d; };
   const matchPoints: MatchPointsRule = { hole: mpN(raw?.matchPoints?.hole, DEFAULT_MATCH_POINTS.hole, 10), match: mpN(raw?.matchPoints?.match, DEFAULT_MATCH_POINTS.match, 20) };
-  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, createdAt: Number(raw?.createdAt) || Date.now() };
+  const matchFormat: LeagueMatchFormat = raw?.matchFormat === "fourball" ? "fourball" : "singles";
+  const matchAllowance = cleanAllowance(raw?.matchAllowance, matchFormat);
+  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, matchFormat, matchAllowance, createdAt: Number(raw?.createdAt) || Date.now() };
 }
 export function cleanHcp(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -352,18 +362,21 @@ export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: Leagu
 // F (integrity): the rules a week is scored by. A finalized week carries the rules it was finalized under, so a
 // later season edit (format, points, flights, substitutes) never silently rewrites it; open weeks follow the season.
 export function rulesOf(season: Season): FrozenRules {
-  return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined };
+  return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined,
+    matchFormat: season.matchFormat || "singles", matchAllowance: season.matchAllowance ?? defaultAllowance(season.matchFormat) };
 }
 export function seasonForEvent(ev: LeagueEvent, season: Season): Season {
   return ev.final?.rules ? { ...season, ...ev.final.rules, flightOf: season.flightOf } : season;
 }
 
 // Match play: this week's matches from the pairings and each side's card (a counted substitute plays for the member).
-export interface WeekMatch { a: string; b: string; outcome: MatchOutcome }
+export interface WeekMatch { a: string; b: string; a2?: string; b2?: string; outcome: MatchOutcome }
 export function eventMatches(ev: LeagueEvent, season0: Season): WeekMatch[] {
   const season = seasonForEvent(ev, season0);
   const card = (id: string) => { const r = ev.results?.[id]; if (!r || (r.isSub && !season.subsCount)) return null; return { holeNums: r.holeNums, sis: r.sis, scores: r.scores, courseHcp: r.courseHcp }; };
-  return (ev.pairings || []).map((p) => ({ a: p.a, b: p.b, outcome: playMatch(card(p.a), card(p.b), season.matchPoints || DEFAULT_MATCH_POINTS, { finalized: !!ev.finalizedAt }) }));
+  // Weeks finalized before allowances existed have no frozen allowance: they keep the 100% they were scored with.
+  const allowance = ev.final?.rules ? (ev.final.rules.matchAllowance ?? 100) : (season.matchAllowance ?? defaultAllowance(season.matchFormat));
+  return (ev.pairings || []).map((p) => ({ ...p, outcome: playSides(sideA(p).map(card), sideB(p).map(card), season.matchPoints || DEFAULT_MATCH_POINTS, { finalized: !!ev.finalizedAt, allowance }) }));
 }
 
 export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
@@ -405,14 +418,16 @@ export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Memb
 function matchBoard(ev: LeagueEvent, season: Season, byId: Record<string, { id: string; name: string; hcp: number | null }>, flights: Record<string, string>): FlightBoard[] {
   const rows: (BoardRow & { flight: string })[] = [];
   for (const m of eventMatches(ev, season)) {
-    for (const side of ["A", "B"] as const) {
-      const id = side === "A" ? m.a : m.b, opp = side === "A" ? m.b : m.a; if (!byId[id]) continue;
+    // Better ball: both partners on a side receive the side's points.
+    const slots: ["A" | "B", string, string][] = [...sideA(m).map((id) => ["A", id, sideB(m).join("+")] as ["A", string, string]), ...sideB(m).map((id) => ["B", id, sideA(m).join("+")] as ["B", string, string])];
+    for (const [side, id, oppIds] of slots) {
+      const opp = oppIds; if (!byId[id]) continue;
       const o = m.outcome; const r = ev.results?.[id];
       const counted = o.status === "final" || o.status === "forfeit";
       const pts = side === "A" ? o.pointsA : o.pointsB;
       if (!counted) continue; // unfinished matches are shown in the week's match list, not ranked
       const res = o.status === "forfeit" ? (o.winner === side ? "W/O" : "–") : o.winner === "H" ? "H" : o.winner === side ? "W" : "L";
-      rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${byId[opp]?.name || "Former member"}`,
+      rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${opp.split("+").map((x) => byId[x]?.name || "Former member").join(" & ")}`,
         pos: "", place: null, value: counted ? pts : null, display: res, gross: r?.gross ?? 0, net: r?.net ?? 0, points: counted ? pts : 0, thru: r?.thru ?? 0, holes: r?.holes ?? ev.holes, flight: flights[id] ?? "" });
     }
   }
@@ -499,9 +514,11 @@ export function lifecycleCheck(ev: LeagueEvent, op: EventOp): null | { error: st
   if (op === "event.reopen") return { error: "not_final", message: "This week isn't finalized." };
   return null;
 }
-// G: If-Match style revision check (absent ifRev = no check, for older clients and the Round screen).
-export function revCheck(ev: LeagueEvent, ifRev: unknown): null | { error: string; message: string; rev: number } {
-  if (ifRev === undefined || ifRev === null || ifRev === "") return null;
+// G: If-Match style revision check. `required` (the current Leagues client declares itself with the
+// x-league-client header) makes a missing ifRev a refusal; older clients and the Round screen's date-based submit
+// (which never had a week revision to send) keep the optional behaviour.
+export function revCheck(ev: LeagueEvent, ifRev: unknown, required = false): null | { error: string; message: string; rev: number } {
+  if (ifRev === undefined || ifRev === null || ifRev === "") return required ? { error: "rev_required", message: "Refresh the league and try again.", rev: ev.rev || 0 } : null;
   const cur = ev.rev || 0;
   return Number(ifRev) === cur ? null : { error: "stale", message: "This week changed since you opened it. Refresh and try again.", rev: cur };
 }
@@ -556,8 +573,40 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
   for (const row of Object.values(st?.scores || {}) as any[]) for (const v of Object.values(row || {})) {
     if (!(typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30)) return bad("bad_scores", "This round has an invalid score. Fix it on the scorecard first.");
   }
-  if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) return bad("score_conflict", "This round has an unresolved score conflict. Resolve it on the scorecard first.");
+  // Unresolved authoritative score conflicts, as reported by the round's own record (GolfRound `sconf`, attached by
+  // the Worker from /league-verify — never from the client).
+  if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) {
+    const c0 = Array.isArray(st.conflicts) ? st.conflicts[0] : null;
+    const who = c0 ? (st.players || []).find((p: any) => p?.id === c0.playerId)?.name : null;
+    return bad("score_conflict", `This round has an unresolved score conflict${who && c0?.hole ? ` (${who}, hole ${c0.hole})` : ""}. Resolve it on the scorecard first.`);
+  }
   return { ok: true, overridden: used };
+}
+
+// E (every path): can a card already stored on a week stay valid for the week's (new) definition? Used when the
+// admin edits an open week that already holds cards: the hole set, pars and tee are re-checked against each stored
+// card (the card keeps its own copy of them). The play date and the catalog course id can't be re-verified from a
+// stored card, so the League DO refuses to change those while the week holds cards.
+export function storedCardEligible(r: EventResult, ev: Pick<LeagueEvent, "holes" | "course">): string | null {
+  if ((r.holeNums?.length || r.holes) !== ev.holes) return `${r.playedBy}'s card has ${r.holeNums?.length || r.holes} holes`;
+  const c = ev.course;
+  if (c && c.holeNums.length) {
+    const want = [...c.holeNums].sort((a, b) => a - b).join(","), got = [...(r.holeNums || [])].sort((a, b) => a - b).join(",");
+    if (want !== got) return `${r.playedBy}'s card was played on different holes`;
+    if (c.pars && c.pars.some((p, i) => p != null && r.pars?.[(r.holeNums || []).indexOf(c.holeNums[i])] !== p)) return `${r.playedBy}'s card has different pars`;
+  }
+  if (c?.teeName && r.teeName && !r.elig?.includes("tee") && normName(c.teeName) !== normName(r.teeName)) return `${r.playedBy}'s card was played from the ${r.teeName} tees`;
+  return null;
+}
+
+// G + legacy: is a submission of `roundCode` a score CORRECTION of the member's existing official card (association
+// unchanged) rather than a new attribution? Same round and the same round player. Legacy cards (filed before
+// identities existed) carry no playerId: a re-submission corrects one only when the new association is itself
+// verified, or it is the same golfer (same card name) — never another player's scores swapped into an existing card.
+export function isCorrection(prev: EventResult | null | undefined, roundCode: string, a: { playerId: string; playedBy: string; official: boolean }): boolean {
+  if (!prev || prev.roundCode !== roundCode) return false;
+  if (prev.playerId) return prev.playerId === a.playerId;
+  return a.official || normName(prev.playedBy) === normName(a.playedBy);
 }
 
 // ---- B + C: associating round players with league members ----
@@ -567,7 +616,21 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
 // Every other card (teammates, substitutes, a self-card whose name differs with no round proof) is filed as
 // pending until that member or the admin confirms it. A player already associated with a member for this round
 // in this week is never re-associated with someone else by a later submission (verified identity wins).
-export interface RoundProof { playerId: string; method: "player-key" | "round-host" }
+export interface RoundProof { playerId: string; method: "player-key" | "round-host" | "account" }
+// Does a Worker-verified round credential make `player` this member's card? Names can only BLOCK, never grant:
+//   player-key  yes, unless the round player carries ANOTHER active member's or this week's substitute's name
+//               (a scorekeeper's device holds the keys of every player it created, so a key alone must not let it
+//               take a card that is recognisably someone else's)
+//   account     yes (the League DO has already checked the proof's account is this member's verified account)
+//   round-host  only when the round player carries this member's own roster name
+export function proofEstablishes(proof: RoundProof | null | undefined, player: { id: string; name: string }, member: Member, others: { name: string }[]): boolean {
+  if (!proof || proof.playerId !== player.id) return false;
+  const same = normName(player.name) === normName(member.name);
+  if (proof.method === "account") return true;
+  if (proof.method === "round-host") return same;
+  if (proof.method === "player-key") return same || !others.some((o) => normName(o.name) === normName(player.name));
+  return false;
+}
 export interface AssocInput {
   players: { id: string; name: string }[];
   members: Member[];               // active members only
@@ -611,11 +674,14 @@ export function associate(i: AssocInput): { assocs: Assoc[]; conflicts: { name: 
         if (p) {
           // A per-player key proves "this device is that player"; the host token proves only "I run this round",
           // so it makes the self-card official only when the names also agree.
+          // Official ONLY through a verified round credential (proofEstablishes). A matching name with no proof is
+          // filed as pending ("unverified") for the admin — a name never establishes attribution.
           const sameName = normName(p.name) === normName(m.name);
-          const proven = !!i.proof && i.proof.playerId === p.id && (i.proof.method === "player-key" || sameName);
+          const others = [...i.members.filter((x) => x.id !== m.id), ...i.subs];
+          const proven = proofEstablishes(i.proof, p, m, others);
           if (taken[p.id] && taken[p.id] !== m.id) selfError = "player_taken"; // a verified association already holds this player
           else if (subFor(m.id)) selfError = "has_substitute";
-          else push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: proven || sameName, method: proven ? i.proof!.method : "member", reason: proven || sameName ? undefined : "name_differs" });
+          else push({ playerId: p.id, memberId: m.id, isSub: false, playedBy: p.name, subId: null, official: proven, method: proven ? i.proof!.method : null, reason: proven ? undefined : sameName ? "unverified" : "name_differs" });
         } else if (!i.me.admin) selfError = byName.length > 1 ? "ambiguous_self" : "not_in_round";
       }
     }

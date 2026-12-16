@@ -2985,7 +2985,21 @@ export default {
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
-      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "" };
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "" };
+      // Round identity proof (B/C): the caller's declared round player is verified against the round's OWN credentials
+      // by GolfRound's internal /league-verify — the per-player key minted for that player, the round's host token, or
+      // (managed outings) the caller's VERIFIED account owning that player's slot. Only booleans come back, plus the
+      // round's unresolved authoritative score conflicts (E). Never trusts a client-supplied proof.
+      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[] }> => {
+        try {
+          const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pid: pid || "", sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80), acct: acctId || "" }) });
+          if (!r.ok) return { ok: false, proof: null, conflicts: [] };
+          const v: any = await r.json();
+          const proof = !pid ? null : v?.player ? { playerId: pid, method: "player-key" } : v?.account ? { playerId: pid, method: "account", accountId: acctId } : v?.host ? { playerId: pid, method: "round-host" } : null;
+          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [] };
+        } catch { return { ok: false, proof: null, conflicts: [] }; }
+      };
       const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
         return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
@@ -3012,7 +3026,19 @@ export default {
         return pass(await stub.fetch("https://do/link", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ accountId: acct.id }) }));
       }
       if (action === "confirm" && request.method === "POST") {
-        return pass(await stub.fetch("https://do/confirm", { method: "POST", headers: fwdHeaders, body: await request.text() }));
+        // C: the body is REBUILT here — a client-supplied `proof` is never forwarded. When the member accepts a card,
+        // the Worker verifies their round credential for that card's round player (sent as roundCode + playerId +
+        // playerKey, or their signed-in account) and attaches the verified proof for the League DO to check.
+        const b = await request.json<any>().catch(() => ({}));
+        let proof: any = null;
+        const rc = String(b.roundCode || "").toUpperCase(), pid = b.playerId ? String(b.playerId).slice(0, 40) : "";
+        if (b.accept !== false && /^[A-Z0-9]{3,12}$/.test(rc) && pid) {
+          const acct = await accountAuth(env, request);
+          const v = await verifyRound(rc, pid, b, acct?.id || null);
+          if (v.proof) proof = { ...v.proof, roundCode: rc };
+        }
+        return pass(await stub.fetch("https://do/confirm", { method: "POST", headers: fwdHeaders,
+          body: JSON.stringify({ eventId: b.eventId ? String(b.eventId) : "", accept: b.accept !== false, ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null, proof }) }));
       }
       if (action === "admin" && request.method === "POST") {
         return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
@@ -3026,18 +3052,15 @@ export default {
         if (rr.status === 410) return Response.json({ ok: false, error: "retired", message: "That round has been retired." }, { status: 410 });
         const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
         if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
-        // Round identity proof (B): the caller's declared player is verified against the round's own credentials —
-        // the per-player key minted for that player, or the round's host token. Only booleans come back.
         const asPlayerId = b.asPlayerId ? String(b.asPlayerId).slice(0, 40) : null;
-        let proof: { playerId: string; method: string } | null = null;
-        if (asPlayerId && (b.playerKey || b.roundToken)) {
-          try {
-            const v: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid: asPlayerId, sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80) }) })).json();
-            if (v?.player) proof = { playerId: asPlayerId, method: "player-key" }; else if (v?.host) proof = { playerId: asPlayerId, method: "round-host" };
-          } catch { /* unverified: the submission still runs, without a round proof */ }
-        }
+        const acct = asPlayerId ? await accountAuth(env, request) : null;
+        const v = await verifyRound(roundCode, asPlayerId, b, acct?.id || null);
+        // E: unresolved score conflicts come ONLY from the round's authoritative record; if it can't be read the
+        // submission is refused (fail closed) rather than filed unchecked.
+        if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
+        const proof = v.proof;
         const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
-          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
             ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
         // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league

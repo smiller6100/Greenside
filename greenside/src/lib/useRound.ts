@@ -331,7 +331,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     } catch { storageErrRef.current = true; }                     // keep the original conflict recoverable
     refreshSync();
   }, [code]);
-  const useServer = useCallback(async (entry: outbox.OutboxEntry) => { if (entry.authId !== authIdOf()) { refreshSync(); return; } await outbox.resolveConflict(entry.opId); refreshSync(); }, []);
+  // "Use theirs" also tells the round (best effort) that the stored value is accepted, so the server's unresolved-
+  // conflict record (league eligibility) clears; if offline, the record clears on the cell's next authoritative edit.
+  const useServer = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    await outbox.resolveConflict(entry.opId);
+    const s = wsRef.current; if (isReady(s)) { try { s.send(JSON.stringify({ type: "conflictAck", opId: entry.opId })); } catch { /* */ } }
+    refreshSync();
+  }, []);
   // Obligation 3 / Fix E — discard a terminally-rejected op the golfer has acknowledged cannot be saved, and
   // RESTORE the authoritative display: rebuild from the server base + remaining pending overlay so the cell
   // reverts to the server's value (the discarded optimistic value is removed, not left on screen).

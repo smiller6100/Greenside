@@ -14,8 +14,11 @@ export function saveLeagues(ls: MyLeague[]) { try { localStorage.setItem("gs:lea
 function remember(l: MyLeague) { const prev = getLeagues().find((x) => x.code === l.code); const ls = getLeagues().filter((x) => x.code !== l.code); ls.unshift({ ...prev, ...l }); saveLeagues(ls); }
 export function forgetLeague(code: string) { saveLeagues(getLeagues().filter((l) => l.code !== code)); }
 
+// `x-league-client: 2` declares this client: the server then REQUIRES the week revision (ifRev) on every week
+// change it makes, so a stale screen can never overwrite a newer change (older clients keep the optional check).
 const lhead = (l: Partial<MyLeague> | null | undefined): Record<string, string> => ({
   "content-type": "application/json",
+  "x-league-client": "2",
   ...(l?.memberToken ? { "x-league-token": l.memberToken } : {}),
   ...(l?.adminSecret ? { "x-league-admin": l.adminSecret } : {}),
 });
@@ -61,10 +64,29 @@ export async function linkAccount(l: MyLeague): Promise<boolean> {
   if (!getAccount()) return false;
   try { const r = await fetch(`/api/league/${l.code}/link`, { method: "POST", headers: { ...lhead(l), ...authHeaders() }, body: "{}" }); const d: any = await r.json().catch(() => ({})); return !!d.ok; } catch { return false; }
 }
-// A member confirms (or rejects) the card a playing partner filed for them.
-export async function confirmCard(l: MyLeague, eventId: string, accept: boolean, ifRev?: number): Promise<{ ok: boolean; message?: string; error?: string }> {
-  try { const r = await fetch(`/api/league/${l.code}/confirm`, { method: "POST", headers: lhead(l), body: JSON.stringify({ eventId, accept, ifRev, idem: idemKey() }) }); return (await r.json().catch(() => ({ ok: false }))) as any; }
+// A member confirms (or rejects) the card a playing partner filed for them. Confirming needs proof that the card's
+// round player is this golfer: the per-player key this device holds for that round player (and the host token if
+// this device ran the round), or the signed-in account on a managed outing. The server verifies it with the round.
+export async function confirmCard(l: MyLeague, eventId: string, accept: boolean, ifRev?: number, card?: { roundCode: string; playerId?: string | null }): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const proof: Record<string, string> = {};
+  if (accept && card?.roundCode && card.playerId) {
+    proof.roundCode = card.roundCode; proof.playerId = card.playerId;
+    try {
+      const sk = localStorage.getItem(`gs:sk:${card.roundCode}:${card.playerId}`); if (sk) proof.playerKey = sk;
+      const host = localStorage.getItem(`gs:admin:${card.roundCode}`); if (host) proof.roundToken = host;
+    } catch { /* */ }
+  }
+  try { const r = await fetch(`/api/league/${l.code}/confirm`, { method: "POST", headers: { ...lhead(l), ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ eventId, accept, ifRev, idem: idemKey(), ...proof }) }); return (await r.json().catch(() => ({ ok: false }))) as any; }
   catch { return { ok: false, message: "You're offline — try again." }; }
+}
+// Admin: file a round into a chosen week by its round code (same server path as every submission: authoritative
+// round state, eligibility, identity rules, audit). Unverified cards come back as pending suggestions to confirm.
+export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: ("date" | "tee")[]): Promise<any> {
+  const code = roundCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  try {
+    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...roundProof(code) }) });
+    return await r.json().catch(() => ({ ok: false, message: "Something went wrong" }));
+  } catch { return { ok: false, message: "You're offline — try again." }; }
 }
 const idemKey = () => (crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
 const deviceTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };

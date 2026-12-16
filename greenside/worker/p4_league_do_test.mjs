@@ -23,11 +23,13 @@ const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J)
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
+const HOST = {}; // round code -> host token (a round's creator device holds it)
 async function makeRound(players, rows) {
   const r = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players, course, formats: { net: true }, handicapMode: "perHole" });
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); });
   await sleep(300); try { ws.close(); } catch {}
+  HOST[r.code] = r.adminToken;
   return r.code;
 }
 const flat = (n) => Array(18).fill(n);
@@ -62,7 +64,7 @@ async function run() {
   const seasonBody = { season: { name: "Summer 2026", start: addDays(today, -30), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 1, flightMode: "bands", bands: [{ name: "A", max: 9.9 }, { name: "B", max: null }], subsCount: true } };
   ok((await post(`/api/league/${code}/admin`, { op: "season.save", ...seasonBody })).status === 403, "admin edit with no credential → 403");
   ok((await post(`/api/league/${code}/admin`, { op: "season.save", ...seasonBody }, SAM)).status === 403, "admin edit with a MEMBER token → 403 (members view, admins edit)");
-  ok((await post(`/api/league/${code}/admin`, { op: "season.save", ...seasonBody }, { "x-league-admin": c.adminSecret.slice(0, 15) + "X" })).status === 403, "admin edit with a near-miss secret → 403");
+  ok((await post(`/api/league/${code}/admin`, { op: "season.save", ...seasonBody }, { "x-league-admin": c.adminSecret.slice(0, 15) + (c.adminSecret.endsWith("X") ? "Y" : "X") })).status === 403, "admin edit with a near-miss secret → 403");
   ok((await get(`/api/league/${code}/state`, SAM)).seasons.length === 0, "denied edits changed nothing");
 
   // ---- seasons ----
@@ -118,7 +120,12 @@ async function run() {
   const r1 = await makeRound([{ id: "p1", name: "Sam Host", hcp: 30 }, { id: "p2", name: "Bo Lee", hcp: 0 }, { id: "p3", name: "Sid Sub", hcp: 0 }, { id: "p4", name: "Guest Gary", hcp: 5 }],
     [["p1", plus(flat(4), 12)], ["p2", plus(flat(4), 6)], ["p3", plus(flat(4), 10)], ["p4", flat(4)]]);
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today })).status === 403, "submit without a member credential → 403");
-  const sb1 = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today, entries: [{ name: "Sam Host", netToPar: -40 }] }, SAM);
+  // Integrity: a name alone never makes a card official — Sam submits from the device that ran the round (host token,
+  // his own roster name on the declared player).
+  const sbName = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
+  ok(sbName.ok && sbName.matched === 0 && sbName.pending.includes("Sam Host"), "a matching name with no round credential is only pending (admin confirms)");
+  await post(`/api/league/${code}/admin`, { op: "result.reject", eventId: ev1, memberId: jSam.memberId }, ADMIN);
+  const sb1 = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today, asPlayerId: "p1", roundToken: HOST[r1], entries: [{ name: "Sam Host", netToPar: -40 }] }, SAM);
   ok(sb1.ok && sb1.eventId === ev1 && sb1.matched === 1 && sb1.recorded[0] === "Sam Host" && sb1.pending.includes("Bo Lee") && sb1.pending.includes("Sid Sub"), `member submits: their OWN card is official; Bo + the sub await confirmation (${JSON.stringify(sb1)})`);
   const cAll = await post(`/api/league/${code}/admin`, { op: "result.confirm", eventId: ev1, all: true }, ADMIN);
   ok(cAll.ok && cAll.confirmed === 2, "admin confirms the two pending cards");

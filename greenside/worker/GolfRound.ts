@@ -76,7 +76,7 @@ export class GolfRound implements DurableObject {
         // shard UNRESOLVED (not an empty authoritative map), so the write path re-reads it on demand and, if
         // it still cannot be read, DEFERS the write (transient) rather than treating absent revision history
         // as "never written" — which would let a stale op win.
-        try { const map: Map<string, any> = await ctx.storage.get(keys as any) as any; if (map) for (const k of keys) this._cmResolved[k] = map.get(k) || {}; }
+        try { const map: Map<string, any> = await ctx.storage.get([...keys, "sconf"] as any) as any; if (map) { for (const k of keys) this._cmResolved[k] = map.get(k) || {}; this._sconf = map.get("sconf") || {}; } }
         catch { /* leave unresolved; cmShard will read lazily, and a genuine failure defers the write */ }
       });
     }
@@ -1373,10 +1373,20 @@ export class GolfRound implements DurableObject {
       const st = await this.ctx.storage.get<any>("state");
       if (!st || st.retired) return Response.json({ ok: false }, { status: 404, headers: { "cache-control": "no-store" } });
       const inRound = !!pid && Array.isArray(st.players) && st.players.some((p: any) => p?.id === pid);
-      let player = false, host = false;
+      let player = false, host = false, account = false;
       if (inRound && sk) { const s = await this.ctx.storage.get<string>("sk:" + pid); player = !!s && s.length === sk.length && s === sk; }
       if (inRound && token) { const a = await this.ctx.storage.get<string>("adminToken"); host = !!a && a === token; }
-      return Response.json({ ok: true, inRound, player, host }, { headers: { "cache-control": "no-store" } });
+      // Verified account association (managed outings only): `acct` is passed by the Worker ONLY after the
+      // account secret verified. True when that account owns a claimed, registered, non-revoked slot whose
+      // scoring identity is `pid`.
+      const acct = String(b?.acct || "");
+      if (inRound && acct && st.outing) {
+        try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(acct); if (slot != null) { const el = store.resumeEligibility(slot, acct); account = !!el.ok && (el as any).pid === pid; } } catch { account = false; }
+      }
+      // Unresolved authoritative score conflicts (read-only indicator; see applyOp / conflictAck).
+      const sc = this._sconf ?? await this.loadSconf();
+      const conflicts = Object.values(sc).filter((c: any) => st.players.some((p: any) => p?.id === c.pid)).map((c: any) => ({ playerId: String(c.pid), hole: Number(c.hole) }));
+      return Response.json({ ok: true, inRound, player, host, account, conflicts }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
@@ -1684,6 +1694,21 @@ export class GolfRound implements DurableObject {
       // gates by per-cell revision + authorship + sequence (so a stale offline edit can't overwrite a newer
       // acknowledged correction), persists BEFORE acknowledging (durable ack), and broadcasts.
       await this.applyOp(ws, state, data.op);
+    } else if (data.type === "conflictAck") {
+      // League integrity (E) — "Use theirs": an AUTHORIZED editor of the cell's player accepts the stored value for a
+      // conflict their op lost. Only clears the record while the cell is still at the conflicted revision.
+      const opId = typeof data.opId === "string" ? data.opId.slice(0, 200) : "";
+      if (!opId) return;
+      await this.withWriteLock(async () => {
+        const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
+        const rec = applied[opId]; if (!rec || rec.outcome !== "conflict") return;
+        const sconf = this._sconf ?? await this.loadSconf();
+        const c = sconf[rec.cellKey]; if (!c || c.rev !== rec.rev) return;
+        const st = await this.ctx.storage.get<any>("state");
+        if (!st || !this.canEditWho(await this.identLive(ws), st, String(c.pid))) return;
+        delete sconf[rec.cellKey];
+        await this.ctx.storage.put("sconf", sconf);
+      });
     } else if (data.type === "score") {
       const hole = Number(data.hole);
       const strokes = Number(data.strokes);
@@ -2210,9 +2235,20 @@ export class GolfRound implements DurableObject {
       else win = false;
 
       const curValue = this.readCell(st, kind, playerId, hole, op);
+      // League integrity (E) — the round's UNRESOLVED score conflicts, kept authoritatively in `sconf`
+      // (cellKey -> { rev, pid, hole, at }): a losing score/clear whose value differs from the stored one. Cleared
+      // when the cell is next written (any winning edit, "Keep mine" included) or when an authorized editor accepts
+      // the stored value ("Use theirs" -> conflictAck). Read only by the Worker-internal /league-verify.
+      const isScoreCell = kind === "score" || kind === "clear";
+      const sconf = isScoreCell ? (this._sconf ?? await this.loadSconf()) : null;
       if (!win) {
         applied[opId] = { outcome: "conflict", rev: meta.rev, cellKey: cellKey2, author, value: curValue, ts: Date.now() };
-        await this.commitApplied(applied);
+        const lost = kind === "clear" ? null : op.value;
+        if (sconf && (lost ?? null) !== (curValue ?? null)) {
+          sconf[cellKey2] = { rev: meta.rev, pid: playerId, hole, at: Date.now() };
+          this.pruneApplied(applied);
+          await this.ctx.storage.put({ appliedOps: applied, sconf });
+        } else await this.commitApplied(applied);
         emitConflict(cellKey2, curValue, meta.rev);
         return;
       }
@@ -2226,7 +2262,9 @@ export class GolfRound implements DurableObject {
       applied[opId] = { outcome: "applied", rev, cellKey: cellKey2, author, ts: Date.now() };
       if (this.retiredNow) return;
       this.pruneApplied(applied);
-      await this.ctx.storage.put({ state: st, appliedOps: applied, [shardKey]: shard });
+      const writes: Record<string, any> = { state: st, appliedOps: applied, [shardKey]: shard };
+      if (sconf && sconf[cellKey2]) { delete sconf[cellKey2]; writes.sconf = sconf; } // a newer authoritative write resolves it
+      await this.ctx.storage.put(writes);
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }
       this.broadcast({ type: "state", state: st });
       if ((kind === "score" || kind === "teamScore") && op.value !== null) progHit = st;
@@ -2325,6 +2363,10 @@ export class GolfRound implements DurableObject {
       .catch((e) => { delete this._cmShards[shardKey]; throw e; });
     return this._cmShards[shardKey];
   }
+  // Unresolved score conflicts (`sconf`): kept in memory once read (pre-warmed with the shards) and mutated only
+  // under the write lock, so the scoring path adds no storage await for it.
+  _sconf: Record<string, any> | null = null;
+  async loadSconf(): Promise<Record<string, any>> { if (!this._sconf) this._sconf = (await this.ctx.storage.get<Record<string, any>>("sconf")) || {}; return this._sconf; }
   cmShardSync(shardKey: string): any | undefined { return this._failShard ? undefined : this._cmResolved[shardKey]; }
   // A single-DO write mutex: serialize the read-modify-write of `state` (+ its revision shard / applied-op
   // record) so concurrent writers — e.g. 144 golfers submitting a hole at once — can never load separate
@@ -2387,7 +2429,10 @@ export class GolfRound implements DurableObject {
       state.cellMeta = state.cellMeta || {};
       delete state.cellMeta[cellKey]; state.cellMeta[cellKey] = { rev };
       this.capMirror(state);
-      await this.ctx.storage.put({ state, [shardKey]: shard });
+      const sconf = this._sconf ?? await this.loadSconf();
+      const writes: Record<string, any> = { state, [shardKey]: shard };
+      if (sconf[cellKey]) { delete sconf[cellKey]; writes.sconf = sconf; } // a newer authoritative write resolves a conflict
+      await this.ctx.storage.put(writes);
       return state;
     }
   }
