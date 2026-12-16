@@ -1,3 +1,4 @@
+import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import { useState, useEffect, useRef } from "react";
 import { NavDrawer } from "../components/NavDrawer";
 import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
@@ -680,6 +681,8 @@ export default function Home() {
             <button className="resume-edit" onClick={() => { sessionStorage.setItem("gs:editOnOpen", last.code); location.hash = `#/r/${last.code}`; }}>Edit round settings</button>
           </div>
         )}
+
+        <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 
         <div className="seg big">
           <button className={`seg-btn ${mode === "create" ? "on" : ""}`} onClick={() => { setMode("create"); setErr(""); }}>Start</button>

@@ -50,7 +50,9 @@ type CupState = {
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
   sessions: { id: string; name: string; format: string; order: number; startedAt?: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
-  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; statBy?: Record<string, Record<number, { putts?: string; fir?: string }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
+  // P0-CUP — `rev`: the match's score/stat revision counter (bumped on every accepted write; clients send the one
+  // they saw as `basis`). The authoritative per-cell {r, a, q} lives in the never-evicted key "crev:<matchId>".
+  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; rev?: number; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; statBy?: Record<string, Record<number, { putts?: string; fir?: string }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
   chat?: { id: string; name: string; by?: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
@@ -69,6 +71,15 @@ const rid = (n = 7) => { const b = crypto.getRandomValues(new Uint8Array(n)); le
 // the DO handles one socket message at a time, so the last write per field wins with no reordering. Rejections are not recorded: a replayed rejected op is simply
 // re-evaluated (and still rejected), never silently accepted.
 type OpLedger = Record<string, { ck: string; a: string; ts: number }>;
+// P0-CUP — DURABLE per-cell revision (the ledger above is bounded, so it is not permanent idempotence). Key
+// "crev:<matchId>" -> { <cellKey>: { r: match revision of the last accepted write, a: its author (verified
+// actor + device tag), q: that author's per-cell seq } } — never pruned (bounded by the match's cells). An op that
+// carries `basis` (the match revision its client saw) is accepted when it saw the cell's last write
+// (basis >= r) or is the SAME author's strictly newer edit (seq > q); otherwise it is STALE: a stale op whose value
+// equals the stored one is acknowledged (`same`), any other is refused "superseded" with the stored value, so a
+// late/out-of-order/replayed-after-eviction op can never overwrite a newer accepted write. Ops without `basis`
+// (older clients) keep the previous last-write-wins behaviour, and still advance the revision.
+type CellRev = Record<string, { r: number; a: string; q: number }>;
 const OPS_MAX = 2500;
 function pruneOps(l: OpLedger) {
   const ks = Object.keys(l); if (ks.length <= OPS_MAX) return;
@@ -876,10 +887,19 @@ export class CupEvent implements DurableObject {
         const hole = Number(data.hole);
         const participant = !!actorId && (mt.sideA.includes(actorId) || mt.sideB.includes(actorId));
         const reason = String(data.reason || "").trim().slice(0, 140);
+        // P0-CUP — a clearer refusal for a pending op whose seat was retired or whose credential was rotated (the
+        // client keeps it, recoverable). `data.seat` only picks the message; authorization is unchanged.
+        const authFail = (): string => {
+          if (isAdmin) return "not-authorized";
+          const seat = typeof data.seat === "string" ? data.seat.slice(0, 40) : "";
+          if (actorId) return state.roster.some((r) => r.id === actorId) ? "not-authorized" : "seat-retired";
+          if (data.ptoken) return seat && !state.roster.some((r) => r.id === seat) ? "seat-retired" : "credential-revoked";
+          return "not-authorized";
+        };
         let ck: string;
         if (!isStat) {
           // Only a player in this match (or the commissioner) may enter/edit its scores.
-          if (!canScore(mt)) return nack("not-authorized");
+          if (!canScore(mt)) return nack(authFail());
           const slot = String(data.slot || "");
           if (!slot) return nack("bad-slot");
           // Slot legality (the DO is the gate): team-ball formats score by side (A/B); per-player
@@ -902,7 +922,7 @@ export class CupEvent implements DurableObject {
           const group = state.statEntryMode === "group";
           const own = !!actorId && actorId === playerId;
           if (!isAdmin && !own) {
-            if (!group || !participant) return nack("not-authorized");
+            if (!group || !participant) return nack(authFail());
             const cur = mt.stats?.[playerId]?.[hole] as any;
             const has = data.key === "fir" ? cur?.fir != null : cur?.putts != null;
             const by = mt.statBy?.[playerId]?.[hole]?.[data.key as "putts" | "fir"];
@@ -929,6 +949,26 @@ export class CupEvent implements DurableObject {
         const recordOp = (writes: Record<string, unknown>) => {
           if (ops && opId) { ops[opId] = { ck, a: author, ts: Date.now() }; pruneOps(ops); writes.cupOps = ops; }
         };
+        // P0-CUP — durable per-cell revision gate (see CellRev).
+        const rk = "crev:" + mt.id;
+        const rshard = (await this.ctx.storage.get<CellRev>(rk)) || {};
+        const cmeta = rshard[ck] || { r: 0, a: "", q: -1 };
+        const hasBasis = Number.isInteger(data.basis) && data.basis >= 0 && data.basis <= 1e9;
+        const seqN = Number.isInteger(data.seq) && data.seq >= 0 && data.seq <= 1e7 ? (data.seq as number) : null;
+        const stale = hasBasis && !(data.basis >= cmeta.r || (author === cmeta.a && seqN != null && seqN > cmeta.q));
+        const bumpRev = (writes: Record<string, unknown>) => {
+          mt.rev = (mt.rev || 0) + 1;
+          rshard[ck] = { r: mt.rev, a: author, q: seqN ?? -1 };
+          writes[rk] = rshard;
+        };
+        // A stale op: equal value -> acknowledged without a write; otherwise refused with the stored value.
+        const staleOutcome = async (same: boolean, cur: unknown) => {
+          if (same) {
+            const w: Record<string, unknown> = {}; recordOp(w); if (Object.keys(w).length) await this.ctx.storage.put(w);
+            return okAck({ same: true, rev: cmeta.r });
+          }
+          if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, opId: data.opId || undefined, ok: false, reason: "superseded", cur: cur ?? null, rev: cmeta.r })); } catch { /* */ } }
+        };
 
         if (!isStat) {
           const slot = String(data.slot || "");
@@ -938,6 +978,7 @@ export class CupEvent implements DurableObject {
           if (v != null && !Number.isFinite(v)) return nack("bad-value");
           const val = v == null ? null : Math.max(1, Math.min(20, Math.round(v)));
           const prev = mt.scores[slot]?.[hole] ?? null;
+          if (stale) return staleOutcome(prev === val, prev);
           if (!mt.scores[slot]) mt.scores[slot] = new Array(n).fill(null);
           mt.scores[slot][hole] = val;
           // Audit trail: any commissioner change to a score someone else entered (not their own match),
@@ -959,10 +1000,10 @@ export class CupEvent implements DurableObject {
             for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
           }
           const writes: Record<string, unknown> = { state };
-          recordOp(writes);
+          recordOp(writes); bumpRev(writes);
           await this.ctx.storage.put(writes);
           this.broadcast({ type: "state", state });
-          okAck();
+          okAck({ rev: mt.rev });
           if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
           return;
         }
@@ -993,6 +1034,10 @@ export class CupEvent implements DurableObject {
             cell.putts = p;
           }
         }
+        if (stale) {
+          const fv = (c: any) => data.key === "fir" ? (c.fir == null ? null : c.fir === true ? "hit" : c.fwMiss ? "miss " + c.fwMiss : "miss") : (c.putts ?? null);
+          return staleOutcome(fv(before) === fv(cell), data.key === "fir" ? (before.fir == null ? null : before.fir === true ? true : before.fwMiss || false) : (before.putts ?? null));
+        }
         if (Object.keys(cell).length) mt.stats[playerId][hole] = cell; else delete mt.stats[playerId][hole];
         // Provenance (who recorded this field) — backs the group-mode rule above.
         const k = data.key as "putts" | "fir";
@@ -1010,10 +1055,10 @@ export class CupEvent implements DurableObject {
           state.audit = [...(state.audit || []), { ts: Date.now(), matchId: mt.id, slot: playerId, hole, from: fromV, to: toV, reason: reason || "Commissioner correction", key: k }].slice(-60);
         }
         const writes: Record<string, unknown> = { state };
-        recordOp(writes);
+        recordOp(writes); bumpRev(writes);
         await this.ctx.storage.put(writes);
         this.broadcast({ type: "state", state });
-        okAck();
+        okAck({ rev: mt.rev });
         return;
       }
     }

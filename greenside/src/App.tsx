@@ -17,6 +17,7 @@ import ImportRound from "./screens/ImportRound";
 import MyBag from "./components/MyBag";
 import Friends from "./screens/Friends";
 import PendingReconciler from "./components/PendingReconciler";
+import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 import ClubTv from "./screens/ClubTv";
 import PaceShare from "./screens/PaceShare";
 
@@ -88,5 +89,6 @@ export default function App() {
   // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound
   // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
   // is excluded here to avoid a duplicate connection.
-  return <>{screen}<PendingReconciler currentCode={route?.code} /></>;
+  // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
+  return <>{screen}<PendingReconciler currentCode={route?.code} /><CupOpsFlusher /></>;
 }
