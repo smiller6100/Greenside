@@ -576,9 +576,14 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
   // Unresolved authoritative score conflicts, as reported by the round's own record (GolfRound `sconf`, attached by
   // the Worker from /league-verify — never from the client).
   if (Array.isArray(st?.conflicts) ? st.conflicts.length : st?.conflicts && Object.keys(st.conflicts).length) {
-    const c0 = Array.isArray(st.conflicts) ? st.conflicts[0] : null;
-    const who = c0 ? (st.players || []).find((p: any) => p?.id === c0.playerId)?.name : null;
-    return bad("score_conflict", `This round has an unresolved score conflict${who && c0?.hole ? ` (${who}, hole ${c0.hole})` : ""}. Resolve it on the scorecard first.`);
+    // WS-LG: name every golfer and hole in conflict (per-golfer reason), not just the first.
+    const byWho = new Map<string, number[]>();
+    for (const c of Array.isArray(st.conflicts) ? st.conflicts : []) {
+      const who = (st.players || []).find((p: any) => p?.id === c?.playerId)?.name; if (!who) continue;
+      byWho.set(who, [...(byWho.get(who) || []), Number(c.hole)].filter((n) => Number.isFinite(n)).sort((x, y) => x - y));
+    }
+    const list = [...byWho].map(([n, h]) => `${n}, hole${h.length === 1 ? "" : "s"} ${h.join(", ")}`).join("; ");
+    return bad("score_conflict", `This round has an unresolved score conflict${list ? ` (${list})` : ""}. Resolve it on the scorecard first.`);
   }
   return { ok: true, overridden: used };
 }

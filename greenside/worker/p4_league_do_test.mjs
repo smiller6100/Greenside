@@ -243,8 +243,13 @@ async function run() {
   ok(reo.ok && !reo.events.find((e) => e.id === ev1).finalizedAt && boardKey(reo.computed[sid].boards[ev1]) === lockedBoard, "admin reopens the week; board unchanged");
   // Partial card: Eli's later round isn't complete and doesn't replace (admin path tests partial on last week)
   const r4 = await makeRound([{ id: "w1", name: "Eli Ray", hcp: 0 }], [["w1", [4, 4, 4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]]);
-  const sb4 = await post(`/api/league/${code}/submit`, { reason: "Committee ruling (test)", roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date"] }, ADMIN);
-  ok(sb4.ok && sb4.incomplete.includes("Eli Ray"), "an unfinished card is recorded as incomplete");
+  // WS-LG (assertion corrected): an unfinished card used to be filed silently. The league now verifies the round's
+  // authoritative card server-side and refuses it with a per-golfer reason; only an admin override ("incomplete",
+  // with a reason kept in the week's history) files it, still as incomplete.
+  const sb4no = await post(`/api/league/${code}/submit`, { reason: "Committee ruling (test)", roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date"] }, ADMIN);
+  ok(sb4no.status === 409 && sb4no.error === "card_not_ready" && /Eli Ray: no score on holes 4-18/.test(sb4no.message) && sb4no.canOverride?.includes("incomplete"), `an unfinished card is refused with the golfer's missing holes (${sb4no.message})`);
+  const sb4 = await post(`/api/league/${code}/submit`, { reason: "Committee ruling (test)", roundCode: r4, eventId: ev0, assign: { w1: "m:" + M["Eli Ray"].id }, override: ["date", "incomplete"] }, ADMIN);
+  ok(sb4.ok && sb4.incomplete.includes("Eli Ray"), "with the admin's audited override an unfinished card is recorded as incomplete");
   st = await get(`/api/league/${code}/state`, SAM);
   const b0 = st.computed[sid].boards[ev0];
   ok(b0[0].rows[0].counted === false && b0[0].rows[0].points === 0, "…and is not ranked or awarded points");

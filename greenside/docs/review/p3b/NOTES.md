@@ -1,7 +1,7 @@
 # P3b (workstream G) — tee geometry, map keys, scorecard corpus, later association, discovery
 
-Status: committed in worktree `agent-abddf4aca8c6150bc` (branch base `claude/cool-gates-flb7v7` @ 914a02f),
-final SHA reported in the hand-off. **Not pushed, not merged, not deployed.**
+Status: **merged into dev at `5f2f78f`; not deployed.** (Workstream branch `agent-abddf4aca8c6150bc`, base 914a02f; this
+file was added in `f593cbc`. Reconciled by WS-LG against git ancestry; production remains `0c42f26`.)
 
 ## 1. Tee-specific geometry association
 

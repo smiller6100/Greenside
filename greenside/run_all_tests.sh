@@ -147,6 +147,7 @@ run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
 run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
 run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
+run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
