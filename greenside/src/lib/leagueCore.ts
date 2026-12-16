@@ -49,9 +49,19 @@ export interface EventResult {
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
 }
+// Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
+// flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
+// standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
+// added or removed) never rewrite a past week. A member first recorded after the lock (e.g. added to the roster
+// between groups) is added to the snapshot at that moment. Events without a lock (scheduled-only, or results
+// recorded before locks existed) fall back to current roster values. The admin may re-lock from the current
+// roster until the event is finalized; finalizing freezes the lock for good.
+export interface LockedMember { name: string; hcp: number | null; flight: string }
+export interface EventLock { at: number; by: "auto" | "admin"; members: Record<string, LockedMember> }
 export interface LeagueEvent {
   id: string; seasonId: string; date: string; name?: string; holes: 9 | 18;
   course: EventCourse | null; subs: EventSub[]; results: Record<string, EventResult>;
+  lock?: EventLock | null; finalizedAt?: number | null;
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -190,8 +200,38 @@ export interface BoardRow {
 }
 export interface FlightBoard { flight: string; rows: BoardRow[] }
 
-export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Member[], flights: Record<string, string>): FlightBoard[] {
-  const byId: Record<string, Member> = {}; members.forEach((m) => (byId[m.id] = m));
+// ---- event locks ----
+export function lockedMember(m: Member, flights: Record<string, string>): LockedMember { return { name: m.name, hcp: m.hcp ?? null, flight: flights[m.id] ?? "" }; }
+export function takeLock(members: Member[], season: Season, by: "auto" | "admin", now = Date.now()): EventLock {
+  const flights = assignFlights(members, season); const out: Record<string, LockedMember> = {};
+  members.forEach((m) => (out[m.id] = lockedMember(m, flights)));
+  return { at: now, by, members: out };
+}
+// The member basis a week is computed from: the lock where it has an entry, the current roster otherwise.
+// Names follow the current roster (identity, not scoring); a member removed after the lock keeps the locked name
+// so the week still shows them. A locked flight is honoured while the season still offers that flight — changing
+// the season's flight STRUCTURE (mode or flight names) is a rules edit that re-flights every week.
+export function eventBasis(ev: LeagueEvent, season: Season, members: Member[], flights: Record<string, string>): { byId: Record<string, { id: string; name: string; hcp: number | null }>; flights: Record<string, string> } {
+  const byId: Record<string, { id: string; name: string; hcp: number | null }> = {}; const fl: Record<string, string> = {};
+  members.forEach((m) => { byId[m.id] = { id: m.id, name: m.name, hcp: m.hcp ?? null }; fl[m.id] = flights[m.id] ?? ""; });
+  const valid = new Set(flightOrder(season));
+  for (const [id, lm] of Object.entries(ev.lock?.members || {})) {
+    byId[id] = { id, name: byId[id]?.name ?? lm.name, hcp: lm.hcp };
+    if (valid.has(lm.flight)) fl[id] = lm.flight; else if (!(id in fl)) fl[id] = flightOrder(season)[flightOrder(season).length - 1];
+  }
+  return { byId, flights: fl };
+}
+// Re-score a stored result against a different handicap index (admin re-lock), from its stored per-hole card —
+// through the same golf.ts path as a fresh submission.
+export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: LeagueEvent): EventResult | null {
+  const course = r.holeNums.map((num, i) => ({ num, par: r.pars[i], si: r.sis[i], yards: r.yards[i] ?? undefined }));
+  const sc: Record<number, number> = {}; r.holeNums.forEach((n, i) => { if (typeof r.scores[i] === "number") sc[n] = r.scores[i] as number; });
+  const st = { code: r.roundCode, name: "", formats: { net: true }, handicapMode: "perHole", players: [{ id: "x", name: r.playedBy, hcp: r.courseHcp }], course, scores: { x: sc }, createdAt: 0, courseName: r.courseName, teeName: r.teeName } as any;
+  return resultFromRound(st, "x", { memberId: r.memberId, playedBy: r.playedBy, isSub: r.isSub, hcpIndex, eventHoles: ev.holes, event: ev, now: r.submittedAt, submittedBy: r.submittedBy });
+}
+
+export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
+  const { byId, flights } = eventBasis(ev, season, members, currentFlights);
   const groups: Record<string, EventResult[]> = {};
   Object.values(ev.results || {}).forEach((r) => {
     if (!byId[r.memberId]) return;               // removed member

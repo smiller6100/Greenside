@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
@@ -227,7 +227,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })}
             onDelete={async () => { if (!confirm(`Delete the ${fmtDay(ev.date)} event and its results?`)) return; const e = await act("event.delete", { eventId: ev.id }); if (!e) setEventId(null); else alert(e); }}
-            onRemoveResult={async (mid) => { if (!confirm(`Remove ${nameOf(mid)}'s result for this week?`)) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid }); if (e) alert(e); }} />
+            onRemoveResult={async (mid) => { if (!confirm(`Remove ${nameOf(mid)}'s result for this week?`)) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid }); if (e) alert(e); }}
+            onRelock={async () => { if (!confirm("Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored.")) return; const e = await act("event.relock", { eventId: ev.id }); if (e) alert(e); }}
+            onFinalize={async (fin) => { if (fin && !confirm("Finalize this week? Its handicaps and flights stay locked and only the admin can file results.")) return; const e = await act(fin ? "event.finalize" : "event.reopen", { eventId: ev.id }); if (e) alert(e); }} />
         ) : (
           <>
             {seasonBar}
@@ -309,7 +311,7 @@ function SchedulePanel({ events, comp, admin, onOpen, onAdd }: { events: LeagueE
         {events.map((e) => {
           const n = Object.keys(e.results || {}).length;
           const winner = (comp?.boards?.[e.id] || []).map((b: any) => b.rows.find((r: any) => r.place === 1)).filter(Boolean);
-          const status = n ? `${n} result${n === 1 ? "" : "s"}` : e.date === today ? "Today" : e.date < today ? "No results" : "Upcoming";
+          const status = e.finalizedAt ? "Final" : n ? `${n} result${n === 1 ? "" : "s"}` : e.date === today ? "Today" : e.date < today ? "No results" : "Upcoming";
           return (
             <button key={e.id} className="lgx-ev" onClick={() => onOpen(e.id)}>
               <span className="lgx-ev-date"><b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { day: "numeric" })}</b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { month: "short" })}</span>
@@ -348,14 +350,15 @@ function RosterPanel({ members, season, comp, admin, meId, onEdit, onAdd }: { me
         );
       })}
       {admin && <button className="lgx-btn" onClick={onAdd}><UserPlus size={15} /> Add members</button>}
-      <p className="lgx-note">Index "GS2" is the golfer's GS2 handicap index when they joined; "League" is set by the admin. {showFlight && season!.flightMode === "bands" ? "Flights follow each member's index." : ""}</p>
+      <p className="lgx-note">Index "GS2" is the golfer's GS2 handicap index when they joined; "League" is set by the admin. {showFlight && season!.flightMode === "bands" ? "Flights follow each member's index." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>
     </section>
   );
 }
 
-function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onDelete, onRemoveResult }: {
+function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onDelete, onRemoveResult, onRelock, onFinalize }: {
   ev: LeagueEvent; season: Season; comp: any; admin: boolean; meId: string | null; nameOf: (id: string) => string;
   onEdit: () => void; onSubs: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
+  onRelock: () => void; onFinalize: (finalize: boolean) => void;
 }) {
   const [openCard, setOpenCard] = useState<string | null>(null);
   const boards = comp?.boards?.[ev.id] || [];
@@ -367,10 +370,15 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onD
         {ev.name && <div className="lgx-ev-meta">{fmtDay(ev.date, true)}</div>}
         <div className="lgx-ev-meta"><MapPin size={13} /> {ev.course ? `${ev.course.name}${ev.course.teeName ? ` · ${ev.course.teeName} tees` : ""}` : "Course to be set"} · {ev.holes} holes</div>
         {ev.subs.length > 0 && <div className="lgx-subs">{ev.subs.map((s) => <span key={s.memberId} className="lgx-subchip">{s.name} subs for {nameOf(s.memberId)}</span>)}</div>}
+        {ev.lock && (
+          <div className="lgx-lock" data-final={ev.finalizedAt ? "1" : "0"}><Lock size={13} /> {ev.finalizedAt ? "Final" : "Locked"} — handicaps and flights as of {new Date(ev.lock.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+        )}
         {admin && (
           <div className="lgx-adminrow">
             <button className="lgx-btn sm" onClick={onEdit}>Edit event</button>
             <button className="lgx-btn sm" onClick={onSubs}>Substitutes</button>
+            {(ev.lock || Object.keys(ev.results || {}).length > 0) && !ev.finalizedAt && <button className="lgx-btn sm" onClick={onRelock}>Re-lock from current roster</button>}
+            {(ev.lock || Object.keys(ev.results || {}).length > 0) && <button className="lgx-btn sm" onClick={() => onFinalize(!ev.finalizedAt)}>{ev.finalizedAt ? "Reopen week" : "Finalize week"}</button>}
             <button className="lgx-btn sm danger" onClick={onDelete} aria-label="Delete event"><Trash2 size={14} /></button>
           </div>
         )}

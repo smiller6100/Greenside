@@ -2,7 +2,9 @@
 // rounds scored over the real socket protocol). Covers: create/join/info, member tokens, admin-only edits with
 // permission DENIAL (no credential, member credential, wrong secret), seasons/events/roster/flights/subs
 // validation, authoritative round submission (scores read from the GolfRound, never the client), event
-// matching by date, re-submission rules, weekly + season standings, test/prod isolation, and the
+// matching by date, re-submission rules, submission restricted to golfers IN the round (or the admin),
+// per-event locks (snapshot at first result, roster edits leave the week unchanged, re-lock, finalize/reopen),
+// weekly + season standings, test/prod isolation, and the
 // legacy /standings shape. Run: node worker/p4_league_do_test.mjs (after building worker_bundle.mjs)
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
@@ -139,6 +141,69 @@ async function run() {
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: addDays(today, 3) }, SAM)).error === "no_event", "no event on that date → no_event");
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: addDays(today, -7) }, SAM)).error === "date_mismatch", "a round can't fill a different week's event");
   ok((await post(`/api/league/${code}/submit`, { roundCode: "ZZZZ", localDate: today }, SAM)).status === 404, "unknown round → 404");
+
+  // ---- submission restricted to golfers IN the round (or the admin) ----
+  const nip = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, SAM);
+  ok(nip.status === 403 && nip.error === "not_in_round" && nip.message === "Only a golfer in this round or a league admin can submit it.", `a member who is NOT a player in the round → 403 with a clear message (${JSON.stringify(nip)})`);
+  const nipB = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, { "x-league-token": jBo.memberToken });
+  ok(nipB.status === 403 && nipB.error === "not_in_round", "…the same for any other non-player member");
+  const okP = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, { "x-league-token": jBo.memberToken });
+  ok(okP.ok && okP.matched === 3, "a member who IS a player in the round may submit it");
+  const okA = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, ADMIN);
+  ok(okA.ok && okA.matched === 2, "the league admin may submit a round they did not play in");
+  // The player check reads the round's OWN players (server-side) — a forged roundState is never accepted from the client.
+  const forged = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today, roundState: { players: [{ id: "x", name: "Sam Host" }] } }, SAM);
+  ok(forged.status === 403, "client-supplied round state is ignored (player check uses the authoritative round)");
+
+  // ---- per-event lock: handicap index + flight snapshotted when results are recorded ----
+  st = await get(`/api/league/${code}/state`, ADMIN);
+  let evL = st.events.find((e) => e.id === ev1);
+  ok(evL.lock && evL.lock.by === "auto" && evL.lock.members[jSam.memberId].hcp === 10.2 && evL.lock.members[jSam.memberId].flight === "B" && !evL.finalizedAt, "first recorded result locks the week (Sam: index 10.2, flight B)");
+  ok(!st.events.find((e) => e.id === ev0).lock, "a week with no results recorded is not locked");
+  const boardKey = (bs) => JSON.stringify(bs.map((b) => [b.flight, b.rows.map((r) => [r.memberId, r.pos, r.display, r.points])]));
+  const lockedBoard = boardKey(st.computed[sid].boards[ev1]);
+  const lockedSeason = JSON.stringify(st.computed[sid].standings.flights.flatMap((f) => f.rows.map((r) => [r.memberId, r.perEvent.find((p) => p.eventId === ev1)?.points])).sort());
+  // Roster edit AFTER the week: Sam's index drops to 2.0 (flight A, course handicap 2).
+  const ed = await post(`/api/league/${code}/admin`, { op: "member.save", member: { id: jSam.memberId, name: "Sam Host", hcp: 2 } }, ADMIN);
+  ok(ed.ok && ed.computed[sid].flights[jSam.memberId] === "A", "roster edit: Sam is now flight A on the current roster");
+  ok(boardKey(ed.computed[sid].boards[ev1]) === lockedBoard, "…but that week's leaderboard is unchanged (locked flight + handicap)");
+  ok(JSON.stringify(ed.computed[sid].standings.flights.flatMap((f) => f.rows.map((r) => [r.memberId, r.perEvent.find((p) => p.eventId === ev1)?.points])).sort()) === lockedSeason, "…and so is its contribution to the season standings");
+  // A re-submission of the same round after the edit still scores off the locked index.
+  await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
+  st = await get(`/api/league/${code}/state`, ADMIN);
+  ok(st.events.find((e) => e.id === ev1).results[jSam.memberId].courseHcp === 10 && boardKey(st.computed[sid].boards[ev1]) === lockedBoard, "re-submitting after the edit uses the LOCKED index (course handicap 10, not 2)");
+  // A member added after the lock is snapshotted when their own result is first recorded.
+  const fay = await post(`/api/league/${code}/admin`, { op: "member.save", member: { name: "Fay Late", hcp: 3 } }, ADMIN);
+  const fayId = fay.members.find((m) => m.name === "Fay Late").id;
+  const rF = await makeRound([{ id: "f1", name: "Fay Late", hcp: 0 }], [["f1", plus(flat(4), 30)]]);
+  await post(`/api/league/${code}/submit`, { roundCode: rF, localDate: today }, ADMIN);
+  st = await get(`/api/league/${code}/state`, ADMIN);
+  evL = st.events.find((e) => e.id === ev1);
+  ok(evL.lock.members[fayId]?.hcp === 3 && evL.lock.members[jSam.memberId].hcp === 10.2, "a member added after the lock joins the snapshot at their first result; existing entries untouched");
+  await post(`/api/league/${code}/admin`, { op: "result.remove", eventId: ev1, memberId: fayId }, ADMIN);
+  await post(`/api/league/${code}/admin`, { op: "member.remove", memberId: fayId }, ADMIN);
+  // Admin re-lock from the current roster (not finalized): Sam moves to flight A with course handicap 2.
+  ok((await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, SAM)).status === 403, "member cannot re-lock");
+  const rl = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  const rlSam = rl.events.find((e) => e.id === ev1).results[jSam.memberId];
+  ok(rl.ok && rl.events.find((e) => e.id === ev1).lock.by === "admin" && rlSam.courseHcp === 2 && rlSam.toParNet === 10 && rlSam.gross === 84, `re-lock re-scores the week from the current roster (CH 2, net +10, gross kept 84)`);
+  ok(rl.computed[sid].boards[ev1].find((b) => b.flight === "A").rows.some((r) => r.memberId === jSam.memberId), "…and Sam now plays that week in flight A");
+  // Restore Sam and re-lock back to the original snapshot.
+  await post(`/api/league/${code}/admin`, { op: "member.save", member: { id: jSam.memberId, name: "Sam Host", hcp: 10.2 } }, ADMIN);
+  const rl2 = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  ok(boardKey(rl2.computed[sid].boards[ev1]) === lockedBoard, "re-lock after restoring the roster reproduces the original week exactly");
+  // Finalize: lock frozen; member submissions refused; re-lock refused; admin can reopen.
+  ok((await post(`/api/league/${code}/admin`, { op: "event.finalize", eventId: ev1 }, SAM)).status === 403, "member cannot finalize");
+  const fin = await post(`/api/league/${code}/admin`, { op: "event.finalize", eventId: ev1 }, ADMIN);
+  ok(fin.ok && fin.events.find((e) => e.id === ev1).finalizedAt > 0, "admin finalizes the week");
+  const relFin = await post(`/api/league/${code}/admin`, { op: "event.relock", eventId: ev1 }, ADMIN);
+  ok(!relFin.ok && relFin.status === 400 && /finalized/.test(relFin.error), "re-lock is refused once the week is finalized");
+  const subFin = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, SAM);
+  ok(subFin.status === 409 && subFin.error === "finalized", "a member can't submit to a finalized week");
+  const edFin = await post(`/api/league/${code}/admin`, { op: "event.save", event: { id: ev1, seasonId: sid, date: today, holes: 18, course: pick, name: "Week 3" } }, ADMIN);
+  ok(edFin.events.find((e) => e.id === ev1).finalizedAt && edFin.events.find((e) => e.id === ev1).lock, "editing the event keeps its lock + finalized state");
+  const reo = await post(`/api/league/${code}/admin`, { op: "event.reopen", eventId: ev1 }, ADMIN);
+  ok(reo.ok && !reo.events.find((e) => e.id === ev1).finalizedAt && boardKey(reo.computed[sid].boards[ev1]) === lockedBoard, "admin reopens the week; board unchanged");
   // Partial card: Eli's later round isn't complete and doesn't replace (admin path tests partial on last week)
   const r4 = await makeRound([{ id: "w1", name: "Eli Ray", hcp: 0 }], [["w1", [4, 4, 4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]]]);
   const sb4 = await post(`/api/league/${code}/submit`, { roundCode: r4, eventId: ev0 }, ADMIN);
