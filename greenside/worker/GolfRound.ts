@@ -6,6 +6,7 @@ import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending } from "./roundSync.ts"; // WS-LG
+import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -64,6 +65,8 @@ export class GolfRound implements DurableObject {
   // ALREADY-RUNNING WebSocket mutation (suspended at an await since before the retired flag was persisted)
   // aborts at its write instead of clobbering retirement with a stale state copy.
   _pruneCapTest = 0; // D04 test seam (TEST_MODE only): overrides the 1000-op dedup cap; 0 = default
+  // WS-DELTA — versioned, coalesced state broadcasts (delta frames for capable clients, full state for legacy).
+  delta = new RoundBroadcaster({ getWebSockets: (t?: string) => this.ctx.getWebSockets(t), getTags: (ws: WebSocket) => (this.ctx as any).getTags(ws) }, () => this.retiredNow);
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -1289,13 +1292,14 @@ export class GolfRound implements DurableObject {
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
-      this.ctx.acceptWebSocket(server); // hibernatable: no idle compute cost
+      if (!(state as any).retired) this.delta.resync(state); // WS-DELTA — existing delta clients reach `state` first
+      this.ctx.acceptWebSocket(server, RoundBroadcaster.tagsFor(request)); // hibernatable: no idle compute cost; WS-DELTA capability tag
       // A.2f-F1 — a RETIRED (reset) sandbox outing accepts no scoring/GPS. A reconnecting device is told the
       // outing is retired and NO state (scores/roster) is served through the old link. The socket is left
       // accepted but inert — webSocketMessage ignores every message on a retired outing — so the `retired`
       // notice is reliably delivered (an immediate close would race the frame out) and the client disconnects.
       if ((state as any).retired) { try { server.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return new Response(null, { status: 101, webSocket: client }); }
-      server.send(JSON.stringify({ type: "state", state }));
+      this.delta.sendInitial(server, state); // WS-DELTA — versioned snapshot (delta client) or the old full state (legacy)
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -1449,6 +1453,8 @@ export class GolfRound implements DurableObject {
     // self-join (addPlayer), coordinator claim, score/clear/stat, GPS pos/share — all ignored. This is the
     // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
     if ((await this.ctx.storage.get<any>("state"))?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; }
+    // WS-DELTA — capability hello and snapshot requests (read-only; no scoring path involved).
+    if ((data.type === "hello" || data.type === "snapshot") && await this.delta.onMessage(ws, data, () => this.ctx.storage.get<any>("state"))) return;
 
     // D04 — test-only seam: force the dedup-record cap small so a replay AFTER actual eviction can be
     // exercised deterministically (production never sets TEST_MODE, so this is inert there).
@@ -2050,6 +2056,7 @@ export class GolfRound implements DurableObject {
   }
 
   broadcast(obj: any) {
+    if (obj && obj.type === "state" && obj.state) { this.delta.state(obj.state); return; } // WS-DELTA
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(msg); } catch { /* dropped socket */ }
