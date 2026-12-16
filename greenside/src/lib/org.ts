@@ -14,6 +14,7 @@ export type OrgView = {
   role: OrgRole;
   pace?: any;                                            // P5 — org pace targets (normalized server-side)
   ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
+  tvDisplay?: { enabled: boolean; at?: number };         // F-D — public clubhouse display link state (never the key)
 };
 
 // Platform-owner only (server-enforced): provision/open the permanent GSS Test Golf Club sandbox.
@@ -87,5 +88,25 @@ export async function markRanger(orgId: string, code: string, group: string, act
 // P5 — org pace targets (manageEvents). Server clamps with the shared normalizer in src/lib/pace.ts.
 export async function savePaceSettings(orgId: string, pace: any): Promise<{ ok: boolean; pace?: any; error?: string }> {
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/pace-settings`, { method: "POST", headers: hj(), body: JSON.stringify(pace) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
+// F-D — the public clubhouse TV payload (minimal by construction, built server-side). Staff preview passes
+// their account headers; a clubhouse display passes its display key instead.
+export async function fetchTv(orgId: string, key?: string): Promise<{ ok: boolean; data?: any; status?: number }> {
+  try {
+    const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tv`, { headers: key ? { "x-tv-key": key } : authHeaders(), cache: "no-store" });
+    const d: any = await r.json().catch(() => ({}));
+    return { ok: !!d.ok, data: d.ok ? d : undefined, status: r.status };
+  } catch { return { ok: false }; }
+}
+// F-D — create/rotate (returns the key ONCE) or disable the display link (runBoard).
+export async function setTvKey(orgId: string, action: "create" | "disable"): Promise<{ ok: boolean; key?: string; error?: string; status?: number }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tv-key`, { method: "POST", headers: hj(), body: JSON.stringify({ action }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// F-E — historical pace report.
+export async function fetchPaceReport(orgId: string, days: number): Promise<{ ok: boolean; report?: any; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/reports?days=${days}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }

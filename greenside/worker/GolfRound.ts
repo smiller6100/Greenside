@@ -466,7 +466,7 @@ export class GolfRound implements DurableObject {
         await this.ctx.storage.put("state", state);
         store.disableSignup();                                  // (2) registration containment
         store.purgeAll();
-        for (const prefix of ["sk:", "pos:", "share:"]) {       // (3) revoke credentials + clear GPS/consent
+        for (const prefix of ["sk:", "pos:", "share:", "prog:"]) { // (3) revoke credentials + clear GPS/consent/progression
           const keys = await this.ctx.storage.list({ prefix });
           for (const k of keys.keys()) await this.ctx.storage.delete(k);
         }
@@ -1285,6 +1285,17 @@ export class GolfRound implements DurableObject {
       return Response.json({ positions: out });
     }
 
+    // F-A — recorded pace progression per playing group (server receipt times only), read only by the
+    // Worker's org-gated board / reports / public TV routes (the public round route never forwards this
+    // path). Contains group ids + hole timestamps — no names, scores or coordinates.
+    if (url.pathname.endsWith("/progress") && request.method === "GET") {
+      if ((await this.ctx.storage.get<any>("state"))?.retired) return Response.json({ ok: false, error: "retired", groups: {} }, { status: 410 });
+      const map = await this.ctx.storage.list<any>({ prefix: "prog:" });
+      const groups: Record<string, any> = {};
+      for (const [k, v] of map) groups[k.slice(5)] = v;
+      return Response.json({ ok: true, groups });
+    }
+
     // Sponsor logos — kept out of the broadcast state (they'd bloat every sync). Read publicly,
     // set by the outing admin with the round's admin token.
     if (url.pathname.endsWith("/getsponsors")) {
@@ -1332,6 +1343,13 @@ export class GolfRound implements DurableObject {
     if (data.type === "__test_prune_cap" && (this.env as any).TEST_MODE === "1") { this._pruneCapTest = Math.max(1, Number(data.n) || 1000); return; }
     // Fix C test seam — force the revision shard to be unreadable, to exercise the fail-safe (transient) path.
     if (data.type === "__test_fail_shard" && (this.env as any).TEST_MODE === "1") { this._failShard = !!data.on; return; }
+    // F-E test seam — seed recorded progression with historical timestamps (reports need real hole times that a
+    // test cannot wait for). TEST_MODE only; production never binds it.
+    if (data.type === "__test_prog" && (this.env as any).TEST_MODE === "1") {
+      for (const [g, rec] of Object.entries<any>(data.groups || {})) await this.ctx.storage.put("prog:" + String(g).slice(0, 24), rec);
+      try { ws.send(JSON.stringify({ type: "__test_prog_ok" })); } catch { /* */ }
+      return;
+    }
 
     // Identity: a connection declares which player it is, and whether it holds the round's admin
     // token (coordinator). Stored on the socket so it survives hibernation. The scoping below uses
@@ -1434,6 +1452,9 @@ export class GolfRound implements DurableObject {
       } else {
         if (this.clearedAt[id] && now - this.clearedAt[id] < POS_CLEAR_GUARD_MS) return;
       }
+      // F-B — optional fix age (ms, measured on the sending device's own clock: now - fix time). A fix that
+      // is stale or from the future is not a current position: it is neither stored nor relayed.
+      if (data.age !== undefined && data.age !== null) { const ageN = Number(data.age); if (!isFinite(ageN) || ageN < -5000 || ageN > 60000) return; }
       const accN = Number(data.acc);
       const acc = isFinite(accN) && accN >= 0 && accN <= 10000 ? accN : undefined; // F1 — accuracy range
       const hole = Number.isInteger(data.hole) && data.hole >= 1 && data.hole <= 27 ? Number(data.hole) : undefined;
@@ -1444,6 +1465,12 @@ export class GolfRound implements DurableObject {
         this.lastStore[id] = now;
         this.ctx.storage.put("pos:" + id, { lat, lng, ts: now, hole, acc }).catch(() => {});
         this.ensurePosAlarm().catch(() => {});
+        // F-A/F-B — progression evidence: only an outing, only an accurate fix (<= 50 m), only a hole number
+        // that exists in this round's layout.
+        const grp = groupOf(stRoster, id);
+        if (stRoster.outing && grp && hole && acc !== undefined && acc <= 50 && Array.isArray(stRoster.course) && stRoster.course.some((h: any, i: number) => (Number(h?.num) || i + 1) === hole)) {
+          this.progWrite(grp, (rec) => { const h = (rec.h[String(hole)] ||= {}); if (!h.gf) h.gf = now; h.gl = now; if (!rec.first) rec.first = now; return true; });
+        }
       }
       const msg = { type: "pos", id, lat, lng, acc, hole, ts: now };
       // F3 — precise GPS reaches authorized participants only: an outing's own group (+coordinator),
@@ -1582,6 +1609,7 @@ export class GolfRound implements DurableObject {
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
       const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
+      if (s1) await this.progScore(s1, String(data.playerId), hole);
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
@@ -2047,6 +2075,7 @@ export class GolfRound implements DurableObject {
       : `score:${playerId}:${hole}`;
 
     const cellKey2 = cellKey;
+    let progHit: any = null; // F-A — progression stamp, recorded after the scoring write lock is released
     await this.withWriteLock(async () => {
       const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
@@ -2100,6 +2129,56 @@ export class GolfRound implements DurableObject {
       await this.ctx.storage.put({ state: st, appliedOps: applied, [shardKey]: shard });
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }
       this.broadcast({ type: "state", state: st });
+      if ((kind === "score" || kind === "teamScore") && op.value !== null) progHit = st;
+    });
+    if (progHit) {
+      if (kind === "teamScore") await this.progGroupDone(progHit, String(op.group || ""), hole);
+      else await this.progScore(progHit, playerId, hole);
+    }
+  }
+
+  // ---- F-A: authoritative pace progression (per playing group, `prog:<group>`) ----
+  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS. A hole's first score
+  // stamps `s`; the moment every CURRENT member of the group holds a score for it stamps `c` (complete).
+  // Consented, accurate GPS reports stamp `gf`/`gl` (first/last seen on that hole). First stamps are never
+  // overwritten, so a later correction cannot rewrite timing history. Serialized on its own small chain so it
+  // never widens the scoring write lock.
+  _plock: Promise<any> = Promise.resolve();
+  progWrite(group: string, fn: (rec: any) => boolean): Promise<void> {
+    if (!group || group.length > 24) return Promise.resolve();
+    const run = this._plock.then(async () => {
+      if (this.retiredNow) return;
+      const k = "prog:" + group;
+      const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+      if (!rec.h || typeof rec.h !== "object") rec.h = {};
+      if (fn(rec)) { rec.upd = Date.now(); await this.ctx.storage.put(k, rec); }
+    }).catch(() => {});
+    this._plock = run;
+    return run;
+  }
+  async progScore(st: any, playerId: string, hole: number): Promise<void> {
+    if (!st || !st.outing) return;
+    const g = groupOf(st, playerId); if (!g) return;
+    const members = (st.players || []).filter((p: any) => p.group != null && String(p.group) === g);
+    const complete = members.length > 0 && members.every((m: any) => st.scores?.[m.id]?.[hole] != null);
+    const now = Date.now();
+    await this.progWrite(g, (rec) => {
+      const h = (rec.h[String(hole)] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (complete && !h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      return ch;
+    });
+  }
+  async progGroupDone(st: any, group: string, hole: number): Promise<void> {
+    if (!st || !st.outing || !group) return;
+    const now = Date.now();
+    await this.progWrite(group, (rec) => {
+      const h = (rec.h[String(hole)] ||= {}); let ch = false;
+      if (!h.s) { h.s = now; ch = true; }
+      if (!h.c) { h.c = now; ch = true; }
+      if (!rec.first) { rec.first = now; ch = true; }
+      return ch;
     });
   }
 

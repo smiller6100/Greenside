@@ -1,21 +1,38 @@
 // P5 — live course intelligence: pace of play, group spacing and bottleneck detection.
 //
 // PURE module (no React, no fetch, no Date.now() inside the math — `now` is always passed in) so the same
-// logic serves the staff Live Course view, the ranger list, the clubhouse pace board and the worker's
-// settings validation, and is unit-tested directly (worker/p5_pace_test.mjs). It never scores anything: it
-// consumes the hole a group is on (live GPS) or how many holes it has scored (the shared computeStandings
-// `thru`), plus the outing's scheduled start. Unknown is never zero — a group with no usable start time
-// reports status "unknown", never "on pace".
+// logic serves the staff Live Course view, the ranger list, the clubhouse pace board, the public TV endpoint,
+// historical reports and the worker's settings validation, and is unit-tested directly
+// (worker/p5_pace_test.mjs, worker/p5_intel_test.mjs). It never scores anything: it consumes the hole a group
+// is on (validated live GPS), how many holes it has scored, the outing's scheduled start, and — when the
+// server has recorded them — authoritative per-hole progression timestamps (GolfRound `prog:<group>`).
+// Unknown is never zero — a group with no usable start time reports status "unknown", never "on pace".
+//
+// Hole identity (F-B): a round's holes are an ordered layout. Scores and GPS reports are keyed by the hole's
+// NUMBER (`course[i].num`, e.g. 10..18 for a back-nine round); pace math walks POSITIONS (1..N, play order);
+// cross-event spacing compares PHYSICAL hole ids (`<nine>:<pos in nine>` for named nines, else `#<num>`), so
+// two 27-hole combinations that share a nine are spaced against each other on that nine and never confused
+// on the nines they do not share.
 
 export type PaceSettings = {
   targetMin18: number;    // expected minutes for 18 holes (par-weighted per hole); 9 holes = half
   behindMin: number;      // minutes behind expected position that count as "behind"; 2x = "well behind"
   stackGroups: number;    // this many groups on one hole = stacking (bottleneck)
-  tightGapMin: number;    // gap to the group ahead below this, while that group is behind pace = bottleneck
+  tightGapMin: number;    // gap to the group ahead below this = the group is held up (queue link)
   teeIntervalMin: number; // minutes between consecutive tee times for non-shotgun starts
 };
 
 export const DEFAULT_PACE: PaceSettings = { targetMin18: 255, behindMin: 10, stackGroups: 2, tightGapMin: 10, teeIntervalMin: 10 };
+
+// GPS evidence rules (server + client agree): a fix counts as the group's CURRENT position only while fresh
+// and reasonably accurate. Older or vaguer fixes are never used as the current hole.
+export const GPS_FRESH_MS = 45000;
+export const GPS_MAX_ACC_M = 50;
+// A GPS-reported hole may run ahead of the scorecard (a group that has not entered scores yet) by at most
+// this many holes; behind the scorecard it is stale (the golfer is looking back at an earlier hole).
+export const GPS_MAX_AHEAD = 4;
+// Two hole completions closer together than this are a batch entry (scores typed in later), not timing.
+export const BATCH_MS = 90000;
 
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
   const n = Math.round(Number(v));
@@ -39,8 +56,8 @@ export const fmtDuration = (min: number) => {
   return h ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`;
 };
 
-// Expected minutes per physical hole (index 0 = hole 1), distributed by par so a par 5 gets more time
-// than a par 3. Missing pars read as 4. The round target scales with the layout length (9 holes = half).
+// Expected minutes per hole position (index 0 = first hole of the layout), distributed by par so a par 5
+// gets more time than a par 3. Missing pars read as 4. The round target scales with the layout length.
 export function holeMinutes(pars: number[], targetMin18: number): number[] {
   const p = pars.map((x) => (Number.isFinite(x) && x >= 3 && x <= 6 ? x : 4));
   const total = p.reduce((a, b) => a + b, 0) || 1;
@@ -48,117 +65,261 @@ export function holeMinutes(pars: number[], targetMin18: number): number[] {
   return p.map((x) => (target * x) / total);
 }
 
-// "10" | "10A" | "1B" → starting hole + wave (A=0, B=1 …). Absent/invalid → null.
-export function parseStartHole(label: unknown, holes: number): { hole: number; wave: number } | null {
+// ---------------------------------------------------------------- layout identity ----
+
+export type LayoutHole = { pos: number; num: number; nine: string; pid: string; par: number };
+export type Layout = { holes: LayoutHole[]; key: string };
+
+// A round's layout from its course array. `num` is the scoring/GPS key; `pid` is the physical identity.
+export function layoutOf(course: any): Layout {
+  const arr: any[] = Array.isArray(course) ? course : [];
+  const inNine: Record<string, number> = {};
+  const holes = arr.map((h: any, i: number) => {
+    const n = Number(h?.num);
+    const num = Number.isInteger(n) && n >= 1 && n <= 36 ? n : i + 1;
+    const nine = typeof h?.nine === "string" ? h.nine.trim().slice(0, 30) : "";
+    const pid = nine ? `${nine}:${(inNine[nine] = (inNine[nine] || 0) + 1)}` : `#${num}`;
+    return { pos: i + 1, num, nine, pid, par: Number(h?.par) };
+  });
+  const nines = [...new Set(holes.map((h) => h.nine).filter(Boolean))];
+  const key = holes.length === 0 ? "none"
+    : nines.length ? `${nines.join("+")}`
+    : `${holes.length}h:${holes[0].num}-${holes[holes.length - 1].num}`;
+  return { holes, key };
+}
+
+// Hole NUMBER → layout POSITION (1..N); 0 when the number is not in this layout. A layout whose holes carry
+// no numbers falls back to position = number.
+export function posOfNum(layout: Layout | null | undefined, num: number): number {
+  if (!Number.isFinite(num) || num < 1) return 0;
+  if (!layout || !layout.holes.length) return Math.round(num);
+  const h = layout.holes.find((x) => x.num === num);
+  return h ? h.pos : 0;
+}
+
+// "10" | "10A" | "1B" → starting hole POSITION + wave (A=0, B=1 …). The label names a hole NUMBER when the
+// layout carries numbers (a back-nine round starting "10" starts at position 1); else a position.
+export function parseStartHole(label: unknown, holes: number, nums?: number[]): { hole: number; wave: number } | null {
   const m = String(label ?? "").trim().toUpperCase().match(/^(\d{1,2})([A-D])?$/);
   if (!m) return null;
-  const hole = Number(m[1]);
-  if (hole < 1 || hole > holes) return null;
+  const n = Number(m[1]);
+  let hole = 0;
+  if (nums && nums.length) { const i = nums.indexOf(n); hole = i >= 0 ? i + 1 : 0; }
+  else hole = n >= 1 && n <= holes ? n : 0;
+  if (!hole) return null;
   return { hole, wave: m[2] ? m[2].charCodeAt(0) - 65 : 0 };
 }
 
-// The order a group plays the holes: start hole → last hole → wrap to 1 (shotgun / split tees).
+// The order a group plays the hole POSITIONS: start → last → wrap to 1 (shotgun / split tees / back-nine starts).
 export function routeFrom(startHole: number, holes: number): number[] {
   const r: number[] = [];
   for (let i = 0; i < holes; i++) r.push(((startHole - 1 + i) % holes) + 1);
   return r;
 }
 
+// Scheduled tee time for each group of one outing. Every (start hole, wave) is its own tee queue: groups that
+// share a tee + wave go off one interval apart in group order; different tees go off together (shotgun); a
+// later wave starts one interval per wave later. Unlabelled groups queue on the first tee. This one rule
+// covers sequential tee times, split tees (1 and 10), shotgun and double-shotgun starts.
+export function teeTimes(groupIds: string[], groupStarts: Record<string, string> | undefined, startAt: number | null, holes: number, s: PaceSettings, nums?: number[]): Record<string, { teeAt: number | null; startHole: number }> {
+  const out: Record<string, { teeAt: number | null; startHole: number }> = {};
+  const sorted = [...groupIds].sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b));
+  const queue: Record<string, number> = {};
+  const labelled = sorted.filter((g) => parseStartHole(groupStarts?.[g], holes, nums));
+  const plain = sorted.filter((g) => !parseStartHole(groupStarts?.[g], holes, nums));
+  for (const g of [...labelled, ...plain]) {
+    const sh = parseStartHole(groupStarts?.[g], holes, nums) || { hole: 1, wave: 0 };
+    if (startAt == null || !Number.isFinite(startAt)) { out[g] = { teeAt: null, startHole: sh.hole }; continue; }
+    const q = `${sh.hole}|${sh.wave}`;
+    const rank = queue[q] || 0; queue[q] = rank + 1;
+    out[g] = { teeAt: startAt + (sh.wave + rank) * s.teeIntervalMin * 60000, startHole: sh.hole };
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- recorded progression ----
+
+// Server-recorded per-group progression (GolfRound `prog:<group>`), keyed by hole NUMBER. All times are
+// server receipt times (ms). s = first score for the hole by any member; c = the moment every current member
+// had a score (hole complete); gf/gl = first/last accurate, fresh, consented GPS report on that hole.
+export type HoleProg = { s?: number; c?: number; gf?: number; gl?: number };
+export type GroupProg = { h: Record<string, HoleProg>; first?: number; upd?: number };
+
+export type HoleTiming = {
+  num: number; pid: string;
+  arriveAt: number | null; arriveSrc: "score" | "gps" | "start" | null;
+  completeAt: number | null; batch: boolean;
+  durMin: number | null;          // measured playing+waiting time on the hole (null = not measurable)
+};
+export type Timeline = {
+  holes: HoleTiming[];            // in route (play) order
+  startAt: number | null; startSrc: "gps" | null;
+  finishAt: number | null;
+  measured: number;               // holes with a measurable duration
+};
+
+// Derive a group's timeline from its recorded progression along its route. Nothing is invented: a hole with
+// no completion stamp, or one entered in a batch, has no duration.
+export function groupTimeline(prog: GroupProg | null | undefined, routeNums: number[], routePids: string[], teeAt: number | null): Timeline {
+  const h = (prog && prog.h) || {};
+  const c = routeNums.map((n) => { const v = Number(h[String(n)]?.c); return Number.isFinite(v) && v > 0 ? v : null; });
+  const batch = c.map((t, i) => t != null && ((i > 0 && c[i - 1] != null && Math.abs(t - c[i - 1]!) < BATCH_MS) || (i + 1 < c.length && c[i + 1] != null && Math.abs(c[i + 1]! - t) < BATCH_MS)));
+  // Actual start: the first accurate GPS report on the starting hole, if it precedes that hole's completion
+  // and is not implausibly early (practice green / car park reports before the tee window are ignored).
+  const g0 = Number(h[String(routeNums[0])]?.gf);
+  let startAt: number | null = null;
+  if (Number.isFinite(g0) && g0 > 0 && (c[0] == null || g0 < c[0]!) && (teeAt == null || g0 >= teeAt - 30 * 60000)) startAt = g0;
+  const holes: HoleTiming[] = routeNums.map((num, i) => {
+    let arriveAt: number | null = null, arriveSrc: HoleTiming["arriveSrc"] = null;
+    if (i === 0) { if (startAt != null) { arriveAt = startAt; arriveSrc = "start"; } }
+    else if (c[i - 1] != null && !batch[i - 1]) { arriveAt = c[i - 1]; arriveSrc = "score"; }
+    else { const gf = Number(h[String(num)]?.gf); if (Number.isFinite(gf) && gf > 0) { arriveAt = gf; arriveSrc = "gps"; } }
+    let durMin: number | null = null;
+    if (arriveAt != null && c[i] != null && !batch[i]) { const d = (c[i]! - arriveAt) / 60000; if (d > 0.5 && d < 90) durMin = d; }
+    return { num, pid: routePids[i] || `#${num}`, arriveAt, arriveSrc, completeAt: c[i], batch: batch[i], durMin };
+  });
+  const last = c[c.length - 1];
+  return { holes, startAt, startSrc: startAt != null ? "gps" : null, finishAt: last ?? null, measured: holes.filter((x) => x.durMin != null).length };
+}
+
+// ---------------------------------------------------------------- live pace ----
+
+export type GpsEvidence = { hole: number; ts: number; acc?: number | null } | null;
+
 export type PaceGroupIn = {
   key: string;            // unique (eventCode + groupId)
   eventCode: string;
   groupId: string;
   label: string;
-  courseKey: string;      // physical course; spacing/bottlenecks are only compared within one course
-  pars: number[];         // per physical hole
-  thru: number;           // holes scored (shared computeStandings thru)
-  gpsHole: number;        // live GPS hole (0 = none)
+  courseKey: string;      // physical facility; spacing/bottlenecks are only compared within one facility
+  pars: number[];         // per hole POSITION
+  thru: number;           // holes scored
+  gpsHole: number;        // validated live GPS hole NUMBER (0 = none)
   done: boolean;
-  teeAt: number | null;   // ms; when this group was due to tee off (null = unknown)
-  startHole: number;      // 1 for standard starts
+  teeAt: number | null;   // ms; scheduled tee time (null = unknown)
+  startHole: number;      // starting POSITION (1 for standard starts)
+  nums?: number[];        // hole number per position (absent = 1..N)
+  pids?: string[];        // physical hole id per position (absent = "#<num>")
+  layoutKey?: string;
+  prog?: GroupProg | null;   // recorded progression (absent = estimate only)
+  gpsNote?: string;          // why a GPS report was not used (stale / inaccurate / unknown hole)
 };
 
 export type PaceStatus = "ahead" | "onpace" | "behind" | "wellbehind" | "notstarted" | "done" | "unknown";
+export type Confidence = "confirmed" | "suspected" | "none";
 
 export type PaceGroupOut = PaceGroupIn & {
-  curHole: number;        // physical hole being played (0 = not started)
+  curHole: number;        // hole NUMBER being played (0 = not started)
+  curPid: string;         // physical id of that hole
   progress: number;       // holes completed along the route
   status: PaceStatus;
   deltaMin: number | null;     // + behind / - ahead of expected
   elapsedMin: number | null;
   expectedMin: number | null;  // expected elapsed at the current position
   finishAt: number | null;     // projected finish (ms)
+  basis: "measured" | "estimated" | null;   // measured = from recorded completion times; estimated = mid-hole assumption
+  posSource: "gps" | "score" | null;        // where the current hole came from
+  anchor: "actual" | "scheduled" | null;    // pace clock started at the measured start or the scheduled tee
+  startDelayMin: number | null;             // measured start minus scheduled tee (late start), when known
+  timeline: Timeline | null;
   ahead: { key: string; label: string; holes: number; minutes: number } | null;  // gap to the group ahead
-  waitingBehind: number;       // groups queued on/at this group's hole that it is holding up
+  blockedByKey: string | null; // the group ahead is within the tight gap: this group is held up, not free-running
+  rootKey: string | null;      // front of the queue this group is in (the first group with open space ahead)
+  waitingBehind: number;       // groups queued behind this group (when it is the cause)
   isCause: boolean;
+  causeConfidence: Confidence;
 };
 
 export type Bottleneck = {
   courseKey: string;
-  hole: number;
-  groups: string[];       // keys of groups stacked/held at this hole
+  hole: number;           // hole NUMBER at the front of the queue (in the front group's layout)
+  pid: string;
+  groups: string[];       // every group in the queue (front first, then downstream in order)
+  queue: string[];        // same as groups — explicit propagation order upstream → downstream
   causeKey: string | null;
   causeLabel: string | null;
   causeDeltaMin: number | null;
+  confidence: Confidence;               // cause confidence: confirmed (measured) / suspected (estimated) / none
+  evidence: "observed" | "estimated";   // congestion itself: positions from GPS / recorded times, or estimated
   reason: "stacked" | "tight-gap";
 };
 
 const isActive = (g: { status: PaceStatus; curHole: number }) => g.curHole > 0 && g.status !== "done" && g.status !== "notstarted";
-const isBehind = (s: PaceStatus) => s === "behind" || s === "wellbehind";
+export const isBehind = (s: PaceStatus) => s === "behind" || s === "wellbehind";
 
-// Tee time for each group of one outing. Shotgun (a starting-hole label) = everyone at the scheduled start
-// (later waves one interval apart); otherwise sequential tee times in group order, one interval apart.
-export function teeTimes(groupIds: string[], groupStarts: Record<string, string> | undefined, startAt: number | null, holes: number, s: PaceSettings): Record<string, { teeAt: number | null; startHole: number }> {
-  const out: Record<string, { teeAt: number | null; startHole: number }> = {};
-  const sorted = [...groupIds].sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b));
-  let seq = 0;
-  for (const g of sorted) {
-    const sh = parseStartHole(groupStarts?.[g], holes);
-    if (startAt == null || !Number.isFinite(startAt)) { out[g] = { teeAt: null, startHole: sh?.hole || 1 }; continue; }
-    if (sh) out[g] = { teeAt: startAt + sh.wave * s.teeIntervalMin * 60000, startHole: sh.hole };
-    else { out[g] = { teeAt: startAt + seq * s.teeIntervalMin * 60000, startHole: 1 }; seq++; }
-  }
-  return out;
+export type Geo = { route: number[]; nums: number[]; pids: string[]; mins: number[]; cum: number[]; holes: number };
+// Route geometry for one group: play-order positions, hole numbers, physical ids and expected minutes.
+export function geoOf(g: PaceGroupIn, s: PaceSettings): Geo {
+  const holes = g.pars.length || 18;
+  const nums = g.nums && g.nums.length === holes ? g.nums : Array.from({ length: holes }, (_, i) => i + 1);
+  const route = routeFrom(g.startHole >= 1 && g.startHole <= holes ? g.startHole : 1, holes);
+  const mins = holeMinutes(g.pars.length ? g.pars : new Array(18).fill(4), s.targetMin18);
+  const cum: number[] = [0];
+  route.forEach((p, i) => cum.push(cum[i] + mins[p - 1]));
+  const pids = route.map((p) => (g.pids && g.pids[p - 1]) || `#${nums[p - 1]}`);
+  return { route, nums: route.map((p) => nums[p - 1]), pids, mins: route.map((p) => mins[p - 1]), cum, holes };
 }
 
 export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSettings = DEFAULT_PACE) {
   const s = normPaceSettings(settings);
+  const geo = new Map<string, Geo>();
   const out: PaceGroupOut[] = groups.map((g) => {
-    const holes = g.pars.length || 18;
-    const route = routeFrom(g.startHole >= 1 && g.startHole <= holes ? g.startHole : 1, holes);
-    const mins = holeMinutes(g.pars.length ? g.pars : new Array(18).fill(4), s.targetMin18);
-    const cum: number[] = [0];
-    route.forEach((h, i) => cum.push(cum[i] + mins[h - 1]));
-    const base = { ...g, curHole: 0, progress: 0, deltaMin: null, elapsedMin: null, expectedMin: null, finishAt: null, ahead: null, waitingBehind: 0, isCause: false };
-    if (g.done) return { ...base, status: "done" as PaceStatus, progress: holes };
-    const gpsIdx = g.gpsHole > 0 ? route.indexOf(g.gpsHole) : -1;
+    const G = geoOf(g, s); geo.set(g.key, G);
+    const holes = G.holes;
+    const timeline = g.prog ? groupTimeline(g.prog, G.nums, G.pids, g.teeAt) : null;
+    const base: PaceGroupOut = { ...g, curHole: 0, curPid: "", progress: 0, status: "unknown", deltaMin: null, elapsedMin: null, expectedMin: null, finishAt: null, basis: null, posSource: null, anchor: null, startDelayMin: null, timeline, ahead: null, blockedByKey: null, rootKey: null, waitingBehind: 0, isCause: false, causeConfidence: "none" };
+    if (g.done) return { ...base, status: "done" as PaceStatus, progress: holes, finishAt: timeline?.finishAt ?? null };
+    const scored = Math.min(holes - 1, Math.max(0, g.thru));
+    // GPS is used as the current hole only when it is on this group's route, not behind its scorecard
+    // (stale / looking back) and not implausibly far ahead of it.
+    let gpsIdx = g.gpsHole > 0 ? G.nums.indexOf(g.gpsHole) : -1;
+    let gpsNote = g.gpsNote;
+    if (gpsIdx >= 0 && g.thru > 0 && gpsIdx < scored) { gpsIdx = -1; gpsNote = "behind-scores"; }
+    else if (gpsIdx >= 0 && gpsIdx > scored + GPS_MAX_AHEAD) { gpsIdx = -1; gpsNote = "far-ahead"; }
+    else if (g.gpsHole > 0 && gpsIdx < 0 && !gpsNote) gpsNote = "not-on-route";
     const started = gpsIdx >= 0 || g.thru > 0;
-    if (!started) return { ...base, status: "notstarted" as PaceStatus };
-    const progress = gpsIdx >= 0 ? gpsIdx : Math.min(holes - 1, g.thru);
-    const curHole = route[progress];
-    if (g.teeAt == null) return { ...base, curHole, progress, status: "unknown" as PaceStatus };
-    const elapsedMin = (now - g.teeAt) / 60000;
+    if (!started) return { ...base, gpsNote, status: "notstarted" as PaceStatus };
+    const progress = gpsIdx >= 0 ? gpsIdx : scored;
+    const curHole = G.nums[progress], curPid = G.pids[progress];
+    const posSource = gpsIdx >= 0 ? "gps" as const : "score" as const;
+    const pos = { ...base, gpsNote, curHole, curPid, progress, posSource };
+    if (g.teeAt == null) return { ...pos, status: "unknown" as PaceStatus };
+    // Pace clock: a measured start that is LATER than the scheduled tee (a late start) anchors pace; the
+    // late start itself is reported separately so a starter delay is not charged to the group's play.
+    const ts = timeline?.startAt ?? null;
+    const startDelayMin = ts != null ? (ts - g.teeAt) / 60000 : null;
+    const anchorAt = ts != null && ts > g.teeAt ? ts : g.teeAt;
+    const anchor = ts != null && ts > g.teeAt ? "actual" as const : "scheduled" as const;
+    const elapsedMin = (now - anchorAt) / 60000;
     // An implausible elapsed time (e.g. a start time far in the past) is unknown, never "3000 min behind".
-    if (elapsedMin < -5 || elapsedMin > cum[holes] * 2.5 + 60) return { ...base, curHole, progress, status: "unknown" as PaceStatus };
-    const expectedMin = cum[progress] + mins[curHole - 1] / 2;
-    const deltaMin = elapsedMin - expectedMin;
+    if (elapsedMin < -5 || elapsedMin > G.cum[holes] * 2.5 + 60) return { ...pos, status: "unknown" as PaceStatus };
+    let expectedMin = G.cum[progress] + G.mins[progress] / 2;
+    let deltaMin = elapsedMin - expectedMin;
+    let basis: "measured" | "estimated" = "estimated";
+    // Measured: when the last completed hole carries a real (non-batch) completion stamp, pace at that moment
+    // is exact; time on the current hole only counts once it exceeds the hole's allowance.
+    const last = progress - 1 >= 0 ? timeline?.holes[progress - 1] : null;
+    if (last && last.completeAt != null && !last.batch && last.completeAt <= now) {
+      const atLast = (last.completeAt - anchorAt) / 60000 - G.cum[progress];
+      const on = (now - last.completeAt) / 60000;
+      deltaMin = atLast + Math.max(0, on - G.mins[progress]);
+      expectedMin = elapsedMin - deltaMin;
+      basis = "measured";
+    }
     const status: PaceStatus = deltaMin >= 2 * s.behindMin ? "wellbehind" : deltaMin >= s.behindMin ? "behind" : deltaMin <= -s.behindMin ? "ahead" : "onpace";
-    const finishAt = now + Math.max(0, cum[holes] - expectedMin) * 60000;
-    return { ...base, curHole, progress, status, deltaMin, elapsedMin, expectedMin, finishAt };
+    const finishAt = now + Math.max(0, G.cum[holes] - G.cum[progress] - G.mins[progress] / 2) * 60000;
+    return { ...pos, status, deltaMin, elapsedMin, expectedMin, finishAt, basis, anchor, startDelayMin };
   });
 
-  // ---- spacing: the nearest group ahead on this group's remaining route (same physical course) ----
+  // ---- spacing: the nearest group ahead on this group's remaining route (same facility, physical holes) ----
   const active = out.filter(isActive);
   for (const b of active) {
-    const holes = b.pars.length || 18;
-    const route = routeFrom(b.startHole >= 1 && b.startHole <= holes ? b.startHole : 1, holes);
-    const mins = holeMinutes(b.pars.length ? b.pars : new Array(18).fill(4), s.targetMin18);
-    const cum: number[] = [0]; route.forEach((h, i) => cum.push(cum[i] + mins[h - 1]));
-    const bi = route.indexOf(b.curHole);
+    const G = geo.get(b.key)!;
+    const bi = b.progress;
     let best: { g: PaceGroupOut; d: number } | null = null;
     for (const a of active) {
       if (a === b || a.courseKey !== b.courseKey) continue;
-      const ai = route.indexOf(a.curHole);
+      const ai = G.pids.indexOf(a.curPid);
       if (ai < 0) continue;
       const d = ai - bi;
       if (d < 0) continue;
@@ -167,45 +328,55 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
       if (!best || d < best.d || (d === best.d && (a.teeAt ?? 0) > (best.g.teeAt ?? 0))) best = { g: a, d };
     }
     if (best) {
-      const minutes = best.d === 0 ? 0 : (cum[bi + best.d] + mins[best.g.curHole - 1] / 2) - (cum[bi] + mins[b.curHole - 1] / 2);
+      const minutes = best.d === 0 ? 0 : (G.cum[bi + best.d] + G.mins[bi + best.d] / 2) - (G.cum[bi] + G.mins[bi] / 2);
       b.ahead = { key: best.g.key, label: best.g.label, holes: best.d, minutes: Math.max(0, minutes) };
+      // Held up: on the same hole as the group ahead, or within the tight gap behind it.
+      if (best.d === 0 || minutes < s.tightGapMin) b.blockedByKey = best.g.key;
     }
   }
 
-  // ---- bottlenecks: stacking on one hole, or a tight gap behind a group that is off pace ----
-  const byHole = new Map<string, PaceGroupOut[]>();
-  for (const g of active) { const k = g.courseKey + "|" + g.curHole; (byHole.get(k) || byHole.set(k, []).get(k)!).push(g); }
-  const bnMap = new Map<string, Bottleneck>();
+  // ---- queues: follow "held up by" links to the front group (the first with open space ahead) ----
   const byKey = new Map(out.map((g) => [g.key, g]));
-  for (const [k, gs] of byHole) {
-    if (gs.length >= s.stackGroups) bnMap.set(k, { courseKey: gs[0].courseKey, hole: gs[0].curHole, groups: gs.map((g) => g.key), causeKey: null, causeLabel: null, causeDeltaMin: null, reason: "stacked" });
-  }
-  for (const b of active) {
-    if (!b.ahead || b.ahead.holes === 0) continue;
-    const a = byKey.get(b.ahead.key)!;
-    if (b.ahead.minutes < s.tightGapMin && isBehind(a.status)) {
-      const k = a.courseKey + "|" + a.curHole;
-      const bn = bnMap.get(k) || { courseKey: a.courseKey, hole: a.curHole, groups: [a.key], causeKey: null, causeLabel: null, causeDeltaMin: null, reason: "tight-gap" as const };
-      if (!bn.groups.includes(b.key)) bn.groups.push(b.key);
-      bnMap.set(k, bn);
+  for (const g of active) {
+    const seen = new Set<string>([g.key]);
+    let cur = g;
+    while (cur.blockedByKey) {
+      const nx = byKey.get(cur.blockedByKey)!;
+      if (seen.has(nx.key)) { cur = null as any; break; } // a closed loop (full shotgun field): no front group
+      seen.add(nx.key); cur = nx;
     }
+    g.rootKey = cur ? cur.key : null;
   }
+  const queues = new Map<string, PaceGroupOut[]>();
+  for (const g of active) if (g.rootKey && (g.blockedByKey || active.some((x) => x.blockedByKey && x.rootKey === g.key))) (queues.get(g.rootKey) || queues.set(g.rootKey, []).get(g.rootKey)!).push(g);
+  // Closed loops (every group held by the next): congestion around the whole loop, no front, no cause.
+  const loopGroups = active.filter((g) => g.blockedByKey && !g.rootKey);
+
   const bottlenecks: Bottleneck[] = [];
-  for (const bn of bnMap.values()) {
-    // Cause: the most-behind (behind-pace) group on the hole, or the group directly in front of the
-    // stack when it is within a hole and further behind. No behind-pace candidate → congestion, no cause.
-    const onHole = bn.groups.map((k) => byKey.get(k)!).filter((g) => g.curHole === bn.hole);
-    const cands = [...onHole];
-    const front = onHole.slice().sort((x, y) => (x.teeAt ?? 0) - (y.teeAt ?? 0))[0];
-    if (front?.ahead && front.ahead.holes <= 1) { const a = byKey.get(front.ahead.key); if (a) cands.push(a); }
-    const cause = cands.filter((g) => isBehind(g.status)).sort((x, y) => (y.deltaMin ?? 0) - (x.deltaMin ?? 0))[0] || null;
+  const observed = (g: PaceGroupOut) => g.posSource === "gps" || g.basis === "measured";
+  const mkBn = (front: PaceGroupOut, members: PaceGroupOut[], rootIsFront: boolean) => {
+    const ordered = [...members].sort((x, y) => (x.key === front.key ? -1 : y.key === front.key ? 1 : 0) || ((y.progress - x.progress) || ((x.teeAt ?? 0) - (y.teeAt ?? 0))));
+    // Flag only meaningful congestion: enough groups stacked on one hole, or a hole-gap link behind a
+    // group that is itself behind pace (the original tight-gap rule).
+    const perHole = new Map<string, number>();
+    for (const m of ordered) perHole.set(m.curPid, (perHole.get(m.curPid) || 0) + 1);
+    const stacked = Math.max(...perHole.values()) >= s.stackGroups;
+    const tightLink = ordered.some((m) => m.blockedByKey && m.ahead && m.ahead.holes > 0 && isBehind(byKey.get(m.blockedByKey)!.status));
+    if (!stacked && !tightLink) return;
+    const evidence = ordered.every(observed) ? "observed" as const : "estimated" as const;
+    // Cause: only the FRONT group can be the cause (everyone behind it is held up). It must itself be
+    // behind pace; a front group on pace means the field is simply full — congestion without a cause.
+    const cause = rootIsFront && isBehind(front.status) ? front : null;
+    const confidence: Confidence = !cause ? "none" : (cause.basis === "measured" && observed(cause) ? "confirmed" : "suspected");
     if (cause) {
-      bn.causeKey = cause.key; bn.causeLabel = cause.label; bn.causeDeltaMin = cause.deltaMin;
-      cause.isCause = true;
-      cause.waitingBehind = Math.max(cause.waitingBehind, bn.groups.filter((k) => k !== cause.key).length);
+      cause.isCause = true; cause.causeConfidence = confidence;
+      cause.waitingBehind = Math.max(cause.waitingBehind, ordered.length - 1);
     }
-    bottlenecks.push(bn);
-  }
+    const keys = ordered.map((m) => m.key);
+    bottlenecks.push({ courseKey: front.courseKey, hole: front.curHole, pid: front.curPid, groups: keys, queue: keys, causeKey: cause?.key ?? null, causeLabel: cause?.label ?? null, causeDeltaMin: cause?.deltaMin ?? null, confidence, evidence, reason: stacked ? "stacked" : "tight-gap" });
+  };
+  for (const [rk, members] of queues) mkBn(byKey.get(rk)!, members, true);
+  if (loopGroups.length >= 2) mkBn(loopGroups.slice().sort((x, y) => (x.teeAt ?? 0) - (y.teeAt ?? 0))[0], loopGroups, false);
   bottlenecks.sort((x, y) => (y.groups.length - x.groups.length) || ((y.causeDeltaMin ?? 0) - (x.causeDeltaMin ?? 0)));
   return { groups: out, bottlenecks };
 }
@@ -214,14 +385,16 @@ export type RangerMark = { at: number; by: string };
 export const RANGER_RECENT_MS = 30 * 60000;
 
 // Ranger "Needs attention": groups behind pace or causing a backup. Groups not yet contacted (in the last
-// 30 min) come first; within that, bottleneck causes first, then the furthest behind.
+// 30 min) come first; within that, bottleneck causes first, then free-running slow groups, and only then
+// groups that are behind but are themselves held up by the group ahead (contacting them will not help).
 export function needsAttention(groups: PaceGroupOut[], ranger: Record<string, RangerMark>, now: number) {
   const rows = groups.filter((g) => isActive(g) && (g.isCause || isBehind(g.status))).map((g) => {
     const mark = ranger[`${g.eventCode}:${g.groupId}`] || null;
     const recent = !!mark && now - mark.at < RANGER_RECENT_MS && mark.at >= (g.teeAt ?? 0);
-    return { g, mark, recent };
+    const blocked = !g.isCause && !!g.blockedByKey;
+    return { g, mark, recent, blocked };
   });
-  rows.sort((x, y) => (Number(x.recent) - Number(y.recent)) || (Number(y.g.isCause) - Number(x.g.isCause)) || ((y.g.deltaMin ?? 0) - (x.g.deltaMin ?? 0)));
+  rows.sort((x, y) => (Number(x.recent) - Number(y.recent)) || (Number(y.g.isCause) - Number(x.g.isCause)) || (Number(x.blocked) - Number(y.blocked)) || ((y.g.deltaMin ?? 0) - (x.g.deltaMin ?? 0)));
   return rows;
 }
 
@@ -237,39 +410,119 @@ export const paceLabel = (g: Pick<PaceGroupOut, "status" | "deltaMin">) => {
   }
 };
 
-// Adapter used by every live view (Live Course, ranger list, clubhouse boards): turns one org-board round
-// (state + scheduled start) plus its per-group progress into pace inputs. Physical course = the round's
-// rounded coordinates, so groups from two events on the same course are spaced against each other.
-export function roundPaceInputs(
-  rnd: { code: string; startsAt?: number | null; state?: any },
-  groups: { key: string; groupId: string; label: string; thru: number; gpsHole: number; done: boolean }[],
-  settings: PaceSettings,
-): PaceGroupIn[] {
-  const st = rnd.state || {};
-  const pars: number[] = Array.isArray(st.course) ? st.course.map((h: any) => Number(h?.par)) : [];
-  const holes = pars.length || 18;
-  const start = rnd.startsAt != null && Number.isFinite(Number(rnd.startsAt)) ? Number(rnd.startsAt) : null;
-  const tees = teeTimes(groups.map((g) => g.groupId), st.groupStarts, start, holes, settings);
-  const courseKey = Number.isFinite(st.lat) && Number.isFinite(st.lng) ? `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}` : `code:${rnd.code}`;
-  return groups.map((g) => ({ ...g, eventCode: rnd.code, courseKey, pars, teeAt: tees[g.groupId]?.teeAt ?? null, startHole: tees[g.groupId]?.startHole || 1 }));
+// Staff wording for a bottleneck — the words carry the confidence (F-C). `name` maps a group key to the
+// label staff should read (real group names are fine here: this is never used on the public board).
+export function bottleneckText(b: Bottleneck, name: (key: string) => string): string {
+  const held = b.queue.filter((k) => k !== b.causeKey).map(name);
+  const heldTxt = held.length ? held.join(", ") : "the groups behind";
+  const mins = Math.round(b.causeDeltaMin || 0);
+  if (b.causeKey && b.confidence === "confirmed") return `Confirmed: ${name(b.causeKey)} is ${mins} min behind with open space ahead (measured), holding up ${heldTxt}.`;
+  if (b.causeKey) return `Likely cause: ${name(b.causeKey)} is about ${mins} min behind with open space ahead, holding up ${heldTxt}. Estimated from ${b.evidence === "observed" ? "live positions" : "holes scored"}; confirm on course.`;
+  return `${b.queue.length} groups queued at hole ${b.hole}${b.evidence === "estimated" ? " (estimated from holes scored)" : ""}. The front group is not behind pace, so no single group is the cause; the course is full here.`;
 }
 
-// Clubhouse TV privacy (owner decision 2026-12-16): the public board shows no names and no group
-// numbers. Each group gets an anonymous three-digit tracking number (101–998) derived from a hash of
-// its event code + group id, so it is stable across refreshes and devices but reveals nothing about
-// who is in the group or which tee slot it holds. Staff views show the same number next to the real
-// group so the two can be matched. Collisions are resolved by probing in sorted key order, so every
-// device computes the same numbers for the same set of groups.
-export function trackingNumbers(keys: string[]): Map<string, number> {
-  const out = new Map<string, number>();
-  const used = new Set<number>();
-  const span = 898; // 101..998
-  for (const k of [...new Set(keys)].sort()) {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-    let n = 101 + (h % span);
-    for (let t = 0; used.has(n) && t < span; t++) n = 101 + ((n - 101 + 1) % span);
-    used.add(n); out.set(k, n);
+// Validate one GPS report against the layout and the evidence rules. Returns the hole NUMBER to use, or 0
+// with the reason it was rejected.
+export function gpsHoleOf(fix: GpsEvidence, now: number, layout: Layout | null): { hole: number; note?: string } {
+  if (!fix) return { hole: 0 };
+  const ts = Number(fix.ts);
+  if (!Number.isFinite(ts) || ts <= 0) return { hole: 0, note: "no-time" };
+  if (ts - now > 5000) return { hole: 0, note: "future" };
+  if (now - ts > GPS_FRESH_MS) return { hole: 0, note: "stale" };
+  const acc = fix.acc == null ? NaN : Number(fix.acc);
+  if (!Number.isFinite(acc) || acc < 0 || acc > GPS_MAX_ACC_M) return { hole: 0, note: "inaccurate" };
+  const n = Number(fix.hole);
+  if (!Number.isInteger(n) || n < 1) return { hole: 0, note: "no-hole" };
+  if (layout && layout.holes.length && !posOfNum(layout, n)) return { hole: 0, note: "not-in-layout" };
+  return { hole: n };
+}
+
+// Stable physical-facility key from a round's coordinates (or its code when it has none).
+export const facilityKey = (st: any, code: string) => Number.isFinite(st?.lat) && Number.isFinite(st?.lng) ? `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}` : `code:${code}`;
+
+// Adapter used by every live view (Live Course, ranger list, clubhouse boards, public TV): turns one org-board
+// round (state + scheduled start + recorded progression) plus its per-group progress into pace inputs.
+// When a group row carries `gps` (the raw latest fix) it is validated here (fresh, accurate, in the layout);
+// a row with only a numeric `gpsHole` is trusted as already validated (unit tests / legacy callers).
+export function roundPaceInputs(
+  rnd: { code: string; startsAt?: number | null; state?: any; progress?: Record<string, GroupProg> | null },
+  groups: { key: string; groupId: string; label: string; thru: number; gpsHole?: number; gps?: GpsEvidence; done: boolean }[],
+  settings: PaceSettings,
+  now?: number,
+): PaceGroupIn[] {
+  const st = rnd.state || {};
+  const layout = layoutOf(st.course);
+  const pars: number[] = layout.holes.map((h) => h.par);
+  const holes = pars.length || 18;
+  const nums = layout.holes.length ? layout.holes.map((h) => h.num) : undefined;
+  const start = rnd.startsAt != null && Number.isFinite(Number(rnd.startsAt)) ? Number(rnd.startsAt) : null;
+  const tees = teeTimes(groups.map((g) => g.groupId), st.groupStarts, start, holes, settings, nums);
+  const courseKey = facilityKey(st, rnd.code);
+  return groups.map((g) => {
+    let gpsHole = Number(g.gpsHole) || 0, gpsNote: string | undefined;
+    if ("gps" in g) { const r = gpsHoleOf(g.gps ?? null, now ?? Date.now(), layout); gpsHole = r.hole; gpsNote = r.note; }
+    const { gps: _omit, ...rest } = g as any;
+    return {
+      ...rest, gpsHole, gpsNote, eventCode: rnd.code, courseKey, pars, nums, pids: layout.holes.length ? layout.holes.map((h) => h.pid) : undefined, layoutKey: layout.key,
+      prog: rnd.progress ? (rnd.progress[g.groupId] || null) : undefined,
+      teeAt: tees[g.groupId]?.teeAt ?? null, startHole: tees[g.groupId]?.startHole || 1,
+    };
+  });
+}
+
+// ---------------------------------------------------------------- clubhouse TV privacy ----
+//
+// Owner decision 2026-12-16: the public board shows no names and no group numbers. Each group gets an
+// anonymous three-digit tracking number, assigned SERVER-SIDE (Organization DO, `tvreg`) the first time it
+// appears and never reused while the assignment is live, so numbers stay stable as groups enter and leave
+// the board and every screen shows the same number. Numbers are drawn at random from the free pool so they
+// carry no tee order. Assignments expire TV_KEEP_MS after the group was last seen (a later event/day may
+// reuse a number; the same event/day never does).
+export type TvEntry = { n: number; at: number; seen: number };
+export type TvRegistry = Record<string, TvEntry>;
+export const TV_KEEP_MS = 36 * 3600 * 1000;
+export const TV_MIN = 101, TV_MAX = 998;
+
+export function assignTracking(reg: TvRegistry, keys: string[], now: number, rand: () => number = Math.random): { reg: TvRegistry; map: Record<string, number>; changed: boolean } {
+  const next: TvRegistry = {};
+  let changed = false;
+  for (const [k, e] of Object.entries(reg || {})) {
+    if (e && Number.isInteger(e.n) && now - (e.seen || e.at || 0) <= TV_KEEP_MS) next[k] = e; else changed = true;
   }
-  return out;
+  const used = new Set(Object.values(next).map((e) => e.n));
+  const map: Record<string, number> = {};
+  for (const k of [...new Set(keys)]) {
+    const cur = next[k];
+    if (cur) { map[k] = cur.n; if (now - cur.seen > 60000) { next[k] = { ...cur, seen: now }; changed = true; } continue; }
+    // Random free number; when the 3-digit pool is exhausted, continue into 4 digits rather than reuse.
+    const span = TV_MAX - TV_MIN + 1;
+    let n = 0;
+    if (used.size < span) {
+      let pick = Math.floor(rand() * (span - used.size));
+      for (let x = TV_MIN; x <= TV_MAX; x++) { if (used.has(x)) continue; if (pick-- === 0) { n = x; break; } }
+    }
+    if (!n) { n = 1000; while (used.has(n)) n++; }
+    used.add(n); next[k] = { n, at: now, seen: now }; map[k] = n; changed = true;
+  }
+  return { reg: next, map, changed };
+}
+
+// The ONLY shape the public TV endpoint may return (F-D). Built server-side from the computed field; carries
+// no names, group ids, round codes, coordinates, scores or event names. Rows are ordered by tracking number
+// (easy to find your number; reveals no tee order).
+export type TvRow = { no: number; hole: number | null; thru: number; status: PaceStatus; pace: string };
+export type TvPayload = { ok: true; club: string; updatedAt: number; targetMin18: number; onPace: number; behind: number; rows: TvRow[]; notes: string[] };
+
+export function tvPayload(paceGroups: PaceGroupOut[], bottlenecks: Bottleneck[], tv: Record<string, number>, club: string, settings: PaceSettings, now: number): TvPayload {
+  const rows: TvRow[] = paceGroups.filter((g) => tv[g.key] != null).map((g) => ({
+    no: tv[g.key], hole: g.status === "done" || !g.curHole ? null : g.curHole, thru: Math.max(0, Math.min(36, Math.round(g.thru))),
+    status: g.status, pace: paceLabel(g),
+  })).sort((a, b) => a.no - b.no);
+  const notes = [...new Set(bottlenecks.map((b) => b.hole))].filter((h) => h > 0).map((h) => `Groups are waiting around hole ${h}. Thank you for keeping up with the group ahead.`);
+  return {
+    ok: true, club: String(club || "").slice(0, 80), updatedAt: now, targetMin18: settings.targetMin18,
+    onPace: paceGroups.filter((p) => p.status === "onpace" || p.status === "ahead").length,
+    behind: paceGroups.filter((p) => isBehind(p.status)).length,
+    rows, notes,
+  };
 }

@@ -430,9 +430,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; }
     const s = wsRef.current; if (s && s.readyState === 1) { try { s.send(JSON.stringify({ type: "shareStart", id, op: shareOpRef.current })); } catch { /* */ } }
   }, []);
-  const sendPos = useCallback((id: string, lat: number, lng: number, acc?: number, hole?: number) => {
+  const sendPos = useCallback((id: string, lat: number, lng: number, acc?: number, hole?: number, fixTs?: number) => {
     if (!wantRef.current) return; // never transmit after withdrawal / before an explicit enable
-    wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole, gen: genRef.current }));
+    // F-B — optional fix age on this device's own clock, so the server can refuse a stale fix as a current position.
+    const age = fixTs != null && Number.isFinite(fixTs) ? Math.round(Date.now() - fixTs) : undefined;
+    wsRef.current?.send(JSON.stringify({ type: "pos", id, lat, lng, acc, hole, gen: genRef.current, age }));
   }, []);
   // Consent withdrawal: stop transmitting immediately (wantRef false), record a DURABLE withdrawal intent
   // (persisted + bound to the generation being withdrawn), send the clear, and retry until the server

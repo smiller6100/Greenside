@@ -16,6 +16,7 @@ import ImportRound from "./screens/ImportRound";
 import MyBag from "./components/MyBag";
 import Friends from "./screens/Friends";
 import PendingReconciler from "./components/PendingReconciler";
+import ClubTv from "./screens/ClubTv";
 
 function parseHash(): { code: string; group: string | null } | null {
   const m = location.hash.match(/#\/r\/([A-Za-z0-9]+)(?:-(\d{1,2}))?/);
@@ -61,6 +62,7 @@ export default function App() {
     }
   }, [route, dash, club, stats, profile, leagues]);
   const screen = (() => {
+    if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
     if (imp) return <ImportRound key={hash} />;
     if (bag) return <MyBag key={hash} />;
     if (friends) return <Friends key={hash} />;
