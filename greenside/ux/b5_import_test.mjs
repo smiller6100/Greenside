@@ -34,24 +34,24 @@ ok(await pg.getByText(/Scan a scorecard/i).first().isVisible().catch(() => false
 // Drive the scan via the hidden file input (bypasses the OS picker).
 const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]); // tiny fake JPEG; the endpoint is mocked anyway
 await pg.setInputFiles('input[type="file"]', { name: "card.jpg", mimeType: "image/jpeg", buffer: buf });
-await pg.locator(".imp-grid").first().waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+await pg.locator(".scard[data-editable=\"1\"]").first().waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
 
 // Review grid appears; the unreadable hole-3 cell is highlighted and saving is blocked.
-ok(await pg.locator(".imp-grid").first().isVisible().catch(() => false), "B5-import: the editable review grid renders after a scan");
-const uncCount = await pg.locator(".imp-cell.unc").count().catch(() => 0);
+ok(await pg.locator(".scard[data-editable=\"1\"]").first().isVisible().catch(() => false), "B5-import: the editable review grid renders after a scan");
+const uncCount = await pg.locator(".scard-cell.unc input").count().catch(() => 0);
 ok(uncCount === 1, `B5-import: the one unreadable score is highlighted (${uncCount})`);
 const blocked = await pg.locator(".imp-save").first().isDisabled().catch(() => true);
 ok(blocked, "B5-import: saving is blocked while an uncertain cell remains");
 await pg.screenshot({ path: join(SHOTS, "03_import_review_uncertain.png") }).catch(() => {});
 
 // Resolve the flagged cell -> saving unlocks.
-await pg.locator(".imp-cell.unc").first().fill("5"); await pg.waitForTimeout(500);
-ok((await pg.locator(".imp-cell.unc").count().catch(() => 1)) === 0, "B5-import: resolving the cell clears the highlight");
+await pg.locator(".scard-cell.unc input").first().fill("5"); await pg.waitForTimeout(500);
+ok((await pg.locator(".scard-cell.unc input").count().catch(() => 1)) === 0, "B5-import: resolving the cell clears the highlight");
 const nowReady = await pg.locator(".imp-save").first().isEnabled().catch(() => false);
 ok(nowReady, "B5-import: saving unlocks once all cells are resolved");
 
 // Independent total = 4+5+5+4+4+5+4+3+4 + 4+4+5+3+4+4+4+5+4 = 75.
-const totTxt = await pg.locator(".imp-tot").first().innerText().catch(() => "");
+const totTxt = await pg.locator(".scard-totals .scard-gross .scard-v").first().innerText().catch(() => "");
 ok(totTxt.trim() === "75", `B5-import: total is recomputed independently (saw ${totTxt})`);
 
 // Save -> the imported round lands in gs:rounds tagged source=import.
@@ -65,9 +65,9 @@ ok(imported && imported.scores && Object.values(imported.scores)[0][3] === 5, "B
 // Manual entry path (no photo).
 await pg.goto(`${base}/#/import`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1200);
 await pg.getByText(/Enter it by hand/i).first().click().catch(() => {});
-await pg.locator(".imp-grid").first().waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
-ok(await pg.locator(".imp-grid").first().isVisible().catch(() => false), "B5-import: manual entry opens the same blank review grid");
-const manualBlank = await pg.locator(".imp-cell.unc").count().catch(() => 1);
+await pg.locator(".scard[data-editable=\"1\"]").first().waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
+ok(await pg.locator(".scard[data-editable=\"1\"]").first().isVisible().catch(() => false), "B5-import: manual entry opens the same blank review grid");
+const manualBlank = await pg.locator(".scard-cell.unc input").count().catch(() => 1);
 ok(manualBlank === 0, "B5-import: manual cells start blank and are NOT flagged uncertain");
 
 await browser.close();

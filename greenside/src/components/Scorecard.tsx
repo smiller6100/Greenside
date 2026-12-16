@@ -123,8 +123,9 @@ export default function Scorecard(props: ScorecardProps) {
     const digits = raw.replace(/[^0-9]/g, "").slice(0, 2);
     const v: number | null = digits === "" ? null : Math.max(1, Math.min(maxScore, parseInt(digits, 10)));
     onScore?.(pi, hi, v);
-    // Auto-advance: a first digit that can't start a valid two-digit score, or two digits, completes the cell.
-    if (digits.length >= 2 || (digits.length === 1 && parseInt(digits, 10) * 10 > maxScore)) advance(pi, hi);
+    // Auto-advance: two digits complete the cell; a single digit completes it unless it is "1" (10–19 are real
+    // scores). "2" advances immediately — otherwise typing 2 then the next hole's 4 would become 24 → clamped 20.
+    if (digits.length >= 2 || (digits.length === 1 && digits !== "1")) advance(pi, hi);
   };
 
   const nameCell = (p: ScorecardPlayer, pi: number) => {

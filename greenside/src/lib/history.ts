@@ -5,7 +5,7 @@
 //
 // See docs/GSS_HISTORY_ARCHITECTURE.md for the full contract.
 
-export type Source = "casual" | "outing" | "league" | "cup";
+export type Source = "casual" | "outing" | "league" | "cup" | "import";
 export type Env = "prod" | "test";
 
 export interface RoundRecord {
@@ -129,9 +129,12 @@ export function eligibleForHandicap(r: RoundRecord): boolean {
 // Finalization. A MANAGED round (outing/league/cup) is finalized ONLY by its authoritative lifecycle
 // (e.g. staff finalize) — device "all holes complete" is never sufficient. A CASUAL self-scored round
 // finalizes when the golfer ends it (endedAt). Provisional/partial/reopened are shown in history but
-// excluded from completed-round stats/handicap.
+// excluded from completed-round stats/handicap. An IMPORTED past round (historical entry / scan) is a
+// self-reported completed card: like a casual round it is finalized by being saved (endedAt = played date);
+// it is never "managed" (no staff lifecycle exists for it), so it must not wait on one forever.
+const MANAGED_SOURCES = new Set<Source>(["outing", "league", "cup"]);
 export function isFinalized(r: RoundRecord): boolean {
-  const managed = sourceOf(r) !== "casual";
+  const managed = MANAGED_SOURCES.has(sourceOf(r));
   if (managed) return r.lifecycle === "finalized" || r.lifecycle === "corrected";
   return !!r.endedAt || r.lifecycle === "finalized" || r.lifecycle === "corrected";
 }

@@ -2564,7 +2564,7 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .imp-err { background:#fdecea; color:#b4432e; border:1px solid #f3c6bf; }
 .imp-warn { background:#fdf1e7; color:#8a4b2b; border:1px solid #f0cba8; }
 .imp-dup { background:#fef7e0; color:#7a5c12; border:1px solid #f0dca0; }
-.imp-gate { background:#f3f5f3; color:var(--mut); }
+.imp-gate { background:var(--card-2); color:var(--ink); border:1px solid var(--line); }
 .imp-scanning { display:flex; align-items:center; gap:10px; color:var(--mut); padding:24px 0; justify-content:center; }
 .imp-review { display:flex; flex-direction:column; gap:10px; }
 .imp-field { display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--mut); }
@@ -3006,16 +3006,6 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   .scard-nm { font-size: 12.5px; padding-left: 6px; }
 }
 .scard-grid td.scard-cell.tap { padding: 0; }
-/* R-SHARED-1 P2 scorecard corrections: running (partial) totals are marked so an incomplete round never reads
-   as final; the name cell reveals the full name on focus/tap (touch disclosure beyond the ellipsis). */
-.scard-v.partial { opacity: .9; }
-.scard-v.partial::before { content: "\00B7"; color: var(--select); font-weight: 800; margin-right: 1px; }
-.scard-pl { position: relative; cursor: default; }
-.scard-pl:focus { outline: 2px solid var(--select); outline-offset: -2px; }
-.scard-pl:focus::after { content: attr(data-name); position: absolute; left: 6px; top: calc(100% - 2px); z-index: 30;
-  background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px;
-  white-space: nowrap; font-weight: 700; font-size: 13px; box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; }
-
 /* My Bag — drag/edit ==========================================================================================
    Club rows: a drag HANDLE (the only place a reorder can start; touch-action:none so a touch-drag on it never
    scrolls), the club text, its distances, and a dedicated Edit button (44x44 targets). Edit/add share one sheet
@@ -3074,3 +3064,8 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
 :root[data-appearance="daylight"] .bagsheet-confirm .dangerbtn { color:#a8281b; }
 :root[data-appearance="daylight"] .bagform .field > span { color:var(--pine); }
 /* end My Bag — drag/edit */
+/* Historical entry (direct input): the name column can be narrower (often a single "You" row) so each score box
+   gets more width on phones; cells drop their side padding so the input fills the column. */
+.scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl, .scard[data-editable="1"] .scard-nine:not(.scard-totals) .scard-pl-h { width: clamp(44px, 14vw, 96px); }
+.scard[data-editable="1"] .scard-grid td.scard-cell { padding: 0 1px; }
+.scard[data-editable="1"] .scard-cell input { width: 100%; max-width: 44px; }
