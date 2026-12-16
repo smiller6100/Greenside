@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList } from "lucide-react";
 import { computeMatch, cupTotals, clinch, allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
-import { scoreTone } from "../lib/golf";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
 const HoleMapGL = lazy(() => import("../components/HoleMapGL"));
@@ -12,6 +11,7 @@ import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
 import { useGps } from "../lib/useGps";
 import { useShotTracking, type ClubRef } from "../lib/useShotTracking";
 import ShotTracker from "../components/ShotTracker";
+import Scorecard, { ScorecardStats } from "../components/Scorecard";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -645,77 +645,32 @@ function MatchScorecard({ state, mt, result, rosterById, meId }: any) {
     });
     return set;
   };
-  const sumGross = (r: Row, lo: number, hi: number) => { let t = 0, any = false; for (let i = lo; i <= hi && i < holes.length; i++) { if (r.gross[i] != null) { t += r.gross[i] as number; any = true; } } return any ? t : null; };
-  const sumPar = (lo: number, hi: number) => { let t = 0; for (let i = lo; i <= hi && i < holes.length; i++) t += holes[i].par; return t; };
-  const nines: [number, number, string][] = holes.length > 9 ? [[0, 8, "Out"], [9, holes.length - 1, "In"]] : [[0, holes.length - 1, "Tot"]];
-
-  const nineTable = (lo: number, hi: number, label: string) => {
-    const idx: number[] = []; for (let i = lo; i <= hi && i < holes.length; i++) idx.push(i);
-    return (
-      <table className="nine" key={label}>
-        <thead>
-          <tr><th className="stik">Hole</th>{idx.map((i) => <th key={i}>{holes[i].num}</th>)}<th className="tot">{label}</th></tr>
-          <tr className="parrow"><th className="stik">Par</th>{idx.map((i) => <th key={i}>{holes[i].par}</th>)}<th className="tot">{sumPar(lo, hi)}</th></tr>
-          <tr className="sirow"><th className="stik">S.I.</th>{idx.map((i) => <th key={i}>{holes[i].si || "–"}</th>)}<th className="tot" /></tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.isMe ? "meRow" : ""}>
-              <th className="stik" style={{ color: state.teams[r.side].color }}>{r.name}</th>
-              {idx.map((i) => { const g = r.gross[i]; const pops = method !== "gross" ? (r.strokes[i] || 0) : 0; const counts = countAt(i).has(r.key); return (
-                <td key={i} className={`popcell ${g != null ? scoreTone(g - holes[i].par) : ""}${counts ? " sc-count" : ""}`}>
-                  {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, k) => <i key={k} />)}</span>}
-                  {g ?? ""}
-                </td>
-              ); })}
-              <td className="tot">{sumGross(r, lo, hi) ?? ""}</td>
-            </tr>
-          ))}
-          <tr className="sc-resrow"><th className="stik">Match</th>{idx.map((i) => { const res = result.holeResults[i]; return <td key={i}>{res === "A" || res === "B" ? <span className="sc-win" style={{ background: state.teams[res].color }}>{shortTeam(state.teams[res].name)}</span> : res === "halve" ? "H" : "–"}</td>; })}<td className="tot" /></tr>
-        </tbody>
-      </table>
-    );
-  };
-
   const anyStats = !teamBall && rows.some((r) => r.playerId && mt.stats && Object.keys(mt.stats[r.playerId] || {}).length);
   const showStats = !teamBall && (!!state.statsOn || anyStats);
 
   return (
     <div className="panel cup-panel">
-      <div className="cardtee">{snap.name} · {holes.length} holes · {result.statusShort === "Not started" ? "not started" : teamify(result.statusShort, state.teams)}</div>
-      <div className="sc-scroll">
-        {nines.map(([lo, hi, label]) => nineTable(lo, hi, label))}
-        <table className="nine totals">
-          <thead><tr><th className="stik">Totals</th>{nines.map(([, , label]) => <th key={label}>{label}</th>)}{holes.length > 9 && <th className="tot">Gross</th>}</tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.key} className={r.isMe ? "meRow" : ""}>
-                <th className="stik" style={{ color: state.teams[r.side].color }}>{r.name}</th>
-                {nines.map(([lo, hi, label]) => <td key={label}>{sumGross(r, lo, hi) ?? "–"}</td>)}
-                {holes.length > 9 && <td className="tot grand">{sumGross(r, 0, holes.length - 1) ?? "–"}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {method !== "gross" && <p className="foot dotlegend"><span className="popdemo"><i /></span> a dot marks a hole where that player gets a handicap stroke</p>}
-      {!teamBall && mt.format === "fourball" && <p className="foot">Underlined net = the ball that counted for the side.</p>}
+      <Scorecard
+        caption={<><b>{snap.name}</b>{` · ${holes.length} holes · `}{result.statusShort === "Not started" ? "not started" : teamify(result.statusShort, state.teams)}</>}
+        holeNums={holes.map((h: any) => h.num)} pars={holes.map((h: any) => h.par)} yards={holes.map((h: any) => h.yards ?? null)} sis={sis}
+        showNet={method !== "gross"} rowLabel={teamBall ? "team" : "golfer"}
+        players={rows.map((r) => ({
+          key: r.key, name: r.name, isMe: r.isMe, canEdit: false, accent: state.teams[r.side].color,
+          sub: teamBall ? undefined : state.teams[r.side].name,
+          scores: holes.map((_: any, i: number) => r.gross[i] ?? null),
+          pops: method !== "gross" ? holes.map((_: any, i: number) => r.strokes[i] || 0) : undefined,
+          emphasis: !teamBall && mt.format === "fourball" ? holes.map((_: any, i: number) => countAt(i).has(r.key)) : undefined,
+        }))}
+        extraRows={[{ label: "Match", cell: (i: number) => { const res = result.holeResults[i]; return res === "A" || res === "B" ? <span className="sc-win" style={{ background: state.teams[res].color }}>{shortTeam(state.teams[res].name)}</span> : res === "halve" ? "H" : "–"; } }]}
+      />
+      {!teamBall && mt.format === "fourball" && <p className="foot">Underlined score = the ball that counted for the side (net).</p>}
       {mt.frozenLegacy && <p className="foot">Handicaps here were reconstructed (not stored when this was played).</p>}
 
       {showStats && (
-        <table className="nine statsum">
-          <thead><tr><th className="stik">Stats</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-          <tbody>
-            {rows.map((r) => { const s = matchStatSummary(mt, r.playerId!, holes); return (
-              <tr key={r.key} className={r.isMe ? "meRow" : ""}>
-                <th className="stik">{r.name}</th>
-                <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                <td className="tot">{s.puttsN ? s.putts : "–"}</td>
-              </tr>
-            ); })}
-          </tbody>
-        </table>
+        <ScorecardStats rows={rows.map((r) => { const s = matchStatSummary(mt, r.playerId!, holes); return {
+          key: r.key, name: r.name, isMe: r.isMe,
+          fw: s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–", gir: s.girElig ? `${s.girC}/${s.girElig}` : "–", putts: s.puttsN ? String(s.putts) : "–",
+        }; })} />
       )}
     </div>
   );

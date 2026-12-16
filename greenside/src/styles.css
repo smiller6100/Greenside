@@ -2892,69 +2892,117 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gs2mark { height: 34px; width: auto; max-width: 150px; object-fit: contain; display: block; }
 
 /* ============================================================================
-   R-SHARED-1 / P2 — Shared Scorecard (<Scorecard>), GS2 design. One styling for
-   every format; adapts to Signature / Daylight / Battery via the appearance
-   tokens. Familiar nine-based golf layout, readable on the forest surface,
-   subtle alternating tones (never white stripes), overflow-safe names, aligned
-   numerics, clear current-player highlight, interactive editable cells, and
-   traditional circle(under)/square(over) scoring indicators with a legend.
+   R-SHARED-1 / P2 — Shared Scorecard (<Scorecard>), GS2 design (v2: live adoption).
+   ONE styling for every format (everyday live, managed/outing, scramble, Ryder
+   Cup, historical entry). Coordinated evergreen surfaces, ivory numerals, subtle
+   hairline dividers — NO alternating white columns. Header rows (Hole/Yds/Par/
+   S.I.) sit on the lower fairway tone; totals columns are a touch stronger;
+   the current golfer gets a soft wash + flag-yellow edge. Traditional circle
+   (under) / square (over) indicators, handicap-stroke dots, and a written key.
    ============================================================================ */
-.scard { display: flex; flex-direction: column; gap: 12px; }
-.scard-nine, .scard-totals { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.scard-grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.scard-grid th, .scard-grid td { text-align: center; padding: 7px 2px; font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--line); }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.scard { display: flex; flex-direction: column; gap: 10px; }
+.scard-cap { font-size: 13px; font-weight: 700; color: var(--mut); padding: 0 4px; letter-spacing: .01em; }
+.scard-cap b { color: var(--ink); font-weight: 800; }
+.scard-nine { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--elev-top); }
+.scard-grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.scard-grid th, .scard-grid td { text-align: center; padding: 0 1px; height: 34px; font-size: 14px; color: var(--ink); border-bottom: 1px solid var(--line); background: transparent; }
 .scard-grid tr:last-child th, .scard-grid tr:last-child td { border-bottom: none; }
-/* Header + par rows: a touch stronger than the surface (no stark white), ivory/pine text. */
-.scard-hrow th { background: var(--card-2); color: var(--pine); font-weight: 800; font-size: 12px; letter-spacing: .02em; }
-.scard-parrow td, .scard-parrow th { background: var(--card-2); color: var(--mut); font-size: 11.5px; font-weight: 700; }
-/* Player name column: left-aligned, sticky-ish width, NEVER overflow into scores. */
-/* Name column: fixed-narrow in the nine tables so all 9 holes + the nine total always fit a phone width
-   (no horizontal clipping); the totals table (fewer columns) gives names more room via its own rule below. */
-.scard-pl, .scard-pl-h { text-align: left; font-weight: 700; width: clamp(54px, 18vw, 84px); max-width: 84px; min-width: 54px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; box-sizing: border-box; }
-.scard-totals .scard-pl, .scard-totals .scard-pl-h { width: auto; max-width: 42vw; min-width: 84px; }
-.scard-grid { table-layout: fixed; }
-.scard-pl-h { color: var(--pine); font-weight: 800; }
-.scard-hole { color: var(--mut); font-weight: 700; font-size: 11.5px; }
-/* Subtle alternating player rows — a translucent tint that reads on light AND dark, not white stripes. */
-.scard-prow:nth-child(even) td, .scard-prow:nth-child(even) th { background: rgba(127,127,127,.06); }
-/* Current player: brand-soft wash + a gold accent edge, so "you" is obvious without shouting. */
+.scard-grid thead th, .scard-grid thead td { height: 24px; background: var(--card-2); }
+.scard-hrow th { color: var(--pine); font-weight: 800; font-size: 12.5px; height: 28px !important; }
+.scard-grid .scard-yrow td, .scard-grid .scard-sirow td { color: var(--mut); font-size: clamp(9px, 2.7vw, 10.5px); font-weight: 600; letter-spacing: -.03em; }
+.scard-grid .scard-yrow td.scard-tot { color: var(--ink); font-weight: 700; }
+.scard-parrow td { color: var(--ink); font-size: 12px; font-weight: 700; }
+.scard-grid thead th.scard-pl-h { color: var(--mut); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.scard-hrow th.scard-pl-h { color: var(--pine); }
+/* Name column: narrow + fixed in the nine tables so all 9 holes + the nine total fit a phone; ellipsis guard. */
+.scard-pl, .scard-pl-h { text-align: left; width: clamp(54px, 18vw, 96px); padding: 0 !important; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scard-pl-h { padding-left: 0 !important; text-indent: 8px; }
+.scard-totals .scard-pl, .scard-totals .scard-pl-h { width: 31%; min-width: 0; }
+.scard-nm { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 0 2px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 13.5px; color: var(--ink); cursor: pointer; min-height: 34px; line-height: 34px; }
+.scard-nm.static { cursor: default; }
+.scard-nm:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+/* Full-name disclosure: an UNCLIPPED status line above the tables (not a tooltip inside overflow:hidden cells). */
+.scard-reveal { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); }
+.scard-reveal[hidden] { display: none; }
+.scard-reveal-nm { font-weight: 800; font-size: 14px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.scard-reveal-sub { font-size: 12px; color: var(--mut); font-weight: 700; }
+.scard-reveal-x { border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; border-radius: 9px; padding: 0 12px; min-height: 36px; cursor: pointer; }
+/* Rows */
 .scard-prow.me th, .scard-prow.me td { background: var(--brand-soft); }
 .scard-prow.me .scard-pl { box-shadow: inset 3px 0 0 var(--select); }
-.scard-tot, .scard-tot-h, .scard-gross { font-weight: 800; background: var(--card-2); }
-.scard-gross { color: var(--pine); }
-.scard-v { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; line-height: 22px; }
-/* Traditional scoring indicators on the number: circle = under par, square = over par; doubled = eagle/double. */
-/* The NUMBER stays readable ink (AA on every row); the colored ring (under) / box (over) is the indicator,
-   doubled for eagle / double-bogey. This keeps contrast high and matches the traditional golf convention. */
-.scard-cell.sc-eagle .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2.5px var(--card), 0 0 0 4px var(--under); }
-.scard-cell.sc-bird .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--under); border-radius: 50%; }
-.scard-cell.sc-par .scard-v { color: var(--ink); }
-.scard-cell.sc-bog .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--over); border-radius: 5px; }
-.scard-cell.sc-dbl .scard-v { color: var(--ink); font-weight: 800; border: 1.5px solid var(--over); border-radius: 5px; box-shadow: 0 0 0 2.5px var(--card), 0 0 0 4px var(--over); }
-.scard-cell.unc { outline: 2px solid var(--even); outline-offset: -2px; border-radius: 4px; }
-/* Editable cells look interactive; read-only numbers do not. */
-.scard[data-editable="1"] .scard-cell input { width: 100%; max-width: 40px; height: 30px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums;
-  color: var(--ink); background: var(--card-2); border: 1px solid var(--line); border-radius: 7px; color-scheme: inherit; }
-.scard[data-editable="1"] .scard-cell input:focus { outline: none; border-color: var(--select); box-shadow: 0 0 0 2px var(--select); background: var(--card); }
-.scard[data-editable="1"] .scard-cell input::placeholder { color: var(--mut); opacity: .7; }
-/* Legend */
-.scard-legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 4px; font-size: 12px; color: var(--mut); }
+.scard-tot, .scard-tot-h { font-weight: 800; background: var(--card-2) !important; }
+.scard-grid tbody .scard-tot { background: color-mix(in srgb, var(--card-2) 70%, transparent) !important; }
+.scard-prow.me .scard-tot { background: color-mix(in srgb, var(--brand-soft) 70%, var(--card-2)) !important; }
+.scard-gross .scard-v { color: var(--ink); font-weight: 800; }
+.scard-v { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; line-height: 24px; font-weight: 700; box-sizing: border-box; }
+.scard-v.partial { font-style: italic; font-weight: 600; color: var(--ink); }
+.scard-v.topar { font-weight: 800; }
+/* Traditional scoring indicators: NUMBER stays ink (AA); ring = under par, box = over par, doubled = 2+. */
+.scard-cell.sc-eagle .scard-v, .scard-cell.sc-bird .scard-v { border: 1.5px solid var(--under); border-radius: 50%; font-weight: 800; }
+.scard-cell.sc-eagle .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--under); }
+.scard-cell.sc-bog .scard-v, .scard-cell.sc-dbl .scard-v { border: 1.5px solid var(--over); border-radius: 4px; font-weight: 800; }
+.scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--over); }
+.scard-prow.me .scard-cell.sc-eagle .scard-v, .scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px currentColor; }
+.scard-prow.me .scard-cell.sc-eagle .scard-v { color: var(--ink); box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--under); }
+.scard-prow.me .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3.5px var(--over); }
+.scard-cell { position: relative; }
+.scard-cell.emph .scard-v { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.scard-cell.unc { box-shadow: inset 0 0 0 2px var(--even); border-radius: 4px; }
+.scard-cell.pend { box-shadow: inset 0 0 0 2px var(--brass); }
+.scard-cell.attn { box-shadow: inset 0 0 0 2px var(--over); }
+/* Handicap-stroke dots (top of the cell). */
+.scard-pops { position: absolute; top: 2px; left: 0; right: 0; display: flex; justify-content: center; gap: 2px; pointer-events: none; }
+.scard-pops i { width: 4px; height: 4px; border-radius: 50%; background: var(--select); display: block; }
+/* Tap-to-edit cells (live rounds): the whole cell is the button; looks interactive, read-only cells do not. */
+.scard-tap { all: unset; box-sizing: border-box; position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 34px; cursor: pointer; border-radius: 6px; }
+.scard-cell.tap .scard-v:empty::after { content: "+"; color: var(--mut); opacity: .55; font-weight: 600; font-style: normal; }
+.scard-tap:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.scard-tap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.scard-tap:active { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+/* Direct entry (historical): the inputs read as fields — ivory paper in Signature, white in Daylight. */
+.scard[data-editable="1"] .scard-cell input { width: calc(100% - 3px); max-width: 40px; height: 30px; padding: 0; text-align: center; font: inherit; font-size: 16px; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); border-radius: 7px; color-scheme: inherit; box-sizing: border-box; }
+.scard[data-editable="1"] .scard-cell input:focus { outline: none; border-color: var(--select); box-shadow: 0 0 0 2px var(--select); background: var(--card-2); }
+.scard[data-editable="1"] .scard-cell input::placeholder { color: var(--mut); opacity: .8; }
+.scard[data-editable="1"] .scard-cell.sc-bird input, .scard[data-editable="1"] .scard-cell.sc-eagle input { border-color: var(--under); border-radius: 50%; }
+.scard[data-editable="1"] .scard-cell.sc-bog input, .scard[data-editable="1"] .scard-cell.sc-dbl input { border-color: var(--over); }
+.scard[data-editable="1"] .scard-cell.unc input { border-color: var(--even); border-width: 2px; }
+/* Format rows (e.g. Ryder Cup "Match") */
+.scard-xrow th, .scard-xrow td { font-size: 11px; font-weight: 800; color: var(--mut); background: var(--card-2); }
+.scard-xrow .sc-win { display: inline-block; min-width: 18px; padding: 2px 3px; border-radius: 5px; color: #fff; font-size: 10px; font-weight: 800; text-shadow: 0 1px 1px rgba(0,0,0,.45); }
+/* Key + notes */
+.scard-notes { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.scard-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--mut); }
 .scard-legend .scl { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
-.scard-legend .scm { width: 14px; height: 14px; display: inline-block; }
+.scard-legend .scm { width: 14px; height: 14px; display: inline-block; box-sizing: border-box; }
 .scard-legend .ring1 { border: 1.5px solid var(--under); border-radius: 50%; }
-.scard-legend .ring2 { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--under); }
+.scard-legend .ring2 { border: 1.5px solid var(--under); border-radius: 50%; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--under); }
 .scard-legend .box1 { border: 1.5px solid var(--over); border-radius: 3px; }
-.scard-legend .box2 { border: 1.5px solid var(--over); border-radius: 3px; box-shadow: 0 0 0 2px var(--over); }
-.scard-foot { font-size: 12px; color: var(--mut); font-weight: 700; text-align: right; padding-right: 4px; }
-/* Battery appearance: flat, so drop the heavier shadows on indicators to stay crisp on the darkest surface. */
-:root[data-appearance="battery"] .scard-cell.sc-eagle .scard-v, :root[data-appearance="battery"] .scard-cell.sc-dbl .scard-v { box-shadow: 0 0 0 2px var(--card-2); }
+.scard-legend .box2 { border: 1.5px solid var(--over); border-radius: 3px; box-shadow: 0 0 0 2px var(--cream), 0 0 0 3.5px var(--over); }
+.scard-legend .popdot { width: 6px; height: 6px; border-radius: 50%; background: var(--select); }
+.scard-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--mut); }
+.scard-note em { color: var(--ink); }
+/* Daylight: the yellow handicap dot is too light on white; use the deep pine instead. */
+:root[data-appearance="daylight"] .scard-pops i, :root[data-appearance="daylight"] .scard-legend .popdot { background: var(--brass); }
+:root[data-appearance="battery"] .scard-nine { box-shadow: none; }
+@media (min-width: 700px) { .scard-grid tbody th, .scard-grid tbody td { font-size: 15px; } .scard-hrow th { font-size: 13px; } }
 
-/* R-SHARED-1 P2 scorecard corrections: running (partial) totals are marked so an incomplete round never reads
-   as final; the name cell reveals the full name on focus/tap (touch disclosure beyond the ellipsis). */
-.scard-v.partial { opacity: .9; }
-.scard-v.partial::before { content: "\00B7"; color: var(--select); font-weight: 800; margin-right: 1px; }
-.scard-pl { position: relative; cursor: default; }
-.scard-pl:focus { outline: 2px solid var(--select); outline-offset: -2px; }
-.scard-pl:focus::after { content: attr(data-name); position: absolute; left: 6px; top: calc(100% - 2px); z-index: 30;
-  background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px;
-  white-space: nowrap; font-weight: 700; font-size: 13px; box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; }
+/* Top-bar round actions (share / chat / settings): token-driven so they read on the forest bar in every
+   appearance (was near-black on forest — invisible). Tactile, 40px targets. */
+.gearbtn { width: 40px; height: 40px; border-radius: 11px; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--elev-1); }
+.gearbtn svg { stroke: currentColor; }
+.gearbtn:active { background: var(--card-2); transform: translateY(1px); }
+:root[data-appearance="battery"] .gearbtn { box-shadow: none; }
+
+/* Legacy `.nine` tables (any surface not yet on <Scorecard>): no white zebra columns in any appearance. */
+.nine td:nth-child(even), .nine th:nth-child(even) { background: transparent; }
+/* Narrowest phones (< 360px, e.g. iPhone SE 1st gen): tighten the name column + indicator size so all nine holes
+   and the nine total still fit with no horizontal clipping. */
+@media (max-width: 359px) {
+  .scard-pl, .scard-pl-h { width: 52px; }
+  .scard-grid tbody th, .scard-grid tbody td { font-size: 13px; }
+  .scard-v { min-width: 20px; height: 20px; line-height: 20px; }
+  .scard-nm { font-size: 12.5px; padding-left: 6px; }
+}
+.scard-grid td.scard-cell.tap { padding: 0; }

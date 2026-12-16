@@ -15,6 +15,7 @@ import { pushRound, getAccount } from "../lib/account";
 import { useHoleExperience, clubRecEligible } from "../lib/useHoleExperience";
 import { useShotTracking, validateFixForShot, type ClubRef } from "../lib/useShotTracking";
 import ShotTracker from "../components/ShotTracker";
+import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -868,163 +869,93 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return { txt: `${r.skins}`, cls: "pts", unit: "skins" };
   };
 
-  // ---- full scorecard grid ----
-  const front = course.filter((h) => h.num <= 9);
-  const back = course.filter((h) => h.num > 9);
-  // Group holes into nines for the scorecard: by nine name when present (27-hole / mix-and-match
-  // courses), otherwise in plain blocks of 9. Supports 9, 18 and 27 hole rounds.
+  // ---- full scorecard: the ONE shared <Scorecard> (R-SHARED-1 P2) ----
+  // Grouping into nines: by nine name when present (27-hole / mix-and-match courses), otherwise blocks of 9.
   const nineChunks = (() => {
     const labeled = course.some((h) => (h as any).nine);
     const fallback = (i: number, len: number) => (len <= 9 ? "Out" : ["Out", "In", "Third"][i] || `Holes ${i * 9 + 1}-${i * 9 + 9}`);
     if (labeled) {
-      const order: string[] = []; const map = new Map<string, typeof course>();
-      course.forEach((h) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(h); });
-      return order.map((k, i) => ({ label: k || fallback(i, course.length), holes: map.get(k)! }));
+      const order: string[] = []; const map = new Map<string, number[]>();
+      course.forEach((h, i) => { const k = (h as any).nine || ""; if (!map.has(k)) { map.set(k, []); order.push(k); } map.get(k)!.push(i); });
+      return order.map((k, i) => ({ label: k || fallback(i, course.length), idx: map.get(k)! }));
     }
-    const out: { label: string; holes: typeof course }[] = [];
-    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), holes: course.slice(i, i + 9) });
+    const out: { label: string; idx: number[] }[] = [];
+    for (let i = 0; i < course.length; i += 9) out.push({ label: fallback(i / 9, course.length), idx: course.slice(i, i + 9).map((_, k) => i + k) });
     return out;
   })();
   const shortLabel = (s: string) => (s === "Out" || s === "In" || s === "Third" ? s : s.replace(/^the\s+/i, "").slice(0, 6));
+  // Contiguous chunks map straight to <Scorecard> nines (course order is preserved; labeled nines are contiguous).
+  const cardNines = nineChunks.map((c) => ({ label: shortLabel(c.label), start: c.idx[0], len: c.idx.length }));
   const sp = (pid: string, n: number) => (state.scores[pid] || {})[n];
   const sumPar = (arr: typeof course) => arr.reduce((s, h) => s + h.par, 0);
   const sumYards = (arr: typeof course) => arr.reduce((s, h) => s + (h.yards || 0), 0);
-  const sumSc = (pid: string, arr: typeof course) => arr.reduce((s, h) => s + (sp(pid, h.num) || 0), 0);
-
-  const nineTable = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="yardrow"><th className="stik">Yds</th>{holes.map((h) => <th key={h.num}>{h.yards || "–"}</th>)}<th className="tot">{sumYards(holes) || "–"}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-        <tr className="sirow"><th className="stik">S.I.</th>{holes.map((h) => <th key={h.num}>{h.si || "–"}</th>)}<th className="tot" /></tr>
-      </thead>
-      <tbody>
-        {state.players.map((p) => (
-          <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-            <th className="stik">{p.name}</th>
-            {holes.map((h) => {
-              const v = sp(p.id, h.num);
-              const pops = useHcp ? strokesOn(p.hcp, h.si) : 0;
-              const cst = cellStatus("score", p.id, h.num, v != null);
-              // 2C — editing is exposed ONLY for an authorized scoring subject (casual: anyone; managed: the
-              // golfer's own cell or a coordinator). Other golfers' scores stay readable, not editable.
-              const canEdit = !state.outing || p.id === me || isAdmin;
-              const attn = cst === "pending" ? "cell-pending" : cst === "conflict" || cst === "rejected" ? "cell-attn" : "";
-              if (!canEdit) return (<td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}>{pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}{v ?? ""}</td>);
-              return (
-                <td key={h.num} className={`popcell editable ${v != null ? scoreTone(v - h.par) : ""} ${attn}`}
-                  role="button" tabIndex={0} aria-label={`Edit ${p.name} hole ${h.num}${v != null ? `, score ${v}` : ", not entered"}`}
-                  onClick={() => openEditCell(p.id, h.num)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEditCell(p.id, h.num); } }}>
-                  {pops > 0 && <span className="pops">{Array.from({ length: pops }).map((_, i) => <i key={i} />)}</span>}
-                  {v ?? ""}
-                </td>
-              );
-            })}
-            <td className="tot">{sumSc(p.id, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+  const holeNumsAll = course.map((h) => h.num);
+  const parsAll = course.map((h) => h.par);
+  const yardsAll = course.map((h) => h.yards || null);
+  const sisAll = course.map((h) => h.si || null);
+  const cardCaption = (
+    <>
+      {courseName ? <b>{courseName}</b> : <b>{(state.name || "Scorecard").split(" — ")[0]}</b>}
+      {(state as any).teeName ? ` · ${(state as any).teeName} tees` : ""}
+      {sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds` : ""}
+      {` · Par ${sumPar(course)}`}
+    </>
   );
 
-  const FullCard = () => (
-    <div className="cardstack">
-      {((state as any).teeName || sumYards(course) > 0) && (
-        <div className="cardtee">{(state as any).teeName ? `${(state as any).teeName} tees` : "Scorecard"}{sumYards(course) > 0 ? ` · ${sumYards(course).toLocaleString()} yds · Par ${sumPar(course)}` : ""}</div>
-      )}
-      {nineChunks.map((c, i) => <div key={i}>{nineTable(c.holes, shortLabel(c.label))}</div>)}
-      <table className="nine totals">
-        <thead><tr><th className="stik">Totals</th>{nineChunks.map((c, i) => <th key={i}>{shortLabel(c.label)}</th>)}<th className="tot">Gross</th></tr></thead>
-        <tbody>
-          {state.players.map((p) => (
-            <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-              <th className="stik">{p.name}</th>
-              {nineChunks.map((c, i) => <td key={i}>{sumSc(p.id, c.holes) || "–"}</td>)}
-              <td className="tot grand">{sumSc(p.id, course) || "–"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {(() => {
-        const stats = (state as any).stats || {};
-        const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
-        if (!anyStats) return null;
-        const ps = (pid: string) => {
-          const st = stats[pid] || {};
-          let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
-          for (const h of course) {
-            const cell = st[h.num] || {}; const sc = sp(pid, h.num);
-            if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
-            if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
-            if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
-          }
-          return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
-        };
-        return (
-          <table className="nine statsum">
-            <thead><tr><th className="stik">Stats</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-            <tbody>
-              {state.players.map((p) => { const s = ps(p.id); return (
-                <tr key={p.id} className={p.id === me ? "meRow" : ""}>
-                  <th className="stik">{p.name}</th>
-                  <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                  <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                  <td className="tot">{s.puttsHoles ? s.puttsTot : "–"}</td>
-                </tr>
-              ); })}
-            </tbody>
-          </table>
-        );
-      })()}
-      {nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") && (
-        <p className="foot">{nineChunks.map((c) => c.label).join(" · ")}</p>
-      )}
-      {useHcp && <p className="foot dotlegend"><span className="popdemo"><i /></span> a dot marks a hole where that player gets a handicap stroke</p>}
-    </div>
-  );
+  const FullCard = () => {
+    const stats = (state as any).stats || {};
+    const anyStats = state.players.some((p) => Object.keys(stats[p.id] || {}).length);
+    const ps = (pid: string) => {
+      const st = stats[pid] || {};
+      let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
+      for (const h of course) {
+        const cell = st[h.num] || {}; const sc = sp(pid, h.num);
+        if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
+        if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
+        if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
+      }
+      return { fwHit, fwAtt, girC, girElig, puttsTot, puttsHoles };
+    };
+    return (
+      <div className="cardstack">
+        <Scorecard
+          caption={cardCaption}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines}
+          showNet={useHcp}
+          players={state.players.map((p) => ({
+            key: p.id, name: p.name, isMe: p.id === me,
+            sub: useHcp && p.hcp != null ? `Handicap ${p.hcp}` : undefined,
+            scores: course.map((h) => sp(p.id, h.num) ?? null),
+            pops: course.map((h) => (useHcp ? strokesOn(p.hcp, h.si) : 0)),
+            // 2C — editing ONLY for an authorized scoring subject (casual: anyone; managed: own card or a
+            // coordinator). Other golfers' scores stay readable, never editable.
+            canEdit: !state.outing || p.id === me || isAdmin,
+            cellStatus: (hi: number) => { const h = course[hi]; const c = cellStatus("score", p.id, h.num, sp(p.id, h.num) != null); return c === "pending" ? "pending" : c === "conflict" || c === "rejected" ? "attn" : undefined; },
+          }))}
+          onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num)}
+          notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
+        />
+        {anyStats && (
+          <ScorecardStats rows={state.players.map((p) => { const s = ps(p.id); return {
+            key: p.id, name: p.name, isMe: p.id === me,
+            fw: s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–", gir: s.girElig ? `${s.girC}/${s.girElig}` : "–", putts: s.puttsHoles ? String(s.puttsTot) : "–",
+          }; })} />
+        )}
+      </div>
+    );
+  };
 
-  // Scramble: one row per foursome (team ball)
+  // Scramble: one row per foursome (team ball) — read-only here; team balls are entered on the hole view.
   const tsp = (g: string, n: number) => (state.teamScores?.[g] || {})[n];
-  const sumTs = (g: string, arr: typeof course) => arr.reduce((s, h) => s + (tsp(g, h.num) || 0), 0);
-  const nineTeam = (holes: typeof course, label: string) => (
-    <table className="nine">
-      <thead>
-        <tr><th className="stik">Hole</th>{holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">{label}</th></tr>
-        <tr className="parrow"><th className="stik">Par</th>{holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{sumPar(holes)}</th></tr>
-      </thead>
-      <tbody>
-        {groups.map((g) => (
-          <tr key={g} className={g === myGroup ? "meRow" : ""}>
-            <th className="stik">Group {g}</th>
-            {holes.map((h) => { const v = tsp(g, h.num); return <td key={h.num} className={`popcell ${v != null ? scoreTone(v - h.par) : ""}`}>{v ?? ""}</td>; })}
-            <td className="tot">{sumTs(g, holes) || ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
   const ScrambleCard = () => (
     <div className="cardstack">
-      {sumYards(course) > 0 && <div className="cardtee">Scramble · Par {sumPar(course)} · one team ball per hole</div>}
-      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (<>
-        {nineTeam(front, "Out")}
-        {back.length > 0 && nineTeam(back, "In")}
-        <table className="nine totals">
-          <thead><tr><th className="stik">Totals</th><th>Out</th>{back.length > 0 && <th>In</th>}<th className="tot">Gross</th></tr></thead>
-          <tbody>
-            {groups.map((g) => (
-              <tr key={g} className={g === myGroup ? "meRow" : ""}>
-                <th className="stik">Group {g}</th>
-                <td>{sumTs(g, front) || "–"}</td>
-                {back.length > 0 && <td>{sumTs(g, back) || "–"}</td>}
-                <td className="tot grand">{sumTs(g, course) || "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </>)}
+      {groups.length === 0 ? <p className="foot">No foursomes have joined yet.</p> : (
+        <Scorecard
+          caption={<>{courseName ? <b>{courseName}</b> : <b>Scramble</b>}{` · one team ball per hole · Par ${sumPar(course)}`}</>}
+          holeNums={holeNumsAll} pars={parsAll} yards={yardsAll} sis={sisAll} nines={cardNines} rowLabel="team"
+          players={groups.map((g) => ({ key: g, name: `Group ${g}`, isMe: g === myGroup, canEdit: false, scores: course.map((h) => tsp(g, h.num) ?? null) }))}
+        />
+      )}
     </div>
   );
 

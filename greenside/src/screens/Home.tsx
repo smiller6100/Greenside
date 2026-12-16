@@ -25,6 +25,7 @@ import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/a
 import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
 import { FullLogo } from "../components/Logo";
+import RoundSnapshot from "../components/RoundSnapshot";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { Star, QrCode, Briefcase, Users } from "lucide-react";
@@ -1218,25 +1219,6 @@ export default function Home() {
                 </>
               ) : (() => {
                 const snap = viewRound;
-                const res = roundResult(snap);
-                const useHcp = snap.handicapMode !== "gross";
-                const course = snap.course || [];
-                const labeled = course.some((h: any) => h.nine);
-                let chunks: { label: string; holes: any[] }[] = [];
-                if (labeled) {
-                  let s = 0; for (let i = 1; i <= course.length; i++) { if (i === course.length || course[i].nine !== course[s].nine) { chunks.push({ label: course[s].nine || "", holes: course.slice(s, i) }); s = i; } }
-                } else { for (let i = 0; i < course.length; i += 9) chunks.push({ label: course.length <= 9 ? "Out" : ["Out", "In", "Third"][i / 9] || "", holes: course.slice(i, i + 9) }); }
-                const sumSc = (pid: string, hs: any[]) => hs.reduce((t, h) => t + ((snap.scores[pid] || {})[h.num] || 0), 0);
-                const rstats = snap.stats || {};
-                const anyStats = snap.players.some((p: any) => Object.keys(rstats[p.id] || {}).length);
-                const pStat = (pid: string) => {
-                  const st = rstats[pid] || {}; let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, pt = 0, ph = 0;
-                  for (const h of course) { const cl = st[h.num] || {}; const sc = (snap.scores[pid] || {})[h.num];
-                    if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
-                    if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= h.par - 2) girC++; }
-                    if (cl.putts != null) { pt += cl.putts; ph++; } }
-                  return { fwHit, fwAtt, girC, girElig, pt, ph };
-                };
                 return (
                   <>
                     <div className="rounds-head">
@@ -1246,65 +1228,8 @@ export default function Home() {
                     </div>
                     <p className="hint left">{snap.courseName || "Course"} · {new Date(snap.savedAt).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>
 
-                    {res && (
-                      <div className="rd-board">
-                        {res.st.map((s: any, i: number) => (
-                          <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
-                            <span className="rd-rank">{i + 1}</span>
-                            <span className="rd-name">{s.name}</span>
-                            <span className="rd-score">{s.gross || "–"}{useHcp ? <em> ({fmtToPar(s.toParNet)})</em> : <em> ({fmtToPar(s.toParGross)})</em>}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="rd-cards">
-                      {chunks.map((c, ci) => (
-                        <div className="rd-chunk" key={ci}>
-                          {c.label && <div className="rd-ninelabel">{c.label}</div>}
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead>
-                                <tr><th>Hole</th>{c.holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">Tot</th></tr>
-                                <tr className="rd-par"><th>Par</th>{c.holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{c.holes.reduce((t, h) => t + h.par, 0)}</th></tr>
-                              </thead>
-                              <tbody>
-                                {snap.players.map((p: any) => (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    {c.holes.map((h) => <td key={h.num}>{(snap.scores[p.id] || {})[h.num] || "·"}</td>)}
-                                    <td className="tot">{sumSc(p.id, c.holes) || "–"}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {anyStats && (
-                      <div className="rd-cards">
-                        <div className="rd-chunk">
-                          <div className="rd-ninelabel">Stats</div>
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead><tr><th>Player</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-                              <tbody>
-                                {snap.players.map((p: any) => { const s = pStat(p.id); return (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                                    <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                                    <td className="tot">{s.ph ? s.pt : "–"}</td>
-                                  </tr>
-                                ); })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    {/* One authoritative read-only history card (shared with History) — no duplicate grid here. */}
+                    <RoundSnapshot snap={snap} />
 
                     <button className="ghostbtn" onClick={() => { localStorage.removeItem(`gs:ended:${snap.code}`); location.hash = `#/r/${snap.code}`; }}>Open round</button>
                   </>

@@ -1,22 +1,62 @@
-// R-SHARED-1 / P2 — THE authoritative shared scorecard. One component for every format (everyday golf,
-// historical entry, Ryder Cup, outings, leagues); formats differ only in scoring values + whether cells are
-// editable, never in styling or totals. Familiar golf layout: nines (Out/In/…) with per-nine + gross totals
-// and, when par is known, ±par and traditional scoring indicators (circle = under, square = over). Editable
-// mode supports direct cell entry with numeric auto-advance; blanks stay blank (never 0 or assumed par).
-import { useRef } from "react";
+// R-SHARED-1 / P2 — THE authoritative shared scorecard. One component for every format (everyday golf, live
+// managed/outing rounds, scramble team balls, Ryder Cup matches, historical entry); formats differ only in the
+// values they pass + which cells are editable, never in styling or totals.
+//
+// Familiar golf layout: one table per nine (Out/In/…), each with Hole / Yds / Par / S.I. header rows, a row per
+// golfer, and a nine total; then a Totals table (per-nine, Gross, Net when handicaps apply, ±Par, Thru).
+//
+// Two editing modes, chosen by the caller:
+//   • editable + onScore  → direct cell entry (historical entry): numeric keyboard, auto-advance, Enter = next,
+//                            final cell dismisses the keyboard, blank = unknown (never 0 / assumed par).
+//   • onCellActivate      → tap a cell to open the caller's existing correction editor (live rounds keep their
+//                            authoritative edit sheet, sync/ack status and conflict handling).
+// Per-player `canEdit` gates both modes (score ownership / managed-round permissions).
+//
+// Totals honesty: a nine or gross total that is still accumulating is a RUNNING total — rendered in italics and
+// explained in words under the card (no unexplained glyphs, no hover-only tooltips). ±Par is shown only over the
+// holes actually played and only when every one of those holes has a reliable par.
+import { useId, useRef, useState, type ReactNode } from "react";
 
-export interface ScorecardPlayer { name: string; isMe?: boolean; scores: (number | null)[]; uncertain?: boolean[]; }
+export interface ScorecardPlayer {
+  key?: string;
+  name: string;
+  isMe?: boolean;
+  scores: (number | null | undefined)[];   // aligned to holeNums; null/undefined = unknown
+  uncertain?: boolean[];                   // OCR-uncertain cells (historical import)
+  pops?: number[];                         // handicap strokes received per hole (dots)
+  canEdit?: boolean;                       // default true when the card is editable/activatable
+  cellStatus?: (holeIdx: number) => "pending" | "attn" | undefined; // live sync state
+  emphasis?: boolean[];                    // e.g. four-ball: this ball counted for the side
+  accent?: string;                         // side/team colour (shown as a swatch, never as text colour)
+  sub?: string;                            // short secondary label (e.g. "HCP 12")
+}
 export interface ScorecardNine { label: string; start: number; len: number; }
+export interface ScorecardExtraRow { label: string; cell: (holeIdx: number) => ReactNode; }
 export interface ScorecardProps {
-  holeNums: number[];                 // actual hole numbers, in order (preserves original numbering, e.g. 10..18)
-  pars?: (number | null)[];           // optional, aligned to holeNums — enables ±par + scoring indicators
+  holeNums: number[];                      // actual hole numbers, in order (preserves 10..18 etc.)
+  pars?: (number | null | undefined)[];
+  yards?: (number | null | undefined)[];
+  sis?: (number | null | undefined)[];
   players: ScorecardPlayer[];
-  nines?: ScorecardNine[];            // optional grouping; defaults to Out/In… by nine
+  nines?: ScorecardNine[];
   editable?: boolean;
   onScore?: (playerIdx: number, holeIdx: number, value: number | null) => void;
+  onCellActivate?: (playerIdx: number, holeIdx: number) => void;
+  caption?: ReactNode;                     // course · tee · yardage line
+  extraRows?: ScorecardExtraRow[];         // format-specific rows per nine (e.g. Ryder Cup "Match")
+  showNet?: boolean;                       // Net column (gross − strokes received on played holes)
+  rowLabel?: string;                       // what a row is ("golfer", "team") for a11y text
+  notes?: ReactNode;                       // format-specific footnotes
+  maxScore?: number;                       // entry clamp (historical 20)
 }
 
-const scoreClass = (score: number | null, par: number | null | undefined): string => {
+// ---- validation (pure; also exported for tests) ----
+export const validScore = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30;
+export const validPar = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 2 && v <= 7;
+const validYards = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1000;
+const validSi = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 36;
+
+const scoreClass = (score: number | null, par: number | null): string => {
   if (score == null || par == null) return "";
   const d = score - par;
   if (d <= -2) return "sc-eagle";
@@ -25,10 +65,10 @@ const scoreClass = (score: number | null, par: number | null | undefined): strin
   if (d === 1) return "sc-bog";
   return "sc-dbl";
 };
+export const fmtToParShort = (d: number | null) => (d == null ? "–" : d === 0 ? "E" : d > 0 ? `+${d}` : `${d}`);
 
-// Label each nine by its ACTUAL hole numbers, not its position: a back-nine-only round (holes 10–18) is "In",
-// never "Out". Front nine (first hole ≤9) → Out; back nine (10–18) → In; anything else → its hole range.
-function defaultNines(holeNums: number[]): ScorecardNine[] {
+// Label each nine by its ACTUAL hole numbers: a back-nine-only round (10–18) is "In", never "Out".
+export function defaultNines(holeNums: number[]): ScorecardNine[] {
   const out: ScorecardNine[] = [];
   for (let i = 0; i * 9 < holeNums.length; i++) {
     const start = i * 9, len = Math.min(9, holeNums.length - start); const first = holeNums[start], last = holeNums[start + len - 1];
@@ -38,108 +78,240 @@ function defaultNines(holeNums: number[]): ScorecardNine[] {
   return out;
 }
 
-export default function Scorecard({ holeNums, pars, players, nines, editable, onScore }: ScorecardProps) {
+// Pure totals model — one place for every number the card shows (exported so tests assert the same math).
+export function scorecardTotals(holeNums: number[], parsIn: ScorecardProps["pars"], scoresIn: ScorecardPlayer["scores"], groups: ScorecardNine[], popsIn?: number[]) {
+  const n = holeNums.length;
+  const pars = Array.from({ length: n }, (_, i) => (validPar(parsIn?.[i]) ? (parsIn![i] as number) : null));
+  const scores = Array.from({ length: n }, (_, i) => (validScore(scoresIn[i]) ? (scoresIn[i] as number) : null));
+  const sumRange = (lo: number, len: number) => { let t = 0, c = 0; for (let i = lo; i < lo + len; i++) if (scores[i] != null) { t += scores[i] as number; c++; } return { t: c ? t : null, c, full: c === len }; };
+  const parRange = (lo: number, len: number) => { let t = 0; for (let i = lo; i < lo + len; i++) { if (pars[i] == null) return null; t += pars[i] as number; } return t; };
+  const nines = groups.map((g) => ({ ...sumRange(g.start, g.len), par: parRange(g.start, g.len) }));
+  const all = sumRange(0, n);
+  // ±par over PLAYED holes, only when every played hole has a reliable par.
+  let toPar: number | null = null;
+  if (all.c > 0) { let d = 0, ok = true; for (let i = 0; i < n; i++) if (scores[i] != null) { if (pars[i] == null) { ok = false; break; } d += (scores[i] as number) - (pars[i] as number); } toPar = ok ? d : null; }
+  let net: number | null = null;
+  if (all.t != null && popsIn) { let p = 0; for (let i = 0; i < n; i++) if (scores[i] != null) p += Math.max(0, popsIn[i] || 0); net = all.t - p; }
+  return { pars, scores, nines, gross: all.t, thru: all.c, complete: all.full, toPar, net, parTotal: parRange(0, n) };
+}
+
+export default function Scorecard(props: ScorecardProps) {
+  const { holeNums, pars, yards, sis, players, nines, editable, onScore, onCellActivate, caption, extraRows, showNet, rowLabel = "golfer", notes, maxScore = 20 } = props;
   const groups = nines && nines.length ? nines : defaultNines(holeNums);
-  const inputs = useRef<(HTMLInputElement | null)[]>([]); // flat, player-major, for auto-advance
-  const idx = (pi: number, hi: number) => pi * holeNums.length + hi;
-  // Par is only AUTHORITATIVE for ±par + a par total when EVERY hole has a par; otherwise we don't present a
-  // partial par-relative figure as if it were complete.
-  const parComplete = !!pars && pars.length === holeNums.length && pars.every((p) => p != null);
-  const nineSum = (scores: (number | null)[], g: ScorecardNine) => { let t = 0, any = false; for (let i = g.start; i < g.start + g.len; i++) { if (scores[i] != null) { t += scores[i] as number; any = true; } } return any ? t : null; };
-  const nineFull = (scores: (number | null)[], g: ScorecardNine) => { for (let i = g.start; i < g.start + g.len; i++) if (scores[i] == null) return false; return true; };
-  const gross = (scores: (number | null)[]) => { let t = 0, any = false; for (const s of scores) { if (s != null) { t += s; any = true; } } return any ? t : null; };
-  const allIn = (scores: (number | null)[]) => scores.length === holeNums.length && scores.every((s) => s != null);
-  const parTotal = parComplete ? (pars as number[]).reduce((a, p) => a + p, 0) : 0;
-  const toPar = (scores: (number | null)[]) => { if (!parComplete || !allIn(scores)) return null; let d = 0; scores.forEach((s, i) => { d += (s as number) - (pars as number[])[i]; }); return d; };
-  const fmtPar = (d: number | null) => (d == null ? "" : d === 0 ? "E" : d > 0 ? `+${d}` : `${d}`);
-  // A total shown with a leading dot (·) when it is a running partial, so an incomplete round is never read as final.
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const [reveal, setReveal] = useState<number | null>(null);
+  const revealId = useId();
+  const n = holeNums.length;
+  const flat = (pi: number, hi: number) => pi * n + hi;
+  const model = players.map((p) => scorecardTotals(holeNums, pars, p.scores, groups, p.pops));
+  const parRow = Array.from({ length: n }, (_, i) => (validPar(pars?.[i]) ? (pars![i] as number) : null));
+  const hasPar = parRow.some((p) => p != null);
+  const hasYards = !!yards && yards.some(validYards);
+  const hasSi = !!sis && sis.some(validSi);
+  const anyPops = players.some((p) => p.pops?.some((x) => x > 0));
+  const anyPartial = model.some((m) => m.thru > 0 && !m.complete);
+  const anyIndicator = model.some((m) => m.scores.some((s, i) => s != null && m.pars[i] != null && s !== m.pars[i]));
+  const showToPar = model.some((m) => m.toPar != null);
+  const canEditP = (p: ScorecardPlayer) => p.canEdit !== false;
+  const inputMode = !!editable && !!onScore;
+
+  // Next editable input after (pi, hi), player-major (a golfer's card left→right, then the next golfer).
+  const nextInput = (pi: number, hi: number) => { for (let k = flat(pi, hi) + 1; k < players.length * n; k++) { const el = inputs.current[k]; if (el) return el; } return null; };
+  const advance = (pi: number, hi: number) => { const nx = nextInput(pi, hi); if (nx) { nx.focus(); nx.select(); } else inputs.current[flat(pi, hi)]?.blur(); };
 
   const commit = (pi: number, hi: number, raw: string) => {
     const digits = raw.replace(/[^0-9]/g, "").slice(0, 2);
-    let v: number | null = digits === "" ? null : Math.max(1, Math.min(20, parseInt(digits, 10)));
+    const v: number | null = digits === "" ? null : Math.max(1, Math.min(maxScore, parseInt(digits, 10)));
     onScore?.(pi, hi, v);
-    // Numeric auto-advance: a first digit ≥3 (can't start a ≤20 two-digit) or a full two digits completes.
-    if (digits.length >= 2 || (digits.length === 1 && parseInt(digits, 10) >= 3)) {
-      const next = inputs.current[idx(pi, hi) + 1];
-      if (next) next.focus();
-    }
+    // Auto-advance: a first digit that can't start a valid two-digit score, or two digits, completes the cell.
+    if (digits.length >= 2 || (digits.length === 1 && parseInt(digits, 10) * 10 > maxScore)) advance(pi, hi);
   };
 
-  // Name cell with full-name disclosure: visually truncated (ellipsis) but focusable, so on a touch device a
-  // tap reveals the full name (CSS tooltip on :focus) and screen readers get it via aria-label.
-  const NameCell = ({ p, pi }: { p: ScorecardPlayer; pi: number }) => {
+  const nameCell = (p: ScorecardPlayer, pi: number) => {
     const nm = p.name || `Player ${pi + 1}`;
-    return <th className="scard-pl" scope="row" tabIndex={0} data-name={nm} aria-label={nm} title={nm}>{nm}</th>;
+    return (
+      <th className="scard-pl" scope="row" style={p.accent ? { boxShadow: `inset 4px 0 0 ${p.accent}` } : undefined}>
+        <button type="button" className="scard-nm" aria-expanded={reveal === pi} aria-controls={revealId}
+          aria-label={`${nm}${p.isMe ? " (you)" : ""} — show full name`} onClick={() => setReveal((r) => (r === pi ? null : pi))}>
+          {nm}
+        </button>
+      </th>
+    );
   };
+
+  const cellFor = (p: ScorecardPlayer, pi: number, hi: number) => {
+    const m = model[pi]; const s = m.scores[hi]; const par = m.pars[hi];
+    const cls = scoreClass(s, par);
+    const pops = Math.max(0, Math.min(3, p.pops?.[hi] || 0));
+    const st = p.cellStatus?.(hi);
+    const unc = p.uncertain?.[hi];
+    const emph = p.emphasis?.[hi];
+    const editableCell = canEditP(p);
+    const dots = pops > 0 ? <span className="scard-pops" aria-hidden="true">{Array.from({ length: pops }, (_, k) => <i key={k} />)}</span> : null;
+    const tdCls = `scard-cell ${cls} ${unc ? "unc" : ""} ${st === "pending" ? "pend" : st === "attn" ? "attn" : ""} ${emph ? "emph" : ""}`;
+    const label = `Hole ${holeNums[hi]}${players.length > 1 || p.isMe === false ? `, ${p.name}` : ""}${s != null ? `, ${s}` : ", no score"}${pops ? `, ${pops} handicap stroke${pops > 1 ? "s" : ""}` : ""}${unc ? ", check this score" : ""}`;
+    if (inputMode && editableCell) {
+      const raw = p.scores[hi];
+      return (
+        <td key={hi} className={tdCls}>
+          {dots}
+          <input ref={(el) => { inputs.current[flat(pi, hi)] = el; }} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+            enterKeyHint={nextInput(pi, hi) ? "next" : "done"} maxLength={2}
+            value={validScore(raw) ? String(raw) : ""} onChange={(e) => commit(pi, hi, e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); advance(pi, hi); }
+              else if ((e.key === "Backspace" || e.key === "Delete") && !e.currentTarget.value) { e.preventDefault(); onScore?.(pi, hi, null); }
+            }}
+            aria-label={label} placeholder="–" />
+        </td>
+      );
+    }
+    const inner = <span className="scard-v">{s ?? ""}</span>;
+    if (onCellActivate && editableCell) {
+      return (
+        <td key={hi} className={`${tdCls} tap`}>
+          <button type="button" className="scard-tap" aria-label={`Edit ${label}`} onClick={() => onCellActivate(pi, hi)}>{dots}{inner}</button>
+        </td>
+      );
+    }
+    return <td key={hi} className={tdCls} aria-label={label}>{dots}{inner}</td>;
+  };
+
+  const totalCell = (v: number | null, partial: boolean, extra = "") => (
+    <td className={`scard-cell scard-tot ${extra}`}><span className={`scard-v ${partial ? "partial" : ""}`}>{v ?? "–"}</span></td>
+  );
 
   return (
-    <div className="scard" data-editable={editable ? "1" : undefined}>
-      {groups.map((g) => (
-        <div className="scard-nine" key={g.label}>
+    <div className="scard" data-editable={inputMode ? "1" : undefined} data-tap={onCellActivate ? "1" : undefined}>
+      {caption && <div className="scard-cap">{caption}</div>}
+      <div id={revealId} className="scard-reveal" role="status" aria-live="polite" hidden={reveal == null}>
+        {reveal != null && players[reveal] && (<>
+          <span className="scard-reveal-nm">{players[reveal].name || `Player ${reveal + 1}`}{players[reveal].isMe ? " (you)" : ""}</span>
+          {players[reveal].sub && <span className="scard-reveal-sub">{players[reveal].sub}</span>}
+          <button type="button" className="scard-reveal-x" onClick={() => setReveal(null)} aria-label="Hide full name">Done</button>
+        </>)}
+      </div>
+      {groups.map((g, gi) => (
+        <div className="scard-nine" key={`${g.label}-${gi}`}>
           <table className="scard-grid">
+            <caption className="sr-only">{`${g.label}: holes ${holeNums[g.start]} to ${holeNums[g.start + g.len - 1]}`}</caption>
             <thead>
               <tr className="scard-hrow">
-                <th className="scard-pl-h" scope="col">{g.label}</th>
+                <th className="scard-pl-h" scope="col">Hole</th>
                 {Array.from({ length: g.len }, (_, k) => <th key={k} className="scard-hole" scope="col">{holeNums[g.start + k]}</th>)}
                 <th className="scard-tot-h" scope="col">{g.label}</th>
               </tr>
-              {pars && (
+              {hasYards && (
+                <tr className="scard-yrow">
+                  <th className="scard-pl-h" scope="row">Yds</th>
+                  {Array.from({ length: g.len }, (_, k) => { const y = yards![g.start + k]; return <td key={k}>{validYards(y) ? Math.round(y) : "–"}</td>; })}
+                  <td className="scard-tot">{(() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { const y = yards![i]; if (!validYards(y)) return "–"; t += Math.round(y); } return t; })()}</td>
+                </tr>
+              )}
+              {hasPar && (
                 <tr className="scard-parrow">
                   <th className="scard-pl-h" scope="row">Par</th>
-                  {Array.from({ length: g.len }, (_, k) => <td key={k} className="scard-par">{pars[g.start + k] ?? "–"}</td>)}
-                  <td className="scard-par scard-tot">{pars.slice(g.start, g.start + g.len).every((p) => p != null) ? pars.slice(g.start, g.start + g.len).reduce((a: number, p) => a + (p as number), 0) : "–"}</td>
+                  {Array.from({ length: g.len }, (_, k) => <td key={k} className="scard-par">{parRow[g.start + k] ?? "–"}</td>)}
+                  <td className="scard-par scard-tot">{model[0]?.nines[gi]?.par ?? (() => { let t = 0; for (let i = g.start; i < g.start + g.len; i++) { if (parRow[i] == null) return "–"; t += parRow[i] as number; } return t; })()}</td>
+                </tr>
+              )}
+              {hasSi && (
+                <tr className="scard-sirow">
+                  <th className="scard-pl-h" scope="row">S.I.</th>
+                  {Array.from({ length: g.len }, (_, k) => { const s = sis![g.start + k]; return <td key={k}>{validSi(s) ? s : "–"}</td>; })}
+                  <td className="scard-tot" />
                 </tr>
               )}
             </thead>
             <tbody>
-              {players.map((p, pi) => (
-                <tr className={`scard-prow ${p.isMe ? "me" : ""}`} key={pi}>
-                  <NameCell p={p} pi={pi} />
-                  {Array.from({ length: g.len }, (_, k) => {
-                    const hi = g.start + k; const s = p.scores[hi] ?? null; const cls = scoreClass(s, pars?.[hi]);
-                    const unc = p.uncertain?.[hi];
-                    return (
-                      <td key={k} className={`scard-cell ${cls} ${unc ? "unc" : ""}`}>
-                        {editable
-                          ? <input ref={(el) => { inputs.current[idx(pi, hi)] = el; }} inputMode="numeric" enterKeyHint="next" maxLength={2}
-                              value={s ?? ""} onChange={(e) => commit(pi, hi, e.target.value)}
-                              onKeyDown={(e) => { if (e.key === "Enter") { const n = inputs.current[idx(pi, hi) + 1]; if (n) { e.preventDefault(); n.focus(); } } }}
-                              aria-label={`Hole ${holeNums[hi]}${players.length > 1 ? `, ${p.name}` : ""}`} placeholder="–" />
-                          : <span className="scard-v">{s ?? "–"}</span>}
-                      </td>
-                    );
-                  })}
-                  <td className="scard-cell scard-tot"><span className={`scard-v ${nineSum(p.scores, g) != null && !nineFull(p.scores, g) ? "partial" : ""}`}>{nineSum(p.scores, g) ?? "–"}</span></td>
+              {players.map((p, pi) => {
+                const nm = model[pi].nines[gi];
+                return (
+                  <tr className={`scard-prow ${p.isMe ? "me" : ""}`} key={p.key ?? pi}>
+                    {nameCell(p, pi)}
+                    {Array.from({ length: g.len }, (_, k) => cellFor(p, pi, g.start + k))}
+                    {totalCell(nm.t, nm.t != null && !nm.full)}
+                  </tr>
+                );
+              })}
+              {extraRows?.map((r) => (
+                <tr className="scard-xrow" key={r.label}>
+                  <th className="scard-pl-h" scope="row">{r.label}</th>
+                  {Array.from({ length: g.len }, (_, k) => <td key={k}>{r.cell(g.start + k)}</td>)}
+                  <td className="scard-tot" />
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ))}
-      <table className="scard-grid scard-totals">
-        <thead>
-          <tr className="scard-hrow"><th className="scard-pl-h" scope="col">Totals</th>{groups.map((g) => <th key={g.label} className="scard-tot-h" scope="col">{g.label}</th>)}<th className="scard-tot-h scard-gross" scope="col">Gross</th>{parComplete && <th className="scard-tot-h" scope="col">±Par</th>}</tr>
-        </thead>
-        <tbody>
-          {players.map((p, pi) => (
-            <tr className={`scard-prow ${p.isMe ? "me" : ""}`} key={pi}>
-              <NameCell p={p} pi={pi} />
-              {groups.map((g) => <td key={g.label} className="scard-cell"><span className={`scard-v ${nineSum(p.scores, g) != null && !nineFull(p.scores, g) ? "partial" : ""}`}>{nineSum(p.scores, g) ?? "–"}</span></td>)}
-              <td className="scard-cell scard-gross"><span className={`scard-v ${gross(p.scores) != null && !allIn(p.scores) ? "partial" : ""}`} title={gross(p.scores) != null && !allIn(p.scores) ? "Running total — round not complete" : undefined}>{gross(p.scores) ?? "–"}</span></td>
-              {parComplete && <td className="scard-cell"><span className="scard-v">{fmtPar(toPar(p.scores))}</span></td>}
+      <div className="scard-nine scard-totals">
+        <table className="scard-grid">
+          <caption className="sr-only">Totals</caption>
+          <thead>
+            <tr className="scard-hrow">
+              <th className="scard-pl-h" scope="col">Totals</th>
+              {groups.length > 1 && groups.map((g, gi) => <th key={`${g.label}-${gi}`} className="scard-tot-h" scope="col">{g.label}</th>)}
+              <th className="scard-tot-h scard-gross" scope="col">Gross</th>
+              {showNet && <th className="scard-tot-h" scope="col">Net</th>}
+              {showToPar && <th className="scard-tot-h" scope="col"><abbr title="relative to par">±Par</abbr></th>}
+              <th className="scard-tot-h" scope="col">Thru</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {parComplete && (
-        <div className="scard-legend" aria-label="scoring legend">
-          <span className="scl sc-eagle"><i className="scm ring2" />Eagle</span>
-          <span className="scl sc-bird"><i className="scm ring1" />Birdie</span>
-          <span className="scl sc-bog"><i className="scm box1" />Bogey</span>
-          <span className="scl sc-dbl"><i className="scm box2" />Double+</span>
-        </div>
-      )}
-      {parTotal > 0 && <div className="scard-foot">Par {parTotal}</div>}
+          </thead>
+          <tbody>
+            {players.map((p, pi) => {
+              const m = model[pi];
+              return (
+                <tr className={`scard-prow ${p.isMe ? "me" : ""}`} key={p.key ?? pi}>
+                  {nameCell(p, pi)}
+                  {groups.length > 1 && m.nines.map((nm, gi) => <td key={gi} className="scard-cell"><span className={`scard-v ${nm.t != null && !nm.full ? "partial" : ""}`}>{nm.t ?? "–"}</span></td>)}
+                  {totalCell(m.gross, m.gross != null && !m.complete, "scard-gross")}
+                  {showNet && <td className="scard-cell"><span className={`scard-v ${m.net != null && !m.complete ? "partial" : ""}`}>{m.net ?? "–"}</span></td>}
+                  {showToPar && <td className="scard-cell"><span className={`scard-v topar ${m.toPar != null && m.toPar < 0 ? "u" : m.toPar != null && m.toPar > 0 ? "o" : ""}`}>{fmtToParShort(m.toPar)}</span></td>}
+                  <td className="scard-cell"><span className="scard-v">{m.complete ? "F" : m.thru || "–"}</span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="scard-notes">
+        {(anyIndicator || anyPops) && (
+          <div className="scard-legend" aria-label="Scorecard key">
+            {anyIndicator && (<>
+              <span className="scl"><i className="scm ring2" />Eagle or better</span>
+              <span className="scl"><i className="scm ring1" />Birdie</span>
+              <span className="scl"><i className="scm box1" />Bogey</span>
+              <span className="scl"><i className="scm box2" />Double bogey+</span>
+            </>)}
+            {anyPops && <span className="scl"><i className="scm popdot" />Handicap stroke</span>}
+          </div>
+        )}
+        {anyPartial && <p className="scard-note">Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</p>}
+        {showToPar && model.some((m) => m.thru > 0 && m.toPar == null) && <p className="scard-note">±Par is left blank when a played hole has no par on record.</p>}
+        {notes}
+      </div>
     </div>
+  );
+}
+
+// Shared stat summary (fairways / GIR / putts) in the same visual language as the scorecard.
+export function ScorecardStats({ rows }: { rows: { key: string; name: string; isMe?: boolean; fw: string; gir: string; putts: string }[] }) {
+  return (
+    <div className="scard"><div className="scard-nine scard-totals">
+      <table className="scard-grid">
+        <caption className="sr-only">Round statistics</caption>
+        <thead><tr className="scard-hrow"><th className="scard-pl-h" scope="col">Stats</th><th className="scard-tot-h" scope="col">Fairways</th><th className="scard-tot-h" scope="col">GIR</th><th className="scard-tot-h" scope="col">Putts</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.key} className={`scard-prow ${r.isMe ? "me" : ""}`}>
+            <th className="scard-pl" scope="row"><span className="scard-nm static">{r.name}</span></th>
+            <td className="scard-cell"><span className="scard-v">{r.fw}</span></td>
+            <td className="scard-cell"><span className="scard-v">{r.gir}</span></td>
+            <td className="scard-cell"><span className="scard-v">{r.putts}</span></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div></div>
   );
 }
