@@ -13,6 +13,7 @@ import { useHoleExperience, clubRecEligible } from "../../lib/useHoleExperience"
 import { geometryIntegrity } from "../../lib/holeNav";
 import { dispDist, dispUnit } from "../../lib/prefs";
 import { useHoleShots } from "./useHoleShots";
+import { useFocusReturn, useFillViewportGuard } from "./useHoleViewport";
 import type { HoleFormatAdapter, CardHole } from "./types";
 import type { HoleGeometry } from "./useHoleGeometry";
 import type { HoleNavState } from "./useHoleNav";
@@ -42,11 +43,17 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const satView = p.satView !== false;
   const [infoOpen, setInfoOpen] = useState(false);
   useEffect(() => { setInfoOpen(false); }, [hole.num]);
+  // WS-A2 — closing the yardage info or shot tracking returns focus to what opened it (the gear button when the
+  // menu item is gone); the fixed-height playing view snaps back after the keyboard / rotation / toolbar changes.
+  const gearBtn = () => document.querySelector(".hx .glmap-gearbtn");
+  useFocusReturn(infoOpen, gearBtn);
+  useFillViewportGuard(satView);
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
   const recOn = clubRecEligible({ clubRecOn, bagSize: myBag.length, restricted: a.adviceRestricted });
   const shots = useHoleShots(p.shotsKey, myBag);
+  useFocusReturn(!!shots.open, gearBtn);
   const toggleGps = p.gpsToggle || g.toggle;
   const gpsErr = g.gpsErr || geo.saveMsg;
   const holeMap = geo.holeMap;
@@ -97,7 +104,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
     ? geometryIntegrity([{ num: hole.num, par: hole.par, yards: hole.yards, si: hole.si }], holeMap.holes)[0] : null;
   const conflict = geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
   const yardInfo = (
-    <div className="hx-info" role="dialog" aria-label="About these yardages">
+    <div className="hx-info" role="dialog" aria-label="About these yardages" onKeyDown={(e) => { if (e.key === "Escape") setInfoOpen(false); }}>
       <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="close"><X size={18} /></button></div>
       <p><b>Card {dispDist(hole.yards)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
       <p>Map distances (B / C / F) are straight lines measured live <b>from you</b> once GPS is on, or from the mapped tee before that.</p>
@@ -141,7 +148,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
               trackFor={a.trackFor}
               menu={toolsMenu}
               onAdjust={a.canScore ? a.onAdjust : undefined}
-              onScorePar={a.canScore ? a.onScorePar : undefined} /></Suspense>
+              onScorePar={a.canScore ? a.onScorePar : undefined}
+              scorePending={a.scorePending} /></Suspense>
           : <HoleMap hole={hm as any} me={gps} others={p.others} weather={p.weather} shots={holeShots} />}
       {infoOpen && !capture && satView && yardInfo}
       {/* B-4 — GPS hole suggestion. Advisory only; tap to jump or dismiss (never re-offered this round). */}
@@ -154,7 +162,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
         </div>
       )}
       {satView && gps && shots.open && !capture && (
-        <div className="shots-sheet" role="dialog" aria-label="shot tracking">
+        <div className="shots-sheet" role="dialog" aria-label="shot tracking" onKeyDown={(e) => { if (e.key === "Escape") shots.setOpen(false); }}>
           <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => shots.setOpen(false)} aria-label="close"><X size={16} /></button></div>
           <ShotTracker clubs={shots.clubs} selected={shots.sel} onSelect={shots.setSel} shots={holeShots} onMark={mark} onUndo={undo} note={shots.msg} />
           {a.shotsNote && <div className="hm-note">{a.shotsNote}</div>}

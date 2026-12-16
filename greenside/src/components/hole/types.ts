@@ -40,6 +40,8 @@ export interface HoleFormatAdapter {
   selectableScoreTarget: boolean;        // group scoring: rows of the top-right totals card pick whose score the dock edits
   onAdjust?: (id: string, delta: number) => void;
   onScorePar?: (id: string) => void;
+  // WS-A2 — a score/stat write is still in flight: the score target can't change on a single accidental tap.
+  scorePending?: boolean;
   // --- Handicap stroke allocation ("pops") on THIS hole, per score entity (adapter computes with its own
   // rules: stroke-play course handicap, match-play low-man / full / gross, foursomes team allowance). -------
   pops: Record<string, number>;

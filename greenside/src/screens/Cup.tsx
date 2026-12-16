@@ -1234,10 +1234,13 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const slotColor = (slot: string) => state.teams[teamBall ? slot : sideOf(slot)].color;
   // Score entities: foursomes/scramble play ONE team ball per side (keyed "A"/"B"); singles and four-ball
   // play individual balls (keyed by roster id). Team colour rides on each entity's swatch.
+  // WS-A2 — order: the viewer's ball, then the viewer's partner(s), then the other side, so the compact 2-column
+  // totals card reads as "my side" on top and "their side" below (spectators: side A, then side B).
+  const rank = (p: { id: string; isMe: boolean }) => p.isMe ? 0 : (teamBall ? p.id : sideOf(p.id)) === (mySide || "A") ? 1 : 2;
   const glPlayers = (teamBall
     ? (["A", "B"] as const).map((side) => { const s = slotToPar(side); return { id: side, name: shortTeam(state.teams[side].name), isMe: mySide === side, val: curVal(side), toParTxt: s.txt, toParCls: s.cls, color: state.teams[side].color }; })
     : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), toParTxt: s.txt, toParCls: s.cls, color: state.teams[sideOf(id)].color }; })
-  ).sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
+  ).sort((a, b) => rank(a) - rank(b));
 
   // No-map fallback: one row per ball; tapping the number opens the SAME editor.
   const stepper = (slot: string, label: string, color?: string) => {
@@ -1285,6 +1288,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     onAdjust: (id, d) => adjust(id, d),
     // OWNER-4: tapping the dock number records par ONLY when this ball has no score yet (never overwrites).
     onScorePar: (id) => { if (scoreOf(id) == null) setScore(id, hole.par); },
+    scorePending: saving,
     pops,
     trackFor: (id) => (teamBall ? undefined : trackAt(id, h)),
     adviceRestricted: false,              // casual match play: no distance-assistance restriction

@@ -11,6 +11,7 @@ import { useRound } from "../lib/useRound";
 import { pushRound, getAccount } from "../lib/account";
 import { validateFixForShot } from "../lib/useShotTracking";
 import HoleExperience from "../components/hole/HoleExperience";
+import { useFocusReturn } from "../components/hole/useHoleViewport";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
 import { useHoleNav } from "../components/hole/useHoleNav";
 import { useHoleGps } from "../components/hole/useHoleGps";
@@ -319,7 +320,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (n > chatLen.current) { if (!chatOpen) setChatUnread((u) => u + (n - chatLen.current!)); }
     chatLen.current = n;
   }, [chatMsgs.length]);
-  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "end" }); }, [chatOpen, chatMsgs.length]);
+  useEffect(() => { if (chatOpen) chatEnd.current?.scrollIntoView({ block: "nearest" }); }, [chatOpen, chatMsgs.length]);
+  // WS-A2 — closing chat or the contest sheet (opened from the hole view's gear menu) returns focus to the control
+  // that opened it; the gear button when the menu item is gone.
+  useFocusReturn(chatOpen, () => document.querySelector(".chatbtn"));
+  useFocusReturn(contestOpen, () => document.querySelector(".hx .glmap-gearbtn"));
   const myName = () => { const p = state?.players.find((x) => x.id === me); return p ? p.name : "Guest"; };
   const sendChatMsg = () => {
     const t = chatText.trim();
@@ -1362,7 +1367,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <span><kbd>⌫</kbd> clear</span>
               <span><kbd>[</kbd> <kbd>]</kbd> hole</span>
             </div>
-            <ContestCard />
+            {/* WS-A2 — called, not mounted as <ContestCard />: a component defined inside render is a NEW type on every
+                render, so each keystroke remounted the input and dropped focus (and the phone keyboard). */}
+            {ContestCard()}
             <div className="hole-map-col">
             {(() => {
               // R-SHARED-1 — the everyday (stroke-play / outing / league / tournament) HoleFormatAdapter. Rules and
