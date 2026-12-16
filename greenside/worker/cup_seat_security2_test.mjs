@@ -126,8 +126,8 @@ r = await (await post(`/api/cup/${C}/account`, { action: "claim", acctId: vic.ac
 ok(!r.ok || r.id !== VID, "another account can't recover Vic's seat (body acctId ignored)");
 const spy = await sock(C); spy.send({ type: "seatRotate", ptoken: vTok, id: VID }); await sleep(120);
 ok(spy.last("denied")?.action === "seatRotate", "only the commissioner can rotate a seat");
-admin.send({ type: "seatRotate", token: ADM, id: "gst_ben" }); await sleep(120);
-ok(admin.last("denied")?.action === "seatRotate", "guest seats rotate via a recovery code, not seatRotate");
+admin.send({ type: "seatRotate", token: ADM, id: "gst_ben" }); await sleep(150);
+ok(admin.last("seatRotated")?.kind === "guest" && /^[0-9a-f]{32}$/.test(admin.last("seatRotated")?.code || "") && !admin.msgs.some((m) => m.type === "youare" && m.id === "gst_ben"), "WS-B: seatRotate on a guest seat returns a fresh one-time recovery code (never the credential)");
 admin.send({ type: "seatRotate", token: ADM, id: VID, reqId: "rot" }); await sleep(150);
 ok(admin.last("seatRotated")?.id === VID && !admin.msgs.some((m) => m.type === "youare" && m.id === VID), "commissioner rotates Vic's seat (lost phone); the commissioner never sees the credential");
 r = await (await post(`/api/cup/${C}/account`, { action: "claim" }, auth(vic))).json();
@@ -143,10 +143,12 @@ ok(!lateJ.last("youare") && lateJ.last("joindenied")?.reason === "finalized", "a
 r = await (await post(`/api/cup/${C}/account`, { action: "join", name: "Oth", invite: INV2 }, auth(oth))).json();
 ok(!r.ok && r.status !== 200, "…nor through the account route");
 ok((await score(winners[0], annNew, "gst_ann", 3, 4, "rf"))?.reason === "finalized", "players can't change scores after finalize");
-admin.send({ type: "seatCode", token: ADM, id: "gst_ben" }); await sleep(150);
-const codeB = admin.last("seatCode")?.code;
+// WS-B (owner rule): a finalized Cup takes no claims and issues no recovery codes — the board stays readable.
+const codeB = admin.last("seatRotated")?.code;
+admin.send({ type: "seatCode", token: ADM, id: "gst_ben", reqId: "fin-sc" }); await sleep(150);
+ok(admin.last("denied")?.action === "seatCode" && admin.last("seatCode")?.code !== codeB, "a finalized Cup issues no recovery codes");
 const benNew = await sock(C); benNew.send({ type: "claim", id: "gst_ben", seatCode: codeB }); await sleep(150);
-ok(!!benNew.last("youare"), "a finalized Cup still lets a guest recover their seat (to view their record) — scoring stays locked");
+ok(!benNew.last("youare") && benNew.last("claimdenied")?.reason === "finalized", "a finalized Cup refuses seat claims, even with a valid recovery code");
 await mf.dispose();
 
 // ---- recovery-code expiry (lifetime shortened through the test seam; production lifetime 72 h) ----

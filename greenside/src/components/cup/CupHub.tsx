@@ -6,7 +6,7 @@
 //   4. Matches for that session as side-vs-side cards with prominent status; Teams; and You (record).
 // Desktop/tablet: board + action on the left, matches on the right (no long scroll).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Link2, Check, Copy, MapPin, Flag, Target } from "lucide-react";
+import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, MapPin, Flag, Target } from "lucide-react";
 import { MatchCard, StatusChip, TeamBadge, LiveStatus, markColor } from "../competition";
 import CupScoreboard from "./CupScoreboard";
 import Celebration, { alreadyCelebrated } from "./Celebration";
@@ -18,10 +18,10 @@ import type { MatchResult } from "../../lib/cup";
 type Props = {
   code: string; state: any; meId: string; isAdmin: boolean; captainTeam: "A" | "B" | null;
   onOpenMatch: (id: string) => void; onOpenCard: (id: string) => void; onSetup?: () => void;
-  requestSeatLink?: (id: string) => void; seatLink?: { id: string; url: string } | null;
+  onManageSeat?: (id: string | null) => void; // WS-B: commissioner opens "Seats & devices" (focused on a golfer)
 };
 
-export default function CupHub({ code, state, meId, isAdmin, captainTeam, onOpenMatch, onOpenCard, onSetup, requestSeatLink, seatLink }: Props) {
+export default function CupHub({ code, state, meId, isAdmin, captainTeam, onOpenMatch, onOpenCard, onSetup, onManageSeat }: Props) {
   const byId = useMemo(() => rosterIndex(state), [state]);
   const results: MatchResult[] = useMemo(() => (state.matches || []).map((mt: any) => matchResultFor(state, mt, byId)), [state, byId]);
   const resOf = useMemo(() => new Map<string, MatchResult>((state.matches || []).map((mt: any, i: number) => [mt.id, results[i]])), [state, results]);
@@ -151,7 +151,7 @@ export default function CupHub({ code, state, meId, isAdmin, captainTeam, onOpen
             )}
           </div>
         )}
-        {tab === "teams" && <TeamsPanel state={state} byId={byId} meId={meId} isAdmin={isAdmin} captainTeam={captainTeam} requestSeatLink={requestSeatLink} seatLink={seatLink} />}
+        {tab === "teams" && <TeamsPanel state={state} byId={byId} meId={meId} isAdmin={isAdmin} captainTeam={captainTeam} onManageSeat={onManageSeat} />}
         {tab === "you" && me && <YouPanel state={state} meId={meId} me={me} resOf={resOf} byId={byId} onCard={onOpenCard} />}
       </div>
     </div>
@@ -226,8 +226,7 @@ function seg(ms: any, i: number, short: (s: "A" | "B") => string) {
   return `${short(s.leader)}${s.complete ? "" : ` ${s.margin} UP`}`;
 }
 
-function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, requestSeatLink, seatLink }: any) {
-  const [copied, setCopied] = useState(false);
+function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: any) {
   const pool = (state.roster || []).filter((p: any) => !p.team);
   return (
     <div className="cuph-panel" role="tabpanel">
@@ -243,8 +242,8 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, requestSeatLink, 
                   <li key={p.id} className={p.id === meId ? "is-me" : ""}>
                     <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{p.id === meId && <em>you</em>}</span>
                     <span className="cuph-ph">{p.hcp}</span>
-                    {isAdmin && !String(p.id).startsWith("acct_") && requestSeatLink && (
-                      <button className="cuph-rec" onClick={() => requestSeatLink(p.id)} aria-label={`Recovery link for ${p.name}`}><Link2 size={13} aria-hidden="true" /></button>
+                    {isAdmin && onManageSeat && (
+                      <button className="cuph-rec" onClick={() => onManageSeat(p.id)} aria-label={`Seat and device for ${p.name}`}><Smartphone size={13} aria-hidden="true" /></button>
                     )}
                   </li>
                 ))}
@@ -255,14 +254,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, requestSeatLink, 
         })}
       </div>
       {pool.length > 0 && <p className="cuph-pool"><Users size={13} aria-hidden="true" /> {pool.length} waiting for a team: {pool.map((p: any) => p.name).join(", ")}</p>}
-      {isAdmin && seatLink && (
-        <div className="cuph-seatlink" role="status">
-          <b>Recovery link for {byId[seatLink.id]?.name}</b>
-          <span>Works once. Opening it moves this golfer's seat to that device; the old device stops scoring.</span>
-          <div className="cuph-seatrow"><code>{seatLink.url}</code><button className="cuph-copy" onClick={() => { navigator.clipboard?.writeText(seatLink.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy"}</button></div>
-        </div>
-      )}
-      {isAdmin && <p className="cuph-hint">Guests who lose their phone: tap <Link2 size={12} aria-hidden="true" /> to send a one-time recovery link. Account golfers just sign in.</p>}
+      {isAdmin && onManageSeat && <p className="cuph-hint">Lost or new phone? Tap <Smartphone size={12} aria-hidden="true" /> next to a golfer, or <button className="linkbtn cuph-seats" onClick={() => onManageSeat(null)}>manage all seats</button>.</p>}
     </div>
   );
 }
