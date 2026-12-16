@@ -23,7 +23,7 @@ import {
   type CourseSnapshot,
 } from "./competition";
 
-interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; }
+interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
 type Side = "A" | "B";
 // An immutable scorecard snapshot. A Cup keeps a small registry of these so different sessions can
@@ -86,6 +86,8 @@ const GUEST_ID_RE = /^[A-Za-z0-9_-]{1,24}$/;
 const isAcctId = (id: string) => id.startsWith("acct_");
 const ACCOUNT_SEAT_MSG = "This seat belongs to a GS2 account. Sign in to that account to play from this device.";
 const SEAT_TAKEN_MSG = "This seat is already in use on another device. Ask the commissioner for a recovery link.";
+// Integrity 2: a guest recovery code is single-use AND short-lived (a forwarded link can't be redeemed weeks later).
+const SEAT_CODE_TTL = 72 * 3600000;
 const FINAL_MSG = "The Cup is final — results are locked. The commissioner can still make audited corrections.";
 function playerInScoredMatch(state: CupState, id: string): boolean {
   return (state.matches || []).some((mt) => (mt.sideA.includes(id) || mt.sideB.includes(id)) && matchHasScore(mt));
@@ -623,6 +625,9 @@ export class CupEvent implements DurableObject {
         const jdeny = (status: number, error: string, reason?: string) => { try { ws.send(JSON.stringify({ type: "joindenied", status, error, reason: reason || null })); } catch { /* */ } };
         if (isAcctId(id) && !(existing && (actorId === id || isAdmin))) return jdeny(401, ACCOUNT_SEAT_MSG, "account-auth");
         if (!isAcctId(id) && !GUEST_ID_RE.test(id)) return jdeny(400, "That join request wasn't valid.", "bad-id");
+        // Integrity 2: an id that still appears in a match or as a captain belonged to a golfer who was removed from
+        // the roster. The shared invite must never let someone re-create that seat and inherit its match slot.
+        if (!existing && !isAdmin && ((state.matches || []).some((mt) => mt.sideA.includes(id) || mt.sideB.includes(id)) || state.captains.A === id || state.captains.B === id)) return jdeny(409, "That join request wasn't valid.", "seat-retired");
         if (!existing && !isAdmin) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!data.invite) return jdeny(403, INVITE_ONLY_MSG);
@@ -662,12 +667,15 @@ export class CupEvent implements DurableObject {
         // Account seats re-bind only through the authenticated HTTP route.
         const id = String(data.id || "");
         if (!id || !state.roster.find((r) => r.id === id)) return;
-        const cdeny = (reason: string) => { try { ws.send(JSON.stringify({ type: "claimdenied", id, reason, error: reason === "account-auth" ? ACCOUNT_SEAT_MSG : SEAT_TAKEN_MSG })); } catch { /* */ } };
+        const cdeny = (reason: string) => { try { ws.send(JSON.stringify({ type: "claimdenied", id, reason, error: reason === "account-auth" ? ACCOUNT_SEAT_MSG : reason === "seat-code-expired" ? "This recovery link has expired. Ask the commissioner for a new one." : SEAT_TAKEN_MSG })); } catch { /* */ } };
         if (isAcctId(id)) return cdeny("account-auth");
         if (actorId === id) return youare(id); // already proven by its own token
         if (typeof data.seatCode === "string" && data.seatCode) {
           const sc = await seatCodes();
           if (!sc[id] || !sameSecret(data.seatCode, sc[id].code)) return cdeny("bad-seat-code");
+          // (CUP_SEAT_TTL_MS: test seam that may only SHORTEN the lifetime; never set in production.)
+          const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+          if (Date.now() - (sc[id].createdAt || 0) > ttl) { delete sc[id]; await this.ctx.storage.put("seatCodes", sc); return cdeny("seat-code-expired"); }
           delete sc[id];
           tokens[id] = mintToken(); // rotate: the lost device's credential stops working
           const nn = await joinNonces(); delete nn[id];
@@ -691,6 +699,19 @@ export class CupEvent implements DurableObject {
         sc[id] = { code: mintToken().replace(/-/g, ""), createdAt: Date.now() };
         await this.ctx.storage.put("seatCodes", sc);
         try { ws.send(JSON.stringify({ type: "seatCode", id, code: sc[id].code, reqId: data.reqId || null })); } catch { /* */ }
+        return;
+      }
+      case "seatRotate": {
+        // Integrity 2 — an ACCOUNT golfer lost a device: the commissioner rotates the seat's credential, which cuts
+        // the lost device off at its next message; the golfer signs in on their new device (authenticated /acct
+        // bind) and receives the new credential. Never delivered to the commissioner's socket. Guest seats use a
+        // recovery code instead (seatCode), which rotates on redemption.
+        if (!isAdmin) return deny("seatRotate", COMMISH_ONLY_MSG);
+        const id = String(data.id || "");
+        if (!state.roster.find((r) => r.id === id)) return deny("seatRotate", "That golfer isn't on the roster.");
+        if (!isAcctId(id)) return deny("seatRotate", "Guest golfers recover with a recovery link (seat code).");
+        if (tokens[id]) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
+        try { ws.send(JSON.stringify({ type: "seatRotated", id, reqId: data.reqId || null })); } catch { /* */ }
         return;
       }
       case "chat": {

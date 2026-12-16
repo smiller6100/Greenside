@@ -379,7 +379,7 @@ function StandingsPanel({ season, comp, events, meId }: { season: Season; comp: 
         </div>
       ))}
       {season.format === "match" ? (
-        <p className="lgx-note">Match play: {fmtPts(season.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole)} point{(season.matchPoints?.hole ?? 1) === 1 ? "" : "s"} for each hole won (halved holes split), plus {fmtPts(season.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match)} for winning the match. The higher handicap receives the full difference in strokes.{season.dropWorst ? ` Each member's worst ${season.dropWorst} week${season.dropWorst === 1 ? "" : "s"} ${season.dropWorst === 1 ? "is" : "are"} dropped.` : ""} Former members keep the points they earned.</p>
+        <p className="lgx-note">Match play: {fmtPts(season.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole)} point{(season.matchPoints?.hole ?? 1) === 1 ? "" : "s"} for each hole won (halved holes split), plus {fmtPts(season.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match)} for winning the match.{season.matchFormat === "fourball" ? " Two-man better ball: each side's lower net score wins the hole; strokes are given off the lowest handicap in the match" : " The higher handicap receives the difference in strokes"}{(season.matchAllowance ?? defaultAllowance(season.matchFormat)) === 100 ? "." : ` at ${season.matchAllowance ?? defaultAllowance(season.matchFormat)}% allowance.`}{season.dropWorst ? ` Each member's worst ${season.dropWorst} week${season.dropWorst === 1 ? "" : "s"} ${season.dropWorst === 1 ? "is" : "are"} dropped.` : ""} Former members keep the points they earned.</p>
       ) : <p className="lgx-note">Finish points {ptsLine}. Tied finishers share the points for the places they occupy.{season.dropWorst ? ` Each member's worst ${season.dropWorst} week${season.dropWorst === 1 ? "" : "s"} (a missed week counts 0) ${season.dropWorst === 1 ? "is" : "are"} dropped.` : ""} {season.subsCount ? "A substitute's finish earns points for the member they replace." : "Substitute rounds are shown but earn no points."}</p>}
     </section>
   );
@@ -602,7 +602,7 @@ function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }
           <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-fmt">
             {SCORING_FORMATS.map((x) => <button key={x.id} role="radio" aria-checked={f.format === x.id} className={f.format === x.id ? "on" : ""} onClick={() => set("format", x.id)}>{x.label}</button>)}
           </div>
-          <em className="lgx-fhelp">{SCORING_FORMATS.find((x) => x.id === f.format)?.help}.</em>
+          <em className="lgx-fhelp">{f.format === "match" && f.mFormat === "fourball" ? "Weekly net matches: points for each hole won plus a bonus for winning the match" : SCORING_FORMATS.find((x) => x.id === f.format)?.help}.</em>
         </div>
         {f.format === "match" ? (
           <>
@@ -613,13 +613,14 @@ function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }
             <div className="lgx-2">
               <label className="lgx-f"><span>Matches</span>
                 <select className="lgx-in" value={f.mFormat} onChange={(e) => setF((p) => ({ ...p, mFormat: e.target.value, mAllow: String(defaultAllowance(e.target.value as any)) }))}>
-                  <option value="singles">Singles (1 v 1)</option><option value="fourball">Two-man better ball</option>
+                  <option value="singles">Singles</option><option value="fourball">Better ball</option>
                 </select>
               </label>
               <label className="lgx-f"><span>Handicap allowance</span>
-                <select className="lgx-in" value={f.mAllow} onChange={(e) => set("mAllow", e.target.value)}>{MATCH_ALLOWANCES.map((a) => <option key={a} value={String(a)}>{a}%{a === defaultAllowance(f.mFormat as any) ? " (recommended)" : ""}</option>)}</select>
+                <select className="lgx-in" value={f.mAllow} onChange={(e) => set("mAllow", e.target.value)}>{MATCH_ALLOWANCES.map((a) => <option key={a} value={String(a)}>{a}%</option>)}</select>
               </label>
             </div>
+            <em className="lgx-fhelp">{f.mFormat === "fourball" ? "Better ball: two-man sides; each side's lower net score counts on every hole. Recommended allowance 90%." : "Singles: one golfer against one. Recommended allowance 100%."}</em>
           </>
         ) : (
           <>

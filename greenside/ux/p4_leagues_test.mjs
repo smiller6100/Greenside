@@ -94,6 +94,8 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null
   return { ctx, pg, errs };
 }
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: true }); };
+const EVID2 = join(ROOT, "docs", "review", "integrity2"); if (SHOT) mkdirSync(EVID2, { recursive: true });
+const shot2 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID2, name + ".png"), fullPage: true }); };
 const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => [...e.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
 
 console.log("P4 leagues running-app gate");
@@ -436,6 +438,7 @@ try {
     await api(`/api/league/${ml.code}/admin`, { op: "pairings.set", eventId: mev, pairings: [{ a: mids["Al Hart"], b: mids["Bea Cole"] }, { a: mids["Cal Diaz"], b: mids["Dot Ward"] }] }, MA);
     const mr = await makeRound([{ id: "a", name: "Al Hart", hcp: 2 }, { id: "b", name: "Bea Cole", hcp: 6 }], [76, 82]);
     await api(`/api/league/${ml.code}/submit`, { roundCode: mr, eventId: mev, assign: { a: "m:" + mids["Al Hart"], b: "m:" + mids["Bea Cole"] } }, MA);
+    const mr2 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }, { id: "d", name: "Dot Ward", hcp: 14 }], [88, 90]);
     const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
     for (const ap of ["signature", "daylight", "battery"]) {
       const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
@@ -458,7 +461,34 @@ try {
         await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Standings" }).click();
         await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet");
         ok(await p.locator(".lgx-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgx-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgx-sheet").getByLabel("Weekly finish points (1st, 2nd, …)").count() === 0, "match season settings: hole + match points replace finish points");
+        // Integrity 2: match format + handicap allowance live in the same group.
+        const msh = p.locator(".lgx-sheet");
+        ok(await msh.getByLabel("Matches").inputValue() === "singles" && await msh.getByLabel("Handicap allowance").inputValue() === "100", "match settings: singles at 100% by default");
+        await msh.getByLabel("Matches").selectOption("fourball");
+        ok(await msh.getByLabel("Handicap allowance").inputValue() === "90", "choosing better ball moves the allowance to its recommended 90%");
+        await p.screenshot({ path: join(EVID2, "season_match_format_390_signature.png") });
         await p.keyboard.press("Escape");
+        // Integrity 2: the commissioner files a round by code for a chosen week.
+        await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: "Week 1" }).click(); await p.waitForSelector(".lgx-matches");
+        await p.getByRole("button", { name: "File a round" }).click(); await p.waitForSelector(".lgx-sheet");
+        const fsh = p.locator(".lgx-sheet");
+        await fsh.getByLabel("Round code").fill("ZZZZZ");
+        await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=alert]");
+        ok((await fsh.locator("[role=alert]").innerText()).length > 0, `file by code: an unknown round code is refused with a message (${await fsh.locator("[role=alert]").innerText()})`);
+        await fsh.getByLabel("Round code").fill(mr2);
+        await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=status]");
+        ok(/Cal Diaz, Dot Ward need to confirm/.test(await fsh.locator("[role=status]").innerText()), `file by code: Cal + Dot's round files into Week 1, held for confirmation (${await fsh.locator("[role=status]").innerText()})`);
+        await p.screenshot({ path: join(EVID2, "file_round_390_signature.png") });
+        await fsh.getByRole("button", { name: "Done" }).click(); await p.waitForSelector(".lgx-sheet", { state: "detached" });
+        await p.waitForSelector(".lgx-pendrow");
+        const pend = await p.locator(".lgx-pendrow").allInnerTexts();
+        ok(pend.length === 2 && pend.every((t) => /Matched by name only|Not verified on this round/.test(t)), `name alone doesn't attribute: both cards wait as unverified (${pend.join(" | ")})`);
+        ok((await p.locator(".lgx-match").allInnerTexts())[1].includes("Awaiting cards"), "…and the match stays open until the commissioner confirms");
+        await p.getByRole("button", { name: "Confirm Cal Diaz's card" }).click(); await p.waitForTimeout(500);
+        await p.getByRole("button", { name: "Confirm Dot Ward's card" }).click(); await p.waitForTimeout(600);
+        const mt2 = await p.locator(".lgx-match").allInnerTexts();
+        ok(mt2.length === 2 && !mt2[1].includes("Awaiting cards") && /Cal Diaz|Dot Ward/.test(mt2[1]), `commissioner confirmation (an authenticated association) completes the match (${mt2.join(" | ")})`);
+        await shot2(p, "match_after_confirm_390_signature");
       }
       ok(C.errs.length === 0, `${ap} match play: no page errors ${C.errs[0] || ""}`);
       await C.ctx.close();
