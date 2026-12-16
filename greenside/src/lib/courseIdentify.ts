@@ -131,7 +131,7 @@ export function scoreCandidate(sig: CardSignature, c: CatalogCandidate): Scored 
   // WS-G (corpus finding): a multi-nine facility (nine-labelled holes) cannot be matched hole-by-hole here, so a
   // name + town match must not read as "confident" — the golfer chooses which nines they played.
   const multiNine = c.holes.some((h) => h.nine);
-  if (multiNine) { conf = Math.min(conf, 0.75); ev.push("Multi-nine facility — choose the nines you played"); }
+  if (multiNine) { conf = Math.min(conf, 0.75); ev.push("Multi-nine facility, choose the nines you played"); }
   if (nameS != null) ev.push(nameS === 1 ? "Name matches" : nameS >= 0.5 ? "Name is similar" : nameS > 0 ? "Name partly matches" : "Name differs");
   const tm = best?.matches.slice().sort((a, b) => b.holesMatched - a.holesMatched)[0] || null;
   // Tee recognition: a printed card normally lists EVERY tee, so a tee is only "recognised" when exactly one
@@ -149,7 +149,7 @@ export function scoreCandidate(sig: CardSignature, c: CatalogCandidate): Scored 
   // one row read) — never "the one row that happened to match among several".
   const singleRow = sig.teeRows != null ? sig.teeRows <= 1 : (sig.tees || []).length === 1;
   const teeT = !singleRow ? null : full.length === 1 ? tees.find((t) => t.name === full[0]) : !full.length && rsHit && rsTees.size === 1 ? tees.find((t) => t.name === rsHit!.tee) : null;
-  if (!singleRow && full.length === 1 && (sig.tees || []).length > 1) ev.push("Several yardage rows printed — choose your tee");
+  if (!singleRow && full.length === 1 && (sig.tees || []).length > 1) ev.push("Several yardage rows printed, choose your tee");
   const layout = best?.lay.layout || (c.holes.length === 9 ? "9" : "18");
   const ratingValid = layout === "18" || layout === "9";   // an 18-hole rating never describes a carved-out nine
   return {
