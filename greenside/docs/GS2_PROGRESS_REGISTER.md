@@ -6,10 +6,10 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 ## Baseline (reconciled 2026-12-16 against GitHub Actions + git; see `docs/GS2_DEPLOY_ROLLBACK.md`)
 | | SHA | Notes |
 |---|---|---|
-| **Production** (`stage-a-live-course`) | `0c42f26` | promotes dev `8a51f87` (OWNER-4 quick fixes); Actions run 49841288988 success |
-| Rollback target | `6031c64` | run 49828648937 success |
+| **Production** (`stage-a-live-course`) | `0866fa9` | promotes dev `ec5c581` (review package 5); Actions run 49916491288 success |
+| Rollback target | `0c42f26` | run 49841288988 success (then `6031c64`) |
 | Earlier production builds | `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044` | in that order (newest first); `fcf7044` was the pre-review GS2 nav + theme build |
-| **Development** (`claude/cool-gates-flb7v7`) | code tip `f0fb8d3` (review package 5; docs commit on top) | review packages 3–5 merged; everything after `8a51f87` is **not deployed** |
+| **Development** (`claude/cool-gates-flb7v7`) | code tip `f0fb8d3` (review package 5; docs commit on top) | review packages 3–5 merged; all deployed in `0866fa9` |
 
 Earlier revisions of this report named `fcf7044` as the live production baseline. That has been stale since the
 2026-12-16 promotions and is corrected here.
