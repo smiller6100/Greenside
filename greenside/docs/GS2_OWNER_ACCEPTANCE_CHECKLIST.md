@@ -144,6 +144,21 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] L3 Reports: coverage banner, median round, playing vs waiting, hole-by-hole, recurring bottlenecks, ranger effect — numbers make sense for a real outing.
 - [ ] L4 Accept random tracking numbers (not tee order) and the 36-hour reservation window.
 
+## Journey M — Review package 4 (BUILT on dev, NOT deployed)
+- [ ] M1 Cup four-ball on the iPhone: the top-right card is a 2×2 grid; each name is easy to tap with a thumb; the dock label says whose score you are entering.
+- [ ] M2 Put the phone in airplane mode mid-hole, enter a score and putts, close the editor, switch holes, reload the app, then reconnect: the score arrives once, and "On this device" turns to "Saved".
+- [ ] M3 Enter putts higher than strokes, or lower strokes below putts: the editor offers "Set putts to N" or "Clear putts", and nothing is lost.
+- [ ] M4 Fairway "Missed (side unknown)" is available; Stats → Off the tee shows hit / left / right / unknown with "n=… par 4/5 holes".
+- [ ] M5 Rotate the phone, pull the Safari toolbar up and down, open the keyboard in chat or a contest sheet: no dead band, nothing clipped, and the home bar doesn't cover the dock.
+- [ ] M6 Commissioner: Seats & devices → reset a guest's link → the new QR works on a second phone; the old phone is signed out; the old link is refused.
+- [ ] M7 Commissioner: create a Cup on one screen with "I'm playing too"; Balance by handicap; Pair the rest; finalize → setup locks.
+- [ ] M8 Tournament organizer (test env): template → shotgun start → each group opens on its own starting hole; waitlist; substitution asks for a reason.
+- [ ] M9 Tournament organizer: withdraw a golfer in round 2 → "change pending" then "confirmed at …"; that golfer can't post a score.
+- [ ] M10 League admin: deleting a week or replacing a card asks for a reason; Week history shows it.
+- [ ] M11 Ranger list: "Seen here" on a group; tags and legend read clearly; Reports never call estimates "measured".
+- [ ] M12 Course admin: Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee".
+- [ ] M13 History: tournament titles are readable in Signature; a league-linked everyday round appears once.
+
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.
