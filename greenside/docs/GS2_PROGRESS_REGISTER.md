@@ -75,8 +75,17 @@ is outstanding; those are flagged. Live production baseline at this report: `fcf
 - **Unstarted/deferred:** AddGolfers picker reuse in outing setup (R-SHARED-2).
 
 ## 8. Leagues
-- **Unstarted (planned shell):** Leagues is a labelled "Planned" destination in course management; season
-  structure/standings/flights/substitutes are designed (`docs/GSS_TOURNAMENT_DESIGN.md`) but not built.
+- **Built — P4 phase 1 (review branch, not deployed):** golfer-facing league system on the existing `League` DO
+  (KV storage only; no new DO class, no migration). Seasons (dates, net / gross / Stableford), weekly events
+  (date, course + tee/layout via the shared CoursePicker, 9/18), roster with handicap index (GS2 index at join or
+  league-entered), flights (none / handicap bands / manual), per-event substitutes (count for member or not),
+  weekly leaderboards per flight, season standings (configurable points table, ties split, drop-worst-N).
+  Results are computed server-side from the round's authoritative GolfRound state via golf.ts
+  (`src/lib/leagueCore.ts`); admin secret vs member token enforced in the DO. Member cards use the shared
+  read-only Scorecard; roster adds use AddGolfers. Tests: `worker/p4_league_core_test.mjs`,
+  `worker/p4_league_do_test.mjs`, `ux/p4_leagues_test.mjs`; screenshots `docs/review/leagues/`.
+- **Deferred:** match-points format (needs a pairing model), course-management "Leagues" destination for staff,
+  frozen-at-event flights/handicaps, plus-handicap stroke giving, in-app confirm sheets (uses native confirm).
 
 ## 9. Ryder Cup
 - **In progress / deferred:** functional via a `cupLayout` adapter; it does NOT yet share the everyday

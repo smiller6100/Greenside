@@ -107,6 +107,8 @@ run "hole merge"                   "node" worker/hole_merge_test.mjs
 run "x-screen consistency (hcp)"   "node" worker/xscreen_consistency_test.mjs
 run "P5 pace intelligence (unit)"   "node" worker/p5_pace_test.mjs
 run "P5 pace/ranger worker routes"  "node" worker/p5_ranger_test.mjs
+run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
+run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

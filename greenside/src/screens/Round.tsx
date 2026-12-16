@@ -17,7 +17,7 @@ import { useShotTracking, validateFixForShot, type ClubRef } from "../lib/useSho
 import ShotTracker from "../components/ShotTracker";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
-import { getLeagues, submitToLeague } from "../lib/leagues";
+import { getLeagues, submitRoundToLeague } from "../lib/leagues";
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -177,14 +177,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
-  const submitLeague = async (code: string) => {
-    const net = computeStandings(state, "net").filter((s: any) => s.thru > 0);
-    const entries = net.map((s: any) => ({ name: s.name, netToPar: s.toParNet, gross: s.gross }));
-    if (!entries.length) { setLeagueMsg("No scores to submit yet."); return; }
+  const submitLeague = async (leagueCode: string) => {
+    if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
     setLeagueMsg("Submitting…");
-    const matched = await submitToLeague(code, code, Date.now(), entries);
-    setLeagueMsg(matched >= 0 ? `Submitted — ${matched} member${matched === 1 ? "" : "s"} matched by name.` : "Couldn't submit. Try again.");
-    setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 1800);
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
+    setLeagueMsg(res.message);
+    if (res.ok) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600);
   };
   // Thin wrappers over the shared hook. The fix is re-validated at record time (coords/accuracy/timestamp);
   // the shot stores the STABLE club id + a name snapshot so attribution survives a later rename/edit.
@@ -1798,7 +1796,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Credits this round's net scores to the league. Members are matched by the names on the scorecard.</p>
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Members and this week's substitutes are matched by the names on the scorecard.</p>
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}

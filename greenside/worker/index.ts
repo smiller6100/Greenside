@@ -2708,24 +2708,46 @@ export default {
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
 
-    // ---- Leagues (standing competitions, season standings) ----
+    // ---- Leagues (P4: seasons, weekly events, roster/flights/subs, standings) ----
+    // Permissions are enforced by the League DO itself (admin secret / member token headers are forwarded as-is).
     if (path === "/api/league/create" && request.method === "POST") {
+      const rl = await rateLimited(env, [{ key: "league-create:ip:" + clientIp(request), windowMs: 3600000, max: 30 }]);
+      if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret }) });
+      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod" }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin)$/);
     if (lm) {
-      const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1]));
+      const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
-      if ((action === "standings" || action === "info") && request.method === "GET") {
-        const r = await stub.fetch(`https://do/${action}`);
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "" };
+      const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
+        return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
       }
-      if ((action === "join" || action === "submit") && request.method === "POST") {
-        const r = await stub.fetch(`https://do/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: await request.text() });
-        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
+      if (action === "join" && request.method === "POST") {
+        const rl = await rateLimited(env, [{ key: "league-join:ip:" + clientIp(request), windowMs: 600000, max: 40 }]);
+        if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+        const b = await request.json<any>().catch(() => ({}));
+        const acct = await accountAuth(env, request); // an account id is trusted ONLY when its secret verifies
+        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, accountId: acct?.id || null }) }));
+      }
+      if (action === "admin" && request.method === "POST") {
+        return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
+      }
+      if (action === "submit" && request.method === "POST") {
+        // Results are computed from the round's AUTHORITATIVE state (its GolfRound DO) — never from client totals.
+        const b = await request.json<any>().catch(() => ({}));
+        const roundCode = String(b.roundCode || "").toUpperCase();
+        if (!/^[A-Z0-9]{3,12}$/.test(roundCode)) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 400 });
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/state");
+        if (rr.status === 410) return Response.json({ ok: false, error: "retired", message: "That round has been retired." }, { status: 410 });
+        const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
+        if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        return pass(await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null }) }));
       }
     }
 
