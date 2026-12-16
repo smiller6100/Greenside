@@ -1,4 +1,53 @@
-# GS2-B Owner Preview — Deployment & Rollback Plan
+# GS2 — Deployment State, History & Rollback
+
+## Current state (reconciled 2026-12-16 against GitHub Actions + git)
+| | SHA | Notes |
+|---|---|---|
+| **Production (`stage-a-live-course`)** | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; Actions run 49760227036 **success** (Build + Deploy to Cloudflare Workers) |
+| Previous production | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
+| Pre-GS2-review production | `fcf704436ec10361ce99cad3f96dfc1de182be3b` | run 49653829166 success |
+| **Development (`claude/cool-gates-flb7v7`)** | see `git log` — workstream merges after `ddb5e3a` are NOT deployed | |
+
+**Rollback target for the current production:** `94b20ed` (then `fcf7044`). Both promotion merges were verified
+byte-identical (tree) to the tested dev tip before pushing. The memo statement that the second deployment was
+"not independently established" is superseded: the clubhouse TV tracking numbers, the league per-week lock,
+the league "Handicaps & flights" options, golfer-or-admin submission and Ryder Cup commissioner-only invites
+ARE in production as of `66f18bb` (owner: "Fix and deploy").
+
+## Deployment history
+| Date (UTC) | Production SHA | Dev SHA promoted | Run | Owner authorization |
+|---|---|---|---|---|
+| 2026-12-16 09:06 | `66f18bb` | `ddb5e3a` | 49760227036 success | "Fix and deploy" |
+| 2026-12-16 08:24 | `94b20ed` | `fc8a07c` | 49752988517 success | "Deploy so I can play" |
+| 2026-12-15 21:38 | `fcf7044` | (drawer/theme preview) | 49653829166 success | earlier owner authorization |
+| 2026-12-15 20:26 | `2ed4e12` | (drawer/theme preview) | 49639521802 success | earlier owner authorization |
+
+## Backend scope now in production (supersedes the presentation-only assumptions below)
+The GS2-B "presentation + client-only" description below is HISTORICAL. Production now includes additive
+server-side behaviour, all inside existing Durable Object classes (no new DO classes, no Wrangler migrations):
+- **League DO** (`worker/League.ts`): seasons, events, roster, flights, subs, standings; per-week lock snapshot
+  (index + flight), Finalize/Reopen/Re-lock; season fields `hcpBasis`, `flightBasis`, `flightOf`; submission
+  restricted to a golfer in the round or a league admin (server-verified against the round's own state).
+- **Organization DO**: pace settings, ranger "contacted" marks (audit trail).
+- **CupEvent DO**: commissioner-only `rosterAdd`; one reusable invite token per Cup (stored outside the shared
+  Cup state) with reset; joins without a valid invite refused (403); public `POST /api/cup/init` closed.
+- **UserProfile DO**: My Bag `orderAt` / tombstone merge.
+- **GolfRound DO**: websocket state normalization (players/scores defaults).
+- **History**: imported rounds finalize and count toward handicap once.
+
+## Rollback (current)
+1. On `stage-a-live-course`, `git revert -m 1 66f18bb` (or a forward commit restoring the `94b20ed` tree); push.
+   Never force-push or rewrite history. The push redeploys via `Deploy Greenside`.
+2. Data compatibility: all new stored fields are additive and ignored by older builds. Consequences of rolling
+   back to `94b20ed`: Cup joins by code alone become possible again (invite rule lost); league seasons keep
+   their stored options but the older build ignores `hcpBasis`/`flightBasis`; locked weeks remain locked.
+   Rolling back to `fcf7044` additionally hides leagues/pace UI; stored league/pace data stays in the DOs.
+3. Service worker: `gss-` scope unchanged across these builds; clients pick up the rolled-back assets on update.
+4. Offline outbox untouched by any rollback.
+
+---
+
+# Historical: GS2-B Owner Preview — Deployment & Rollback Plan (superseded)
 
 For the GS2 owner beta preview. **Deployment is owner-gated:** this plan does not authorize a deploy; the
 owner must give an explicit, per-action "deploy" when the reviewed candidate is ready. A ChatGPT memo that

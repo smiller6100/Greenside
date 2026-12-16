@@ -82,7 +82,7 @@ function chip(pg, label) { return pg.locator(".chip", { hasText: new RegExp("^" 
   await pg.waitForTimeout(400);
   const rsText9 = await pg.locator(".cc-rs").first().innerText().catch(() => "");
   ok(/playing 9/i.test(rsText9), "B3: for a Back-9 round the rating/slope is labeled 18-hole (playing 9) — never a fabricated 9-hole rating");
-  await pg.locator(".pname").first().fill("You");
+  await pg.locator(".self-chip input.sc-inp").first().fill("You");
   await pg.getByText("Create round", { exact: true }).first().click().catch(() => {});
   await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {});
   const code = (pg.url().match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "";

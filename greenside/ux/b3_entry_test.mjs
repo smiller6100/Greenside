@@ -61,7 +61,7 @@ ok(netOn && !grossOn, `B3: default scoring is unambiguous — Net on, Gross a on
 
 // --- Start an everyday round (blank course = demo), measuring taps ---
 let taps = 0;
-await pg.locator(".pname").first().fill("You"); // returning golfers have this remembered; counts as entry, not a tap
+await pg.locator(".self-chip input.sc-inp").first().fill("You"); // returning golfers have this remembered; counts as entry, not a tap
 const createBtn = pg.getByText("Create round", { exact: true }).first();
 await createBtn.click(); taps++;
 await pg.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {});
@@ -83,7 +83,7 @@ ok(qrVisible, "B3: the share sheet shows a join QR for the casual round");
   await ctx2.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
   const pg2 = await ctx2.newPage();
   await pg2.goto(`${base}/#/?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg2.waitForTimeout(1200);
-  await pg2.locator(".pname").first().fill("Host");
+  await pg2.locator(".self-chip input.sc-inp").first().fill("Host");
   await pg2.getByText("Start & invite", { exact: false }).first().click().catch(() => {});
   await pg2.waitForURL(/#\/r\//, { timeout: 15000 }).catch(() => {});
   await pg2.waitForTimeout(1800);
