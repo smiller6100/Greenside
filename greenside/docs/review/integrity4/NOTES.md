@@ -4,7 +4,7 @@ Workstream P0-TOUR. Base: `claude/cool-gates-flb7v7` @ effa842. Builds on `docs/
 (the gate revocation protocol) and `docs/review/tournament2/NOTES.md` (T3/T4). Tournaments stay test-environment
 gated; no new Durable Object classes, no migrations: everything is plain keys in the existing GolfRound storage.
 
-Status: STATUS_LINE
+Status: committed in worktree 286c6f4; not merged/deployed. (This status line is recorded in a follow-up docs-only commit.)
 
 ## 1. Findings and fixes
 
