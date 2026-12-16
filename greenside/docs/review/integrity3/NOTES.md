@@ -1,7 +1,7 @@
 # Integrity 3: tournament gate revocation, league integrity, league flake
 
 Workstream D (competition integrity and distributed coordination). Base: `claude/cool-gates-flb7v7` @ 914a02f.
-Status: committed in worktree `__SHA__`, not merged, not pushed, not deployed.
+Status: committed in worktree `61fc3c9`, not merged, not pushed, not deployed.
 
 ## 1. Tournament gate revocation
 
