@@ -1,6 +1,6 @@
 # Workstream H — Stats/History fairway experience, accessibility, QA process
 
-**Status: committed in worktree (see the commit that adds this file), not merged, not pushed, not deployed.**
+**Status: committed in worktree `e0e0250` (this notes line updated in the follow-up commit), not merged, not pushed, not deployed.**
 Base: `origin/claude/cool-gates-flb7v7` @ `914a02f`. No new DO classes, no migrations, no paid services, no emojis.
 
 ## 1. Stats: the fairway experience
