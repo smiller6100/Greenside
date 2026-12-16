@@ -3006,3 +3006,72 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
   .scard-nm { font-size: 12.5px; padding-left: 6px; }
 }
 .scard-grid td.scard-cell.tap { padding: 0; }
+/* R-SHARED-1 P2 scorecard corrections: running (partial) totals are marked so an incomplete round never reads
+   as final; the name cell reveals the full name on focus/tap (touch disclosure beyond the ellipsis). */
+.scard-v.partial { opacity: .9; }
+.scard-v.partial::before { content: "\00B7"; color: var(--select); font-weight: 800; margin-right: 1px; }
+.scard-pl { position: relative; cursor: default; }
+.scard-pl:focus { outline: 2px solid var(--select); outline-offset: -2px; }
+.scard-pl:focus::after { content: attr(data-name); position: absolute; left: 6px; top: calc(100% - 2px); z-index: 30;
+  background: var(--card-2); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 4px 9px;
+  white-space: nowrap; font-weight: 700; font-size: 13px; box-shadow: 0 6px 16px rgba(0,0,0,.35); pointer-events: none; }
+
+/* My Bag — drag/edit ==========================================================================================
+   Club rows: a drag HANDLE (the only place a reorder can start; touch-action:none so a touch-drag on it never
+   scrolls), the club text, its distances, and a dedicated Edit button (44x44 targets). Edit/add share one sheet
+   (.bagsheet) built on the existing .modal/.sheet/.field/.primary/.ghostbtn/.dangerbtn components. */
+.sr-only { position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.mybag-list { position:relative; gap:8px; }
+.mybag .bagrow { align-items:center; gap:2px; padding:6px 6px 6px 0; min-height:64px; position:relative; background:var(--card); transition:transform .16s ease, box-shadow .16s ease; }
+.mybag-list.is-holding .bagrow { will-change:transform; }
+.bagrow-grip { flex:none; width:44px; height:44px; display:flex; align-items:center; justify-content:center; border:0; background:transparent; color:var(--mut); cursor:grab; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+.bagrow-grip:hover { color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent); }
+.bagrow-grip[aria-pressed="true"] { color:var(--on-primary); background:var(--primary); }
+.bagrow-txt { flex:1 1 auto; min-width:0; padding-right:6px; }
+.bagrow-nm { font-size:15.5px; font-weight:700; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bagrow-meta { font-size:12.5px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.bagrow-d { flex:none; display:flex; flex-direction:column; align-items:flex-end; text-align:right; line-height:1.15; margin-right:8px; min-width:52px; }
+.bagrow-d b { font-size:18px; font-weight:800; color:var(--ink); }
+.bagrow-d span { font-size:11.5px; color:var(--mut); white-space:nowrap; }
+.bagrow-d .bagrow-none { font-size:12px; }
+.bagrow-edit { flex:none; min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:0 12px; border:1px solid var(--line); background:var(--card-2); color:var(--pine); font:inherit; font-size:13.5px; font-weight:700; border-radius:10px; cursor:pointer; box-shadow:var(--elev-top); }
+.bagrow-edit:hover { border-color:color-mix(in srgb, var(--pine) 45%, var(--line)); }
+@media (max-width: 359px) { .bagrow-edit span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); } .bagrow-edit { padding:0; } }
+/* Lifted row + drop placeholder while dragging; outlined row while held from the keyboard. */
+.mybag .bagrow.is-dragging { z-index:5; transition:none; scale:1.02; border-color:var(--primary); box-shadow:var(--elev-2), 0 14px 30px rgba(0,0,0,.35); cursor:grabbing; }
+.mybag .bagrow.is-held { z-index:4; border-color:var(--select); box-shadow:0 0 0 2px var(--select), var(--elev-2); }
+.bagrow-ph { position:absolute; left:0; right:0; border:2px dashed color-mix(in srgb, var(--primary) 75%, transparent); background:color-mix(in srgb, var(--primary) 9%, transparent); border-radius:11px; pointer-events:none; z-index:0; }
+html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-user-select:none !important; cursor:grabbing !important; }
+.mybag-add { min-height:44px; }
+.mybag-unit button { min-height:34px; min-width:44px; }
+/* Add / edit sheet (one form) */
+.bagsheet { max-width:460px; padding:18px 18px calc(16px + env(safe-area-inset-bottom)); }
+.bagsheet-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.bagsheet-head h3 { font-size:22px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bagsheet-x { flex:none; width:44px; height:44px; border:0; background:transparent; color:var(--mut); display:flex; align-items:center; justify-content:center; border-radius:10px; cursor:pointer; }
+.bagform .field { margin-bottom:14px; min-width:0; }
+.bagform .field > span { margin-bottom:6px; }
+.bagform .field select { width:100%; border:1px solid rgba(0,0,0,.14); background:var(--ivory); border-radius:12px; padding:12px 12px; font:inherit; font-size:16px; color:var(--ivory-ink); box-shadow:inset 0 1px 2px rgba(0,0,0,.12); }
+.bagform .field input[aria-invalid="true"], .bagform .field select[aria-invalid="true"] { border-color:var(--over); box-shadow:0 0 0 2px color-mix(in srgb, var(--over) 35%, transparent); }
+.bagf-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.bagf-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+.bagf-suf { position:relative; }
+.bagf-suf input { padding-right:38px !important; }
+.bagf-suf i { position:absolute; right:10px; top:50%; transform:translateY(-50%); font-style:normal; font-size:13px; font-weight:600; color:var(--ivory-mut); pointer-events:none; }
+.bagf-err { display:block; margin-top:6px; font-size:12.5px; font-weight:600; line-height:1.35; color:var(--over); }
+.bagf-hint { font-size:12.5px; color:var(--mut); margin:-4px 0 14px; }
+.bagf-actions { display:flex; flex-direction:column; gap:2px; }
+.bagf-actions .primary { padding:15px; }
+.bagf-move { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; padding-top:12px; border-top:1px solid var(--line); }
+.bagf-move > span { grid-column:1 / -1; font-size:13.5px; color:var(--mut); font-weight:600; }
+.bagf-mv { min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:0 12px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:13.5px; font-weight:600; border-radius:10px; cursor:pointer; }
+.bagf-mv:disabled { opacity:.45; cursor:default; }
+.bagf-remove { width:100%; min-height:44px; margin-top:12px; display:flex; align-items:center; justify-content:center; gap:6px; border:1px solid color-mix(in srgb, var(--over) 50%, transparent); background:transparent; color:var(--over); font:inherit; font-size:14.5px; font-weight:700; border-radius:12px; cursor:pointer; }
+.bagsheet-confirm p { font-size:16px; font-weight:600; color:var(--ink); line-height:1.45; margin:4px 0 14px; }
+.bagsheet-confirm .dangerbtn { display:flex; align-items:center; justify-content:center; gap:6px; min-height:48px; }
+.bagsheet-confirm .ghostbtn { min-height:44px; color:var(--ink); }
+/* Daylight: the base --over red is tuned for dark surfaces; use a deeper red for small text on ivory/white. */
+:root[data-appearance="daylight"] .bagf-err, :root[data-appearance="daylight"] .bagf-remove,
+:root[data-appearance="daylight"] .bagsheet-confirm .dangerbtn { color:#a8281b; }
+:root[data-appearance="daylight"] .bagform .field > span { color:var(--pine); }
+/* end My Bag — drag/edit */

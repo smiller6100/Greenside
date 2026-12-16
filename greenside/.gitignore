@@ -40,3 +40,4 @@ hcp_bundle.mjs
 
 ux/scard_shots/
 ux/_scard_bundle.js
+ux/_bag_reactivity_bundle.js
