@@ -363,7 +363,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         endedAt: prev?.endedAt || 0, // preserved across live updates; set when the round is ended
         // Package A — provenance + eligibility for the unified history projection (see
         // docs/GSS_HISTORY_ARCHITECTURE.md). Casual rounds default to source=casual, env=prod, no event.
-        source: state.outing ? "outing" : "casual",
+        source: (state as any).tournament ? "tournament" : state.outing ? "outing" : "casual",
         outing: !!state.outing,
         teamMode: (state as any).teamMode ?? null,          // scramble -> participation only (no individual gross)
         env: (state as any).env === "test" ? "test" : "prod",

@@ -15,6 +15,7 @@ import {
 } from "./security";
 import { normEnv, can } from "./org";
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
+import { handleTournamentApi } from "./tournamentRoutes";
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -1718,12 +1719,12 @@ export default {
       //  (4) a TRANSIENT lookup failure (DO unreachable) must NOT reclassify a managed/sandbox round as
       //      prod casual — it is deferred (503) so the client retries; only a SUCCESSFUL "no managed state"
       //      resolution is treated as a legitimate offline/manual casual round.
-      let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null;
+      let roundEnv = "prod", managed = false, owns = false, serverEventId: any = undefined, owner: any = null; let tourn = false;
       let resolved = false, retired = false;
       try {
         const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(snap.code).toUpperCase())).fetch("https://do/acct-resolve", { headers: { "x-account": a.id } });
         if (rr.status === 410) { retired = true; resolved = true; }
-        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; } }
+        else if (rr.ok) { const rs: any = await rr.json().catch(() => null); if (rs && rs.ok) { resolved = true; roundEnv = rs.env === "test" ? "test" : "prod"; managed = !!rs.managed; owns = !!rs.owns; owner = rs.owner ?? null; if (rs.eventId != null) serverEventId = rs.eventId; tourn = !!rs.tournament; } }
       } catch { /* transient — leave resolved=false */ }
       if (retired) return Response.json({ ok: false, error: "retired" });
       // C-1 — FAIL CLOSED. The round's classification (sandbox vs prod, managed vs casual) is established ONLY
@@ -1738,7 +1739,7 @@ export default {
       delete snap.rev; delete snap.lifecycle; delete snap.authoritative;
       snap.env = roundEnv;
       if (managed) {
-        snap.source = "outing"; snap.provisional = true; if (serverEventId !== undefined) snap.eventId = serverEventId;
+        snap.source = tourn ? "tournament" : "outing"; snap.provisional = true; if (serverEventId !== undefined) snap.eventId = serverEventId;
         // C-2 — bind the stored snapshot to the VERIFIED participant slot this account owns. The client cannot
         // attach another golfer's scorecard: the participant is set server-side, overriding any client claim.
         if (owner != null) snap.participant = String(owner);
@@ -1921,6 +1922,9 @@ export default {
     const orgStub = (orgId: string) => env.ORG!.get(env.ORG!.idFromName(orgId));
     const orgFwd = (orgId: string, sub: string, actorId: string, bodyObj?: any) =>
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
+
+    // ---- Tournaments (T0/T1) — additive, self-contained routes (worker/tournamentRoutes.ts) ----
+    { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound }); if (tr) return tr; }
 
     // ================= A.2b — public (no-login) registration + self-management =================
     // No account login. Protected by fail-closed per-IP AND per-code rate limiting, strict input
@@ -2423,7 +2427,7 @@ export default {
       const dropped: any[] = [];
       for (let pass = 0; pass < 3; pass++) {
         for (const e of events) {
-          if (e.type !== "outing") { if (!unsupported.some((u) => u.code === e.code)) unsupported.push({ code: e.code, type: e.type }); continue; }
+          if (e.type !== "outing" && e.type !== "tournament") { if (!unsupported.some((u) => u.code === e.code)) unsupported.push({ code: e.code, type: e.type }); continue; }
           if (retired.has(String(e.code)) || dropped.some((d) => d.code === e.code)) continue;
           const gr = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(String(e.code)));
           try {
@@ -2447,7 +2451,7 @@ export default {
         // re-scan while the lock is held: catch an event-add that raced in before the lock engaged
         const re: any = await (await orgFwd(orgId, "/reset-begin", a.id, {})).json();
         events = Array.isArray(re.events) ? re.events : [];
-        const remainingOutings = events.filter((e) => e.type === "outing" && !retired.has(String(e.code)) && !dropped.some((d) => d.code === e.code) && !failures.some((f) => f.code === e.code));
+        const remainingOutings = events.filter((e) => (e.type === "outing" || e.type === "tournament") && !retired.has(String(e.code)) && !dropped.some((d) => d.code === e.code) && !failures.some((f) => f.code === e.code));
         if (!remainingOutings.length) break;
       }
       if (failures.length || unsupported.length) {

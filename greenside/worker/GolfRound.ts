@@ -2,6 +2,7 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
+import { tourScoreGate } from "./tourGate.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -118,7 +119,15 @@ export class GolfRound implements DurableObject {
       if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
-      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null) }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
+    }
+
+    // Tournaments (T0/T1) — worker-internal tournament record + operations (worker/tournament.ts). Never reached by
+    // the public round forward. Lives in THIS object so lifecycle/entry checks are atomic with scoring.
+    if (url.pathname.includes("/tour/")) {
+      const seg = url.pathname.slice(url.pathname.indexOf("/tour/") + 6);
+      const { handleTour } = await import("./tournament.ts"); // loaded only for tournament requests
+      return handleTour(this, seg, request);
     }
 
     // ---- A.2 registration (worker-internal). These paths are reached ONLY via the Worker's
@@ -172,7 +181,10 @@ export class GolfRound implements DurableObject {
         if (!can(view.role, action)) return Response.json({ ok: false, error: "forbidden" }, { status: 403, headers: H });
         if (String(view.org?.env || "prod") !== selfEnv) return Response.json({ ok: false, error: "env" }, { status: 403, headers: H });
         const code = String(b?.code || "");
-        if (!code || !(view.events || []).some((e: any) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-in-index" }, { status: 403, headers: H });
+        // Tournaments (T0) — a test-org sandbox reset may retire a TOURNAMENT round through reset-outing; no other
+        // outing staff route applies to a tournament (its own rules live in /tour/*).
+        const typeOk = (e: any) => e.type === "outing" || (seg === "reset-outing" && st?.tournament && e.type === "tournament");
+        if (!code || !(view.events || []).some((e: any) => e.code === code && typeOk(e))) return Response.json({ ok: false, error: "not-in-index" }, { status: 403, headers: H });
         return null;
       };
 
@@ -1580,11 +1592,13 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { st.scores[data.playerId] = st.scores[data.playerId] || {}; st.scores[data.playerId][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "clear") {
       const hole = Number(data.hole);
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       if (state.scores[data.playerId]) {
         const s1 = await this.writeLegacyCell(`score:${data.playerId}:${hole}`, (st) => { if (st.scores[data.playerId]) delete st.scores[data.playerId][hole]; });
         if (s1) this.broadcast({ type: "state", state: s1 });
@@ -1595,6 +1609,7 @@ export class GolfRound implements DurableObject {
       if (!Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!state.players.some((p: any) => p.id === data.playerId)) return;
       if (!this.canEditWho(await this.identLive(ws), state, String(data.playerId))) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, String(data.playerId), hole)) return;
       const key = String(data.key);
       if (key !== "fir" && key !== "putts") return;
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
@@ -1613,6 +1628,7 @@ export class GolfRound implements DurableObject {
       if (!state.players.some((p: any) => p.id === pid)) return;
       if (!isFinite(dist) || dist <= 0 || dist > 2000) return;
       if (!this.canEditWho(await this.identLive(ws), state, pid)) return;
+      if (state.tournament && await tourScoreGate(this.ctx.storage, pid, hole)) return;
       state.contests = state.contests || { ctp: {}, long: {} };
       state.contests[kind] = state.contests[kind] || {};
       const cur = state.contests[kind][hole];
@@ -1667,6 +1683,7 @@ export class GolfRound implements DurableObject {
       if (!group || !Number.isInteger(hole) || hole < 1 || hole > 18) return;
       if (!Number.isInteger(strokes) || strokes < 1 || strokes > 30) return;
       if (!this.canEditGroupWho(await this.identLive(ws), state, group)) return;
+      if (state.tournament) return; // individual stroke play — no team ball
       const s1 = await this.writeLegacyCell(`team:${group}:${hole}`, (st) => { st.teamScores = st.teamScores || {}; st.teamScores[group] = st.teamScores[group] || {}; st.teamScores[group][hole] = strokes; });
       if (s1) this.broadcast({ type: "state", state: s1 });
     } else if (data.type === "setTeamMode") {
@@ -2034,6 +2051,12 @@ export class GolfRound implements DurableObject {
     else {
       if (!state.players.some((p: any) => p.id === playerId)) return ackBad("no-player");
       if (!this.canEditWho(who, state, playerId)) return ackBad("forbidden");
+    }
+    // Tournaments — authoritative lifecycle/entry gate (suspended/final/cancelled events and WD/DQ/NC golfers
+    // accept no scores; individual stroke play has no team ball). Inert for every non-tournament round.
+    if (state.tournament) {
+      const gate = kind === "teamScore" ? "no-team-ball" : await tourScoreGate(this.ctx.storage, playerId, hole);
+      if (gate) return ackBad(gate);
     }
 
     // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed

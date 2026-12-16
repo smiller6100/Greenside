@@ -43,3 +43,4 @@ ux/scard_shots/
 ux/_scard_bundle.js
 ux/_bag_reactivity_bundle.js
 ux/_hist_rule_bundle.mjs
+tourcore_bundle.mjs

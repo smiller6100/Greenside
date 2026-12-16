@@ -26,7 +26,7 @@ type OrgMeta = {
 };
 // startsAt/tz are OPTIONAL additive scheduling fields (A.1). Absent ⇒ the event is "Not scheduled";
 // createdAt is never substituted for a schedule. tz is an IANA zone name for display.
-type EventRef = { type: "outing" | "league" | "cup"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
+type EventRef = { type: "outing" | "league" | "cup" | "tournament"; code: string; name: string; env: EnvClass; createdAt: number; startsAt?: number; tz?: string; pub?: string; regNonce?: number };
 type Transfer = { toAccountId: string; accepted: boolean; initiatedAt: number };
 // P5 — ranger contact marks. Latest mark per outing group ("<code>:<group>") + a bounded audit trail of
 // every mark/clear (who + when). Kept in this org's own storage (no new DO class, no migration).
