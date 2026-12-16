@@ -221,7 +221,7 @@ try {
   const evs = st0.events; const MID = Object.fromEntries(st0.members.map((m) => [m.name, m.id]));
   const ev1 = evs.find((e) => e.date === WEEK1).id;
   const s2 = await api(`/api/league/${CODE}/submit`, { roundCode: r2, localDate: TODAY, assign: { q1: "m:" + MID["Cy Park"], q2: "m:" + MID["Eli Ray"] } }, admin);
-  const s1 = await api(`/api/league/${CODE}/submit`, { roundCode: w1, eventId: ev1, override: ["date"], assign: { a: "m:" + MID["Sam Host"], b: "m:" + MID["Bo Lee"], c: "m:" + MID["Cy Park"], d: "m:" + MID["Dee Moss"], e: "m:" + MID["Eli Ray"] } }, admin);
+  const s1 = await api(`/api/league/${CODE}/submit`, { reason: "Committee ruling (test)", roundCode: w1, eventId: ev1, override: ["date"], assign: { a: "m:" + MID["Sam Host"], b: "m:" + MID["Bo Lee"], c: "m:" + MID["Cy Park"], d: "m:" + MID["Dee Moss"], e: "m:" + MID["Eli Ray"] } }, admin);
   ok(s2.matched === 2 && s1.matched === 5, "remaining cards filed by the admin with explicit assignments (this week + last week)");
   // The admin confirms the two pending cards on the real event page.
   await pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");

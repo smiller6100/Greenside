@@ -130,6 +130,8 @@ run "Integrity2 league (DO, adv.)"  "node" worker/integrity2_league_test.mjs
 run "T1 tournament rules (pure)"    "node" worker/t1_tournament_core_test.mjs
 run "T0 tournaments (full worker)"  "node" worker/t0_tournament_test.mjs
 run "T2 tournaments multi-round"    "node" worker/t2_tournament_multiround_test.mjs
+run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
+run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

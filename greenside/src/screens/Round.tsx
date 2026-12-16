@@ -155,6 +155,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
   const submitLeague = async (leagueCode: string) => {
     if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
+    // Integrity 3: the league files the round's AUTHORITATIVE card, so never submit while this phone still holds
+    // scores the round hasn't accepted (the card would be filed without them) or unresolved conflicts/rejections.
+    const unsynced = syncInfo?.pending || 0, unresolved = (syncInfo?.conflicts?.length || 0) + (syncInfo?.rejections?.length || 0);
+    if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
+    if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
     const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
     setLeagueMsg(res.message);

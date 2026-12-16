@@ -81,10 +81,10 @@ export async function confirmCard(l: MyLeague, eventId: string, accept: boolean,
 }
 // Admin: file a round into a chosen week by its round code (same server path as every submission: authoritative
 // round state, eligibility, identity rules, audit). Unverified cards come back as pending suggestions to confirm.
-export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: ("date" | "tee")[]): Promise<any> {
+export async function adminFileRound(l: MyLeague, roundCode: string, eventId: string, ifRev: number, override?: ("date" | "tee")[], reason?: string): Promise<any> {
   const code = roundCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   try {
-    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...roundProof(code) }) });
+    const r = await fetch(`/api/league/${l.code}/submit`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: code, eventId, ifRev, idem: idemKey(), ...(override?.length ? { override } : {}), ...(reason ? { reason } : {}), ...roundProof(code) }) });
     return await r.json().catch(() => ({ ok: false, message: "Something went wrong" }));
   } catch { return { ok: false, message: "You're offline — try again." }; }
 }

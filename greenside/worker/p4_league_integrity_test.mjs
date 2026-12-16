@@ -41,10 +41,14 @@ async function makeRound(players, rows, cfg = {}) {
   const sk = {}; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session") sk[d.pid] = d.sk; } catch {} });
   await sleep(30);
   for (const p of players) ws.send(JSON.stringify({ type: "addPlayer", id: p.id, name: p.name, hcp: p.hcp ?? 0 }));
-  await sleep(120);
+  // Integrity 3: wait for the round's AUTHORITATIVE state, never a fixed sleep (a fixed sleep was the load-dependent flake).
+  const until = async (pred) => { for (let i = 0; i < 400; i++) { const s = await get(`/api/round/${r.code}`); if (pred(s)) return s; await sleep(20); } return null; };
+  const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
+  const want = rows.reduce((n, [, arr]) => n + arr.filter((v) => v != null).length, 0);
+  await until((s) => players.every((p) => (s.players || []).some((x) => x.id === p.id)) && players.every((p) => sk[p.id]));
   const holes = (cfg.course || course18).map((h) => h.num);
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: holes[i], strokes: v })); });
-  await sleep(300); try { ws.close(); } catch {}
+  await until((s) => cnt(s) >= want); try { ws.close(); } catch {}
   return { code: r.code, adminToken: r.adminToken, sk };
 }
 
@@ -183,7 +187,7 @@ async function run() {
   ok(idemA.kept.includes("Sam Host") && idemA.recorded.length === 0, "G: a member's official card is never replaced by a different round");
   const repA = await post(`/api/league/${L.code}/submit`, { roundCode: RX.code, eventId: ev.id, assign: { x1: "m:" + sam.memberId } }, L.A);
   ok(repA.kept.includes("Sam Host"), "G: …not even by the admin without an explicit replace");
-  const repB = await post(`/api/league/${L.code}/submit`, { roundCode: RX.code, eventId: ev.id, assign: { x1: "m:" + sam.memberId }, replace: [sam.memberId] }, L.A);
+  const repB = await post(`/api/league/${L.code}/submit`, { reason: "Committee ruling (test)", roundCode: RX.code, eventId: ev.id, assign: { x1: "m:" + sam.memberId }, replace: [sam.memberId] }, L.A);
   S = await st(L); E = S.events.find((e) => e.id === ev.id);
   ok(repB.updated.includes("Sam Host") && E.results[sam.memberId].roundCode === RX.code && E.audit.some((a) => a.op === "result.replace" && /replaced Sam Host/.test(a.detail)), "G: explicit admin replacement is applied and the replaced card is kept in the audit");
   // Parallel submissions of five different rounds for one member: exactly one becomes official.
@@ -199,7 +203,9 @@ async function run() {
   ok(E2.results[ann.memberId].roundCode === wr.code && E2.rev === 2 && E2.audit.filter((a) => a.op === "result.record").length === 1, "G: the stored card is the one that won; one revision bump (after the week's creation)");
   // Correction: the same round re-submitted after a score fix updates the card (audited as a correction).
   const fixWs = (await mf.dispatchFetch(`${base}/api/round/${wr.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; fixWs.accept(); await sleep(30);
-  fixWs.send(JSON.stringify({ type: "score", playerId: "a", hole: 1, strokes: 9 })); await sleep(200); try { fixWs.close(); } catch {}
+  fixWs.send(JSON.stringify({ type: "score", playerId: "a", hole: 1, strokes: 9 }));
+  for (let i = 0; i < 400 && (await get(`/api/round/${wr.code}`)).scores?.a?.[1] !== 9; i++) await sleep(15); // authoritative, not a fixed sleep
+  try { fixWs.close(); } catch {}
   const corr = await post(`/api/league/${L2.code}/submit`, { roundCode: wr.code, eventId: ev2, asPlayerId: "a", playerKey: wr.sk.a }, ANN);
   const S2b = await st(L2);
   ok(corr.updated.includes("Ann Fox") && S2b.events[0].results[ann.memberId].scores[0] === 9 && S2b.events[0].audit.some((a) => a.op === "result.correct"), "G: re-submitting the same round after a fix is a correction (audited)");
@@ -288,7 +294,7 @@ async function run() {
   const whiteTee = await makeRound([{ id: "e", name: "Eva Lund" }], [["e", flat(4)]], { teeName: "White", courseId: "wanaki" });
   ok((await sub3(whiteTee, { eventId: evK })).error === "wrong_tee", "E: a different tee is refused for a member");
   ok((await sub3(whiteTee, { eventId: evK, override: ["tee"] })).error === "wrong_tee", "E: …members can't override");
-  const ovr = await post(`/api/league/${L3.code}/submit`, { roundCode: whiteTee.code, eventId: evK, assign: { e: "m:" + eva.memberId }, override: ["tee"] }, L3.A);
+  const ovr = await post(`/api/league/${L3.code}/submit`, { reason: "Committee ruling (test)", roundCode: whiteTee.code, eventId: evK, assign: { e: "m:" + eva.memberId }, override: ["tee"] }, L3.A);
   ok(ovr.recorded?.includes("Eva Lund") && (await st(L3)).events.find((e) => e.id === evK).audit.some((a) => a.op === "eligibility.override" && a.detail === "tee"), "E: the admin may knowingly override the tee (audited)");
   const scr = await makeRound([{ id: "e", name: "Eva Lund" }], [["e", flat(4)]], { teamMode: "scramble" });
   ok((await sub3(scr, { eventId: evK })).error === "shared_ball", "E: a scramble (shared ball) round is not an individual result");
@@ -303,7 +309,7 @@ async function run() {
   await adm(L3, "member.save", { member: { id: eva.memberId, name: "Eva Lund", hcp: null } });
   const evNoIdx = (await adm(L3, "event.save", { event: { seasonId: s3, date: addDays(kd, 2), holes: 18 } })).events.find((e) => e.date === addDays(kd, 2)).id;
   const gNo = await makeRound([{ id: "e", name: "Eva Lund", hcp: 7 }], [["e", flat(4)]]);
-  await post(`/api/league/${L3.code}/submit`, { roundCode: gNo.code, eventId: evNoIdx, assign: { e: "m:" + eva.memberId }, override: ["date"] }, L3.A);
+  await post(`/api/league/${L3.code}/submit`, { reason: "Committee ruling (test)", roundCode: gNo.code, eventId: evNoIdx, assign: { e: "m:" + eva.memberId }, override: ["date"] }, L3.A);
   const rNo = (await st(L3)).events.find((e) => e.id === evNoIdx).results[eva.memberId];
   ok(rNo.hcpStatus === "provisional" && rNo.chMethod === "card" && rNo.courseHcp === 7, "H: no league index → the round card's handicap is used and marked provisional");
 
