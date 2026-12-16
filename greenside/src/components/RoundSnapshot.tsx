@@ -25,7 +25,8 @@ function tp(net: number, gross: number): string {
   return Number.isFinite(v) ? fmtToPar(v) : "";
 }
 
-export default function RoundSnapshot({ snap }: { snap: any }) {
+// WS-CUPSTATS: `board={false}` drops the standings board (a one-golfer Cup record has no field to rank).
+export default function RoundSnapshot({ snap, board = true }: { snap: any; board?: boolean }) {
   const res = roundResult(snap);
   const useHcp = snap.handicapMode !== "gross";
   const course = snap.course || [];
@@ -49,7 +50,7 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
   };
   return (
     <>
-      {res && (
+      {board && res && (
         <div className="rd-board">
           {res.st.map((s: any, i: number) => (
             <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>

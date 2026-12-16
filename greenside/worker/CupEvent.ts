@@ -23,6 +23,7 @@ import {
   holesSig, snapshotToLegacy, newCourseId, makeSnapshot, snapshotInputProblems,
   type CourseSnapshot,
 } from "./competition";
+import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -293,6 +294,11 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress, epoch: wd ? Number(wd.epoch) || 0 : 0 });
     }
     // ---- [F2 cup-pace] END ----
+
+    // [WS-CUPSTATS] per-golfer played-match export (Worker-internal only; the Worker authenticates). Read-only.
+    if (url.hostname === "do" && url.pathname.endsWith("/history-export") && request.method === "POST") {
+      return cupHistoryExport(this.ctx.storage, await request.json<any>().catch(() => ({})), normalize);
+    }
 
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const state = await this.ctx.storage.get("state");

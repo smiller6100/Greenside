@@ -10,6 +10,7 @@ import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, M
 import { MatchCard, StatusChip, TeamBadge, LiveStatus, markColor } from "../competition";
 import CupScoreboard from "./CupScoreboard";
 import Celebration, { alreadyCelebrated } from "./Celebration";
+import { CupFinalSummary } from "./CupFinal"; // WS-CUPSTATS
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
 import { cupStanding, sessionSummaries, currentSessionId, nextAction, setupSteps, matchResultFor, rosterIndex, namesOf, courseForSession, type SessionSummary } from "../../lib/cupState";
 import { holeStats, addTally, emptyTally, type StatTally } from "../../lib/golfStats";
@@ -122,6 +123,7 @@ export default function CupHub({ code, state, meId, isAdmin, captainTeam, onOpen
       <div className="cuph-main">
         <CupScoreboard state={state} st={st} current={current} />
         {action}
+        {(st.complete || state.finalizedAt) && (state.matches || []).length > 0 && <CupFinalSummary code={code} state={state} st={st} resOf={resOf} meId={meId} />}
         {sums.length > 0 && (
           <nav className="cuph-sessions" aria-label="Sessions">
             {sums.map((s) => <SessionChip key={s.id} s={s} state={state} on={s.id === sessId} onClick={() => { setSelSess(s.id); setTab("matches"); }} />)}

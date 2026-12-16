@@ -27,6 +27,7 @@ npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bu
 npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
 npx esbuild worker/_t5_entry.ts      --bundle --format=esm --outfile=t5formats_bundle.mjs >/dev/null 2>&1 && echo "  t5formats_bundle ok"   # WS-T5
 npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bundle.mjs >/dev/null 2>&1 && echo "  pstats_bundle ok"
+npx esbuild worker/_cupstats_entry.ts --bundle --format=esm --outfile=cupstats_bundle.mjs >/dev/null 2>&1 && echo "  cupstats_bundle ok"  # WS-CUPSTATS
 npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
@@ -149,6 +150,7 @@ run "T2 tournaments multi-round"    "node" worker/t2_tournament_multiround_test.
 run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
 run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
+run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
 run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
 run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs

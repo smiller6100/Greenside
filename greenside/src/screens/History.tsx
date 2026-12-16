@@ -3,6 +3,9 @@ import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, P
 import { getAccount, syncDown } from "../lib/account";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
+import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
+import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
+import { isCupRecord } from "../lib/cupRecords";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
 // when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
@@ -61,6 +64,7 @@ function rowResult(r: RoundRecord): RowResult {
 // type badge and date shown in the meta row). Falls back gracefully.
 function rowTitle(r: RoundRecord): string {
   // A tournament round is titled by the TOURNAMENT (its identity); the course goes in the meta line.
+  if (isCupRecord(r) && (r as any).cup?.name) return String((r as any).cup.name); // WS-CUPSTATS: titled by the Cup
   const tn = (r as any).tournament;
   if (tn?.name) return tn.rounds > 1 ? `${tn.name} · Round ${tn.round}` : String(tn.name);
   if (r.courseName) return r.courseName;
@@ -89,8 +93,10 @@ export default function History() {
     let done = false;
     syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setRev((v) => v + 1); });
   }, []);
+  // WS-CUPSTATS — the golfer's Ryder Cup matches (seat or account), merged through the same record pipeline.
+  useEffect(() => { refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}); }, []);
 
-  const all = useMemo(() => historyForDisplay(loadRounds(), "prod"), [rev]);
+  const all = useMemo(() => historyForDisplay(withCupRecords(loadRounds()), "prod"), [rev]);
   const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => sourceOf(r) === filter)), [all, filter]);
   // B5 — lifetime history pagination: render a page at a time so a golfer with hundreds of rounds (a full
   // playing history is retained, never truncated) doesn't render them all at once. Reset on filter change.
@@ -106,6 +112,7 @@ export default function History() {
 
   const hide = (r: RoundRecord) => {
     // Personal-history hide — does NOT delete the authoritative competition record.
+    if (isCupRecord(r)) { hideCupRecord(r); setRev((v) => v + 1); return; }
     const next = loadRounds().map((x) => (x.code === r.code && String(x.me) === String(r.me) ? { ...x, hidden: true } : x));
     saveRounds(next); setRev((v) => v + 1);
   };
@@ -139,11 +146,12 @@ export default function History() {
         </header>
         <div className="panel">
           <p className="hint left">{detail.courseName || "Course"}{fmtPlayedDate(detail, "long") ? ` · ${fmtPlayedDate(detail, "long")}` : ""}{finished ? "" : " · in progress"}</p>
-          <RoundSnapshot snap={detail} />
+          {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
           <div className="hist-detail-acts">
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
             {(detail as any).imported && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
-            {finished
+            {isCupRecord(detail) ? <button className="ghostbtn" onClick={() => { location.hash = "#/cup/" + (detail as any).cup.code; }}><Trophy size={15} /> Open the Cup</button>
+              : finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
           </div>
@@ -188,6 +196,7 @@ export default function History() {
                         <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
                         {rowDate(r) ? <span className="hist-date">{rowDate(r)}</span> : null}
                         {(r as any).tournament?.name && r.courseName ? <span className="hist-holes-meta">{r.courseName}</span> : null}
+                        {isCupRecord(r) && (r as any).cup ? <CupRowMeta cup={(r as any).cup} /> : null}
                         {holeCount(r) ? <span className="hist-holes-meta">{holeCount(r)} holes</span> : null}
                       </span>
                     </span>

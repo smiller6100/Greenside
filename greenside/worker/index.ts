@@ -3351,6 +3351,28 @@ export default {
       const r = await stub.fetch("https://do/acct", { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, ["action", "name", "hcp", "invite", "token"], { acctId: a.id }) });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
+    // [WS-CUPSTATS] Cup matches into personal History / Stats — the golfer's OWN played matches only. Identity is
+    // proven by a verified account (x-account-id + x-account-secret) or by the golfer's seat credential (ptoken);
+    // no target id is ever forwarded. TEST-GATED until the owner accepts it: enabled only when the deployment binds
+    // CUP_HISTORY="on" (or the TEST_MODE harness). Production binds neither, so the route answers 404 "disabled"
+    // and the client shows nothing new.
+    const cupHist = path.match(/^\/api\/cup\/([A-Za-z0-9]+)\/history$/);
+    if (cupHist && request.method === "POST") {
+      const nostoreH = { "content-type": "application/json", "cache-control": "no-store" };
+      if ((env as any).CUP_HISTORY !== "on" && (env as any).TEST_MODE !== "1") return new Response(JSON.stringify({ ok: false, error: "disabled" }), { status: 404, headers: nostoreH });
+      const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupHist[1].toUpperCase()));
+      let fwd: string;
+      if (request.headers.get("x-account-id")) {
+        const a = await accountAuth(env, request);
+        if (!a) return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), { status: 401, headers: nostoreH });
+        fwd = JSON.stringify({ acctId: a.id });
+      } else {
+        const b = await request.json<any>().catch(() => ({}));
+        fwd = JSON.stringify({ ptoken: typeof b?.ptoken === "string" ? b.ptoken.slice(0, 80) : "" }); // never acctId from the client
+      }
+      const r = await stub.fetch("https://do/history-export", { method: "POST", headers: { "content-type": "application/json" }, body: fwd });
+      return new Response(r.body, { status: r.status, headers: nostoreH });
+    }
     const cupM = path.match(/^\/api\/cup\/([A-Za-z0-9]+)(?:\/connect|\/invite)?$/); // /invite: R-SHARED-2 invite-link check
     if (cupM) {
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupM[1].toUpperCase()));

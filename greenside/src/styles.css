@@ -4746,3 +4746,65 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .t5-tvdots span { width: 10px; height: 10px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
 .t5-tvdots span.on { background: var(--primary); width: 26px; }
 /* WS-T5 end */
+/* WS-CUPSTATS — Cup matches in History, Cup final summary, match-complete sheet, pairing rows */
+.cuprec-meta { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cuprec-res { font-size: 12px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.cuprec-res.is-lost { color: var(--over-text); }
+.cuprec-res.is-live { color: var(--gold-text); }
+.cuprec-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 4px 0 12px; background: var(--card); color: var(--ink); }
+.cuprec-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.cuprec-top .cuprec-res { font-size: 16px; }
+.cuprec-team { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 14px; }
+.cuprec-team i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cuprec-line { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); margin: 3px 0; }
+.cuprec-note { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--mut); margin: 8px 0 0; line-height: 1.4; }
+.cuprec-note svg { flex: none; margin-top: 2px; }
+.cupfin { border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); padding: 14px; margin: 10px 0; }
+.cupfin-h { display: flex; gap: 10px; align-items: flex-start; }
+.cupfin-h > div { display: flex; flex-direction: column; gap: 2px; }
+.cupfin-h b { font-size: 15px; }
+.cupfin-h span { font-size: 13px; color: var(--mut); }
+.cupfin-sess { list-style: none; margin: 10px 0 0; padding: 0; }
+.cupfin-sess li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.cupfin-sess li em { font-style: normal; color: var(--mut); font-size: 12px; margin-left: 6px; }
+.cupfin-sc { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cupfin-sc i, .cupfin-p i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.cupfin-top { margin-top: 10px; }
+.cupfin-lbl { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); margin-bottom: 4px; }
+.cupfin-p { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13.5px; }
+.cupfin-pn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cupfin-pn em { font-style: normal; font-size: 11px; color: var(--mut); margin-left: 6px; }
+.cupfin-pr { color: var(--mut); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.cupfin-p b { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+.cupfin-me { margin: 10px 0 0; font-size: 13.5px; }
+.cupfin-hist { margin-top: 10px; width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; font-size: 14px; padding: 0 12px; cursor: pointer; }
+.cupfin-hist svg:last-child { margin-left: auto; }
+.mcomp { position: relative; color: var(--ink); }
+.mcomp-x { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border: none; background: transparent; color: var(--mut); display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; }
+.mcomp-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--mut); }
+.mcomp-eyebrow i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.mcomp-h { font-size: 30px; margin: 8px 0 2px; color: var(--ink); }
+.mcomp-h.is-lost { color: var(--over-text); }
+.mcomp-sub { margin: 0; font-size: 14px; color: var(--mut); }
+.mcomp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
+.mcomp-stats div { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 2px; text-align: center; }
+.mcomp-stats b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.mcomp-stats span { font-size: 11.5px; color: var(--mut); }
+.mcomp-note { font-size: 12.5px; color: var(--mut); margin: 10px 0 0; line-height: 1.4; }
+.mcomp-acts { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.mcomp-acts .primary { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
+.mcomp-acts .ghostbtn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+.cupset-row { flex-wrap: nowrap; align-items: center; }
+.cupset-pair { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--ink); }
+.cupset-side { display: inline-flex; align-items: center; gap: 4px; }
+.cupset-side i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.cupset-side em { font-style: normal; color: var(--mut); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cupset-v { color: var(--mut); font-size: 12px; }
+.cupset-tb { font-size: 11px; color: var(--mut); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+.cupset-st { font-size: 12px; font-weight: 700; color: var(--mut); white-space: nowrap; }
+.cupset-st.is-live { color: var(--gold-text); }
+.cupset-st.is-final { color: var(--ink); }
+.cupset-line { margin: 6px 2px 2px; font-size: 12.5px; color: var(--mut); }
+.cupset-line b { color: var(--ink); }
+.cupset-wait { display: block; margin-top: 2px; }
+/* WS-CUPSTATS end */

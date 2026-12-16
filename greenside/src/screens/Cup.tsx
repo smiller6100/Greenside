@@ -23,6 +23,8 @@ import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
+import { MatchComplete } from "../components/cup/CupFinal"; // WS-CUPSTATS
+import { PairingRow, SessionPairingLine } from "../components/cup/PairingRow"; // WS-CUPSTATS
 import CupHub from "../components/cup/CupHub";
 import { SetupProgress, StartMonitor, FinalizeCup, HolderPicker } from "../components/cup/CupLifecycle";
 import SeatManager, { type SeatInfo, type SeatRotated } from "../components/cup/SeatManager";
@@ -1178,12 +1180,9 @@ function SessionEditor({ s, state, send }: any) {
     <div className="cup-sess-ed">
       <div className="cup-sess-h"><b>{s.name}</b><span>{fmtLabel(s.format)}{!scored && <button className="cse-del" onClick={() => send({ type: "sessionRemove", id: s.id })} aria-label={`Remove ${s.name}`}><X size={13} /></button>}</span></div>
       <SessionCourseRow s={s} state={state} send={send} />
-      {ms.map((m: any) => (
-        <div key={m.id} className="cse-match">
-          <span>{teamNames(m.sideA, byId)} v {teamNames(m.sideB, byId)}</span>
-          {!hasScore(m) && <button onClick={() => send({ type: "matchRemove", id: m.id })} aria-label="Remove pairing"><X size={13} /></button>}
-        </div>
-      ))}
+      {/* WS-CUPSTATS: pairing rows show colours, handicaps and live status; a per-session pairing line. */}
+      {ms.map((m: any) => <PairingRow key={m.id} state={state} m={m} byId={byId} onRemove={!hasScore(m) ? () => send({ type: "matchRemove", id: m.id }) : undefined} />)}
+      <SessionPairingLine state={state} sessionId={s.id} />
       {adding ? (
         <div className="cse-add">
           <div className="cse-pick"><span style={{ color: state.teams.A.color }}>{state.teams.A.name}</span>{sel(a1, setA1, teamA, a2, `${state.teams.A.name} golfer 1`)}{twoPer && sel(a2, setA2, teamA, a1, `${state.teams.A.name} golfer 2`)}</div>
@@ -1534,6 +1533,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       </div>
       )}
       {editor}
+      {/* WS-CUPSTATS: one-time "match complete" summary when the golfer's own match ends. */}
+      <MatchComplete code={state.code} state={state} mt={mt} result={result} meId={meId} hold={!!edit} onBack={onBack} onScorecard={() => { setTab("scorecard"); setInspect(null); }} />
     </div></div>
   );
 }
