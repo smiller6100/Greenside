@@ -110,7 +110,7 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
         setGpsErr(""); setGps(d.fix);
         try { onFixRef.current?.(d.fix); } catch { /* broadcast is best-effort */ }
       },
-      (e) => { setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stop(); setGpsOn(false); } },
+      (e) => { if (myGen !== watchGen.current) return; /* late error from a stopped/replaced watch — ignore */ setGpsErr(e.code === 1 ? "Location permission denied." : "Couldn't get your location."); if (e.code === 1) { stop(); setGpsOn(false); } },
       watchOptions(mode)
     );
   };
@@ -139,6 +139,10 @@ export function useGps(opts: UseGpsOptions): UseGpsResult {
     else setGpsOn(true);
   }, [gpsOn, gps, stop]);
 
-  const mode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: gps?.ts ? Date.now() - gps.ts : null });
+  // Backward clock guard: if the device clock jumped back, Date.now() - ts goes negative and would read as a
+  // fresh (sub-threshold) fix. A negative age means the stored fix time can't be trusted as current, so treat
+  // it as stale/last-known rather than falsely live.
+  const rawAge = gps?.ts != null ? Date.now() - gps.ts : null;
+  const mode = distanceMode({ hasGps: !!gps, accM: gps?.acc ?? null, ageMs: rawAge == null ? null : (rawAge < 0 ? STALE_MS + 1 : rawAge) });
   return { gps, gpsErr, gpsOn, mode, modeLabel: distanceModeLabel(mode), reliable: mode === "current", accState: accuracyState(gps?.acc ?? null), toggle, stop };
 }
