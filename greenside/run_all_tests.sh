@@ -27,6 +27,7 @@ npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bu
 npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
 npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bundle.mjs >/dev/null 2>&1 && echo "  pstats_bundle ok"
 npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
+npx esbuild src/lib/roundDelta.ts    --bundle --format=esm --outfile=rounddelta_bundle.mjs >/dev/null 2>&1 && echo "  rounddelta_bundle ok"   # WS-DELTA
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -147,6 +148,10 @@ run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
 run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
 run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
+# WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
+run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
+run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
+run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

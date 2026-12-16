@@ -3,6 +3,7 @@ import type { RoundState } from "./golf";
 import { getAccount } from "./account";
 import * as outbox from "./outbox";
 import { applyFirWire, validFirWire } from "./fairway";
+import { DeltaTracker } from "./roundDelta"; // WS-DELTA
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -144,7 +145,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect`);
+      // WS-DELTA — opt in to versioned delta frames; a server that doesn't know the flag ignores it and keeps
+      // sending full state, which this client still handles. One tracker per socket: a reconnect starts over
+      // from the snapshot the server sends on connect.
+      const sock = new WebSocket(`${proto}://${hosts[hostIdx]}/api/round/${code}/connect?caps=delta`);
+      const tracker = new DeltaTracker();
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
       // `identified` ack, never on the pre-auth initial state broadcast.
@@ -162,7 +167,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
             }
           }
           else if (d.type === "state") {
-            reconcile(d.state);                                    // B1-C07 — base + pending overlay (no erase)
+            reconcile(tracker.onState(d));                         // B1-C07 — base + pending overlay (no erase)
+          }
+          // WS-DELTA — a delta applies to the last AUTHORITATIVE base (never the optimistic overlay), then goes
+          // through the same reconcile as a full state. A sequence gap asks the server for a snapshot.
+          else if (d.type === "delta") {
+            const r = tracker.onDelta(serverBaseRef.current, d);
+            if (r.resync) { try { sock.send(JSON.stringify({ type: "snapshot" })); } catch { /* */ } }
+            if (r.state) reconcile(r.state);
           }
           else if (d.type === "session" && d.sk && d.pid) { try { localStorage.setItem(`gs:sk:${code}:${d.pid}`, d.sk); } catch { /* */ } if (d.pid === meRef.current) { skRef.current = d.sk; const s = wsRef.current; if (s && s.readyState === 1) identify(s); } }
           else if (d.type === "shareAck" && d.id) {
