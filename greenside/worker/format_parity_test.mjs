@@ -86,18 +86,23 @@ ok(mode(noFix) === "tee-reference", "no gps -> tee-reference");
 for (const fix of [goodFix, weakFix, staleFix, noFix]) {
   ok(mode(fix) === mode({ ...fix }), `distanceMode identical across formats for ${JSON.stringify(fix)}`);
 }
-ok(cupSrcForGps().includes("distReliable="), "Cup now passes distReliable to the hole map (defect fixed)");
-function cupSrcForGps() { return readFileSync(cwd + "/src/screens/Cup.tsx", "utf8"); }
+// R-SHARED-1 S3: both formats render the SHARED <HoleExperience>, which passes distReliable to the map.
+ok(readFileSync(cwd + "/src/components/hole/HoleExperience.tsx", "utf8").includes("distReliable="), "the shared hole experience passes distReliable to the hole map (Cup included)");
 try { unlinkSync(gpOut); } catch {}
 
 // ---- Structural single-source guards (req 4) --------------------------------------------------------------
 const roundSrc = readFileSync(cwd + "/src/screens/Round.tsx", "utf8");
 const cupSrc = readFileSync(cwd + "/src/screens/Cup.tsx", "utf8");
+const hxSrc = readFileSync(cwd + "/src/components/hole/HoleExperience.tsx", "utf8");
+ok(hxSrc.includes("useHoleExperience()"), "the shared HoleExperience consumes the shared useHoleExperience hook");
+ok(hxSrc.includes("clubRecEligible("), "the shared HoleExperience gates club rec through the shared clubRecEligible rule");
 for (const [name, src] of [["Round", roundSrc], ["Cup", cupSrc]]) {
-  ok(src.includes("useHoleExperience"), `${name} consumes the shared useHoleExperience hook`);
-  ok(src.includes("clubRecEligible("), `${name} gates club rec through the shared clubRecEligible rule`);
+  ok(src.includes("<HoleExperience"), `${name} renders the ONE shared <HoleExperience>`);
+  ok(!src.includes("<HoleMapGL"), `${name} has no private HoleMapGL hole view of its own`);
+  ok(!src.includes("cupLayout"), `${name} uses no format-specific map layout fork`);
   ok(!/useState\(\s*\(\)\s*=>\s*getBag\(\)\s*\)/.test(src), `${name} does not re-derive its own bag state`);
 }
+ok(!readFileSync(cwd + "/src/components/HoleMapGL.tsx", "utf8").includes("cupLayout"), "HoleMapGL has ONE layout (cupLayout fork retired)");
 
 try { unlinkSync(recOut); unlinkSync(hxOut); } catch {}
 console.log(`Shared-logic + eligibility: ${PASS} passed, ${FAIL} failed`);
