@@ -1,6 +1,8 @@
 # Workstream B — Ryder Cup experience + roster security (review notes)
 
-Branch base: `origin/claude/cool-gates-flb7v7` (worktree commit; not pushed). Screenshots in this folder
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `02dd0e4`** (dev `82ddc77`, Actions run 49799894376, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
+Branch base: `origin/claude/cool-gates-flb7v7` (written as a worktree commit; since merged and deployed, see above). Screenshots in this folder
 (JPEG, deviceScaleFactor 1, 390 / 820 / 1280, Signature / Daylight / Battery; ~1 MB total).
 
 Owner feedback addressed: "clunky and outdated … should feel fun and energized … the flow seems off",
@@ -46,8 +48,8 @@ corrections**; public audit trail).
 ## 2. Requirements and status (7-state)
 
 States: Designed / Implemented / Functionally verified / Integration verified / Independently reviewed /
-Deployed / Physically accepted. Nothing here is beyond **Integration verified** (no independent review,
-no deploy, no physical test yet).
+Deployed / Physically accepted. When written, nothing here was beyond **Integration verified**. Since then every
+row below is **Deployed** (`02dd0e4`); none is independently reviewed or physically accepted yet.
 
 | # | Requirement | Status | Evidence |
 |---|---|---|---|

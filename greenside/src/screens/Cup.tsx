@@ -134,7 +134,7 @@ function CupHome() {
 
   return (
     <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Ryder Cup</h2><span /></header>
+      <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Ryder Cup</h2><span /></header>
       <div className="panel">
         <button className="primary" onClick={() => setCreating(true)}><Trophy size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Create a new Cup</button>
         <div className="pf-coderow" style={{ marginTop: 10 }}>
@@ -850,7 +850,19 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
   const sheetRef = useRef<HTMLDivElement>(null);
   // Fetch (or mint) the invite whenever the sheet opens on a live connection.
   useEffect(() => { if (open && conn === "online") send({ type: "inviteGet" }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, conn]);
-  useEffect(() => { if (!open) { setConfirmReset(false); setCopied(false); } else setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".ci-app")?.focus(), 60); }, [open]);
+  // WS-H — focus restoration: remember the opener (header "Invite" / setup step button) and return focus to it
+  // when the sheet closes, instead of dropping keyboard/screen-reader users at the top of the document.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) {
+      setConfirmReset(false); setCopied(false);
+      const el = openerRef.current; openerRef.current = null;
+      if (el) setTimeout(() => { if (document.contains(el)) el.focus(); }, 0);
+    } else {
+      const a = document.activeElement as HTMLElement | null; openerRef.current = a && a !== document.body ? a : null;
+      setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".ci-app")?.focus(), 60);
+    }
+  }, [open]);
 
   const draftLive = state.teamMode === "draft" && !!state.draft?.turn;
   const existingKeys = useMemo(() => {

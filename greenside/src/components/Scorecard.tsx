@@ -176,7 +176,7 @@ export default function Scorecard(props: ScorecardProps) {
     if (onCellActivate && editableCell) {
       return (
         <td key={hi} className={`${tdCls} tap`}>
-          <button type="button" className="scard-tap" aria-label={`Edit ${label}`} onClick={() => onCellActivate(pi, hi)}>{dots}{inner}</button>
+          <button type="button" className="scard-tap" data-cell={`${pi}:${hi}`} aria-label={`Edit ${label}`} onClick={() => onCellActivate(pi, hi)}>{dots}{inner}</button>
         </td>
       );
     }

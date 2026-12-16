@@ -53,7 +53,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [editCell, setEditCell] = useState<{ pid: string; hole: number; seq?: boolean; from?: "hole" | "card" } | null>(null);
   const editOpenerRef = useRef<HTMLElement | null>(null); // 2C — element to restore focus to when the edit dialog closes
   const openEditCell = (pid: string, hole: number, from: "hole" | "card" = "card") => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } const has = state?.scores?.[pid]?.[hole] != null; setEditCell({ pid, hole, seq: pid === me && !has, from }); };
-  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
+  // WS-H — the card cell that opened the editor can be re-rendered while the editor is open (the scorecard
+  // re-keys on a score change), leaving the remembered node detached and focus on <body>. Fall back to the SAME
+  // cell by its stable data-cell key, so keyboard/screen-reader users always land back where they were.
+  const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; const key = el?.getAttribute?.("data-cell"); setTimeout(() => { try { const target = el && document.contains(el) ? el : key ? document.querySelector<HTMLElement>(`.scard-tap[data-cell="${key}"]`) : null; target?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
@@ -1207,9 +1210,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 only for the diagram view or while the map is still loading. */}
             {(!satView || !holeMap?.available) && (<>
             <div className="holehead">
-              <button className="nav" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
+              <button className="nav" aria-label="Previous hole" disabled={holeIdx === 0} onClick={() => setHoleIdx((i) => Math.max(0, i - 1))}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
-              <button className="nav" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
+              <button className="nav" aria-label="Next hole" disabled={holeIdx === course.length - 1} onClick={() => setHoleIdx((i) => Math.min(course.length - 1, i + 1))}><ChevronRight size={20} /></button>
             </div>
             <div className="prog"><span style={{ width: `${((holeIdx + 1) / course.length) * 100}%` }} /></div>
             </>)}

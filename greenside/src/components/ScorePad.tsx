@@ -113,7 +113,7 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
   return (
     <div className={`scorepad ${compact ? "sp-compact" : ""} ${hideStatus ? "sp-nostatus" : ""} ${st.cls}`}>
       <div className="sp-main">
-        {!hideStatus && <span className="sp-dot" title={st.label} aria-label={`Score ${st.label}`}>
+        {!hideStatus && <span className="sp-dot" role="img" title={st.label} aria-label={`Score ${st.label}`}>
           {status === "pending" && <CloudOff size={11} strokeWidth={2.6} />}
           {status === "confirmed" && <Check size={11} strokeWidth={3} />}
           {(status === "conflict" || status === "rejected") && <AlertTriangle size={11} strokeWidth={2.6} />}
@@ -124,7 +124,7 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
           // Tapping an EMPTY cell logs par (1-tap). Tapping an ENTERED cell never silently changes it — it
           // just re-announces the value; corrections use +/- , the quick-pick, or clear.
           onClick={() => { if (!has) doSet(par); }}
-          aria-label={has ? `${label ? label + " " : ""}score ${value}${rel != null ? `, ${rel === 0 ? "even" : rel > 0 ? rel + " over" : -rel + " under"}` : ""}` : `${label ? label + ": " : ""}tap to log par (${par})`}
+          aria-label={has ? `${label ? label + " " : ""}score ${value}${rel != null ? `, ${rel === 0 ? "even" : rel > 0 ? rel + " over" : -rel + " under"}` : ""}` : `${par}, ${label ? label + ": " : ""}tap to log par`}
         >
           <span className="sp-val">{has ? value : par}</span>
           {has && rel != null && <small className="sp-rel">{rel === 0 ? "E" : rel > 0 ? `+${rel}` : rel}</small>}

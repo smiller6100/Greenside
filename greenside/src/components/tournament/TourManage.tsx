@@ -112,8 +112,8 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
           <ul className="tn-roster">
             {[...active].sort((a, b) => (Number(a.group || 999) - Number(b.group || 999)) || a.name.localeCompare(b.name)).map((e) => (
               <li key={e.pid} className={e.status !== "active" ? "out" : ""}>
-                <button className="tn-ro-main" onClick={() => setSheet({ kind: "golfer", entry: e })} aria-label={`Manage ${e.name}`}>
-                  <span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
+                <button className="tn-ro-main" onClick={() => setSheet({ kind: "golfer", entry: e })}>
+                  <span className="sr-only">Manage </span><span className="tn-ro-name"><b>{e.name}</b><small>{[e.kind === "guest" ? "Guest" : e.kind === "staff" ? "Desk entry" : null, e.hcpIndex != null ? `Index ${fmtHcp(e.hcpIndex)} (${HCP_SOURCE_LABEL[(e.hcpSource || "self") as HcpSource].toLowerCase()})` : "No index", pre ? null : `Plays ${fmtHcp(e.playingHcp)}`, e.flight, e.cut ? (e.cut.made ? "made cut" : "missed cut") : null].filter(Boolean).join(" · ")}</small></span>
                   <span className="tn-ro-grp">{e.group ? `Grp ${e.group}` : "—"}</span>
                   <span className={"tn-ro-st st-" + e.status}>{e.status === "active" ? (pre ? "" : `${e.thru || 0}/${(v.frozen?.course || v.cfg.course)?.holeNums.length || 18}`) : e.status.toUpperCase()}{e.penalties.length ? <i>+{e.penalties.reduce((a, p) => a + p.strokes, 0)}</i> : null}</span>
                 </button>

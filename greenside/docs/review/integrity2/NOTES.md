@@ -1,5 +1,7 @@
 # Integrity 2 — competition integrity + league completion
 
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `6031c64`** (dev `8edf83d`, Actions run 49828648937, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
 Branch base: `claude/cool-gates-flb7v7` @ `b9c336f`. Scope: six follow-up items from the independent review of
 `docs/review/leagues/INTEGRITY_NOTES.md` and `docs/review/cup/NOTES.md` (league identity, score conflicts,
 eligibility and revision enforcement, admin filing by round code, a single match engine, Ryder Cup seat security).
@@ -21,7 +23,8 @@ Seven states: **Des** designed · **Imp** implemented · **FV** functionally ver
 | 5 One match engine; allowances; two-man better ball | ✓ | ✓ | ✓ | ◐ | — | — | — | `integrity2_league_core_test.mjs` §match; UX §11 season sheet. ◐: better ball verified at engine + DO level; no running-app pairing of a better-ball week with real cards |
 | 6 Ryder Cup invitation / seat security | ✓ | ✓ | ✓ | ✓ | — | — | — | `worker/cup_seat_security2_test.mjs` (36), plus existing `cup_roster_security_test` (59), `cup_invite_test` (32) |
 
-Nothing in this workstream is deployed, pushed or independently reviewed yet.
+When written, nothing in this workstream was deployed or pushed. It has since been merged and deployed
+(`6031c64`, see the status line at the top), so every **Dep** cell above is now met; it is still not independently reviewed.
 
 ---
 

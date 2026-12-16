@@ -102,7 +102,7 @@ export default function Clubhouse() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button><h2>Clubhouse board</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button><h2>Clubhouse board</h2><span /></header>
         <div className="panel">
           <div className="dash-lock"><Shield size={22} /></div>
           <p className="hint" style={{ textAlign: "center" }}>Sign in with your Greenside account to open your organization's board. Set up a course organization under Course management first.</p>
@@ -152,7 +152,7 @@ export default function Clubhouse() {
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
-        <button className="backbtn" onClick={goHome}><ChevronLeft size={20} /></button>
+        <button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button>
         <h2>Clubhouse board</h2>
         {orgId ? <button className="backbtn" onClick={poll} aria-label="refresh"><RotateCcw size={17} className={loading ? "spin" : ""} /></button> : <span />}
       </header>

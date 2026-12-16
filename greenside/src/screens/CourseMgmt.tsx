@@ -324,7 +324,7 @@ export default function CourseMgmt() {
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
-        <header className="dash-head"><button className="backbtn" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
+        <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={goGolf}><ChevronLeft size={20} /></button><h2>Course management</h2><span /></header>
         <div className="panel"><p className="hint" style={{ textAlign: "center" }}>Course accounts are tied to your Greenside account. Sign in or create one first.</p>
           <button className="primary" onClick={() => { location.hash = "#/profile"; }}>Go to your profile</button></div>
       </div></div>

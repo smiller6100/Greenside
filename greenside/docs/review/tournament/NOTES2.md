@@ -1,7 +1,9 @@
 # Workstream C: Tournaments T2 + integrity. Review notes
 
+> **Deployment status (reconciled 2026-12-16 against git + GitHub Actions; see `docs/GS2_DEPLOY_ROLLBACK.md`):** merged into `claude/cool-gates-flb7v7` and **deployed to production as `6031c64`** (dev `8edf83d`, Actions run 49828648937, success). It remains in production through every later promotion (current production `0c42f26`). Deployment is not independent review or physical acceptance: unless a row below says otherwise, those states are still open.
+
 Builds on `NOTES.md` (T0 + T1). Architecture and the reconciled phase definitions with requirement IDs:
-`docs/GSS_TOURNAMENT_DESIGN.md` §12 and §13. Nothing here is deployed or owner accepted. Everything stays
+`docs/GSS_TOURNAMENT_DESIGN.md` §12 and §13. Since deployed as `6031c64` (see above); nothing here is owner accepted. Everything stays
 test-env gated, the same as T0 (the pilot exposes test-env events only).
 
 Status vocabulary (7 states): **Not started**, **Designed**, **In progress**, **Implemented**, **Verified**
