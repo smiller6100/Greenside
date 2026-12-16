@@ -22,7 +22,7 @@ type Deps = {
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos"] as const;
+const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate"] as const; // mode/gate: TEST_MODE failure injection only
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
 

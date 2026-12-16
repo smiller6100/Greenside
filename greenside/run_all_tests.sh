@@ -93,6 +93,7 @@ run "cup match status (Ryder hub)"  "node" worker/cup_matchstatus_test.mjs
 run "cup roster security (Ryder)"  "node" worker/cup_roster_security_test.mjs
 run "cup seat security 2 (Ryder)" "node" worker/cup_seat_security2_test.mjs
 run "cup commissioner security (WS-B)" "node" worker/cup_commish_security_test.mjs
+run "A1 score-op integrity (Cup+Round)" "node" worker/a1_score_ops_test.mjs
 run "package A history contract"   "node" worker/package_a_history_test.mjs
 run "package A acceptance (2acct)"  "node" worker/package_a_acceptance_test.mjs
 run "package A client corrections"  "node" worker/package_a_client_test.mjs
@@ -144,6 +145,8 @@ run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
 run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
 run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
+run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
+run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="

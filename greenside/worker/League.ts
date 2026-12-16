@@ -145,6 +145,8 @@ export class League implements DurableObject {
       league: { name: meta.name, code: meta.code, env: meta.env || "prod", tz: meta.tz || null },
       members: all.map((m: any) => ({ ...m, ...(admin ? this.publicMember(members.find((x) => x.id === m.id) || m, true) : {}) })),
       seasons, events: outEvents, computed,
+      // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
+      ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
     };
   }
 
@@ -295,6 +297,11 @@ export class League implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const err = (m: string, extra: any = {}) => J({ ok: false, error: m, ...extra }, 400);
       const op = String(b.op || "");
+      // Integrity 3: an admin RECOVERY action (removing, replacing or re-scoring a recorded card, deleting a week or
+      // season that holds cards, detaching a verified account) is never silent — it needs a reason, which is audited.
+      const why = String(b.reason || "").trim().slice(0, 200);
+      const needWhy = (what: string) => J({ ok: false, error: `Give a reason for ${what} (it is kept in the league's history).`, code: "reason_required" }, 400);
+      const cardsOf = (e: LeagueEvent) => [...Object.values(e.results || {}), ...Object.values(e.pending || {})] as EventResult[];
       const members = await this.members();
       const active = members.filter((m) => !m.removedAt);
       let extra: any = {};
@@ -329,9 +336,12 @@ export class League implements DurableObject {
       } else if (op === "season.delete") {
         const evs = (await this.events()).filter((e) => e.seasonId === b.seasonId);
         if (evs.some((e) => e.finalizedAt)) return J({ ok: false, error: "This season has finalized weeks. Reopen them before deleting the season.", code: "finalized" }, 409);
+        const cards = evs.flatMap(cardsOf);
+        if (cards.length && why.length < 3) return needWhy("deleting a season that holds results");
         const seasons = (await this.seasons()).filter((s) => s.id !== b.seasonId);
         for (const e of evs) await this.ctx.storage.delete("ev:" + e.id);
         await this.ctx.storage.put("seasons", seasons);
+        if (evs.length) await this.leagueAudit({ at: Date.now(), by: "admin", op: "season.delete", reason: why || undefined, detail: `${evs.length} week(s), ${cards.length} card(s): ${cards.slice(0, 12).map((r) => `${r.playedBy} ${summary(r)}`).join("; ")}` });
       } else if (op === "event.save") {
         const e = b.event || {}; const seasons = await this.seasons();
         const season = seasons.find((s) => s.id === e.seasonId); if (!season) return err("Choose a season");
@@ -361,7 +371,11 @@ export class League implements DurableObject {
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (op === "event.delete") {
         const ev = await loadEv("event.delete"); if (ev instanceof Response) return ev;
+        const cards = cardsOf(ev);
+        if (cards.length && why.length < 3) return needWhy("deleting a week that holds results");
         await this.ctx.storage.delete("ev:" + ev.id);
+        // The week's own history goes with it, so the deletion (and what it held) is kept in the league's history.
+        if (cards.length) await this.leagueAudit({ at: Date.now(), by: "admin", op: "event.delete", reason: why, detail: `${ev.date}${ev.name ? " " + ev.name : ""} · rev ${ev.rev || 0} · ${cards.map((r) => `${r.playedBy} ${summary(r)}`).join("; ").slice(0, 600)}` });
       } else if (op === "member.save") {
         const mm = b.member || {}; const name = String(mm.name || "").trim().replace(/\s+/g, " ").slice(0, 40); if (!name) return err("Member name is required");
         const ex = mm.id ? members.find((m) => m.id === mm.id) : null;
@@ -398,14 +412,16 @@ export class League implements DurableObject {
         extra = { claim: { memberId: m.id, code, expires: m.claimExp } };
       } else if (op === "member.unlink") {
         const m = active.find((x) => x.id === b.memberId); if (!m) return err("No such member");
+        if (b.account && m.accountId && why.length < 3) return needWhy("detaching this member's verified GS2 account");
         m.token = null; m.claimHash = null; m.claimExp = null; if (b.account) m.accountId = null;
         await this.ctx.storage.put("members", members);
-        await this.leagueAudit({ at: Date.now(), by: "admin", op: "member.unlink", memberId: m.id, detail: b.account ? "device + account" : "device" });
+        await this.leagueAudit({ at: Date.now(), by: "admin", op: "member.unlink", memberId: m.id, reason: why || undefined, detail: b.account ? "device + account" : "device" });
       } else if (op === "event.relock" || op === "event.finalize" || op === "event.reopen") {
         const ev = await loadEv(op); if (ev instanceof Response) return ev;
         const pub = this.activePub(members); const events = await this.events();
         const season = (await this.readySeasons(pub, events)).find((s) => s.id === ev.seasonId); if (!season) return err("No such event");
         if (op === "event.relock") {
+          if (cardsOf(ev).length && why.length < 3) return needWhy("re-scoring this week's recorded cards from today's roster");
           const prevLock = ev.lock?.members || {};
           const lock = takeLock(pub, season, "admin", Date.now(), events, ev);
           // A member removed from the roster keeps their locked entry while they still hold a result this week.
@@ -417,7 +433,7 @@ export class League implements DurableObject {
             const nr = rescoreResult(r, lock.members[id].hcp, ev);
             if (nr) bag[id] = { ...(bag[id] as any), ...nr, hcpStatus: lock.members[id].hcp == null ? "provisional" : src(id) === "league" ? "league" : "estimated" };
           }
-          this.touch(ev, { by: "admin", op });
+          this.touch(ev, { by: "admin", op, reason: why || undefined });
         } else if (op === "event.finalize") {
           const n = Object.keys(ev.pending || {}).length;
           if (n) return J({ ok: false, error: `Confirm or reject the ${n} card${n === 1 ? "" : "s"} awaiting confirmation before finalizing.`, code: "pending" }, 409);
@@ -448,15 +464,17 @@ export class League implements DurableObject {
           this.touch(ev, { by: "admin", op, memberId: m.id, detail: name });
         } else if (op === "sub.clear") {
           const r = ev.results[b.memberId];
+          if ((r?.isSub || ev.pending[b.memberId]?.isSub) && why.length < 3) return needWhy("removing a substitute who already has a card this week");
           ev.subs = ev.subs.filter((s) => s.memberId !== b.memberId);
           if (r?.isSub) delete ev.results[b.memberId];
           if (ev.pending[b.memberId]?.isSub) delete ev.pending[b.memberId];
-          this.touch(ev, { by: "admin", op, memberId: b.memberId, detail: r?.isSub ? "removed " + summary(r) : undefined });
+          this.touch(ev, { by: "admin", op, memberId: b.memberId, reason: why || undefined, detail: r?.isSub ? "removed " + summary(r) : undefined });
         } else if (op === "result.remove") {
           const id = String(b.memberId || ""); const r = ev.results[id];
           if (!r) return err("No result to remove");
+          if (why.length < 3) return needWhy("removing a recorded card");
           delete ev.results[id];
-          this.touch(ev, { by: "admin", op, memberId: id, roundCode: r.roundCode, reason: String(b.reason || "").slice(0, 200) || undefined, detail: "removed " + summary(r) });
+          this.touch(ev, { by: "admin", op, memberId: id, roundCode: r.roundCode, reason: why, detail: "removed " + summary(r) });
         } else if (op === "result.confirm") {
           const ids = b.all ? Object.keys(ev.pending) : [String(b.memberId || "")];
           let n = 0; const blocked: string[] = [];
@@ -465,7 +483,8 @@ export class League implements DurableObject {
             const prev = ev.results[id];
             if (prev && prev.roundCode !== p.roundCode) {
               if (!(b.replace === true && !b.all)) { blocked.push(p.playedBy); continue; }
-              this.touch(ev, { by: "admin", op: "result.replace", memberId: id, roundCode: p.roundCode, detail: "replaced " + summary(prev) });
+              if (why.length < 3) return needWhy("replacing a recorded card with a card from another round");
+              this.touch(ev, { by: "admin", op: "result.replace", memberId: id, roundCode: p.roundCode, reason: why, detail: "replaced " + summary(prev) });
             }
             ev.results[id] = { ...stripPending(p), assoc: { method: "admin", by: "admin", at: Date.now(), playerId: p.playerId || "" } };
             delete ev.pending[id]; n++;
@@ -532,8 +551,13 @@ export class League implements DurableObject {
       const rc = revCheck(ev, b.ifRev, strict && admin && !!b.eventId); if (rc) return fail(409, rc);
       // E: eligibility (only the admin may knowingly override the date or tee check; recorded in the audit).
       const overrides: EligOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "date" || x === "tee") : [];
+      const why = String(b.reason || "").trim().slice(0, 200);
       const el = checkEligibility(st, ev, meta, overrides);
       if (!el.ok) return fail(409, { error: el.error, message: el.message });
+      // Integrity 3: knowingly filing an ineligible card (date/tee override) or replacing a recorded card is an admin
+      // recovery action: it needs a reason, kept in the week's history.
+      const wantsReplace = admin && (b.replace === true || (Array.isArray(b.replace) && b.replace.length > 0));
+      if ((el.overridden?.length || wantsReplace) && why.length < 3) return fail(400, { error: "reason_required", message: el.overridden?.length ? "Give a reason for filing this card anyway (it is kept in the week's history)." : "Give a reason for replacing a recorded card (it is kept in the week's history)." });
 
       // B + C: who is who. Players already associated for THIS round in this week keep their association.
       const taken: Record<string, string> = {};
@@ -577,7 +601,7 @@ export class League implements DurableObject {
             // G: never silently replace an official card from another round.
             const ok = replace === true || (replace instanceof Set && replace.has(a.memberId));
             if (!ok) { kept.push(a.playedBy); continue; }
-            auditLater.push({ at: now, by: actor, op: "result.replace", memberId: a.memberId, roundCode, detail: "replaced " + summary(prev) });
+            auditLater.push({ at: now, by: actor, op: "result.replace", memberId: a.memberId, roundCode, reason: why, detail: "replaced " + summary(prev) });
           }
           if (prev && correction && sameCard(prev, nr)) { unchanged.push(a.playedBy); if (ev.pending[a.memberId]?.roundCode === roundCode) delete ev.pending[a.memberId]; continue; }
           ev.results[a.memberId] = nr;
@@ -596,7 +620,7 @@ export class League implements DurableObject {
       }
       const conflicts = as.conflicts.map((c) => c.name);
       if (auditLater.length) {
-        if (el.overridden?.length) auditLater.unshift({ at: now, by: actor, op: "eligibility.override", roundCode, detail: el.overridden.join(",") });
+        if (el.overridden?.length) auditLater.unshift({ at: now, by: actor, op: "eligibility.override", roundCode, reason: why, detail: el.overridden.join(",") });
         for (const e of auditLater) this.touch(ev, e);
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (!hadLock) ev.lock = null;

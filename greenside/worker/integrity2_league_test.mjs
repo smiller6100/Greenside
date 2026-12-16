@@ -35,9 +35,13 @@ async function makeRound(players, rows) {
   const sk = {}; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session") sk[d.pid] = d.sk; } catch {} });
   await sleep(30);
   for (const p of players) ws.send(JSON.stringify({ type: "addPlayer", id: p.id, name: p.name, hcp: 0 }));
-  await sleep(120);
+  // Integrity 3: wait for the round's AUTHORITATIVE state, never a fixed sleep (a fixed sleep was the load-dependent flake).
+  const until = async (pred) => { for (let i = 0; i < 400; i++) { const s = await get(`/api/round/${r.code}`); if (pred(s)) return s; await sleep(20); } return null; };
+  const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
+  const want = rows.reduce((n, [, arr]) => n + arr.filter((v) => v != null).length, 0);
+  await until((s) => players.every((p) => (s.players || []).some((x) => x.id === p.id)) && players.every((p) => sk[p.id]));
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); });
-  await sleep(300); try { ws.close(); } catch {}
+  await until((s) => cnt(s) >= want); try { ws.close(); } catch {}
   return { code: r.code, host: r.adminToken, sk };
 }
 async function sock(code) {
@@ -90,7 +94,7 @@ async function run() {
   for (const m of [cy, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });
   const acctOk = await internal(cy.H, { playerId: "u2", method: "account", accountId: acctCy.accountId });
   ok(acctOk.recorded?.includes("Stranger") && (await evOf(L, ev.id)).results[cy.memberId].assoc.method === "account", "account proof naming the member's OWN verified account -> official (method account)");
-  await adm(L, "result.remove", { eventId: ev.id, memberId: cy.memberId });
+  await adm(L, "result.remove", { reason: "Committee ruling (test)", eventId: ev.id, memberId: cy.memberId });
   for (const m of [cy, mal, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });
 
   // A group round on Cy's phone; Bo + Mallory are typed in by Cy (Cy's device holds all three keys).
@@ -131,27 +135,30 @@ async function run() {
   const amy = await post(`/api/league/${L2.code}/join`, { name: "Amy" }); const AMY = { "x-league-token": amy.memberToken };
   const CR = await makeRound([{ id: "a1", name: "Amy" }], [["a1", flat(4)]]);
   const dev2 = await sock(CR.code);
-  dev2.send({ type: "op", op: { opId: "lost-1", kind: "score", playerId: "a1", hole: 7, value: 6, scorer: "dev2", seq: 0, basis: 0 } }); await sleep(200);
+  // Integrity 3: wait for the round's reply to each op instead of a fixed sleep (load-dependent flake).
+  const waitOp = async (opId) => { for (let i = 0; i < 400 && !dev2.msgs.some((m) => m.opId === opId && (m.type === "opAck" || m.type === "opConflict")); i++) await sleep(15); };
+  dev2.send({ type: "op", op: { opId: "lost-1", kind: "score", playerId: "a1", hole: 7, value: 6, scorer: "dev2", seq: 0, basis: 0 } }); await waitOp("lost-1");
   ok(dev2.msgs.some((m) => m.type === "opConflict" && m.opId === "lost-1"), "setup: a stale edit from a second device conflicts");
   const ver = await (await mf.dispatchFetch(`${base}/api/round/${CR.code}/league-verify`, { method: "POST", body: "{}" })).text();
   ok(!ver.includes("conflicts"), "the conflict indicator is internal (no public route reaches /league-verify)");
   const sc1 = await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id, asPlayerId: "a1", playerKey: CR.sk.a1 }, AMY);
   ok(sc1.status === 409 && sc1.error === "score_conflict" && /Amy, hole 7/.test(sc1.message), `an unresolved authoritative score conflict refuses the card (${sc1.message})`);
   ok((await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id, roundState: { conflicts: [] }, conflicts: [] }, L2.A)).error === "score_conflict", "a client can't clear it by sending its own round state");
-  dev2.send({ type: "op", op: { opId: "same-1", kind: "score", playerId: "a1", hole: 8, value: 4, scorer: "dev2", seq: 0, basis: 0 } }); await sleep(150);
+  dev2.send({ type: "op", op: { opId: "same-1", kind: "score", playerId: "a1", hole: 8, value: 4, scorer: "dev2", seq: 0, basis: 0 } }); await waitOp("same-1");
   const rv = await (await mf.getDurableObjectNamespace("GOLF_ROUND")); const rstub = rv.get(rv.idFromName(CR.code));
   const vNow = await (await rstub.fetch("https://do/league-verify", { method: "POST", body: JSON.stringify({}) })).json();
   ok(vNow.conflicts.length === 1 && vNow.conflicts[0].hole === 7, "a losing edit with the SAME value as stored is not an unresolved conflict");
   dev2.send({ type: "conflictAck", opId: "nope" }); await sleep(100);
   ok((await (await rstub.fetch("https://do/league-verify", { method: "POST", body: "{}" })).json()).conflicts.length === 1, "acknowledging an unknown op clears nothing");
-  dev2.send({ type: "conflictAck", opId: "lost-1" }); await sleep(150);
+  dev2.send({ type: "conflictAck", opId: "lost-1" });
+  for (let i = 0; i < 400 && (await (await rstub.fetch("https://do/league-verify", { method: "POST", body: "{}" })).json()).conflicts.length; i++) await sleep(15);
   const sc2 = await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id, asPlayerId: "a1", playerKey: CR.sk.a1 }, AMY);
   ok(sc2.ok && sc2.recorded.includes("Amy"), "after 'Use theirs' (conflictAck) the card is eligible");
   // A newer authoritative edit also resolves one.
-  dev2.send({ type: "op", op: { opId: "lost-2", kind: "score", playerId: "a1", hole: 9, value: 7, scorer: "dev2", seq: 1, basis: 0 } }); await sleep(150);
+  dev2.send({ type: "op", op: { opId: "lost-2", kind: "score", playerId: "a1", hole: 9, value: 7, scorer: "dev2", seq: 1, basis: 0 } }); await waitOp("lost-2");
   ok((await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY)).error === "score_conflict", "a new conflict blocks the correction re-submission too");
   const curRev = vNow && 1; void curRev;
-  dev2.send({ type: "op", op: { opId: "keep-2", kind: "score", playerId: "a1", hole: 9, value: 7, scorer: "dev2", seq: 2, basis: 1 } }); await sleep(150);
+  dev2.send({ type: "op", op: { opId: "keep-2", kind: "score", playerId: "a1", hole: 9, value: 7, scorer: "dev2", seq: 2, basis: 1 } }); await waitOp("keep-2");
   ok((await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY)).ok, "'Keep mine' (a winning edit on the cell) resolves it");
   try { dev2.ws.close(); } catch {}
 
@@ -176,8 +183,8 @@ async function run() {
   const race = await Promise.all([
     adm(L, "result.confirm", { eventId: ev.id, memberId: bo.memberId, ifRev: r0 }, V2),
     adm(L, "result.confirm", { eventId: ev.id, memberId: dee.memberId, ifRev: r0 }, V2),
-    adm(L, "result.remove", { eventId: ev.id, memberId: mal.memberId, ifRev: r0 }, V2),
-    adm(L, "sub.clear", { eventId: ev.id, memberId: dee.memberId, ifRev: r0 }, V2),
+    adm(L, "result.remove", { reason: "Committee ruling (test)", eventId: ev.id, memberId: mal.memberId, ifRev: r0 }, V2),
+    adm(L, "sub.clear", { reason: "Committee ruling (test)", eventId: ev.id, memberId: dee.memberId, ifRev: r0 }, V2),
     adm(L, "event.finalize", { eventId: ev.id, ifRev: r0 }, V2),
   ]);
   const wins = race.filter((x) => x.ok).length, stale = race.filter((x) => x.code === "stale").length;
@@ -218,7 +225,7 @@ async function run() {
   const R4 = await makeRound([{ id: "q1", name: "Quinn" }, { id: "q2", name: "Visitor" }], [["q1", flat(4)], ["q2", flat(4)]]);
   const f1 = await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code.toLowerCase(), eventId: evLast.id, ifRev: evLast.rev }, { ...L4.A, ...V2 });
   ok(f1.status === 400 || f1.error === "date_mismatch", "file-by-code into a week on another date: eligibility applies (date)");
-  const f2 = await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code, eventId: evLast.id, ifRev: evLast.rev, override: ["date"] }, { ...L4.A, ...V2 });
+  const f2 = await post(`/api/league/${L4.code}/submit`, { reason: "Committee ruling (test)", roundCode: R4.code, eventId: evLast.id, ifRev: evLast.rev, override: ["date"] }, { ...L4.A, ...V2 });
   ok(f2.ok && f2.pending.includes("Quinn") && f2.matched === 0 && f2.unmatched.includes("Visitor"), "admin override files the round into the CHOSEN week; the name match is only a suggestion");
   const E4 = (await get(`/api/league/${L4.code}/state`, L4.A)).events.find((e) => e.id === evLast.id);
   ok(E4.audit.some((a) => a.op === "eligibility.override" && a.roundCode === R4.code) && E4.audit.some((a) => a.op === "result.propose"), "override and proposal are in the week's audit");
