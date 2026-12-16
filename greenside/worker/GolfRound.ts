@@ -2477,7 +2477,17 @@ export class GolfRound implements DurableObject {
       const cell = { ...(state.stats[playerId][hole] || {}) };
       // OWNER-3 — fir accepts true | false | "L" | "R" | null (miss side stored additively as fwMiss).
       if (key === "fir") applyFirWire(cell, validFirWire(op.value) ? op.value : !!op.value);
-      else { const n = Number(op.value); if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
+      else {
+        const n = Number(op.value);
+        if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts;
+        else {
+          // A1 — putts can never exceed the hole's RECORDED strokes (unknown strokes: no constraint). Rejected
+          // terminally; the client's ScoreEditor offers the recoverable fix (set putts to strokes / clear).
+          const strokes = state.scores?.[playerId]?.[hole];
+          if (strokes != null && n > Number(strokes)) return "putts-exceed";
+          cell.putts = n;
+        }
+      }
       if (Object.keys(cell).length) state.stats[playerId][hole] = cell; else delete state.stats[playerId][hole];
       return "";
     }

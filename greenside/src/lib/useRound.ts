@@ -192,7 +192,9 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
           // error) can never succeed, so flag it for discard rather than leaving it to replay forever as "Saving".
           // A TRANSIENT failure (e.g. revision store briefly unavailable) keeps the op durably queued and is
           // retried automatically with bounded backoff — never a terminal rejection, never a false "saved".
-          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(refreshSync); else refreshSync(); }
+          // A1 — on a terminal rejection the display reverts to the authoritative value (server base + the still-
+          // pending overlay); the refused attempt stays listed (editor issue + review bar) for Try again / Discard.
+          else if (d.type === "opAck" && d.opId) { if (d.applied || d.dup) { retryRef.current.attempts = 0; if (d.cellKey && d.rev != null) ackedRevRef.current[String(d.cellKey)] = Number(d.rev) || 0; outbox.markAcked(d.opId).then(refreshSync); } else if (d.transient) { scheduleRetry(); refreshSync(); } else if (d.error) outbox.markRejected(d.opId, String(d.error)).then(() => { if (serverBaseRef.current) reconcile(serverBaseRef.current); refreshSync(); }); else refreshSync(); }
           else if (d.type === "opConflict" && d.opId) { outbox.markConflict(d.opId, Number(d.server?.rev) || 0, d.server?.value).then(refreshSync); }
         } catch { /* ignore */ }
       };
@@ -350,6 +352,16 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     refreshSync();
   }, []);
 
+  // A1 — "Try again" for a terminally-rejected op: re-enqueue the SAME value as a NEW op (new opId, fresh basis)
+  // and drop the rejected record only once the replacement is durably stored. Never a duplicate apply: the old
+  // op was never applied and is never replayed; the new op is idempotent by its own opId.
+  const retryRejected = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    await sendOp(entry.kind, entry.player, entry.hole, entry.value, entry.key, entry.group);
+    if (!storageErrRef.current) await outbox.discardRejected(entry.opId);
+    refreshSync();
+  }, [sendOp]);
+
   // B2 — per-cell sync status for the ScorePad: empty / confirmed (acked) / pending (durably queued, not yet
   // acked) / conflict (needs Keep-mine/Use-theirs) / rejected (needs discard). Scoped to this identity.
   const cellStatus = useCallback((kind: outbox.OutboxEntry["kind"], player: string, hole: number, hasValue: boolean, key?: string, group?: string): CellStatus => {
@@ -481,5 +493,5 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
-  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
+  return { state, connected, missing, positions, shareStatus, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo };
 }

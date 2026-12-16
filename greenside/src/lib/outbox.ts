@@ -18,7 +18,15 @@ export type OutboxEntry = {
   value: any; seq: number; basis: number; savedAt: number;
   acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
   rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
+  // A1 — format-specific wire fields that must travel with the op on replay (e.g. a Ryder Cup op's
+  // expectedCourseId and a finalized-Cup correction reason). Opaque to the outbox.
+  extra?: Record<string, unknown>;
 };
+
+// A1 — the outbox is SHARED by every scoring entity. Round ops use the bare round code; a Ryder Cup's ops use
+// "cup:<code>" (the CupEvent socket replays them — see lib/cupOps). `group` scopes a Cup op to its match.
+export const CUP_PREFIX = "cup:";
+export const isCupCode = (code: string) => String(code || "").startsWith(CUP_PREFIX);
 
 // A backend runs a unit of work inside a single durable transaction and resolves on COMMIT.
 export interface Backend {
@@ -103,8 +111,11 @@ function cellMetaKey(code: string, env: string, authId: string, scorer: string, 
 }
 export function cellKeyFor(kind: string, player: string, hole: number, key?: string, group?: string): string {
   if (kind === "teamScore") return `team:${group || ""}:${hole}`;
-  if (kind === "stat") return `stat:${key || ""}:${player}:${hole}`;
-  return `score:${player}:${hole}`;
+  // A1 — a group-scoped (Ryder Cup match) score/stat cell carries the match id so the same golfer in two
+  // matches (or the "A"/"B" team-ball slot in every match) never shares a cell. Round cells have no group here.
+  const g = group ? `@${group}` : "";
+  if (kind === "stat") return `stat:${key || ""}:${player}:${hole}${g}`;
+  return `score:${player}:${hole}${g}`;
 }
 
 // B1-C01/C02 — allocate the per-cell SEQUENCE and persist the op ATOMICALLY in one transaction, resolving on
@@ -112,14 +123,14 @@ export function cellKeyFor(kind: string, player: string, hole: number, key?: str
 // (from broadcast state.cellMeta), so an incoming broadcast naturally updates the basis of the next edit
 // (B1-C04). The cell record here tracks ONLY the monotonic seq, so concurrent tabs cannot reuse a sequence.
 // Returns the entry on durable success; THROWS on storage failure (caller must surface it, never show saved).
-export async function enqueueOp(args: { code: string; env: string; scorer: string; authId: string; kind: OutboxEntry["kind"]; player: string; hole: number; value: any; key?: string; group?: string; basis: number }): Promise<OutboxEntry> {
+export async function enqueueOp(args: { code: string; env: string; scorer: string; authId: string; kind: OutboxEntry["kind"]; player: string; hole: number; value: any; key?: string; group?: string; basis: number; extra?: Record<string, unknown> }): Promise<OutboxEntry> {
   const ck = cellKeyFor(args.kind, args.player, args.hole, args.key, args.group);
   const mk = cellMetaKey(args.code, args.env, args.authId, args.scorer, ck);
   return backend.tx("readwrite", async (s) => {
     const cell = (await s.get(mk)) || { seq: 0 };
     const seq = cell.seq + 1;
     const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
-    const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now() };
+    const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), ...(args.extra ? { extra: args.extra } : {}) };
     s.put(opKey(opId), entry);
     s.put(mk, { seq });
     return entry;
@@ -182,7 +193,8 @@ export async function pendingRoundCodes(): Promise<{ code: string; authId: strin
     const seen = new Set<string>(); const out: { code: string; authId: string }[] = [];
     for (const r of await s.getAll()) {
       const e = r.val as OutboxEntry;
-      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId) {
+      // A1 — Ryder Cup ops replay over the CupEvent socket (lib/cupOps), never through a GolfRound worker.
+      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId && !isCupCode(e.code)) {
         const k = e.code + "|" + e.authId;
         if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId) }); }
       }

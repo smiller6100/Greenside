@@ -15,8 +15,10 @@ import { cupMatchStatus, cupHolePops, CupMatchStatus } from "../components/hole/
 import type { HoleFormatAdapter } from "../components/hole/types";
 import SharedCoursePicker, { type CoursePick } from "../components/CoursePicker";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
-import ScoreEditor from "../components/ScoreEditor";
-import { fairwayOf, firWire, type FairwayVal } from "../lib/fairway";
+import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
+import { useCupOps, cupRejectText, cupCellKey } from "../lib/cupOps";
+import type { OutboxEntry } from "../lib/outbox";
+import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 // Workstream B — Cup hub + shared board model (pure helpers consolidated in lib/cupState).
 import CupHub from "../components/cup/CupHub";
@@ -354,7 +356,8 @@ function CupBoard({ code }: { code: string }) {
   // Roster security — an ACCOUNT seat ("acct_<id>") is bound only through the authenticated route
   // (account id + secret checked by the Worker). The credential is stored only after the server has
   // persisted the seat. Guests bind over the socket at join, with a private retry nonce.
-  const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); } catch { /* */ } };
+  const opsRef = useRef<any>(null);   // A1 — the Cup's durable score-op queue (set below; read from socket callbacks)
+  const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); } catch { /* */ } setTimeout(() => opsRef.current?.replay(), 0); };
   const bindAccount = async (action: "claim" | "join", extra: Record<string, unknown> = {}): Promise<{ ok: boolean; status: number; error?: string }> => {
     try {
       const r = await fetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
@@ -383,12 +386,14 @@ function CupBoard({ code }: { code: string }) {
         setConn("online");
         // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
         reclaim(ws);
+        // A1 — replay this device's durably queued score/stat ops (in order) once it can prove who it is.
+        setTimeout(() => opsRef.current?.replay(), 0);
       };
       ws.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
           if (d.type === "state") { setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
-          else if (d.type === "ack") setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() });
+          else if (d.type === "ack") { setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() }); void opsRef.current?.onAck(d); }
           else if (d.type === "youare" && d.token) { storePtoken(d.token); seatClaim.current = null; }
           else if (d.type === "seats" && d.seats) setSeats(d.seats);
           else if (d.type === "seatRotated" && d.id) { setSeatErr(""); setRotated({ id: d.id, kind: d.kind === "account" ? "account" : "guest", wasLinked: !!d.wasLinked, code: d.code, expiresAt: d.expiresAt }); try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
@@ -426,6 +431,10 @@ function CupBoard({ code }: { code: string }) {
   const meId = useRef<string>("");
   try { meId.current = localStorage.getItem("gs:cup:" + code + ":me") || (acct ? "acct_" + acct.id : ""); } catch { /* */ }
   meIdRef.current = meId.current; // mirror for the socket onopen claim
+  // A1 — Cup score/stat changes go through the SHARED durable outbox (lib/cupOps): persisted first, replayed in
+  // order on every reconnect once this device holds its seat credential (or the commissioner token).
+  const ops = useCupOps(code, meId.current, send, () => { const ws = wsRef.current; return !!ws && ws.readyState === WebSocket.OPEN && (!!token.current || !!ptoken.current); });
+  opsRef.current = ops;
   const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
   useEffect(() => { if (mePlayer && invite) { try { localStorage.removeItem("gs:cup:" + code + ":invite"); } catch { /* */ } } }, [!!mePlayer, invite, code]);
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
@@ -479,7 +488,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} lastAck={lastAck} initialTab={openTab} />;
+    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} />;
   }
 
   const myId = meId.current;
@@ -501,8 +510,9 @@ function CupBoard({ code }: { code: string }) {
       </header>
 
       {conn !== "online" && (
-        <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Scores won't save until you're back on.</>}</div>
+        <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> {offlineCopy(ops)}</>}</div>
       )}
+      <CupOpsSummary ops={ops} conn={conn} hub />
       {idDenied && !isAdmin && <div className="cup-saveerr" role="alert">This device isn't linked to your seat yet. {myId.startsWith("acct_") ? "Sign in to your GS2 account on this device." : "Ask the commissioner for a recovery link."}</div>}
 
       {!mePlayer && !isAdmin && inviteState === "invalid" && (
@@ -592,7 +602,7 @@ function MatchRow({ mt, state, result, rosterById, onOpen, mine }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scorecard (horizontal, matches a regular round) */
-function MatchScorecard({ state, mt, result, rosterById, meId, canEditKey, onEdit, readOnlyNote }: any) {
+function MatchScorecard({ state, mt, result, rosterById, meId, canEditKey, onEdit, readOnlyNote, cellStatus }: any) {
   const snap = courseForSession(state, mt.sessionId);
   const holes = snap.holes;
   const sis: number[] = holes.map((h: any) => h.si);
@@ -648,6 +658,7 @@ function MatchScorecard({ state, mt, result, rosterById, meId, canEditKey, onEdi
           scores: holes.map((_: any, i: number) => r.gross[i] ?? null),
           pops: method !== "gross" ? holes.map((_: any, i: number) => r.strokes[i] || 0) : undefined,
           emphasis: !teamBall && mt.format === "fourball" ? holes.map((_: any, i: number) => countAt(i).has(r.key)) : undefined,
+          cellStatus: cellStatus ? (hi: number) => cellStatus(r.key, hi) : undefined,
         }))}
         onCellActivate={onEdit ? (pi: number, hi: number) => onEdit(rows[pi].key, hi) : undefined}
         extraRows={[{ label: "Match", cell: (i: number) => { const res = result.holeResults[i]; return res === "A" || res === "B" ? <span className="sc-win" style={{ background: state.teams[res].color }}>{shortTeam(state.teams[res].name)}</span> : res === "halve" ? "H" : "–"; } }]}
@@ -1189,7 +1200,40 @@ function SessionEditor({ s, state, send }: any) {
 }
 
 /* ------------------------------------------------------------------ Match scoring (personal hole view) */
-function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, lastAck, initialTab }: any) {
+// A1 — honest offline copy: only promise "sent when you reconnect" because the durable outbox really replays.
+function offlineCopy(ops: any): string {
+  return ops?.durable === false
+    ? "Offline — reconnecting. This device can't store scores offline: keep this screen open until it reconnects."
+    : "Offline — reconnecting. Scores you enter are kept on this device and sent when you're back.";
+}
+const cupOpWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : "Strokes";
+const cupOpVal = (e: OutboxEntry) => e.kind === "clear" || e.value == null ? "cleared" : e.kind === "stat" && e.key === "fir" ? fairwayLabel(e.value === true ? "hit" : e.value === "L" ? "left" : e.value === "R" ? "right" : "miss") : String(e.value);
+// A1 — the Cup's pending/rejected score operations, visible wherever the golfer is: a one-line summary on the
+// hub; the full actionable list (Try again / Discard) in the match. Never hidden just because an editor closed.
+function CupOpsSummary({ ops, conn, hub, who, holeNum, onRetry }: { ops: any; conn: string; hub?: boolean; who?: (e: OutboxEntry) => string; holeNum?: (e: OutboxEntry) => number; onRetry?: (e: OutboxEntry) => void }) {
+  const pend = ops.pendingList.length, rej: OutboxEntry[] = ops.rejections;
+  return (<>
+    {rej.length > 0 && (hub
+      ? <div className="cup-saveerr" role="alert">{rej.length} score change{rej.length === 1 ? "" : "s"} the Cup didn't accept — open the match to fix {rej.length === 1 ? "it" : "them"}.</div>
+      : <div className="conflictbar cup-opsbar" role="alert">
+          <div className="conflictbar-h">Fix {rej.length} change{rej.length === 1 ? "" : "s"} the Cup didn't accept</div>
+          {rej.slice(0, 6).map((r) => (
+            <div className="conflictrow" key={r.opId}>
+              <span className="conflict-what">{who ? who(r) : r.player} · H{holeNum ? holeNum(r) : r.hole + 1} {cupOpWhat(r)}</span>
+              <span className="conflict-vals">tried <b>{cupOpVal(r)}</b> · {cupRejectText(r.rejected)}</span>
+              <span className="conflict-acts">
+                <button className="cf-keep" onClick={() => (onRetry ? onRetry(r) : ops.retry(r))}>Try again</button>
+                <button className="cf-use" onClick={() => ops.discard(r)}>Discard</button>
+              </span>
+            </div>
+          ))}
+        </div>)}
+    {pend > 0 && <div className={conn === "online" ? "cup-saving" : "cup-conn cup-pendnote"} role="status">{conn === "online" ? <><span className="spin sm" /> Saving {pend} change{pend === 1 ? "" : "s"}…</> : <>{pend} change{pend === 1 ? "" : "s"} {ops.durable === false ? "waiting — not stored on this device" : "saved on this device"} · sent when you reconnect</>}</div>}
+    {ops.storageError && <div className="cup-saveerr" role="alert">This device couldn't store a score offline — keep the app open until it reconnects.</div>}
+  </>);
+}
+
+function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, send, meId, conn, isAdmin, standings, idDenied, ops, initialTab }: any) {
   const sess = state.sessions.find((s: any) => s.id === mt.sessionId);
   const expCourseId = effCourseId(state, mt.sessionId);
   const iAmIn = mt.sideA.includes(meId) || mt.sideB.includes(meId);
@@ -1199,52 +1243,20 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const canEdit = (iAmIn && !finalized) || isAdmin;
   const [h, setH] = useState(() => firstOpenHole(mt, course.holes.length));
   const [saveErr, setSaveErr] = useState("");
-  // Optimistic local values let rapid +/- taps accumulate from the last intended value instead of
-  // recomputing from a stale server echo; `pend` tracks in-flight writes by request id for the ack.
-  const [optimistic, setOptimistic] = useState<Record<string, number | null>>({});
-  const [pend, setPend] = useState<Record<string, { key: string; val: number | null }>>({});
   const [reason, setReason] = useState("");   // finalized-Cup correction reason (commissioner)
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
-  const valAt = (slot: string, hh: number): number | null => { const k = `${slot}:${hh}`; return k in optimistic ? optimistic[k] : (mt.scores[slot]?.[hh] ?? null); };
+  // A1 — displayed values = authoritative state + this device's durably queued (or just-made) ops.
+  const valAt = (slot: string, hh: number): number | null => ops.scoreAt(mt.id, slot, hh, mt.scores[slot]?.[hh] ?? null);
   const dispVal = (slot: string): number | null => valAt(slot, h);
   const scoreOf = (slot: string) => dispVal(slot);
   const setScoreAt = (slot: string, hh: number, v: number | null) => {
     if (!canEdit) return;
     if (finalized && isAdmin && !reason.trim()) { setSaveErr("This Cup is finalized — enter a reason for the correction first."); return; }
-    const key = `${slot}:${hh}`;
-    const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
-    setOptimistic((o) => ({ ...o, [key]: v }));
-    const ok = send({ type: "score", matchId: mt.id, slot, hole: hh, value: v, expectedCourseId: expCourseId, reqId, ...(finalized ? { reason: reason.trim() } : {}) });
-    if (!ok) { setOptimistic((o) => { const n = { ...o }; delete n[key]; return n; }); setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
     setSaveErr("");
-    setPend((p) => ({ ...p, [reqId]: { key, val: v } }));
+    void ops.submit({ kind: v == null ? "clear" : "score", matchId: mt.id, slot, hole: hh, value: v, expectedCourseId: expCourseId, reason: finalized ? reason.trim() : undefined });
   };
   const setScore = (slot: string, v: number | null) => setScoreAt(slot, h, v);
-  // Server acknowledged a write: on success drop it from pending; on failure roll back the optimistic
-  // value and explain. A late ack for an already-cleared request is ignored.
-  useEffect(() => {
-    if (!lastAck) return;
-    setPend((p) => {
-      if (!(lastAck.reqId in p)) return p;
-      const { key } = p[lastAck.reqId]; const n = { ...p }; delete n[lastAck.reqId];
-      if (!lastAck.ok) {
-        setOptimistic((o) => { const m = { ...o }; delete m[key]; return m; });
-        setSaveErr(lastAck.reason === "stale-course" ? "The course changed — reopen this match." : lastAck.reason === "not-authorized" ? "You can't change that here." : lastAck.reason === "score-first" ? "Enter the hole's score first, then add stats." : lastAck.reason === "finalized" ? "This Cup is finalized — scores are locked." : lastAck.reason === "reason-required" ? "A correction to a finalized Cup needs a reason." : lastAck.reason === "stats-off" ? "Putts & fairways aren't tracked in this Cup." : "That didn't save — try again.");
-      }
-      return n;
-    });
-  }, [lastAck]);
-  // Clear optimistic values the authoritative state has caught up to.
-  useEffect(() => {
-    setOptimistic((o) => {
-      const keys = Object.keys(o); if (!keys.length) return o;
-      let changed = false; const n: Record<string, number | null> = { ...o };
-      for (const k of keys) { const i = k.indexOf(":"); const slot = k.slice(0, i); const hh = Number(k.slice(i + 1)); if ((mt.scores[slot]?.[hh] ?? null) === o[k]) { delete n[k]; changed = true; } }
-      return changed ? n : o;
-    });
-  }, [mt.scores]);
-  const saving = Object.keys(pend).length > 0;
   const mySide: "A" | "B" | null = mt.sideA.includes(meId) ? "A" : mt.sideB.includes(meId) ? "B" : null;
 
   // Optional putts/fairway capture — individual balls only (Singles & Four-Ball): a team ball's putts/fairway
@@ -1255,12 +1267,11 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const canStatFor = (pid: string) => statsEnabled && (isAdmin || (group ? iAmIn : pid === meId));
   const sendStatAt = (playerId: string, hh: number, key: "fir" | "putts", value: boolean | number | string | null) => {
     if (!canStatFor(playerId)) return;
-    const reqId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
-    const ok = send({ type: "stat", matchId: mt.id, playerId, hole: hh, key, value, expectedCourseId: expCourseId, reqId });
-    if (!ok) { setSaveErr("Couldn't save — you're offline. Try again when you're back on."); return; }
-    setSaveErr(""); setPend((p) => ({ ...p, [reqId]: { key: "stat", val: null } }));
+    if (finalized && isAdmin && !reason.trim()) { setSaveErr("This Cup is finalized — enter a reason for the correction first."); return; }
+    setSaveErr("");
+    void ops.submit({ kind: "stat", matchId: mt.id, slot: playerId, hole: hh, key, value, expectedCourseId: expCourseId, reason: finalized ? reason.trim() : undefined });
   };
-  const statCell = (pid: string, hh: number) => (mt.stats && mt.stats[pid] && mt.stats[pid][hh]) || {};
+  const statCell = (pid: string, hh: number) => ops.statCellAt(mt.id, pid, hh, (mt.stats && mt.stats[pid] && mt.stats[pid][hh]) || {});
   const [tab, setTab] = useState<"map" | "matches" | "scorecard">(initialTab === "scorecard" ? "scorecard" : "map");
   // Matches tab opens a read-only peek at any group's card without disturbing your own live match.
   const [inspectId, setInspect] = useState<string | null>(null);
@@ -1269,6 +1280,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   // OWNER-3 — the ONE shared score-and-statistics editor, opened from the hole view dock and from any editable
   // Scorecard-tab cell. `seq` (own ball, hole not yet scored) offers "Save & next hole".
   const [edit, setEdit] = useState<{ slot: string; hole: number; seq: boolean; from: "hole" | "card" } | null>(null);
+  // Try again with the CURRENT course snapshot and (finalized Cup) the current correction reason.
+  const retryOp = (r: OutboxEntry) => { if (finalized && isAdmin && !reason.trim() && r.rejected === "reason-required") { setSaveErr("Enter a correction reason in the editor, then try again."); return; } void ops.retry(r, { expectedCourseId: r.group === mt.id ? expCourseId : undefined, ...(finalized && reason.trim() ? { reason: reason.trim() } : {}) }); };
   const openEditor = (slot: string, hh: number, from: "hole" | "card") => {
     const own = teamBall ? slot === mySide : slot === meId;
     setEdit({ slot, hole: hh, seq: own && valAt(slot, hh) == null, from });
@@ -1311,8 +1324,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const hgeo = useHoleGeometry({ lat, lng, card: course.holes, courseName: course.name || "crowd", gpsReliable: geo.reliable });
   const hnav = useHoleNav({ card: course.holes, idx: h, setIdx: setH, holeMap: hgeo.holeMap, gps: geo.gps, reliable: geo.reliable });
 
-  const optRef = useRef(optimistic); optRef.current = optimistic;
-  const baseValAt = (slot: string, hh: number): number | null => { const k = `${slot}:${hh}`; return k in optRef.current ? optRef.current[k] : (mt.scores[slot]?.[hh] ?? null); };
+  const baseValAt = (slot: string, hh: number): number | null => valAt(slot, hh);
   const curVal = (slot: string) => dispVal(slot);
   const adjustAt = (slot: string, hh: number, d: number) => { const b = baseValAt(slot, hh); const par = course.holes[hh]?.par ?? 4; if (d < 0 && b == null) return; setScoreAt(slot, hh, Math.max(1, Math.min(20, (b ?? par) + d))); };
   const adjust = (slot: string, d: number) => adjustAt(slot, h, d);
@@ -1397,9 +1409,19 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const editor = edit && (() => {
     const eh = course.holes[edit.hole] || hole;
     const v = valAt(edit.slot, edit.hole);
-    const pendKeys = Object.values(pend).map((x) => x.key);
-    const scorePending = pendKeys.includes(`${edit.slot}:${edit.hole}`);
-    const statPending = pendKeys.includes("stat");
+    // A1 — per-field operation state and this cell's unresolved refusals (with Try again / Discard).
+    const opOf = (st: string, has: boolean): OpState => st === "rejected" ? "rejected" : st === "pending" ? (conn !== "online" ? (ops.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
+    const sc = statCell(edit.slot, edit.hole);
+    const opState = canEdit ? {
+      score: opOf(ops.cellState("score", mt.id, edit.slot, edit.hole, undefined, v != null), v != null),
+      putts: opOf(ops.cellState("stat", mt.id, edit.slot, edit.hole, "putts", sc.putts != null), sc.putts != null),
+      fairway: opOf(ops.cellState("stat", mt.id, edit.slot, edit.hole, "fir", sc.fir != null), sc.fir != null),
+    } : undefined;
+    const cellKeys = [cupCellKey("score", mt.id, edit.slot, edit.hole), cupCellKey("stat", mt.id, edit.slot, edit.hole, "putts"), cupCellKey("stat", mt.id, edit.slot, edit.hole, "fir")];
+    const issues: EditorIssue[] = (ops.rejections as OutboxEntry[]).filter((r) => cellKeys.includes(cupCellKey(r.kind as any, String(r.group), r.player, r.hole, r.key))).map((r) => ({
+      id: r.opId, what: cupOpWhat(r), why: `tried ${cupOpVal(r)} · ${cupRejectText(r.rejected)}`,
+      actions: [{ label: "Try again", onClick: () => retryOp(r), primary: true }, { label: "Discard", onClick: () => ops.discard(r) }],
+    }));
     const tr = teamBall ? undefined : trackAt(edit.slot, edit.hole);
     const nextIdx = edit.hole + 1 < course.holes.length ? edit.hole + 1 : null;
     const ownSlot = teamBall ? edit.slot === mySide : edit.slot === meId;
@@ -1414,12 +1436,14 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         pops={popsAt(edit.hole)[edit.slot] || 0}
         cellId={`cup:${mt.id}:${edit.slot}:${edit.hole}`}
         value={v}
-        status={saveErr ? "rejected" : scorePending ? "pending" : v != null ? "confirmed" : "empty"}
+        status={ops.cellState("score", mt.id, edit.slot, edit.hole, undefined, v != null)}
         onAdjust={(d) => adjustAt(edit.slot, edit.hole, d)}
         onSet={(val) => setScoreAt(edit.slot, edit.hole, val)}
         onClear={() => setScoreAt(edit.slot, edit.hole, null)}
         maxScore={20}
-        stats={tr ? { putts: tr.putts, fairway: tr.fairway, onPutts: tr.onPutts, onFairway: tr.onFairway, status: statPending ? "pending" : undefined } : null}
+        stats={tr ? { putts: tr.putts, fairway: tr.fairway, onPutts: tr.onPutts, onFairway: tr.onFairway } : null}
+        ops={opState}
+        issues={issues}
         statsNote={statsNote}
         readOnly={!canEdit}
         readOnlyNote={finalized ? "This Cup is finalized — scores are locked." : "Watching live — only this match's players and the commissioner can score."}
@@ -1428,7 +1452,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
             <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 140))} placeholder="e.g. card signed with 5 on 7" />
           </label>
         ) : null}
-        saveNote={saveErr ? { tone: "err", text: saveErr } : conn !== "online" ? { tone: "warn", text: "Offline — changes won't save until you reconnect." } : (scorePending || statPending) ? { tone: "info", text: "Saving…" } : null}
+        saveNote={saveErr ? { tone: "err", text: saveErr } : undefined}
         onClose={() => setEdit(null)}
         onNext={edit.seq && nextIdx != null ? () => { setEdit({ ...edit, hole: nextIdx, seq: valAt(edit.slot, nextIdx) == null }); if (edit.from === "hole") setH(nextIdx); } : undefined}
         nextLabel={nextIdx != null ? `Save & next · Hole ${course.holes[nextIdx].num}` : undefined}
@@ -1443,11 +1467,13 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {statusBar}
 
       {conn !== "online" && (
-        <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Your scores won't save until you're back on.</>}</div>
+        <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> {offlineCopy(ops)}</>}</div>
       )}
       {idDenied && <div className="cup-saveerr">This device isn't recognized as a player here — ask the commissioner to re-add you to score.</div>}
       {saveErr && !edit && <div className="cup-saveerr">{saveErr}</div>}
-      {saving && !saveErr && !edit && <div className="cup-saving"><span className="spin sm" /> Saving…</div>}
+      <CupOpsSummary ops={ops} conn={conn} onRetry={retryOp}
+        who={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return e.player === "A" || e.player === "B" ? shortTeam(state.teams[e.player].name) : (rosterById[e.player]?.name?.split(" ")[0] || "Golfer") + (m && m.id !== mt.id ? " (other match)" : ""); }}
+        holeNum={(e) => { const m = state.matches.find((x: any) => x.id === e.group); return (m ? courseForSession(state, m.sessionId).holes[e.hole]?.num : null) ?? e.hole + 1; }} />
 
       {/* ONE connected navigation, the same segmented control everyday golf uses (Hole · Full Card · Games):
           Hole (the shared hole experience) · Matches (every group's live card, read-only) · Scorecard. */}
@@ -1460,6 +1486,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {tab === "scorecard" ? (
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId}
           canEditKey={cardEditable} onEdit={canEdit ? (key: string, hi: number) => openEditor(key, hi, "card") : undefined}
+          cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : cs.includes("pending") ? "pending" : undefined; }}
           readOnlyNote={!canEdit ? (finalized ? "Finalized — this card is locked." : "Watching live — read only.") : finalized ? "Finalized — corrections need a reason and are audited." : "Tap any score to edit strokes, putts and fairway."} />
       ) : tab === "matches" ? (
         (inspectId && inspectMt) ? (
