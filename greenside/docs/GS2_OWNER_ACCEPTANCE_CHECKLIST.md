@@ -97,7 +97,11 @@ These need a preview/deploy authorization before they can be tested on the phone
 | G19 | Edit → Remove from bag | Confirm prompt | "Keep club" cancels; "Remove" removes | R-BAG-3 | ☐ |
 | G20 | All of the above | Switch Signature / Daylight / Battery | Everything legible in each | R-VQA-2 | ☐ |
 
-## Journey H — One personal hole view everywhere (R-SHARED-1, WS-A; BUILT, NOT deployed)
+## Journey H — One personal hole view everywhere (R-SHARED-1) — DEPLOYED 02dd0e4, **NOT ACCEPTED** (owner iPhone test 2026-12-16)
+Owner observations: content "junk" below the Cup map (card-vs-map disclaimer, STATS FOR panel, second putts control,
+fairway "n/a" on a par 3); bulky, unorganized top (Singles heading, big Nassau card, repeated 2–0, unlabelled Cup score,
+separate Nassau row); hole info not prominent; Cup Scorecard tab not editable; wants putts + fairway when scoring from
+any scorecard. Corrections in progress; items below will be re-tested on the corrected build.
 - [ ] H1 Ryder Cup singles, four-ball and foursomes hole view look and behave like an everyday round (panel, score dock, gear menu, shot tracking, club tip).
 - [ ] H2 Match status reads correctly from your side (AS / n UP / n DOWN / Dormie / Won 3&2) and team scores are legible in all three appearances.
 - [ ] H3 The map credits at the bottom are readable and nothing covers them (club tip, dock, overlays).

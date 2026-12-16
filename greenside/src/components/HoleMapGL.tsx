@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair } from "lucide-react";
+import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
 import { recommendClub } from "../lib/clubrec";
 import type { Club } from "../lib/bag";
 import { dispDist, dispUnit } from "../lib/prefs";
@@ -41,7 +41,7 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, onOpenPad, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -63,6 +63,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Handicap strokes received on this hole per score entity (adapter-computed); the dock caption shows the
   // active entity's pops.
   pops?: Record<string, number>;
+  // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
+  trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void } | undefined;
+  distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
   // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
   // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
   // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
@@ -462,7 +465,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
   // Say what the numbers are measured FROM: the golfer's GPS, or the mapped tee point (the start of the mapped
   // hole line — usually the back tee, which can differ from the scorecard's selected tee set).
-  const distCap = meLL ? "From you" : teeLL ? "From mapped tee" : "No reference yet";
+  const distCap = meLL ? "From you" : teeLL ? (distApprox ? "Approx. · mapped tee" : "From mapped tee") : "No reference yet";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
   const showTarget = td.show;
@@ -485,6 +488,12 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // Group scoring defaults to the viewer's own ball; a commissioner not in the match defaults to the first ball.
   const activeP = selectable ? (players?.find((p) => p.id === selId) || myP || (canScoreAny ? players?.[0] || null : null)) : myP;
   const activePops = activeP && pops ? (pops[activeP.id] || 0) : (track?.on ? track.strokes : 0);
+  // OWNER-3 — the dock's putts/fairway belong to the ACTIVE ball when the format supplies per-entity stats.
+  const dockTrack: any = trackFor ? (activeP ? trackFor(activeP.id) : undefined) : track;
+  const fwNow: string | null = dockTrack ? (dockTrack.fairway !== undefined ? dockTrack.fairway : dockTrack.fir === true ? "hit" : dockTrack.fir === false ? "miss" : null) : null;
+  const setFwDock = (v: "left" | "hit" | "right") => { if (!dockTrack) return; const next = fwNow === v ? null : v; if (dockTrack.onFairway) dockTrack.onFairway(next); else dockTrack.onFir(next == null ? null : next === "hit"); };
+  // Viewer's handicap strokes on this hole (hole header): own ball / team ball pops, else the stat track's.
+  const myPops = myP && pops && pops[myP.id] != null ? pops[myP.id] : (track?.strokes || 0);
   // The map instance persists across holes now, so transient on-map UI must be reset on hole change
   // (previously the remount did this for free): close the gear menu and the club popover.
   useEffect(() => { setMenuOpen(false); setRecOpen(false); }, [nav?.num]);
@@ -539,10 +548,16 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
       {/* Hole selector + par/yards/SI across the top. */}
       {nav && (
-        <div className="glmap-top">
-          <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {dispDist(nav.yards)} {U} · SI {nav.si}</span></div>
-          <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={20} /></button>
+        <div className="glmap-top" role="group" aria-label={`Hole ${nav.num}, par ${nav.par}`}>
+          <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={24} strokeWidth={2.6} /></button>
+          <div className="gm-navmid">
+            <div className="gm-hn"><span>Hole </span><b>{nav.num}</b></div>
+            <div className="gm-hmeta">
+              <span className="gm-hm1"><em>Par</em> {nav.par}{nav.yards ? <> · {dispDist(nav.yards)} {U}</> : null}</span>
+              <span className="gm-hm2"><em>SI</em> {nav.si}{myPops > 0 && <i className="gm-hpop" aria-label={`you get ${myPops} stroke${myPops > 1 ? "s" : ""}`}>{"•".repeat(Math.min(3, myPops))} +{myPops}</i>}</span>
+            </div>
+          </div>
+          <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={24} strokeWidth={2.6} /></button>
         </div>
       )}
 
@@ -592,27 +607,28 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
                 <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
               </div>
             </div>
-            {track?.on && par != null && par >= 4 && (
+            {dockTrack?.on && par != null && par >= 4 && (
               <div className="gdk-grp"><span className="gdk-lbl">Fairway</span>
                 <div className="gdk-fir">
-                  <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={16} strokeWidth={3} /></button>
-                  <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={16} strokeWidth={3} /></button>
+                  <button className={fwNow === "left" ? "miss" : ""} onClick={() => setFwDock("left")} aria-label="fairway missed left" aria-pressed={fwNow === "left"}><ArrowLeft size={16} strokeWidth={2.8} /></button>
+                  <button className={fwNow === "hit" ? "hit" : fwNow === "miss" ? "miss-any" : ""} onClick={() => setFwDock("hit")} aria-label="fairway hit" aria-pressed={fwNow === "hit"}><Check size={16} strokeWidth={3} /></button>
+                  <button className={fwNow === "right" ? "miss" : ""} onClick={() => setFwDock("right")} aria-label="fairway missed right" aria-pressed={fwNow === "right"}><ArrowRight size={16} strokeWidth={2.8} /></button>
                 </div>
               </div>
             )}
-            {track?.on && (
+            {dockTrack?.on && (
               <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
                 <div className="gdk-putts">
-                  <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
-                  <span className="gdk-pn">{track.putts ?? "–"}</span>
-                  <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
+                  <button onClick={() => { if (dockTrack.putts == null) return; const n = (dockTrack.putts as number) - 1; dockTrack.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
+                  <span className="gdk-pn">{dockTrack.putts ?? "–"}</span>
+                  <button onClick={() => dockTrack.onPutts(Math.min(10, (dockTrack.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
                 </div>
               </div>
             )}
           </div>
-          {activePops > 0 && <div className="gdk-cap">{selectable && !activeP.isMe ? `${activeP.name.split(" ")[0]} gets` : "You get"} {activePops} stroke{activePops > 1 ? "s" : ""} here · tap the score to enter par</div>}
-          {activePops < 0 && <div className="gdk-cap">Gives back {-activePops} stroke{activePops < -1 ? "s" : ""} here · tap the score to enter par</div>}
-          {activePops === 0 && <div className="gdk-cap">tap the score to enter par</div>}
+          {activePops > 0 && <div className="gdk-cap">{selectable && !activeP.isMe ? `${activeP.name.split(" ")[0]} gets` : "You get"} {activePops} stroke{activePops > 1 ? "s" : ""} here · tap the score{onOpenPad ? " to edit" : " to enter par"}</div>}
+          {activePops < 0 && <div className="gdk-cap">Gives back {-activePops} stroke{activePops < -1 ? "s" : ""} here · tap the score{onOpenPad ? " to edit" : " to enter par"}</div>}
+          {activePops === 0 && <div className="gdk-cap">{onOpenPad ? "tap the score for strokes, putts & fairway" : "tap the score to enter par"}</div>}
         </div>
       )}
       {/* RIGHT rail — only where it is the tap-to-pick score target (group / match scoring). A plain round

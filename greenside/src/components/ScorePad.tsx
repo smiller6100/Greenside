@@ -29,6 +29,8 @@ export type ScorePadProps = {
   scoreTone?: (rel: number) => string;    // optional tone class for the number
   compact?: boolean;                      // scorecard popover variant
   min?: number; max?: number;             // supported scoring range (default 1..30, matching the server)
+  allowType?: boolean;                    // OWNER-3 — "Other" opens direct numeric entry (the shared ScoreEditor)
+  hideStatus?: boolean;                   // local-only entry (historical) has no sync state to show
 };
 
 const STATUS: Record<CellStatus, { cls: string; label: string }> = {
@@ -39,7 +41,10 @@ const STATUS: Record<CellStatus, { cls: string; label: string }> = {
   rejected: { cls: "sp-rejected", label: "rejected — needs attention" },
 };
 
-export default function ScorePad({ cellId, label, value, par, rel, status, rev, ackRev, onAdjust, onSet, onClear, onUndo, scoreTone, compact, min = 1, max = 30 }: ScorePadProps) {
+export default function ScorePad({ cellId, label, value, par, rel, status, rev, ackRev, onAdjust, onSet, onClear, onUndo, scoreTone, compact, min = 1, max = 30, allowType, hideStatus }: ScorePadProps) {
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState("");
+  useEffect(() => { setTyping(false); setTyped(""); }, [cellId]);
   const [undoTo, setUndoTo] = useState<number | null | undefined>(undefined);   // value BEFORE the last change (undefined = nothing to undo)
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expectedAfterRef = useRef<number | null>(null);   // 2B — the value this device's last change should leave on the cell
@@ -106,13 +111,13 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
   for (let v = clamp(par - 2); v <= clamp(par + 3); v++) if (!quick.includes(v)) quick.push(v);
 
   return (
-    <div className={`scorepad ${compact ? "sp-compact" : ""} ${st.cls}`}>
+    <div className={`scorepad ${compact ? "sp-compact" : ""} ${hideStatus ? "sp-nostatus" : ""} ${st.cls}`}>
       <div className="sp-main">
-        <span className="sp-dot" title={st.label} aria-label={`Score ${st.label}`}>
+        {!hideStatus && <span className="sp-dot" title={st.label} aria-label={`Score ${st.label}`}>
           {status === "pending" && <CloudOff size={11} strokeWidth={2.6} />}
           {status === "confirmed" && <Check size={11} strokeWidth={3} />}
           {(status === "conflict" || status === "rejected") && <AlertTriangle size={11} strokeWidth={2.6} />}
-        </span>
+        </span>}
         <button className="sp-step" onClick={() => doAdjust(-1)} aria-label={`${label ? label + ": " : ""}one stroke fewer`} disabled={has && (value as number) <= min}><Minus size={18} strokeWidth={2.4} /></button>
         <button
           className={`sp-num ${has && scoreTone && rel != null ? scoreTone(rel) : ""} ${has ? "" : "sp-ghost"}`}
@@ -131,11 +136,21 @@ export default function ScorePad({ cellId, label, value, par, rel, status, rev, 
           <button className="sp-clear" onClick={doClear} aria-label={`${label ? label + ": " : ""}clear score`}><X size={13} strokeWidth={2.6} /></button>
         ) : <span className="sp-clear-spacer" />}
       </div>
+      {typing ? (
+        <form className="sp-quick sp-typeform" onSubmit={(e) => { e.preventDefault(); const n = parseInt(typed, 10); if (Number.isFinite(n) && n >= min && n <= max) { doSet(n); setTyping(false); setTyped(""); } }}>
+          <input className="sp-type" autoFocus type="text" inputMode="numeric" pattern="[0-9]*" maxLength={2} value={typed}
+            onChange={(e) => setTyped(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} aria-label={`${label ? label + ": " : ""}type a score`} placeholder={String(par)} />
+          <button type="submit" className="sp-q on" disabled={!typed}>Set</button>
+          <button type="button" className="sp-q" onClick={() => { setTyping(false); setTyped(""); }}>Cancel</button>
+        </form>
+      ) : (
       <div className="sp-quick" role="group" aria-label="quick score">
         {quick.map((v) => (
           <button key={v} className={`sp-q ${value === v ? "on" : ""}`} onClick={() => doSet(v)} aria-label={`set score ${v}`}>{v}</button>
         ))}
+        {allowType && <button className="sp-q sp-other" onClick={() => setTyping(true)} aria-label="type another score">Other</button>}
       </div>
+      )}
     </div>
   );
 }

@@ -2,7 +2,8 @@
 
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
-import { tourScoreGate } from "./tourGate.ts";
+import { tourScoreGate, tourGateDetail } from "./tourGate.ts";
+import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -50,6 +51,8 @@ const POS_CLEAR_GUARD_MS = 5000; // after a clear, drop delayed/replayed fixes f
 
 // One instance of this object exists per round code. Every phone in the
 // round connects to it over a WebSocket; it is the single source of truth.
+const TOUR_BLOCKED_WS = new Set(["contest", "wolfPick", "bbbPick", "press", "teamScore", "setTeamMode", "setRules", "deleteGroup", "removePlayer", "setMode"]);
+
 export class GolfRound implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
@@ -74,7 +77,7 @@ export class GolfRound implements DurableObject {
         // shard UNRESOLVED (not an empty authoritative map), so the write path re-reads it on demand and, if
         // it still cannot be read, DEFERS the write (transient) rather than treating absent revision history
         // as "never written" — which would let a stale op win.
-        try { const map: Map<string, any> = await ctx.storage.get(keys as any) as any; if (map) for (const k of keys) this._cmResolved[k] = map.get(k) || {}; }
+        try { const map: Map<string, any> = await ctx.storage.get([...keys, "sconf"] as any) as any; if (map) { for (const k of keys) this._cmResolved[k] = map.get(k) || {}; this._sconf = map.get("sconf") || {}; } }
         catch { /* leave unresolved; cmShard will read lazily, and a genuine failure defers the write */ }
       });
     }
@@ -116,7 +119,13 @@ export class GolfRound implements DurableObject {
       const managed = !!st?.outing;
       const account = String(request.headers.get("x-account") || "");
       let owns = false; let owner: string | null = null;
-      if (managed && account) {
+      if (managed && account && st?.tourParent) {
+        // T2 — a LATER round of a tournament: ownership comes from the parent's projection (account -> golfer id),
+        // so the Round screen's copy binds to the same participant as the official record (no duplicate).
+        const c: any = await this.ctx.storage.get("tourChild");
+        const gid = c?.owners?.[account];
+        if (gid) { owns = true; owner = String(gid); }
+      } else if (managed && account) {
         try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(account); if (slot != null) { owns = true; owner = String(slot); } } catch { owns = false; owner = null; }
       }
       return Response.json({ ok: true, env, managed, owns, owner, eventId: (st?.eventId ?? null), tournament: !!st?.tournament }, { headers: { "cache-control": "no-store" } });
@@ -1305,8 +1314,54 @@ export class GolfRound implements DurableObject {
       const map = await this.ctx.storage.list<any>({ prefix: "prog:" });
       const groups: Record<string, any> = {};
       for (const [k, v] of map) groups[k.slice(5)] = v;
-      return Response.json({ ok: true, groups });
+      // [F2 pace-attach] the round's own consent record travels with it, so the Worker verifies the org link
+      // against THIS object (not only the org's copy) on every read.
+      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null });
     }
+
+    // ---- [F2 pace-attach] BEGIN — everyday-round consent to share pace with a club (worker-internal only) ----
+    // The round's host (host token) attaches a non-outing round to one organization. From then on server
+    // receipt times of score submissions are recorded per group (`prog:<group>`), exactly as for outings; no
+    // GPS evidence is recorded for an attached round (players consented to share location with their group,
+    // not with the club). Detaching is a consent withdrawal: the attachment AND every recorded stamp are
+    // deleted. `/pace-tag-league` relabels an attached round as a league round after a verified league
+    // submission. Reached only from the Worker's /api/round/:code/pace-share and league-submit routes.
+    if (url.pathname.endsWith("/pace-attach") && request.method === "POST") {
+      const H = { "cache-control": "no-store" } as const;
+      const b = await request.json<any>().catch(() => ({}));
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || st.retired) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: H });
+      if (st.outing) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
+      const tok = await this.ctx.storage.get<string>("adminToken");
+      const given = String(b?.token || "");
+      let d = tok && given.length === tok.length ? 0 : 1;
+      for (let i = 0; i < given.length && tok && i < tok.length; i++) d |= given.charCodeAt(i) ^ tok.charCodeAt(i);
+      if (!tok || d !== 0) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
+      if (b?.on === false) {
+        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+        const keys = await this.ctx.storage.list({ prefix: "prog:" });
+        for (const k of keys.keys()) await this.ctx.storage.delete(k);
+        return Response.json({ ok: true, attached: false }, { headers: H });
+      }
+      const orgId = String(b?.orgId || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400, headers: H });
+      if (String(b?.env || "") !== String(st.env || "prod")) return Response.json({ ok: false, error: "env" }, { status: 403, headers: H });
+      const prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) { const keys = await this.ctx.storage.list({ prefix: "prog:" }); for (const k of keys.keys()) await this.ctx.storage.delete(k); }
+      const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
+    }
+    if (url.pathname.endsWith("/pace-tag-league") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      const league = String(b?.league || "").toUpperCase();
+      if (!att || !/^[A-Z0-9]{3,12}$/.test(league)) return Response.json({ ok: false });
+      const next = { ...att, src: "league", ref: league };
+      await this.ctx.storage.put("paceAttach", next); this._paceAttach = next;
+      return Response.json({ ok: true });
+    }
+    // ---- [F2 pace-attach] END ----
 
     // Sponsor logos — kept out of the broadcast state (they'd bloat every sync). Read publicly,
     // set by the outing admin with the round's admin token.
@@ -1319,10 +1374,20 @@ export class GolfRound implements DurableObject {
       const st = await this.ctx.storage.get<any>("state");
       if (!st || st.retired) return Response.json({ ok: false }, { status: 404, headers: { "cache-control": "no-store" } });
       const inRound = !!pid && Array.isArray(st.players) && st.players.some((p: any) => p?.id === pid);
-      let player = false, host = false;
+      let player = false, host = false, account = false;
       if (inRound && sk) { const s = await this.ctx.storage.get<string>("sk:" + pid); player = !!s && s.length === sk.length && s === sk; }
       if (inRound && token) { const a = await this.ctx.storage.get<string>("adminToken"); host = !!a && a === token; }
-      return Response.json({ ok: true, inRound, player, host }, { headers: { "cache-control": "no-store" } });
+      // Verified account association (managed outings only): `acct` is passed by the Worker ONLY after the
+      // account secret verified. True when that account owns a claimed, registered, non-revoked slot whose
+      // scoring identity is `pid`.
+      const acct = String(b?.acct || "");
+      if (inRound && acct && st.outing) {
+        try { const store = new RegStore(this.ctx.storage); store.init(); const slot = store.accountSlot(acct); if (slot != null) { const el = store.resumeEligibility(slot, acct); account = !!el.ok && (el as any).pid === pid; } } catch { account = false; }
+      }
+      // Unresolved authoritative score conflicts (read-only indicator; see applyOp / conflictAck).
+      const sc = this._sconf ?? await this.loadSconf();
+      const conflicts = Object.values(sc).filter((c: any) => st.players.some((p: any) => p?.id === c.pid)).map((c: any) => ({ playerId: String(c.pid), hole: Number(c.hole) }));
+      return Response.json({ ok: true, inRound, player, host, account, conflicts }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
@@ -1620,12 +1685,31 @@ export class GolfRound implements DurableObject {
         }
         this.broadcast({ type: "state", state });
       }
+    } else if (state.tournament && TOUR_BLOCKED_WS.has(String(data.type))) {
+      // Tournaments — individual stroke play under committee control: no side contests, games, presses, team
+      // ball, rule edits or roster edits over the socket (those would bypass the frozen rules / audit trail).
+      return;
     } else if (data.type === "op") {
       // Package B B-1 — durable, idempotent, revision-gated scoring op (score/clear/stat/teamScore). The
       // client's outbox drives these so a weak-signal/offline edit is never lost; the DO dedupes by opId,
       // gates by per-cell revision + authorship + sequence (so a stale offline edit can't overwrite a newer
       // acknowledged correction), persists BEFORE acknowledging (durable ack), and broadcasts.
       await this.applyOp(ws, state, data.op);
+    } else if (data.type === "conflictAck") {
+      // League integrity (E) — "Use theirs": an AUTHORIZED editor of the cell's player accepts the stored value for a
+      // conflict their op lost. Only clears the record while the cell is still at the conflicted revision.
+      const opId = typeof data.opId === "string" ? data.opId.slice(0, 200) : "";
+      if (!opId) return;
+      await this.withWriteLock(async () => {
+        const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
+        const rec = applied[opId]; if (!rec || rec.outcome !== "conflict") return;
+        const sconf = this._sconf ?? await this.loadSconf();
+        const c = sconf[rec.cellKey]; if (!c || c.rev !== rec.rev) return;
+        const st = await this.ctx.storage.get<any>("state");
+        if (!st || !this.canEditWho(await this.identLive(ws), st, String(c.pid))) return;
+        delete sconf[rec.cellKey];
+        await this.ctx.storage.put("sconf", sconf);
+      });
     } else if (data.type === "score") {
       const hole = Number(data.hole);
       const strokes = Number(data.strokes);
@@ -1657,7 +1741,7 @@ export class GolfRound implements DurableObject {
       const s1 = await this.writeLegacyCell(`stat:${key}:${data.playerId}:${hole}`, (st) => {
         st.stats = st.stats || {}; st.stats[data.playerId] = st.stats[data.playerId] || {};
         const cell = { ...(st.stats[data.playerId][hole] || {}) };
-        if (key === "fir") { if (data.val === null) delete cell.fir; else cell.fir = !!data.val; }
+        if (key === "fir") applyFirWire(cell, validFirWire(data.val) ? data.val : !!data.val);
         else { const n = Number(data.val); if (data.val === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
         if (Object.keys(cell).length) st.stats[data.playerId][hole] = cell; else delete st.stats[data.playerId][hole];
       });
@@ -2096,9 +2180,13 @@ export class GolfRound implements DurableObject {
     }
     // Tournaments — authoritative lifecycle/entry gate (suspended/final/cancelled events and WD/DQ/NC golfers
     // accept no scores; individual stroke play has no team ball). Inert for every non-tournament round.
+    // The early check below is a fast refusal only; the AUTHORITATIVE check runs again inside the write lock (the
+    // same lock every tournament lifecycle/entry mutation takes), so check + write are one critical section.
+    const tourRefuse = (g: { error: string; transient: boolean }) => { try { ws.send(JSON.stringify({ type: "opAck", opId, applied: false, error: g.error, ...(g.transient ? { transient: true } : {}) })); } catch { /* */ } };
     if (state.tournament) {
-      const gate = kind === "teamScore" ? "no-team-ball" : await tourScoreGate(this.ctx.storage, playerId, hole);
-      if (gate) return ackBad(gate);
+      if (kind === "teamScore") return ackBad("no-team-ball");
+      const g = await tourGateDetail(this.ctx.storage, playerId, hole);
+      if (g) return tourRefuse(g);
     }
 
     // D04 — authorship for conflict resolution namespaces the server-verified identity (p:<pid> on a managed
@@ -2116,6 +2204,7 @@ export class GolfRound implements DurableObject {
     await this.withWriteLock(async () => {
       const st = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
+      if (st.tournament) { const g = await tourGateDetail(this.ctx.storage, playerId, hole); if (g) { tourRefuse(g); return; } }
       const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
@@ -2147,9 +2236,20 @@ export class GolfRound implements DurableObject {
       else win = false;
 
       const curValue = this.readCell(st, kind, playerId, hole, op);
+      // League integrity (E) — the round's UNRESOLVED score conflicts, kept authoritatively in `sconf`
+      // (cellKey -> { rev, pid, hole, at }): a losing score/clear whose value differs from the stored one. Cleared
+      // when the cell is next written (any winning edit, "Keep mine" included) or when an authorized editor accepts
+      // the stored value ("Use theirs" -> conflictAck). Read only by the Worker-internal /league-verify.
+      const isScoreCell = kind === "score" || kind === "clear";
+      const sconf = isScoreCell ? (this._sconf ?? await this.loadSconf()) : null;
       if (!win) {
         applied[opId] = { outcome: "conflict", rev: meta.rev, cellKey: cellKey2, author, value: curValue, ts: Date.now() };
-        await this.commitApplied(applied);
+        const lost = kind === "clear" ? null : op.value;
+        if (sconf && (lost ?? null) !== (curValue ?? null)) {
+          sconf[cellKey2] = { rev: meta.rev, pid: playerId, hole, at: Date.now() };
+          this.pruneApplied(applied);
+          await this.ctx.storage.put({ appliedOps: applied, sconf });
+        } else await this.commitApplied(applied);
         emitConflict(cellKey2, curValue, meta.rev);
         return;
       }
@@ -2163,7 +2263,9 @@ export class GolfRound implements DurableObject {
       applied[opId] = { outcome: "applied", rev, cellKey: cellKey2, author, ts: Date.now() };
       if (this.retiredNow) return;
       this.pruneApplied(applied);
-      await this.ctx.storage.put({ state: st, appliedOps: applied, [shardKey]: shard });
+      const writes: Record<string, any> = { state: st, appliedOps: applied, [shardKey]: shard };
+      if (sconf && sconf[cellKey2]) { delete sconf[cellKey2]; writes.sconf = sconf; } // a newer authoritative write resolves it
+      await this.ctx.storage.put(writes);
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }
       this.broadcast({ type: "state", state: st });
       if ((kind === "score" || kind === "teamScore") && op.value !== null) progHit = st;
@@ -2175,7 +2277,7 @@ export class GolfRound implements DurableObject {
   }
 
   // ---- F-A: authoritative pace progression (per playing group, `prog:<group>`) ----
-  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS. A hole's first score
+  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS and [F2] for everyday rounds whose host attached them to a club (score stamps only). A hole's first score
   // stamps `s`; the moment every CURRENT member of the group holds a score for it stamps `c` (complete).
   // Consented, accurate GPS reports stamp `gf`/`gl` (first/last seen on that hole). First stamps are never
   // overwritten, so a later correction cannot rewrite timing history. Serialized on its own small chain so it
@@ -2193,10 +2295,26 @@ export class GolfRound implements DurableObject {
     this._plock = run;
     return run;
   }
+  // [F2 pace-attach] consent cache: undefined = not loaded yet, null = not attached.
+  _paceAttach: any = undefined;
+  async paceAttached(): Promise<boolean> {
+    if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
+    return !!this._paceAttach;
+  }
+  // Outings group by their assigned groups; an attached everyday round with no groups is one group ("\u2014",
+  // the same key the field adapter uses for ungrouped players).
+  async progGroupOf(st: any, playerId: string): Promise<{ g: string; members: any[] } | null> {
+    const p = (st.players || []).find((x: any) => x.id === playerId); if (!p) return null;
+    if (st.outing) { const g = groupOf(st, playerId); return g ? { g, members: (st.players || []).filter((m: any) => m.group != null && String(m.group) === g) } : null; }
+    if (!(await this.paceAttached())) return null;
+    const grouped = p.group != null && p.group !== "";
+    const g = grouped ? String(p.group) : "\u2014";
+    return { g, members: (st.players || []).filter((m: any) => grouped ? (m.group != null && String(m.group) === g) : (m.group == null || m.group === "")) };
+  }
   async progScore(st: any, playerId: string, hole: number): Promise<void> {
-    if (!st || !st.outing) return;
-    const g = groupOf(st, playerId); if (!g) return;
-    const members = (st.players || []).filter((p: any) => p.group != null && String(p.group) === g);
+    if (!st) return;
+    const pg = await this.progGroupOf(st, playerId); if (!pg) return;
+    const g = pg.g, members = pg.members;
     const complete = members.length > 0 && members.every((m: any) => st.scores?.[m.id]?.[hole] != null);
     const now = Date.now();
     await this.progWrite(g, (rec) => {
@@ -2208,7 +2326,7 @@ export class GolfRound implements DurableObject {
     });
   }
   async progGroupDone(st: any, group: string, hole: number): Promise<void> {
-    if (!st || !st.outing || !group) return;
+    if (!st || !group || !(st.outing || await this.paceAttached())) return;
     const now = Date.now();
     await this.progWrite(group, (rec) => {
       const h = (rec.h[String(hole)] ||= {}); let ch = false;
@@ -2246,6 +2364,10 @@ export class GolfRound implements DurableObject {
       .catch((e) => { delete this._cmShards[shardKey]; throw e; });
     return this._cmShards[shardKey];
   }
+  // Unresolved score conflicts (`sconf`): kept in memory once read (pre-warmed with the shards) and mutated only
+  // under the write lock, so the scoring path adds no storage await for it.
+  _sconf: Record<string, any> | null = null;
+  async loadSconf(): Promise<Record<string, any>> { if (!this._sconf) this._sconf = (await this.ctx.storage.get<Record<string, any>>("sconf")) || {}; return this._sconf; }
   cmShardSync(shardKey: string): any | undefined { return this._failShard ? undefined : this._cmResolved[shardKey]; }
   // A single-DO write mutex: serialize the read-modify-write of `state` (+ its revision shard / applied-op
   // record) so concurrent writers — e.g. 144 golfers submitting a hole at once — can never load separate
@@ -2281,9 +2403,22 @@ export class GolfRound implements DurableObject {
   // it is never forgotten) so a later stale-basis op conflicts instead of silently clobbering the legacy
   // correction. Atomically persists state + the compact mirror + the shard. Caller then broadcasts.
   async writeLegacyCell(cellKey: string, mutate: (state: any) => void): Promise<any> {
-    return this.withWriteLock(async () => {
+    return this.withWriteLock(() => this.writeLegacyCellLocked(cellKey, mutate, false));
+  }
+  // The body of writeLegacyCell for a caller that ALREADY holds the write lock (tournament corrections run inside
+  // the lock; the lock is not re-entrant). `bypassTourGate` is only for an audited committee correction.
+  async writeLegacyCellLocked(cellKey: string, mutate: (state: any) => void, bypassTourGate: boolean): Promise<any> {
+    {
       const state = await this.ctx.storage.get<any>("state");   // fresh under the lock — no lost update
       if (!state || state.retired || this.retiredNow) return null;
+      // Tournaments — the authoritative gate, inside the lock (see tourGate.ts). Cell keys: score:<pid>:<hole>,
+      // stat:<key>:<pid>:<hole>, team:<group>:<hole> (no team ball in tournaments).
+      if (state.tournament && !bypassTourGate) {
+        const parts = cellKey.split(":");
+        if (parts[0] === "team") return null;
+        const pid = parts[0] === "stat" ? parts[2] : parts[1]; const hole = Number(parts[parts.length - 1]);
+        if (await tourGateDetail(this.ctx.storage, pid, hole)) return null;
+      }
       mutate(state);
       const shardKey = this.cmShardKey(cellKey);
       let shard: any;
@@ -2295,14 +2430,17 @@ export class GolfRound implements DurableObject {
       state.cellMeta = state.cellMeta || {};
       delete state.cellMeta[cellKey]; state.cellMeta[cellKey] = { rev };
       this.capMirror(state);
-      await this.ctx.storage.put({ state, [shardKey]: shard });
+      const sconf = this._sconf ?? await this.loadSconf();
+      const writes: Record<string, any> = { state, [shardKey]: shard };
+      if (sconf[cellKey]) { delete sconf[cellKey]; writes.sconf = sconf; } // a newer authoritative write resolves a conflict
+      await this.ctx.storage.put(writes);
       return state;
-    });
+    }
   }
 
   readCell(state: any, kind: string, playerId: string, hole: number, op: any): any {
     if (kind === "teamScore") return state.teamScores?.[String(op?.group || "")]?.[hole] ?? null;
-    if (kind === "stat") return state.stats?.[playerId]?.[hole]?.[String(op?.key || "")] ?? null;
+    if (kind === "stat") { const c = state.stats?.[playerId]?.[hole]; const k = String(op?.key || ""); if (k === "fir" && c?.fir === false && (c.fwMiss === "L" || c.fwMiss === "R")) return c.fwMiss; return c?.[k] ?? null; }
     return state.scores?.[playerId]?.[hole] ?? null;
   }
   // Apply a validated value; returns an error string on invalid input, else "".
@@ -2323,7 +2461,8 @@ export class GolfRound implements DurableObject {
       if (key !== "fir" && key !== "putts") return "bad-stat";
       state.stats = state.stats || {}; state.stats[playerId] = state.stats[playerId] || {};
       const cell = { ...(state.stats[playerId][hole] || {}) };
-      if (key === "fir") { if (op.value === null) delete cell.fir; else cell.fir = !!op.value; }
+      // OWNER-3 — fir accepts true | false | "L" | "R" | null (miss side stored additively as fwMiss).
+      if (key === "fir") applyFirWire(cell, validFirWire(op.value) ? op.value : !!op.value);
       else { const n = Number(op.value); if (op.value === null || !Number.isInteger(n) || n < 0 || n > 10) delete cell.putts; else cell.putts = n; }
       if (Object.keys(cell).length) state.stats[playerId][hole] = cell; else delete state.stats[playerId][hole];
       return "";

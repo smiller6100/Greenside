@@ -3,12 +3,15 @@
 ## Current state (reconciled 2026-12-16 against GitHub Actions + git)
 | | SHA | Notes |
 |---|---|---|
-| **Production (`stage-a-live-course`)** | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; Actions run 49760227036 **success** (Build + Deploy to Cloudflare Workers) |
-| Previous production | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
+| **Production (`stage-a-live-course`)** | `02dd0e4` | merge promoting dev `82ddc77` (owner: "deploy it so I can test on my phone"); run 49799894376 **success** |
+| Previous production / rollback target | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; run 49760227036 success |
+| Earlier | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
 | Pre-GS2-review production | `fcf704436ec10361ce99cad3f96dfc1de182be3b` | run 49653829166 success |
 | **Development (`claude/cool-gates-flb7v7`)** | see `git log` — workstream merges after `ddb5e3a` are NOT deployed | |
 
-**Rollback target for the current production:** `94b20ed` (then `fcf7044`). Both promotion merges were verified
+**Rollback target for the current production (`02dd0e4`):** `66f18bb` (then `94b20ed`, `fcf7044`).
+**Security note on rollback:** reverting `02dd0e4` re-opens the Cup roster holes and league name-attribution paths that
+build closed; prefer a forward fix. Reverting past `66f18bb` also re-opens code-only Cup joins. Both promotion merges were verified
 byte-identical (tree) to the tested dev tip before pushing. The memo statement that the second deployment was
 "not independently established" is superseded: the clubhouse TV tracking numbers, the league per-week lock,
 the league "Handicaps & flights" options, golfer-or-admin submission and Ryder Cup commissioner-only invites
@@ -17,6 +20,7 @@ ARE in production as of `66f18bb` (owner: "Fix and deploy").
 ## Deployment history
 | Date (UTC) | Production SHA | Dev SHA promoted | Run | Owner authorization |
 |---|---|---|---|---|
+| 2026-12-16 | `02dd0e4` | `82ddc77` | 49799894376 success | "deploy it so I can test on my phone" |
 | 2026-12-16 09:06 | `66f18bb` | `ddb5e3a` | 49760227036 success | "Fix and deploy" |
 | 2026-12-16 08:24 | `94b20ed` | `fc8a07c` | 49752988517 success | "Deploy so I can play" |
 | 2026-12-15 21:38 | `fcf7044` | (drawer/theme preview) | 49653829166 success | earlier owner authorization |

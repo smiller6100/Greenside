@@ -133,11 +133,15 @@ async function run() {
   // Members confirm their own pending cards; Bo rejects then a re-submission re-proposes; a member can't confirm someone else's.
   ok((await post(`/api/league/${L.code}/confirm`, { eventId: ev.id }, MAL)).error === "nothing_pending", "C: nothing to confirm for a member without a pending card");
   E = (await st(L)).events.find((e) => e.id === ev.id);
-  const cSam = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev }, SAM);
-  ok(cSam.ok && cSam.confirmed, "C: Sam confirms the card filed for him");
+  const cSamNo = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev }, SAM);
+  ok(cSamNo.status === 403 && cSamNo.error === "verify_required", "C: confirming without a round credential for that card is refused (verify_required)");
+  const cSamForged = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev, proof: { roundCode: R.code, playerId: "p1", method: "player-key" } }, SAM);
+  ok(cSamForged.error === "verify_required", "C: a client-supplied proof object on confirm is ignored");
+  const cSam = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, ifRev: E.rev, roundCode: R.code, playerId: "p1", playerKey: R.sk.p1 }, SAM);
+  ok(cSam.ok && cSam.confirmed, "C: Sam confirms the card filed for him with his per-player key");
   const rBo = await post(`/api/league/${L.code}/confirm`, { eventId: ev.id, accept: false }, BO2);
   S = await st(L); E = S.events.find((e) => e.id === ev.id);
-  ok(rBo.ok && !E.pending[bo2.memberId] && !E.results[bo2.memberId] && E.results[sam.memberId].assoc.method === "member", "C: Bo rejects the card filed for him (not counted); Sam's is official (member-confirmed)");
+  ok(rBo.ok && !E.pending[bo2.memberId] && !E.results[bo2.memberId] && E.results[sam.memberId].assoc.method === "player-key", "C: Bo rejects the card filed for him (not counted); Sam's is official (confirmed with his key)");
   // Host-token proof
   const sHost = await post(`/api/league/${L.code}/submit`, { roundCode: R.code, eventId: ev.id, asPlayerId: "p2", roundToken: R.adminToken }, BO2);
   S = await st(L); E = S.events.find((e) => e.id === ev.id);
@@ -320,7 +324,7 @@ async function run() {
   let SM = await st(LM); const mt = SM.computed[sm.id].matches[evm];
   const m1 = mt.find((m) => m.a === ids.Al.memberId);
   ok(m1.outcome.status === "final" && m1.outcome.winner === "A" && m1.outcome.wonA === 14 && m1.outcome.halved === 4 && m1.outcome.pointsA === 18 && m1.outcome.pointsB === 2, `I: net match with full-difference strokes: Al wins 14 holes, 4 halved → 14+2+2=18 vs 2 (${JSON.stringify({ t: m1.outcome.text, a: m1.outcome.pointsA, b: m1.outcome.pointsB })})`);
-  ok(/^\d+ & \d+$/.test(m1.outcome.text), `I: closed-out status shown as "N & M" (${m1.outcome.text})`);
+  ok(/^\d+&\d+$/.test(m1.outcome.text), `I: closed-out status uses the shared match-play wording "N&M" (${m1.outcome.text})`);
   const m2 = mt.find((m) => m.a === ids.Cal.memberId);
   ok(m2.outcome.status === "pending", "I: a match without cards is pending (no points)");
   const board = SM.computed[sm.id].boards[evm][0].rows;

@@ -90,7 +90,8 @@ export function findDuplicate(cand: { courseId?: string | null; course: string; 
 // Build a History-eligible round snapshot from the REVIEWED values. source:"import" so History/Stats/handicap
 // treat it under the normal eligibility rules; env:"prod"; a stable synthetic code so re-importing updates
 // rather than duplicates. Players get deterministic ids. Only entered holes are written (blanks stay absent).
-export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseYards?: (number | null)[] | null; courseId?: string | null; version?: string | null; teeName?: string | null; rating?: number | null; slope?: number | null; layout?: string | null; parsComplete?: boolean; env?: string }): any {
+export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; meIndex?: number | null; meName?: string; code?: string; acct?: string | null; coursePars?: (number | null)[] | null; courseSI?: (number | null)[] | null; courseYards?: (number | null)[] | null; courseId?: string | null; version?: string | null; teeName?: string | null; rating?: number | null; slope?: number | null; layout?: string | null; parsComplete?: boolean; env?: string;
+  stats?: Record<number, Record<number, { putts?: number; fir?: boolean; fwMiss?: "L" | "R" }>> | null }): any {
   // Stable unique import id (random), NOT a deterministic course/date/name hash — that collides for two
   // legitimate same-day rounds. The caller passes an existing id via opts.code only for an explicit "update".
   const code = opts.code || ("imp_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4));
@@ -131,7 +132,9 @@ export function buildImportedRound(review: ReviewModel, opts: { whenTs: number; 
     courseId: opts.courseId || undefined, courseVersion: opts.version || undefined, courseLayout: opts.layout || undefined,
     teeName: opts.teeName || undefined, teeRating: opts.rating ?? undefined, teeSlope: opts.slope ?? undefined,
     holeNums, playedAt: opts.whenTs,
-    course, players, scores, stats: {},
+    // OWNER-3 — optional per-hole putts/fairway entered in the shared ScoreEditor, keyed like a live round
+    // (player id → hole number → { putts, fir, fwMiss }). Only holes with at least one recorded stat are kept.
+    course, players, scores, stats: (() => { const out: Record<string, Record<number, any>> = {}; review.players.forEach((_, i) => { const src = opts.stats?.[i]; if (!src) return; const id = `ip${i + 1}`; for (const [h, c] of Object.entries(src)) { if (c && Object.keys(c).length) { (out[id] ||= {})[Number(h)] = { ...c }; } } }); return out; })(),
     formats: { gross: true }, handicapMode: "gross",
     source: "import", outing: false, teamMode: "individual", env: opts.env || "prod", eventId: "-", acct: opts.acct || undefined,
     imported: true, parKnown: parComplete,
@@ -147,4 +150,36 @@ export function manualRoundTemplate(holes: number, playerNames: string[]): Revie
     players: names.map((n) => ({ name: n, cells: Array.from({ length: holes }, (_, i) => ({ hole: i + 1, value: null, uncertain: false })) })),
     anyUncertain: false,
   };
+}
+
+// P3 — LATER catalog association: reopen an already-imported round (saved unmatched) in the same review model,
+// keeping each score with its own hole number, so the golfer can attach a confirmed catalog course afterwards.
+// The original import id is kept so the association UPDATES that round instead of duplicating it.
+export function reviewFromRound(r: any): ReviewModel | null {
+  if (!r || !r.imported || !Array.isArray(r.players) || !r.players.length) return null;
+  const nums: number[] = Array.isArray(r.holeNums) && r.holeNums.length ? r.holeNums : (Array.isArray(r.course) ? r.course.map((h: any) => h.num) : []);
+  if (!nums.length) return null;
+  const players: ReviewPlayer[] = r.players.map((p: any) => ({
+    name: String(p.name || ""),
+    cells: nums.map((num) => { const v = (r.scores || {})[p.id]?.[num]; return { hole: num, value: Number.isInteger(v) ? v : null, uncertain: false }; }),
+  }));
+  return { course: String(r.courseName || r.name || ""), holes: nums.length, players, anyUncertain: false };
+}
+
+// P3 — a printed card (read off the scan, confirmed by the golfer) as a catalog contribution payload. Unknown
+// values stay null (never filled in); unnamed yardage rows get neutral "Tee n" labels, longest first.
+export function courseFromSignature(sig: { name?: string | null; where?: string | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: { name?: string | null; yards: (number | null)[]; rating?: number | null; slope?: number | null }[] | null }, holes: number): any | null {
+  const name = String(sig?.name || "").trim();
+  const pars = sig?.pars || [];
+  if (name.length < 3 || pars.length !== holes || pars.some((p) => p == null)) return null;
+  const si = sig.si && sig.si.length === holes && sig.si.every((v) => v != null) ? sig.si : null;
+  const holeRows = Array.from({ length: holes }, (_, i) => ({ num: i + 1, par: pars[i], si: si ? si[i] : null }));
+  const teesIn = (sig.tees || []).filter((t) => (t.yards || []).filter((y) => y != null).length === holes);
+  const totals = teesIn.map((t) => t.yards.reduce((a: number, y) => a + (y || 0), 0));
+  const order = teesIn.map((_, i) => i).sort((a, b) => totals[b] - totals[a]);
+  const tees = teesIn.map((t, i) => ({
+    name: (t.name || "").trim() || `Tee ${order.indexOf(i) + 1}`, rating: t.rating ?? null, slope: t.slope ?? null,
+    holes: t.yards.map((y, k) => ({ num: k + 1, par: pars[k], si: si ? si[k] : null, yards: y })),
+  }));
+  return { name, where: String(sig.where || "").trim(), holes: holeRows, tees, defaultTee: tees[order[Math.floor(order.length / 2)]]?.name || null };
 }

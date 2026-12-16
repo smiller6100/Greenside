@@ -1,8 +1,10 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
-import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode } from "lucide-react";
+import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import ScorePad from "../components/ScorePad";
+import ScoreEditor from "../components/ScoreEditor";
+import { fairwayOf, firWire } from "../lib/fairway";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
@@ -45,9 +47,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
   const [holeIdx, setHoleIdx] = useState(0);
-  const [editCell, setEditCell] = useState<{ pid: string; hole: number } | null>(null); // Full-Card inline edit target
+  // OWNER-3 — the shared ScoreEditor target. `seq` = sequential personal entry (own ball, hole not yet scored
+  // when opened) → "Save & next hole"; otherwise an isolated correction → "Done". `from` keeps the hole view in
+  // step when advancing from the hole view.
+  const [editCell, setEditCell] = useState<{ pid: string; hole: number; seq?: boolean; from?: "hole" | "card" } | null>(null);
   const editOpenerRef = useRef<HTMLElement | null>(null); // 2C — element to restore focus to when the edit dialog closes
-  const openEditCell = (pid: string, hole: number) => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } setEditCell({ pid, hole }); };
+  const openEditCell = (pid: string, hole: number, from: "hole" | "card" = "card") => { try { editOpenerRef.current = (document.activeElement as HTMLElement) || null; } catch { editOpenerRef.current = null; } const has = state?.scores?.[pid]?.[hole] != null; setEditCell({ pid, hole, seq: pid === me && !has, from }); };
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; setTimeout(() => { try { el?.focus(); } catch { /* */ } }, 0); };
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
@@ -55,6 +60,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // (account if signed in, else this round's player) + round, exactly as before.
   const shotIdentity = getAccount()?.id || me || "guest";
   const [contestVal, setContestVal] = useState("");
+  // OWNER-3: the outing Long drive / Closest-to-pin entry lives behind the hole's gear menu (a compact sheet), never
+  // as a card under the map — the hole surface stays identical to everyday play.
+  const [contestOpen, setContestOpen] = useState(false);
+  useEffect(() => { setContestOpen(false); }, [holeIdx]);
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
   const [leagueMsg, setLeagueMsg] = useState("");
@@ -418,11 +427,16 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const hole = course[holeIdx];
   holeNumRef.current = hole?.num || holeIdx + 1;
   const useHcp = state.handicapMode !== "gross";
+  // OWNER-3 — client mirror of the server's canEditWho (GolfRound): casual rounds = anyone; managed/outing/
+  // tournament = the coordinator, or a golfer in the SAME group. The server stays authoritative.
+  const groupOfP = (pid: string | null) => (pid ? (state.players.find((p) => p.id === pid)?.group || "1") : null);
+  const canEditPid = (pid: string) => !state.outing || isAdmin || (!!me && groupOfP(me) === groupOfP(pid));
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.name || "?";
   const enabledGames = state.games ? Object.keys(state.games).filter((k) => (state.games as any)[k]) : [];
   const myGroup = state.players.find((p) => p.id === me)?.group;
   const groups = state.outing ? Array.from(new Set(state.players.map((p) => p.group || "1"))).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0) || a.localeCompare(b)) : [];
   const effGrp = grp ?? myGroup ?? joinGroup ?? groups[0] ?? null;
+  const viewOnlyGroup = !!state.outing && !isAdmin && !(!!me && (effGrp || "1") === groupOfP(me));
 
   const FieldSkinsPanel = () => {
     const useNet = state.handicapMode !== "gross";
@@ -528,19 +542,20 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
 
   const ContestCard = () => {
-    if (!state.outing || !me) return null;
+    if (!state.outing || !me || !contestOpen) return null;
     const kind: "ctp" | "long" = hole.par === 3 ? "ctp" : "long";
     const label = kind === "ctp" ? "Closest to the pin" : "Long drive";
     const unit = kind === "ctp" ? "ft" : "yds";
     const cur = (state as any).contests?.[kind]?.[hole.num] || null;
     const leaderName = cur ? (state.players.find((p) => p.id === cur.id)?.name || "—") : null;
     return (
-      <div className="contest">
-        <div className="contest-h"><Target size={14} /> {label} <span className="contest-hole">Par {hole.par}</span></div>
+      <div className="contest contest-sheet" role="dialog" aria-label={`${label} — hole ${hole.num}`}>
+        <div className="contest-h"><Target size={14} /> {label} <span className="contest-hole">Hole {hole.num} · Par {hole.par}</span>
+          <button className="contest-x" onClick={() => setContestOpen(false)} aria-label="close"><X size={18} /></button></div>
         {cur ? <div className="contest-lead"><b>{leaderName}{cur.id === me ? " (you)" : ""}</b><span>{cur.dist} {unit}</span></div> : <div className="contest-lead none">No entry yet — post the first</div>}
         <div className="contest-entry">
           <input className="contest-in" inputMode="numeric" placeholder={`Your ${unit}`} value={contestVal} onChange={(e) => setContestVal(e.target.value.replace(/[^0-9]/g, ""))} />
-          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0) { sendContest(kind, hole.num, me, d); setContestVal(""); } }}>Post mine</button>
+          <button className="contest-post" disabled={!contestVal} onClick={() => { const d = parseInt(contestVal); if (d > 0) { sendContest(kind, hole.num, me, d); setContestVal(""); setContestOpen(false); } }}>Post mine</button>
         </div>
       </div>
     );
@@ -804,7 +819,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             canEdit: !state.outing || p.id === me || isAdmin,
             cellStatus: (hi: number) => { const h = course[hi]; const c = cellStatus("score", p.id, h.num, sp(p.id, h.num) != null); return c === "pending" ? "pending" : c === "conflict" || c === "rejected" ? "attn" : undefined; },
           }))}
-          onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num)}
+          onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num, "card")}
           notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
         />
         {anyStats && (
@@ -906,45 +921,51 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         )}
 
         {editCell && (() => {
+          // OWNER-3 — the ONE shared score-and-statistics editor (strokes + putts + fairway), opened from the
+          // hole view dock and from any editable Full Card cell. Every change goes through the durable outbox.
           const ep = state.players.find((p) => p.id === editCell.pid);
-          const eh = course.find((h) => h.num === editCell.hole) || { num: editCell.hole, par: 4 };
+          const eIdx = course.findIndex((h) => h.num === editCell.hole);
+          const eh = course[eIdx] || { num: editCell.hole, par: 4, yards: 0, si: 0 } as any;
           const ev = (state.scores[editCell.pid] || {})[editCell.hole];
-          const erel = ev != null ? ev - eh.par : null;
+          const est = ((state as any).stats?.[editCell.pid] || {})[editCell.hole] || {};
+          const allowed = canEditPid(editCell.pid);
+          const stPend = ["putts", "fir"].some((k) => cellStatus("stat", editCell.pid, editCell.hole, est[k] != null, k) === "pending");
+          const stBad = ["putts", "fir"].some((k) => { const c = cellStatus("stat", editCell.pid, editCell.hole, est[k] != null, k); return c === "rejected" || c === "conflict"; });
+          const scSt = cellStatus("score", editCell.pid, editCell.hole, ev != null);
+          const next = eIdx >= 0 && eIdx < course.length - 1 ? course[eIdx + 1] : null;
+          const saveNote = !allowed ? null
+            : scSt === "rejected" || stBad ? { tone: "err" as const, text: "Something didn't save — see the review bar at the top of the card." }
+            : (scSt === "pending" || stPend) && !connected ? { tone: "warn" as const, text: "Saved on this device — will sync when you're back online." }
+            : (scSt === "pending" || stPend) ? { tone: "info" as const, text: "Saving…" } : null;
           return (
-            <div className="editwrap" onClick={closeEditCell}>
-              <div className="cellcard" role="dialog" aria-modal="true" aria-label={`Edit ${ep?.name || "player"} hole ${eh.num}`}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") { e.preventDefault(); closeEditCell(); return; }
-                  // 2C — focus containment: Tab cycles only within the dialog's focusable controls.
-                  if (e.key === "Tab") {
-                    const root = e.currentTarget as HTMLElement;
-                    const f = Array.from(root.querySelectorAll<HTMLElement>('button, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.hasAttribute("disabled"));
-                    if (f.length) { const first = f[0], last = f[f.length - 1], act = document.activeElement as HTMLElement;
-                      if (e.shiftKey && act === first) { e.preventDefault(); last.focus(); }
-                      else if (!e.shiftKey && act === last) { e.preventDefault(); first.focus(); } }
-                  }
-                }}
-                ref={(el) => { if (el) { const b = el.querySelector("button"); (b as HTMLElement | null)?.focus(); } }}>
-                <div className="cellhead"><div><b>{ep?.name || "Player"}</b><span> · Hole {eh.num} · Par {eh.par}</span></div><button className="xbtn" onClick={closeEditCell} aria-label="Close"><X size={18} /></button></div>
-                <ScorePad
-                  cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
-                  label={ep?.name}
-                  value={ev ?? null}
-                  par={eh.par}
-                  rel={erel}
-                  status={cellStatus("score", editCell.pid, editCell.hole, ev != null)}
-                  rev={cellBasis("score", editCell.pid, editCell.hole)}
-                  ackRev={cellAckedRev("score", editCell.pid, editCell.hole)}
-                  onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
-                  onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
-                  onClear={() => sendClear(editCell.pid, editCell.hole)}
-                  onUndo={(val, exp) => val == null ? sendUndo("clear", editCell.pid, editCell.hole, null, exp) : sendUndo("score", editCell.pid, editCell.hole, val, exp)}
-                  scoreTone={scoreTone}
-                />
-                <button className="primary cell-done" onClick={closeEditCell}>Done</button>
-              </div>
-            </div>
+            <ScoreEditor
+              hole={{ num: eh.num, par: eh.par, yards: eh.yards, si: eh.si }}
+              entity={{ name: ep?.name || "Player", kind: "golfer", isMe: editCell.pid === me, sub: state.outing && ep?.group ? `Group ${ep.group}` : undefined }}
+              pops={useHcp && ep ? strokesOn(ep.hcp, eh.si) : 0}
+              cellId={`${code}:${editCell.pid}:${editCell.hole}:score`}
+              value={ev ?? null}
+              status={scSt}
+              rev={cellBasis("score", editCell.pid, editCell.hole)}
+              ackRev={cellAckedRev("score", editCell.pid, editCell.hole)}
+              onAdjust={(d) => sendScore(editCell.pid, editCell.hole, Math.max(1, (ev ?? eh.par) + d))}
+              onSet={(val) => sendScore(editCell.pid, editCell.hole, val)}
+              onClear={() => sendClear(editCell.pid, editCell.hole)}
+              onUndo={(val, exp) => val == null ? sendUndo("clear", editCell.pid, editCell.hole, null, exp) : sendUndo("score", editCell.pid, editCell.hole, val, exp)}
+              scoreTone={scoreTone}
+              stats={{
+                putts: (est.putts ?? null) as number | null,
+                fairway: fairwayOf(est),
+                onPutts: (v) => sendStat(editCell.pid, editCell.hole, "putts", v),
+                onFairway: (v) => sendStat(editCell.pid, editCell.hole, "fir", firWire(v)),
+                status: stBad ? "error" : stPend ? "pending" : undefined,
+              }}
+              readOnly={!allowed}
+              readOnlyNote={state.outing ? "View only — you can score your own group's card." : undefined}
+              saveNote={saveNote}
+              onClose={closeEditCell}
+              onNext={editCell.seq && next ? () => { setEditCell({ ...editCell, hole: next.num, seq: (state.scores[editCell.pid] || {})[next.num] == null }); if (editCell.from === "hole") setHoleIdx(eIdx + 1); } : undefined}
+              nextLabel={next ? `Save & next · Hole ${next.num}` : undefined}
+            />
           );
         })()}
 
@@ -1195,9 +1216,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {state.outing && groups.length > 1 && (
               <div className="grpswitch">
                 {groups.map((gname) => (
-                  <button key={gname} className={effGrp === gname ? "on" : ""} onClick={() => setGrp(gname)}>Group {gname}</button>
+                  <button key={gname} className={effGrp === gname ? "on" : ""} onClick={() => setGrp(gname)}>Group {gname}{me && gname === groupOfP(me) ? " · You" : ""}</button>
                 ))}
               </div>
+            )}
+            {viewOnlyGroup && (
+              <div className="rd-viewonly" role="status"><Lock size={14} /> <b>Group {effGrp} — view only.</b>{me && groupOfP(me) ? <button onClick={() => setGrp(groupOfP(me) as string)}>Back to Group {groupOfP(me)}</button> : null}</div>
             )}
             {state.outing && gciLoc && (
               <div className="rd-invite">
@@ -1365,21 +1389,28 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
               const myPops = me && useHcp ? strokesOn(myHcp, hole.si) : 0;
+              // Tournament / outing: another group's hole is view-only (the server refuses those writes).
+              const scoreHere = !viewOnlyGroup;
               const adapter: HoleFormatAdapter = {
                 kind: (state as any).tournament ? "tournament" : state.outing ? "outing" : "everyday",
                 label: "Stroke play",
                 ballMode: "individual",
                 players: glPlayers,
-                canScore: true,
+                canScore: scoreHere,
                 selectableScoreTarget: false,
                 onAdjust: (id, d) => adjust(id, d),
                 onScorePar: (id) => setPar(id),
-                onOpenPad: (id) => openEditCell(id, hole.num),
+                onOpenPad: (id) => openEditCell(id, hole.num, "hole"),
                 // Pops are shown in the dock caption only alongside stat tracking, exactly as before.
                 pops: me && trackStats ? { [me]: myPops } : {},
-                track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
+                track: me ? { on: trackStats, strokes: myPops, fir: (myStats.fir ?? null) as boolean | null, onFir: (v) => sendStat(me, hole.num, "fir", v), fairway: fairwayOf(myStats), onFairway: (v) => sendStat(me, hole.num, "fir", firWire(v)), putts: (myStats.putts ?? null) as number | null, onPutts: (v) => sendStat(me, hole.num, "putts", v) } : undefined,
+                readOnlyNote: `Group ${effGrp} — view only. You can score your own group.`,
                 adviceRestricted: !!(state as any)?.noClubAssist,
-                menuExtras: geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null,
+                menuExtras: <>
+                  {me && <button className={trackStats ? "on" : ""} onClick={toggleStats}><Target size={16} />{trackStats ? "Hide putts & fairway" : "Track putts & fairway"}</button>}
+                  {state.outing && me && <button onClick={() => { setContestVal(""); setContestOpen(true); }}><Trophy size={16} />{hole.par === 3 ? "Closest to the pin" : "Long drive"}</button>}
+                  {geo.gps && me ? <button className={share ? "on" : ""} onClick={toggleShare}><Users size={16} />{share ? "Stop sharing my spot" : "Share my spot"}</button> : null}
+                </>,
                 diagramExtras: <>
                   {geo.gps && me && (
                     <button className={`sharebtn ${share ? "on" : ""}`} onClick={toggleShare}>

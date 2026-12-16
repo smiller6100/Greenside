@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { RoundState } from "./golf";
 import { getAccount } from "./account";
 import * as outbox from "./outbox";
+import { applyFirWire, validFirWire } from "./fairway";
 
 // A stable per-device authorship id for deterministic conflict resolution (two devices on one hole are
 // distinct authors). Separate from the authorization identity (account+player), which scopes replay.
@@ -278,7 +279,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       if (!s) return s;
       if (kind === "score") return { ...s, scores: { ...s.scores, [player]: { ...(s.scores[player] || {}), [hole]: value } } };
       if (kind === "clear") { const sp = { ...(s.scores[player] || {}) }; delete sp[hole]; return { ...s, scores: { ...s.scores, [player]: sp } }; }
-      if (kind === "stat") { const st: any = { ...((s as any).stats || {}) }; const pp = { ...(st[player] || {}) }; const cell = { ...(pp[hole] || {}) }; if (value === null) delete cell[key as string]; else cell[key as string] = key === "fir" ? !!value : value; if (Object.keys(cell).length) pp[hole] = cell; else delete pp[hole]; st[player] = pp; return { ...s, stats: st } as any; }
+      if (kind === "stat") { const st: any = { ...((s as any).stats || {}) }; const pp = { ...(st[player] || {}) }; const cell = { ...(pp[hole] || {}) }; if (key === "fir") applyFirWire(cell, validFirWire(value) ? value : !!value); else if (value === null) delete cell[key as string]; else cell[key as string] = value; if (Object.keys(cell).length) pp[hole] = cell; else delete pp[hole]; st[player] = pp; return { ...s, stats: st } as any; }
       if (kind === "teamScore") { const ts: any = { ...((s as any).teamScores || {}) }; const gg = { ...(ts[group as string] || {}) }; if (value === null) delete gg[hole]; else gg[hole] = value; ts[group as string] = gg; return { ...s, teamScores: ts } as any; }
       return s;
     });
@@ -331,7 +332,14 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     } catch { storageErrRef.current = true; }                     // keep the original conflict recoverable
     refreshSync();
   }, [code]);
-  const useServer = useCallback(async (entry: outbox.OutboxEntry) => { if (entry.authId !== authIdOf()) { refreshSync(); return; } await outbox.resolveConflict(entry.opId); refreshSync(); }, []);
+  // "Use theirs" also tells the round (best effort) that the stored value is accepted, so the server's unresolved-
+  // conflict record (league eligibility) clears; if offline, the record clears on the cell's next authoritative edit.
+  const useServer = useCallback(async (entry: outbox.OutboxEntry) => {
+    if (entry.authId !== authIdOf()) { refreshSync(); return; }
+    await outbox.resolveConflict(entry.opId);
+    const s = wsRef.current; if (isReady(s)) { try { s.send(JSON.stringify({ type: "conflictAck", opId: entry.opId })); } catch { /* */ } }
+    refreshSync();
+  }, []);
   // Obligation 3 / Fix E — discard a terminally-rejected op the golfer has acknowledged cannot be saved, and
   // RESTORE the authoritative display: rebuild from the server base + remaining pending overlay so the cell
   // reverts to the server's value (the discarded optimistic value is removed, not left on screen).
@@ -453,7 +461,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const sendChat = useCallback((name: string, text: string) => {
     wsRef.current?.send(JSON.stringify({ type: "chat", name, text }));
   }, []);
-  const sendStat = useCallback((id: string, hole: number, key: "fir" | "putts", val: boolean | number | null) => { void sendOp("stat", id, hole, val, key); }, [sendOp]);
+  const sendStat = useCallback((id: string, hole: number, key: "fir" | "putts", val: boolean | number | "L" | "R" | null) => { void sendOp("stat", id, hole, val, key); }, [sendOp]);
   const sendContest = useCallback((kind: "ctp" | "long", hole: number, playerId: string, dist: number) => {
     wsRef.current?.send(JSON.stringify({ type: "contest", kind, hole, playerId, dist }));
   }, []);

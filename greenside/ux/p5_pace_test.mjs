@@ -308,7 +308,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
   ok(await pg.locator(".pr-table tbody tr").count() === 18, "hole-by-hole table lists every hole with recorded times");
   ok(/hole 7|^7/m.test(await pg.locator(".cm-panel", { hasText: "Recurring bottlenecks" }).innerText()) || (await pg.locator(".cm-panel", { hasText: "Recurring bottlenecks" }).innerText()).includes("7"), "hole 7 appears among the bottlenecks");
   if (mode === "signature") await pg.screenshot({ path: join(SHOTS, "desktop_1280_reports.png"), fullPage: true });
-  const rs = await pg.evaluate(CONTRAST, [".pr-conf", ".pr-tag", ".pr-over", ".pr-table td", ".cm-stat .lab", ".cm-stat .h", ".cm-help"]);
+  const rs = await pg.evaluate(CONTRAST, [".pr-conf", ".pr-tag", ".pr-over", ".pr-table td", ".cm-stat .lab", ".cm-stat .h", ".cm-help", ".pr-srcbtn", ".pr-prov"]);
   const badR = rs.filter((x) => x.r < 4.5);
   ok(rs.length >= 8 && badR.length === 0, `[${mode}] reports small text >= 4.5:1 (n=${rs.length}; failing: ${badR.map((b) => `${b.sel} "${b.text}" ${b.r}`).join(" | ")})`);
   await ctx.close();

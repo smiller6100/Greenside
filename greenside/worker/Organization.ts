@@ -34,6 +34,18 @@ type RangerMark = { at: number; by: string };
 type RangerAudit = { code: string; group: string; action: "contacted" | "clear"; at: number; by: string };
 const RANGER_KEEP_MS = 24 * 3600 * 1000;
 const RANGER_AUDIT_CAP = 500;
+// F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
+// Kept apart from `events` (which is the org's OWNED event index used by reset/retire flows): a shared round is
+// never owned by the club. Each read re-verifies the round's own consent record. Bounded; oldest drop first.
+type PaceLink = { type: "round" | "cup"; code: string; at: number };
+const PACE_LINK_CAP = 300;
+// Constant-time string compare (display-key hash check): no early exit on the first differing character.
+function sameHash(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const PACE_TYPES = new Set(["outing", "tournament"]);
 
 export class Organization implements DurableObject {
   ctx: DurableObjectState;
@@ -93,7 +105,38 @@ export class Organization implements DurableObject {
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
       // F-D — whether a public clubhouse display link is enabled (never the key itself; only its hash is stored).
       const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false } });
+      // F2 — shared rounds (codes only) + whether the club accepts them.
+      const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen });
+    }
+
+    // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
+    // rate-limits the public route). Reveals only the display name, and only when the club accepts shares.
+    if (path.endsWith("/pace-share-info") && request.method === "GET") {
+      const open = !!(await this.ctx.storage.get<boolean>("paceOpen"));
+      return Response.json({ ok: true, open, env: meta.env, club: open ? (meta.branding?.displayName || meta.name) : null });
+    }
+    // F2 — record / drop a shared round (worker-internal; called only AFTER the round's own host / commissioner
+    // credential was verified at that round's Durable Object). Adding needs the club to accept shares.
+    if (path.endsWith("/pace-link-add") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const type = b?.type === "cup" ? "cup" : b?.type === "round" ? "round" : "";
+      const code = String(b?.code || "").toUpperCase();
+      if (!type || !/^[A-Z0-9]{3,12}$/.test(code)) return this.bad("missing");
+      if (!(await this.ctx.storage.get<boolean>("paceOpen"))) return Response.json({ ok: false, error: "not-accepting" }, { status: 403 });
+      const links = ((await this.ctx.storage.get<PaceLink[]>("paceLinks")) || []).filter((l) => l.code !== code);
+      links.push({ type, code, at: Date.now() });
+      await this.ctx.storage.put("paceLinks", links.slice(-PACE_LINK_CAP));
+      return Response.json({ ok: true });
+    }
+    if (path.endsWith("/pace-link-remove") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      const next = links.filter((l) => l.code !== code);
+      if (next.length !== links.length) await this.ctx.storage.put("paceLinks", next);
+      return Response.json({ ok: true, removed: links.length - next.length });
     }
 
     // F-D — server-side clubhouse tracking numbers. Worker-internal (called only after the Worker has
@@ -101,7 +144,10 @@ export class Organization implements DurableObject {
     // anonymous number on first appearance; never reused while live (see assignTracking).
     if (path.endsWith("/tv-assign") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
-      const keys = (Array.isArray(b?.keys) ? b.keys : []).map((k: any) => String(k)).filter((k: string) => /^[A-Z0-9]{1,12}:[A-Za-z0-9\u2014 _-]{1,24}$/.test(k)).slice(0, 1000);
+      // F2 — each key may carry the group's latest activity ({k, act}); a bare string means "active now".
+      const KEY_RE = /^[A-Z0-9]{1,12}:[A-Za-z0-9\u2014 _-]{1,24}$/;
+      const keys = (Array.isArray(b?.keys) ? b.keys : []).map((k: any) => typeof k === "string" ? k : (k && typeof k === "object" ? { k: String(k.k || ""), act: Number(k.act) || 0 } : null))
+        .filter((k: any) => k && KEY_RE.test(typeof k === "string" ? k : k.k)).slice(0, 2000);
       const reg = (await this.ctx.storage.get<TvRegistry>("tvreg")) || {};
       const r = assignTracking(reg, keys, Date.now());
       if (r.changed) await this.ctx.storage.put("tvreg", r.reg);
@@ -113,9 +159,10 @@ export class Organization implements DurableObject {
     if (path.endsWith("/tv-key-check") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const tvk = await this.ctx.storage.get<{ hash: string; at: number }>("tvkey");
-      if (!tvk || !b?.hash || String(b.hash) !== tvk.hash) return Response.json({ ok: false }, { status: 403 });
-      const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => e.type === "outing").map((e) => ({ type: e.type, code: e.code, env: e.env, startsAt: e.startsAt }));
-      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events });
+      if (!tvk || !b?.hash || !sameHash(String(b.hash), tvk.hash)) return Response.json({ ok: false }, { status: 403 });
+      const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => PACE_TYPES.has(e.type)).map((e) => ({ type: e.type, code: e.code, name: e.name, env: e.env, startsAt: e.startsAt, createdAt: e.createdAt }));
+      const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      return Response.json({ ok: true, env: meta.env, club: meta.branding?.displayName || meta.name, pace: normPaceSettings(await this.ctx.storage.get("pace")), events, paceLinks });
     }
 
     // A.2b — signup-link ROUTING resolver (no actor; called only by the Worker's rate-limited public
@@ -202,7 +249,9 @@ export class Organization implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const pace = normPaceSettings(b);
       await this.ctx.storage.put("pace", pace);
-      return Response.json({ ok: true, pace });
+      // F2 — whether golfers / Cup commissioners may share rounds with this club (off by default).
+      if (typeof b?.acceptShared === "boolean") await this.ctx.storage.put("paceOpen", b.acceptShared);
+      return Response.json({ ok: true, pace, paceOpen: !!(await this.ctx.storage.get<boolean>("paceOpen")) });
     }
 
     // P5 — ranger action: mark an on-course group as contacted (or clear the mark). Anyone who can run the
@@ -215,7 +264,9 @@ export class Organization implements DurableObject {
       const action = b?.action === "clear" ? "clear" : b?.action === "contacted" ? "contacted" : "";
       if (!code || !action || !/^[A-Za-z0-9\u2014 _-]{1,12}$/.test(group)) return this.bad("missing");
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
-      if (!events.some((e) => e.code === code && e.type === "outing")) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const now = Date.now();
       const ranger = (await this.ctx.storage.get<Record<string, RangerMark>>("ranger")) || {};
       for (const k of Object.keys(ranger)) if (now - (ranger[k]?.at || 0) > RANGER_KEEP_MS) delete ranger[k];
@@ -238,6 +289,18 @@ export class Organization implements DurableObject {
       if (!/^[0-9a-f]{64}$/.test(hash)) return this.bad("missing");
       await this.ctx.storage.put("tvkey", { hash, at: Date.now(), by: actor });
       return Response.json({ ok: true, enabled: true });
+    }
+
+    // F2 — staff remove a shared round from the club's board (runBoard). The round keeps its own consent
+    // record; without the club-side link it is simply no longer read.
+    if (path.endsWith("/pace-links") && request.method === "POST") {
+      if (!can(actorRole, "runBoard")) return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      const b = await request.json<any>().catch(() => ({}));
+      const code = String(b?.code || "").toUpperCase();
+      const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
+      const next = links.filter((l) => l.code !== code);
+      await this.ctx.storage.put("paceLinks", next);
+      return Response.json({ ok: true, paceLinks: next });
     }
 
     // F-E — ranger audit trail for historical reports (any member who may view).

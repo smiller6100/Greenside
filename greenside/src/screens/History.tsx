@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from "react";
-import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus } from "lucide-react";
+import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus, MapPin } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
 import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
@@ -60,6 +60,9 @@ function rowResult(r: RoundRecord): RowResult {
 // Clean row title: the course name, never the composed "Course · date · type" string (which duplicates the
 // type badge and date shown in the meta row). Falls back gracefully.
 function rowTitle(r: RoundRecord): string {
+  // A tournament round is titled by the TOURNAMENT (its identity); the course goes in the meta line.
+  const tn = (r as any).tournament;
+  if (tn?.name) return tn.rounds > 1 ? `${tn.name} · Round ${tn.round}` : String(tn.name);
   if (r.courseName) return r.courseName;
   if (r.name) return String(r.name).split(" · ")[0];
   return "Round";
@@ -128,6 +131,8 @@ export default function History() {
           <p className="hint left">{detail.courseName || "Course"}{fmtPlayedDate(detail, "long") ? ` · ${fmtPlayedDate(detail, "long")}` : ""}{finished ? "" : " · in progress"}</p>
           <RoundSnapshot snap={detail} />
           <div className="hist-detail-acts">
+            {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}
+            {(detail as any).imported && !(detail as any).courseId && <button className="primary" onClick={() => { location.hash = "#/import/attach/" + detail.code; }}><MapPin size={15} /> Attach the course</button>}
             {finished
               ? <button className="ghostbtn" onClick={() => openLive(detail)}><Share2 size={15} /> Open live view</button>
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
@@ -172,6 +177,7 @@ export default function History() {
                       <span className="hist-meta">
                         <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
                         {rowDate(r) ? <span className="hist-date">{rowDate(r)}</span> : null}
+                        {(r as any).tournament?.name && r.courseName ? <span className="hist-holes-meta">{r.courseName}</span> : null}
                         {holeCount(r) ? <span className="hist-holes-meta">{holeCount(r)} holes</span> : null}
                       </span>
                     </span>

@@ -17,13 +17,14 @@
 // Cup's current invite token. The invite is ONE reusable secret per Cup, kept in its own storage key
 // ("invite", never in the broadcast state) and only handed to the commissioner's socket. Resetting it
 // revokes every link/QR already sent. Existing roster members are unaffected (they reclaim via "claim").
+import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import {
   isCommissioner, resolveActor, canScoreMatch, shouldIssueToken, mintToken,
-  holesSig, snapshotToLegacy, newCourseId, makeSnapshot,
+  holesSig, snapshotToLegacy, newCourseId, makeSnapshot, snapshotInputProblems,
   type CourseSnapshot,
 } from "./competition";
 
-interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; }
+interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
 type Side = "A" | "B";
 // An immutable scorecard snapshot. A Cup keeps a small registry of these so different sessions can
@@ -49,7 +50,7 @@ type CupState = {
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
   sessions: { id: string; name: string; format: string; order: number; startedAt?: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
-  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
+  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
   chat?: { id: string; name: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
@@ -86,6 +87,8 @@ const GUEST_ID_RE = /^[A-Za-z0-9_-]{1,24}$/;
 const isAcctId = (id: string) => id.startsWith("acct_");
 const ACCOUNT_SEAT_MSG = "This seat belongs to a GS2 account. Sign in to that account to play from this device.";
 const SEAT_TAKEN_MSG = "This seat is already in use on another device. Ask the commissioner for a recovery link.";
+// Integrity 2: a guest recovery code is single-use AND short-lived (a forwarded link can't be redeemed weeks later).
+const SEAT_CODE_TTL = 72 * 3600000;
 const FINAL_MSG = "The Cup is final — results are locked. The commissioner can still make audited corrections.";
 function playerInScoredMatch(state: CupState, id: string): boolean {
   return (state.matches || []).some((mt) => (mt.sideA.includes(id) || mt.sideB.includes(id)) && matchHasScore(mt));
@@ -216,6 +219,37 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // ---- [F2 cup-pace] BEGIN — progression recording only (worker-internal: hostname "do") ----
+    // The commissioner (admin token) attaches this Cup to ONE club so its matches feed that club's pace
+    // board and reports. While attached, the server receipt time of each match's first score on a hole (s)
+    // and the moment every slot of the match holds a score for it (c) are recorded in `cprog:<matchId>`.
+    // No GPS, names or scores are recorded here. Detaching deletes the attachment and every stamp.
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-attach") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!isCommissioner(await this.ctx.storage.get("adminToken"), b?.token)) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
+      if (b?.on === false) {
+        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+        for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+        return Response.json({ ok: true, attached: false });
+      }
+      const orgId = String(b?.orgId || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400 });
+      const prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      return Response.json({ ok: true, attached: true });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-progress") && request.method === "GET") {
+      const state = await this.ctx.storage.get<any>("state");
+      if (!state) return Response.json({ ok: false }, { status: 404 });
+      const progress: Record<string, any> = {};
+      for (const [k, v] of await this.ctx.storage.list<any>({ prefix: "cprog:" })) progress[k.slice(6)] = v;
+      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress });
+    }
+    // ---- [F2 cup-pace] END ----
+
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const state = await this.ctx.storage.get("state");
       if (!state) return new Response("Cup not found", { status: 404 });
@@ -294,6 +328,23 @@ export class CupEvent implements DurableObject {
 
   async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
 
+  // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
+  _paceAttach: any = undefined;
+  async cupProg(mt: CupState["matches"][number], hole: number): Promise<void> {
+    if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
+    if (!this._paceAttach) return;
+    const teamBall = mt.format === "foursomes" || mt.format === "scramble";
+    const slots = teamBall ? ["A", "B"] : [...mt.sideA, ...mt.sideB];
+    const complete = slots.length > 0 && slots.every((sl) => mt.scores[sl]?.[hole] != null);
+    const k = "cprog:" + mt.id, key = String(hole + 1), now = Date.now();
+    const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+    const h = (rec.h[key] ||= {}); let ch = false;
+    if (!h.s) { h.s = now; ch = true; }
+    if (complete && !h.c) { h.c = now; ch = true; }
+    if (!rec.first) { rec.first = now; ch = true; }
+    if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string") return;
     let data: any;
@@ -367,6 +418,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         const c = data.course;
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
+        if (snapshotInputProblems(c).length) return; // P3 — structural card QA gate (par / SI / hole identity)
         const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }
@@ -623,6 +675,9 @@ export class CupEvent implements DurableObject {
         const jdeny = (status: number, error: string, reason?: string) => { try { ws.send(JSON.stringify({ type: "joindenied", status, error, reason: reason || null })); } catch { /* */ } };
         if (isAcctId(id) && !(existing && (actorId === id || isAdmin))) return jdeny(401, ACCOUNT_SEAT_MSG, "account-auth");
         if (!isAcctId(id) && !GUEST_ID_RE.test(id)) return jdeny(400, "That join request wasn't valid.", "bad-id");
+        // Integrity 2: an id that still appears in a match or as a captain belonged to a golfer who was removed from
+        // the roster. The shared invite must never let someone re-create that seat and inherit its match slot.
+        if (!existing && !isAdmin && ((state.matches || []).some((mt) => mt.sideA.includes(id) || mt.sideB.includes(id)) || state.captains.A === id || state.captains.B === id)) return jdeny(409, "That join request wasn't valid.", "seat-retired");
         if (!existing && !isAdmin) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!data.invite) return jdeny(403, INVITE_ONLY_MSG);
@@ -662,12 +717,15 @@ export class CupEvent implements DurableObject {
         // Account seats re-bind only through the authenticated HTTP route.
         const id = String(data.id || "");
         if (!id || !state.roster.find((r) => r.id === id)) return;
-        const cdeny = (reason: string) => { try { ws.send(JSON.stringify({ type: "claimdenied", id, reason, error: reason === "account-auth" ? ACCOUNT_SEAT_MSG : SEAT_TAKEN_MSG })); } catch { /* */ } };
+        const cdeny = (reason: string) => { try { ws.send(JSON.stringify({ type: "claimdenied", id, reason, error: reason === "account-auth" ? ACCOUNT_SEAT_MSG : reason === "seat-code-expired" ? "This recovery link has expired. Ask the commissioner for a new one." : SEAT_TAKEN_MSG })); } catch { /* */ } };
         if (isAcctId(id)) return cdeny("account-auth");
         if (actorId === id) return youare(id); // already proven by its own token
         if (typeof data.seatCode === "string" && data.seatCode) {
           const sc = await seatCodes();
           if (!sc[id] || !sameSecret(data.seatCode, sc[id].code)) return cdeny("bad-seat-code");
+          // (CUP_SEAT_TTL_MS: test seam that may only SHORTEN the lifetime; never set in production.)
+          const ttl = Math.min(SEAT_CODE_TTL, Number(this.env?.CUP_SEAT_TTL_MS) || SEAT_CODE_TTL);
+          if (Date.now() - (sc[id].createdAt || 0) > ttl) { delete sc[id]; await this.ctx.storage.put("seatCodes", sc); return cdeny("seat-code-expired"); }
           delete sc[id];
           tokens[id] = mintToken(); // rotate: the lost device's credential stops working
           const nn = await joinNonces(); delete nn[id];
@@ -691,6 +749,19 @@ export class CupEvent implements DurableObject {
         sc[id] = { code: mintToken().replace(/-/g, ""), createdAt: Date.now() };
         await this.ctx.storage.put("seatCodes", sc);
         try { ws.send(JSON.stringify({ type: "seatCode", id, code: sc[id].code, reqId: data.reqId || null })); } catch { /* */ }
+        return;
+      }
+      case "seatRotate": {
+        // Integrity 2 — an ACCOUNT golfer lost a device: the commissioner rotates the seat's credential, which cuts
+        // the lost device off at its next message; the golfer signs in on their new device (authenticated /acct
+        // bind) and receives the new credential. Never delivered to the commissioner's socket. Guest seats use a
+        // recovery code instead (seatCode), which rotates on redemption.
+        if (!isAdmin) return deny("seatRotate", COMMISH_ONLY_MSG);
+        const id = String(data.id || "");
+        if (!state.roster.find((r) => r.id === id)) return deny("seatRotate", "That golfer isn't on the roster.");
+        if (!isAcctId(id)) return deny("seatRotate", "Guest golfers recover with a recovery link (seat code).");
+        if (tokens[id]) { tokens[id] = mintToken(); await this.ctx.storage.put("playerTokens", tokens); }
+        try { ws.send(JSON.stringify({ type: "seatRotated", id, reqId: data.reqId || null })); } catch { /* */ }
         return;
       }
       case "chat": {
@@ -758,6 +829,7 @@ export class CupEvent implements DurableObject {
         }
         await this.save(state);
         if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
+        if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
         return;
       }
       case "stat": {
@@ -793,8 +865,8 @@ export class CupEvent implements DurableObject {
         const cell = mt.stats[playerId][hole] || {};
         if (data.key === "fir") {
           if (par != null && par <= 3) return nack("par3-fir-na"); // fairway not applicable on a par 3
-          if (data.value === null) delete cell.fir;
-          else if (data.value === true || data.value === false) cell.fir = data.value;
+          // OWNER-3 — true | false | "L" | "R" | null; the miss side is stored additively as fwMiss.
+          if (validFirWire(data.value)) applyFirWire(cell, data.value);
           else return nack("bad-value");
         } else if (data.key === "putts") {
           if (data.value === null) delete cell.putts;

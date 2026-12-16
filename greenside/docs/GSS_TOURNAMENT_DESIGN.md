@@ -1,6 +1,11 @@
-# GSS Tournament Design (AUDIT & DESIGN ONLY)
+# GSS Tournament Design
 
-**Status:** AUDIT & DESIGN ONLY. No implementation is authorized by this document. Tournaments are a
+**Status update (2026-12-16):** T0, T1 and T2 are implemented on the review branch (not deployed, not owner
+accepted). §12 is the as-built architecture (parent/child) and §13 the reconciled phase definitions with
+requirement IDs; they supersede §7 and the "record in Organization" line of §11.5 where they differ. Status
+per requirement: `docs/review/tournament/NOTES.md` (T0/T1) and `NOTES2.md` (T2 + integrity).
+
+**Original status:** AUDIT & DESIGN ONLY. No implementation is authorized by this document. Tournaments are a
 committed first-class GSS capability (owner directive); building them requires separate explicit owner
 authorization. This document is the capability audit, architecture, lifecycle, UX, user journeys, phased
 plan, acceptance matrix and cost assessment, integrated into the existing roadmap without restarting
@@ -299,3 +304,112 @@ BBB totals) project across the field. Each is opt-in per tournament and never a 
   (suspend, DQ/WD, finalize), usable on-course.
 
 All layouts are design proposals to validate in GSS_USER_JOURNEYS.md when/if a tournament phase is authorized.
+
+
+---
+
+## 12. As-built architecture: parent tournament, child rounds (T2)
+
+### 12.1 Decision
+A tournament is a **stable parent** with **one child per round**. No new Durable Object class, no Wrangler
+migration, no new paid service.
+
+| Object | Hosts | Storage (all additive) |
+|---|---|---|
+| **Parent** — `GolfRound` `idFromName(CODE)` (the object T0/T1 already used) | Tournament identity (the code never changes), config, tournament-wide registration and eligibility (`RegStore`), entries, flights, frozen rules, per-round plan (`rounds[]`), cut results, playoffs, aggregate standings (computed on read), official versions + `officialLog`, audit | KV `tour` (record), SQL `tour_audit` (append-only), existing `RegStore` tables |
+| **Round 1** | Hosted in the parent object itself | the existing round state (`state`, cells) |
+| **Rounds 2..4** — `GolfRound` `idFromName(CODE + "R" + n)` | That round's authoritative cards and a gate projection | KV `tourChild` `{seq, parent, n, status, holes, checkin, entries{pid:{ok,why,gid}}, owners}` + the normal round state |
+| `Organization` | Only indexes the event (unchanged) and answers staff-role checks | — |
+
+**Why this shape (and not the alternatives).**
+- *Record in `Organization`* (the original §11.5 line): rejected in T0 because the scoring gate must be atomic
+  with the score write; Organization is a different object from the round, and its per-value cap is shared by
+  every event of the club.
+- *All rounds in one GolfRound*: rejected — a round is the everyday round (`Round.tsx`, offline outbox, GPS,
+  scorecards); one GolfRound holds one course/tee and one set of cells, and growing one object with N rounds
+  of hole-by-hole cells hits the per-value cap (§11.6).
+- *New "Tournament" DO class*: forbidden by the guardrails and unnecessary.
+- *Parent = round-1 object*: every existing T0/T1 event becomes "a parent with one child" with **no data
+  migration** — `normalize()` (worker/tournament.ts) upgrades an old record in memory on read (rounds[] built
+  from the legacy status, laterRounds/cut/checkin defaults) and is idempotent; the first write persists it.
+
+### 12.2 Serialization (the real guarantee)
+- Every mutation of the parent record (organizer actions, registration, self check-in/withdraw, play) runs
+  under `GolfRound.withWriteLock` — the same promise mutex the scoring write path holds.
+- The scoring path re-checks the tournament gate **inside** that lock after reading fresh state, for every
+  write path: socket `op` (`applyOp`), legacy socket cells (`writeLegacyCellLocked`), and HTTP corrections.
+  An early pre-lock check only exists to answer fast; the in-lock check is authoritative. So a score can never
+  land after Suspend/Finalize/Cancel/Complete-round or for a WD/DQ/missed-cut golfer, whatever the arrival
+  order.
+- Socket side-mutations that would change a tournament round's shape (`contest`, `wolfPick`, `bbbPick`,
+  `press`, `teamScore`, `setTeamMode`, `setRules`, `deleteGroup`, `removePlayer`, `setMode`) are refused on
+  tournament rounds.
+- Organizer authorization (an `Organization` fetch) happens **before** taking the lock; inside the lock nothing
+  awaits a non-storage call before the record write, so there is no lost update.
+- Audit rows are buffered during an action and written in the same synchronous block as the record put (one
+  implicit SQLite transaction): an official version and its audit entry cannot disagree.
+- Gate refusals carry a `transient` flag: *suspended*, *not-ready* (child has no projection yet) and
+  *not-checked-in* (check-in required) are transient → the client outbox keeps the score and retries; final
+  states (finalized, cancelled, WD, DQ, missed cut, bad hole) are permanent rejections. Offline replay after
+  Resume therefore lands in order, once (opId dedupe).
+
+### 12.3 Cross-object coordination (recoverable, idempotent, retryable)
+- Parent → child: `project` with a monotonic `seq = max(seq+1, now)`. The child applies only a newer seq
+  (under its own write lock) and returns the ack. The parent stores the acknowledged seq per round.
+- Any unacknowledged projection is re-pushed at the start of every later organizer action and by the explicit
+  `sync` action (Manage shows "Retry now" while a projection is pending). A child without a projection fails
+  closed (`not-ready`, transient).
+- Child → parent: scores are **pulled** on read/finalize (bounded fan-out: at most 3 children).
+- Closing a round: the parent sends a closing projection; the child applies it and returns its final cards in
+  the same locked section, so no score can land between "read for the result" and "closed". If a card is
+  still open, the round is not completed (Manage lists the open cards; the committee records NC/WD or waits).
+- Failure injection (`__fail`, TEST_MODE only) proves a lost projection is recovered by `sync`.
+
+### 12.4 Rounds, cut, playoffs, shortened events
+- `rounds` 1..4; round n>1 has its own date and optional course/tee (snapshot frozen when that round starts;
+  per-round playing handicaps computed from that round's rating/slope/par).
+- Round lifecycle: scheduled → live ⇄ suspended → complete | cancelled. `completeRound` settles the round,
+  records positions after the round (movement), and applies the cut if configured for that round.
+- Cut: after round N, *top N and ties* or *within X strokes of the lead*, on gross or net; missed-cut golfers
+  keep their played rounds in History, cannot score later rounds, and are listed MC below the cut line.
+- Round 2+ pairings go by the standings (leaders out last). Check-in resets each round.
+- Playoffs for first: committee records the method and the
+  winner among the tied leaders (methods: sudden-death, aggregate holes, card-off by the committee, committee decision); others in the playoff share 2nd. Recordable before finalize, or after it as a corrected
+  official version.
+- Shortened events: `shortenRound` counts the first N holes of a round (reason required, shown on the board);
+  `finalize {shorten:true, reason}` cancels unplayed rounds and decides over completed rounds; the rule is
+  printed on the official result (`shortRule`).
+
+### 12.5 History
+One history record per played round per golfer (`code` = round code, title "Event · Round n"), written from
+the official projection; a device's own copy of the same round dedupes on the record id. A golfer who missed
+the cut has exactly their played rounds. The child-round owner map lets the account resolver attribute a
+round-2 device record to the same account without a second record.
+
+---
+
+## 13. Reconciled phase definitions (requirement IDs)
+These replace §7. A phase is done only through charter Gate 8 (running-app evidence) and owner acceptance.
+
+| ID | Phase / requirement | Scope |
+|---|---|---|
+| R-TOUR-T0 | Foundation | single-round gross/net, registration, check-in, lifecycle, authoritative scoring, finalize/correct, history once |
+| R-TOUR-T1 | Structure | flights, card-off/shared ties, parallel gross + net, allowances |
+| R-TOUR-ID | Parent identity | stable parent (code), child rounds, transparent T0/T1 migration (§12.1) |
+| R-TOUR-INT-1 | Plus handicaps | negative index/course handicap; strokes given back on the easiest holes first (SI 18, 17, ...); "+2" display/entry |
+| R-TOUR-INT-2 | Handicap provenance | GS2 / self-reported / committee labels on every handicap shown |
+| R-TOUR-INT-3 | Check-in policy | off / remind / require (require holds scores on the phone until checked in) |
+| R-TOUR-INT-4 | Serialized gate | gate + write under one lock on every path; lifecycle and entry changes under the same lock (§12.2) |
+| R-TOUR-INT-5 | Offline replay | transient vs permanent refusals; replay after resume lands once, in order |
+| R-TOUR-INT-6 | Official versions | version, audit entry and `officialLog` always consistent |
+| R-TOUR-INT-7 | Shortened events | shortened round / shortened event with a printed rule |
+| R-TOUR-INT-8 | History naming | tournament name on History, one record per played round, no duplicates |
+| R-TOUR-T2-a | Multi-round aggregate | 2–4 rounds; aggregate gross/net, per flight |
+| R-TOUR-T2-b | Multi-day / multi-course | per-round date, course + tee snapshot, per-round handicaps |
+| R-TOUR-T2-c | Cut | after round N, top N + ties / within X; MC handling |
+| R-TOUR-T2-d | Playoffs | record method + winner; official version |
+| R-TOUR-T2-e | Dashboard | round selector, R1..Rn / Total, thru, movement, cut line (projected/actual), provisional vs official |
+| R-TOUR-T2-f | Coordination | idempotent, retryable projections; fail-closed children; sync (§12.3) |
+| R-TOUR-T3 | Administration | waves/shotgun/starting holes, substitutions, templates/duplication, eligibility rules (waitlist + balanced draw done in T0) |
+| R-TOUR-T4 | Match play & brackets | generalize the cup match engine |
+| R-TOUR-T5 | Spectator / clubhouse | TV boards, live course monitoring |

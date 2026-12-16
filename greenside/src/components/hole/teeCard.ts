@@ -5,6 +5,10 @@
 // tee sets, else the longest tee (the one closest to the mapped hole line, which starts at the back tee) — and
 // records the tee name so the hole view can say which tee the card yardage belongs to. Par/SI are taken from
 // the tee's holes when present (they are shared across tees), never re-derived.
+// P3 follow-up: tracing the catalog showed `default_tee` was ALSO overwritten by every round's upsert (with that
+// golfer's selected tee), so "default tee" did not escape the root cause. Fixed at the source (CourseCatalog
+// upsert: a round never rewrites an existing card; a differing card becomes a reviewable candidate), and the Cup
+// no longer uses this helper — the commissioner picks course, layout and tee in the shared CoursePicker.
 export interface CatalogCourse { holes?: any[]; tees?: { name: string; total?: number; holes?: any[] }[] | null; defaultTee?: string | null; }
 export interface TeeCard { holes: { num: number; par: number; yards: number; si: number }[]; teeName: string | null; }
 

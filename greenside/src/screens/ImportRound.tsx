@@ -1,9 +1,12 @@
 import { useState, useRef, useEffect } from "react";
-import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight } from "lucide-react";
-import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, type ReviewModel } from "../lib/scorecardImport";
+import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight, ScanSearch } from "lucide-react";
+import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
+import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
-import CoursePicker, { type CoursePick } from "../components/CoursePicker";
+import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
 import Scorecard from "../components/Scorecard";
+import ScoreEditor from "../components/ScoreEditor";
+import { fairwayOf, applyFirWire, firWire } from "../lib/fairway";
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -63,8 +66,57 @@ export default function ImportRound() {
   const [manual, setManual] = useState(false);               // manual entry vs scanned (affects the self UX)
   const [pickerOpen, setPickerOpen] = useState(false);
   const [coursePick, setCoursePick] = useState<CoursePick | null>(null); // catalog course + pars/SI, when chosen
+  // OWNER-3 — optional historical putts/fairway (row index → hole number → stat cell) + the shared editor target.
+  const [hstats, setHstats] = useState<Record<number, Record<number, any>>>({});
+  const [hedit, setHedit] = useState<{ pi: number; hi: number; seq: boolean } | null>(null);
   const [pending, setPending] = useState<{ pick: CoursePick; mode: "positional" | "identity"; drops: number[]; courseChanged: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // P3 — automatic course identification from the scanned card's PRINTED text (name / town / par / yardage
+  // rows / rating-slope) against the saved catalog. Always a suggestion: the golfer confirms in the picker.
+  const [ident, setIdent] = useState<{ status: "confident" | "ambiguous" | "none" | "error"; candidates: Scored[]; signature: CardSignature | null } | null>(null);
+  const [identBusy, setIdentBusy] = useState(false);
+  const [preselect, setPreselect] = useState<{ hit: CourseHit; tee?: string | null; layout?: any } | null>(null);
+  const [contrib, setContrib] = useState<{ state: "idle" | "busy" | "done" | "error"; msg: string }>({ state: "idle", msg: "" });
+  // P3 — later association: "#/import/attach/<code>" reopens an imported round that was saved unmatched.
+  const [attachCode, setAttachCode] = useState<string | null>(null);
+  useEffect(() => {
+    const m = location.hash.match(/^#\/import\/attach\/([A-Za-z0-9_]+)/);
+    if (!m) return;
+    const r = loadRounds().find((x: any) => x.code === m[1]);
+    const rv = reviewFromRound(r);
+    if (!r || !rv || r.courseId) return;
+    setAttachCode(r.code);
+    const me = Math.max(0, (r.players || []).findIndex((p: any) => p.id === r.me));
+    setManual(false); setReview(rv); setMeIdx(me); setDupChoice(""); setCoursePick(null); setStage("review");
+    if (r.playedAt) { const d = new Date(r.playedAt); setWhenISO(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const openPicker = (pre: { hit: CourseHit; tee?: string | null; layout?: any } | null) => { setPreselect(pre); setPickerOpen(true); };
+  const identify = async (raw: any, n: number) => {
+    const sig = raw?.printed || (raw?.course ? { name: raw.course } : null);
+    if (!sig) return;
+    setIdentBusy(true);
+    try {
+      const r = await fetch("/api/courses/identify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ holes: n, signature: sig }) });
+      const d: any = await r.json();
+      setIdent({ status: r.ok ? (d.status || "none") : "error", candidates: d.candidates || [], signature: d.signature || null });
+    } catch { setIdent({ status: "error", candidates: [], signature: null }); }
+    finally { setIdentBusy(false); }
+  };
+  const contribute = async () => {
+    const n = review?.holes || holes;
+    const course = ident?.signature ? courseFromSignature(ident.signature, n) : null;
+    if (!course) return;
+    setContrib({ state: "busy", msg: "" });
+    try {
+      const acc: any = getAccount();
+      const r = await fetch("/api/courses/contribute", { method: "POST", headers: { "content-type": "application/json", ...(acc ? { "x-account-id": acc.id, "x-account-secret": acc.secret } : {}) }, body: JSON.stringify({ course, confirmed: true }) });
+      const d: any = await r.json().catch(() => ({}));
+      if (!d.ok) { setContrib({ state: "error", msg: d.error === "qa-failed" ? `The printed card didn't pass the data check: ${(d.issues || [])[0]?.msg || "invalid card"}` : "Couldn't add the course right now — you can still save the round unmatched." }); return; }
+      setContrib({ state: "done", msg: d.status === "created" ? "Added — confirm the tee and layout." : "That course is already on file — your card was sent for review. Confirm the course below." });
+      openPicker({ hit: { id: d.id, name: course.name, where: course.where || "", lat: null, lng: null }, tee: null, layout: null });
+    } catch { setContrib({ state: "error", msg: "Couldn't add the course right now — you can still save the round unmatched." }); }
+  };
   const signedIn = !!getAccount();
   const back = () => { location.hash = "#/history"; };
   const toReview = (rv: ReviewModel, isManual: boolean) => { setManual(isManual); setReview(rv); setMeIdx(rv.players.length === 1 ? 0 : null); setDupChoice(""); setCoursePick(null); setStage("review"); };
@@ -111,6 +163,8 @@ export default function ImportRound() {
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error((d as any).error === "unreadable" ? "Couldn't read that card — try a clearer, straight-on photo, or enter it by hand." : "Scan failed — try again or enter it by hand."); }
       const raw = await r.json() as any;
       toReview(normalizeScan(raw, { holes }), false);
+      setIdent(null); setContrib({ state: "idle", msg: "" });
+      identify(raw, holes);
     } catch (e: any) { setErr(String(e?.message || e)); setStage("choose"); }
   };
   const startManual = () => toReview(manualRoundTemplate(holes, [getAccount() ? golfName() : "You"]), true);
@@ -126,7 +180,7 @@ export default function ImportRound() {
   const meName = review && meIdx != null ? review.players[meIdx]?.name || "" : "";
   const meCells = review && meIdx != null ? review.players[meIdx]?.cells || [] : [];
   const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(whenISO) && Number.isFinite(isoToLocalTs(whenISO));
-  const dupCode = review && meIdx != null && dateOk ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, acct: getAccount()?.id ?? null, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
+  const dupCode = review && meIdx != null && dateOk && !attachCode ? findDuplicate({ courseId: coursePick?.id ?? null, course: review.course, layout: coursePick?.layout ?? null, whenTs: isoToLocalTs(whenISO), meName, acct: getAccount()?.id ?? null, holeNums: meCells.map((c) => c.hole), scores: meCells.map((c) => c.value) }, loadRounds()) : null;
   // §2B — only an existing IMPORTED round owned by this golfer may be UPDATED. A live/casual/managed round
   // that happens to match must never be overwritten by an imported snapshot — those can only be saved separate.
   const acctId = getAccount()?.id;
@@ -158,6 +212,7 @@ export default function ImportRound() {
       parsComplete: coursePick?.parsComplete ?? false,
     });
     if (reuse) round.code = reuse;
+    if (attachCode) round.code = attachCode;   // later association updates the SAME imported round
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
     try {
@@ -202,8 +257,32 @@ export default function ImportRound() {
 
         {stage === "review" && review && (
           <div className="imp-review">
+            {!coursePick && (identBusy || ident) && (
+              <div className="imp-ident" role="status">
+                <div className="imp-ident-h"><ScanSearch size={15} /> {identBusy ? "Matching the printed card to a course…"
+                  : ident!.status === "confident" ? "Matched from your card"
+                  : ident!.status === "ambiguous" ? "This card could be one of these courses"
+                  : ident!.status === "error" ? "Couldn't check the course right now"
+                  : "No saved course matches this card"}</div>
+                {!identBusy && ident!.candidates.slice(0, ident!.status === "confident" ? 1 : 3).map((c) => (
+                  <button key={c.id} className="imp-ident-row" onClick={() => openPicker({ hit: { id: c.id, name: c.name, where: c.where, lat: null, lng: null }, tee: c.tee, layout: c.layout === "front9" || c.layout === "back9" ? c.layout : null })}>
+                    <span className="imp-ident-nm"><b>{c.name}</b>{c.where ? <em>{c.where}</em> : null}
+                      <small>{[c.tee ? `${c.tee} tees` : null, c.layout === "front9" ? "Front 9" : c.layout === "back9" ? "Back 9" : null, c.rating != null && c.slope != null ? `${c.rating}/${c.slope}` : null].filter(Boolean).join(" · ")}{c.evidence.length ? ` — ${c.evidence.slice(0, 3).join(", ")}` : ""}</small>
+                    </span>
+                    <span className="imp-ident-conf">{Math.round(c.confidence * 100)}%</span>
+                    <ChevronRight size={16} />
+                  </button>
+                ))}
+                {!identBusy && ident!.status === "none" && ident!.signature && courseFromSignature(ident!.signature, review.holes) && contrib.state !== "done" && (
+                  <button className="imp-ident-add" disabled={contrib.state === "busy"} onClick={contribute}>Add “{ident!.signature.name}” to GS2 from this card</button>
+                )}
+                {contrib.msg && <span className={contrib.state === "error" ? "imp-ident-msg err" : "imp-ident-msg"}>{contrib.msg}</span>}
+                {!identBusy && <span className="imp-ident-note">{ident!.status === "none" || ident!.status === "error" ? "Search for the course below, or save the round without one." : "Tap to confirm the course, tee and layout — nothing is attached until you do."}</span>}
+              </div>
+            )}
+            {attachCode && !coursePick && <div className="imp-warn"><MapPin size={15} /> Attach the course you played — your scores stay with their hole numbers.</div>}
             <div className="imp-field"><span>Course</span>
-              <button className="imp-course" onClick={() => setPickerOpen(true)}>
+              <button className="imp-course" onClick={() => openPicker(null)}>
                 <MapPin size={16} />
                 <span className="imp-course-nm">{review.course ? review.course : "Search for the course"}
                   {coursePick ? <em>{coursePick.id ? `${coursePick.layout === "front9" ? "Front 9" : coursePick.layout === "back9" ? "Back 9" : coursePick.holes + " holes"}${coursePick.teeName ? " · " + coursePick.teeName : ""}` : "Unmatched course"}</em> : null}
@@ -213,7 +292,7 @@ export default function ImportRound() {
               {coursePick && !coursePick.parsComplete && <span className="imp-course-hint">{coursePick.pars ? "This layout is missing par for some holes" : "No par data for this course yet"} — the round saves and shows your gross, but won't count toward par stats or handicap until complete pars are attached.</span>}
             </div>
             <label className="imp-field">Date<input type="date" value={whenISO} onChange={(e) => setWhenISO(e.target.value)} /></label>
-            <CoursePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={applyCourse} defaultHoles={review.holes} initialQuery={review.course || ""} />
+            <CoursePicker open={pickerOpen} onClose={() => { setPickerOpen(false); setPreselect(null); }} onPick={applyCourse} defaultHoles={review.holes} initialQuery={review.course || ""} preselect={preselect} />
             {pending && (
               <div className="imp-confirm">
                 <AlertTriangle size={15} />
@@ -285,7 +364,41 @@ export default function ImportRound() {
                     caption={<><b>{review.course || "Course not chosen yet"}</b>{coursePick?.teeName ? ` · ${coursePick.teeName} tees` : ""}{dateOk ? ` · ${new Date(isoToLocalTs(whenISO)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</>}
                     notes={<p className="scard-note">Tap a box and type the score — it moves to the next hole on its own. Leave a hole blank if you don’t know it; blanks are never counted as par.</p>}
                     players={scPlayers}
-                    onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))} />
+                    onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))}
+                    onCellExpand={(pi, hi) => setHedit({ pi, hi, seq: true })} />
+                  <button className="ihe-holebyhole" onClick={() => { const pi = meIdx ?? 0; const cells = review.players[pi]?.cells || []; const first = Math.max(0, cells.findIndex((c) => c.value == null)); setHedit({ pi, hi: first, seq: true }); }}>
+                    <PenLine size={18} /><span className="ihe-hbh-t">Enter hole by hole<small>Strokes, putts &amp; fairway</small></span>
+                  </button>
+                  {hedit && (() => {
+                    const { pi, hi } = hedit;
+                    const pl = review.players[pi]; const num = holeNums[hi];
+                    const par = coursePick?.pars?.[hi] ?? null;
+                    const v = pl?.cells[hi]?.value ?? null;
+                    const sc = hstats[pi]?.[num] || {};
+                    const putSt = (fn: (c: any) => void) => setHstats((all) => { const row = { ...(all[pi] || {}) }; const c = { ...(row[num] || {}) }; fn(c); if (Object.keys(c).length) row[num] = c; else delete row[num]; return { ...all, [pi]: row }; });
+                    const next = hi + 1 < holeNums.length ? hi + 1 : null;
+                    return (
+                      <ScoreEditor
+                        hole={{ num, par, yards: coursePick?.yards?.[hi] ?? null, si: coursePick?.si?.[hi] ?? null }}
+                        entity={{ name: selfOnly ? "You" : (pl?.name || `Player ${pi + 1}`), kind: "golfer", isMe: selfOnly || meIdx === pi }}
+                        cellId={`imp:${pi}:${num}`}
+                        value={v}
+                        status={v != null ? "confirmed" : "empty"}
+                        hideSyncDot
+                        maxScore={20}
+                        onAdjust={(d) => setCell(pi, num, String(Math.max(1, Math.min(20, (v ?? (par ?? 4)) + d))))}
+                        onSet={(val) => setCell(pi, num, String(val))}
+                        onClear={() => setCell(pi, num, "")}
+                        stats={{ putts: sc.putts ?? null, fairway: fairwayOf(sc),
+                          onPutts: (pv) => putSt((c) => { if (pv == null) delete c.putts; else c.putts = pv; }),
+                          onFairway: (fv) => putSt((c) => applyFirWire(c, firWire(fv))) }}
+                        saveNote={{ tone: "info", text: "Kept on this page until you tap Save to my history." }}
+                        onClose={() => setHedit(null)}
+                        onNext={hedit.seq && next != null ? () => setHedit({ pi, hi: next, seq: true }) : undefined}
+                        nextLabel={next != null ? `Next · Hole ${holeNums[next]}` : undefined}
+                      />
+                    );
+                  })()}
                 </div>
               );
             })()}

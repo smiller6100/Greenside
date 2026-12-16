@@ -66,7 +66,17 @@ async function makeRound(players, grosses) {
   const ws = (await mf.dispatchFetch(`${base}/api/round/${r.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
   players.forEach((p, k) => grossTo(grosses[k]).forEach((v, i) => ws.send(JSON.stringify({ type: "score", playerId: p.id, hole: i + 1, strokes: v }))));
   await sleep(350); try { ws.close(); } catch {}
+  HOSTTOK[r.code] = r.adminToken;
   return r.code;
+}
+const HOSTTOK = {}; // round code -> host token (the device that created the round holds it)
+// A golfer's OWN device claims their round player (coordinator-gated first claim mints the per-player key that
+// device then holds), as happens when a golfer joins the round on their phone.
+async function playerKey(code, pid) {
+  const ws = (await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept();
+  let sk = null; ws.addEventListener("message", (e) => { try { const d = JSON.parse(e.data); if (d.type === "session" && d.pid === pid) sk = d.sk; } catch {} });
+  await sleep(30); ws.send(JSON.stringify({ type: "claim", id: pid, token: HOSTTOK[code] })); await sleep(200); try { ws.close(); } catch {}
+  return sk;
 }
 const iso = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const TODAY = iso(new Date()), WEEK1 = iso(new Date(Date.now() - 7 * 86400000)), START = iso(new Date(Date.now() - 30 * 86400000)), END = iso(new Date(Date.now() + 60 * 86400000));
@@ -84,6 +94,8 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null
   return { ctx, pg, errs };
 }
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: true }); };
+const EVID2 = join(ROOT, "docs", "review", "integrity2"); if (SHOT) mkdirSync(EVID2, { recursive: true });
+const shot2 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EVID2, name + ".png"), fullPage: true }); };
 const rowsOf = (pg, sel) => pg.locator(sel).evaluateAll((els) => els.map((e) => [...e.children].map((c) => c.innerText.replace(/\s+/g, " ").trim())));
 
 console.log("P4 leagues running-app gate");
@@ -197,7 +209,8 @@ try {
   const r2 = r2code = await makeRound([{ id: "q1", name: "Cy Park", hcp: 12 }, { id: "q2", name: "Eli Ray", hcp: 8 }], [86, 81]);
   const w1 = await makeRound([{ id: "a", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }, { id: "c", name: "Cy Park", hcp: 12 }, { id: "d", name: "Dee Moss", hcp: 22 }, { id: "e", name: "Eli Ray", hcp: 8 }], [85, 76, 82, 96, 82]);
   // Submit r1 from the REAL Round leaderboard
-  await pg.evaluate((c) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); }, r1);
+  // Sam's device created the round (it holds the host token) and marked player p1 as "me".
+  await pg.evaluate(([c, t]) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); }, [r1, HOSTTOK[r1]]);
   await pg.goto(`${base}/#/r/${r1}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(1200);
   await pg.locator(".leaguesubmit").click();
   await pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
@@ -359,7 +372,10 @@ try {
   const w3 = await api(`/api/league/${CODE}/admin`, { op: "event.save", event: { seasonId: (await api(`/api/league/${CODE}/state`, null, admin)).seasons[0].id, date: TODAY, holes: 18, name: "Week 3" } }, admin);
   const ev3 = w3.events.find((e) => e.name === "Week 3").id;
   const r6 = await makeRound([{ id: "s", name: "Sam Host", hcp: 10 }, { id: "b", name: "Bo Lee", hcp: 4 }], [80, 77]);
-  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s" }, { "x-league-token": samTok });
+  const s6 = await api(`/api/league/${CODE}/submit`, { roundCode: r6, eventId: ev3, asPlayerId: "s", roundToken: HOSTTOK[r6] }, { "x-league-token": samTok });
+  // Bo played the round on his own phone: that device holds his per-player key, which "It's mine" presents.
+  const boKey = await playerKey(r6, "b");
+  await B.pg.evaluate(([c, k]) => localStorage.setItem(`gs:sk:${c}:b`, k), [r6, boKey]);
   ok(s6.recorded?.includes("Sam Host") && s6.pending?.includes("Bo Lee"), "Sam files the group: his card official, Bo's pending");
   await B.pg.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await B.pg.waitForSelector(".lgx-pendbar");
   ok((await B.pg.locator(".lgx-pendbar").innerText()).includes("confirm it's yours"), "Bo's league home says a card is waiting for him");
@@ -422,6 +438,7 @@ try {
     await api(`/api/league/${ml.code}/admin`, { op: "pairings.set", eventId: mev, pairings: [{ a: mids["Al Hart"], b: mids["Bea Cole"] }, { a: mids["Cal Diaz"], b: mids["Dot Ward"] }] }, MA);
     const mr = await makeRound([{ id: "a", name: "Al Hart", hcp: 2 }, { id: "b", name: "Bea Cole", hcp: 6 }], [76, 82]);
     await api(`/api/league/${ml.code}/submit`, { roundCode: mr, eventId: mev, assign: { a: "m:" + mids["Al Hart"], b: "m:" + mids["Bea Cole"] } }, MA);
+    const mr2 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }, { id: "d", name: "Dot Ward", hcp: 14 }], [88, 90]);
     const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
     for (const ap of ["signature", "daylight", "battery"]) {
       const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
@@ -444,7 +461,34 @@ try {
         await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Standings" }).click();
         await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet");
         ok(await p.locator(".lgx-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgx-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgx-sheet").getByLabel("Weekly finish points (1st, 2nd, …)").count() === 0, "match season settings: hole + match points replace finish points");
+        // Integrity 2: match format + handicap allowance live in the same group.
+        const msh = p.locator(".lgx-sheet");
+        ok(await msh.getByLabel("Matches").inputValue() === "singles" && await msh.getByLabel("Handicap allowance").inputValue() === "100", "match settings: singles at 100% by default");
+        await msh.getByLabel("Matches").selectOption("fourball");
+        ok(await msh.getByLabel("Handicap allowance").inputValue() === "90", "choosing better ball moves the allowance to its recommended 90%");
+        await p.screenshot({ path: join(EVID2, "season_match_format_390_signature.png") });
         await p.keyboard.press("Escape");
+        // Integrity 2: the commissioner files a round by code for a chosen week.
+        await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: "Week 1" }).click(); await p.waitForSelector(".lgx-matches");
+        await p.getByRole("button", { name: "File a round" }).click(); await p.waitForSelector(".lgx-sheet");
+        const fsh = p.locator(".lgx-sheet");
+        await fsh.getByLabel("Round code").fill("ZZZZZ");
+        await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=alert]");
+        ok((await fsh.locator("[role=alert]").innerText()).length > 0, `file by code: an unknown round code is refused with a message (${await fsh.locator("[role=alert]").innerText()})`);
+        await fsh.getByLabel("Round code").fill(mr2);
+        await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=status]");
+        ok(/Cal Diaz, Dot Ward need to confirm/.test(await fsh.locator("[role=status]").innerText()), `file by code: Cal + Dot's round files into Week 1, held for confirmation (${await fsh.locator("[role=status]").innerText()})`);
+        await p.screenshot({ path: join(EVID2, "file_round_390_signature.png") });
+        await fsh.getByRole("button", { name: "Done" }).click(); await p.waitForSelector(".lgx-sheet", { state: "detached" });
+        await p.waitForSelector(".lgx-pendrow");
+        const pend = await p.locator(".lgx-pendrow").allInnerTexts();
+        ok(pend.length === 2 && pend.every((t) => /Matched by name only|Not verified on this round/.test(t)), `name alone doesn't attribute: both cards wait as unverified (${pend.join(" | ")})`);
+        ok((await p.locator(".lgx-match").allInnerTexts())[1].includes("Awaiting cards"), "…and the match stays open until the commissioner confirms");
+        await p.getByRole("button", { name: "Confirm Cal Diaz's card" }).click(); await p.waitForTimeout(500);
+        await p.getByRole("button", { name: "Confirm Dot Ward's card" }).click(); await p.waitForTimeout(600);
+        const mt2 = await p.locator(".lgx-match").allInnerTexts();
+        ok(mt2.length === 2 && !mt2[1].includes("Awaiting cards") && /Cal Diaz|Dot Ward/.test(mt2[1]), `commissioner confirmation (an authenticated association) completes the match (${mt2.join(" | ")})`);
+        await shot2(p, "match_after_confirm_390_signature");
       }
       ok(C.errs.length === 0, `${ap} match play: no page errors ${C.errs[0] || ""}`);
       await C.ctx.close();

@@ -3,9 +3,9 @@
 // tie-breaks, foursomes 10 minutes apart, registration open until the first tee. Everything else sits under
 // "More options". The same form edits a draft/registration event; once play starts the rules are locked.
 import { useState } from "react";
-import { MapPin, ChevronDown, Plus, Trash2, Flag, Users, Scale } from "lucide-react";
+import { MapPin, ChevronDown, Plus, Trash2, Flag, Users, Scale, CalendarDays, UserCheck } from "lucide-react";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
-import { DEFAULT_CONFIG, publishProblems, cleanConfig, type TourConfig, type FlightBand } from "../../lib/tournament";
+import { DEFAULT_CONFIG, publishProblems, cleanConfig, cutText, type TourConfig, type FlightBand, type CutRule } from "../../lib/tournament";
 import { Seg } from "./TourPrimitives";
 
 const toLocal = (ms: number | null) => { if (!ms) return ""; const d = new Date(ms); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -21,7 +21,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
   onSubmit: (cfg: TourConfig, publish: boolean) => Promise<string | null>; onCancel: () => void;
 }) {
   const [c, setC] = useState<TourConfig>(() => initial ? { ...initial } : { ...DEFAULT_CONFIG, startsAt: defaultStart(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null });
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<false | number>(false); // 1 = round 1 course, n = round n course
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string[]>([]);
@@ -51,7 +51,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           <input type="datetime-local" value={toLocal(c.startsAt)} onChange={(e) => set({ startsAt: fromLocal(e.target.value) })} />
         </label>
         <div className="tn-field"><span id="tn-course-l">Course and tee</span>
-          <button type="button" className={"tn-course" + (course ? " set" : "")} aria-describedby="tn-course-l" disabled={locked} onClick={() => setPicker(true)}>
+          <button type="button" className={"tn-course" + (course ? " set" : "")} aria-describedby="tn-course-l" disabled={locked} onClick={() => setPicker(1)}>
             <MapPin size={18} />
             {course ? (
               <span><b>{course.name}</b><small>{[course.teeName ? `${course.teeName} tees` : null, `${course.holeNums.length} holes`, course.pars?.every((x) => x != null) ? `Par ${course.pars!.reduce((a, b) => a + (b || 0), 0)}` : null, course.rating && course.slope ? `${course.rating} / ${course.slope}` : null].filter(Boolean).join(" · ")}</small></span>
@@ -66,10 +66,36 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
       </div>
 
       <button type="button" className="tn-more" aria-expanded={more} onClick={() => setMore(!more)}>
-        <ChevronDown size={16} className={more ? "up" : ""} /> More options <small>handicaps, registration, groups, flights</small>
+        <ChevronDown size={16} className={more ? "up" : ""} /> More options <small>rounds and cut, handicaps, registration, check-in, groups, flights</small>
       </button>
       {more && (
         <div className="tn-step tn-adv">
+          <fieldset className="tn-group" disabled={locked}><legend><CalendarDays size={15} /> Rounds and cut</legend>
+            <div className="tn-field"><span>Rounds</span>
+              <Seg small label="Rounds" value={String(c.rounds) as any} onChange={(n) => setC((x) => cleanConfig({ rounds: Number(n) }, x))} options={["1", "2", "3", "4"].map((n) => ({ id: n as any, label: n === "1" ? "One round" : `${n} rounds` }))} />
+              <small className="tn-help">{c.rounds > 1 ? "Standings add up every round. Each round can be on its own day, course and tee." : "A one-day event."}</small>
+            </div>
+            {c.rounds > 1 && (
+              <div className="tn-later">
+                {c.laterRounds.map((r, i) => (
+                  <div key={i} className="tn-later-row">
+                    <b>Round {i + 2}</b>
+                    <div className="tn-row2">
+                      <label className="tn-field"><span>First tee</span><input type="datetime-local" aria-label={`Round ${i + 2} first tee`} value={toLocal(r.startsAt)} onChange={(e) => set({ laterRounds: c.laterRounds.map((x, k) => (k === i ? { ...x, startsAt: fromLocal(e.target.value) } : x)) })} /></label>
+                      <div className="tn-field"><span>Course</span>
+                        <button type="button" className={"tn-course sm" + (r.course ? " set" : "")} onClick={() => setPicker(i + 2)}><MapPin size={15} /><span><b>{r.course ? r.course.name : "Same as round 1"}</b><small>{r.course ? [r.course.teeName ? `${r.course.teeName} tees` : null, `${r.course.holeNums.length} holes`].filter(Boolean).join(" · ") : "Tap to choose another course or tee"}</small></span></button>
+                        {r.course && <button type="button" className="tn-link" onClick={() => set({ laterRounds: c.laterRounds.map((x, k) => (k === i ? { ...x, course: null } : x)) })}>Use the round 1 course</button>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <div className="tn-field"><span>Cut</span>
+                  <Seg small label="Cut" value={c.cut ? "on" : "off"} onChange={(o) => set({ cut: o === "on" ? { after: 1, mode: "top", value: 10, competition: c.format === "gross" ? "gross" : "net" } : null })} options={[{ id: "off", label: "No cut" }, { id: "on", label: "Cut" }]} />
+                  {c.cut && <CutFields cut={c.cut} rounds={c.rounds} format={c.format} onChange={(cut) => set({ cut })} />}
+                </div>
+              </div>
+            )}
+          </fieldset>
           <fieldset className="tn-group" disabled={locked}><legend><Scale size={15} /> Handicaps</legend>
             <div className="tn-row2">
               <label className="tn-field"><span>Allowance</span><select value={c.allowance} onChange={(e) => set({ allowance: Number(e.target.value) })}>{[100, 95, 90, 85, 80, 75].map((n) => <option key={n} value={n}>{n}%</option>)}</select></label>
@@ -106,6 +132,10 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
             <label className="tn-check"><input type="checkbox" checked={c.guests} onChange={(e) => set({ guests: e.target.checked })} /> Golfers without a GS2 account can register as guests</label>
             <small className="tn-help">Closes at the first tee unless you set a time.</small>
           </fieldset>
+          <fieldset className="tn-group"><legend><UserCheck size={15} /> Check-in</legend>
+            <Seg small label="Check-in" value={c.checkin} onChange={(m) => set({ checkin: m })} options={[{ id: "off", label: "Not used" }, { id: "warn", label: "Remind" }, { id: "require", label: "Required" }]} />
+            <small className="tn-help">{c.checkin === "require" ? "A golfer's scores are held on their phone until they're checked in for the round (by the pro shop, or themselves on the day)." : c.checkin === "warn" ? "Golfers are reminded to check in; scoring is never blocked." : "No check-in step."}</small>
+          </fieldset>
           <fieldset className="tn-group"><legend><Flag size={15} /> Groups and tee times</legend>
             <div className="tn-row2">
               <label className="tn-field"><span>Group size</span><select value={c.groupSize} onChange={(e) => set({ groupSize: Number(e.target.value) })}>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
@@ -121,7 +151,24 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
         {draftLabel && <button className="tn-btn ghost" onClick={() => go(false)} disabled={busy}>{draftLabel}</button>}
         <button className="tn-btn primary" onClick={() => go(true)} disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
       </div>
-      <CoursePicker open={picker} onClose={() => setPicker(false)} onPick={(p) => { set({ course: pickToCourse(p) }); setPicker(false); }} defaultHoles={course?.holeNums.length || 18} initialQuery={course?.name || ""} />
+      <CoursePicker open={picker !== false} onClose={() => setPicker(false)} onPick={(p) => { if (picker === 1 || picker === false) set({ course: pickToCourse(p) }); else { const i = picker - 2; set({ laterRounds: c.laterRounds.map((x, k) => (k === i ? { ...x, course: pickToCourse(p) } : x)) }); } setPicker(false); }} defaultHoles={course?.holeNums.length || 18} initialQuery={course?.name || ""} />
+    </div>
+  );
+}
+
+function CutFields({ cut, rounds, format, onChange }: { cut: CutRule; rounds: number; format: TourConfig["format"]; onChange: (c: CutRule) => void }) {
+  const set = (p: Partial<CutRule>) => onChange({ ...cut, ...p });
+  return (
+    <div className="tn-bands">
+      <div className="tn-row2">
+        <label className="tn-field"><span>After round</span><select value={cut.after} onChange={(e) => set({ after: Number(e.target.value) })}>{Array.from({ length: rounds - 1 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+        <label className="tn-field"><span>Rule</span><select value={cut.mode} onChange={(e) => set({ mode: e.target.value as CutRule["mode"], value: e.target.value === "top" ? 10 : 10 })}><option value="top">Top N and ties</option><option value="within">Within X strokes of the lead</option></select></label>
+      </div>
+      <div className="tn-row2">
+        <label className="tn-field"><span>{cut.mode === "top" ? "Top" : "Strokes"}</span><input type="number" inputMode="numeric" min={cut.mode === "top" ? 1 : 0} max={cut.mode === "top" ? 200 : 30} value={cut.value} onChange={(e) => set({ value: Number(e.target.value) })} /></label>
+        {format === "both" ? <label className="tn-field"><span>On</span><select value={cut.competition} onChange={(e) => set({ competition: e.target.value as CutRule["competition"] })}><option value="gross">Gross</option><option value="net">Net</option></select></label> : <span />}
+      </div>
+      <small className="tn-help">{cutText({ ...cut, competition: format === "both" ? cut.competition : format === "gross" ? "gross" : "net" })}. Golfers who miss the cut keep their round in their history.</small>
     </div>
   );
 }
