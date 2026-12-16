@@ -1,6 +1,6 @@
 # WS-A2 — the shared personal hole experience, physical readiness
 
-Base: `claude/cool-gates-flb7v7` @ 914a02f. Status: **committed in worktree `__SHA__`, not merged, not deployed.**
+Base: `claude/cool-gates-flb7v7` @ 914a02f. Status: **committed in worktree `88306ca` (code, tests and evidence; this NOTES status line was filled in by the follow-up commit), not merged, not deployed.**
 Nothing here is independently reviewed (IR), deployed (Dep) or physically accepted on the owner's iPhone (PA).
 
 Everything lives in the shared hole experience (`HoleExperience` + `HoleMapGL`), so everyday, outing, league,
