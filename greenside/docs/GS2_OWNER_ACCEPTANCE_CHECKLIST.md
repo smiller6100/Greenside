@@ -161,6 +161,20 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] M12 Course admin: Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee".
 - [ ] M13 History: tournament titles are readable in Signature; a league-linked everyday round appears once.
 
+## Journey N — Review package 5 (BUILT on dev `f0fb8d3`, NOT deployed)
+- [ ] N1 Cup offline: airplane mode, enter three Cup scores, then reconnect from the Home screen without opening the Cup. A "changes not sent" line appears on Home and clears once the scores land.
+- [ ] N2 Cup account switch: queue a Cup score while offline, sign out and sign in as someone else, then reconnect. The score is held (listed, not sent) and never appears under the other account.
+- [ ] N3 Cup two phones: both phones edit the same hole at the same time. The later phone shows "changed on another device" with Try again / Discard. Nothing is silently overwritten.
+- [ ] N4 Putts vs strokes: enter 4 putts, then try to set strokes to 3. The editor offers "Set putts to 3 / Clear putts / Keep strokes", and nothing invalid is saved. Check in an everyday round and in the Cup.
+- [ ] N5 Stats: a hole flagged "unresolved" (dashed red cell) is left out of GIR/putting until fixed. Stats shows how many holes were left out.
+- [ ] N6 League filing: submit a card with a hole missing. The refusal names the golfer and hole; a commissioner can "File anyway" only with a reason.
+- [ ] N7 Tournament (test club): a commissioner correction interrupted (close the app mid-save) shows "Correction not finished … Finish now"; finishing makes one correction, not two.
+- [ ] N8 Tournament (test club): manual pairing board (swap / move / lock), shotgun Next wraps 18 → 1, match play bracket records a 5&4 result.
+- [ ] N9 Spectator link: open the spectator link on a second phone; names show as initials. Revoke the link; the page shows "no longer available".
+- [ ] N10 Live board: with several phones scoring, the leaderboard and the other phones update within about a second.
+- [ ] N11 Courses: two courses with the same name at one club show their own maps. Renaming a course keeps its map.
+- [ ] N12 Ryder Cup in Stats (needs `CUP_HISTORY=on`, off by default): singles/four-ball holes appear in Stats; foursomes/scramble appear in History only; handicap is unchanged.
+
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.
