@@ -1,42 +1,54 @@
 /// <reference types="@cloudflare/workers-types" />
-// Tournaments (T0 + T1) — the AUTHORITATIVE tournament record and its operations. NO new Durable Object class
-// and NO Wrangler migration: a tournament lives in the GolfRound instance of its round (idFromName(code)) — the
-// same object that already holds that round's authoritative, durable, offline-safe scoring (Package B). Keeping
-// the record beside the scores is what makes integrity enforceable: the scoring write path reads the tournament
-// lifecycle + entry status in the SAME object, so a suspended/finalized/cancelled event or a WD/DQ golfer can
-// never get a score accepted, without any cross-object race. The Organization DO holds only the index entry
-// (type "tournament") + staff roles; registration reuses RegStore (capacity, waitlist, account<->slot
-// ownership, hashed guest passes, check-in) in this same object.
+// Tournaments (T0 + T1 + T2) — the AUTHORITATIVE tournament record and its operations. NO new Durable Object
+// class and NO Wrangler migration.
 //
-// Storage (all additive):
-//   KV  "tour"         Tour — config, lifecycle, entries (statuses/penalties/handicaps), tee times, frozen rules,
-//                      official result snapshot. Bounded: <= 200 entries (the GolfRound roster ceiling).
-//   SQL tour_audit     append-only audit trail (CREATE TABLE IF NOT EXISTS — in-DO DDL, not a migration).
-//   state.tournament / state.tourStatus / state.course / state.players — the everyday round state the golfer's
-//                      Round screen already renders (one scoring surface for every format).
+// PARENT / CHILD MODEL (docs/GSS_TOURNAMENT_DESIGN.md §12):
+//   * The PARENT tournament (identity, tournament-wide registration, eligibility, flights, frozen rules, cuts,
+//     playoffs, aggregate standings, official versions, audit) lives in the existing GolfRound instance keyed by
+//     the tournament code (idFromName(code)) — the object T0/T1 already used. Its id is stable: the code.
+//   * Each ROUND is a CHILD scoring object. Round 1 is hosted in the SAME object as the parent (so every T0/T1
+//     single-round event is transparently "a parent with one child" — no data migration). Rounds 2..N each get
+//     their own GolfRound (idFromName(`${code}R${n}`)) holding that round's authoritative cards and a projection
+//     ("tourChild") of what its scoring gate needs: round status, counted holes, eligible golfers, check-in.
+//   * Coordination is RECOVERABLE: the parent pushes projections with a monotonic `seq` (child applies only a
+//     newer seq — idempotent, retryable); the parent records the acknowledged seq and re-pushes any
+//     unacknowledged projection at the start of every later organizer action (and on "sync"). Scores are PULLED
+//     from children on read/finalize (bounded fan-out: at most 3 children). A child that has no projection yet
+//     fails CLOSED. A child is closed (status complete) by the same projection that returns its final cards, in
+//     one locked section inside the child, so no score can land between "read for the official result" and
+//     "closed".
+//   * Every mutation of the record runs under GolfRound's single write lock (withWriteLock) — the same lock the
+//     scoring write path holds while it checks the gate and writes (worker/tourGate.ts). That is the real
+//     serialization between scoring and lifecycle/entry changes.
 //
-// Every /tour/* path is worker-internal: the public /api/round/:code forward never reaches it. Staff mutations
-// re-verify the actor's LIVE org role + index membership + env here (defence in depth beyond the Worker).
+// Storage (all additive): KV "tour" (parent record) / "tourChild" (child projection); SQL tour_audit
+// (CREATE TABLE IF NOT EXISTS — in-DO DDL). Audit rows are buffered during an action and written in the same
+// synchronous block as the record (one implicit SQLite transaction), so an official version and its audit
+// entry can never disagree.
 
 import { RegStore, sha256Hex } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import {
-  type TourStatus, type TourConfig, type TourAction, type EntryStatus, type Board,
-  DEFAULT_CONFIG, cleanConfig, canTransition, TRANSITIONS, publishProblems, isScoringOpen, isOfficial, isPreStart,
-  playingHandicap, flightFor, computeBoards, boardHoles, teeTimeFor,
+  type TourStatus, type TourConfig, type TourAction, type EntryStatus, type Board, type TourCourse, type RoundStatus,
+  type AggBoard, type AggRoundInput, type Playoff, type HcpSource,
+  DEFAULT_CONFIG, cleanConfig, canTransition, TRANSITIONS, publishProblems, isOfficial, isPreStart,
+  playingHandicap, flightFor, computeBoards, boardHoles, teeTimeFor, roundStart, competitionsOf,
+  computeAggregateBoards, computeAggregateBoard, applyCut, applyPlayoffs, playoffCandidates, cutText, courseHandicapWHS,
 } from "../src/lib/tournament.ts";
 
-export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string }
+export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
 export interface TourEntry {
   pid: string; gid: string; name: string;
   accountId: string | null;            // owner account (server-only; never in a public view)
   kind: "account" | "guest" | "staff"; // how the entry was made (guest = device-held pass; staff = organizer-added)
   hcpIndex: number | null;
+  hcpSource?: HcpSource;               // where the index came from (labelled everywhere it is shown)
   status: EntryStatus; reason?: string;
   penalties: Penalty[];
-  checkedIn: boolean;
+  checkedIn: boolean;                  // for the CURRENT round (reset when a new round starts)
   wait: boolean;                       // waitlisted (no scoring slot until promoted)
   createdAt: number;
+  cut?: { after: number; made: boolean } | null;
 }
 export interface Frozen {
   at: number; by: string;
@@ -44,10 +56,25 @@ export interface Frozen {
   tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"];
   method: "whs" | "index";
   players: Record<string, { hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null }>;
+  rounds?: number; cut?: TourConfig["cut"]; laterCourses?: (TourCourse | null)[];
 }
-export interface Official { version: number; at: number; by: string; reason?: string; boards: Board[] }
+export interface Official { version: number; at: number; by: string; reason?: string; boards: Board[]; agg?: AggBoard[] | null; rule?: string | null }
+export interface TourRound {
+  n: number; code: string; status: RoundStatus;
+  startsAt: number | null; startedAt: number | null; completedAt: number | null;
+  course: TourCourse | null;           // snapshot at the round's start (per-round course/tee)
+  count: number | null;                // shortened: only the first `count` holes (play order) count
+  shortReason?: string | null;
+  suspended: { at: number; by: string; reason: string } | null;
+  cancelled?: { at: number; by: string; reason: string } | null;
+  hcp: Record<string, { courseHcp: number; playingHcp: number }> | null;   // rounds >= 2 (round 1 uses frozen.players)
+  groups: Record<string, string> | null;                                     // rounds >= 2: pid -> group
+  teeTimes: Record<string, number | null> | null;                            // rounds >= 2
+  seq: number; ack: number; lastErr?: string | null;                         // projection delivery (rounds >= 2)
+  posAfter?: Record<string, number | null> | null;                           // positions when the round closed
+}
 export interface Tour {
-  v: 1; code: string; orgId: string; env: string;
+  v: 1 | 2; code: string; orgId: string; env: string;
   status: TourStatus; cfg: TourConfig;
   createdAt: number; createdBy: string; rev: number;
   entries: Record<string, TourEntry>;
@@ -57,6 +84,10 @@ export interface Tour {
   official: Official | null;
   cancelled: { at: number; by: string; reason: string } | null;
   startedAt: number | null;
+  rounds: TourRound[]; cur: number;
+  playoffs: Playoff[];
+  officialLog: { version: number; at: number; by: string; kind: string; reason?: string | null }[];
+  shortRule: string[];
 }
 
 const H = { "cache-control": "no-store" } as const;
@@ -66,20 +97,17 @@ const rid = (p: string) => p + crypto.randomUUID().replace(/-/g, "").slice(0, 14
 const cleanIndex = (v: any): number | null => { if (v === null || v === undefined || v === "") return null; const n = Number(v); return Number.isFinite(n) && n >= -10 && n <= 54 ? Math.round(n * 10) / 10 : null; };
 const cleanName = (v: any) => String(v || "").trim().replace(/\s+/g, " ").slice(0, 40);
 const cleanReason = (v: any) => String(v || "").trim().slice(0, 200);
+export const childCode = (code: string, n: number) => `${code}R${n}`;
 
 // The scoring gate lives in ./tourGate.ts (dependency-free, statically imported by GolfRound).
 export { tourScoreGate } from "./tourGate.ts";
 
-// ---------------------------------------------------------------- engine
-type GR = any; // the GolfRound instance (ctx, env, mutateState, broadcast, purgePlayer, invalidateCred, writeLegacyCell)
+type GR = any; // the GolfRound instance
 
 function auditInit(sql: SqlStorage) {
   sql.exec(`CREATE TABLE IF NOT EXISTS tour_audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, detail TEXT
   )`);
-}
-function audit(sql: SqlStorage, actor: string, action: string, detail: any) {
-  sql.exec("INSERT INTO tour_audit (at, actor, action, detail) VALUES (?1,?2,?3,?4)", Date.now(), actor || null, action, JSON.stringify(detail ?? null).slice(0, 2000));
 }
 function auditList(sql: SqlStorage, limit = 200): any[] {
   return (sql.exec("SELECT id, at, actor, action, detail FROM tour_audit ORDER BY id DESC LIMIT ?1", Math.min(500, limit)).toArray() as any[])
@@ -87,6 +115,43 @@ function auditList(sql: SqlStorage, limit = 200): any[] {
 }
 
 const toStateCourse = (c: TourConfig["course"]) => (c ? c.holeNums.map((num, i) => ({ num, par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : null);
+const legacyRoundStatus = (s: TourStatus): RoundStatus => (s === "in_progress" || s === "resumed" ? "live" : s === "suspended" ? "suspended" : s === "finalized" || s === "corrected" ? "complete" : s === "cancelled" ? "cancelled" : "scheduled");
+
+// Bring any stored record (T0/T1 v1, or v2) to the current shape. Pure + idempotent: a single-round event becomes
+// a parent with one child round hosted here; nothing about its data changes.
+export function normalize(t: Tour): Tour {
+  t.cfg = cleanConfig({}, t.cfg);
+  if (!Array.isArray(t.playoffs)) t.playoffs = [];
+  if (!Array.isArray(t.shortRule)) t.shortRule = [];
+  if (!Array.isArray(t.officialLog)) t.officialLog = t.official ? [{ version: t.official.version, at: t.official.at, by: t.official.by, kind: t.official.version > 1 ? "correction" : "finalized", reason: t.official.reason || null }] : [];
+  if (!Array.isArray(t.rounds) || !t.rounds.length) {
+    t.rounds = [{ n: 1, code: t.code, status: legacyRoundStatus(t.status), startsAt: t.cfg.startsAt, startedAt: t.startedAt, completedAt: t.official?.at ?? null,
+      course: t.frozen?.course ?? null, count: null, suspended: t.suspended, hcp: null, groups: null, teeTimes: null, seq: 0, ack: 0 }];
+  }
+  if (!t.cur) t.cur = 1;
+  for (const e of Object.values(t.entries)) {
+    if (!e.hcpSource) e.hcpSource = e.kind === "staff" ? "committee" : e.hcpIndex == null ? "none" : "self";
+    if (e.cut === undefined) e.cut = null;
+    for (const p of e.penalties) if (!p.round) p.round = 1;
+  }
+  t.v = 2;
+  return t;
+}
+// Before the start the round list simply mirrors the configuration.
+function roundsFromCfg(t: Tour) {
+  const out: TourRound[] = [];
+  for (let n = 1; n <= t.cfg.rounds; n++) {
+    const prev = t.rounds.find((r) => r.n === n);
+    out.push({ ...(prev || { status: "scheduled", startedAt: null, completedAt: null, course: null, count: null, suspended: null, hcp: null, groups: null, teeTimes: null, seq: 0, ack: 0 }), n, code: n === 1 ? t.code : childCode(t.code, n), startsAt: roundStart(t.cfg, n) } as TourRound);
+  }
+  t.rounds = out;
+}
+
+const multi = (t: Tour) => t.rounds.length > 1;
+const curRound = (t: Tour) => t.rounds[t.cur - 1];
+const roundHoleNums = (r: TourRound, t: Tour): number[] => { const c = r.course || (r.n === 1 ? (t.frozen?.course || t.cfg.course) : null); const nums = c?.holeNums || []; return r.count ? nums.slice(0, r.count) : nums; };
+const isEligible = (e: TourEntry) => !e.wait && e.status === "active" && !(e.cut && e.cut.made === false);
+const penaltyIn = (e: TourEntry, n: number) => e.penalties.filter((p) => (p.round || 1) === n).reduce((a, p) => a + p.strokes, 0);
 const penaltyTotal = (e: TourEntry) => e.penalties.reduce((a, p) => a + p.strokes, 0);
 
 function hcpFor(t: Tour, e: TourEntry): { courseHcp: number; playingHcp: number; flight: string | null } {
@@ -96,9 +161,16 @@ function hcpFor(t: Tour, e: TourEntry): { courseHcp: number; playingHcp: number;
   const { courseHcp, playingHcp } = playingHandicap(e.hcpIndex, cfg.course, cfg.allowance, cfg.maxHcp);
   return { courseHcp, playingHcp, flight: flightFor(cfg.flights, playingHcp) };
 }
+function roundHcp(t: Tour, r: TourRound, e: TourEntry): { courseHcp: number; playingHcp: number } {
+  if (r.n === 1 || !r.hcp) return hcpFor(t, e);
+  return r.hcp[e.pid] || hcpFor(t, e);
+}
 
+// Single-round boards (T0/T1 — unchanged), honouring a shortened round 1 and any recorded playoff.
 export function boardsOf(t: Tour, state: any, breakTies: boolean): Board[] {
+  const r1 = t.rounds?.[0];
   const course = t.frozen?.course || t.cfg.course;
+  const holes = boardHoles(course).slice(0, r1?.count || undefined);
   const groupOf: Record<string, string | null> = {};
   for (const p of state?.players || []) groupOf[p.id] = p.group != null ? String(p.group) : null;
   const entries = Object.values(t.entries).filter((e) => !e.wait).map((e) => {
@@ -106,24 +178,38 @@ export function boardsOf(t: Tour, state: any, breakTies: boolean): Board[] {
     return { pid: e.pid, name: e.name, status: e.status, playingHcp: h.playingHcp, flight: h.flight, penalty: penaltyTotal(e), group: groupOf[e.pid] ?? null };
   });
   const src = t.frozen || t.cfg;
-  return computeBoards({ holes: boardHoles(course), entries, scores: state?.scores || {}, format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
+  const boards = computeBoards({ holes, entries, scores: state?.scores || {}, format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
+  if (breakTies) for (const b of boards) { const po = (t.playoffs || []).find((p) => p.competition === b.competition && (p.flight ?? null) === b.flight); if (po) b.rows = applyPlayoffs(b.rows, po); }
+  return boards;
 }
 
 export class TourEngine {
   gr: GR; storage: DurableObjectStorage; sql: SqlStorage; store: RegStore;
+  pending: { at: number; actor: string | null; action: string; detail: string }[] = [];
   constructor(gr: GR) {
     this.gr = gr; this.storage = gr.ctx.storage; this.sql = (this.storage as any).sql;
     this.store = new RegStore(this.storage); this.store.init(); auditInit(this.sql);
   }
-  async load(): Promise<Tour | null> { return (await this.storage.get<Tour>("tour")) || null; }
-  async save(t: Tour) { t.rev = (t.rev || 0) + 1; await this.storage.put("tour", t); }
+  audit(actor: string, action: string, detail: any) {
+    this.pending.push({ at: Date.now(), actor: actor || null, action, detail: JSON.stringify(detail ?? null).slice(0, 2000) });
+  }
+  async load(): Promise<Tour | null> { const t = await this.storage.get<Tour>("tour"); return t ? normalize(t) : null; }
+  // Audit rows + the record in ONE synchronous block (no await between them) -> one implicit SQLite transaction.
+  async save(t: Tour) {
+    t.rev = (t.rev || 0) + 1;
+    if (isPreStart(t.status)) roundsFromCfg(t);
+    for (const a of this.pending.splice(0)) this.sql.exec("INSERT INTO tour_audit (at, actor, action, detail) VALUES (?1,?2,?3,?4)", a.at, a.actor, a.action, a.detail);
+    await this.storage.put("tour", t);
+  }
 
-  // Mirror config/lifecycle/handicaps into the everyday round state so the Round screen (scorecard, live net,
-  // course) shows exactly what the tournament computes. Handicaps follow the frozen basis once started.
+  // Mirror config/lifecycle/handicaps into the everyday round state (round 1) so the Round screen shows exactly
+  // what the tournament computes. Handicaps follow the frozen basis once started.
   async syncState(t: Tour) {
+    const r1 = t.rounds[0];
     const res = await this.gr.mutateState((state: any) => {
       state.tournament = true; state.tourStatus = t.status; state.regManaged = true; state.teamMode = null;
-      state.name = t.cfg.name || state.name;
+      state.name = (t.cfg.name || state.name) + (multi(t) ? " · Round 1" : "");
+      state.tourName = t.cfg.name; state.tourRound = 1; state.tourRounds = t.rounds.length; state.tourRoundStatus = r1?.status;
       const course = toStateCourse(t.frozen?.course || t.cfg.course);
       if (course) state.course = course;
       if (t.cfg.course) { state.courseName = t.cfg.course.name; state.teeName = t.cfg.course.teeName; }
@@ -141,7 +227,6 @@ export class TourEngine {
     return res?.state;
   }
 
-  // Add the scoring player for an entry (idempotent). group null until pairings are drawn.
   async addPlayer(t: Tour, e: TourEntry) {
     await this.gr.mutateState((state: any) => {
       state.players = state.players || [];
@@ -167,7 +252,6 @@ export class TourEngine {
   entryByGid(t: Tour, gid: string) { return Object.values(t.entries).find((e) => e.gid === gid) || null; }
   entryByAccount(t: Tour, accountId: string) { return Object.values(t.entries).find((e) => e.accountId === accountId && !(e.status === "wd" && isPreStart(t.status))) || null; }
 
-  // Promote waitlisted entries into freed places (strict FIFO, reusing RegStore's promotion rules).
   async promoteWaitlist(t: Tour, actor: string) {
     for (let i = 0; i < 20; i++) {
       const pr = this.store.promoteNext({ actor });
@@ -177,12 +261,11 @@ export class TourEngine {
       e.wait = false;
       if (e.accountId) this.store.claimSlot(gid, e.accountId, "invite", false, Date.now());
       await this.addPlayer(t, e);
-      audit(this.sql, actor, "promoted", { pid: e.pid, name: e.name });
+      this.audit(actor, "promoted", { pid: e.pid, name: e.name });
     }
   }
 
-  // Register one golfer through RegStore (capacity/waitlist/idempotency) and create the tournament entry.
-  async register(t: Tour, o: { name: string; hcpIndex: number | null; accountId: string | null; kind: TourEntry["kind"]; opKey: string; guestToken?: string; actor: string }): Promise<{ ok: true; entry: TourEntry; replay: boolean } | { ok: false; error: string }> {
+  async register(t: Tour, o: { name: string; hcpIndex: number | null; hcpSource: HcpSource; accountId: string | null; kind: TourEntry["kind"]; opKey: string; guestToken?: string; actor: string }): Promise<{ ok: true; entry: TourEntry; replay: boolean } | { ok: false; error: string }> {
     if (Object.keys(t.entries).length >= MAX_ENTRIES) return { ok: false, error: "field-full" };
     const name = cleanName(o.name); if (name.length < 2) return { ok: false, error: "bad-name" };
     const hashes = { idemKeyHash: await sha256Hex("tour:idem:" + o.opKey), payloadHash: await sha256Hex("tour:pl:" + o.opKey), mgmtHash: await sha256Hex("tour:mg:" + o.opKey) };
@@ -190,7 +273,7 @@ export class TourEngine {
     if (!r.ok) return { ok: false, error: r.error === "capacity" ? "full" : r.error };
     const existing = this.entryByGid(t, r.golferId);
     if (existing) return { ok: true, entry: existing, replay: true };
-    const e: TourEntry = { pid: rid("tp_"), gid: r.golferId, name, accountId: o.accountId, kind: o.kind, hcpIndex: o.hcpIndex, status: "active", penalties: [], checkedIn: false, wait: r.status !== "registered", createdAt: Date.now() };
+    const e: TourEntry = { pid: rid("tp_"), gid: r.golferId, name, accountId: o.accountId, kind: o.kind, hcpIndex: o.hcpIndex, hcpSource: o.hcpIndex == null ? "none" : o.hcpSource, status: "active", penalties: [], checkedIn: false, wait: r.status !== "registered", createdAt: Date.now(), cut: null };
     if (!e.wait && o.accountId) {
       const c = this.store.claimSlot(r.golferId, o.accountId, "invite", o.kind === "staff", Date.now());
       if (!c.ok) { this.store.cancelRegistration(r.regId); return { ok: false, error: c.error }; }
@@ -199,21 +282,16 @@ export class TourEngine {
     t.entries[e.pid] = e;
     if (t.frozen) { const h = playingHandicap(e.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp); t.frozen.players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
     if (!e.wait) await this.addPlayer(t, e);
-    audit(this.sql, o.actor, t.frozen ? "late-entry" : "registered", { pid: e.pid, name, kind: o.kind, wait: e.wait, hcpIndex: e.hcpIndex });
+    this.audit(o.actor, t.frozen ? "late-entry" : "registered", { pid: e.pid, name, kind: o.kind, wait: e.wait, hcpIndex: e.hcpIndex, hcpSource: e.hcpSource });
     return { ok: true, entry: e, replay: false };
   }
 
-  // Draw / redraw groups from the active field (pre-start). Order: registration or handicap (low to high).
   async drawGroups(t: Tour, order: "registration" | "handicap") {
     const active = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
     if (order === "handicap") active.sort((a, b) => (hcpFor(t, a).playingHcp - hcpFor(t, b).playingHcp) || a.createdAt - b.createdAt);
     else active.sort((a, b) => a.createdAt - b.createdAt);
-    const size = t.cfg.groupSize;
-    const n = Math.ceil(active.length / size);
-    // Balance: groups differ by at most one (no lonely final single).
-    const base = Math.floor(active.length / Math.max(1, n)), extra = active.length % Math.max(1, n);
-    const assign: Record<string, string> = {}; let k = 0;
-    for (let g = 1; g <= n; g++) { const cnt = base + (g <= extra ? 1 : 0); for (let j = 0; j < cnt; j++) assign[active[k++].pid] = String(g); }
+    const assign = balancedGroups(active.map((e) => e.pid), t.cfg.groupSize);
+    const n = Object.values(assign).reduce((m, g) => Math.max(m, Number(g)), 0);
     t.teeTimes = {};
     for (let g = 1; g <= n; g++) t.teeTimes[String(g)] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, g);
     await this.gr.mutateState((state: any) => {
@@ -222,7 +300,6 @@ export class TourEngine {
     });
     return n;
   }
-  // Any active, unplaced golfer gets a seat at start (so every golfer can score).
   async placeUngrouped(t: Tour) {
     await this.gr.mutateState((state: any) => {
       const counts: Record<string, number> = {}; let maxG = 0;
@@ -246,109 +323,340 @@ export class TourEngine {
       const h = playingHandicap(e.hcpIndex, c.course, c.allowance, c.maxHcp);
       players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(c.flights, h.playingHcp) };
     }
+    const method = courseHandicapWHS(0, c.course).method === "index" ? "index" : "whs";
     t.frozen = {
       at: Date.now(), by: actor, course: c.course ? JSON.parse(JSON.stringify(c.course)) : null, format: c.format, allowance: c.allowance, maxHcp: c.maxHcp,
-      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method: c.course?.rating != null && c.course?.slope != null && c.course.holeNums.length === 18 ? "whs" : "index", players,
+      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method, players,
+      rounds: c.rounds, cut: c.cut ? { ...c.cut } : null, laterCourses: c.laterRounds.map((r) => (r.course ? JSON.parse(JSON.stringify(r.course)) : null)),
     };
   }
 
-  async officialize(t: Tour, actor: string, reason?: string) {
-    const state = await this.storage.get<any>("state");
-    const version = (t.official?.version || 0) + 1;
-    t.official = { version, at: Date.now(), by: actor, reason, boards: boardsOf(t, state, true) };
+  // ---------------------------------------------------------------- rounds (children)
+  childStub(r: TourRound) { return this.gr.env.GOLF_ROUND.get(this.gr.env.GOLF_ROUND.idFromName(r.code)); }
+  async childCall(r: TourRound, seg: string, body: any): Promise<any> {
+    try {
+      const res = await this.childStub(r).fetch("https://do/tour/child/" + seg, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const d: any = await res.json().catch(() => ({}));
+      return res.ok ? d : { ok: false, error: d.error || "child-" + res.status };
+    } catch { return { ok: false, error: "child-unreachable" }; }
+  }
+  // What a child's gate + Round screen need. `status` may override the round's status (closing before the
+  // parent commits the change).
+  projection(t: Tour, r: TourRound, status?: RoundStatus) {
+    const entries: Record<string, { ok: boolean; why?: string; checkedIn: boolean }> = {};
+    const players: any[] = []; const owners: Record<string, string> = {};
+    for (const e of Object.values(t.entries)) {
+      if (!r.groups || !(e.pid in r.groups)) continue;
+      const why = e.wait ? "not-entered" : e.status !== "active" ? `entry-${e.status}` : e.cut && e.cut.made === false ? "missed-cut" : undefined;
+      entries[e.pid] = { ok: !why, ...(why ? { why } : {}), checkedIn: !!e.checkedIn };
+      const h = roundHcp(t, r, e);
+      players.push({ id: e.pid, gid: e.gid, name: e.name.slice(0, 24), hcp: h.playingHcp, hcpSet: e.hcpIndex != null, group: r.groups[e.pid] });
+      if (e.accountId) owners[e.accountId] = e.gid;
+    }
+    return { parent: t.code, n: r.n, rounds: t.rounds.length, name: t.cfg.name, status: status || r.status, tourStatus: t.status,
+      holes: roundHoleNums(r, t), course: toStateCourse(r.course), courseName: r.course?.name || "", teeName: r.course?.teeName || null,
+      format: t.frozen?.format || t.cfg.format, checkin: t.cfg.checkin, entries, players, owners, teeTimes: r.teeTimes || {} };
+  }
+  // Push a projection (monotonic seq: survives a lost save). Returns the child's cards as of the applied seq.
+  async project(t: Tour, r: TourRound, status?: RoundStatus): Promise<{ ok: boolean; scores?: any; error?: string }> {
+    if (r.n === 1) return { ok: true };
+    const seq = Math.max(r.seq + 1, Date.now());
+    r.seq = seq;
+    const d = await this.childCall(r, "project", { seq, p: this.projection(t, r, status) });
+    if (d.ok) { r.ack = Math.max(r.ack, seq); r.lastErr = null; return { ok: true, scores: d.scores || {} }; }
+    r.lastErr = d.error || "failed";
+    return { ok: false, error: r.lastErr || "failed" };
+  }
+  async ensureProjections(t: Tour) {
+    for (const r of t.rounds) if (r.n > 1 && r.status !== "scheduled" && r.ack < r.seq) await this.project(t, r);
+  }
+  async roundScores(t: Tour, r: TourRound, ownState?: any): Promise<Record<string, Record<string, number>> | null> {
+    if (r.n === 1) return (ownState || (await this.storage.get<any>("state")))?.scores || {};
+    if (r.status === "scheduled") return {};
+    const d = await this.childCall(r, "scores", {});
+    return d.ok ? (d.scores || {}) : null;
+  }
+  async allScores(t: Tour, ownState?: any): Promise<Record<number, Record<string, Record<string, number>>>> {
+    const out: Record<number, any> = {};
+    for (const r of t.rounds) out[r.n] = (await this.roundScores(t, r, ownState)) || {};
+    return out;
+  }
+  aggInput(t: Tour, scores: Record<number, any>, upTo?: number): AggRoundInput[] {
+    return t.rounds.filter((r) => r.status !== "scheduled" && (upTo == null || r.n <= upTo)).map((r) => {
+      const c = r.course || (r.n === 1 ? (t.frozen?.course || t.cfg.course) : null);
+      const hcp: Record<string, number> = {}, penalty: Record<string, number> = {};
+      for (const e of Object.values(t.entries)) { if (e.wait) continue; hcp[e.pid] = roundHcp(t, r, e).playingHcp; penalty[e.pid] = penaltyIn(e, r.n); }
+      return { n: r.n, status: r.status, holes: boardHoles(c).slice(0, r.count || undefined), scores: scores[r.n] || {}, hcp, penalty };
+    });
+  }
+  aggEntries(t: Tour, groupOf: Record<string, string | null>) {
+    return Object.values(t.entries).filter((e) => !e.wait).map((e) => { const h = hcpFor(t, e); return { pid: e.pid, name: e.name, status: e.status, flight: h.flight, missedCut: !!(e.cut && e.cut.made === false), group: groupOf[e.pid] ?? null, playingHcp: h.playingHcp }; });
+  }
+  aggBoards(t: Tour, scores: Record<number, any>, groupOf: Record<string, string | null>, breakTies: boolean, upTo?: number): AggBoard[] {
+    const src = t.frozen || t.cfg;
+    const boards = computeAggregateBoards({ rounds: this.aggInput(t, scores, upTo), entries: this.aggEntries(t, groupOf), format: src.format, flights: src.flights, tieBreak: src.tieBreak, breakTies });
+    if (breakTies) for (const b of boards) { const po = t.playoffs.find((p) => p.competition === b.competition && (p.flight ?? null) === b.flight); if (po) b.rows = applyPlayoffs(b.rows, po); }
+    return boards;
+  }
+  // Field-wide board on the cut competition through round `upTo` (no card-off: ties at the line make it).
+  cutBoard(t: Tour, scores: Record<number, any>, upTo: number, comp: "gross" | "net"): AggBoard {
+    return computeAggregateBoard({ rounds: this.aggInput(t, scores, upTo), entries: this.aggEntries(t, {}), competition: comp, breakTies: false });
   }
 
-  // Unsettled = an ACTIVE golfer whose authoritative card is not complete. Scores still queued on a device
-  // (B1 outbox, not yet acknowledged) are not in the authoritative state, so they surface here as missing holes.
-  async unsettled(t: Tour): Promise<{ pid: string; name: string; missing: number[] }[]> {
-    const state = await this.storage.get<any>("state");
-    const nums = (t.frozen?.course || t.cfg.course)?.holeNums || [];
+  // Unsettled = an eligible golfer whose authoritative card for round r is not complete (counted holes).
+  unsettledIn(t: Tour, r: TourRound, scores: Record<string, Record<string, number>>): { pid: string; name: string; missing: number[] }[] {
+    const nums = roundHoleNums(r, t);
     const out: { pid: string; name: string; missing: number[] }[] = [];
     for (const e of Object.values(t.entries)) {
-      if (e.wait || e.status !== "active") continue;
-      const sc = state?.scores?.[e.pid] || {};
+      if (!isEligible(e)) continue;
+      if (r.n > 1 && !(r.groups && e.pid in r.groups)) continue;
+      const sc = scores?.[e.pid] || {};
       const missing = nums.filter((n) => !(Number(sc[n]) >= 1));
       if (missing.length) out.push({ pid: e.pid, name: e.name, missing });
     }
     return out;
   }
+  async unsettled(t: Tour): Promise<{ pid: string; name: string; missing: number[] }[]> {
+    const r = curRound(t); const sc = await this.roundScores(t, r);
+    return this.unsettledIn(t, r, sc || {});
+  }
 
-  // One history record per account-owned golfer (official result). The Worker writes it to the golfer's own
-  // UserProfile; identity env:code:participant matches the Round screen's local record, so it appears ONCE.
+  async officialize(t: Tour, actor: string, kind: string, reason?: string) {
+    const state = await this.storage.get<any>("state");
+    const version = (t.official?.version || 0) + 1;
+    const rule = t.shortRule.length ? t.shortRule.join(" ") : null;
+    if (multi(t)) {
+      const scores = await this.allScores(t, state);
+      t.official = { version, at: Date.now(), by: actor, reason, boards: [], agg: this.aggBoards(t, scores, await this.groupMap(t, state), true), rule };
+    } else t.official = { version, at: Date.now(), by: actor, reason, boards: boardsOf(t, state, true), agg: null, rule };
+    t.officialLog.push({ version, at: t.official.at, by: actor, kind, reason: reason || null });
+  }
+
+  // Settle the CURRENT round for completion/finalization: read its authoritative cards and close it atomically
+  // (round 1: we hold this object's write lock; a child: the closing projection returns the final cards from
+  // inside the child's lock). Refuses (without closing) while cards are open, unless NC is requested.
+  async settleCurrent(t: Tour, actor: string, nc: boolean, closeAs: RoundStatus): Promise<{ ok: true } | { ok: false; res: Response }> {
+    const r = curRound(t);
+    if (r.status !== "live" && r.status !== "suspended") return { ok: true };
+    let scores = await this.roundScores(t, r);
+    if (scores == null) return { ok: false, res: J({ ok: false, error: "round-unreachable", round: r.n }, 503) };
+    let open = this.unsettledIn(t, r, scores);
+    if (open.length && !nc) return { ok: false, res: J({ ok: false, error: "unsettled", round: r.n, unsettled: open }, 409) };
+    if (r.n > 1) {
+      const p = await this.project(t, r, closeAs);
+      if (!p.ok) { await this.save(t); return { ok: false, res: J({ ok: false, error: "round-unreachable", round: r.n }, 503) }; }
+      scores = p.scores || {};
+      open = this.unsettledIn(t, r, scores);
+      if (open.length && !nc) { await this.project(t, r); await this.save(t); return { ok: false, res: J({ ok: false, error: "unsettled", round: r.n, unsettled: open }, 409) }; }
+    }
+    for (const u of open) { const e = t.entries[u.pid]; e.status = "nc"; e.reason = `Incomplete card at the close of round ${r.n}`; this.audit(actor, "no-card", { pid: u.pid, name: u.name, missing: u.missing, round: r.n }); }
+    r.status = closeAs; r.completedAt = Date.now(); r.suspended = null;
+    return { ok: true };
+  }
+
+  async groupMap(t: Tour, state?: any): Promise<Record<string, string | null>> {
+    const r = curRound(t);
+    if (r.n > 1 && r.groups) return { ...r.groups };
+    const st = state || (await this.storage.get<any>("state"));
+    const out: Record<string, string | null> = {};
+    for (const p of st?.players || []) out[p.id] = p.group != null ? String(p.group) : null;
+    return out;
+  }
+
+  // One history record per account-owned golfer per PLAYED round (official result). The Worker writes each to the
+  // golfer's own UserProfile; identity env:<round code>:participant matches the Round screen's copy, so a round
+  // appears ONCE, labelled with the tournament name and "Round n of N".
   async historyRecords(t: Tour): Promise<{ accountId: string; record: any }[]> {
     if (!t.official) return [];
-    const state = await this.storage.get<any>("state");
-    const course = toStateCourse(t.frozen?.course || t.cfg.course) || [];
+    const own = await this.storage.get<any>("state");
     const out: { accountId: string; record: any }[] = [];
-    for (const e of Object.values(t.entries)) {
-      if (!e.accountId || e.wait) continue;
-      const me = (state?.players || []).find((p: any) => p.id === e.pid);
-      const grp = me?.group != null ? String(me.group) : null;
-      const players = (state?.players || []).filter((p: any) => p.id === e.pid || (grp && String(p.group ?? "") === grp)).map((p: any) => ({ id: p.id, name: p.name, hcp: p.hcp, hcpSet: p.hcpSet, group: p.group }));
-      const scores: any = {}, stats: any = {};
-      for (const p of players) { if (state?.scores?.[p.id]) scores[p.id] = state.scores[p.id]; }
-      if (state?.stats?.[e.pid]) stats[e.pid] = state.stats[e.pid];
-      const rows = t.official.boards.flatMap((b) => b.rows.filter((r) => r.pid === e.pid).map((r) => ({ competition: b.competition, flight: b.flight, pos: r.posLabel, toPar: r.toPar, gross: r.gross, net: r.net })));
-      out.push({ accountId: e.accountId, record: {
-        code: t.code, me: e.pid, participant: e.gid, source: "tournament", env: t.env === "test" ? "test" : "prod", eventId: t.code,
-        rev: t.official.at, lifecycle: t.status === "corrected" ? "corrected" : "finalized", authoritative: true,
-        name: t.cfg.name, courseName: t.cfg.course?.name || "", teeName: t.cfg.course?.teeName || null, course, players, scores, stats,
-        formats: state?.formats, handicapMode: state?.handicapMode, teamMode: null, outing: true,
-        playedAt: t.startedAt || t.cfg.startsAt || undefined, endedAt: t.official.at, savedAt: t.official.at,
-        entryStatus: e.status, tournament: { name: t.cfg.name, official: true, version: t.official.version, results: rows },
-        acct: e.accountId,
-      } });
+    const resultsFor = (pid: string) => multi(t)
+      ? (t.official!.agg || []).flatMap((b) => b.rows.filter((r) => r.pid === pid).map((r) => ({ competition: b.competition, flight: b.flight, pos: r.posLabel, toPar: r.toPar, strokes: r.strokes })))
+      : t.official!.boards.flatMap((b) => b.rows.filter((r) => r.pid === pid).map((r) => ({ competition: b.competition, flight: b.flight, pos: r.posLabel, toPar: r.toPar, gross: r.gross, net: r.net })));
+    for (const r of t.rounds) {
+      if (r.status === "scheduled") continue;
+      let st: any;
+      if (r.n === 1) st = own;
+      else { const d = await this.childCall(r, "state", {}); if (!d.ok) continue; st = d.state; }
+      const course = toStateCourse(r.course || (r.n === 1 ? (t.frozen?.course || t.cfg.course) : null)) || [];
+      for (const e of Object.values(t.entries)) {
+        if (!e.accountId || e.wait) continue;
+        const me = (st?.players || []).find((p: any) => p.id === e.pid); if (!me) continue;
+        if (r.n > 1 && !Object.keys(st?.scores?.[e.pid] || {}).length) continue; // no card in this round (e.g. missed the cut)
+        const grp = me?.group != null ? String(me.group) : null;
+        const players = (st?.players || []).filter((p: any) => p.id === e.pid || (grp && String(p.group ?? "") === grp)).map((p: any) => ({ id: p.id, name: p.name, hcp: p.hcp, hcpSet: p.hcpSet, group: p.group }));
+        const scores: any = {}, stats: any = {};
+        for (const p of players) { if (st?.scores?.[p.id]) scores[p.id] = st.scores[p.id]; }
+        if (st?.stats?.[e.pid]) stats[e.pid] = st.stats[e.pid];
+        out.push({ accountId: e.accountId, record: {
+          code: r.code, me: e.pid, participant: e.gid, source: "tournament", env: t.env === "test" ? "test" : "prod", eventId: t.code,
+          rev: t.official.at, lifecycle: t.status === "corrected" ? "corrected" : "finalized", authoritative: true,
+          name: t.cfg.name + (multi(t) ? ` · Round ${r.n}` : ""), courseName: r.course?.name || t.cfg.course?.name || "", teeName: r.course?.teeName || t.cfg.course?.teeName || null, course, players, scores, stats,
+          formats: st?.formats, handicapMode: st?.handicapMode, teamMode: null, outing: true,
+          playedAt: r.startedAt || r.startsAt || undefined, endedAt: r.completedAt || t.official.at, savedAt: t.official.at,
+          entryStatus: e.status,
+          tournament: { name: t.cfg.name, code: t.code, round: r.n, rounds: t.rounds.length, official: true, version: t.official.version, results: resultsFor(e.pid), roundCancelled: r.status === "cancelled" },
+          acct: e.accountId,
+        } });
+      }
     }
     return out;
   }
 
   // ---------------------------------------------------------------- views
-  publicEntry(t: Tour, e: TourEntry, state: any) {
-    const p = (state?.players || []).find((x: any) => x.id === e.pid);
-    const h = hcpFor(t, e);
-    return { pid: e.pid, name: e.name, kind: e.kind, status: e.status, reason: e.status !== "active" ? (e.reason || null) : null, wait: e.wait, checkedIn: e.checkedIn, hcpIndex: e.hcpIndex, courseHcp: h.courseHcp, playingHcp: h.playingHcp, flight: h.flight, group: p?.group != null ? String(p.group) : null, penalties: e.penalties.map((x) => ({ id: x.id, strokes: x.strokes, hole: x.hole, reason: x.reason, at: x.at })) };
+  publicEntry(t: Tour, e: TourEntry, groupOf: Record<string, string | null>) {
+    const h = hcpFor(t, e); const r = curRound(t); const rh = roundHcp(t, r, e);
+    return { pid: e.pid, name: e.name, kind: e.kind, status: e.status, reason: e.status !== "active" ? (e.reason || null) : null, wait: e.wait, checkedIn: e.checkedIn,
+      hcpIndex: e.hcpIndex, hcpSource: e.hcpSource || "self", courseHcp: rh.courseHcp, playingHcp: rh.playingHcp, flight: h.flight, group: groupOf[e.pid] ?? null,
+      cut: e.cut || null, penalties: e.penalties.map((x) => ({ id: x.id, strokes: x.strokes, hole: x.hole, reason: x.reason, at: x.at, round: x.round || 1 })) };
   }
   async view(t: Tour, o: { me?: TourEntry | null; staff?: boolean }) {
     const state = await this.storage.get<any>("state");
+    const r = curRound(t);
+    const groupOf = await this.groupMap(t, state);
+    const teeTimes = r.n > 1 ? (r.teeTimes || {}) : t.teeTimes;
     const entries = Object.values(t.entries).sort((a, b) => a.createdAt - b.createdAt);
-    const pubEntries = entries.map((e) => this.publicEntry(t, e, state));
+    const pubEntries = entries.map((e) => this.publicEntry(t, e, groupOf));
     const groups: Record<string, { group: string; teeTime: number | null; start: string | null; players: { pid: string; name: string; playingHcp: number; checkedIn: boolean }[] }> = {};
     for (const e of pubEntries) {
       if (!e.group || e.wait || e.status === "wd") continue;
-      const g = groups[e.group] || (groups[e.group] = { group: e.group, teeTime: t.teeTimes[e.group] ?? null, start: state?.groupStarts?.[e.group] || null, players: [] });
+      if (r.n > 1 && !isEligible(t.entries[e.pid])) continue;
+      const g = groups[e.group] || (groups[e.group] = { group: e.group, teeTime: teeTimes[e.group] ?? null, start: r.n === 1 ? (state?.groupStarts?.[e.group] || null) : String(r.course?.holeNums?.[0] || 1), players: [] });
       g.players.push({ pid: e.pid, name: e.name, playingHcp: e.playingHcp, checkedIn: e.checkedIn });
     }
+    const isMulti = multi(t);
+    const scores = isMulti ? await this.allScores(t, state) : { 1: state?.scores || {} };
     const live = boardsOf(t, state, false);
-    const counts = { entered: entries.filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status))).length, waitlist: entries.filter((e) => e.wait).length, checkedIn: entries.filter((e) => e.checkedIn).length };
+    let agg: AggBoard[] | null = null;
+    if (isMulti) {
+      agg = this.aggBoards(t, scores, groupOf, false);
+      // Position movement since the end of the previous round — only when every earlier round is closed.
+      const prev = t.rounds.filter((x) => x.n < r.n);
+      if (r.n > 1 && prev.every((x) => x.status === "complete" || x.status === "cancelled") && (r.status === "live" || r.status === "suspended")) {
+        for (const b of agg) for (const row of b.rows) {
+          const before = prev[prev.length - 1]?.posAfter?.[`${b.competition}|${b.flight ?? ""}|${row.pid}`];
+          row.move = before != null && row.pos != null ? before - row.pos : null;
+        }
+      }
+      // Cut line: actual once applied, projected while the cut round is in play.
+      const cut = t.frozen?.cut || t.cfg.cut;
+      if (cut) {
+        const applied = Object.values(t.entries).some((e) => e.cut && e.cut.after === cut.after);
+        const cutR = t.rounds[cut.after - 1];
+        if (applied || (cutR && cutR.status !== "scheduled")) {
+          const cb = this.cutBoard(t, scores, cut.after, cut.competition);
+          const res = applied ? { made: new Set(Object.values(t.entries).filter((e) => e.cut?.made).map((e) => e.pid)), line: null as number | null } : applyCut(cb, cut);
+          const line = applied ? Math.max(...cb.rows.filter((x) => res.made.has(x.pid)).map((x) => x.toPar), -999) : res.line;
+          for (const b of agg) if (b.competition === cut.competition && line != null && line > -999) b.cutLine = { after: cut.after, toPar: line, projected: !applied, made: res.made.size };
+        }
+      }
+    }
+    const counts = { entered: entries.filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status))).length, waitlist: entries.filter((e) => e.wait).length, checkedIn: entries.filter((e) => e.checkedIn && isEligible(e)).length };
+    const rounds = t.rounds.map((x) => ({ n: x.n, code: x.code, status: x.status, startsAt: x.startsAt, startedAt: x.startedAt, completedAt: x.completedAt,
+      course: x.course ? { name: x.course.name, teeName: x.course.teeName, holes: x.course.holeNums.length, par: (x.course.pars || []).reduce((a: number, b) => a + (Number(b) || 0), 0) } : null,
+      count: x.count, shortReason: x.shortReason || null, suspended: x.suspended, cancelled: x.cancelled || null, pending: x.n > 1 && x.status !== "scheduled" && x.ack < x.seq }));
+    const meEntry = o.me || null;
     const view: any = {
       ok: true, code: t.code, env: t.env, status: t.status, rev: t.rev, cfg: t.cfg, regOpen: this.regOpen(t),
-      frozen: t.frozen ? { at: t.frozen.at, method: t.frozen.method, allowance: t.frozen.allowance, maxHcp: t.frozen.maxHcp, format: t.frozen.format, tieBreak: t.frozen.tieBreak, flights: t.frozen.flights, course: t.frozen.course } : null,
+      frozen: t.frozen ? { at: t.frozen.at, method: t.frozen.method, allowance: t.frozen.allowance, maxHcp: t.frozen.maxHcp, format: t.frozen.format, tieBreak: t.frozen.tieBreak, flights: t.frozen.flights, course: t.frozen.course, rounds: t.frozen.rounds ?? t.rounds.length, cut: t.frozen.cut ?? null } : null,
       suspended: t.suspended, cancelled: t.cancelled, startedAt: t.startedAt,
+      rounds, cur: t.cur, multi: isMulti, agg, playoffs: t.playoffs, shortRule: t.shortRule, officialLog: t.officialLog,
+      cutRule: t.frozen?.cut ?? t.cfg.cut ?? null, cutText: (t.frozen?.cut ?? t.cfg.cut) ? cutText((t.frozen?.cut ?? t.cfg.cut)!) : null,
       counts, groups: Object.values(groups).sort((a, b) => Number(a.group) - Number(b.group)),
       boards: live, official: t.official,
-      field: pubEntries.filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status))).map((e) => ({ pid: e.pid, name: e.name, playingHcp: e.playingHcp, flight: e.flight, group: e.group, status: e.status })),
-      me: o.me ? { ...this.publicEntry(t, o.me, state), teeTime: (() => { const p = (state?.players || []).find((x: any) => x.id === o.me!.pid); return p?.group != null ? (t.teeTimes[String(p.group)] ?? null) : null; })(), scores: state?.scores?.[o.me.pid] || {} } : null,
+      hcpSources: (() => { const c: Record<string, number> = {}; for (const e of entries) if (!e.wait) c[e.hcpSource || "self"] = (c[e.hcpSource || "self"] || 0) + 1; return c; })(),
+      field: pubEntries.filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status))).map((e) => ({ pid: e.pid, name: e.name, playingHcp: e.playingHcp, flight: e.flight, group: e.group, status: e.status, cut: e.cut })),
+      me: meEntry ? { ...this.publicEntry(t, meEntry, groupOf), teeTime: groupOf[meEntry.pid] ? (teeTimes[String(groupOf[meEntry.pid])] ?? null) : null, scores: scores[r.n]?.[meEntry.pid] || {}, round: r.n, roundCode: r.code,
+        canScoreNow: r.status === "live" && isEligible(meEntry) && (r.n === 1 || !!(r.groups && meEntry.pid in r.groups)) } : null,
     };
     if (o.staff) {
       const own = new Map(this.store.listOwnership().map((x) => [x.golferId, x]));
-      view.roster = pubEntries.map((e) => ({ ...e, owner: own.get(t.entries[e.pid].gid)?.state || "open", thru: Object.keys(state?.scores?.[e.pid] || {}).length }));
+      view.roster = pubEntries.map((e) => ({ ...e, owner: own.get(t.entries[e.pid].gid)?.state || "open", thru: Object.keys(scores[r.n]?.[e.pid] || {}).length }));
       view.audit = auditList(this.sql, 200);
-      view.unsettled = isOfficial(t.status) || isPreStart(t.status) ? [] : await this.unsettled(t);
+      view.unsettled = isOfficial(t.status) || isPreStart(t.status) || !(r.status === "live" || r.status === "suspended") ? [] : this.unsettledIn(t, r, scores[r.n] || {});
+      // Playoff candidates on each board (tied for first on score, complete cards).
+      const src = isMulti ? (t.official?.agg || agg || []) : (t.official?.boards || live);
+      view.playoffCandidates = (src as any[]).map((b) => ({ competition: b.competition, flight: b.flight, pids: playoffCandidates(b.rows) })).filter((x) => x.pids.length > 1);
     }
     return view;
   }
 }
 
+// Groups that differ by at most one golfer (no lonely final single).
+function balancedGroups(pids: string[], size: number): Record<string, string> {
+  const n = Math.ceil(pids.length / Math.max(1, size));
+  const base = Math.floor(pids.length / Math.max(1, n)), extra = pids.length % Math.max(1, n);
+  const assign: Record<string, string> = {}; let k = 0;
+  for (let g = 1; g <= n; g++) { const cnt = base + (g <= extra ? 1 : 0); for (let j = 0; j < cnt; j++) assign[pids[k++]] = String(g); }
+  return assign;
+}
+
+// ---------------------------------------------------------------- CHILD round object (/tour/child/*)
+// Reached only from the parent tournament's object (the Worker never routes here). The child keeps that round's
+// authoritative cards + the projection its gate reads.
+async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
+  const storage: DurableObjectStorage = gr.ctx.storage;
+  if (seg === "scores") { const st: any = await storage.get("state"); return J({ ok: true, scores: st?.scores || {} }); }
+  if (seg === "state") { const st: any = await storage.get("state"); return J({ ok: true, state: st ? { players: st.players, scores: st.scores, stats: st.stats, formats: st.formats, handicapMode: st.handicapMode } : null }); }
+  if (seg === "__fail" && (gr.env as any).TEST_MODE === "1") { await storage.put("__tourFailProject", !!b.on); return J({ ok: true }); }
+  if (seg === "project") {
+    if ((gr.env as any).TEST_MODE === "1" && (await storage.get("__tourFailProject"))) return J({ ok: false, error: "injected" }, 503);
+    const p = b.p || {}; const seq = Number(b.seq) || 0;
+    return gr.withWriteLock(async () => {
+      const st: any = await storage.get("state");
+      if (!st || st.tourParent !== p.parent) return J({ ok: false, error: "not-a-child" }, 409);
+      const cur: any = await storage.get("tourChild");
+      if (cur && cur.seq >= seq) return J({ ok: true, seq: cur.seq, dup: true, scores: st.scores || {} }); // idempotent / stale
+      await storage.put("tourChild", { seq, parent: p.parent, n: p.n, status: p.status, holes: p.holes, checkin: p.checkin, entries: p.entries, owners: p.owners });
+      const res = await gr.mutateState((s: any) => {
+        s.tournament = true; s.outing = true; s.regManaged = true; s.teamMode = null;
+        s.tourStatus = p.tourStatus; s.tourRoundStatus = p.status; s.tourName = p.name; s.tourRound = p.n; s.tourRounds = p.rounds;
+        s.name = `${p.name} · Round ${p.n}`;
+        if (p.course) s.course = p.course; s.courseName = p.courseName; s.teeName = p.teeName;
+        s.formats = { net: p.format !== "gross", gross: p.format !== "net", stableford: false, chicago: false, skins: false };
+        s.handicapMode = p.format === "gross" ? "gross" : "perHole";
+        s.players = s.players || [];
+        for (const q of p.players || []) {
+          const ex = s.players.find((x: any) => x.id === q.id);
+          if (ex) Object.assign(ex, q); else s.players.push({ ...q });
+        }
+        s.groupTimes = { ...(p.teeTimes || {}) };
+      });
+      if (res) gr.broadcast({ type: "state", state: res.state });
+      return J({ ok: true, seq, scores: res?.state?.scores || {} });
+    });
+  }
+  if (seg === "play") {
+    const c: any = await storage.get("tourChild"); const pid = String(b.pid || "");
+    if (!c || !c.entries?.[pid]) return J({ ok: false, error: "not-entered" }, 403);
+    let sk = await storage.get<string>("sk:" + pid);
+    if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await storage.put("sk:" + pid, sk); }
+    return J({ ok: true, sk });
+  }
+  if (seg === "correct") {
+    const pid = String(b.pid || ""), hole = Number(b.hole), strokes = b.strokes == null ? null : Number(b.strokes);
+    return gr.withWriteLock(async () => {
+      const prev = (await storage.get<any>("state"))?.scores?.[pid]?.[hole] ?? null;
+      const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; }, true);
+      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
+      gr.broadcast({ type: "state", state: s1 });
+      return J({ ok: true, prev });
+    });
+  }
+  return J({ ok: false, error: "bad-request" }, 400);
+}
+
 // ---------------------------------------------------------------- dispatcher (from GolfRound.fetch for /tour/*)
 export async function handleTour(gr: GR, seg: string, request: Request): Promise<Response> {
   const state = await gr.ctx.storage.get("state");
+  const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
+  if (seg.startsWith("child/")) return handleChild(gr, seg.slice(6), b);
   if (!state) return J({ ok: false, error: "not-found" }, 404);
   if (state.retired) return J({ ok: false, error: "retired" }, 410);
   const eng = new TourEngine(gr);
-  const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
   const selfOrgId = String(state.orgId || ""), selfEnv = String(state.env || "prod");
 
-  // Live staff authorization at THIS boundary (mirrors the outing requireStaff, but for type "tournament").
+  // Live staff authorization at THIS boundary. Runs BEFORE the write lock (it awaits another object).
   const requireStaff = async (action: OrgAction): Promise<Response | null> => {
     if (!selfOrgId || String(b?.orgId || "") !== selfOrgId) return J({ ok: false, error: "ownership" }, 403);
     const actorId = String(b?.actorId || ""); if (!actorId) return J({ ok: false, error: "no-actor" }, 401);
@@ -363,25 +671,23 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     if (!(view.events || []).some((e: any) => String(e.code).toUpperCase() === code && e.type === "tournament")) return J({ ok: false, error: "not-in-index" }, 403);
     return null;
   };
+  const locked = (fn: () => Promise<Response>): Promise<Response> => gr.withWriteLock(fn);
 
-  // ---- create the record (once) ----
   if (seg === "create" && request.method === "POST") {
     const deny = await requireStaff("manageEvents"); if (deny) return deny;
-    const existing = await eng.load();
-    if (existing) return J({ ok: true, already: true, status: existing.status });
-    const cfg = cleanConfig(b.cfg || {}, DEFAULT_CONFIG);
-    const t: Tour = { v: 1, code: String(state.code || "").toUpperCase(), orgId: selfOrgId, env: selfEnv, status: "draft", cfg, createdAt: Date.now(), createdBy: String(b.actorId), rev: 0, entries: {}, teeTimes: {}, frozen: null, suspended: null, official: null, cancelled: null, startedAt: null };
-    eng.store.setConfig({ mode: "individual", capacity: cfg.capacity, waitlist: cfg.waitlist } as any);
-    audit(eng.sql, String(b.actorId), "created", { name: cfg.name });
-    await eng.save(t); await eng.syncState(t);
-    return J({ ok: true, status: t.status });
+    return locked(async () => {
+      const existing = await eng.load();
+      if (existing) return J({ ok: true, already: true, status: existing.status });
+      const cfg = cleanConfig(b.cfg || {}, DEFAULT_CONFIG);
+      const t: Tour = normalize({ v: 2, code: String(state.code || "").toUpperCase(), orgId: selfOrgId, env: selfEnv, status: "draft", cfg, createdAt: Date.now(), createdBy: String(b.actorId), rev: 0, entries: {}, teeTimes: {}, frozen: null, suspended: null, official: null, cancelled: null, startedAt: null } as any);
+      eng.store.setConfig({ mode: "individual", capacity: cfg.capacity, waitlist: cfg.waitlist } as any);
+      eng.audit(String(b.actorId), "created", { name: cfg.name, rounds: cfg.rounds });
+      await eng.save(t); await eng.syncState(t);
+      return J({ ok: true, status: t.status });
+    });
   }
 
-  const t = await eng.load();
-  if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
-
-  // Resolve the viewer's OWN entry: an account (Worker-verified id) or a guest pass (hashed token check).
-  const resolveMe = async (): Promise<TourEntry | null> => {
+  const resolveMe = async (t: Tour): Promise<TourEntry | null> => {
     const acct = String(b.accountId || "");
     if (acct) return eng.entryByAccount(t, acct);
     const gpid = String(b.guestPid || ""), tok = String(b.guestToken || "");
@@ -390,269 +696,483 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
   };
 
   if (seg === "view") {
-    const me = await resolveMe();
-    return J(await eng.view(t, { me, staff: !!b.staff }));
+    const t = await eng.load();
+    if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+    return J(await eng.view(t, { me: await resolveMe(t), staff: !!b.staff }));
+  }
+  if (seg === "history" && request.method === "POST") {
+    const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+    return J({ ok: true, records: await eng.historyRecords(t) });
   }
 
-  // Official records for the Worker to write into each owner's personal history.
-  if (seg === "history" && request.method === "POST") return J({ ok: true, records: await eng.historyRecords(t) });
-
-  // ---- golfer self-service ----
-  if (seg === "register" && request.method === "POST") {
-    const acct = String(b.accountId || "");
-    const guestToken = String(b.guestToken || "");
-    if (!acct && !(guestToken.length >= 32 && guestToken.length <= 128)) return J({ ok: false, error: "identity-required" }, 401);
-    if (!acct && !t.cfg.guests) return J({ ok: false, error: "account-required" }, 403);
-    if (acct) { const mine = eng.entryByAccount(t, acct); if (mine) return J({ ok: true, already: true, pid: mine.pid, wait: mine.wait }); }
-    if (!eng.regOpen(t)) return J({ ok: false, error: t.status === "registration" ? "registration-closed" : `tournament-${t.status}` }, 409);
-    const opKey = acct ? "acct:" + acct : "guest:" + String(b.opId || guestToken).slice(0, 80);
-    const r = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), accountId: acct || null, kind: acct ? "account" : "guest", opKey, guestToken: acct ? undefined : guestToken, actor: acct || "guest" });
-    if (!r.ok) return J({ ok: false, error: r.error }, r.error === "full" ? 409 : 400);
+  // Finish a mutation: project the live child round (entries/check-in/handicaps may have changed), save, mirror.
+  const finish = async (t: Tour, extra: any = {}) => {
+    const r = curRound(t);
+    if (r.n > 1 && r.status !== "scheduled") await eng.project(t, r);
     await eng.save(t); await eng.syncState(t);
-    return J({ ok: true, pid: r.entry.pid, wait: r.entry.wait, replay: r.replay });
+    return J({ ok: true, status: t.status, rev: t.rev, ...extra });
+  };
+
+  if (seg === "register" && request.method === "POST") {
+    return locked(async () => {
+      const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+      const acct = String(b.accountId || "");
+      const guestToken = String(b.guestToken || "");
+      if (!acct && !(guestToken.length >= 32 && guestToken.length <= 128)) return J({ ok: false, error: "identity-required" }, 401);
+      if (!acct && !t.cfg.guests) return J({ ok: false, error: "account-required" }, 403);
+      if (acct) { const mine = eng.entryByAccount(t, acct); if (mine) return J({ ok: true, already: true, pid: mine.pid, wait: mine.wait }); }
+      if (!eng.regOpen(t)) return J({ ok: false, error: t.status === "registration" ? "registration-closed" : `tournament-${t.status}` }, 409);
+      const opKey = acct ? "acct:" + acct : "guest:" + String(b.opId || guestToken).slice(0, 80);
+      const src: HcpSource = acct && b.hcpSource === "gs2" ? "gs2" : "self";
+      const r = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), hcpSource: src, accountId: acct || null, kind: acct ? "account" : "guest", opKey, guestToken: acct ? undefined : guestToken, actor: acct || "guest" });
+      if (!r.ok) return J({ ok: false, error: r.error }, r.error === "full" ? 409 : 400);
+      await eng.save(t); await eng.syncState(t);
+      return J({ ok: true, pid: r.entry.pid, wait: r.entry.wait, replay: r.replay });
+    });
   }
 
   if (seg === "play" && request.method === "POST") {
-    const me = await resolveMe();
-    if (!me) return J({ ok: false, error: "not-entered" }, 403);
-    if (me.wait) return J({ ok: false, error: "waitlisted" }, 409);
-    if (t.status === "cancelled" || t.status === "draft") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-    // A guest's pass binds to the device that registered; an account may resume from any of its devices.
-    const sk = await eng.mintSk(me.pid);
-    return J({ ok: true, code: t.code, pid: me.pid, sk });
+    return locked(async () => {
+      const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+      const me = await resolveMe(t);
+      if (!me) return J({ ok: false, error: "not-entered" }, 403);
+      if (me.wait) return J({ ok: false, error: "waitlisted" }, 409);
+      if (t.status === "cancelled" || t.status === "draft") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+      // The current round, or the last round this golfer played in (missed cut / between rounds -> their card).
+      let r = curRound(t);
+      if (r.n > 1 && !(r.groups && me.pid in r.groups)) r = [...t.rounds].reverse().find((x) => x.n === 1 || (x.groups && me.pid in x.groups)) || t.rounds[0];
+      const warn = t.cfg.checkin !== "off" && !me.checkedIn && r.status === "live" ? (t.cfg.checkin === "require" ? "checkin-required" : "not-checked-in") : null;
+      if (r.n === 1) { const sk = await eng.mintSk(me.pid); return J({ ok: true, code: t.code, pid: me.pid, sk, round: 1, warn }); }
+      const d = await eng.childCall(r, "play", { pid: me.pid });
+      if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable" }, 503);
+      return J({ ok: true, code: r.code, pid: me.pid, sk: d.sk, round: r.n, warn });
+    });
   }
 
   if (seg === "self" && request.method === "POST") {
-    const me = await resolveMe();
-    if (!me) return J({ ok: false, error: "not-entered" }, 403);
-    const act = String(b.action || "");
-    if (act === "checkin") {
-      if (!(t.status === "registration" || t.status === "published" || t.status === "in_progress" || t.status === "resumed")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      if (t.cfg.startsAt && Date.now() < t.cfg.startsAt - 12 * 3600000) return J({ ok: false, error: "too-early" }, 409);
-      if (me.wait || me.status !== "active") return J({ ok: false, error: "not-eligible" }, 409);
-      eng.store.setCheckin(me.gid, true); me.checkedIn = true;
-      audit(eng.sql, me.accountId || "guest", "self-checkin", { pid: me.pid });
-      await eng.save(t); return J({ ok: true });
-    }
-    if (act === "withdraw") {
-      if (isOfficial(t.status) || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      if (isPreStart(t.status)) {
-        const g = eng.store.getGolfer(me.gid); if (g) eng.store.cancelRegistration(g.regId);
-        delete t.entries[me.pid]; await eng.removePlayer(me.pid);
-        audit(eng.sql, me.accountId || "guest", "withdrew", { pid: me.pid, name: me.name, before: "start" });
-        await eng.promoteWaitlist(t, "system");
-      } else {
-        me.status = "wd"; me.reason = "Withdrew";
-        audit(eng.sql, me.accountId || "guest", "withdrew", { pid: me.pid, name: me.name, before: "finish" });
+    return locked(async () => {
+      const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+      const me = await resolveMe(t);
+      if (!me) return J({ ok: false, error: "not-entered" }, 403);
+      const act = String(b.action || "");
+      const r = curRound(t);
+      if (act === "checkin") {
+        if (t.cfg.checkin === "off") return J({ ok: false, error: "checkin-off" }, 409);
+        if (!(t.status === "registration" || t.status === "published" || t.status === "in_progress" || t.status === "resumed")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
+        const start = r.n === 1 ? t.cfg.startsAt : r.startsAt;
+        if (start && Date.now() < start - 12 * 3600000) return J({ ok: false, error: "too-early" }, 409);
+        if (!isEligible(me)) return J({ ok: false, error: "not-eligible" }, 409);
+        eng.store.setCheckin(me.gid, true); me.checkedIn = true;
+        eng.audit(me.accountId || "guest", "self-checkin", { pid: me.pid, round: r.n });
+        return finish(t);
       }
-      await eng.save(t); await eng.syncState(t);
-      return J({ ok: true });
-    }
-    return J({ ok: false, error: "bad-action" }, 400);
+      if (act === "withdraw") {
+        if (isOfficial(t.status) || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+        if (isPreStart(t.status)) {
+          const g = eng.store.getGolfer(me.gid); if (g) eng.store.cancelRegistration(g.regId);
+          delete t.entries[me.pid]; await eng.removePlayer(me.pid);
+          eng.audit(me.accountId || "guest", "withdrew", { pid: me.pid, name: me.name, before: "start" });
+          await eng.promoteWaitlist(t, "system");
+        } else {
+          me.status = "wd"; me.reason = "Withdrew";
+          eng.audit(me.accountId || "guest", "withdrew", { pid: me.pid, name: me.name, before: "finish", round: r.n });
+        }
+        return finish(t);
+      }
+      return J({ ok: false, error: "bad-action" }, 400);
+    });
   }
 
-  // ---- organizer actions ----
   if (seg === "admin" && request.method === "POST") {
     const action = String(b.action || "");
     const deny = await requireStaff(action === "checkin" ? "runBoard" : "manageEvents"); if (deny) return deny;
-    const actor = String(b.actorId);
-    const reason = cleanReason(b.reason);
-    const official = isOfficial(t.status);
-    const needReason = () => J({ ok: false, error: "reason-required" }, 400);
-    // After results are official, any integrity change is a CORRECTION: reason required, new official version.
-    const correction = async (what: string, detail: any) => {
-      t.status = "corrected";
-      await eng.officialize(t, actor, reason);
-      audit(eng.sql, actor, "correction", { what, reason, version: t.official!.version, ...detail });
-    };
-    const done = async (extra: any = {}) => { await eng.save(t); await eng.syncState(t); return J({ ok: true, status: t.status, rev: t.rev, ...extra }); };
-    const entry = () => t.entries[String(b.pid || "")] || null;
-
-    if (action === "config") {
-      const patch = b.patch && typeof b.patch === "object" ? b.patch : {};
-      if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      // Integrity freeze: once started, the rules (course, format, allowances, flights, tie-break) are locked.
-      const INTEGRITY = ["course", "format", "allowance", "maxHcp", "flights", "tieBreak"];
-      if (!isPreStart(t.status) && Object.keys(patch).some((k) => INTEGRITY.includes(k))) return J({ ok: false, error: "rules-frozen" }, 409);
-      const before = t.cfg;
-      t.cfg = cleanConfig(patch, t.cfg);
-      if ("capacity" in patch || "waitlist" in patch) {
-        const r = eng.store.setConfig({ capacity: t.cfg.capacity, waitlist: t.cfg.waitlist } as any);
-        if (!r.ok) { t.cfg = before; return J({ ok: false, error: "capacity-below-field" }, 409); }
-        await eng.promoteWaitlist(t, actor); // a raised limit seats the waitlist in FIFO order
-      }
-      if (("startsAt" in patch || "teeInterval" in patch) && isPreStart(t.status)) for (const g of Object.keys(t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
-      audit(eng.sql, actor, "config", { fields: Object.keys(patch) });
-      return done();
-    }
-
-    if (["publish", "unpublish", "openRegistration", "closeRegistration", "start", "suspend", "resume", "finalize", "cancel"].includes(action)) {
-      const a = action as TourAction;
-      if (!canTransition(t.status, a)) return J({ ok: false, error: "bad-transition", status: t.status }, 409);
-      if (a === "publish") {
-        const probs = publishProblems(t.cfg); if (probs.length) return J({ ok: false, error: "incomplete", problems: probs }, 400);
-        t.status = b.openRegistration === false ? "published" : "registration";
-        audit(eng.sql, actor, "published", { registration: t.status === "registration" });
-        return done();
-      }
-      if (a === "start") {
-        const probs = publishProblems(t.cfg); if (probs.length) return J({ ok: false, error: "incomplete", problems: probs }, 400);
-        const active = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
-        if (!active.length) return J({ ok: false, error: "empty-field" }, 409);
-        eng.freeze(t, actor);
-        t.status = "in_progress"; t.startedAt = Date.now();
-        await eng.placeUngrouped(t);
-        audit(eng.sql, actor, "started", { field: active.length, method: t.frozen!.method, allowance: t.frozen!.allowance, course: t.frozen!.course?.name, tee: t.frozen!.course?.teeName });
-        return done();
-      }
-      if (a === "suspend") {
-        if (!reason) return needReason();
-        t.status = "suspended"; t.suspended = { at: Date.now(), by: actor, reason };
-        audit(eng.sql, actor, "suspended", { reason });
-        return done();
-      }
-      if (a === "resume") { t.status = "resumed"; audit(eng.sql, actor, "resumed", { after: t.suspended }); t.suspended = null; return done(); }
-      if (a === "cancel") {
-        if (!reason) return needReason();
-        t.status = "cancelled"; t.cancelled = { at: Date.now(), by: actor, reason };
-        audit(eng.sql, actor, "cancelled", { reason });
-        return done();
-      }
-      if (a === "finalize") {
-        const open = await eng.unsettled(t);
-        if (open.length && b.ncIncomplete !== true) return J({ ok: false, error: "unsettled", unsettled: open }, 409);
-        for (const u of open) { const e = t.entries[u.pid]; e.status = "nc"; e.reason = "Incomplete card at finalization"; audit(eng.sql, actor, "no-card", { pid: u.pid, name: u.name, missing: u.missing }); }
-        t.status = "finalized"; t.suspended = null;
-        await eng.officialize(t, actor);
-        audit(eng.sql, actor, "finalized", { version: t.official!.version, nc: open.length });
-        return done();
-      }
-      // publish/unpublish/open/close registration
-      t.status = TRANSITIONS[a].to!;
-      audit(eng.sql, actor, a, {});
-      return done();
-    }
-
-    if (action === "correct") {
-      // Score correction after finalization (explicit, audited). Live rounds use the ordinary scorecard.
-      if (!official) return J({ ok: false, error: "not-final" }, 409);
-      if (!reason) return needReason();
-      const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
-      const hole = Number(b.hole); const nums = (t.frozen?.course || t.cfg.course)?.holeNums || [];
-      if (!nums.includes(hole)) return J({ ok: false, error: "bad-hole" }, 400);
-      const strokes = b.strokes == null ? null : Number(b.strokes);
-      if (strokes != null && !(Number.isInteger(strokes) && strokes >= 1 && strokes <= 30)) return J({ ok: false, error: "bad-strokes" }, 400);
-      const prev = (await gr.ctx.storage.get("state"))?.scores?.[e.pid]?.[hole] ?? null;
-      const s1 = await gr.writeLegacyCell(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; });
-      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
-      await correction("score", { pid: e.pid, name: e.name, hole, from: prev, to: strokes });
-      return done({ version: t.official!.version });
-    }
-
-    if (action === "status") {
-      const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
-      const st = String(b.status || "") as EntryStatus;
-      if (!["active", "wd", "dq", "nc"].includes(st)) return J({ ok: false, error: "bad-status" }, 400);
-      if (t.status === "cancelled") return J({ ok: false, error: "tournament-cancelled" }, 409);
-      if ((st === "dq" || official) && !reason) return needReason();
-      const from = e.status; e.status = st; e.reason = st === "active" ? undefined : (reason || (st === "wd" ? "Withdrew" : st === "nc" ? "No card" : "Disqualified"));
-      if (official) await correction("status", { pid: e.pid, name: e.name, from, to: st });
-      else audit(eng.sql, actor, "entry-status", { pid: e.pid, name: e.name, from, to: st, reason });
-      return done();
-    }
-
-    if (action === "penalty" || action === "removePenalty") {
-      const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
-      if (isPreStart(t.status) || t.status === "cancelled") return J({ ok: false, error: "not-started" }, 409);
-      if (!reason) return needReason();
-      if (action === "penalty") {
-        const strokes = Number(b.strokes); if (!Number.isInteger(strokes) || strokes < 1 || strokes > 10) return J({ ok: false, error: "bad-strokes" }, 400);
-        const hole = b.hole == null || b.hole === "" ? null : Number(b.hole);
-        const p: Penalty = { id: rid("pen_"), strokes, hole: hole != null && Number.isInteger(hole) ? hole : null, reason, at: Date.now(), by: actor };
-        e.penalties.push(p);
-        if (official) await correction("penalty", { pid: e.pid, name: e.name, strokes, hole: p.hole });
-        else audit(eng.sql, actor, "penalty", { pid: e.pid, name: e.name, strokes, hole: p.hole, reason });
-      } else {
-        const i = e.penalties.findIndex((p) => p.id === String(b.penaltyId || "")); if (i < 0) return J({ ok: false, error: "no-penalty" }, 404);
-        const [p] = e.penalties.splice(i, 1);
-        if (official) await correction("penalty-removed", { pid: e.pid, name: e.name, strokes: p.strokes });
-        else audit(eng.sql, actor, "penalty-removed", { pid: e.pid, name: e.name, strokes: p.strokes, reason });
-      }
-      return done();
-    }
-
-    if (action === "addPlayer") {
-      if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      const r = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), accountId: null, kind: "staff", opKey: "staff:" + String(b.opId || crypto.randomUUID()).slice(0, 80), actor });
-      if (!r.ok) return J({ ok: false, error: r.error }, 400);
-      if (!isPreStart(t.status)) await eng.placeUngrouped(t);
-      return done({ pid: r.entry.pid, wait: r.entry.wait });
-    }
-
-    if (action === "remove") {
-      // Remove a registration entirely — only before the start (afterwards use WD/DQ so scores are never lost).
-      const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
-      if (!isPreStart(t.status)) return J({ ok: false, error: "use-wd-dq" }, 409);
-      const g = eng.store.getGolfer(e.gid); if (g) eng.store.cancelRegistration(g.regId);
-      delete t.entries[e.pid]; await eng.removePlayer(e.pid);
-      audit(eng.sql, actor, "removed", { pid: e.pid, name: e.name });
-      await eng.promoteWaitlist(t, actor);
-      return done();
-    }
-
-    if (action === "setHcp") {
-      const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
-      if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      const idx = cleanIndex(b.hcpIndex);
-      if (!isPreStart(t.status)) {
-        // Frozen handicap change during play: an explicit, reasoned, audited adjustment.
-        if (!reason) return needReason();
-        const h = playingHandicap(idx, t.frozen!.course, t.frozen!.allowance, t.frozen!.maxHcp);
-        const from = t.frozen!.players[e.pid];
-        t.frozen!.players[e.pid] = { hcpIndex: idx, ...h, flight: flightFor(t.frozen!.flights, h.playingHcp) };
-        audit(eng.sql, actor, "handicap-adjusted", { pid: e.pid, name: e.name, from, to: t.frozen!.players[e.pid], reason });
-      } else audit(eng.sql, actor, "handicap", { pid: e.pid, name: e.name, from: e.hcpIndex, to: idx });
-      e.hcpIndex = idx;
-      return done();
-    }
-
-    if (action === "checkin") {
-      const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
-      const on = b.on !== false;
-      eng.store.setCheckin(e.gid, on); e.checkedIn = on;
-      audit(eng.sql, actor, on ? "checked-in" : "check-in-cleared", { pid: e.pid, name: e.name });
-      await eng.save(t); return J({ ok: true });
-    }
-
-    if (action === "drawGroups") {
-      if (!isPreStart(t.status)) return J({ ok: false, error: "already-started" }, 409);
-      const n = await eng.drawGroups(t, b.order === "handicap" ? "handicap" : "registration");
-      audit(eng.sql, actor, "groups-drawn", { groups: n, order: b.order === "handicap" ? "handicap" : "registration" });
-      return done({ groups: n });
-    }
-
-    if (action === "move") {
-      const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
-      if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      const g = String(b.group || ""); if (!/^\d{1,3}$/.test(g) || Number(g) < 1) return J({ ok: false, error: "bad-group" }, 400);
-      const st: any = await gr.ctx.storage.get("state");
-      if (!isPreStart(t.status) && Object.keys(st?.scores?.[e.pid] || {}).length) return J({ ok: false, error: "has-scores" }, 409);
-      await gr.mutateState((s: any) => { const p = (s.players || []).find((x: any) => x.id === e.pid); if (p) p.group = g; });
-      if (!(g in t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
-      audit(eng.sql, actor, "moved", { pid: e.pid, name: e.name, group: g });
-      return done();
-    }
-
-    if (action === "teeTime") {
-      const g = String(b.group || ""); if (!(g in t.teeTimes)) return J({ ok: false, error: "bad-group" }, 400);
-      if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-      const at = b.at == null ? null : Number(b.at); if (at != null && !(Number.isFinite(at) && at > 0)) return J({ ok: false, error: "bad-time" }, 400);
-      t.teeTimes[g] = at; audit(eng.sql, actor, "tee-time", { group: g, at });
-      return done();
-    }
-
-    return J({ ok: false, error: "bad-action" }, 400);
+    return locked(async () => {
+      const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
+      return adminAction(gr, eng, t, b, action, finish);
+    });
   }
 
   return J({ ok: false, error: "bad-request" }, 400);
+}
+
+async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: string, finish: (t: Tour, extra?: any) => Promise<Response>): Promise<Response> {
+  const actor = String(b.actorId);
+  const reason = cleanReason(b.reason);
+  const official = isOfficial(t.status);
+  const needReason = () => J({ ok: false, error: "reason-required" }, 400);
+  const correction = async (what: string, detail: any) => {
+    t.status = "corrected";
+    await eng.officialize(t, actor, "correction", reason);
+    eng.audit(actor, "correction", { what, reason, version: t.official!.version, ...detail });
+  };
+  const done = (extra: any = {}) => finish(t, extra);
+  const entry = () => t.entries[String(b.pid || "")] || null;
+  const r = curRound(t);
+  // Recoverable coordination: re-deliver any projection a child has not acknowledged yet.
+  await eng.ensureProjections(t);
+
+  if (action === "sync") { await eng.save(t); return J({ ok: true, pending: t.rounds.filter((x) => x.n > 1 && x.status !== "scheduled" && x.ack < x.seq).map((x) => x.n) }); }
+  if (action === "__failChild" && (gr.env as any).TEST_MODE === "1") {
+    const x = t.rounds[Number(b.n) - 1]; if (!x || x.n < 2) return J({ ok: false, error: "bad-round" }, 400);
+    await eng.childCall(x, "__fail", { on: !!b.on }); return J({ ok: true });
+  }
+
+  if (action === "config") {
+    const patch = b.patch && typeof b.patch === "object" ? b.patch : {};
+    if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const INTEGRITY = ["course", "format", "allowance", "maxHcp", "flights", "tieBreak", "rounds", "cut"];
+    if (!isPreStart(t.status)) {
+      if (Object.keys(patch).some((k) => INTEGRITY.includes(k))) return J({ ok: false, error: "rules-frozen" }, 409);
+      // Later rounds: dates of rounds not yet started may move; their course/tee is frozen at the start.
+      if ("laterRounds" in patch) {
+        const next = cleanConfig({ laterRounds: patch.laterRounds }, t.cfg).laterRounds;
+        const bad = next.some((x, i) => JSON.stringify(x.course) !== JSON.stringify(t.cfg.laterRounds[i]?.course) || (t.rounds[i + 1] && t.rounds[i + 1].status !== "scheduled" && x.startsAt !== t.cfg.laterRounds[i]?.startsAt));
+        if (bad) return J({ ok: false, error: "rules-frozen" }, 409);
+      }
+    }
+    const before = t.cfg;
+    t.cfg = cleanConfig(patch, t.cfg);
+    if ("capacity" in patch || "waitlist" in patch) {
+      const rr = eng.store.setConfig({ capacity: t.cfg.capacity, waitlist: t.cfg.waitlist } as any);
+      if (!rr.ok) { t.cfg = before; return J({ ok: false, error: "capacity-below-field" }, 409); }
+      await eng.promoteWaitlist(t, actor);
+    }
+    if (("startsAt" in patch || "teeInterval" in patch) && isPreStart(t.status)) for (const g of Object.keys(t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
+    if ("laterRounds" in patch) for (const x of t.rounds) if (x.n > 1 && x.status === "scheduled") x.startsAt = roundStart(t.cfg, x.n);
+    eng.audit(actor, "config", { fields: Object.keys(patch) });
+    return done();
+  }
+
+  if (["publish", "unpublish", "openRegistration", "closeRegistration", "start", "suspend", "resume", "finalize", "cancel"].includes(action)) {
+    const a = action as TourAction;
+    if (!canTransition(t.status, a)) return J({ ok: false, error: "bad-transition", status: t.status }, 409);
+    if (a === "publish") {
+      const probs = publishProblems(t.cfg); if (probs.length) return J({ ok: false, error: "incomplete", problems: probs }, 400);
+      t.status = b.openRegistration === false ? "published" : "registration";
+      eng.audit(actor, "published", { registration: t.status === "registration", rounds: t.cfg.rounds });
+      return done();
+    }
+    if (a === "start") {
+      const probs = publishProblems(t.cfg); if (probs.length) return J({ ok: false, error: "incomplete", problems: probs }, 400);
+      const active = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
+      if (!active.length) return J({ ok: false, error: "empty-field" }, 409);
+      eng.freeze(t, actor);
+      roundsFromCfg(t);
+      t.status = "in_progress"; t.startedAt = Date.now(); t.cur = 1;
+      const r1 = t.rounds[0];
+      r1.status = "live"; r1.startedAt = t.startedAt; r1.course = t.frozen!.course;
+      await eng.placeUngrouped(t);
+      eng.audit(actor, "started", { field: active.length, method: t.frozen!.method, allowance: t.frozen!.allowance, course: t.frozen!.course?.name, tee: t.frozen!.course?.teeName, rounds: t.rounds.length, cut: t.frozen!.cut || null });
+      return done();
+    }
+    if (a === "suspend") {
+      if (!reason) return needReason();
+      if (r.status !== "live") return J({ ok: false, error: "round-not-live", round: r.n }, 409);
+      t.status = "suspended"; t.suspended = { at: Date.now(), by: actor, reason };
+      r.status = "suspended"; r.suspended = t.suspended;
+      eng.audit(actor, "suspended", { reason, round: r.n });
+      return done();
+    }
+    if (a === "resume") {
+      if (r.status !== "suspended") return J({ ok: false, error: "round-not-suspended", round: r.n }, 409);
+      t.status = "resumed"; r.status = "live"; r.suspended = null;
+      eng.audit(actor, "resumed", { after: t.suspended, round: r.n }); t.suspended = null;
+      return done();
+    }
+    if (a === "cancel") {
+      if (!reason) return needReason();
+      t.status = "cancelled"; t.cancelled = { at: Date.now(), by: actor, reason };
+      for (const x of t.rounds) if (x.status === "live" || x.status === "suspended") { x.status = "cancelled"; x.cancelled = t.cancelled; if (x.n > 1) await eng.project(t, x); }
+      eng.audit(actor, "cancelled", { reason });
+      return done();
+    }
+    if (a === "finalize") {
+      // Multi-round: only from the final round, unless the committee declares a SHORTENED event (a reason, and the
+      // remaining rounds are cancelled — "result over N rounds", stated on the official result).
+      const last = t.rounds.length;
+      const shorten = b.shorten === true;
+      if (multi(t) && t.cur < last && !shorten) return J({ ok: false, error: "rounds-remaining", round: t.cur, rounds: last }, 409);
+      if (shorten && !reason) return needReason();
+      const s = await eng.settleCurrent(t, actor, b.ncIncomplete === true, "complete");
+      if (!s.ok) return s.res;
+      if (shorten && multi(t)) {
+        for (const x of t.rounds) if (x.status === "scheduled") { x.status = "cancelled"; x.cancelled = { at: Date.now(), by: actor, reason }; }
+        const counted = t.rounds.filter((x) => x.status === "complete").length;
+        t.shortRule.push(`Shortened: result over ${counted} round${counted === 1 ? "" : "s"} (${reason}).`);
+        eng.audit(actor, "event-shortened", { rounds: counted, reason });
+      }
+      t.status = "finalized"; t.suspended = null;
+      await eng.officialize(t, actor, "finalized", shorten ? reason : undefined);
+      const nc = Object.values(t.entries).filter((e) => e.status === "nc").length;
+      eng.audit(actor, "finalized", { version: t.official!.version, nc, rounds: t.rounds.filter((x) => x.status === "complete").length });
+      return done({ version: t.official!.version });
+    }
+    t.status = TRANSITIONS[a].to!;
+    eng.audit(actor, a, {});
+    return done();
+  }
+
+  // ---- T2 round lifecycle ----
+  if (action === "completeRound") {
+    if (!multi(t) || t.cur >= t.rounds.length) return J({ ok: false, error: "use-finalize" }, 409);
+    if (!(r.status === "live" || r.status === "suspended")) return J({ ok: false, error: "round-not-live", round: r.n }, 409);
+    if (!(t.status === "in_progress" || t.status === "resumed" || t.status === "suspended")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const s = await eng.settleCurrent(t, actor, b.ncIncomplete === true, "complete");
+    if (!s.ok) return s.res;
+    if (t.status === "suspended") { t.status = "in_progress"; t.suspended = null; }
+    const state = await eng.storage.get<any>("state");
+    const scores = await eng.allScores(t, state);
+    // positions at the close of this round (movement next round)
+    const boards = eng.aggBoards(t, scores, {}, false, r.n);
+    r.posAfter = {};
+    for (const bd of boards) for (const row of bd.rows) r.posAfter[`${bd.competition}|${bd.flight ?? ""}|${row.pid}`] = row.pos;
+    eng.audit(actor, "round-complete", { round: r.n });
+    const cut = t.frozen?.cut;
+    if (cut && cut.after === r.n) {
+      const res = applyCut(eng.cutBoard(t, scores, r.n, cut.competition), cut);
+      let made = 0, missed = 0;
+      for (const e of Object.values(t.entries)) { if (!isEligible(e)) continue; const ok = res.made.has(e.pid); e.cut = { after: r.n, made: ok }; if (ok) made++; else missed++; }
+      eng.audit(actor, "cut", { round: r.n, rule: cutText(cut), line: res.line, made, missed });
+    }
+    return done({ round: r.n });
+  }
+
+  if (action === "startRound") {
+    if (!multi(t) || t.cur >= t.rounds.length) return J({ ok: false, error: "no-next-round" }, 409);
+    if (!(r.status === "complete" || r.status === "cancelled")) return J({ ok: false, error: "round-not-complete", round: r.n }, 409);
+    if (!(t.status === "in_progress" || t.status === "resumed")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const nx = t.rounds[t.cur];
+    const course = t.frozen?.laterCourses?.[nx.n - 2] || t.frozen?.course || null;
+    const eligible = Object.values(t.entries).filter(isEligible);
+    if (!eligible.length) return J({ ok: false, error: "empty-field" }, 409);
+    // Pairings for the round: by standings, leaders out LAST (the usual championship order).
+    const state = await eng.storage.get<any>("state");
+    const scores = await eng.allScores(t, state);
+    const comp = competitionsOf((t.frozen || t.cfg).format)[0];
+    const order = computeAggregateBoard({ rounds: eng.aggInput(t, scores), entries: eng.aggEntries(t, {}), competition: comp, breakTies: false }).rows.filter((x) => eligible.some((e) => e.pid === x.pid)).map((x) => x.pid).reverse();
+    const groups = balancedGroups(order, t.cfg.groupSize);
+    const ng = Object.values(groups).reduce((m, g) => Math.max(m, Number(g)), 0);
+    const first = nx.startsAt || roundStart(t.cfg, nx.n) || Date.now();
+    nx.teeTimes = {}; for (let g = 1; g <= ng; g++) nx.teeTimes[String(g)] = teeTimeFor(first, t.cfg.teeInterval, g);
+    nx.groups = groups;
+    nx.course = course ? JSON.parse(JSON.stringify(course)) : null;
+    nx.hcp = {};
+    for (const e of eligible) { const idx = t.frozen?.players[e.pid]?.hcpIndex ?? e.hcpIndex; nx.hcp[e.pid] = playingHandicap(idx, nx.course, t.frozen!.allowance, t.frozen!.maxHcp); }
+    // Create (idempotently) the child round object; refuse a code already used by something else.
+    const stub = eng.childStub(nx);
+    const existing: any = await stub.fetch("https://do/").then((x: Response) => (x.ok ? x.json() : null)).catch(() => null);
+    if (existing && existing.tourParent !== t.code) return J({ ok: false, error: "code-collision" }, 409);
+    if (!existing) {
+      const ini = await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        code: nx.code, name: `${t.cfg.name} · Round ${nx.n}`, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: t.orgId, env: t.env,
+        tourParent: t.code, tourRound: nx.n, courseName: nx.course?.name, teeName: nx.course?.teeName, course: toStateCourse(nx.course) || undefined,
+        formats: { net: true, gross: true }, players: [] }) }).catch(() => null);
+      if (!ini || !ini.ok) return J({ ok: false, error: "round-unreachable", round: nx.n }, 503);
+    }
+    for (const e of Object.values(t.entries)) e.checkedIn = false; // check-in is per round
+    nx.status = "live"; nx.startedAt = Date.now(); t.cur = nx.n;
+    const p = await eng.project(t, nx);
+    eng.audit(actor, "round-started", { round: nx.n, field: eligible.length, groups: ng, course: nx.course?.name, tee: nx.course?.teeName, delivered: p.ok });
+    await eng.save(t); await eng.syncState(t);
+    return J({ ok: true, status: t.status, round: nx.n, code: nx.code, projection: p.ok ? "delivered" : "pending" });
+  }
+
+  if (action === "cancelRound") {
+    if (!multi(t)) return J({ ok: false, error: "use-cancel" }, 409);
+    if (!reason) return needReason();
+    if (!(r.status === "live" || r.status === "suspended")) return J({ ok: false, error: "round-not-live", round: r.n }, 409);
+    r.status = "cancelled"; r.cancelled = { at: Date.now(), by: actor, reason }; r.completedAt = Date.now(); r.suspended = null;
+    if (r.n > 1) await eng.project(t, r);
+    if (t.status === "suspended") { t.status = "in_progress"; t.suspended = null; }
+    t.shortRule.push(`Round ${r.n} cancelled (${reason}); its scores do not count.`);
+    const cut = t.frozen?.cut;
+    if (cut && cut.after === r.n) { t.frozen!.cut = null; t.shortRule.push("No cut was made."); }
+    eng.audit(actor, "round-cancelled", { round: r.n, reason, cutDropped: !!(cut && cut.after === r.n) });
+    return done({ round: r.n });
+  }
+
+  if (action === "shortenRound") {
+    if (official || t.status === "cancelled" || isPreStart(t.status)) return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    if (!reason) return needReason();
+    const x = t.rounds[(Number(b.round) || t.cur) - 1]; if (!x || x.status === "scheduled" || x.status === "cancelled") return J({ ok: false, error: "bad-round" }, 400);
+    const total = (x.course || t.frozen?.course)?.holeNums.length || 18;
+    const holes = Number(b.holes); if (!Number.isInteger(holes) || holes < 1 || holes >= total) return J({ ok: false, error: "bad-holes" }, 400);
+    x.count = holes; x.shortReason = reason;
+    t.shortRule.push(`Round ${x.n} counted over holes 1-${holes} of play (${reason}).`);
+    eng.audit(actor, "round-shortened", { round: x.n, holes, reason });
+    return done();
+  }
+
+  if (action === "playoff") {
+    // Recorded committee result of a playoff for first place (sudden death, aggregate holes, card-off decided by
+    // the committee). After results are official it is a CORRECTION (new official version).
+    if (!(official || r.status === "complete" || (t.cur === t.rounds.length && (r.status === "live" || r.status === "suspended")))) return J({ ok: false, error: "not-ready" }, 409);
+    if (!reason && official) return needReason();
+    const comp = b.competition === "gross" ? "gross" : "net";
+    const flight = b.flight == null || b.flight === "" ? null : String(b.flight);
+    const order: string[] = Array.isArray(b.order) ? b.order.map(String).slice(0, 10) : [];
+    const method = ["sudden-death", "aggregate", "card-off", "committee"].includes(b.method) ? b.method : "sudden-death";
+    if (order.length < 2 || new Set(order).size !== order.length) return J({ ok: false, error: "bad-playoff" }, 400);
+    // Validate against the ranking BEFORE any playoff (score only): the golfers must be exactly those tied for first.
+    const state = await eng.storage.get<any>("state");
+    const prev = t.playoffs; t.playoffs = t.playoffs.filter((p) => !(p.competition === comp && (p.flight ?? null) === flight));
+    const rows: any[] = multi(t)
+      ? (eng.aggBoards(t, await eng.allScores(t, state), {}, false).find((x) => x.competition === comp && x.flight === flight)?.rows || [])
+      : (boardsOf(t, state, false).find((x) => x.competition === comp && x.flight === flight)?.rows || []);
+    const cands = playoffCandidates(rows);
+    if (!(cands.length === order.length && order.every((p) => cands.includes(p)))) { t.playoffs = prev; return J({ ok: false, error: "not-tied", candidates: cands }, 409); }
+    const po: Playoff = { id: rid("po_"), competition: comp, flight, order, method, detail: String(b.detail || "").slice(0, 200), at: Date.now(), by: actor };
+    t.playoffs.push(po);
+    const names = order.map((p) => t.entries[p]?.name || p);
+    if (official) await correction("playoff", { competition: comp, flight, winner: names[0], order: names, method });
+    else eng.audit(actor, "playoff", { competition: comp, flight, winner: names[0], order: names, method, detail: po.detail });
+    return done(official ? { version: t.official!.version } : {});
+  }
+
+  if (action === "correct") {
+    if (!official) return J({ ok: false, error: "not-final" }, 409);
+    if (!reason) return needReason();
+    const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
+    const x = t.rounds[(Number(b.round) || 1) - 1]; if (!x || x.status === "scheduled") return J({ ok: false, error: "bad-round" }, 400);
+    const hole = Number(b.hole); const nums = (x.course || t.frozen?.course || t.cfg.course)?.holeNums || [];
+    if (!nums.includes(hole)) return J({ ok: false, error: "bad-hole" }, 400);
+    const strokes = b.strokes == null ? null : Number(b.strokes);
+    if (strokes != null && !(Number.isInteger(strokes) && strokes >= 1 && strokes <= 30)) return J({ ok: false, error: "bad-strokes" }, 400);
+    let prev: any = null;
+    if (x.n === 1) {
+      prev = (await gr.ctx.storage.get("state"))?.scores?.[e.pid]?.[hole] ?? null;
+      // We already hold the write lock: write through the locked variant, bypassing the (closed) scoring gate.
+      const s1 = await gr.writeLegacyCellLocked(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; }, true);
+      if (!s1) return J({ ok: false, error: "write-failed" }, 503);
+      gr.broadcast({ type: "state", state: s1 });
+    } else {
+      const d = await eng.childCall(x, "correct", { pid: e.pid, hole, strokes });
+      if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable" }, 503);
+      prev = d.prev ?? null;
+    }
+    await correction("score", { pid: e.pid, name: e.name, round: x.n, hole, from: prev, to: strokes });
+    return done({ version: t.official!.version });
+  }
+
+  if (action === "status") {
+    const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
+    const st = String(b.status || "") as EntryStatus;
+    if (!["active", "wd", "dq", "nc"].includes(st)) return J({ ok: false, error: "bad-status" }, 400);
+    if (t.status === "cancelled") return J({ ok: false, error: "tournament-cancelled" }, 409);
+    if ((st === "dq" || official) && !reason) return needReason();
+    const from = e.status; e.status = st; e.reason = st === "active" ? undefined : (reason || (st === "wd" ? "Withdrew" : st === "nc" ? "No card" : "Disqualified"));
+    if (official) await correction("status", { pid: e.pid, name: e.name, from, to: st });
+    else eng.audit(actor, "entry-status", { pid: e.pid, name: e.name, from, to: st, reason, round: r.n });
+    return done();
+  }
+
+  if (action === "penalty" || action === "removePenalty") {
+    const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
+    if (isPreStart(t.status) || t.status === "cancelled") return J({ ok: false, error: "not-started" }, 409);
+    if (!reason) return needReason();
+    if (action === "penalty") {
+      const strokes = Number(b.strokes); if (!Number.isInteger(strokes) || strokes < 1 || strokes > 10) return J({ ok: false, error: "bad-strokes" }, 400);
+      const rn = b.round == null ? t.cur : Number(b.round);
+      if (!t.rounds[rn - 1] || t.rounds[rn - 1].status === "scheduled") return J({ ok: false, error: "bad-round" }, 400);
+      const hole = b.hole == null || b.hole === "" ? null : Number(b.hole);
+      const p: Penalty = { id: rid("pen_"), strokes, hole: hole != null && Number.isInteger(hole) ? hole : null, reason, at: Date.now(), by: actor, round: rn };
+      e.penalties.push(p);
+      if (official) await correction("penalty", { pid: e.pid, name: e.name, strokes, hole: p.hole, round: rn });
+      else eng.audit(actor, "penalty", { pid: e.pid, name: e.name, strokes, hole: p.hole, reason, round: rn });
+    } else {
+      const i = e.penalties.findIndex((p) => p.id === String(b.penaltyId || "")); if (i < 0) return J({ ok: false, error: "no-penalty" }, 404);
+      const [p] = e.penalties.splice(i, 1);
+      if (official) await correction("penalty-removed", { pid: e.pid, name: e.name, strokes: p.strokes });
+      else eng.audit(actor, "penalty-removed", { pid: e.pid, name: e.name, strokes: p.strokes, reason });
+    }
+    return done();
+  }
+
+  if (action === "addPlayer") {
+    if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    if (r.n > 1 || (t.rounds.length > 1 && (r.status === "complete" || r.status === "cancelled"))) return J({ ok: false, error: "late-entry-closed" }, 409);
+    const rr = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), hcpSource: "committee", accountId: null, kind: "staff", opKey: "staff:" + String(b.opId || crypto.randomUUID()).slice(0, 80), actor });
+    if (!rr.ok) return J({ ok: false, error: rr.error }, 400);
+    if (!isPreStart(t.status)) await eng.placeUngrouped(t);
+    return done({ pid: rr.entry.pid, wait: rr.entry.wait });
+  }
+
+  if (action === "remove") {
+    const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
+    if (!isPreStart(t.status)) return J({ ok: false, error: "use-wd-dq" }, 409);
+    const g = eng.store.getGolfer(e.gid); if (g) eng.store.cancelRegistration(g.regId);
+    delete t.entries[e.pid]; await eng.removePlayer(e.pid);
+    eng.audit(actor, "removed", { pid: e.pid, name: e.name });
+    await eng.promoteWaitlist(t, actor);
+    return done();
+  }
+
+  if (action === "setHcp") {
+    const e = entry(); if (!e) return J({ ok: false, error: "no-entry" }, 404);
+    if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const idx = cleanIndex(b.hcpIndex);
+    if (!isPreStart(t.status)) {
+      if (!reason) return needReason();
+      const from = t.frozen!.players[e.pid];
+      if (r.n === 1) {
+        const h = playingHandicap(idx, t.frozen!.course, t.frozen!.allowance, t.frozen!.maxHcp);
+        t.frozen!.players[e.pid] = { hcpIndex: idx, ...h, flight: from?.flight ?? flightFor(t.frozen!.flights, h.playingHcp) };
+      } else {
+        // later round: the round's own playing handicap changes; the flight (set at the start) does not.
+        if (t.frozen!.players[e.pid]) t.frozen!.players[e.pid].hcpIndex = idx;
+        if (r.hcp) r.hcp[e.pid] = playingHandicap(idx, r.course, t.frozen!.allowance, t.frozen!.maxHcp);
+      }
+      eng.audit(actor, "handicap-adjusted", { pid: e.pid, name: e.name, from, to: idx, round: r.n, reason });
+    } else eng.audit(actor, "handicap", { pid: e.pid, name: e.name, from: e.hcpIndex, to: idx });
+    e.hcpIndex = idx; e.hcpSource = idx == null ? "none" : "committee";
+    return done();
+  }
+
+  if (action === "checkin") {
+    const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
+    const on = b.on !== false;
+    eng.store.setCheckin(e.gid, on); e.checkedIn = on;
+    eng.audit(actor, on ? "checked-in" : "check-in-cleared", { pid: e.pid, name: e.name, round: r.n });
+    return done();
+  }
+
+  if (action === "drawGroups") {
+    if (!isPreStart(t.status)) return J({ ok: false, error: "already-started" }, 409);
+    const n = await eng.drawGroups(t, b.order === "handicap" ? "handicap" : "registration");
+    eng.audit(actor, "groups-drawn", { groups: n, order: b.order === "handicap" ? "handicap" : "registration" });
+    return done({ groups: n });
+  }
+
+  if (action === "move") {
+    const e = entry(); if (!e || e.wait) return J({ ok: false, error: "no-entry" }, 404);
+    if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const g = String(b.group || ""); if (!/^\d{1,3}$/.test(g) || Number(g) < 1) return J({ ok: false, error: "bad-group" }, 400);
+    if (r.n > 1) {
+      if (!r.groups || !(e.pid in r.groups)) return J({ ok: false, error: "no-entry" }, 404);
+      const sc = await eng.roundScores(t, r);
+      if (Object.keys(sc?.[e.pid] || {}).length) return J({ ok: false, error: "has-scores" }, 409);
+      r.groups[e.pid] = g; r.teeTimes = r.teeTimes || {};
+      if (!(g in r.teeTimes)) r.teeTimes[g] = teeTimeFor(r.startsAt, t.cfg.teeInterval, Number(g));
+      eng.audit(actor, "moved", { pid: e.pid, name: e.name, group: g, round: r.n });
+      return done();
+    }
+    const st: any = await gr.ctx.storage.get("state");
+    if (!isPreStart(t.status) && Object.keys(st?.scores?.[e.pid] || {}).length) return J({ ok: false, error: "has-scores" }, 409);
+    await gr.mutateState((s: any) => { const p = (s.players || []).find((x: any) => x.id === e.pid); if (p) p.group = g; });
+    if (!(g in t.teeTimes)) t.teeTimes[g] = teeTimeFor(t.cfg.startsAt, t.cfg.teeInterval, Number(g));
+    eng.audit(actor, "moved", { pid: e.pid, name: e.name, group: g });
+    return done();
+  }
+
+  if (action === "teeTime") {
+    if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const g = String(b.group || "");
+    const tt = r.n > 1 ? (r.teeTimes || {}) : t.teeTimes;
+    if (!(g in tt)) return J({ ok: false, error: "bad-group" }, 400);
+    const at = b.at == null ? null : Number(b.at); if (at != null && !(Number.isFinite(at) && at > 0)) return J({ ok: false, error: "bad-time" }, 400);
+    tt[g] = at; eng.audit(actor, "tee-time", { group: g, at, round: r.n });
+    return done();
+  }
+
+  return J({ ok: false, error: "bad-action" }, 400);
 }

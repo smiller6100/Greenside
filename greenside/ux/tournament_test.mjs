@@ -33,13 +33,17 @@ const WANAKI = { id: "wanaki1", name: "Wanaki Golf Course", where: "Menomonee Fa
   holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i] })),
   tees: [{ name: "White", rating: 70.1, slope: 124, holes: PARS.map(() => ({ yards: 350 })).map((h, i) => ({ num: i + 1, ...h })) },
          { name: "Blue", rating: 72.3, slope: 131, holes: PARS.map((_, i) => ({ num: i + 1, yards: 380 })) }], defaultTee: "White" };
+// a second course for round 2 of the two-round event (per-round course snapshot)
+const CEDAR = { id: "cedar1", name: "Cedar Ridge Golf Club", where: "Cedarburg, WI", lat: 43.3, lng: -87.98,
+  holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[(i + 9) % 18] })),
+  tees: [{ name: "Gold", rating: 71.4, slope: 128, holes: PARS.map((_, i) => ({ num: i + 1, yards: 370 })) }], defaultTee: "Gold" };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
-    if (u.pathname === "/api/courses/search") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ courses: /wan/i.test(u.searchParams.get("q") || "") ? [{ id: WANAKI.id, name: WANAKI.name, where: WANAKI.where, lat: WANAKI.lat, lng: WANAKI.lng }] : [] })); return; }
-    if (u.pathname === "/api/courses/wanaki1") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(WANAKI)); return; }
+    if (u.pathname === "/api/courses/search") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ courses: [WANAKI, CEDAR].filter((c) => (u.searchParams.get("q") || "").length >= 3 && c.name.toLowerCase().includes((u.searchParams.get("q") || "").toLowerCase())).map((c) => ({ id: c.id, name: c.name, where: c.where, lat: c.lat, lng: c.lng })) })); return; }
+    if (u.pathname === "/api/courses/wanaki1" || u.pathname === "/api/courses/cedar1") { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(u.pathname.endsWith("cedar1") ? CEDAR : WANAKI)); return; }
     if (u.pathname.startsWith("/api")) {
       const c = []; for await (const x of req) c.push(x);
       const headers = { ...req.headers, "cf-connecting-ip": `203.0.113.${(++ipn) % 250 + 1}` }; // spread per-IP limits across the many test devices
@@ -140,8 +144,8 @@ try {
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
   await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
   CODE = pg.url().split("#/t/")[1];
-  await pg.waitForSelector(".tn-hero h1");
-  ok((await pg.locator(".tn-hero h1").innerText()) === "Riverside Club Championship", "published event opens with its identity");
+  await pg.waitForSelector(".tn-hero .cx-title");
+  ok((await pg.locator(".tn-hero .cx-title").innerText()) === "Riverside Club Championship", "published event opens with its identity");
   ok((await pg.locator(".tn-chip").first().innerText()).includes("Registration open"), "status chip: Registration open");
   ok((await pg.locator(".tn-hero-facts").innerText()).includes("Gross + Net") && (await pg.locator(".tn-hero-facts").innerText()).includes("2 flights"), "hero shows Gross + Net and flights");
   ok(await pg.getByRole("tab", { name: "Manage" }).getAttribute("aria-selected") === "true", "organizer lands on Manage before play");
@@ -275,6 +279,109 @@ try {
   await shot(A.pg, "history_390_signature");
   ok(A.errs.length === 0 && S.errs.length === 0 && G.errs.length === 0, `no page errors ${[...A.errs, ...S.errs, ...G.errs][0] || ""}`);
   await A.ctx.close(); await G.ctx.close();
+
+  // ---- 8. T2: a two-round event with a cut (rounds on two courses, aggregate standings, cut line, R1/R2/Total) ----
+  await pg.goto(`${base}/#/tournaments/new/${ORG}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-setup");
+  await pg.getByLabel("Tournament name").fill("Riverside Two-Day Open");
+  await pg.getByRole("button", { name: /Choose course/ }).click();
+  await pg.locator(".cp-sheet input").fill("Wanaki"); await pg.locator(".cp-sheet .ag-row", { hasText: "Wanaki Golf Course" }).click();
+  await pg.locator(".cp-tees button", { hasText: "Blue" }).click(); await pg.locator(".cp-sheet .ag-done").click();
+  await pg.getByRole("radio", { name: "Gross", exact: true }).click();
+  await pg.getByRole("button", { name: /More options/ }).click();
+  await pg.getByRole("radio", { name: "2 rounds" }).click();
+  ok(await pg.locator(".tn-later-row").count() === 1, "two rounds: one later-round row (date + course)");
+  await pg.locator(".tn-later-row .tn-course").click();
+  await pg.locator(".cp-sheet input").fill("Cedar"); await pg.locator(".cp-sheet .ag-row", { hasText: "Cedar Ridge Golf Club" }).click();
+  await pg.locator(".cp-tees button", { hasText: "Gold" }).click().catch(() => {}); await pg.locator(".cp-sheet .ag-done").click();
+  ok((await pg.locator(".tn-later-row").innerText()).includes("Cedar Ridge Golf Club"), "round 2 is set on its own course (Cedar Ridge)");
+  await pg.getByRole("radio", { name: "Cut", exact: true }).click();
+  await pg.getByLabel("Top", { exact: true }).fill("3");
+  ok((await pg.locator(".tn-later").innerText()).toLowerCase().includes("top 3 and ties"), "cut rule reads back in plain words (top 3 and ties)");
+  await pg.getByRole("radiogroup", { name: "Check-in" }).getByRole("radio", { name: "Not used" }).click();
+  await pg.locator(".tn-later").scrollIntoViewIfNeeded();
+  await shot(pg, "t2_setup_390_rounds_cut");
+  await pg.getByRole("button", { name: "Publish and open registration" }).click();
+  await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
+  const C2 = pg.url().split("#/t/")[1];
+  await pg.waitForSelector(".tn-hero .cx-title");
+  ok((await pg.locator(".tn-hero-facts").innerText()).includes("2-round"), "hero says 2-round gross stroke play");
+  ok((await pg.locator(".tn-hero-facts").innerText()).toLowerCase().includes("top 3"), "hero shows the cut rule");
+  const field2 = [["Ben Cole", others[0], [0, 0, 0, 0, 0, -1], [1, 0, 1, 0, 1, 0]], ["Cal Diaz", others[1], [1, 0, 1, 0, 0, 0]], ["Dee Park", others[2], [1, 1, 1, 0, 1, 1]], ["Eve Lund", others[3], [0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0]], ["Fay Ito", others[4], [1, 1, 0, 1, 0, 0]], ["Ava Reed", { ...AVA, idx: 9.4 }, [0, 0, 1, 0, 0, -1], [0, 0, 0, -1, 0, 0]]];
+  for (const [nm, a] of field2) { const r = await api(`/api/tournament/${C2}/register`, a, { name: nm, hcpIndex: a.idx }); ok(r.ok && !r.wait, `${nm} entered the two-round event`); }
+  await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-roster");
+  await pg.getByRole("button", { name: "Draw groups" }).click();
+  await pg.waitForFunction(() => [...document.querySelectorAll(".tn-ro-grp")].every((e) => /Grp/.test(e.textContent)));
+  await pg.getByRole("button", { name: "Start tournament" }).click();
+  await pg.waitForSelector(".tn-chip-live");
+  ok((await pg.locator(".tn-hero").innerText()).includes("Round 1 of 2"), "hero: Round 1 of 2");
+  const play2 = async (a) => { const p = await api(`/api/tournament/${C2}/play`, a, {}); return p; };
+  const r1 = {};
+  for (const [nm, a] of field2) { const p = await play2(a); ok(p.ok && p.sk && p.round === 1 && p.code === C2, `${nm}: round 1 credential`); r1[nm] = { ...p, s: await scorer(p.code, p.pid, p.sk) }; }
+  for (const [nm, , o1] of field2) { const card = cardFor(o1); for (let h = 1; h <= 18; h++) { const a = await r1[nm].s.score(r1[nm].pid, h, card[h - 1]); if (!a || a.type !== "opAck") { ok(false, `${nm} R1 hole ${h} accepted (${a && a.type})`); break; } } r1[nm].s.close(); }
+  await pg.reload({ waitUntil: "domcontentloaded" }); await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForSelector(".tn-step-card");
+  ok((await pg.locator(".tn-step-card").innerText()).includes("All cards complete") || await pg.getByRole("button", { name: "Complete round 1" }).count() === 1, "Manage offers Complete round 1 once every card is in");
+  await shot(pg, "t2_manage_390_round1_done");
+  await pg.getByRole("button", { name: "Complete round 1" }).click();
+  await pg.waitForFunction(() => /Round 1 complete/.test(document.querySelector(".tn-step-card")?.textContent || ""));
+  ok((await pg.locator(".tn-step-card").innerText()).includes("3 golfers made the cut"), "after round 1 the cut is made: 3 golfers made it");
+  ok(await pg.getByRole("button", { name: "Start round 2" }).count() === 1, "next step is Start round 2");
+  await shot(pg, "t2_manage_390_cut_made");
+  await pg.getByRole("tab", { name: "Leaderboard" }).click(); await pg.waitForSelector(".tn-agg");
+  const cutTxt = (await pg.locator(".tn-cutline").innerText()).toLowerCase();
+  ok(cutTxt.includes("3 made it") && cutTxt.includes("after round 1"), `leaderboard draws the cut line (${cutTxt})`);
+  ok(await pg.locator(".tn-lb-item", { hasText: "MC" }).count() === 3, "three golfers marked MC below the line");
+  await shot(pg, "t2_leaderboard_390_cut_line");
+  // a golfer who missed the cut cannot start round 2
+  await pg.getByRole("tab", { name: "Manage" }).click();
+  await pg.getByRole("button", { name: "Start round 2" }).click();
+  await pg.waitForFunction(() => /Round 2/.test(document.querySelector(".tn-hero")?.textContent || "") && !/Round 1 complete/.test(document.querySelector(".tn-step-card")?.textContent || ""));
+  ok((await pg.locator(".tn-hero").innerText()).includes("Round 2 of 2") && (await pg.locator(".tn-hero").innerText()).includes("Cedar Ridge Golf Club"), "hero: Round 2 of 2 on Cedar Ridge (per-round course)");
+  const mc = await play2(others[1]); ok(mc.round !== 2 && mc.code === C2, `a golfer who missed the cut only reopens their round 1 card, never round 2 (${JSON.stringify(mc).slice(0, 160)})`);
+  const r2 = {};
+  for (const [nm, a, , o2] of field2) { if (!o2) continue; const p = await play2(a); ok(p.ok && p.sk && p.round === 2 && p.code !== C2, `${nm}: round 2 credential on the round-2 card (${p.code})`); r2[nm] = { ...p, s: await scorer(p.code, p.pid, p.sk) }; }
+  for (const [nm, , , o2] of field2) { if (!o2) continue; const card = cardFor(o2); for (let h = 1; h <= 9; h++) { const a = await r2[nm].s.score(r2[nm].pid, h, card[h - 1]); if (!a || a.type !== "opAck") { ok(false, `${nm} R2 hole ${h} accepted (${a && a.type})`); break; } } }
+  const A2 = await ctxFor(AVA);
+  await A2.pg.goto(`${base}/#/t/${C2}`, { waitUntil: "domcontentloaded" }); await A2.pg.waitForSelector(".tn-agg");
+  await A2.pg.waitForTimeout(300);
+  const hdr = await A2.pg.locator(".tn-agg [role=columnheader]").allInnerTexts();
+  ok(hdr.some((t) => /^R1$/i.test(t)) && hdr.some((t) => /^R2$/i.test(t)) && hdr.some((t) => /^Total$/i.test(t)), `aggregate board has R1 / R2 / Total columns (${hdr.join(",")})`);
+  ok((await A2.pg.locator(".tn-board-state").innerText()).toLowerCase().includes("provisional"), "live aggregate board is provisional");
+  const avaRow = await A2.pg.locator(".tn-lb-item.mine").innerText();
+  ok(/\b9\b/.test(avaRow) && avaRow.includes("-1"), `my row: thru 9 of round 2, -1 total (${avaRow.replace(/\s+/g, " ")})`);
+  ok(await A2.pg.locator(".tn-move").count() > 0, "movement since round 1 is shown");
+  ok((await A2.pg.locator(".tn-cutline").innerText()).toLowerCase().includes("cut"), "cut line stays on the board in round 2");
+  await shot(A2.pg, "t2_leaderboard_390_round2_live");
+  await A2.pg.getByRole("radio", { name: "Round 2" }).click();
+  ok(await A2.pg.locator(".tn-rd.sel").count() > 0, "round selector highlights the Round 2 column");
+  await A2.pg.getByRole("radio", { name: "Total" }).click();
+  for (const [nm, , , o2] of field2) { if (!o2) continue; const card = cardFor(o2); for (let h = 10; h <= 18; h++) await r2[nm].s.score(r2[nm].pid, h, card[h - 1]); r2[nm].s.close(); }
+  await pg.reload({ waitUntil: "domcontentloaded" }); await pg.getByRole("tab", { name: "Manage" }).click(); await pg.waitForSelector(".tn-step-card");
+  await pg.getByRole("button", { name: "Finalize results" }).first().click();
+  await pg.waitForSelector(".tn-chip-final");
+  await pg.getByRole("tab", { name: "Leaderboard" }).click(); await pg.waitForSelector(".tn-board-state.official");
+  const rows2 = await pg.locator(".tn-lb-item .tn-lb-row").allInnerTexts();
+  ok(/Ava Reed/.test(rows2[0] || "") && /-3/.test(rows2[0]), `official: Ava wins at -3 over two rounds (${(rows2[0] || "").replace(/\s+/g, " ")})`);
+  ok(/Eve Lund/.test(rows2[1] || "") && /Ben Cole/.test(rows2[2] || ""), "official order Ava, Eve, Ben; MC golfers below");
+  ok(await pg.locator(".tn-cutline").count() === 1, "the official board keeps the cut line above the MC golfers");
+  await shot(pg, "t2_results_390_official");
+  for (const w of [820, 1280]) {
+    const o = await ctxFor(SAM, { w });
+    await o.pg.goto(`${base}/#/t/${C2}`, { waitUntil: "domcontentloaded" }); await o.pg.waitForSelector(".tn-agg"); await o.pg.waitForTimeout(200);
+    ok(await o.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${w}: two-round results, no horizontal page scroll`);
+    const r = await o.pg.evaluate(CONTRAST, ".tn-frame"); ok(r.n > 5 && r.bad.length === 0, `${w} two-round results: small text ≥ 4.5:1 (${r.n}) ${r.bad.slice(0, 4).join(" | ")}`);
+    await shot(o.pg, `t2_results_${w}_official`, w === 1280);
+    ok(o.errs.length === 0, `${w} two-round: no page errors ${o.errs[0] || ""}`);
+    await o.ctx.close();
+  }
+  await A2.pg.reload({ waitUntil: "domcontentloaded" }); await A2.pg.waitForSelector(".tn-board-state.official");
+  ok((await A2.pg.locator(".tn-me").innerText()).includes("Official result"), "golfer sees the official two-round result");
+  await A2.pg.waitForTimeout(800);
+  await A2.pg.goto(`${base}/#/history`, { waitUntil: "domcontentloaded" }); await A2.pg.waitForTimeout(1500);
+  const h2 = await A2.pg.locator("body").innerText();
+  ok((h2.match(/Riverside Two-Day Open · Round 1/g) || []).length === 1 && (h2.match(/Riverside Two-Day Open · Round 2/g) || []).length === 1, "History lists each played round once, under the tournament name");
+  await shot(A2.pg, "t2_history_390");
+  ok(A2.errs.length === 0 && S.errs.length === 0, `two-round: no page errors ${[...A2.errs, ...S.errs][0] || ""}`);
+  await A2.ctx.close();
 
   // ---- 7. appearances × widths: contrast, layout, screenshots ----
   for (const ap of ["signature", "daylight", "battery"]) {
