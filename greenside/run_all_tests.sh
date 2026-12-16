@@ -22,6 +22,7 @@ npx esbuild src/lib/history.ts      --bundle --format=esm --outfile=hist_bundle.
 npx esbuild src/lib/handicap.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=hcp_bundle.mjs >/dev/null 2>&1 && echo "  hcp_bundle ok"
 npx esbuild src/lib/highlights.ts    --bundle --format=esm --outfile=highlights_bundle.mjs >/dev/null 2>&1 && echo "  highlights_bundle ok"
 npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle.mjs >/dev/null 2>&1 && echo "  pace_bundle ok"
+npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -108,6 +109,8 @@ run "hole merge"                   "node" worker/hole_merge_test.mjs
 run "x-screen consistency (hcp)"   "node" worker/xscreen_consistency_test.mjs
 run "P5 pace intelligence (unit)"   "node" worker/p5_pace_test.mjs
 run "P5 pace/ranger worker routes"  "node" worker/p5_ranger_test.mjs
+run "F course intelligence (unit)"  "node" worker/p5_intel_test.mjs
+run "F intel routes (TV/prog/rpt)"  "node" worker/p5_intel_routes_test.mjs
 run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 

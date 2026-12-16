@@ -3365,3 +3365,46 @@ button.lgx-tr { cursor: pointer; }
 .cup-invite-note { font-size: 12.5px; color: var(--mut); background: rgba(21,57,42,.05); border-radius: 10px; padding: 9px 12px; margin: 2px 0 12px; text-align: center; }
 .cup-invite-bad { display: flex; flex-direction: column; gap: 2px; border-left: 3px solid var(--over); background: var(--card); border-radius: 10px; padding: 10px 12px; margin: 2px 0 12px; font-size: 13px; color: var(--ink); }
 .cup-invite-bad b { color: var(--ink); font-size: 14px; }
+/* F — course intelligence: attribution confidence, display link, standalone TV, pace reports */
+.pz-alert.pz-conf-suspected { border-color:color-mix(in srgb, var(--pz-warn) 45%, transparent); border-left-color:var(--pz-warn); background:color-mix(in srgb, var(--pz-warn) 9%, var(--card)); }
+.pz-alert.pz-conf-suspected .pz-alert-ic { color:var(--pz-warn); }
+.pz-alert.pz-conf-none { border-color:var(--line); border-left-color:var(--pz-neutral); background:var(--card); }
+.pz-alert.pz-conf-none .pz-alert-ic { color:var(--pz-neutral); }
+.pz-row .pz-blocked { color:var(--ink); }
+.pz-row .pz-basis { font-size:11.5px; }
+.pz-tvlink { margin-top:14px; }
+.pz-tvlink h3 { display:flex; align-items:center; gap:7px; }
+.pz-tvlink-out { display:flex; align-items:center; gap:8px; margin:8px 0; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--cream); }
+.pz-tvlink-out code { flex:1; min-width:0; overflow-wrap:anywhere; font-size:12px; color:var(--ink); }
+.pz-tvscreen { min-height:100vh; min-height:100dvh; }
+/* TV mode: header, notes and footer scale with the table so they read across a room. */
+.pz-tv.full .pz-tv-org { font-size:clamp(24px, 2.4vw, 44px); }
+.pz-tv.full .pz-tv-sub, .pz-tv.full .pz-tv-foot { font-size:clamp(13px, 1.1vw, 20px); }
+.pz-tv.full .pz-tv-sum { font-size:clamp(14px, 1.3vw, 24px); } .pz-tv.full .pz-tv-sum b { font-size:1.6em; }
+.pz-tv.full .pz-tv-note { font-size:clamp(15px, 1.5vw, 28px); padding:.6em .9em; }
+.pz-tv.full .pz-tv-table th { font-size:clamp(11.5px, .9vw, 17px); }
+.pr-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.pr-range { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; color:var(--ink); }
+.pr-range .cm-input { width:auto; }
+.pr-conf { display:flex; gap:10px; align-items:flex-start; padding:11px 13px; border-radius:12px; margin-bottom:14px; font-size:12.5px; line-height:1.45; color:var(--ink); border:1px solid var(--line); border-left:4px solid var(--pz-neutral); background:var(--card); }
+.pr-conf svg { flex:none; margin-top:1px; color:var(--pz-neutral); }
+.pr-conf-good { border-left-color:var(--pz-ok); } .pr-conf-good svg { color:var(--pz-ok); }
+.pr-conf-partial, .pr-conf-low { border-left-color:var(--pz-warn); } .pr-conf-partial svg, .pr-conf-low svg { color:var(--pz-warn); }
+.pr-stats .num { font-size:24px; }
+.pr-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:0 16px; }
+.pr-table td { white-space:nowrap; }
+.pr-val { display:inline-block; min-width:62px; }
+.pr-bar { display:inline-block; vertical-align:middle; width:110px; max-width:100%; height:8px; border-radius:4px; background:color-mix(in srgb, var(--mut) 16%, transparent); overflow:hidden; }
+.pr-bar > span { display:block; height:100%; border-radius:0 4px 4px 0; background:var(--pine); }
+:root:not([data-appearance="daylight"]) .pr-bar > span { background:var(--pz-ok); }
+.pr-over { color:var(--pz-warn); font-weight:700; }
+.pr-tag { margin-left:6px; font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:var(--pz-warn); }
+@media (max-width: 719px) { .pr-stats { grid-template-columns:1fr 1fr; } .pr-bar { width:70px; } }
+/* The scorecard's global .num tile style leaked into course-management stat tiles (box + forced 58px width,
+   wrapping "4h 15m"); stat numbers are plain text. */
+.cm-stat .num { width:auto; height:auto; border:0; border-radius:0; background:none; box-shadow:none; display:block; white-space:nowrap; }
+/* The golfer-app global .primary (full-width hero button) also leaked into the ranger row's "Mark contacted",
+   stretching it across the row and squeezing the group details into a one-word column on desktop. */
+@media (min-width: 720px) { .pz-row .cm-btn.primary, .pz-tvlink .cm-btn.primary { width:auto; font-size:12px; font-weight:600; padding:7px 12px; border-radius:10px; } }
+@media (max-width: 719px) { .pz-tvlink .cm-btn.primary { width:auto; } }
+/* end F */

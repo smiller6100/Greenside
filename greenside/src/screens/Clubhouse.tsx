@@ -3,12 +3,13 @@ import { ChevronLeft, RotateCcw, Shield } from "lucide-react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import type { Green, GroupDot } from "../components/CourseMap";
 import { getAccount, authHeaders } from "../lib/account";
-import { computePace, roundPaceInputs, normPaceSettings, paceLabel, fmtDuration, type PaceSettings } from "../lib/pace";
+import { normPaceSettings, paceLabel, fmtDuration, type PaceSettings } from "../lib/pace";
+import { computeField, groupKey } from "../lib/paceField";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 // Stable palette for group dots on the map (cycled). Chosen to read against the fairway-green board.
 const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
-const FRESH_MS = 15 * 60 * 1000; // a fix older than this is "stale" (group may have left or lost signal)
+const FRESH_MS = 45000; // F-B — same freshness window as Live Course: an older fix is "stale" and never the current hole
 
 // Pro-shop live field board — ORGANIZATION-scoped. A signed-in staff member picks one of their
 // organizations and watches that org's OWN outings live (scores, pace, GPS dots). It never shows
@@ -24,6 +25,7 @@ export default function Clubhouse() {
   const greensFor = useRef("");
 
   const [rounds, setRounds] = useState<any[]>([]);
+  const [tvMap, setTvMap] = useState<Record<string, number>>({}); // F-D — server tracking numbers (staff "TV #")
   const [paceCfg, setPaceCfg] = useState<PaceSettings>(normPaceSettings(null)); // P5 — org pace targets
   const [greens, setGreens] = useState<Green[]>([]);
   const [holesGeo, setHolesGeo] = useState<any[]>([]);
@@ -46,7 +48,7 @@ export default function Clubhouse() {
       const r = await fetch(`/api/org/${id}/board`, { headers: authHeaders() });
       if (r.ok) {
         const d: any = await r.json();
-        setRounds(d.rounds || []); setUpdated(Date.now()); setPaceCfg(normPaceSettings(d.pace));
+        setRounds(d.rounds || []); setTvMap(d.tv || {}); setUpdated(Date.now()); setPaceCfg(normPaceSettings(d.pace));
         // Derive a map center from the first event that carries coordinates; load its hole map once.
         const withCoord = (d.rounds || []).find((x: any) => x.state && isFinite(x.state.lat) && isFinite(x.state.lng));
         if (withCoord) {
@@ -113,54 +115,29 @@ export default function Clubhouse() {
   const now = Date.now();
   const dots: GroupDot[] = [];
   let colorI = 0;
+  // F — one shared field computation (validated GPS, recorded hole times, queue-aware attribution); the
+  // current hole comes from it, so a stale GPS hole is never shown as where a group is.
+  const field = computeField(rounds, paceCfg, now);
+  const paceBy = new Map(field.groups.map((p) => [p.key, p]));
   const views = rounds.map((rnd: any) => {
     const st = rnd.state || {};
     const posById: Record<string, any> = rnd.positions || {};
     const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
     const useNet = st?.handicapMode !== "gross" && fmt === "net";
-    const standings = computeStandings(st, fmt);
-    const byId: Record<string, any> = Object.fromEntries(standings.map((s: any) => [s.id, s]));
-    const holes = st?.course?.length || 18;
-    const groups: Record<string, any[]> = {};
-    (st?.players || []).forEach((p: any) => { const g = p.group || "—"; (groups[g] ||= []).push(p); });
-    // Pace for this round's groups (progress first, then the shared pace computation).
-    const prog = Object.keys(groups).map((g) => {
-      const thru = Math.max(0, ...groups[g].map((p: any) => byId[p.id]?.thru || 0));
-      let f: any = null;
-      for (const p of groups[g]) { const x = posById[p.id]; if (x && isFinite(x.lat) && (!f || (x.ts || 0) > (f.ts || 0))) f = x; }
-      const gpsHole = f && now - (f.ts || 0) < FRESH_MS && f.hole ? Number(f.hole) : 0;
-      return { key: rnd.code + g, groupId: g, label: g, thru, gpsHole, done: thru >= holes && thru > 0 };
-    });
-    const paceBy = new Map(computePace(roundPaceInputs(rnd, prog, paceCfg), now, paceCfg).groups.map((p) => [p.groupId, p]));
-    const gs = Object.keys(groups).sort().map((g) => {
-      const thru = Math.max(0, ...groups[g].map((p: any) => byId[p.id]?.thru || 0));
-      const done = thru >= holes && thru > 0;
-      // Latest GPS fix across the group — drives the live current-hole and the map dot.
+    const byId: Record<string, any> = Object.fromEntries(computeStandings(st, fmt).map((x: any) => [x.id, x]));
+    const gs = field.rows.filter((r) => r.eventCode === rnd.code).map((r) => {
+      const pg = paceBy.get(r.key);
       let fix: any = null;
-      for (const p of groups[g]) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
+      for (const p of r.members) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
       const live = !!fix && now - (fix.ts || 0) < FRESH_MS;
-      const gpsHole = live && fix.hole ? Number(fix.hole) : 0;
-      // Pace compares the hole they're actually ON (GPS) to where the clock says they should be,
-      // falling back to holes scored when there's no live fix.
-      const pg = paceBy.get(g);
-      const pace = paceOf(pg);
-      const mem = groups[g].map((p: any) => {
-        const s = byId[p.id];
-        return { name: p.name, txt: s && s.thru ? `${s.gross || "–"} (${fmtToPar(useNet ? s.toParNet : s.toParGross)})` : `${p.hcp ?? 0} hcp` };
-      });
-      // The hole the group is playing now: GPS hole, else the one after their last score.
-      const curHole = gpsHole || pg?.curHole || (thru > 0 ? Math.min(holes, thru + 1) : 0);
-      // Position the dot: live GPS if we have it, otherwise the tee of the hole they're on.
-      let pos: { lat: number; lng: number } | null = null;
-      let estimated = false;
+      const curHole = r.done ? 0 : (pg?.curHole || 0);
+      const mem = r.members.map((p: any) => { const x = byId[p.id]; return { name: p.name, txt: x && x.thru ? `${x.gross || "–"} (${fmtToPar(useNet ? x.toParNet : x.toParGross)})` : `${p.hcp ?? 0} hcp` }; });
+      let pos: { lat: number; lng: number } | null = null; let estimated = false;
       if (fix) { pos = { lat: fix.lat, lng: fix.lng }; estimated = !live; }
       else if (curHole > 0 && holePos[curHole]?.tee) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
       const color = DOT_COLORS[colorI % DOT_COLORS.length];
-      if (pos && !done) {
-        dots.push({ key: rnd.code + g, label: g === "—" ? "•" : g, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: live, estimated });
-        colorI++;
-      }
-      return { g, thru, done, holes, pace, mem, live, gpsHole, curHole, dotColor: pos && !done ? color : null };
+      if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "\u2014" ? "\u2022" : r.groupId, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: live, estimated }); colorI++; }
+      return { g: r.groupId, thru: r.thru, done: r.done, holes: r.holes, pace: paceOf(pg), mem, live: live && pg?.posSource === "gps", curHole, dotColor: pos && !r.done ? color : null, tvNo: tvMap[groupKey(rnd.code, r.groupId)] ?? null, blocked: !!pg?.blockedByKey && !pg?.isCause, cause: !!pg?.isCause };
     });
     return { code: rnd.code, name: rnd.name || st?.courseName || rnd.code, outing: !!rnd.outing, gs };
   });
@@ -227,7 +204,7 @@ export default function Clubhouse() {
                           {grp.dotColor && <span className={`livedot ${grp.live ? "" : "stale"}`} style={{ background: grp.dotColor }} />}
                           <b>{grp.g === "—" ? "Group" : `Group ${grp.g}`}</b>
                           {grp.done ? <span className="pacebadge onpace">Done</span> : (grp.thru > 0 || grp.live) && grp.pace.cls !== "unknown" ? <span className={`pacebadge ${grp.pace.cls}`}>{grp.pace.label}</span> : null}
-                          <span className="grpthru">{grp.done ? "finished" : grp.curHole ? `hole ${grp.curHole}${grp.live ? " · live" : ""}` : "not started"}</span>
+                          <span className="grpthru">{grp.done ? "finished" : grp.curHole ? `hole ${grp.curHole}${grp.live ? " · live" : ""}` : "not started"}{grp.tvNo != null ? ` · TV #${grp.tvNo}` : ""}{grp.cause ? " · holding up the field" : grp.blocked ? " · held up by group ahead" : ""}</span>
                         </div>
                         <div className="grpmem">{grp.mem.map((m, i) => (<div className="grpm" key={i}><span>{m.name}</span><em>{m.txt}</em></div>))}</div>
                       </div>
