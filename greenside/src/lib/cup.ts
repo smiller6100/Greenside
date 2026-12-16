@@ -162,12 +162,12 @@ export function computeMatch(m: MatchInput): MatchResult {
 
   let label: string;
   if (!holesPlayed) label = "—";
-  else if (decided) label = `${leader} ${lead}&${remaining}`;
+  else if (decided) label = remaining ? `${leader} ${lead}&${remaining}` : `${leader} ${lead} UP`; // won on the last hole is "1 UP", never "1&0"
   else label = up === 0 ? "AS" : `${leader} ${curLead} UP`;
 
   let statusShort: string;
   if (!holesPlayed) statusShort = "Not started";
-  else if (decided) statusShort = `${leader} wins ${lead}&${remaining}`;
+  else if (decided) statusShort = remaining ? `${leader} wins ${lead}&${remaining}` : `${leader} wins ${lead} UP`;
   else if (allPlayed) statusShort = up === 0 ? "Halved (AS)" : `${leader} wins ${curLead} UP`;
   else if (dormie) statusShort = `${leader} dormie · thru ${holesPlayed}`;
   else statusShort = up === 0 ? `All square · thru ${holesPlayed}` : `${leader} ${curLead} UP · thru ${holesPlayed}`;

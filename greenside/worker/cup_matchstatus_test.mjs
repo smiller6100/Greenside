@@ -59,6 +59,8 @@ const team = (s) => (s === "A" ? "USA" : "Europe");
   const a = new Array(18).fill(4), b = new Array(18).fill(4); a[17] = 3;
   const st = matchStatus(singles(a, b));
   ok(st.phase === "final" && st.score === "1 UP" && !st.closedOut && st.remaining === 0, "won on 18: '1 UP' (not '1&0')");
+  const raw = singles(a, b);
+  ok(raw.label === "A 1 UP" && raw.statusShort === "A wins 1 UP", "engine label/statusShort also read '1 UP' on the 18th (was 'A 1&0')");
 }
 // ---- dormie then halve the last -> won 1 UP ----
 {
