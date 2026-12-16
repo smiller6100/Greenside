@@ -8,8 +8,15 @@
 //     teams are chosen (assign-himself vs captain draft).
 //   • Captain — a roster member the commissioner promotes (one per team). Can only draft players onto
 //     their OWN team, and only when it's their turn. Cannot touch settings or the other team.
-//   • Player — anyone who joined with the code. Enters their own name/handicap, scores their own
-//     matches, and chats. Can never assign teams or change settings.
+//   • Player — a golfer the commissioner put on the roster: added directly from the Add Golfers picker,
+//     or self-joined with the commissioner's invite link (text / email / QR). Enters their own
+//     name/handicap, scores their own matches, and chats. Can never assign teams or change settings.
+//
+// Roster entry is commissioner-only (owner decision, R-SHARED-2): the Cup code alone lets anyone WATCH
+// the board, never join it. A brand-new roster seat needs either the commissioner's admin token or the
+// Cup's current invite token. The invite is ONE reusable secret per Cup, kept in its own storage key
+// ("invite", never in the broadcast state) and only handed to the commissioner's socket. Resetting it
+// revokes every link/QR already sent. Existing roster members are unaffected (they reclaim via "claim").
 import {
   isCommissioner, resolveActor, canScoreMatch, shouldIssueToken, mintToken,
   holesSig, snapshotToLegacy, newCourseId, makeSnapshot,
@@ -47,6 +54,18 @@ type CupState = {
 };
 
 const rid = () => Math.random().toString(36).slice(2, 9);
+// R-SHARED-2 invites — clear, user-facing refusals (the client shows these verbatim).
+const INVITE_ONLY_MSG = "Joining this Cup is by invitation only. Ask the commissioner for an invite link.";
+const INVITE_BAD_MSG = "This invite link is no longer valid. Ask the commissioner for a new one.";
+const COMMISH_ONLY_MSG = "Only the commissioner can add or invite golfers.";
+type CupInvite = { token: string; createdAt: number };
+// Length-independent compare so the invite check doesn't leak how many leading characters matched.
+function sameSecret(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+const newInvite = (): CupInvite => ({ token: mintToken().replace(/-/g, ""), createdAt: Date.now() });
 
 // ---- Course-registry helpers (multi-course support) --------------------------------------------
 // holesSig / snapshotToLegacy / newCourseId / makeSnapshot now live in competition.ts (shared,
@@ -132,7 +151,9 @@ export class CupEvent implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname.endsWith("/init") && request.method === "POST") {
+    // Only the worker's own internal call (https://do/init from /api/cup/create) may initialise a Cup;
+    // a forwarded public request (e.g. POST /api/cup/init) must not create one with a preset roster.
+    if (url.pathname.endsWith("/init") && request.method === "POST" && url.hostname === "do") {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
@@ -180,6 +201,18 @@ export class CupEvent implements DurableObject {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
+    // R-SHARED-2 — validate an invite link before the golfer fills in their name (GET ?i=<token>).
+    // 200 for the current invite, 403 with a clear message otherwise (missing, reset or never issued).
+    if (url.pathname.endsWith("/invite") && request.method === "GET") {
+      const state = await this.ctx.storage.get<CupState>("state");
+      if (!state) return Response.json({ ok: false, error: "Cup not found" }, { status: 404 });
+      const inv = await this.ctx.storage.get<CupInvite>("invite");
+      const given = url.searchParams.get("i") || "";
+      if (!given) return Response.json({ ok: false, error: INVITE_ONLY_MSG }, { status: 403 });
+      if (!inv || !sameSecret(given, inv.token)) return Response.json({ ok: false, error: INVITE_BAD_MSG }, { status: 403 });
+      return Response.json({ ok: true, name: state.name });
+    }
+
     if (request.method === "GET") {
       const state = await this.ctx.storage.get("state");
       return state ? Response.json(normalize(state)) : new Response("Not found", { status: 404 });
@@ -222,6 +255,8 @@ export class CupEvent implements DurableObject {
 
     // Players still in the pool (no team yet), used by the draft.
     const pool = () => state.roster.filter((p) => !p.team);
+    // A private 403-style refusal to this socket only (WebSocket has no status line, so it rides the frame).
+    const deny = (action: string, error: string) => { try { ws.send(JSON.stringify({ type: "denied", status: 403, action, error, reqId: data.reqId || null })); } catch { /* */ } };
 
     switch (data.type) {
       case "meta": {
@@ -314,7 +349,7 @@ export class CupEvent implements DurableObject {
         // Cup they ARE this roster entry and claim their private token then (TOFU). NO token is issued here:
         // the commissioner's socket must never hold a player's scoring credential. Guests get a fresh id.
         // Duplicates (same account, or same guest name) are skipped; a live draft forces the pool.
-        if (!isAdmin) return;
+        if (!isAdmin) return deny("rosterAdd", COMMISH_ONLY_MSG);
         const list = Array.isArray(data.players) ? data.players.slice(0, 24) : [];
         const draftLive = state.teamMode === "draft" && !!state.draft.turn;
         let added = 0, skipped = 0;
@@ -414,14 +449,31 @@ export class CupEvent implements DurableObject {
         return this.save(state);
       }
       case "matchRemove": { if (!isAdmin) return; const target = state.matches.find((x) => x.id === data.id); if (target && matchHasScore(target)) return; state.matches = state.matches.filter((mt) => mt.id !== data.id); return this.save(state); }
+      case "inviteGet":
+      case "inviteReset": {
+        // R-SHARED-2 — the commissioner's reusable invite (link / text / email / QR all carry it).
+        // inviteGet returns the current one, minting it on first use; inviteReset replaces it, which
+        // revokes every link and QR already sent. Delivered ONLY to the commissioner's own socket.
+        if (!isAdmin) return deny(data.type, COMMISH_ONLY_MSG);
+        let inv = await this.ctx.storage.get<CupInvite>("invite");
+        if (!inv || data.type === "inviteReset") { inv = newInvite(); await this.ctx.storage.put("invite", inv); }
+        try { ws.send(JSON.stringify({ type: "invite", token: inv.token, createdAt: inv.createdAt, reqId: data.reqId || null })); } catch { /* */ }
+        return;
+      }
       case "join": {
-        // A player joining with the code registers themselves (team unset) and is bound a private
-        // token on first bind, delivered only to this socket. Account ids (acct_*) re-issue to any
-        // signed-in device; device-random ids are single-device (TOFU) after first bind.
+        // A golfer registers themselves (team unset) and is bound a private token on first bind,
+        // delivered only to this socket. A NEW roster seat requires the commissioner's invite (or the
+        // commissioner's own token — e.g. the commissioner playing). The Cup code alone is view-only.
         const id = String(data.id || "").slice(0, 24);
         const name = String(data.name || "").trim().slice(0, 40);
         if (!id || !name) return;
         const existing = state.roster.find((r) => r.id === id);
+        if (!existing && !isAdmin) {
+          const inv = await this.ctx.storage.get<CupInvite>("invite");
+          if (!data.invite) { try { ws.send(JSON.stringify({ type: "joindenied", status: 403, error: INVITE_ONLY_MSG })); } catch { /* */ } return; }
+          if (!inv || !sameSecret(String(data.invite), inv.token)) { try { ws.send(JSON.stringify({ type: "joindenied", status: 403, error: INVITE_BAD_MSG })); } catch { /* */ } return; }
+          if (state.roster.length >= 64) { try { ws.send(JSON.stringify({ type: "joindenied", status: 409, error: "This Cup's roster is full." })); } catch { /* */ } return; }
+        }
         if (existing) {
           // An existing player's name/handicap may only be changed by that verified player or the
           // commissioner — a handicap edit alters match results, so a spoofed join must not apply it.

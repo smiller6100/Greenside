@@ -3274,7 +3274,12 @@ button.lgx-tr { cursor: pointer; }
 .lgx-evtitle { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--ink); margin: 2px 0 4px; }
 .lgx-subs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lgx-subchip { font-size: 12.5px; font-weight: 600; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.lgx-lock { display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
+.lgx-lock[data-final="1"] { color: var(--pine); }
 .lgx-adminrow { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.lgx-adminrow .lgx-btn.sm { flex: 1 1 auto; padding: 0 8px; white-space: nowrap; }
+.lgx-adminrow .lgx-btn.more { flex: 0 0 40px; padding: 0; }
+@media (min-width: 600px) { .lgx-adminrow .lgx-btn.sm { flex: 0 0 auto; padding: 0 12px; } }
 .lgx-card-wrap { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
 /* sheets */
 .lgx-sheet { padding: 18px 18px 20px; }
@@ -3290,6 +3295,20 @@ button.lgx-tr { cursor: pointer; }
 .lgx-seg button { flex: 1; min-height: 40px; border: none; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; border-radius: 9px; cursor: pointer; padding: 0 6px; }
 .lgx-seg button.on { background: var(--primary); color: var(--on-primary); box-shadow: var(--elev-1); }
 .lgx-bands { display: flex; flex-direction: column; gap: 8px; }
+.lgx-group { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lgx-group > legend { padding: 0 6px; margin-left: -6px; font-size: 15px; font-weight: 800; color: var(--ink); }
+.lgx-opts { display: flex; flex-direction: column; gap: 6px; }
+.lgx-opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; border-radius: 11px; padding: 9px 11px; cursor: pointer; }
+.lgx-opt.on { border-color: var(--pine); box-shadow: inset 0 0 0 1px var(--pine); }
+.lgx-opt-dot { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--mut); }
+.lgx-opt.on .lgx-opt-dot { border-color: var(--pine); background: radial-gradient(circle, var(--pine) 0 4px, transparent 5px); }
+.lgx-opt-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lgx-opt-body b { font-size: 14.5px; font-weight: 700; }
+.lgx-opt-body b i { font-style: normal; font-weight: 600; font-size: 12.5px; color: var(--mut); }
+.lgx-opt-body em { font-style: normal; font-size: 12.5px; line-height: 1.4; color: var(--mut); }
+.lgx-more { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.lgx-more .lgx-link { margin: 0; }
+.lgx-group .lgx-link { margin: 0; text-align: left; align-self: flex-start; }
 .lgx-band { display: grid; grid-template-columns: 76px 1fr 40px; gap: 8px; align-items: center; }
 .lgx-band-max { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); font-weight: 600; }
 .lgx-band-max span { white-space: nowrap; }
@@ -3318,3 +3337,31 @@ button.lgx-tr { cursor: pointer; }
 .lgx-tabs .seg-btn { color: var(--ink); padding: 10px 6px; font-size: 14.5px; }
 .lgx-tabs .seg-btn.on { color: var(--on-primary); }
 /* end P4 leagues */
+/* P5 clubhouse TV — anonymous tracking numbers (no names / group numbers on the public board) */
+.pz-tvno { font-variant-numeric:tabular-nums; font-weight:800; letter-spacing:.02em; }
+.pz-tvref { display:block; margin:2px 0 0 16px; font-size:11.5px; font-weight:600; color:var(--mut); font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* R-SHARED-2 — Ryder Cup "Invite golfers" sheet (commissioner-only roster entry) */
+.ci-sheet { max-width: 420px; }
+.ci-lead { font-size: 13.5px; color: var(--mut); font-weight: 500; margin: -4px 0 12px; }
+.ci-app { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 12px; min-height: 60px; font: inherit; cursor: pointer; color: var(--pine); }
+.ci-app:disabled { opacity: .55; cursor: default; }
+.ci-ico { width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--brand-soft, #d7eadb); color: var(--pine); display: flex; align-items: center; justify-content: center; }
+.ci-tx { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ci-tx b { font-size: 15.5px; font-weight: 700; color: var(--pine); }
+.ci-tx em { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); }
+.ci-chev { color: var(--mut); flex: none; }
+.ci-lbl { margin-top: 18px; }
+.ci-wait { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--mut); padding: 24px 8px; }
+.ci-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.ci-qrbox { background: #ffffff; padding: 8px; border-radius: 14px; border: 1px solid var(--line); }
+.ci-qrcap { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
+.ci-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ci-acts.four { grid-template-columns: repeat(4, 1fr); }
+.ci-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 64px; border: 1px solid var(--line); background: var(--card); color: var(--pine); border-radius: 13px; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; padding: 8px 4px; }
+.ci-act svg { color: var(--pine); }
+.ci-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); font-weight: 500; }
+.ci-foot span { flex: 1 1 200px; }
+.ci-foot .linkbtn { font-size: 13px; min-height: 32px; }
+.cup-invite-note { font-size: 12.5px; color: var(--mut); background: rgba(21,57,42,.05); border-radius: 10px; padding: 9px 12px; margin: 2px 0 12px; text-align: center; }
+.cup-invite-bad { display: flex; flex-direction: column; gap: 2px; border-left: 3px solid var(--over); background: var(--card); border-radius: 10px; padding: 10px 12px; margin: 2px 0 12px; font-size: 13px; color: var(--ink); }
+.cup-invite-bad b { color: var(--ink); font-size: 14px; }

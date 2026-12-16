@@ -15,7 +15,7 @@ import {
 import { computeStandings, fmtToPar } from "../lib/golf";
 import OutingDetailView from "./OutingDetailView";
 import {
-  DEFAULT_PACE, normPaceSettings, computePace, roundPaceInputs, needsAttention, paceLabel, fmtDuration,
+  DEFAULT_PACE, normPaceSettings, computePace, trackingNumbers, roundPaceInputs, needsAttention, paceLabel, fmtDuration,
   type PaceSettings, type PaceGroupIn, type RangerMark,
 } from "../lib/pace";
 
@@ -126,6 +126,8 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
       lat: pos?.lat, lng: pos?.lng, pace: pg,
     };
   });
+  const tv = trackingNumbers(groups.map((g: any) => g.key));
+  groups.forEach((g: any) => { g.tvNo = tv.get(g.key); });
   return { dots, groups, events, bottlenecks: pace.bottlenecks, paceGroups: pace.groups };
 }
 
@@ -560,7 +562,7 @@ export default function CourseMgmt() {
           <div className="cm-detail">
             {selG ? (
               <>
-                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.eventName}</div></div></div>
+                <div className="dh"><div className="av" style={{ background: selG.color || "#5a6b62" }}>{selG.groupId === "—" ? "•" : selG.groupId}</div><div><div className="nm">{selG.label}</div><div className="ev">{selG.eventName} · TV #{selG.tvNo}</div></div></div>
                 <div className="cm-dl"><span className="k">Position source</span><span className={"v " + (selG.live ? "meas" : selG.estimated ? "est" : "stale")}>{selG.source}</span></div>
                 <div className="cm-dl"><span className="k">Sharing</span><span className="v">{selG.sharingCount} of {selG.total} golfers</span></div>
                 <div className="cm-dl"><span className="k">Scoring progress</span><span className="v">{selG.thru} of {selG.holes} holes</span></div>
@@ -591,7 +593,7 @@ export default function CourseMgmt() {
               <table className="cm-gtable"><thead><tr><th>Group</th><th>Event</th><th>Hole</th><th>Progress</th><th>Location</th><th>Pace</th><th>Gap ahead</th></tr></thead>
                 <tbody>{fGroups.map((g) => (
                   <tr key={g.key} style={{ cursor: "pointer", background: sel === g.key ? "rgba(15,90,55,.05)" : "" }} onClick={() => setSel(g.key)}>
-                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} />{g.label}</td>
+                    <td><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", marginRight: 7, verticalAlign: "middle", background: g.color || "#bbb" }} /><span style={{ whiteSpace: "nowrap" }}>{g.label}</span><span className="pz-tvref">TV #{g.tvNo}</span></td>
                     <td>{g.eventName}</td><td>{g.done ? "Done" : g.curHole || "—"}</td><td>{g.thru} of {g.holes}</td>
                     <td className={g.live ? "share-on" : "share-off"} style={{ color: g.live ? "var(--under)" : "var(--mut)" }}>{g.live ? `Sharing · ${g.acc != null ? "±" + Math.round(g.acc) + " m" : fmtAge(g.ageMs)}` : g.ageMs != null ? `Stale · ${fmtAge(g.ageMs)}` : "Estimated"}</td>
                     <td><PaceChip p={g.pace} />{g.pace?.isCause && <span className="pz-cause">holding {g.pace.waitingBehind}</span>}</td>
@@ -656,10 +658,10 @@ export default function CourseMgmt() {
     </>
   );
 
-  // P5 — clubhouse pace board: read-only, TV-friendly. Shows group label, hole, thru and pace status only
-  // (no names, scores or coordinates). Delay holes are announced without naming the group responsible —
+  // P5 — clubhouse pace board: read-only, TV-friendly. Shows an anonymous tracking number, hole, thru and
+  // pace status only (no names, no group numbers, no scores or coordinates; owner decision 2026-12-16). Delay holes are announced without naming the group responsible —
   // attribution stays on the staff-only Live Course view.
-  const tvRows = [...board.groups].sort((a: any, b: any) => (a.eventCode === b.eventCode ? 0 : a.eventName.localeCompare(b.eventName)) || ((a.pace?.teeAt ?? 0) - (b.pace?.teeAt ?? 0)) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+  const tvRows = [...board.groups].sort((a: any, b: any) => (a.eventCode === b.eventCode ? 0 : a.eventName.localeCompare(b.eventName)) || ((a.pace?.teeAt ?? 0) - (b.pace?.teeAt ?? 0)) || ((a.tvNo ?? 0) - (b.tvNo ?? 0)));
   const onPaceN = board.paceGroups.filter((p) => p.status === "onpace" || p.status === "ahead").length;
   const PaceBoard = () => (
     <div className={"pz-tv" + (tvFull ? " full" : "")} role="region" aria-label="Pace of play board">
@@ -671,13 +673,13 @@ export default function CourseMgmt() {
       </div>
       {board.bottlenecks.map((b) => <div className="pz-tv-note" key={b.courseKey + b.hole}><Timer size={18} aria-hidden="true" /> Groups are waiting around hole {b.hole}. Thank you for keeping up with the group ahead.</div>)}
       {tvRows.length === 0 ? <div className="pz-tv-empty">No groups on the course right now.</div> : (
-        <table className="pz-tv-table"><thead><tr><th>Group</th>{board.events.length > 1 && <th>Event</th>}<th>Hole</th><th>Thru</th><th>Pace</th></tr></thead>
+        <table className="pz-tv-table"><thead><tr><th>Tracking no.</th>{board.events.length > 1 && <th>Event</th>}<th>Hole</th><th>Thru</th><th>Pace</th></tr></thead>
           <tbody>{tvRows.map((g: any) => (
-            <tr key={g.key}><td><span className="pz-dot" style={{ background: g.color || "var(--mut)" }} aria-hidden="true" />{g.label}</td>{board.events.length > 1 && <td>{g.eventName}</td>}
+            <tr key={g.key}><td><span className="pz-dot" style={{ background: g.color || "var(--mut)" }} aria-hidden="true" /><span className="pz-tvno">{g.tvNo}</span></td>{board.events.length > 1 && <td>{g.eventName}</td>}
               <td>{g.done ? "—" : g.curHole || "—"}</td><td>{g.thru}</td><td><PaceChip p={g.pace} /></td></tr>
           ))}</tbody></table>
       )}
-      <p className="pz-tv-foot">Target round {fmtDuration(paceCfg.targetMin18)} · groups only, no names or scores</p>
+      <p className="pz-tv-foot">Target round {fmtDuration(paceCfg.targetMin18)} · groups shown by tracking number only, no names, group numbers or scores</p>
     </div>
   );
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
-import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { computeMatch, cupTotals, clinch, allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
 import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../lib/golfStats";
 
@@ -48,6 +49,12 @@ const DEMO_COURSE = {
 
 function wsUrl(code: string) { return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/cup/" + code; }
 function parseCup(): string | null { const m = location.hash.match(/#\/cup\/([A-Za-z0-9]+)/); return m ? m[1].toUpperCase() : null; }
+// R-SHARED-2 — an invite link is the Cup route plus the commissioner's invite token:
+//   <origin>/#/cup/<CODE>?invite=<token>
+// The token is remembered per Cup on this device (so a reload or sign-in mid-join keeps it) and the
+// address bar is cleaned so a screenshot of the board doesn't leak it.
+function parseInvite(): string | null { const m = location.hash.match(/[?&]invite=([A-Za-z0-9]{8,64})/); return m ? m[1] : null; }
+export function cupInviteUrl(code: string, token: string) { return `${location.origin}${location.pathname}#/cup/${code}?invite=${token}`; }
 
 type MyCup = { code: string; name: string; ts?: number; acct?: string };
 function getMyCups(): MyCup[] { try { return JSON.parse(localStorage.getItem("gs:cups") || "[]"); } catch { return []; } }
@@ -311,6 +318,32 @@ function CupBoard({ code }: { code: string }) {
   const meIdRef = useRef<string>("");
   const [idDenied, setIdDenied] = useState(false); // this device's roster id is already bound elsewhere
   const [lastAck, setLastAck] = useState<{ reqId: string; ok: boolean; reason?: string; ts: number } | null>(null);
+  // R-SHARED-2 — invite-only roster. `invite` is the token this golfer arrived with (from the link /
+  // QR); `inviteState` is its server check. `adminInvite` is the commissioner's own current invite.
+  const [invite, setInvite] = useState<string>(() => {
+    const fromUrl = parseInvite();
+    try {
+      if (fromUrl) { localStorage.setItem("gs:cup:" + code + ":invite", fromUrl); history.replaceState(null, "", location.pathname + location.search + "#/cup/" + code); return fromUrl; }
+      return localStorage.getItem("gs:cup:" + code + ":invite") || "";
+    } catch { return fromUrl || ""; }
+  });
+  const [inviteState, setInviteState] = useState<"none" | "checking" | "valid" | "invalid">(invite ? "checking" : "none");
+  const [inviteErr, setInviteErr] = useState<string>("");
+  const [adminInvite, setAdminInvite] = useState<string>("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [denied, setDenied] = useState<string>("");
+  useEffect(() => {
+    if (!invite) { setInviteState("none"); return; }
+    let alive = true; setInviteState("checking");
+    fetch(`/api/cup/${code}/invite?i=${encodeURIComponent(invite)}`).then(async (r) => {
+      if (!alive) return;
+      if (r.ok) { setInviteState("valid"); setInviteErr(""); return; }
+      const d: any = await r.json().catch(() => ({}));
+      if (r.status === 403) { setInviteState("invalid"); setInviteErr(d.error || "This invite link is no longer valid. Ask the commissioner for a new one."); }
+      else setInviteState("valid"); // can't check right now (offline) — the join itself is the real gate
+    }).catch(() => { if (alive) setInviteState("valid"); });
+    return () => { alive = false; };
+  }, [code, invite]);
   const [openTab, setOpenTab] = useState<"map" | "scorecard" | null>(null);
   const openMatch = (id: string) => { setOpenTab(null); setMatchId(id); };
   const openCard = (id: string) => { setOpenTab("scorecard"); setMatchId(id); };
@@ -333,6 +366,12 @@ function CupBoard({ code }: { code: string }) {
           else if (d.type === "ack") setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() });
           else if (d.type === "youare" && d.token) { ptoken.current = d.token; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", d.token); } catch { /* */ } }
           else if (d.type === "claimdenied") { if (!ptoken.current) setIdDenied(true); }
+          else if (d.type === "invite" && d.token) setAdminInvite(d.token);
+          else if (d.type === "denied") setDenied(d.error || "Only the commissioner can do that.");
+          else if (d.type === "joindenied") {
+            setInviteState("invalid"); setInviteErr(d.error || "Joining this Cup is by invitation only.");
+            try { localStorage.removeItem("gs:cup:" + code + ":invite"); localStorage.removeItem("gs:cup:" + code + ":me"); } catch { /* */ }
+          }
         } catch { /* */ }
       };
       ws.onclose = () => { if (alive) { setConn("offline"); setTimeout(connect, 1500); } };
@@ -360,6 +399,7 @@ function CupBoard({ code }: { code: string }) {
   try { meId.current = localStorage.getItem("gs:cup:" + code + ":me") || (acct ? "acct_" + acct.id : ""); } catch { /* */ }
   meIdRef.current = meId.current; // mirror for the socket onopen claim
   const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
+  useEffect(() => { if (mePlayer && invite) { try { localStorage.removeItem("gs:cup:" + code + ":invite"); } catch { /* */ } } }, [!!mePlayer, invite, code]);
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
   const myCaptainTeam: "A" | "B" | null = state?.captains?.A === meId.current ? "A" : state?.captains?.B === meId.current ? "B" : null;
   const canSetup = isAdmin || !!myCaptainTeam;
@@ -375,7 +415,7 @@ function CupBoard({ code }: { code: string }) {
     let id = meId.current;
     if (!id) { id = Math.random().toString(36).slice(2, 10); meId.current = id; }
     try { localStorage.setItem("gs:cup:" + code + ":me", id); } catch { /* */ }
-    send({ type: "join", id, name: n, hcp: parseInt(joinHcp) || 0 });
+    send({ type: "join", id, name: n, hcp: parseInt(joinHcp) || 0, invite: invite || undefined });
     setJoinHcp("");
   };
 
@@ -444,7 +484,9 @@ function CupBoard({ code }: { code: string }) {
         <div className="cup-head-btns">
           {canSetup && <button className={`backbtn ${view === "setup" ? "on" : ""}`} onClick={() => setView(view === "setup" ? (mePlayer ? "mine" : "board") : "setup")} aria-label={isAdmin ? "Setup" : "My team"}><Settings size={18} /></button>}
           <button className="backbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat"><MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}</button>
-          <button className="backbtn" onClick={() => { navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }} aria-label="share">{copied ? <Check size={18} /> : <Share2 size={18} />}</button>
+          {isAdmin
+            ? <button className="backbtn" onClick={() => setInviteOpen(true)} aria-label="Invite golfers"><UserPlus size={18} /></button>
+            : <button className="backbtn" onClick={() => { navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }} aria-label="share">{copied ? <Check size={18} /> : <Share2 size={18} />}</button>}
         </div>
       </header>
 
@@ -452,14 +494,20 @@ function CupBoard({ code }: { code: string }) {
         <div className="cup-conn">{conn === "connecting" ? <><span className="spin sm" /> Connecting…</> : <><RefreshCw size={13} /> Offline — reconnecting. Scores won't save until you're back on.</>}</div>
       )}
 
-      {!mePlayer && (
+      {!mePlayer && !isAdmin && inviteState === "invalid" && (
+        <div className="cup-invite-bad" role="alert"><b>Invite not valid</b><span>{inviteErr}</span></div>
+      )}
+      {!mePlayer && !isAdmin && inviteState === "none" && (
+        <div className="cup-invite-note">You're following this Cup. Golfers join by invitation from the commissioner.</div>
+      )}
+      {!mePlayer && (isAdmin || inviteState === "valid" || inviteState === "checking") && (
         <div className="cup-join">
           <div className="cj-h"><Users size={15} /> Join this Cup</div>
-          <p>Add yourself so you can be put on a team.</p>
+          <p>{isAdmin ? "Playing too? Add yourself so you can be put on a team." : "You're invited. Add your name and handicap to join."}</p>
           <div className="pf-coderow">
             <input className="dash-pw" style={{ margin: 0, flex: 2 }} value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Your name" />
             <input className="dash-pw" style={{ margin: 0, width: 56, flex: "none", textAlign: "center" }} value={joinHcp} onChange={(e) => setJoinHcp(e.target.value.replace(/[^0-9]/g, ""))} placeholder="hcp" />
-            <button className="primary pf-codebtn" disabled={!joinName.trim()} onClick={doJoin}><Check size={16} /></button>
+            <button className="primary pf-codebtn" disabled={!joinName.trim() || inviteState === "checking"} onClick={doJoin} aria-label="Join"><Check size={16} /></button>
           </div>
         </div>
       )}
@@ -547,8 +595,9 @@ function CupBoard({ code }: { code: string }) {
           })()}
         </div>
       ) : (
-        <CupSetup state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} />
+        <CupSetup state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} onInvite={() => setInviteOpen(true)} />
       )}
+      {isAdmin && <CupInvite open={inviteOpen} onClose={() => { setInviteOpen(false); setDenied(""); }} state={state} send={send} code={code} token={adminInvite} conn={conn} denied={denied} />}
       <div className="cup-code-foot">Cup code <b>{code}</b> · share it so everyone sees the same board</div>
 
       {chatOpen && (
@@ -797,7 +846,7 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
 
 // What the commissioner sees: a readiness checklist — each item shows done / still-to-do and opens
 // its editor inline. Starts expanded on the first incomplete step.
-function CommissionerSetup({ state, send, meId }: any) {
+function CommissionerSetup({ state, send, meId, onInvite }: any) {
   const unassigned = state.roster.filter((p: any) => !p.team);
   const draftMode = state.teamMode === "draft";
   // Manual A/B buttons are available except while a draft is actively on the clock — so the
@@ -814,7 +863,7 @@ function CommissionerSetup({ state, send, meId }: any) {
   const items = [
     { key: "event", icon: <Trophy size={14} />, label: "Event settings", done: true, status: `${SCORINGS.find((s) => s.id === (state.scoring || "match"))!.label} · ${METHODS.find((m) => m.id === state.method)?.label || "handicaps"}` },
     { key: "course", icon: <MapPin size={14} />, label: "Default course", done: courseDone, status: courseDone ? `${defCourse.name} · ${defCourse.holes.length} holes` : "Set the real course" },
-    { key: "teams", icon: <Users size={14} />, label: "Players & teams", done: teamsDone, status: rosterCount === 0 ? "Share the code so players join" : teamsDone ? `${rosterCount} players · all on teams` : `${rosterCount} in · ${unassigned.length} to assign` },
+    { key: "teams", icon: <Users size={14} />, label: "Players & teams", done: teamsDone, status: rosterCount === 0 ? "Invite golfers" : teamsDone ? `${rosterCount} players · all on teams` : `${rosterCount} in · ${unassigned.length} to assign` },
     { key: "schedule", icon: <Flag size={14} />, label: "Schedule & pairings", done: scheduleDone, status: state.sessions.length === 0 ? "Add sessions" : scheduleDone ? `${state.sessions.length} sessions · ${state.matches.length} matches` : `${state.sessions.length} sessions · add pairings` },
   ];
   const [open, setOpen] = useState<string>(items.find((i) => !i.done)?.key || "event");
@@ -864,7 +913,8 @@ function CommissionerSetup({ state, send, meId }: any) {
         </div>
         {draftMode && <DraftPanel state={state} send={send} isAdmin={true} captainTeam={null} meId={meId} />}
         <div className="cup-sub" style={{ marginTop: 16 }}><Flag size={14} /> Players &amp; teams</div>
-        <CupAddGolfers state={state} send={send} />
+        {(state.roster || []).length < CUP_ROSTER_MAX && <button className="addgolfers cup-invite" onClick={onInvite}><UserPlus size={16} strokeWidth={2.2} /> Invite golfers</button>}
+        {state.teamMode === "draft" && !!state.draft?.turn && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
         <TeamColumns state={state} send={send} />
         {unassigned.length > 0 && (
           <div className="cup-unassigned">
@@ -889,7 +939,7 @@ function CommissionerSetup({ state, send, meId }: any) {
             ))}
           </div>
         )}
-        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Add golfers above, or share the Cup code (below) — anyone can join on their own phone and their name appears here automatically, set to their own handicap.</p>}
+        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Only golfers you invite can join. Add them from your friends, or send your invite link by text, email or QR code — names appear here as they join.</p>}
       </>
     );
     return (
@@ -917,14 +967,26 @@ function CommissionerSetup({ state, send, meId }: any) {
   );
 }
 
-// R-SHARED-2 — the commissioner adds golfers with the SAME shared picker everyday Home uses (friends,
-// recent partners, exact @username, guests), plus the Cup's rules: a handicap per golfer and which side
-// they go on. Account golfers keep their account id ("acct_<id>"), so they are recognized when they open
-// the Cup on their own phone; nobody's scoring credential is created here (see worker rosterAdd).
+// R-SHARED-2 — roster entry is commissioner-only, by invite (owner decision). ONE "Invite golfers" sheet
+// carries every route:
+//   • In the app — the SAME shared Add Golfers picker everyday Home uses (friends, recent partners, exact
+//     @username, guests) plus the Cup's rules (handicap, side). The commissioner adding them IS the
+//     in-app invite: account golfers keep their account id ("acct_<id>"), so they are recognized the
+//     moment they open the Cup on their own phone. No scoring credential is created here (see rosterAdd).
+//   • Text (sms:, plus the native share sheet where the device has one), Email (mailto:, the golfer's
+//     own mail app — no server email), QR code (scan on the first tee) and Copy link — all carry the
+//     Cup's reusable invite link. "Reset link" revokes every link/QR already sent.
 const CUP_ROSTER_MAX = 64;
-function CupAddGolfers({ state, send }: any) {
-  const [open, setOpen] = useState(false);
-  const src = useGolferSources(open);
+function CupInvite({ open, onClose, state, send, code, token, conn, denied }: any) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const src = useGolferSources(pickerOpen);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  // Fetch (or mint) the invite whenever the sheet opens on a live connection.
+  useEffect(() => { if (open && conn === "online") send({ type: "inviteGet" }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, conn]);
+  useEffect(() => { if (!open) { setConfirmReset(false); setCopied(false); } else setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".ci-app")?.focus(), 60); }, [open]);
+
   const draftLive = state.teamMode === "draft" && !!state.draft?.turn;
   const existingKeys = useMemo(() => {
     const k = new Set<string>();
@@ -942,11 +1004,62 @@ function CupAddGolfers({ state, send }: any) {
     const ok = send({ type: "rosterAdd", players: picks.map((p) => ({ name: p.name, acctId: p.acctId, hcp: p.hcp ? Number(p.hcp) : 0, team })) });
     return ok ? true : "Not saved — you're offline. Reconnect and try again.";
   };
+
+  const url = token ? cupInviteUrl(code, token) : "";
+  const msg = `You're invited to play in ${state.name} on GS2. Tap to join: ${url}`;
+  const smsHref = url ? `sms:?&body=${encodeURIComponent(msg)}` : undefined;
+  const mailHref = url ? `mailto:?subject=${encodeURIComponent(`Join ${state.name}`)}&body=${encodeURIComponent(`${msg}\n\nOr scan the QR code on the first tee.`)}` : undefined;
+  const canShare = typeof navigator !== "undefined" && typeof (navigator as any).share === "function";
+  const copy = () => {
+    if (!url) return;
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 1600); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done).catch(() => {});
+  };
+  const share = async () => { if (!url) return; try { await (navigator as any).share({ title: `Join ${state.name}`, text: `You're invited to play in ${state.name} on GS2.`, url }); } catch { /* cancelled */ } };
+
   return (
     <>
-      {room > 0 && <button className="addgolfers cup-addgolfers" onClick={() => setOpen(true)}><Search size={16} strokeWidth={2.2} /> Add golfers</button>}
-      {draftLive && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
-      <AddGolfers open={open} onClose={() => setOpen(false)} onConfirm={onConfirm}
+      {open && !pickerOpen && (
+        <div className="modal ag-modal" onClick={onClose} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+          <div className="sheet ag-sheet ci-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Invite golfers" onClick={(e) => e.stopPropagation()}>
+            <div className="ag-head">
+              <h3>Invite golfers</h3>
+              <button className="ag-x" onClick={onClose} aria-label="close"><X size={20} /></button>
+            </div>
+            <p className="ci-lead">Only golfers you invite can join this Cup.</p>
+
+            <button className="ci-app cup-addgolfers" onClick={() => setPickerOpen(true)} disabled={room === 0}>
+              <span className="ci-ico"><Users size={18} /></span>
+              <span className="ci-tx"><b>Add from the app</b><em>{room === 0 ? "The roster is full" : "Friends, recent partners or @username — added right away"}</em></span>
+              <ChevronRight size={18} className="ci-chev" />
+            </button>
+
+            <div className="ag-lbl ci-lbl">Or send your invite link</div>
+            {denied ? <div className="ag-err" role="alert">{denied}</div>
+              : !url ? <div className="ci-wait">{conn === "online" ? <><span className="spin xs" /> Getting your invite link…</> : "Connect to the internet to get your invite link."}</div>
+              : (
+                <>
+                  <div className="ci-qr">
+                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG value={url} size={168} bgColor="#ffffff" fgColor="#0f5a37" level="M" marginSize={2} /></div>
+                    <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
+                  </div>
+                  <div className={`ci-acts ${canShare ? "four" : ""}`}>
+                    <a className="ci-act ci-sms" href={smsHref}><MessageSquare size={18} /><span>Text</span></a>
+                    <a className="ci-act ci-mail" href={mailHref}><Mail size={18} /><span>Email</span></a>
+                    <button className="ci-act ci-copy" onClick={copy}>{copied ? <Check size={18} /> : <Copy size={18} />}<span>{copied ? "Copied" : "Copy link"}</span></button>
+                    {canShare && <button className="ci-act ci-share" onClick={share}><Share2 size={18} /><span>More</span></button>}
+                  </div>
+                  <div className="ci-foot">
+                    {!confirmReset
+                      ? <><span>Anyone with this link can join until you reset it.</span><button className="linkbtn ci-reset" onClick={() => setConfirmReset(true)}>Reset link</button></>
+                      : <><span>Links and QR codes already sent will stop working.</span><button className="linkbtn ci-reset-go" onClick={() => { send({ type: "inviteReset" }); setConfirmReset(false); }}>Reset now</button><button className="linkbtn ci-reset-no" onClick={() => setConfirmReset(false)}>Keep</button></>}
+                  </div>
+                </>
+              )}
+          </div>
+        </div>
+      )}
+      <AddGolfers open={open && pickerOpen} onClose={() => { setPickerOpen(false); onClose(); }} onConfirm={onConfirm}
         friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={existingKeys} maxAdd={room}
         fields={{ hcp: true }} sides={sides} defaultSide="none" fullNote="That's the most you can add to this Cup at once." />
     </>
@@ -1082,7 +1195,7 @@ function CaptainPicker({ state, send }: any) {
           </select>
         </div>
       ))}
-      {state.roster.length === 0 && <p className="hint">Nobody's joined yet. Share the code — names show up here as people join, then pick your captains.</p>}
+      {state.roster.length === 0 && <p className="hint">Nobody's joined yet. Invite golfers below — names show up here as they join, then pick your captains.</p>}
     </div>
   );
 }

@@ -253,3 +253,23 @@ export function roundPaceInputs(
   const courseKey = Number.isFinite(st.lat) && Number.isFinite(st.lng) ? `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}` : `code:${rnd.code}`;
   return groups.map((g) => ({ ...g, eventCode: rnd.code, courseKey, pars, teeAt: tees[g.groupId]?.teeAt ?? null, startHole: tees[g.groupId]?.startHole || 1 }));
 }
+
+// Clubhouse TV privacy (owner decision 2026-12-16): the public board shows no names and no group
+// numbers. Each group gets an anonymous three-digit tracking number (101–998) derived from a hash of
+// its event code + group id, so it is stable across refreshes and devices but reveals nothing about
+// who is in the group or which tee slot it holds. Staff views show the same number next to the real
+// group so the two can be matched. Collisions are resolved by probing in sorted key order, so every
+// device computes the same numbers for the same set of groups.
+export function trackingNumbers(keys: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const used = new Set<number>();
+  const span = 898; // 101..998
+  for (const k of [...new Set(keys)].sort()) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    let n = 101 + (h % span);
+    for (let t = 0; used.has(n) && t < span; t++) n = 101 + ((n - 101 + 1) % span);
+    used.add(n); out.set(k, n);
+  }
+  return out;
+}

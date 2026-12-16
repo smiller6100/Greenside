@@ -14,6 +14,19 @@ export const SCORING_FORMATS: { id: ScoringFormat; label: string; help: string }
 ];
 export type FlightMode = "none" | "bands" | "manual";
 export interface FlightBand { name: string; max: number | null } // upper handicap-index limit (inclusive); null = no limit
+// Handicaps & flights (season options; the defaults are what most weekly leagues do):
+//   hcpBasis    "day"    (default) each week uses the golfer's index on the day of play (snapshotted by the week's lock)
+//               "season" each golfer plays the whole season off the index locked at their FIRST week of the season
+//                        (derived from that week's lock — re-locking the first week refreshes it for later weeks)
+//   flightBasis "fixed"  (default) flights are set once for the season and stay put. With flights by handicap, until
+//                        the season's first week locks flights simply follow each index (set-up phase); from then on
+//                        the season stores each member's flight (`flightOf`) — the flight their first locked week
+//                        recorded, or for a later joiner the band of their index — and it no longer drifts. The admin
+//                        can move a golfer or re-flight everyone at any time (effective from the next unlocked week).
+//               "weekly" flights by handicap are re-drawn each week from the handicap used that week
+// Manual flights are always fixed (flightBasis does not apply). Past weeks never change: each week's lock holds it.
+export type HcpBasis = "day" | "season";
+export type FlightBasis = "fixed" | "weekly";
 
 export interface Season {
   id: string; name: string;
@@ -25,6 +38,9 @@ export interface Season {
   flightMode: FlightMode;
   bands: FlightBand[];                  // bands mode: ordered limits; manual mode: the flight names offered
   subsCount: boolean;                   // true: a substitute's finish earns points for the member
+  hcpBasis?: HcpBasis;                  // absent = "day" (existing seasons)
+  flightBasis?: FlightBasis;            // absent = "fixed"
+  flightOf?: Record<string, string>;    // fixed flights by handicap: memberId -> flight (managed by the League DO)
   createdAt?: number;
 }
 export interface Member {
@@ -49,9 +65,19 @@ export interface EventResult {
   gross: number; net: number; toParGross: number; toParNet: number; stableford: number;
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
 }
+// Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
+// flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
+// standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
+// added or removed) never rewrite a past week. A member first recorded after the lock (e.g. added to the roster
+// between groups) is added to the snapshot at that moment. Events without a lock (scheduled-only, or results
+// recorded before locks existed) fall back to current roster values. The admin may re-lock from the current
+// roster until the event is finalized; finalizing freezes the lock for good.
+export interface LockedMember { name: string; hcp: number | null; flight: string }
+export interface EventLock { at: number; by: "auto" | "admin"; members: Record<string, LockedMember> }
 export interface LeagueEvent {
   id: string; seasonId: string; date: string; name?: string; holes: 9 | 18;
   course: EventCourse | null; subs: EventSub[]; results: Record<string, EventResult>;
+  lock?: EventLock | null; finalizedAt?: number | null;
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -80,7 +106,9 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   })).filter((b: FlightBand) => b.name && (b.max === null || Number.isFinite(b.max))).slice(0, 8);
   if (flightMode !== "none" && bands.length < 1) return { error: "Add at least one flight" };
   if (new Set(bands.map((b) => b.name.toLowerCase())).size !== bands.length) return { error: "Flight names must be unique" };
-  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, createdAt: Number(raw?.createdAt) || Date.now() };
+  const hcpBasis: HcpBasis = raw?.hcpBasis === "season" ? "season" : "day";
+  const flightBasis: FlightBasis = raw?.flightBasis === "weekly" ? "weekly" : "fixed";
+  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, createdAt: Number(raw?.createdAt) || Date.now() };
 }
 export function cleanHcp(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -147,21 +175,67 @@ export function resultFromRound(state: RoundState & { courseName?: string; teeNa
   };
 }
 
+// ---- handicap & flight basis ----
+export const hcpBasisOf = (s: Pick<Season, "hcpBasis">): HcpBasis => (s.hcpBasis === "season" ? "season" : "day");
+export const flightBasisOf = (s: Pick<Season, "flightBasis" | "flightMode">): FlightBasis => (s.flightMode === "bands" && s.flightBasis === "weekly" ? "weekly" : "fixed");
+const evOrder = (a: LeagueEvent, b: LeagueEvent) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+// The index a member plays off for an event (or, with ev = null, for the next unlocked week). "day": the current
+// roster index. "season": the index locked for them at their first locked week of the season BEFORE `ev`.
+export function seasonIndexes(season: Season, events: LeagueEvent[], members: Member[], ev: LeagueEvent | null = null): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  members.forEach((m) => (out[m.id] = m.hcp ?? null));
+  if (hcpBasisOf(season) !== "season") return out;
+  const prior = events.filter((e) => e.seasonId === season.id && e.lock && (!ev || evOrder(e, ev) < 0)).sort(evOrder);
+  const seen = new Set<string>();
+  for (const e of prior) for (const [id, lm] of Object.entries(e.lock!.members)) if (!seen.has(id) && id in out) { seen.add(id); out[id] = lm.hcp; }
+  return out;
+}
+export function bandFor(season: Season, hcp: number | null): string {
+  const bands = [...season.bands].sort((a, b) => (a.max == null ? 1 : b.max == null ? -1 : a.max - b.max));
+  const b = hcp == null ? bands[bands.length - 1] : bands.find((x) => x.max == null || hcp <= x.max) || bands[bands.length - 1];
+  return b.name;
+}
+
 // ---- flights ----
-// Returns memberId -> flight name ("" when the season has no flights).
-export function assignFlights(members: Member[], season: Season): Record<string, string> {
+// Returns memberId -> flight name ("" when the season has no flights). `hcps` = the indexes in play (defaults to
+// the roster's); only re-drawn ("weekly") flights by handicap use them.
+export function assignFlights(members: Member[], season: Season, hcps?: Record<string, number | null>): Record<string, string> {
   const out: Record<string, string> = {};
   if (season.flightMode === "none" || !season.bands.length) { members.forEach((m) => (out[m.id] = "")); return out; }
+  const names = season.bands.map((b) => b.name);
   if (season.flightMode === "manual") {
-    const names = season.bands.map((b) => b.name);
     members.forEach((m) => (out[m.id] = m.flight && names.includes(m.flight) ? m.flight : names[0]));
     return out;
   }
-  const bands = [...season.bands].sort((a, b) => (a.max == null ? 1 : b.max == null ? -1 : a.max - b.max));
+  const fixed = flightBasisOf(season) === "fixed";
   members.forEach((m) => {
-    const b = m.hcp == null ? bands[bands.length - 1] : bands.find((x) => x.max == null || m.hcp! <= x.max) || bands[bands.length - 1];
-    out[m.id] = b.name;
+    const f = fixed ? season.flightOf?.[m.id] : undefined;
+    out[m.id] = f && names.includes(f) ? f : bandFor(season, hcps && m.id in hcps ? hcps[m.id] : m.hcp ?? null);
   });
+  return out;
+}
+// Fixed flights by handicap: once the season has a locked week, give every member without a valid stored flight
+// one — the flight recorded at their first locked week of the season (so the season keeps the flights it was
+// played in, incl. seasons saved before this option existed), else the band of the index they play off.
+// Returns the new map, or null when nothing changed.
+export function seedFlights(season: Season, members: Member[], events: LeagueEvent[]): Record<string, string> | null {
+  if (season.flightMode !== "bands" || flightBasisOf(season) !== "fixed" || !season.bands.length) return null;
+  const locked = events.filter((e) => e.seasonId === season.id && e.lock).sort(evOrder);
+  if (!locked.length) return null;
+  const names = season.bands.map((b) => b.name); const cur = season.flightOf || {};
+  const need = members.filter((m) => !(cur[m.id] && names.includes(cur[m.id])));
+  if (!need.length) return null;
+  const out = { ...cur }; const hcps = seasonIndexes(season, events, members);
+  for (const m of need) {
+    const lf = locked.map((e) => e.lock!.members[m.id]?.flight).find((f) => f && names.includes(f));
+    out[m.id] = lf || bandFor(season, hcps[m.id]);
+  }
+  return out;
+}
+// Re-flight everyone from the index they play off now (admin action; locked weeks keep their flights).
+export function reflightAll(season: Season, members: Member[], events: LeagueEvent[]): Record<string, string> {
+  const hcps = seasonIndexes(season, events, members); const out: Record<string, string> = {};
+  members.forEach((m) => (out[m.id] = bandFor(season, hcps[m.id])));
   return out;
 }
 export function flightOrder(season: Season): string[] {
@@ -190,8 +264,45 @@ export interface BoardRow {
 }
 export interface FlightBoard { flight: string; rows: BoardRow[] }
 
-export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Member[], flights: Record<string, string>): FlightBoard[] {
-  const byId: Record<string, Member> = {}; members.forEach((m) => (byId[m.id] = m));
+// ---- event locks ----
+export function lockedMember(m: Member, flights: Record<string, string>, hcps?: Record<string, number | null>): LockedMember {
+  return { name: m.name, hcp: hcps && m.id in hcps ? hcps[m.id] : m.hcp ?? null, flight: flights[m.id] ?? "" };
+}
+// The indexes + flights a week locks with, per the season's handicap/flight basis.
+export function weekBasis(season: Season, events: LeagueEvent[], members: Member[], ev: LeagueEvent | null): { hcps: Record<string, number | null>; flights: Record<string, string> } {
+  const hcps = seasonIndexes(season, events, members, ev);
+  return { hcps, flights: assignFlights(members, season, hcps) };
+}
+export function takeLock(members: Member[], season: Season, by: "auto" | "admin", now = Date.now(), events: LeagueEvent[] = [], ev: LeagueEvent | null = null): EventLock {
+  const { hcps, flights } = weekBasis(season, events, members, ev); const out: Record<string, LockedMember> = {};
+  members.forEach((m) => (out[m.id] = lockedMember(m, flights, hcps)));
+  return { at: now, by, members: out };
+}
+// The member basis a week is computed from: the lock where it has an entry, the current roster otherwise.
+// Names follow the current roster (identity, not scoring); a member removed after the lock keeps the locked name
+// so the week still shows them. A locked flight is honoured while the season still offers that flight — changing
+// the season's flight STRUCTURE (mode or flight names) is a rules edit that re-flights every week.
+export function eventBasis(ev: LeagueEvent, season: Season, members: Member[], flights: Record<string, string>): { byId: Record<string, { id: string; name: string; hcp: number | null }>; flights: Record<string, string> } {
+  const byId: Record<string, { id: string; name: string; hcp: number | null }> = {}; const fl: Record<string, string> = {};
+  members.forEach((m) => { byId[m.id] = { id: m.id, name: m.name, hcp: m.hcp ?? null }; fl[m.id] = flights[m.id] ?? ""; });
+  const valid = new Set(flightOrder(season));
+  for (const [id, lm] of Object.entries(ev.lock?.members || {})) {
+    byId[id] = { id, name: byId[id]?.name ?? lm.name, hcp: lm.hcp };
+    if (valid.has(lm.flight)) fl[id] = lm.flight; else if (!(id in fl)) fl[id] = flightOrder(season)[flightOrder(season).length - 1];
+  }
+  return { byId, flights: fl };
+}
+// Re-score a stored result against a different handicap index (admin re-lock), from its stored per-hole card —
+// through the same golf.ts path as a fresh submission.
+export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: LeagueEvent): EventResult | null {
+  const course = r.holeNums.map((num, i) => ({ num, par: r.pars[i], si: r.sis[i], yards: r.yards[i] ?? undefined }));
+  const sc: Record<number, number> = {}; r.holeNums.forEach((n, i) => { if (typeof r.scores[i] === "number") sc[n] = r.scores[i] as number; });
+  const st = { code: r.roundCode, name: "", formats: { net: true }, handicapMode: "perHole", players: [{ id: "x", name: r.playedBy, hcp: r.courseHcp }], course, scores: { x: sc }, createdAt: 0, courseName: r.courseName, teeName: r.teeName } as any;
+  return resultFromRound(st, "x", { memberId: r.memberId, playedBy: r.playedBy, isSub: r.isSub, hcpIndex, eventHoles: ev.holes, event: ev, now: r.submittedAt, submittedBy: r.submittedBy });
+}
+
+export function eventLeaderboard(ev: LeagueEvent, season: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
+  const { byId, flights } = eventBasis(ev, season, members, currentFlights);
   const groups: Record<string, EventResult[]> = {};
   Object.values(ev.results || {}).forEach((r) => {
     if (!byId[r.memberId]) return;               // removed member
