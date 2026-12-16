@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { NavDrawer } from "../components/NavDrawer";
-import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield } from "lucide-react";
+import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
 // repeats so a bad scan is obvious and quick to correct.
@@ -655,6 +655,7 @@ export default function Home() {
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); location.hash = signedIn ? "#/friends" : "#/profile"; }}><Users size={18} /> Friends{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button onClick={() => { setMenuOpen(false); location.hash = "#/import"; }}><Camera size={18} /> Import a scorecard</button>
                 <div className="drawer-sep">Competitions</div>
+                <button onClick={() => { setMenuOpen(false); location.hash = "#/tournaments"; }}><Medal size={18} /> Tournaments</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
                 <div className="drawer-sep">Management</div>

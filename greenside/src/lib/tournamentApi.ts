@@ -1,0 +1,113 @@
+// Tournaments — client calls. No authority lives here: the server (worker/tournament.ts inside the round's
+// GolfRound object) decides everything; the UI only hides controls the server would refuse anyway.
+import { authHeaders, getAccount } from "./account";
+import type { TourConfig, TourStatus, Board, EntryStatus } from "./tournament";
+
+export interface TourEntryView {
+  pid: string; name: string; kind: "account" | "guest" | "staff"; status: EntryStatus; reason: string | null; wait: boolean; checkedIn: boolean;
+  hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null; group: string | null;
+  penalties: { id: string; strokes: number; hole: number | null; reason: string; at: number }[];
+  teeTime?: number | null; scores?: Record<string, number>; owner?: string; thru?: number;
+}
+export interface TourView {
+  ok: boolean; error?: string; code: string; env: string; status: TourStatus; rev: number; cfg: TourConfig; regOpen: boolean;
+  frozen: { at: number; method: "whs" | "index"; allowance: number; maxHcp: number; format: TourConfig["format"]; tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"]; course: TourConfig["course"] } | null;
+  suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; startedAt: number | null;
+  counts: { entered: number; waitlist: number; checkedIn: number };
+  groups: { group: string; teeTime: number | null; start: string | null; players: { pid: string; name: string; playingHcp: number; checkedIn: boolean }[] }[];
+  boards: Board[]; official: { version: number; at: number; reason?: string; boards: Board[] } | null;
+  field: { pid: string; name: string; playingHcp: number; flight: string | null; group: string | null; status: EntryStatus }[];
+  me: TourEntryView | null;
+  role?: string | null; canManage?: boolean; canBoard?: boolean; orgId?: string | null;
+  roster?: TourEntryView[]; audit?: { id: number; at: number; actor: string | null; action: string; detail: any }[];
+  unsettled?: { pid: string; name: string; missing: number[] }[];
+}
+
+const json = { "content-type": "application/json" };
+const guestKey = (code: string) => `gs:tour:guest:${code}`;
+export function guestPass(code: string): { pid: string; token: string } | null {
+  try { const g = JSON.parse(localStorage.getItem(guestKey(code)) || "null"); return g && g.pid && g.token ? g : null; } catch { return null; }
+}
+function guestHeaders(code: string): Record<string, string> {
+  const g = guestPass(code);
+  return g ? { "x-tour-guest-pid": g.pid, "x-tour-guest": g.token } : {};
+}
+const newToken = () => { const b = new Uint8Array(32); crypto.getRandomValues(b); return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); };
+
+// Tournaments this device has opened (for the hub's "My tournaments").
+export type KnownTour = { code: string; name: string; startsAt: number | null; status?: TourStatus };
+export function knownTournaments(): KnownTour[] { try { return JSON.parse(localStorage.getItem("gs:tournaments") || "[]"); } catch { return []; } }
+export function rememberTournament(t: KnownTour) {
+  try { const list = knownTournaments().filter((x) => x.code !== t.code); list.unshift(t); localStorage.setItem("gs:tournaments", JSON.stringify(list.slice(0, 30))); } catch { /* */ }
+}
+
+export async function getTournament(code: string): Promise<TourView | { ok: false; error: string; status?: number }> {
+  try {
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: { ...authHeaders(), ...guestHeaders(code) }, cache: "no-store" });
+    const d: any = await r.json().catch(() => ({}));
+    return d.ok ? d : { ok: false, error: d.error || "not-found", status: r.status };
+  } catch { return { ok: false, error: "offline" }; }
+}
+export async function createTournament(orgId: string, cfg: Partial<TourConfig>): Promise<{ ok: boolean; code?: string; error?: string }> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json(); }
+  catch { return { ok: false, error: "offline" }; }
+}
+export async function tourAdmin(orgId: string, code: string, body: Record<string, unknown>): Promise<any> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  catch { return { ok: false, error: "offline" }; }
+}
+export async function registerTournament(code: string, name: string, hcpIndex: number | null): Promise<any> {
+  const signedIn = !!getAccount();
+  let token = "", opId = "";
+  if (!signedIn) {
+    const prev = guestPass(code);
+    token = prev?.token || newToken();
+    opId = "dev:" + token.slice(0, 24);
+  }
+  try {
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/register`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ name, hcpIndex, guestToken: token || undefined, opId: opId || undefined }) });
+    const d: any = await r.json().catch(() => ({}));
+    if (d.ok && !signedIn && d.pid) { try { localStorage.setItem(guestKey(code), JSON.stringify({ pid: d.pid, token })); } catch { /* */ } }
+    return d;
+  } catch { return { ok: false, error: "offline" }; }
+}
+export async function tourSelf(code: string, action: "checkin" | "withdraw"): Promise<any> {
+  try { return await (await fetch(`/api/tournament/${encodeURIComponent(code)}/self`, { method: "POST", headers: { ...authHeaders(), ...guestHeaders(code), ...json }, body: JSON.stringify({ action }) })).json(); }
+  catch { return { ok: false, error: "offline" }; }
+}
+// One tap: fetch MY scoring credential and open the everyday Round screen on this tournament's round.
+export async function playTournament(code: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const d: any = await (await fetch(`/api/tournament/${encodeURIComponent(code)}/play`, { method: "POST", headers: { ...authHeaders(), ...guestHeaders(code), ...json }, body: "{}" })).json();
+    if (!d.ok) return { ok: false, error: d.error };
+    try {
+      localStorage.setItem(`gs:me:${d.code}`, d.pid); localStorage.setItem(`gs:claimed:${d.code}`, "1"); localStorage.setItem(`gs:sk:${d.code}:${d.pid}`, d.sk);
+      localStorage.removeItem(`gs:ended:${d.code}`);
+      sessionStorage.setItem(`gs:openScore:${d.code}`, "1");
+    } catch { /* */ }
+    location.hash = `#/r/${d.code}`;
+    return { ok: true };
+  } catch { return { ok: false, error: "offline" }; }
+}
+
+export const ERR_TEXT: Record<string, string> = {
+  offline: "You're offline. Try again when you have signal.", "not-found": "We couldn't find that tournament.",
+  "registration-closed": "Registration has closed.", full: "The field is full.", "identity-required": "Sign in or register as a guest.",
+  "account-required": "This tournament needs a GS2 account to register.", "bad-name": "Enter your name (at least 2 letters).",
+  "reason-required": "Add a short reason — it goes in the event history.", "rules-frozen": "The rules are locked once play has started.",
+  "empty-field": "Add golfers before starting.", incomplete: "Finish the setup first.", "bad-transition": "That isn't available right now.",
+  forbidden: "You don't have permission for that.", "not-a-member": "You're not on this club's staff.", "capacity-below-field": "The limit can't be below the current field.",
+  "has-scores": "This golfer already has scores — use WD/DQ instead of moving them.", "use-wd-dq": "Play has started — withdraw or disqualify instead.",
+  waitlisted: "You're on the waitlist — you'll get a tee time if a place opens.", "not-entered": "You're not entered in this tournament.",
+  "too-early": "Check-in opens on the day of the event.", "rate-limited": "Too many requests — wait a moment and try again.",
+};
+export const errText = (e?: string) => (e && ERR_TEXT[e]) || (e && e.startsWith("tournament-") ? "Not available at this stage of the event." : "Something went wrong. Try again.");
+
+export function fmtWhen(ms: number | null | undefined, opts: { date?: boolean; time?: boolean } = { date: true, time: true }): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const parts: string[] = [];
+  if (opts.date !== false) parts.push(d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
+  if (opts.time !== false) parts.push(d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+  return parts.join(" · ");
+}

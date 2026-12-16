@@ -66,7 +66,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const adminToken = localStorage.getItem(`gs:admin:${code}`) || "";
   const isAdmin = !!adminToken || isCreator;
   const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
-  const [tab, setTab] = useState<"board" | "score">("board");
+  // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
+  const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
   const [holeIdx, setHoleIdx] = useState(0);
@@ -503,7 +504,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
   const didInit = useRef(false);
   useEffect(() => {
-    if (state && !didInit.current) { didInit.current = true; if (state.outing) setView("teams"); }
+    if (state && !didInit.current) { didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams"); }
   }, [state]);
 
   useEffect(() => {
@@ -1264,11 +1265,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               {enabledFormats.map((f) => (
                 <button key={f} className={`seg-btn ${view === f ? "on" : ""}`} onClick={() => setView(f)}>{FORMAT_LABELS[f]}</button>
               ))}
-              {state.outing && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
-              {state.outing && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
-              {state.outing && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
-              {state.outing && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
-              {state.outing && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "teams" ? "on" : ""}`} onClick={() => setView("teams")}>Teams</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "fieldskins" ? "on" : ""}`} onClick={() => setView("fieldskins")}>Skins</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
+              {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
             </div>
 
             {getLeagues().length > 0 && totalThru > 0 && (
@@ -1822,6 +1823,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             <h3>{roundTitle}</h3>
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
+            {(state as any).tournament && <button className="sharebig" style={{ marginTop: 8 }} onClick={() => { location.hash = `#/t/${code}`; }}><Trophy size={16} /> Tournament leaderboard</button>}
             {!state.outing && (
               <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                 <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
