@@ -2715,10 +2715,10 @@ export default {
       if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod" }) }); // public path: never a test league
+      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64) }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link)$/);
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
@@ -2732,7 +2732,24 @@ export default {
         if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
         const b = await request.json<any>().catch(() => ({}));
         const acct = await accountAuth(env, request); // an account id is trusted ONLY when its secret verifies
-        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, accountId: acct?.id || null }) }));
+        return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, claim: b.claim ? String(b.claim).slice(0, 40) : null, accountId: acct?.id || null }) }));
+      }
+      // Admin-issued claim credential lookup (league name + the position it opens). Shares the join rate limit so
+      // claim codes can't be enumerated.
+      if (action === "claim-info" && request.method === "POST") {
+        const rl = await rateLimited(env, [{ key: "league-join:ip:" + clientIp(request), windowMs: 600000, max: 40 }]);
+        if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+        const b = await request.json<any>().catch(() => ({}));
+        return pass(await stub.fetch("https://do/claim-info", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ claim: String(b.claim || "").slice(0, 40) }) }));
+      }
+      // Associate the caller's VERIFIED account with the position their member token already owns.
+      if (action === "link" && request.method === "POST") {
+        const acct = await accountAuth(env, request);
+        if (!acct) return Response.json({ ok: false, error: "account_required" }, { status: 401 });
+        return pass(await stub.fetch("https://do/link", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ accountId: acct.id }) }));
+      }
+      if (action === "confirm" && request.method === "POST") {
+        return pass(await stub.fetch("https://do/confirm", { method: "POST", headers: fwdHeaders, body: await request.text() }));
       }
       if (action === "admin" && request.method === "POST") {
         return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
@@ -2746,8 +2763,20 @@ export default {
         if (rr.status === 410) return Response.json({ ok: false, error: "retired", message: "That round has been retired." }, { status: 410 });
         const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
         if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        // Round identity proof (B): the caller's declared player is verified against the round's own credentials —
+        // the per-player key minted for that player, or the round's host token. Only booleans come back.
+        const asPlayerId = b.asPlayerId ? String(b.asPlayerId).slice(0, 40) : null;
+        let proof: { playerId: string; method: string } | null = null;
+        if (asPlayerId && (b.playerKey || b.roundToken)) {
+          try {
+            const v: any = await (await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid: asPlayerId, sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80) }) })).json();
+            if (v?.player) proof = { playerId: asPlayerId, method: "player-key" }; else if (v?.host) proof = { playerId: asPlayerId, method: "round-host" };
+          } catch { /* unverified: the submission still runs, without a round proof */ }
+        }
         return pass(await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
-          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null }) }));
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
+            asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
+            ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) }));
       }
     }
 

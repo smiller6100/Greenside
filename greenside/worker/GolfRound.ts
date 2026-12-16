@@ -1287,6 +1287,20 @@ export class GolfRound implements DurableObject {
 
     // Sponsor logos — kept out of the broadcast state (they'd bloat every sync). Read publicly,
     // set by the outing admin with the round's admin token.
+    // League identity (internal, Worker-only: no public route reaches this path). Verifies — without revealing —
+    // whether a caller holds this round's per-player key for `pid` (sk, minted once at player creation/claim) or
+    // the round's host token. Answers booleans only; never returns a credential.
+    if (url.pathname.endsWith("/league-verify") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const pid = String(b?.pid || ""), sk = String(b?.sk || ""), token = String(b?.token || "");
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || st.retired) return Response.json({ ok: false }, { status: 404, headers: { "cache-control": "no-store" } });
+      const inRound = !!pid && Array.isArray(st.players) && st.players.some((p: any) => p?.id === pid);
+      let player = false, host = false;
+      if (inRound && sk) { const s = await this.ctx.storage.get<string>("sk:" + pid); player = !!s && s.length === sk.length && s === sk; }
+      if (inRound && token) { const a = await this.ctx.storage.get<string>("adminToken"); host = !!a && a === token; }
+      return Response.json({ ok: true, inRound, player, host }, { headers: { "cache-control": "no-store" } });
+    }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
       return Response.json(s || { banner: null, holes: {} });
