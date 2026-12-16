@@ -1,6 +1,6 @@
 # P0-CUP — Ryder Cup operation recovery (review notes)
 
-Status: STATUS_LINE
+Status: **committed in worktree 74eb2a0 (code + evidence; this status line in the follow-up commit); not merged/deployed.** No push, no deploy, no new DO class, no migration.
 
 Scope: `src/lib/cupOps.ts`, `src/lib/outbox.ts`, `worker/CupEvent.ts` (score/stat op handling only), `src/screens/Cup.tsx`
 (wiring), plus new modules `src/lib/cupOpsCore.ts` and `src/components/cup/CupOpsIndicator.tsx`. No new DO class, no
