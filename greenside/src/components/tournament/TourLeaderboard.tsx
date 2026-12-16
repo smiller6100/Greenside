@@ -11,6 +11,7 @@ import { fmtToPar } from "../../lib/golf";
 import type { TourView } from "../../lib/tournamentApi";
 import { fmtWhen } from "../../lib/tournamentApi";
 import { Seg } from "./TourPrimitives";
+import { thruLabel } from "../../lib/tourFormats";
 
 export default function TourLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) {
   if (v.multi) return <AggLeaderboard v={v} myPid={myPid} />;
@@ -61,7 +62,7 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
             <span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">To par</span><span role="columnheader">Thru</span><span role="columnheader">{totalLabel}</span>
           </div>
           {board.rows.map((r) => (
-            <Row key={r.pid} r={r} comp={comp} mine={r.pid === myPid} open={open === r.pid} onToggle={() => { setOpen(open === r.pid ? null : r.pid); loadRound(); }}>
+            <Row key={r.pid} r={r} firstHole={v.firstHole ?? course?.holeNums[0] ?? 1} comp={comp} mine={r.pid === myPid} open={open === r.pid} onToggle={() => { setOpen(open === r.pid ? null : r.pid); loadRound(); }}>
               {open === r.pid && course && (
                 <div className="tn-lb-card">
                   {round ? (
@@ -82,12 +83,13 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
         </div>
       )}
       {any && official && board.rows.some((r) => r.decidedBy) && <p className="tn-foot">Ties decided by card-off (last 9, 6, 3, then last hole{comp === "net" ? ", with the matching handicap fraction" : ""}).</p>}
+      {board?.rows.some((r) => r.start != null && r.start !== (v.firstHole ?? 1) && r.thru > 0 && !r.complete) && <p className="tn-foot">* started on another hole (split tee or shotgun).</p>}
       {!official && <p className="tn-foot">Positions marked T are tied. Scores still waiting to sync from a device appear once they reach the server.</p>}
     </section>
   );
 }
 
-function Row({ r, comp, mine, open, onToggle, children }: { r: BoardRow; comp: "gross" | "net"; mine: boolean; open: boolean; onToggle: () => void; children?: React.ReactNode }) {
+function Row({ r, comp, mine, open, onToggle, children, firstHole }: { r: BoardRow; comp: "gross" | "net"; mine: boolean; open: boolean; onToggle: () => void; children?: React.ReactNode; firstHole: number }) {
   const tone = r.thru ? (r.toPar < 0 ? "under" : r.toPar > 0 ? "over" : "even") : "";
   return (
     <div className={"tn-lb-item" + (mine ? " mine" : "") + (r.status !== "active" ? " out" : "")} role="rowgroup">
@@ -96,7 +98,7 @@ function Row({ r, comp, mine, open, onToggle, children }: { r: BoardRow; comp: "
         <span role="cell" className="tn-who"><b><span className="tn-nm">{r.name}</span>{mine ? <i className="tn-you">You</i> : null}</b>
           <small>{comp === "net" ? `HCP ${fmtHcp(r.playingHcp)}` : ""}{r.penalty ? `${comp === "net" ? " · " : ""}+${r.penalty} pen` : ""}{r.decidedBy ? ` · won on ${r.decidedBy}` : ""}</small></span>
         <span role="cell" className={"tn-par " + tone}>{r.status !== "active" ? r.posLabel : fmtRelPar(r)}</span>
-        <span role="cell" className="tn-thru">{fmtThru(r) || "–"}</span>
+        <span role="cell" className="tn-thru">{r.status !== "active" ? "" : r.start != null ? thruLabel(r.thru, r.complete, r.start, firstHole) : (fmtThru(r) || "–")}</span>
         <span role="cell" className="tn-tot">{r.thru ? (comp === "gross" ? r.gross : r.net) : "–"}<ChevronDown size={14} className={"tn-chev" + (open ? " up" : "")} aria-hidden /></span>
       </button>
       {children}

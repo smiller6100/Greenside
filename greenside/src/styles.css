@@ -4440,3 +4440,44 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 /* Profile build line */
 .pf-build { color: var(--mut); }
 /* ==== end WS-H ==== */
+
+/* WS-C T3/T4 — tournaments: templates, starts, waitlist, substitutions, skins, order of merit, group cards ---- */
+.tn-tpl { margin: 0 0 12px; }
+.tn-tpl-l { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .06em; margin: 0 2px 6px; }
+.tn-tpl-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 760px) { .tn-tpl-row { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.tn-tpl-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 58px; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--elev-1); }
+.tn-tpl-chip b { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+.tn-tpl-chip small { font-size: 12px; color: var(--ink); font-weight: 500; line-height: 1.3; }
+.tn-tpl-chip.on { background: var(--ivory); color: var(--ivory-ink); border-color: transparent; box-shadow: var(--ivory-elev); }
+.tn-tpl-chip.on small { color: var(--ivory-mut); }
+.tn-tpl-chip.past { border-style: dashed; }
+.tn-draw-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tn-draw-row select { min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; padding: 0 10px; }
+.tn-waitlist { margin-top: 10px; }
+.tn-waitlist.tn-wait { color: var(--ink); font-size: inherit; margin: 10px 0 0; }
+.tn-waitlist ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.tn-waitlist li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.tn-wl-pos { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 10%, transparent); font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tn-wl-name { display: flex; flex-direction: column; min-width: 0; font-weight: 700; font-size: 14.5px; }
+.tn-wl-name small { color: var(--mut); font-weight: 600; font-size: 12.5px; }
+.tn-foot-acts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.tn-boardsw { margin: 0 0 10px; }
+.tn-skins-rule { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); margin: 0 0 10px; line-height: 1.4; }
+.tn-skins-rule svg { flex: none; margin-top: 2px; color: var(--pine); }
+.tn-skins-lead { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tn-skins-lead li { display: inline-flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 99px; background: var(--ivory); color: var(--ivory-ink); box-shadow: var(--ivory-elev); font-size: 14px; }
+.tn-skins-lead li span { color: var(--ivory-mut); font-weight: 700; font-size: 12.5px; }
+.tn-skins-holes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+@media (min-width: 760px) { .tn-skins-holes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tn-skh { display: grid; grid-template-columns: 26px minmax(0, 1fr) 24px; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; font-size: 13.5px; }
+.tn-skh .n { font-weight: 800; color: var(--mut); font-variant-numeric: tabular-nums; }
+.tn-skh .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--mut); }
+.tn-skh .sc { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.tn-skh.won { border-color: color-mix(in srgb, var(--pine) 55%, transparent); }
+.tn-skh.won .w { color: var(--ink); font-weight: 800; }
+.tn-ser .tn-lb-row { grid-template-columns: 34px minmax(0, 1fr) 46px 38px 54px; cursor: default; }
+.tn-grp-open { margin: 0 9px 4px; min-height: 32px; font-size: 13.5px; }
+.tn-grp-card { padding: 0 8px 10px; overflow-x: auto; }
+.tn-start-note { margin: 0 2px 8px; }
+/* ---- end WS-C T3/T4 ---- */

@@ -122,6 +122,13 @@ export class Organization implements DurableObject {
       return Response.json({ ok: true, role: members[id] || null });
     }
 
+    // WS-C T4 — Worker-internal: the org's tournament codes (an order-of-merit series reads each event's official
+    // result). Codes only; no members, no names of other event types. Worker-only like /member and /meta.
+    if (path.endsWith("/tour-index")) {
+      const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
+      return Response.json({ ok: true, env: meta.env, events: events.filter((e) => e.type === "tournament").slice(0, 200).map((e) => ({ code: e.code, createdAt: e.createdAt })) });
+    }
+
     // Worker-internal meta + the actor's live role, so a route can both authorize an action and read
     // the org's env (to stamp child resources) in one call. Authoritative; no cache.
     if (path.endsWith("/meta")) {

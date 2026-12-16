@@ -8,6 +8,7 @@
 // See docs/GSS_TOURNAMENT_DESIGN.md (architecture) and docs/review/tournament/NOTES.md (what is built).
 
 import { strokesOn, fmtToPar } from "./golf";
+import { cleanT3, DEFAULT_START, DEFAULT_ELIGIBILITY, type StartPlan, type Eligibility, type SkinsRule } from "./tourFormats";
 
 // ---------------------------------------------------------------- lifecycle
 export type TourStatus =
@@ -59,7 +60,7 @@ export interface TourCourse {
 export interface RoundPlan { startsAt: number | null; course: TourCourse | null }
 // T2 — cut after round `after`: the top `value` and ties ("top"), or everyone within `value` strokes of the leader
 // ("within"), on the `competition` total. Field-wide (flights are not cut separately).
-export interface CutRule { after: number; mode: "top" | "within"; value: number; competition: "gross" | "net" }
+export interface CutRule { after: number; mode: "top" | "within"; value: number; competition: "gross" | "net"; perFlight?: boolean }
 export type CheckinMode = "off" | "warn" | "require";
 export interface TourConfig {
   name: string;
@@ -81,11 +82,18 @@ export interface TourConfig {
   laterRounds: RoundPlan[];         // T2 — rounds 2..N (length rounds - 1)
   cut: CutRule | null;              // T2 — optional cut after round N
   checkin: CheckinMode;             // off: not used · warn: shown, never blocks · require: no scores until checked in
+  // T3/T4 (src/lib/tourFormats.ts) — older records get the defaults on read
+  start: StartPlan;                 // tee times / two tees / shotgun, one or two waves
+  eligibility: Eligibility;         // entry rules (handicap index range, index required)
+  skins: SkinsRule | null;          // tournament skins side game (no carry-over)
+  series: string | null;            // order-of-merit series this event counts toward
+  prizePlaces: number;              // positions a playoff may be recorded for (1 = first place only)
 }
 export const DEFAULT_CONFIG: TourConfig = {
   name: "", startsAt: null, tz: null, course: null, format: "net", allowance: 100, maxHcp: 54,
   regClosesAt: null, capacity: null, waitlist: true, guests: true, groupSize: 4, teeInterval: 10,
   flights: [], tieBreak: "cardoff", rounds: 1, laterRounds: [], cut: null, checkin: "warn",
+  start: DEFAULT_START, eligibility: DEFAULT_ELIGIBILITY, skins: null, series: null, prizePlaces: 3,
 };
 const clampN = (v: any, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const ts = (v: any) => (v == null || v === "" ? null : Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
@@ -155,6 +163,8 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   if ("cut" in p) c.cut = cleanCut(p.cut, c.rounds);
   else if (c.cut && (c.cut.after >= c.rounds)) c.cut = null;
   if (c.cut && c.format !== "both" && c.cut.competition !== c.format) c.cut = { ...c.cut, competition: c.format };
+  cleanT3(p, c);
+  if (c.cut && c.cut.perFlight && !c.flights.length) c.cut = { ...c.cut, perFlight: false };
   return c;
 }
 export function cleanCut(raw: any, rounds: number): CutRule | null {
@@ -163,9 +173,9 @@ export function cleanCut(raw: any, rounds: number): CutRule | null {
   const mode = raw.mode === "within" ? "within" : "top";
   const value = Math.round(clampN(raw.value, mode === "top" ? 1 : 0, mode === "top" ? 200 : 30, mode === "top" ? 10 : 10));
   const competition = raw.competition === "gross" ? "gross" : "net";
-  return { after, mode, value, competition };
+  return { after, mode, value, competition, perFlight: !!raw.perFlight };
 }
-export const cutText = (c: CutRule) => `Cut after round ${c.after}: ${c.mode === "top" ? `top ${c.value} and ties` : `within ${c.value} stroke${c.value === 1 ? "" : "s"} of the lead`} (${c.competition})`;
+export const cutText = (c: CutRule) => `Cut after round ${c.after}: ${c.mode === "top" ? `top ${c.value} and ties` : `within ${c.value} stroke${c.value === 1 ? "" : "s"} of the lead`}${c.perFlight ? " in each flight" : ""} (${c.competition})`;
 // What still blocks publishing. Three decisions make a simple one-day event: name, date, course (+ tee).
 export function publishProblems(c: TourConfig): string[] {
   const out: string[] = [];
@@ -240,6 +250,8 @@ export interface BoardEntry {
   pid: string; name: string; status: EntryStatus; playingHcp: number; flight: string | null;
   penalty: number;                  // total penalty strokes (auditable adjustments; never typed into the card)
   group?: string | null;
+  holes?: BoardHole[];              // T3 — this golfer's counted holes when they differ (shortened split/shotgun round)
+  start?: number | null;            // T3 — the hole number this golfer's group started on
 }
 export interface BoardRow {
   pid: string; name: string; flight: string | null; status: EntryStatus;
@@ -248,6 +260,7 @@ export interface BoardRow {
   toPar: number;                    // for the competition (gross or net), over holes played, penalties included
   pos: number | null; posLabel: string; tied: boolean; decidedBy: string | null;
   group?: string | null;
+  start?: number | null;
 }
 export interface Board { competition: "gross" | "net"; flight: string | null; rows: BoardRow[] }
 
@@ -268,10 +281,12 @@ export function computeBoard(o: {
   competition: "gross" | "net"; tieBreak?: TieBreak; breakTies?: boolean; flight?: string | null;
 }): Board {
   const holes = [...o.holes].filter((h) => h && Number.isFinite(h.num)).map((h, i) => ({ ...h, _i: i }));
+  const holesOf = (e: BoardEntry) => (e.holes && e.holes.length ? e.holes : holes);
   const rows: (BoardRow & { _e: BoardEntry; _sc: Record<string, number> })[] = o.entries.map((e) => {
     const sc = o.scores[e.pid] || {};
     let gross = 0, net = 0, par = 0, thru = 0;
-    for (const h of holes) {
+    const eh = holesOf(e);
+    for (const h of eh) {
       const v = Number(sc[h.num]);
       if (!Number.isFinite(v) || v < 1) continue;
       thru++; gross += v; par += h.par;
@@ -280,8 +295,8 @@ export function computeBoard(o: {
     gross += e.penalty; net += e.penalty;
     const toPar = (o.competition === "gross" ? gross : net) - par;
     return {
-      pid: e.pid, name: e.name, flight: e.flight, status: e.status, thru, holes: holes.length, complete: thru === holes.length && holes.length > 0,
-      gross, net, penalty: e.penalty, playingHcp: e.playingHcp, toPar, pos: null, posLabel: "", tied: false, decidedBy: null, group: e.group ?? null,
+      pid: e.pid, name: e.name, flight: e.flight, status: e.status, thru, holes: eh.length, complete: thru === eh.length && eh.length > 0,
+      gross, net, penalty: e.penalty, playingHcp: e.playingHcp, toPar, pos: null, posLabel: "", tied: false, decidedBy: null, group: e.group ?? null, start: e.start ?? null,
       _e: e, _sc: sc,
     };
   });
@@ -295,7 +310,7 @@ export function computeBoard(o: {
   const keyOf = (r: typeof rows[number]): number[] => {
     if (!useCardOff) return [r.toPar];
     if (!r.complete) return [r.toPar, ...steps.map(() => Number.POSITIVE_INFINITY)];
-    return [r.toPar, ...steps.map((n) => lastN(r._e, holes, r._sc, o.competition, n))];
+    return [r.toPar, ...steps.map((n) => lastN(r._e, holesOf(r._e), r._sc, o.competition, n))];
   };
   const keys = new Map(rows.map((r) => [r.pid, keyOf(r)]));
   const cmp = (a: typeof rows[number], b: typeof rows[number]): { d: number; by: string | null } => {
@@ -379,6 +394,7 @@ export interface AggRoundInput {
   scores: Record<string, Record<string, number>>;
   hcp: Record<string, number>;                           // playing handicap for this round
   penalty: Record<string, number>;                       // penalty strokes in this round
+  holesBy?: Record<string, BoardHole[]>;                 // T3 — per-golfer counted holes (shortened split/shotgun)
 }
 export interface AggEntry { pid: string; name: string; status: EntryStatus; flight: string | null; missedCut: boolean; group?: string | null; playingHcp: number }
 export interface AggRoundCell { n: number; toPar: number | null; strokes: number | null; thru: number; complete: boolean; counted: boolean }
@@ -391,7 +407,7 @@ export interface AggRow {
   group?: string | null;
 }
 export interface AggBoard { competition: "gross" | "net"; flight: string | null; rows: AggRow[]; cutLine: { after: number; toPar: number; projected: boolean; made: number } | null }
-export interface Playoff { id: string; competition: "gross" | "net"; flight: string | null; order: string[]; method: "sudden-death" | "aggregate" | "card-off" | "committee"; detail: string; at: number; by: string }
+export interface Playoff { id: string; competition: "gross" | "net"; flight: string | null; pos?: number; order: string[]; method: "sudden-death" | "aggregate" | "card-off" | "committee"; detail: string; at: number; by: string }
 export const PLAYOFF_METHOD_LABEL: Record<Playoff["method"], string> = { "sudden-death": "Sudden-death playoff", aggregate: "Aggregate-holes playoff", "card-off": "Card-off by the committee", committee: "Committee decision" };
 
 const countedRound = (r: AggRoundInput) => r.status !== "cancelled" && r.status !== "scheduled";
@@ -404,7 +420,7 @@ export function computeAggregateBoard(o: {
 }): AggBoard {
   const counted = o.rounds.filter(countedRound);
   const last = counted[counted.length - 1] || null;
-  const perRound = counted.map((r) => ({ r, board: computeBoard({ holes: r.holes, scores: r.scores, competition: o.competition, entries: o.entries.map((e) => ({ pid: e.pid, name: e.name, status: "active" as EntryStatus, playingHcp: r.hcp[e.pid] ?? e.playingHcp, flight: e.flight, penalty: r.penalty[e.pid] || 0 })) }) }));
+  const perRound = counted.map((r) => ({ r, board: computeBoard({ holes: r.holes, scores: r.scores, competition: o.competition, entries: o.entries.map((e) => ({ pid: e.pid, name: e.name, status: "active" as EntryStatus, playingHcp: r.hcp[e.pid] ?? e.playingHcp, flight: e.flight, penalty: r.penalty[e.pid] || 0, holes: r.holesBy?.[e.pid] })) }) }));
   const rows: (AggRow & { _k: number[] })[] = o.entries.map((e) => {
     const cells: AggRoundCell[] = o.rounds.map((r) => {
       const pr = perRound.find((x) => x.r.n === r.n);
@@ -429,7 +445,7 @@ export function computeAggregateBoard(o: {
     const lc = r.rounds.find((c) => c.n === last!.n);
     if (!r.complete || !lc?.complete) { r._k = [r.toPar, ...steps.map(() => Number.POSITIVE_INFINITY)]; continue; }
     const be: BoardEntry = { pid: r.pid, name: r.name, status: "active", playingHcp: last!.hcp[r.pid] ?? r.playingHcp, flight: r.flight, penalty: 0 };
-    r._k = [r.toPar, ...steps.map((n) => lastN(be, lastHoles, last!.scores[r.pid] || {}, o.competition, n))];
+    r._k = [r.toPar, ...steps.map((n) => lastN(be, last!.holesBy?.[r.pid] || lastHoles, last!.scores[r.pid] || {}, o.competition, n))];
   }
   const cmp = (a: typeof rows[number], b: typeof rows[number]): { d: number; by: string | null } => {
     for (let i = 0; i < a._k.length; i++) {
@@ -489,33 +505,46 @@ export function applyCut(board: AggBoard, rule: CutRule): { made: Set<string>; l
   return { made: new Set(made.map((r) => r.pid)), line };
 }
 
-// Golfers eligible for a playoff on a board: active, complete, tied for first on score (ignoring card-off).
-export function playoffCandidates(rows: { pid: string; status: EntryStatus; toPar: number; complete: boolean; missedCut?: boolean; thru: number }[]): string[] {
-  const live = rows.filter((r) => r.status === "active" && !r.missedCut && r.thru > 0);
+// Golfers eligible for a playoff on a board: active, complete, tied on score (ignoring card-off) for position
+// `pos` (1 = first place; T3 also allows prize positions such as a tie for second).
+export function playoffCandidates(rows: { pid: string; status: EntryStatus; toPar: number; complete: boolean; missedCut?: boolean; thru: number }[], pos = 1): string[] {
+  const live = rows.filter((r) => r.status === "active" && !r.missedCut && r.thru > 0).sort((a, b) => a.toPar - b.toPar);
   if (!live.length) return [];
-  const best = Math.min(...live.map((r) => r.toPar));
-  const tied = live.filter((r) => r.toPar === best);
+  const at = live[pos - 1]; if (!at) return [];
+  const tied = live.filter((r) => r.toPar === at.toPar);
+  // the tie must START at this position (a tie for 2nd is not also a tie "for 3rd")
+  if (live.findIndex((r) => r.toPar === at.toPar) !== pos - 1) return [];
   return tied.length > 1 && tied.every((r) => r.complete) ? tied.map((r) => r.pid) : [];
 }
-// Apply a recorded playoff to a board's rows: the winner is 1, the other playoff golfers share 2nd (or follow the
-// recorded finishing order when the committee recorded one per golfer). Other positions are unchanged.
+// Every position up to `places` that has a playoff-eligible tie on a board.
+export function playoffTies(rows: Parameters<typeof playoffCandidates>[0], places: number): { pos: number; pids: string[] }[] {
+  const out: { pos: number; pids: string[] }[] = [];
+  for (let p = 1; p <= places; p++) { const c = playoffCandidates(rows, p); if (c.length > 1) out.push({ pos: p, pids: c }); }
+  return out;
+}
+// Apply a recorded playoff to a board's rows: the winner takes the playoff position (`pos`, default 1), the other
+// playoff golfers share the next position. Other positions are unchanged; the playoff golfers are placed at
+// their position in the row order.
 export function applyPlayoffs<R extends { pid: string; pos: number | null; posLabel: string; tied: boolean; decidedBy: string | null }>(rows: R[], playoff: Playoff | null | undefined, sharedRunnersUp = true): R[] {
   if (!playoff || playoff.order.length < 2) return rows;
   const inPo = rows.filter((r) => playoff.order.includes(r.pid));
   if (inPo.length !== playoff.order.length) return rows;
+  const base = playoff.pos || 1;
   const by = PLAYOFF_METHOD_LABEL[playoff.method].toLowerCase();
   playoff.order.forEach((pid, i) => {
     const r = rows.find((x) => x.pid === pid)!;
-    r.pos = i === 0 ? 1 : sharedRunnersUp ? 2 : i + 1;
+    r.pos = i === 0 ? base : sharedRunnersUp ? base + 1 : base + i;
     r.decidedBy = by;
   });
   const runners = playoff.order.slice(1);
   for (const pid of playoff.order) {
     const r = rows.find((x) => x.pid === pid)!;
-    r.tied = r.pos !== 1 && sharedRunnersUp && runners.length > 1;
+    r.tied = r.pos !== base && sharedRunnersUp && runners.length > 1;
     r.posLabel = (r.tied ? "T" : "") + String(r.pos);
   }
-  // keep the winner first, then the runners-up, then everyone else in their existing order
+  // re-place the playoff golfers at their position: winner first, then the runners-up
   const rest = rows.filter((r) => !playoff.order.includes(r.pid));
-  return [...playoff.order.map((pid) => rows.find((x) => x.pid === pid)!), ...rest];
+  const at = rest.findIndex((r) => r.pos == null || (r.pos as number) > base);
+  const idx = at < 0 ? rest.length : at;
+  return [...rest.slice(0, idx), ...playoff.order.map((pid) => rows.find((x) => x.pid === pid)!), ...rest.slice(idx)];
 }
