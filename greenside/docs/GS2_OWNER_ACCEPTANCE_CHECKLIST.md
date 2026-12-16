@@ -97,6 +97,44 @@ These need a preview/deploy authorization before they can be tested on the phone
 | G19 | Edit → Remove from bag | Confirm prompt | "Keep club" cancels; "Remove" removes | R-BAG-3 | ☐ |
 | G20 | All of the above | Switch Signature / Daylight / Battery | Everything legible in each | R-VQA-2 | ☐ |
 
+## Journey H — One personal hole view everywhere (R-SHARED-1, WS-A; BUILT, NOT deployed)
+- [ ] H1 Ryder Cup singles, four-ball and foursomes hole view look and behave like an everyday round (panel, score dock, gear menu, shot tracking, club tip).
+- [ ] H2 Match status reads correctly from your side (AS / n UP / n DOWN / Dormie / Won 3&2) and team scores are legible in all three appearances.
+- [ ] H3 The map credits at the bottom are readable and nothing covers them (club tip, dock, overlays).
+- [ ] H4 At the real Cup course, Hole 8: re-pick the course for an unlocked session; the card shows the intended tee's yardage and tee name; note where the map's tee marker sits and whether the "Card vs map" note appears.
+- [ ] H5 With GPS on, distances switch to "From you" and the next-hole suggestion appears walking to the next tee.
+
+## Journey I — Ryder Cup hub, journey and commissioner (WS-B; BUILT, NOT deployed)
+- [ ] I1 Open a Cup you play in: at a glance — your team, your match, opponent, status and one Resume/Start button. Tap it, play a hole, go back: the hub reflects it.
+- [ ] I2 Board readability in sun (Daylight) and on a dark Signature screen: team panels clearly distinct; confirmed vs projected points obvious.
+- [ ] I3 Win a match / clinch the Cup: the celebration appears once and feels fun, not noisy; Battery Saver shows none.
+- [ ] I4 As commissioner from a blank Cup: follow the next-step card through setup without hunting; start a session; correct a score after finalize (reason required) and see it in the audit trail.
+- [ ] I5 Security spot-check: on a second phone you can watch but cannot take an account golfer's seat; a guest who lost their phone gets back in only via your recovery link.
+
+## Journey J — Tournaments T0/T1 (WS-C; BUILT, NOT deployed; test-env only)
+- [ ] J1 Organizer on a phone: Tournaments → New tournament → three decisions → Publish. Check the defaults (Net, 100%, card-off, foursomes 10 min apart).
+- [ ] J2 Register as an account golfer and as a guest; check the guest wording.
+- [ ] J3 Draw groups, check golfers in, start. Confirm that start is the moment rules and handicaps lock.
+- [ ] J4 One tap to Start/Resume lands on your scorecard in the everyday round screen; play a few holes.
+- [ ] J5 Leaderboard: to par, thru, "T" ties, your row, gross/net and flights; provisional vs official is obvious.
+- [ ] J6 Finalize with an open card ("Record No card and finalize"); the round appears once in History.
+- [ ] J7 Accept the storage choice (tournament record in its round's GolfRound object, indexed in Organization).
+
+## Journey K — League integrity and match play (WS-D; BUILT, NOT deployed)
+- [ ] K1 Admin: Roster → a golfer → Create invite link; scan the QR on a second phone → "Join as …". Joining with the league code and the same name on a third phone is refused.
+- [ ] K2 Score a foursome; one golfer submits → their own card counts; the others confirm "It's mine" on the league home.
+- [ ] K3 Admin: Awaiting confirmation → Confirm / Reject / Confirm all; Finalize is refused while cards wait; after finalize, Substitutes/Delete are gone; Reopen asks for a reason.
+- [ ] K4 After finalizing, change season points or a golfer's index → the final week's board is unchanged.
+- [ ] K5 Remove a member who played → they stay in standings as "Former member"; restore them.
+- [ ] K6 Match play season: set or auto-pair a week, file two cards → match status ("2 & 1") and points.
+- [ ] K7 "Est." / "Prov." handicap tags and the card caption (index + rating/slope) in all three appearances.
+
+## Journey L — Course intelligence and clubhouse TV (WS-F; BUILT, NOT deployed)
+- [ ] L1 Clubhouse TV via the display link on a real TV: only tracking number, hole, thru, pace and delay-hole notes; numbers stay the same as groups join and leave.
+- [ ] L2 Staff wording: "Confirmed" (measured), "Likely cause … confirm on course" (estimated), "Congestion … no single group is the cause", "Held up by … not the cause".
+- [ ] L3 Reports: coverage banner, median round, playing vs waiting, hole-by-hole, recurring bottlenecks, ranger effect — numbers make sense for a real outing.
+- [ ] L4 Accept random tracking numbers (not tee order) and the 36-hour reservation window.
+
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.

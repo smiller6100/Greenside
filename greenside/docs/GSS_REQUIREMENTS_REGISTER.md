@@ -339,3 +339,24 @@ physically accepted on the owner's iPhone. `◐` = partially met (see note).
 | R-VQA-2 — visual regression on actual app routes (live card, entry, My Bag; 3 appearances; mobile/tablet/desktop) | ✓ | ✓ | ✓ | ✓ | — | — | — | computed contrast + rendered geometry + interaction; screenshots committed under `docs/review/` |
 
 Physical acceptance (PA) and independent review (IR) remain outstanding for every row; nothing here is deployed.
+
+## Competition & platform build-out (memo 2026-12-16, `claude/cool-gates-flb7v7`)
+Status uses the seven states (Des / Imp / FV / IV / IR / Dep / PA). None of the items below is deployed yet;
+production is `66f18bb`. Detail and evidence: `docs/review/{hole,cup,tournament}/NOTES.md`,
+`docs/review/leagues/INTEGRITY_NOTES.md`, `docs/review/pace/INTEL_NOTES.md`.
+
+| ID | Requirement | State |
+|---|---|---|
+| R-SHARED-1 | One personal HoleExperience + HoleFormatAdapter for everyday, outings, leagues, tournaments, Ryder Cup; duplicate Cup hole view removed after parity | Des Imp FV IV |
+| R-CUP-HUB | Cup dashboard: score, points to win/retain, sessions, live/upcoming/completed, confirmed vs projected, personal next action | Des Imp FV IV |
+| R-CUP-MATCH | Match status AS/UP/DOWN/dormie/won/lost/halved/Nassau for singles, four-ball, foursomes | Des Imp FV IV |
+| R-CUP-COMM | Commissioner lifecycle: setup progress, sessions start/monitor, audited corrections, finalize/reopen | Des Imp FV IV |
+| R-CUP-SEC | Roster security: authenticated account seats, guest seat codes, partial/duplicate batch handling, finalize lock | Des Imp FV IV |
+| R-CUP-HOLE8 | Cup course card uses an explicit tee (default/longest) and records tee name; map distance semantics stated | Des Imp FV |
+| R-TOUR-T0 | Single-round gross/net tournament with registration, check-in, lifecycle, authoritative scoring, finalize/correct, history once | Des Imp FV IV |
+| R-TOUR-T1 | Flights/divisions, tie-breaks, parallel gross+net with allowances | Des Imp FV |
+| R-TOUR-T2..T5 | Multi-round/day/course, cuts, playoffs; pairings/waves/waitlists/templates; match play/brackets; spectator/clubhouse | Des |
+| R-LG-INT-A..H | League roster ownership, participation, attribution, lifecycle, eligibility, history, concurrency, handicaps | Des Imp FV IV |
+| R-LG-MATCH | League match play | Des Imp FV |
+| R-INTEL-1..5 | Pace measurement, GPS correctness, attribution confidence, clubhouse privacy (persisted numbers, minimal TV payload), reports | Des Imp FV IV |
+| R-TEST-B3 | Stale b3 browser tests restored | Des Imp FV IV |
