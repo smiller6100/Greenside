@@ -5,6 +5,8 @@ import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
 import Scorecard from "../components/Scorecard";
+import ScoreEditor from "../components/ScoreEditor";
+import { fairwayOf, applyFirWire, firWire } from "../lib/fairway";
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -64,6 +66,9 @@ export default function ImportRound() {
   const [manual, setManual] = useState(false);               // manual entry vs scanned (affects the self UX)
   const [pickerOpen, setPickerOpen] = useState(false);
   const [coursePick, setCoursePick] = useState<CoursePick | null>(null); // catalog course + pars/SI, when chosen
+  // OWNER-3 — optional historical putts/fairway (row index → hole number → stat cell) + the shared editor target.
+  const [hstats, setHstats] = useState<Record<number, Record<number, any>>>({});
+  const [hedit, setHedit] = useState<{ pi: number; hi: number; seq: boolean } | null>(null);
   const [pending, setPending] = useState<{ pick: CoursePick; mode: "positional" | "identity"; drops: number[]; courseChanged: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // P3 — automatic course identification from the scanned card's PRINTED text (name / town / par / yardage
@@ -359,7 +364,41 @@ export default function ImportRound() {
                     caption={<><b>{review.course || "Course not chosen yet"}</b>{coursePick?.teeName ? ` · ${coursePick.teeName} tees` : ""}{dateOk ? ` · ${new Date(isoToLocalTs(whenISO)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</>}
                     notes={<p className="scard-note">Tap a box and type the score — it moves to the next hole on its own. Leave a hole blank if you don’t know it; blanks are never counted as par.</p>}
                     players={scPlayers}
-                    onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))} />
+                    onScore={(pi, hi, v) => setCell(pi, holeNums[hi], v == null ? "" : String(v))}
+                    onCellExpand={(pi, hi) => setHedit({ pi, hi, seq: true })} />
+                  <button className="ihe-holebyhole" onClick={() => { const pi = meIdx ?? 0; const cells = review.players[pi]?.cells || []; const first = Math.max(0, cells.findIndex((c) => c.value == null)); setHedit({ pi, hi: first, seq: true }); }}>
+                    <PenLine size={18} /><span className="ihe-hbh-t">Enter hole by hole<small>Strokes, putts &amp; fairway</small></span>
+                  </button>
+                  {hedit && (() => {
+                    const { pi, hi } = hedit;
+                    const pl = review.players[pi]; const num = holeNums[hi];
+                    const par = coursePick?.pars?.[hi] ?? null;
+                    const v = pl?.cells[hi]?.value ?? null;
+                    const sc = hstats[pi]?.[num] || {};
+                    const putSt = (fn: (c: any) => void) => setHstats((all) => { const row = { ...(all[pi] || {}) }; const c = { ...(row[num] || {}) }; fn(c); if (Object.keys(c).length) row[num] = c; else delete row[num]; return { ...all, [pi]: row }; });
+                    const next = hi + 1 < holeNums.length ? hi + 1 : null;
+                    return (
+                      <ScoreEditor
+                        hole={{ num, par, yards: coursePick?.yards?.[hi] ?? null, si: coursePick?.si?.[hi] ?? null }}
+                        entity={{ name: selfOnly ? "You" : (pl?.name || `Player ${pi + 1}`), kind: "golfer", isMe: selfOnly || meIdx === pi }}
+                        cellId={`imp:${pi}:${num}`}
+                        value={v}
+                        status={v != null ? "confirmed" : "empty"}
+                        hideSyncDot
+                        maxScore={20}
+                        onAdjust={(d) => setCell(pi, num, String(Math.max(1, Math.min(20, (v ?? (par ?? 4)) + d))))}
+                        onSet={(val) => setCell(pi, num, String(val))}
+                        onClear={() => setCell(pi, num, "")}
+                        stats={{ putts: sc.putts ?? null, fairway: fairwayOf(sc),
+                          onPutts: (pv) => putSt((c) => { if (pv == null) delete c.putts; else c.putts = pv; }),
+                          onFairway: (fv) => putSt((c) => applyFirWire(c, firWire(fv))) }}
+                        saveNote={{ tone: "info", text: "Kept on this page until you tap Save to my history." }}
+                        onClose={() => setHedit(null)}
+                        onNext={hedit.seq && next != null ? () => setHedit({ pi, hi: next, seq: true }) : undefined}
+                        nextLabel={next != null ? `Next · Hole ${holeNums[next]}` : undefined}
+                      />
+                    );
+                  })()}
                 </div>
               );
             })()}

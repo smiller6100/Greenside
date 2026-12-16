@@ -17,6 +17,7 @@
 // Cup's current invite token. The invite is ONE reusable secret per Cup, kept in its own storage key
 // ("invite", never in the broadcast state) and only handed to the commissioner's socket. Resetting it
 // revokes every link/QR already sent. Existing roster members are unaffected (they reclaim via "claim").
+import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import {
   isCommissioner, resolveActor, canScoreMatch, shouldIssueToken, mintToken,
   holesSig, snapshotToLegacy, newCourseId, makeSnapshot, snapshotInputProblems,
@@ -49,7 +50,7 @@ type CupState = {
   teamMode: "assign" | "draft"; // how players reach a team
   draft: { first: Side; turn: Side | null; started: boolean };
   sessions: { id: string; name: string; format: string; order: number; startedAt?: number; courseId?: string | null; courseLockedAt?: number; lockedMethod?: "low" | "full" | "gross"; lockedScoring?: "match" | "nassau"; frozenLegacy?: boolean }[];
-  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
+  matches: { id: string; sessionId: string; format: string; sideA: string[]; sideB: string[]; scores: Record<string, (number | null)[]>; stats?: Record<string, Record<number, { fir?: boolean | null; fwMiss?: "L" | "R"; putts?: number | null }>>; lockedHcps?: Record<string, number>; frozenLegacy?: boolean }[];
   chat?: { id: string; name: string; text: string; ts: number }[];
   // ---- Additive (no migration): Cup lifecycle + transparency ----
   holder?: "A" | "B" | null;      // defending team — retains the Cup on a tie (optional)
@@ -864,8 +865,8 @@ export class CupEvent implements DurableObject {
         const cell = mt.stats[playerId][hole] || {};
         if (data.key === "fir") {
           if (par != null && par <= 3) return nack("par3-fir-na"); // fairway not applicable on a par 3
-          if (data.value === null) delete cell.fir;
-          else if (data.value === true || data.value === false) cell.fir = data.value;
+          // OWNER-3 — true | false | "L" | "R" | null; the miss side is stored additively as fwMiss.
+          if (validFirWire(data.value)) applyFirWire(cell, data.value);
           else return nack("bad-value");
         } else if (data.key === "putts") {
           if (data.value === null) delete cell.putts;
