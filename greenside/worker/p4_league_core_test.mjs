@@ -180,6 +180,51 @@ const ev = (id, results, o = {}) => ({ id, seasonId: "s1", date: o.date || "2026
   ok(L.rescoreResult(r, 12, ev("e9", [])).toParNet === r.toParNet, "rescore with the same index reproduces the original result");
 }
 
+// ---- handicaps & flights options ----
+{
+  const bands = [{ name: "A", max: 9.9 }, { name: "B", max: null }];
+  const sd = season({ flightMode: "bands", bands });
+  ok(sd.hcpBasis === "day" && sd.flightBasis === "fixed", "defaults: index on the day of play, flights fixed for the season");
+  const legacyS = { ...sd }; delete legacyS.hcpBasis; delete legacyS.flightBasis;
+  ok(L.hcpBasisOf(legacyS) === "day" && L.flightBasisOf(legacyS) === "fixed", "an existing season without the fields behaves as the defaults");
+  ok(season({ hcpBasis: "season", flightBasis: "weekly" }).hcpBasis === "season" && season({ hcpBasis: "x", flightBasis: "y" }).flightBasis === "fixed", "options parsed; unknown values fall back to the defaults");
+  ok(L.flightBasisOf(season({ flightMode: "manual", bands, flightBasis: "weekly" })) === "fixed", "manual flights are always fixed (weekly option does not apply)");
+  const ms = [{ id: "a", name: "Ann", hcp: 8 }, { id: "b", name: "Bo", hcp: 12 }];
+  const w1 = { id: "w1", seasonId: "s1", date: "2026-06-01", holes: 18, course: null, subs: [], results: {} };
+  w1.lock = L.takeLock(ms, sd, "auto", 1, [], w1);
+  // Ann's index rises to 11 after week 1.
+  const ms2 = [{ id: "a", name: "Ann", hcp: 11 }, { id: "b", name: "Bo", hcp: 12 }];
+  const w2 = { ...w1, id: "w2", date: "2026-06-08", lock: null };
+  // defaults: index on the day (11) but flight stays A (fixed: seeded from week 1's lock)
+  const seeded = L.seedFlights(sd, ms2, [w1]);
+  ok(seeded && seeded.a === "A" && seeded.b === "B", `fixed flights seeded from the first locked week (${JSON.stringify(seeded)})`);
+  const sdF = { ...sd, flightOf: seeded };
+  const l2 = L.takeLock(ms2, sdF, "auto", 2, [w1], w2);
+  ok(l2.members.a.hcp === 11 && l2.members.a.flight === "A", "default: week 2 uses Ann's index that day (11) and she stays in flight A");
+  ok(L.seedFlights(sdF, ms2, [w1]) === null, "nothing to seed once every member has a flight");
+  ok(L.seedFlights(sd, ms2, []) === null, "no locked week yet → no fixed flights stored (flights follow each index during set-up)");
+  ok(L.assignFlights(ms2, sd).a === "B", "…so before the first week, a changed index changes the flight");
+  const late = L.seedFlights(sdF, [...ms2, { id: "c", name: "Cy", hcp: 3 }], [w1]);
+  ok(late.c === "A" && late.a === "A", "a member who joins mid-season is flighted from their index");
+  ok(L.assignFlights(ms2, { ...sdF, flightOf: { ...seeded, a: "B" } }).a === "B", "admin move (stored flight) is honoured");
+  ok(L.reflightAll(sdF, ms2, [w1]).a === "B", "re-flight everyone uses current indexes");
+  // weekly re-flighting
+  const sw = { ...sdF, flightBasis: "weekly" };
+  ok(L.takeLock(ms2, sw, "auto", 2, [w1], w2).members.a.flight === "B", "weekly: Ann re-flighted to B from her index that week (stored flights ignored)");
+  // locked at season start
+  const ss = { ...sd, hcpBasis: "season" };
+  const l2s = L.takeLock(ms2, ss, "auto", 2, [w1], w2);
+  ok(l2s.members.a.hcp === 8 && l2s.members.a.flight === "A", "season start: week 2 uses Ann's week-1 index (8)");
+  ok(L.takeLock(ms2, ss, "admin", 3, [w1], w1).members.a.hcp === 11, "season start: re-locking the FIRST week refreshes from the roster (11)");
+  ok(L.takeLock(ms2, { ...ss, flightBasis: "weekly" }, "auto", 2, [w1], w2).members.a.flight === "A", "season start + weekly flights: flight follows the season index, so it holds");
+  const lateM = [...ms2, { id: "c", name: "Cy", hcp: 20 }];
+  ok(L.seasonIndexes(ss, [w1], lateM, w2).c === 20, "season start: a member with no earlier locked week plays off their current index");
+  const w3 = { ...w1, id: "w3", date: "2026-06-15", lock: null };
+  w2.lock = L.takeLock(lateM, ss, "auto", 2, [w1], w2);
+  ok(L.seasonIndexes(ss, [w1, w2], [{ id: "c", name: "Cy", hcp: 25 }], w3).c === 20, "…and keeps the index of their first locked week after that");
+  ok(L.seasonIndexes(sd, [w1, w2], ms2, w3).a === 11, "day of play: the current index, whatever earlier weeks locked");
+}
+
 // ---- validation ----
 {
   ok(L.cleanSeason({ name: "", start: "2026-01-01", end: "2026-02-01" }, "x").error, "season needs a name");
