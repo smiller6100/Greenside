@@ -60,6 +60,9 @@ function rowResult(r: RoundRecord): RowResult {
 // Clean row title: the course name, never the composed "Course · date · type" string (which duplicates the
 // type badge and date shown in the meta row). Falls back gracefully.
 function rowTitle(r: RoundRecord): string {
+  // A tournament round is titled by the TOURNAMENT (its identity); the course goes in the meta line.
+  const tn = (r as any).tournament;
+  if (tn?.name) return tn.rounds > 1 ? `${tn.name} · Round ${tn.round}` : String(tn.name);
   if (r.courseName) return r.courseName;
   if (r.name) return String(r.name).split(" · ")[0];
   return "Round";
@@ -172,6 +175,7 @@ export default function History() {
                       <span className="hist-meta">
                         <span className={"hist-badge t-" + s}>{typeIcon(s)} {typeLabel(s)}</span>
                         {rowDate(r) ? <span className="hist-date">{rowDate(r)}</span> : null}
+                        {(r as any).tournament?.name && r.courseName ? <span className="hist-holes-meta">{r.courseName}</span> : null}
                         {holeCount(r) ? <span className="hist-holes-meta">{holeCount(r)} holes</span> : null}
                       </span>
                     </span>

@@ -1,13 +1,20 @@
 // Tournaments — client calls. No authority lives here: the server (worker/tournament.ts inside the round's
 // GolfRound object) decides everything; the UI only hides controls the server would refuse anyway.
 import { authHeaders, getAccount } from "./account";
-import type { TourConfig, TourStatus, Board, EntryStatus } from "./tournament";
+import type { TourConfig, TourStatus, Board, EntryStatus, AggBoard, RoundStatus, Playoff, CutRule, HcpSource } from "./tournament";
 
 export interface TourEntryView {
   pid: string; name: string; kind: "account" | "guest" | "staff"; status: EntryStatus; reason: string | null; wait: boolean; checkedIn: boolean;
-  hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null; group: string | null;
-  penalties: { id: string; strokes: number; hole: number | null; reason: string; at: number }[];
+  hcpIndex: number | null; hcpSource?: HcpSource; courseHcp: number; playingHcp: number; flight: string | null; group: string | null;
+  cut?: { after: number; made: boolean } | null;
+  penalties: { id: string; strokes: number; hole: number | null; reason: string; at: number; round?: number }[];
   teeTime?: number | null; scores?: Record<string, number>; owner?: string; thru?: number;
+  round?: number; roundCode?: string; canScoreNow?: boolean;
+}
+export interface TourRoundView {
+  n: number; code: string; status: RoundStatus; startsAt: number | null; startedAt: number | null; completedAt: number | null;
+  course: { name: string; teeName: string | null; holes: number; par: number } | null;
+  count: number | null; shortReason: string | null; suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; pending: boolean;
 }
 export interface TourView {
   ok: boolean; error?: string; code: string; env: string; status: TourStatus; rev: number; cfg: TourConfig; regOpen: boolean;
@@ -15,8 +22,12 @@ export interface TourView {
   suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; startedAt: number | null;
   counts: { entered: number; waitlist: number; checkedIn: number };
   groups: { group: string; teeTime: number | null; start: string | null; players: { pid: string; name: string; playingHcp: number; checkedIn: boolean }[] }[];
-  boards: Board[]; official: { version: number; at: number; reason?: string; boards: Board[] } | null;
-  field: { pid: string; name: string; playingHcp: number; flight: string | null; group: string | null; status: EntryStatus }[];
+  boards: Board[]; official: { version: number; at: number; reason?: string; boards: Board[]; agg?: AggBoard[] | null; rule?: string | null } | null;
+  field: { pid: string; name: string; playingHcp: number; flight: string | null; group: string | null; status: EntryStatus; cut?: { after: number; made: boolean } | null }[];
+  rounds: TourRoundView[]; cur: number; multi: boolean; agg: AggBoard[] | null; playoffs: Playoff[]; shortRule: string[];
+  officialLog: { version: number; at: number; kind: string; reason?: string | null }[];
+  cutRule: CutRule | null; cutText: string | null; hcpSources?: Record<string, number>;
+  playoffCandidates?: { competition: "gross" | "net"; flight: string | null; pids: string[] }[];
   me: TourEntryView | null;
   role?: string | null; canManage?: boolean; canBoard?: boolean; orgId?: string | null;
   roster?: TourEntryView[]; audit?: { id: number; at: number; actor: string | null; action: string; detail: any }[];
@@ -56,7 +67,7 @@ export async function tourAdmin(orgId: string, code: string, body: Record<string
   try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
   catch { return { ok: false, error: "offline" }; }
 }
-export async function registerTournament(code: string, name: string, hcpIndex: number | null): Promise<any> {
+export async function registerTournament(code: string, name: string, hcpIndex: number | null, hcpSource: "gs2" | "self" = "self"): Promise<any> {
   const signedIn = !!getAccount();
   let token = "", opId = "";
   if (!signedIn) {
@@ -65,7 +76,7 @@ export async function registerTournament(code: string, name: string, hcpIndex: n
     opId = "dev:" + token.slice(0, 24);
   }
   try {
-    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/register`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ name, hcpIndex, guestToken: token || undefined, opId: opId || undefined }) });
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/register`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ name, hcpIndex, hcpSource, guestToken: token || undefined, opId: opId || undefined }) });
     const d: any = await r.json().catch(() => ({}));
     if (d.ok && !signedIn && d.pid) { try { localStorage.setItem(guestKey(code), JSON.stringify({ pid: d.pid, token })); } catch { /* */ } }
     return d;
@@ -100,6 +111,10 @@ export const ERR_TEXT: Record<string, string> = {
   "has-scores": "This golfer already has scores — use WD/DQ instead of moving them.", "use-wd-dq": "Play has started — withdraw or disqualify instead.",
   waitlisted: "You're on the waitlist — you'll get a tee time if a place opens.", "not-entered": "You're not entered in this tournament.",
   "too-early": "Check-in opens on the day of the event.", "rate-limited": "Too many requests — wait a moment and try again.",
+  "rounds-remaining": "Rounds remain. Complete this round and start the next, or finalize as a shortened event.",
+  "round-not-live": "That round isn't in play.", "round-not-complete": "Complete the current round first.", "round-unreachable": "That round couldn't be reached. Try again in a moment.",
+  "not-tied": "Those golfers aren't tied for first.", "bad-playoff": "Choose at least two golfers.", "late-entry-closed": "Entries are closed after round 1.",
+  "checkin-off": "Check-in isn't used for this tournament.", "bad-holes": "Choose fewer holes than the full round.", "not-eligible": "You can't check in for this round.",
 };
 export const errText = (e?: string) => (e && ERR_TEXT[e]) || (e && e.startsWith("tournament-") ? "Not available at this stage of the event." : "Something went wrong. Try again.");
 

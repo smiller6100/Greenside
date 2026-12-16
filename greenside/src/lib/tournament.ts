@@ -154,6 +154,7 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   c.laterRounds = later;
   if ("cut" in p) c.cut = cleanCut(p.cut, c.rounds);
   else if (c.cut && (c.cut.after >= c.rounds)) c.cut = null;
+  if (c.cut && c.format !== "both" && c.cut.competition !== c.format) c.cut = { ...c.cut, competition: c.format };
   return c;
 }
 export function cleanCut(raw: any, rounds: number): CutRule | null {

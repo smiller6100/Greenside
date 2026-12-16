@@ -1090,7 +1090,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
 
   if (action === "addPlayer") {
     if (official || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
-    if (r.n > 1) return J({ ok: false, error: "late-entry-closed" }, 409);
+    if (r.n > 1 || (t.rounds.length > 1 && (r.status === "complete" || r.status === "cancelled"))) return J({ ok: false, error: "late-entry-closed" }, 409);
     const rr = await eng.register(t, { name: b.name, hcpIndex: cleanIndex(b.hcpIndex), hcpSource: "committee", accountId: null, kind: "staff", opKey: "staff:" + String(b.opId || crypto.randomUUID()).slice(0, 80), actor });
     if (!rr.ok) return J({ ok: false, error: rr.error }, 400);
     if (!isPreStart(t.status)) await eng.placeUngrouped(t);

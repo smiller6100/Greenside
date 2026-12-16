@@ -166,6 +166,8 @@ ok(v.rounds[0].status === "complete" && v.field.find((f) => f.pid === B).cut?.ma
 ok(v.audit.some((x) => x.action === "cut" && x.detail.made === 3 && x.detail.missed === 2), "the cut is audited with the line and counts");
 ack = await submit(conns[A], opScore(A, 1, 3));
 ok(ack && ack.applied === false && ack.error === "round-complete", "a closed round accepts no further scores");
+r = await J(await admin(MGR, { action: "addPlayer", name: "Late Larry", hcpIndex: 10 }));
+ok(r.ok === false && r.error === "late-entry-closed", "no late entry once round 1 of a multi-round event is complete (the cut has been made)");
 
 // ---- start round 2 on the other course ----
 r = await J(await admin(MGR, { action: "startRound" }));
