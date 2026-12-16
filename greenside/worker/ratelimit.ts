@@ -27,6 +27,15 @@ export class RateLimit implements DurableObject {
       await this.ctx.storage.setAlarm(Date.now() + windowMs + 1000);
       return Response.json({ allowed: res.allowed, retryAfterMs: res.retryAfterMs });
     }
+    // F2 — read-only check (records nothing): is this bucket currently over its limit? Used to refuse a
+    // caller that already exhausted a failure budget (e.g. wrong clubhouse display keys) before doing work.
+    if (url.pathname.endsWith("/peek") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const windowMs = Number(b.windowMs) || 60000, max = Number(b.max) || 10;
+      const st = await this.ctx.storage.get<RlState>("rl");
+      const live = (st?.hits || []).filter((t) => t > Date.now() - windowMs);
+      return Response.json({ allowed: live.length < max });
+    }
     return new Response("Not found", { status: 404 });
   }
 
@@ -66,4 +75,10 @@ export async function rateLimited(env: Env, buckets: Bucket[], opts: { required?
     }
   }
   return { limited: false, retryAfterMs: 0, unavailable: false };
+}
+
+// F2 — peek a bucket without recording a hit (fails open when the limiter is unavailable).
+export async function rateOver(env: Env, bk: Bucket): Promise<boolean> {
+  if (!env.RATE_LIMIT) return false;
+  try { const d: any = await (await env.RATE_LIMIT.get(env.RATE_LIMIT.idFromName(bk.key)).fetch("https://do/peek", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ windowMs: bk.windowMs, max: bk.max }) })).json(); return !d.allowed; } catch { return false; }
 }

@@ -1305,8 +1305,54 @@ export class GolfRound implements DurableObject {
       const map = await this.ctx.storage.list<any>({ prefix: "prog:" });
       const groups: Record<string, any> = {};
       for (const [k, v] of map) groups[k.slice(5)] = v;
-      return Response.json({ ok: true, groups });
+      // [F2 pace-attach] the round's own consent record travels with it, so the Worker verifies the org link
+      // against THIS object (not only the org's copy) on every read.
+      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null });
     }
+
+    // ---- [F2 pace-attach] BEGIN — everyday-round consent to share pace with a club (worker-internal only) ----
+    // The round's host (host token) attaches a non-outing round to one organization. From then on server
+    // receipt times of score submissions are recorded per group (`prog:<group>`), exactly as for outings; no
+    // GPS evidence is recorded for an attached round (players consented to share location with their group,
+    // not with the club). Detaching is a consent withdrawal: the attachment AND every recorded stamp are
+    // deleted. `/pace-tag-league` relabels an attached round as a league round after a verified league
+    // submission. Reached only from the Worker's /api/round/:code/pace-share and league-submit routes.
+    if (url.pathname.endsWith("/pace-attach") && request.method === "POST") {
+      const H = { "cache-control": "no-store" } as const;
+      const b = await request.json<any>().catch(() => ({}));
+      const st = await this.ctx.storage.get<any>("state");
+      if (!st || st.retired) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: H });
+      if (st.outing) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
+      const tok = await this.ctx.storage.get<string>("adminToken");
+      const given = String(b?.token || "");
+      let d = tok && given.length === tok.length ? 0 : 1;
+      for (let i = 0; i < given.length && tok && i < tok.length; i++) d |= given.charCodeAt(i) ^ tok.charCodeAt(i);
+      if (!tok || d !== 0) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
+      if (b?.on === false) {
+        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+        const keys = await this.ctx.storage.list({ prefix: "prog:" });
+        for (const k of keys.keys()) await this.ctx.storage.delete(k);
+        return Response.json({ ok: true, attached: false }, { headers: H });
+      }
+      const orgId = String(b?.orgId || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400, headers: H });
+      if (String(b?.env || "") !== String(st.env || "prod")) return Response.json({ ok: false, error: "env" }, { status: 403, headers: H });
+      const prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) { const keys = await this.ctx.storage.list({ prefix: "prog:" }); for (const k of keys.keys()) await this.ctx.storage.delete(k); }
+      const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
+    }
+    if (url.pathname.endsWith("/pace-tag-league") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const att = await this.ctx.storage.get<any>("paceAttach");
+      const league = String(b?.league || "").toUpperCase();
+      if (!att || !/^[A-Z0-9]{3,12}$/.test(league)) return Response.json({ ok: false });
+      const next = { ...att, src: "league", ref: league };
+      await this.ctx.storage.put("paceAttach", next); this._paceAttach = next;
+      return Response.json({ ok: true });
+    }
+    // ---- [F2 pace-attach] END ----
 
     // Sponsor logos — kept out of the broadcast state (they'd bloat every sync). Read publicly,
     // set by the outing admin with the round's admin token.
@@ -2175,7 +2221,7 @@ export class GolfRound implements DurableObject {
   }
 
   // ---- F-A: authoritative pace progression (per playing group, `prog:<group>`) ----
-  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS. A hole's first score
+  // Server receipt times only (never client clocks). Recorded for org/managed OUTINGS and [F2] for everyday rounds whose host attached them to a club (score stamps only). A hole's first score
   // stamps `s`; the moment every CURRENT member of the group holds a score for it stamps `c` (complete).
   // Consented, accurate GPS reports stamp `gf`/`gl` (first/last seen on that hole). First stamps are never
   // overwritten, so a later correction cannot rewrite timing history. Serialized on its own small chain so it
@@ -2193,10 +2239,26 @@ export class GolfRound implements DurableObject {
     this._plock = run;
     return run;
   }
+  // [F2 pace-attach] consent cache: undefined = not loaded yet, null = not attached.
+  _paceAttach: any = undefined;
+  async paceAttached(): Promise<boolean> {
+    if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
+    return !!this._paceAttach;
+  }
+  // Outings group by their assigned groups; an attached everyday round with no groups is one group ("\u2014",
+  // the same key the field adapter uses for ungrouped players).
+  async progGroupOf(st: any, playerId: string): Promise<{ g: string; members: any[] } | null> {
+    const p = (st.players || []).find((x: any) => x.id === playerId); if (!p) return null;
+    if (st.outing) { const g = groupOf(st, playerId); return g ? { g, members: (st.players || []).filter((m: any) => m.group != null && String(m.group) === g) } : null; }
+    if (!(await this.paceAttached())) return null;
+    const grouped = p.group != null && p.group !== "";
+    const g = grouped ? String(p.group) : "\u2014";
+    return { g, members: (st.players || []).filter((m: any) => grouped ? (m.group != null && String(m.group) === g) : (m.group == null || m.group === "")) };
+  }
   async progScore(st: any, playerId: string, hole: number): Promise<void> {
-    if (!st || !st.outing) return;
-    const g = groupOf(st, playerId); if (!g) return;
-    const members = (st.players || []).filter((p: any) => p.group != null && String(p.group) === g);
+    if (!st) return;
+    const pg = await this.progGroupOf(st, playerId); if (!pg) return;
+    const g = pg.g, members = pg.members;
     const complete = members.length > 0 && members.every((m: any) => st.scores?.[m.id]?.[hole] != null);
     const now = Date.now();
     await this.progWrite(g, (rec) => {
@@ -2208,7 +2270,7 @@ export class GolfRound implements DurableObject {
     });
   }
   async progGroupDone(st: any, group: string, hole: number): Promise<void> {
-    if (!st || !st.outing || !group) return;
+    if (!st || !group || !(st.outing || await this.paceAttached())) return;
     const now = Date.now();
     await this.progWrite(group, (rec) => {
       const h = (rec.h[String(hole)] ||= {}); let ch = false;

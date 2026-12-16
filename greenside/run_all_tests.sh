@@ -115,6 +115,7 @@ run "P5 pace intelligence (unit)"   "node" worker/p5_pace_test.mjs
 run "P5 pace/ranger worker routes"  "node" worker/p5_ranger_test.mjs
 run "F course intelligence (unit)"  "node" worker/p5_intel_test.mjs
 run "F intel routes (TV/prog/rpt)"  "node" worker/p5_intel_routes_test.mjs
+run "F2 intel routes (shared/TV/rpt)" "node" worker/p5_intel2_routes_test.mjs
 run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 run "P4 league integrity (pure)"   "node" worker/p4_league_integrity_core_test.mjs

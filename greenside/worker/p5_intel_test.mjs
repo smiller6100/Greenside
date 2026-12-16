@@ -9,6 +9,7 @@ import {
   DEFAULT_PACE, holeMinutes, layoutOf, posOfNum, parseStartHole, teeTimes, gpsHoleOf, computePace, roundPaceInputs,
   groupTimeline, needsAttention, bottleneckText, assignTracking, tvPayload, TV_KEEP_MS, GPS_FRESH_MS,
   fieldGroupRows, computeField, buildPaceReport,
+  PROV_LABEL, isFreshFix, fixAgeMs, groupActivity, tvKeys, resolveFacilities, cupFieldRounds, paceOnlyState, buildScoringStats,
 } from "../intel_bundle.mjs";
 
 let pass = 0, fail = 0;
@@ -112,7 +113,13 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   const pe = { h: { "1": { gf: tee - 70 * MIN, c: tee + 15 * MIN } } };
   ok(computePace([G({ thru: 1, teeAt: tee, prog: pe })], NOW).groups[0].timeline.startAt === null, "GPS long before the tee window is not taken as the start");
   // unknown schedule stays unknown even with recorded holes
-  ok(computePace([G({ thru: 3, teeAt: null, prog })], NOW).groups[0].status === "unknown", "recorded hole times without a tee time: still unknown, never on pace");
+  ok(computePace([G({ thru: 3, teeAt: null })], NOW).groups[0].status === "unknown", "no tee time and no recorded hole times: unknown, never on pace");
+  // F2 — no tee time (everyday / league / Cup) but recorded completions: the clock starts at the first hole's
+  // completion (score-time), never at an invented tee time
+  const nt = computePace([G({ thru: 3, teeAt: null, prog })], NOW).groups[0];
+  ok(nt.anchor === "first-hole" && nt.status !== "unknown" && nt.prov.start === "score-time" && nt.basis === "measured", `no tee time: pace clock from the first hole's completion (${nt.anchor}, ${nt.status})`);
+  const ntb = computePace([G({ thru: 3, teeAt: null, prog: { h: { "1": { c: tee + 16 * MIN }, "2": { c: tee + 16 * MIN + 20000 } } } })], NOW).groups[0];
+  ok(ntb.status === "unknown", "no tee time and the first hole was batch-entered: still unknown");
   // timeline helper: GPS arrival when the previous hole was batch-entered
   const tl = groupTimeline({ h: { "1": { c: 1000000 }, "2": { c: 1030000, gf: 1000000 }, "3": { gf: 1500000, c: 2400000 } } }, [1, 2, 3], ["#1", "#2", "#3"], null);
   ok(tl.holes[1].batch && tl.holes[2].arriveSrc === "gps" && near(tl.holes[2].durMin, 15), "GPS arrival used when the previous completion was a batch entry");
@@ -191,7 +198,7 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   const pg = computePace([G({ groupId: "1", label: "Smith foursome", thru: 6, teeAt: NOW - 130 * MIN }), G({ groupId: "2", thru: 6, teeAt: NOW - 120 * MIN })], NOW);
   const p = tvPayload(pg.groups, pg.bottlenecks, { "EVT:1": 512, "EVT:2": 233 }, "Riverside", DEFAULT_PACE, NOW);
   ok(JSON.stringify(Object.keys(p).sort()) === JSON.stringify(["behind", "club", "notes", "ok", "onPace", "rows", "targetMin18", "updatedAt"]), "payload has exactly the allowed top-level fields");
-  ok(p.rows.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(["hole", "no", "pace", "status", "thru"])), "rows have exactly no / hole / thru / status / pace");
+  ok(p.rows.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(["est", "hole", "kind", "no", "pace", "status", "thru"])), "rows have exactly no / hole / thru / status / pace / kind / est");
   ok(p.rows.map((r) => r.no).join(",") === "233,512", "rows ordered by tracking number, not tee order");
   const js = JSON.stringify(p);
   ok(!/Smith|EVT|Group \d|groupId|eventCode|"lat|"lng|label/.test(js), "payload carries no label, event code, group id or coordinates");
@@ -257,6 +264,145 @@ const G = (over) => { const g = { eventCode: "EVT", groupId: "1", courseKey: "C1
   ok(rb.coverage.confidence === "none" && rb.holes.length === 0 && rb.rounds.n === 0 && rb.coverage.batchShare === 1, "batch-entered scores produce no figures, and coverage says so");
   const empty = buildPaceReport([], DEFAULT_PACE, [], { from: 0, to: NOW });
   ok(empty.coverage.confidence === "none" && empty.events.length === 0, "empty period: no figures");
+}
+
+// ================= F2 — phase 2: provenance, sources, facility identity, TV lifetime, scoring stats =================
+{
+  // ---- provenance: never label an estimate as measured ----
+  const tee = NOW - 60 * MIN;
+  const prog = { h: { "1": { c: tee + 16 * MIN }, "2": { c: tee + 33 * MIN }, "3": { c: tee + 50 * MIN } } };
+  const est = computePace([G({ thru: 3, teeAt: tee })], NOW).groups[0];
+  ok(est.basis === "estimated" && est.prov.pace === "est-position" && est.prov.position === "est-position" && est.prov.start === "scheduled", `estimated group: pace + position labelled estimated (${JSON.stringify(est.prov)})`);
+  const meas = computePace([G({ thru: 3, teeAt: tee, prog })], NOW).groups[0];
+  ok(meas.prov.pace === "score-time" && meas.prov.position === "est-position", "score stamps: pace from score submission times; position still an estimate without GPS");
+  const app = computePace([G({ thru: 3, gpsHole: 4, teeAt: tee, prog })], NOW).groups[0];
+  ok(app.prov.position === "app-hole" && app.posSource === "gps", "validated GPS hole is labelled device-reported app hole, not a geofenced measurement");
+  ok(PROV_LABEL["est-wait"].startsWith("Estimated") && PROV_LABEL["est-position"].startsWith("Estimated") && !/measured/i.test(PROV_LABEL["app-hole"]), "provenance labels: estimates say Estimated; the app hole is never called measured");
+  // TV marks estimates
+  const tvp = tvPayload([est, { ...meas, key: "EVT:2" }].map((g, i) => ({ ...g, key: `EVT:${i + 1}`, status: "behind", deltaMin: 12 })), [], { "EVT:1": 301, "EVT:2": 302 }, "C", DEFAULT_PACE, NOW);
+  ok(tvp.rows.find((r) => r.no === 301).est === true && tvp.rows.find((r) => r.no === 302).est === false, "TV row flags the estimated pace figure (est) and not the score-time one");
+  ok(tvp.rows.every((r) => r.kind === "Outing"), "TV row carries only the generic event type");
+  // Confirmed wording names its evidence
+  const conf = computePace([
+    G({ groupId: "1", thru: 5, gpsHole: 6, teeAt: NOW - 120 * MIN, prog: { h: { "5": { c: NOW - 3 * MIN }, "4": { c: NOW - 20 * MIN } } } }),
+    G({ groupId: "2", thru: 5, gpsHole: 6, teeAt: NOW - 110 * MIN }),
+  ], NOW);
+  const bt = conf.bottlenecks[0] ? bottleneckText(conf.bottlenecks[0], (k) => k) : "";
+  ok(!/\(measured\)/.test(bt) && (/^Confirmed: .*score submission times/.test(bt) || /^Likely cause|queued/.test(bt)), `bottleneck wording names score submission times, never "(measured)" (${bt.slice(0, 90)})`);
+
+  // ---- missing GPS timestamps are never fresh ----
+  ok(!isFreshFix({ ts: undefined }, NOW) && !isFreshFix({ ts: 0 }, NOW) && !isFreshFix({ ts: "abc" }, NOW) && !isFreshFix(null, NOW) && !isFreshFix({}, NOW), "fix without a usable time is never fresh");
+  ok(fixAgeMs({ ts: 0 }, NOW) === null && fixAgeMs({ ts: NOW - 5000 }, NOW) === 5000, "fix age is null (not 0) without a time");
+  ok(isFreshFix({ ts: NOW - 10000 }, NOW) && !isFreshFix({ ts: NOW - 50000 }, NOW) && !isFreshFix({ ts: NOW + 60000 }, NOW), "fresh window 45 s; far-future fix not fresh");
+  const fr = fieldGroupRows({ code: "NT", state: { course: [{ num: 1, par: 4 }], players: [{ id: "a", group: "1" }] }, positions: { a: { lat: 1, lng: 1, hole: 1, acc: 5 } } });
+  ok(fr[0].gps === null, "field adapter: a stored fix with no time is not the group's latest fix");
+  ok(groupActivity({ code: "NT", state: { players: [{ id: "a", group: "1" }] }, positions: { a: { hole: 1 } } }, "1", NOW) === 0, "a fix with no time is not activity either");
+
+  // ---- tracking numbers follow activity (long events, delays, suspension, exhaustion) ----
+  const H = 3600000;
+  let reg = assignTracking({}, [{ k: "LONG:1", act: NOW }], NOW).reg;
+  const n0 = reg["LONG:1"].n;
+  // a 3-day event: the group is active every 10 h; boards polled only now and then
+  let t = NOW, keep = true;
+  for (let i = 1; i <= 7; i++) { t += 10 * H; const r = assignTracking(reg, [{ k: "LONG:1", act: t - H }], t); reg = r.reg; keep = keep && r.map["LONG:1"] === n0; }
+  ok(keep && t - NOW >= 70 * H, "an active group in a 70-hour event keeps its number");
+  // nobody polled for 37 h but the group kept playing (activity from its own stamps): still the same number
+  const r37 = assignTracking(reg, [{ k: "LONG:1", act: t + 37 * H - 5 * MIN }], t + 37 * H);
+  ok(r37.map["LONG:1"] === n0, "activity is merged before expiry: no renumbering after an unpolled 37 h stretch");
+  // suspension overnight (14 h of no activity): same number on resumption
+  const s1 = assignTracking(r37.reg, [{ k: "LONG:1", act: t + 37 * H }], t + 37 * H + 14 * H);
+  ok(s1.map["LONG:1"] === n0, "a 14-hour weather suspension keeps the number");
+  // inactive for > 36 h: released, and an idle key is not given a fresh number
+  const gone = assignTracking(s1.reg, [{ k: "LONG:1", act: t + 37 * H }], t + 37 * H + 37 * H);
+  ok(!gone.reg["LONG:1"] && gone.map["LONG:1"] == null, "36 h after the last activity the number is released and the idle group is off the board");
+  // delays: a tee-time delay changes nothing (activity, not schedule, drives the lifetime)
+  const dl = assignTracking({}, [{ k: "D:1", act: NOW }, { k: "D:2", act: NOW }], NOW);
+  const dl2 = assignTracking(dl.reg, [{ k: "D:1", act: NOW + 3 * H }, { k: "D:2", act: NOW + 3 * H }], NOW + 3 * H);
+  ok(dl2.map["D:1"] === dl.map["D:1"] && dl2.map["D:2"] === dl.map["D:2"], "a 3-hour delay keeps both numbers");
+  // exhaustion: 898 live groups use every 3-digit number; the 899th goes to 4 digits; when old groups go idle the pool refills
+  const many = Array.from({ length: 898 }, (_, i) => ({ k: `X:${i}`, act: NOW }));
+  const ex = assignTracking({}, many, NOW, () => 0.5);
+  ok(new Set(Object.values(ex.map)).size === 898 && Math.max(...Object.values(ex.map)) === 998, "898 concurrent groups: every 3-digit number, no collision");
+  const ex2 = assignTracking(ex.reg, [...many, { k: "X:new", act: NOW }], NOW + MIN, () => 0.5);
+  ok(ex2.map["X:new"] === 1000 && Object.keys(ex2.map).length === 899 && many.every((m) => ex2.map[m.k] === ex.map[m.k]), "registry exhaustion: the next group gets 1000, nobody is renumbered");
+  const ex3 = assignTracking(ex2.reg, [{ k: "Y:1", act: NOW + 40 * H }], NOW + 40 * H, () => 0.5);
+  ok(ex3.map["Y:1"] >= 101 && ex3.map["Y:1"] <= 998 && Object.keys(ex3.reg).length === 1, "after the field goes idle the 3-digit pool is free again");
+  // groupActivity / tvKeys
+  const rnd = { code: "TK", startsAt: NOW + 50 * H, state: { players: [{ id: "a", group: "1" }, { id: "b", group: "2" }] }, progress: { "1": { h: { "1": { c: NOW - 2 * H } }, upd: NOW - 2 * H } }, positions: {} };
+  const ks = tvKeys([rnd], NOW);
+  ok(ks.length === 1 && ks[0].k === "TK:1" && ks[0].act === NOW - 2 * H, "tvKeys: only groups with activity in the window (an event 50 h away is not yet on the board)");
+  ok(tvKeys([{ ...rnd, startsAt: NOW + 2 * H }], NOW).length === 2, "an event starting within the window puts its groups on the board");
+
+  // ---- stable facility identity ----
+  const R = (code, lat, lng, name) => ({ code, state: { lat, lng, courseName: name, course: [{ num: 1, par: 4 }], players: [] } });
+  const fx = resolveFacilities([R("A1", 43.0, -89.0, "Riverside GC"), R("A2", 43.002, -89.002, "Riverside"), R("B1", 43.1, -89.0, "Hilltop"), { code: "C1", state: { courseName: "Riverside Golf Club", course: [] } }, { code: "D1", state: {} }]);
+  ok(fx[0].facility === fx[1].facility && fx[0].facility === fx[3].facility, "rounds 300 m apart and a coordinate-less round with the same course name share one facility");
+  ok(fx[2].facility !== fx[0].facility && fx[4].facility === "code:D1", "a course 11 km away is a different facility; a round with nothing to match stays on its own");
+  const fx2 = resolveFacilities([R("A2", 43.002, -89.002, "Riverside"), R("A1", 43.0, -89.0, "Riverside GC")]);
+  ok(fx2[0].facility === fx[0].facility, "facility key is stable regardless of round order");
+  // computeField spaces two events on one facility against each other even with differing coordinates
+  const ev = (code, lat, startsAt, thru) => ({ code, startsAt, state: { lat, lng: -89, course: PARS.map((par, i) => ({ num: i + 1, par })), players: [{ id: code + "p", group: "1" }], scores: { [code + "p"]: Object.fromEntries(Array.from({ length: thru }, (_, i) => [i + 1, 4])) } } });
+  const cf = computeField([ev("EV1", 43.0, NOW - 100 * MIN, 5), ev("EV2", 43.003, NOW - 90 * MIN, 5)], DEFAULT_PACE, NOW);
+  ok(cf.groups.find((g) => g.key === "EV2:1").ahead?.key === "EV1:1", "groups from two events on the same course (coordinates 330 m apart) are spaced against each other");
+
+  // ---- Ryder Cup adapter ----
+  const cup = { name: "Club Cup", createdAt: NOW - H, defaultCourseId: "cs1", courses: { cs1: { id: "cs1", name: "Riverside", lat: 43, lng: -89, holes: PARS.slice(0, 9).map((par, i) => ({ num: 10 + i, par, si: i + 1 })) } },
+    sessions: [{ id: "s1", name: "Fourballs" }, { id: "s2", name: "Foursomes" }],
+    matches: [
+      { id: "m1", sessionId: "s1", format: "fourball", sideA: ["a1", "a2"], sideB: ["b1", "b2"], scores: { a1: [4, 5, 3, null, null, null, null, null, null], a2: [5, 5, 4, null, null, null, null, null, null], b1: [4, 4, 3, null, null, null, null, null, null], b2: [4, 6, 3, null, null, null, null, null, null] } },
+      { id: "m2", sessionId: "s2", format: "foursomes", sideA: ["a1", "a2"], sideB: ["b1", "b2"], scores: { A: [4, 4, null, null, null, null, null, null, null], B: [5, 4, null, null, null, null, null, null, null] } },
+    ] };
+  const cr = cupFieldRounds(cup, { m1: { h: { "1": { c: NOW - 30 * MIN }, "3": { c: NOW - 5 * MIN } }, upd: NOW - 5 * MIN } }, "CUPX");
+  ok(cr.length === 2 && cr.every((r) => r.src === "cup" && r.paceOnly), "Cup: one shared round per session, labelled Ryder Cup");
+  const cg = fieldGroupRows(cr[0]);
+  ok(cg.length === 1 && cg[0].key === "CUPX:m1" && cg[0].thru === 3 && cg[0].label === "Match 1", `Cup match is a group (thru ${cg[0]?.thru}, ${cg[0]?.label})`);
+  ok(cr[0].progress.m1.h["10"] && cr[0].progress.m1.h["12"] && !cr[0].progress.m1.h["1"], "Cup progression (hole position) is mapped onto the course's real hole numbers");
+  ok(cr[1].state.cupTeamBall.m2 === true && cr[0].state.cupTeamBall.m1 === false, "foursomes flagged team-ball");
+  // ---- pace-only view of a shared round ----
+  const po = paceOnlyState({ name: "Sam's Saturday", courseName: "Riverside", lat: 43, lng: -89, course: [{ num: 1, par: 4 }, { num: 2, par: 3 }], groupNames: { "1": "The Smiths" }, players: [{ id: "x9", name: "Sam Smith", group: "1", hcp: 8 }], scores: { x9: { 1: 5 } } });
+  const pj = JSON.stringify(po);
+  ok(!/Sam|Smith|Saturday|x9|hcp/.test(pj) && po.scores.g1["1"] === 0 && fieldGroupRows({ code: "Q", state: po })[0].thru === 1, "pace-only view: no names, ids, group names or scores; thru still correct");
+
+  // ---- reports: facility-scoped holes, sources, provenance ----
+  const mkR = (code, src, lat, name) => {
+    const startsAt = NOW - 86400000, players = [], progress = {}, scores = {};
+    for (let gi = 0; gi < 3; gi++) {
+      const tee = startsAt + gi * 10 * MIN; const h = {}; let tt = tee;
+      for (let n = 1; n <= 9; n++) { tt += mins[n - 1] * MIN + gi * 1000; h[String(n)] = { c: Math.round(tt) }; }
+      progress[String(gi + 1)] = { h, upd: tt };
+      players.push({ id: `${code}${gi}`, name: "P", group: String(gi + 1) });
+      scores[`${code}${gi}`] = Object.fromEntries(PARS.slice(0, 9).map((p, i) => [i + 1, p + (i === 2 ? 1 : 0)]));
+    }
+    return { code, name: code, src, startsAt: src === "outing" ? startsAt : null, state: { lat, lng: -89, courseName: name, course: PARS.slice(0, 9).map((par, i) => ({ num: i + 1, par })), players, scores }, progress };
+  };
+  const rp = buildPaceReport([mkR("O1", "outing", 43, "North"), mkR("L1", "league", 43.0005, "North"), mkR("O2", "outing", 44, "South")], DEFAULT_PACE, [], { from: 0, to: NOW });
+  ok(rp.facilities.length === 2 && rp.holes.filter((h) => h.num === 2).length === 2 && new Set(rp.holes.filter((h) => h.num === 2).map((h) => h.facility)).size === 2, "two courses of one club: hole 2 reported once per course, never merged");
+  ok(rp.coverage.bySource.map((b) => b.src).join(",") === "outing,league" && rp.events.find((e) => e.code === "L1").srcLabel === "League", "coverage and events carry their source");
+  ok(rp.provenance.waiting === "est-wait" && rp.provenance.roundTimes === "score-time", "report provenance: waiting is estimated; times are score submission times");
+  ok(rp.rounds.n === 6, "round time only for groups with a known start (the league round has no tee time)");
+
+  // ---- scoring statistics: eligible individual cards only ----
+  const st9 = (code, extra) => ({ code, src: "outing", state: { lat: 43, lng: -89, courseName: "North", course: PARS.slice(0, 9).map((par, i) => ({ num: i + 1, par })), players: [], scores: {}, ...extra } });
+  const card = (bump = 0) => Object.fromEntries(PARS.slice(0, 9).map((p, i) => [i + 1, p + (i === 0 ? bump : 0)]));
+  const ind = st9("IND", { players: [{ id: "a", group: "1" }, { id: "b", group: "1" }, { id: "c", group: "2" }, { id: "d", group: "2" }], scores: { a: card(1), b: card(0), c: card(2), d: { 1: 9 } } });
+  const scr = st9("SCR", { teamMode: "scramble", players: [{ id: "s", group: "1" }], scores: { s: card(-3) } });
+  const tsc = st9("TSC", { players: [{ id: "t", group: "1" }], scores: { t: card(-3) }, teamScores: { "1": { 1: 3 } } });
+  const ss = buildScoringStats([ind, scr, tsc, ...cr]);
+  const north = ss.holes.filter((h) => h.facility === ss.facilities[0].facility);
+  const h1 = north.find((h) => h.num === 1);
+  ok(h1 && h1.n === 3 && h1.avg === 5 && h1.vsPar === 1, `hole 1: 3 eligible cards averaging +1 (scramble, team-score and partial cards excluded) (${JSON.stringify(h1)})`);
+  ok(h1.dist.par === 0.33 && h1.dist.bogey === 0.33 && h1.dist.doublePlus === 0.33, "score distribution per hole");
+  ok(ss.facilities[0].avgVsPar18 === 2 && ss.facilities[0].cards === 3, `average to par per 18 from complete cards (${ss.facilities[0].avgVsPar18})`);
+  ok(ss.holes.filter((h) => h.num >= 10).length === 0, "Cup cards with under half the holes (and every foursomes card) are not eligible");
+  const cupFull = { ...cup, matches: [{ ...cup.matches[0], scores: Object.fromEntries(["a1", "a2", "b1", "b2"].map((p) => [p, [4, 4, 3, 5, 4, 4, 3, 4, 5]])) }, cup.matches[1]] };
+  const ssc = buildScoringStats(cupFieldRounds(cupFull, {}, "CUPX")).holes;
+  ok(ssc.length === 9 && ssc.every((h) => h.n === 4 && h.vsPar === 0), "Cup fourball individual balls are eligible cards (4 per hole); foursomes never");
+  ok(!JSON.stringify(ss).match(/"a"|"b"|"c"|IND/), "scoring output carries no player ids or event codes");
+  const nines = (name) => [4, 4, 3, 5, 4, 4, 3, 4, 5].map((par) => ({ par, nine: name }));
+  const combo = (code, a, b) => ({ code, src: "outing", state: { lat: 43, lng: -89, courseName: "Tri", course: [...nines(a), ...nines(b)].map((h, i) => ({ ...h, num: i + 1 })), players: [{ id: "p1" }, { id: "p2" }, { id: "p3" }], scores: { p1: Object.fromEntries([...Array(18)].map((_, i) => [i + 1, 5])), p2: Object.fromEntries([...Array(18)].map((_, i) => [i + 1, 5])), p3: Object.fromEntries([...Array(18)].map((_, i) => [i + 1, 5])) } } });
+  const cs = buildScoringStats([combo("RW", "Red", "White"), combo("WB", "White", "Blue")]);
+  const w1 = cs.holes.find((h) => h.pid === "White:1");
+  ok(w1 && w1.n === 6 && cs.holes.filter((h) => h.pid.startsWith("Red")).every((h) => h.n === 3), "27-hole combos: the shared nine's holes pool across combos by physical id; other nines stay separate");
 }
 
 console.log(`F course intelligence (unit): ${pass} passed, ${fail} failed`);

@@ -216,6 +216,37 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // ---- [F2 cup-pace] BEGIN — progression recording only (worker-internal: hostname "do") ----
+    // The commissioner (admin token) attaches this Cup to ONE club so its matches feed that club's pace
+    // board and reports. While attached, the server receipt time of each match's first score on a hole (s)
+    // and the moment every slot of the match holds a score for it (c) are recorded in `cprog:<matchId>`.
+    // No GPS, names or scores are recorded here. Detaching deletes the attachment and every stamp.
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-attach") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      if (!isCommissioner(await this.ctx.storage.get("adminToken"), b?.token)) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
+      if (b?.on === false) {
+        await this.ctx.storage.delete("paceAttach"); this._paceAttach = null;
+        for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+        return Response.json({ ok: true, attached: false });
+      }
+      const orgId = String(b?.orgId || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(orgId)) return Response.json({ ok: false, error: "bad-org" }, { status: 400 });
+      const prev = await this.ctx.storage.get<any>("paceAttach");
+      if (prev && prev.orgId !== orgId) for (const k of (await this.ctx.storage.list({ prefix: "cprog:" })).keys()) await this.ctx.storage.delete(k);
+      const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      await this.ctx.storage.put("paceAttach", att); this._paceAttach = att;
+      return Response.json({ ok: true, attached: true });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/pace-progress") && request.method === "GET") {
+      const state = await this.ctx.storage.get<any>("state");
+      if (!state) return Response.json({ ok: false }, { status: 404 });
+      const progress: Record<string, any> = {};
+      for (const [k, v] of await this.ctx.storage.list<any>({ prefix: "cprog:" })) progress[k.slice(6)] = v;
+      return Response.json({ ok: true, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, state: normalize(state), progress });
+    }
+    // ---- [F2 cup-pace] END ----
+
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const state = await this.ctx.storage.get("state");
       if (!state) return new Response("Cup not found", { status: 404 });
@@ -293,6 +324,23 @@ export class CupEvent implements DurableObject {
   }
 
   async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
+
+  // [F2 cup-pace] record a match's hole progression (server receipt time) when this Cup is attached to a club.
+  _paceAttach: any = undefined;
+  async cupProg(mt: CupState["matches"][number], hole: number): Promise<void> {
+    if (this._paceAttach === undefined) this._paceAttach = (await this.ctx.storage.get<any>("paceAttach")) || null;
+    if (!this._paceAttach) return;
+    const teamBall = mt.format === "foursomes" || mt.format === "scramble";
+    const slots = teamBall ? ["A", "B"] : [...mt.sideA, ...mt.sideB];
+    const complete = slots.length > 0 && slots.every((sl) => mt.scores[sl]?.[hole] != null);
+    const k = "cprog:" + mt.id, key = String(hole + 1), now = Date.now();
+    const rec = (await this.ctx.storage.get<any>(k)) || { h: {} };
+    const h = (rec.h[key] ||= {}); let ch = false;
+    if (!h.s) { h.s = now; ch = true; }
+    if (complete && !h.c) { h.c = now; ch = true; }
+    if (!rec.first) { rec.first = now; ch = true; }
+    if (ch) { rec.upd = now; await this.ctx.storage.put(k, rec); }
+  }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string") return;
@@ -758,6 +806,7 @@ export class CupEvent implements DurableObject {
         }
         await this.save(state);
         if (reqId) { try { ws.send(JSON.stringify({ type: "ack", reqId, ok: true })); } catch { /* */ } }
+        if (val != null) await this.cupProg(mt, hole).catch(() => {}); // [F2 cup-pace]
         return;
       }
       case "stat": {

@@ -3,8 +3,8 @@ import { ChevronLeft, RotateCcw, Shield } from "lucide-react";
 import { computeStandings, fmtToPar } from "../lib/golf";
 import type { Green, GroupDot } from "../components/CourseMap";
 import { getAccount, authHeaders } from "../lib/account";
-import { normPaceSettings, paceLabel, fmtDuration, type PaceSettings } from "../lib/pace";
-import { computeField, groupKey } from "../lib/paceField";
+import { normPaceSettings, paceLabel, fmtDuration, isFreshFix, fixAgeMs, type PaceSettings } from "../lib/pace";
+import { computeField, fieldGroupRows } from "../lib/paceField";
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 // Stable palette for group dots on the map (cycled). Chosen to read against the fairway-green board.
@@ -124,20 +124,22 @@ export default function Clubhouse() {
     const posById: Record<string, any> = rnd.positions || {};
     const fmt = (["net", "gross", "stableford", "chicago"].find((f: string) => st?.formats?.[f]) || "net") as string;
     const useNet = st?.handicapMode !== "gross" && fmt === "net";
-    const byId: Record<string, any> = Object.fromEntries(computeStandings(st, fmt).map((x: any) => [x.id, x]));
-    const gs = field.rows.filter((r) => r.eventCode === rnd.code).map((r) => {
+    const byId: Record<string, any> = rnd.paceOnly ? {} : Object.fromEntries(computeStandings(st, fmt).map((x: any) => [x.id, x]));
+    // F2 — this round's own groups (a Cup contributes one round per session under one code, so rows are
+    // taken from the round itself, not matched by code).
+    const gs = fieldGroupRows(rnd).map((r) => {
       const pg = paceBy.get(r.key);
       let fix: any = null;
-      for (const p of r.members) { const f = posById[p.id]; if (f && isFinite(f.lat) && (!fix || (f.ts || 0) > (fix.ts || 0))) fix = f; }
-      const live = !!fix && now - (fix.ts || 0) < FRESH_MS;
+      for (const p of r.members) { const f = posById[p.id]; if (f && isFinite(f.lat) && isFinite(f.lng) && fixAgeMs(f, now) != null && (!fix || Number(f.ts) > Number(fix.ts))) fix = f; }
+      const live = !!fix && isFreshFix(fix, now, FRESH_MS); // a fix without a usable time is never live
       const curHole = r.done ? 0 : (pg?.curHole || 0);
-      const mem = r.members.map((p: any) => { const x = byId[p.id]; return { name: p.name, txt: x && x.thru ? `${x.gross || "–"} (${fmtToPar(useNet ? x.toParNet : x.toParGross)})` : `${p.hcp ?? 0} hcp` }; });
+      const mem = rnd.paceOnly ? [] : r.members.map((p: any) => { const x = byId[p.id]; return { name: p.name, txt: x && x.thru ? `${x.gross || "–"} (${fmtToPar(useNet ? x.toParNet : x.toParGross)})` : `${p.hcp ?? 0} hcp` }; });
       let pos: { lat: number; lng: number } | null = null; let estimated = false;
       if (fix) { pos = { lat: fix.lat, lng: fix.lng }; estimated = !live; }
       else if (curHole > 0 && holePos[curHole]?.tee) { pos = { lat: holePos[curHole].tee[0], lng: holePos[curHole].tee[1] }; estimated = true; }
       const color = DOT_COLORS[colorI % DOT_COLORS.length];
       if (pos && !r.done) { dots.push({ key: r.key, label: r.groupId === "\u2014" ? "\u2022" : r.groupId, lat: pos.lat, lng: pos.lng, hole: curHole || undefined, color, fresh: live, estimated }); colorI++; }
-      return { g: r.groupId, thru: r.thru, done: r.done, holes: r.holes, pace: paceOf(pg), mem, live: live && pg?.posSource === "gps", curHole, dotColor: pos && !r.done ? color : null, tvNo: tvMap[groupKey(rnd.code, r.groupId)] ?? null, blocked: !!pg?.blockedByKey && !pg?.isCause, cause: !!pg?.isCause };
+      return { g: r.groupId, thru: r.thru, done: r.done, holes: r.holes, pace: paceOf(pg), mem, live: live && pg?.posSource === "gps", curHole, dotColor: pos && !r.done ? color : null, tvNo: tvMap[r.key] ?? null, blocked: !!pg?.blockedByKey && !pg?.isCause, cause: !!pg?.isCause };
     });
     return { code: rnd.code, name: rnd.name || st?.courseName || rnd.code, outing: !!rnd.outing, gs };
   });
