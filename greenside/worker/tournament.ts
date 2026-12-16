@@ -105,6 +105,7 @@ export const childCode = (code: string, n: number) => `${code}R${n}`;
 // The scoring gate lives in ./tourGate.ts (dependency-free, statically imported by GolfRound).
 export { tourScoreGate } from "./tourGate.ts";
 import { tourLeaseMs } from "./tourGate.ts";
+import { svCorrection, svApplyCorrection } from "./scoreRules.ts"; // WS-SV
 
 // ---------------------------------------------------------------- Integrity 3: gate revocation protocol
 // A later round's scoring gate lives in ANOTHER object (its child GolfRound), so a parent change cannot be atomic
@@ -398,7 +399,7 @@ export class TourEngine {
     try {
       const res = await this.childStub(r).fetch("https://do/tour/child/" + seg, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d: any = await res.json().catch(() => ({}));
-      return res.ok ? d : { ok: false, error: d.error || "child-" + res.status };
+      return res.ok ? d : { ...d, ok: false, error: d.error || "child-" + res.status };   // WS-SV — keep structured detail
     } catch { return { ok: false, error: "child-unreachable" }; }
   }
   // What a child's gate + Round screen need. `status` may override the round's status (closing before the
@@ -844,12 +845,17 @@ async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
   }
   if (seg === "correct") {
     const pid = String(b.pid || ""), hole = Number(b.hole), strokes = b.strokes == null ? null : Number(b.strokes);
+    const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);   // WS-SV — optional
     return gr.withWriteLock(async () => {
-      const prev = (await storage.get<any>("state"))?.scores?.[pid]?.[hole] ?? null;
-      const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; }, true);
+      const st0 = await storage.get<any>("state");
+      const prev = st0?.scores?.[pid]?.[hole] ?? null;
+      const prevPutts = st0?.stats?.[pid]?.[hole]?.putts ?? null;
+      const bad = svCorrection(st0, pid, hole, strokes, putts);   // WS-SV — strokes below putts refused (structured)
+      if (bad) return J({ ok: false, ...bad }, 409);
+      const s1 = await gr.writeLegacyCellLocked(`score:${pid}:${hole}`, (st: any) => { st.scores[pid] = st.scores[pid] || {}; if (strokes == null) delete st.scores[pid][hole]; else st.scores[pid][hole] = strokes; svApplyCorrection(st, pid, hole, putts); }, true);
       if (!s1) return J({ ok: false, error: "write-failed" }, 503);
       gr.broadcast({ type: "state", state: s1 });
-      return J({ ok: true, prev });
+      return J({ ok: true, prev, prevPutts });
     });
   }
   return J({ ok: false, error: "bad-request" }, 400);
@@ -1303,20 +1309,27 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     if (!nums.includes(hole)) return J({ ok: false, error: "bad-hole" }, 400);
     const strokes = b.strokes == null ? null : Number(b.strokes);
     if (strokes != null && !(Number.isInteger(strokes) && strokes >= 1 && strokes <= 30)) return J({ ok: false, error: "bad-strokes" }, 400);
+    // WS-SV — the committee may correct putts in the same audited correction (undefined = keep, null = clear).
+    const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);
+    if (putts != null && !(Number.isInteger(putts) && putts >= 0 && putts <= 10)) return J({ ok: false, error: "bad-putts" }, 400);
     if (multi(t)) await eng.allScores(t); // the new official version reads every round: check BEFORE writing the card
-    let prev: any = null;
+    let prev: any = null; let prevPutts: any = null;
     if (x.n === 1) {
-      prev = (await gr.ctx.storage.get("state"))?.scores?.[e.pid]?.[hole] ?? null;
+      const st0: any = await gr.ctx.storage.get("state");
+      prev = st0?.scores?.[e.pid]?.[hole] ?? null; prevPutts = st0?.stats?.[e.pid]?.[hole]?.putts ?? null;
+      const bad = svCorrection(st0, e.pid, hole, strokes, putts);   // WS-SV — structured refusal, nothing written
+      if (bad) return J({ ok: false, ...bad }, 409);
       // We already hold the write lock: write through the locked variant, bypassing the (closed) scoring gate.
-      const s1 = await gr.writeLegacyCellLocked(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; }, true);
+      const s1 = await gr.writeLegacyCellLocked(`score:${e.pid}:${hole}`, (st: any) => { st.scores[e.pid] = st.scores[e.pid] || {}; if (strokes == null) delete st.scores[e.pid][hole]; else st.scores[e.pid][hole] = strokes; svApplyCorrection(st, e.pid, hole, putts); }, true);
       if (!s1) return J({ ok: false, error: "write-failed" }, 503);
       gr.broadcast({ type: "state", state: s1 });
     } else {
-      const d = await eng.childCall(x, "correct", { pid: e.pid, hole, strokes });
+      const d = await eng.childCall(x, "correct", { pid: e.pid, hole, strokes, ...(putts !== undefined ? { putts } : {}) });
+      if (!d.ok && (d.error === "strokes-below-putts")) return J({ ok: false, error: d.error, strokes: d.strokes, putts: d.putts }, 409);
       if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable" }, 503);
-      prev = d.prev ?? null;
+      prev = d.prev ?? null; prevPutts = d.prevPutts ?? null;
     }
-    await correction("score", { pid: e.pid, name: e.name, round: x.n, hole, from: prev, to: strokes });
+    await correction("score", { pid: e.pid, name: e.name, round: x.n, hole, from: prev, to: strokes, ...(putts !== undefined ? { puttsFrom: prevPutts, puttsTo: putts } : {}) });
     return done({ version: t.official!.version });
   }
 

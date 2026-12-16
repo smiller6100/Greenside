@@ -39,6 +39,7 @@ export function cupRejectText(reason?: string): string {
     case "reason-required": return "A correction to a finalized Cup needs a reason.";
     case "stats-off": return "Putts & fairways aren't tracked in this Cup.";
     case "putts-exceed": return "Putts can't be more than strokes.";
+    case "strokes-below-putts": return "Strokes can't be fewer than the putts recorded — fix the putts first.";   // WS-SV
     case "format-na": return "Team ball — no individual stats.";
     case "par3-fir-na": return "No fairway on a par 3.";
     default: return "The Cup didn't accept this change.";

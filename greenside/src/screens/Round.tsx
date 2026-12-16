@@ -6,11 +6,13 @@ import ScorePad from "../components/ScorePad";
 import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
 import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
 import type { OutboxEntry } from "../lib/outbox";
+import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
+import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";    // WS-SV
 
 // A1 — plain-language labels for an outbox op shown in the editor's issue list and the review bar.
 const opWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : e.kind === "teamScore" ? "Team score" : "Strokes";
 const opVal = (e: { kind: string; key?: string; value: any }) => e.kind === "clear" || e.value == null ? "—" : e.kind === "stat" && e.key === "fir" ? fairwayLabel(e.value === true ? "hit" : e.value === "L" ? "left" : e.value === "R" ? "right" : "miss") : String(e.value);
-const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change this golfer's card" : r === "bad-strokes" ? "invalid score" : r === "no-player" ? "player not in round" : r === "putts-exceed" ? "putts can't be more than strokes" : "the round didn't accept it";
+const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change this golfer's card" : r === "bad-strokes" ? "invalid score" : r === "no-player" ? "player not in round" : r === "putts-exceed" ? "putts can't be more than strokes" : r === "strokes-below-putts" ? "strokes can't be fewer than the putts recorded" : r === "stat-owner" ? "only the golfer (or an organizer) can change a stat they recorded" : "the round didn't accept it";
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
@@ -822,7 +824,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const st = stats[pid] || {};
       let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, puttsTot = 0, puttsHoles = 0;
       for (const h of course) {
-        const cell = st[h.num] || {}; const sc = sp(pid, h.num);
+        const sc = sp(pid, h.num);
+        const vh = validHoleStat(sc, st[h.num]); if (vh.excluded) continue; const cell = vh.cell || {}; // WS-SV — unresolved hole: no stats
         if (h.par >= 4 && (cell.fir === true || cell.fir === false)) { fwAtt++; if (cell.fir === true) fwHit++; }
         if (sc != null && cell.putts != null) { girElig++; if (sc - cell.putts <= h.par - 2) girC++; }
         if (cell.putts != null) { puttsTot += cell.putts; puttsHoles++; }
@@ -845,7 +848,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             canEdit: !state.outing || p.id === me || isAdmin,
             // A1 — the cell badge covers the hole's strokes AND its stats: an unresolved stat refusal stays visible
             // on the card after the editor closes.
-            cellStatus: (hi: number) => { const h = course[hi]; const cs = [cellStatus("score", p.id, h.num, sp(p.id, h.num) != null), cellStatus("stat", p.id, h.num, false, "putts"), cellStatus("stat", p.id, h.num, false, "fir")]; return cs.some((c) => c === "conflict" || c === "rejected") ? "attn" : cs.includes("pending") ? "pending" : undefined; },
+            cellStatus: (hi: number) => { const h = course[hi]; const cs = [cellStatus("score", p.id, h.num, sp(p.id, h.num) != null), cellStatus("stat", p.id, h.num, false, "putts"), cellStatus("stat", p.id, h.num, false, "fir")]; return cs.some((c) => c === "conflict" || c === "rejected") ? "attn" : statIssueOf(sp(p.id, h.num), stats[p.id]?.[h.num]) ? "fix" : cs.includes("pending") ? "pending" : undefined; },   // WS-SV — "fix": putts exceed strokes
           }))}
           onCellActivate={(pi, hi) => openEditCell(state.players[pi].id, course[hi].num, "card")}
           notes={nineChunks.length > 1 && nineChunks.some((c) => c.label !== "Out" && c.label !== "In") ? <p className="scard-note">{nineChunks.map((c) => c.label).join(" · ")}</p> : null}
@@ -964,9 +967,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           const opOf = (st: string, has: boolean): OpState => st === "rejected" || st === "conflict" ? "rejected" : st === "pending" ? (!connected ? (syncInfo?.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
           const ops = allowed ? { score: opOf(scSt, ev != null), putts: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.putts != null, "putts"), est.putts != null), fairway: opOf(cellStatus("stat", editCell.pid, editCell.hole, est.fir != null, "fir"), est.fir != null) } : undefined;
           const mine = (e: OutboxEntry) => e.player === editCell.pid && e.hole === editCell.hole && (e.kind === "score" || e.kind === "clear" || e.kind === "stat");
+          // WS-SV — who may change this golfer's recorded putts (score permission != stat permission).
+          const svLock = statLockReason({ recorded: est.putts != null, isSelf: editCell.pid === me, isAdmin, by: (state as any).statBy?.[editCell.pid]?.[editCell.hole]?.putts, myTag: "g:" + (me || "-"), golferName: ep?.name });
+          const svSetPutts = (v: number | null) => sendStat(editCell.pid, editCell.hole, "putts", v);
           const issues: EditorIssue[] = !allowed ? [] : [
-            ...(syncInfo?.rejections || []).filter(mine).map((r) => ({ id: r.opId, what: opWhat(r), why: `tried ${opVal(r)} · ${roundRejectWhy(r.rejected)}`,
-              actions: [{ label: "Try again", onClick: () => retryRejected(r), primary: true }, { label: "Discard", onClick: () => discardRejected(r) }] })),
+            ...(syncInfo?.rejections || []).filter(mine).map((r) => ({ id: r.opId, what: opWhat(r),
+              why: `tried ${opVal(r)} · ${integrityWhy(r.rejected, { strokes: ev ?? null, putts: est.putts ?? null, value: r.value }) || roundRejectWhy(r.rejected)}`,
+              actions: fixActionsFor(r, { strokes: ev ?? null, putts: est.putts ?? null, locked: svLock, setPutts: svSetPutts, retry: () => retryRejected(r), discard: () => discardRejected(r) })
+                || [{ label: "Try again", onClick: () => retryRejected(r), primary: true }, { label: "Discard", onClick: () => discardRejected(r) }] })),
             ...(syncInfo?.conflicts || []).filter(mine).map((c) => ({ id: c.opId, what: opWhat(c), why: `changed elsewhere — yours ${opVal(c)}, theirs ${opVal({ ...c, value: c.serverValue })}`,
               actions: [{ label: "Keep mine", onClick: () => keepMine(c), primary: true }, { label: "Use theirs", onClick: () => useServer(c) }] })),
           ];
@@ -994,6 +1002,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               }}
               ops={ops}
               issues={issues}
+              puttsLocked={svLock}
               readOnly={!allowed}
               readOnlyNote={state.outing ? "View only — you can score your own group's card." : undefined}
               saveNote={saveNote}

@@ -7,6 +7,7 @@ import CoursePicker, { type CoursePick, type CourseHit } from "../components/Cou
 import Scorecard from "../components/Scorecard";
 import ScoreEditor from "../components/ScoreEditor";
 import { fairwayOf, applyFirWire, firWire } from "../lib/fairway";
+import { statIssueOf } from "../lib/statValidity";   // WS-SV
 
 // The golfer's LOCAL calendar date (not the UTC date from toISOString, which can roll a late-evening round
 // to the next day). Returns YYYY-MM-DD in the device's own timezone.
@@ -191,7 +192,13 @@ export default function ImportRound() {
   useEffect(() => { setDupChoice(""); }, [dupCode, meIdx, whenISO, review?.course, coursePick?.id, coursePick?.layout]);
   const base = review ? readyToImport(review) : { ready: false, reason: "" };
   const meHasScore = meCells.some((c) => c.value != null);
+  // WS-SV — an explicit unresolved state for this local draft: a hole whose putts exceed its strokes is flagged on
+  // the card ("putts exceed strokes — fix") and the round can't be saved until it is fixed (correct the strokes,
+  // set or clear the putts). Nothing is changed for the golfer.
+  const svBad: { pi: number; hole: number }[] = [];
+  if (review) review.players.forEach((p, pi) => p.cells.forEach((c) => { if (statIssueOf(c.value, hstats[pi]?.[c.hole])) svBad.push({ pi, hole: c.hole }); }));
   const gate = !base.ready ? base
+    : svBad.length ? { ready: false, reason: `Putts are more than strokes on hole ${svBad.map((b) => b.hole).join(", ")} — tap ${svBad.length === 1 ? "it" : "each"} on the card to fix the strokes or the putts.` }
     : !dateOk ? { ready: false, reason: "Enter a valid date for this round." }
     : meIdx == null ? { ready: false, reason: "Tap “This is me” on your own row." }
     : !meHasScore ? { ready: false, reason: "Your row needs at least one score." }
@@ -210,6 +217,8 @@ export default function ImportRound() {
       courseId: coursePick?.id ?? null, version: coursePick?.version ?? null, teeName: coursePick?.teeName ?? null,
       rating: coursePick?.rating ?? null, slope: coursePick?.slope ?? null, layout: coursePick?.layout ?? null,
       parsComplete: coursePick?.parsComplete ?? false,
+      // WS-SV — the hole editor's putts/fairway were never passed in, so historical entry silently dropped them.
+      stats: hstats,
     });
     if (reuse) round.code = reuse;
     // Later association updates the SAME imported round, keeping its identity, played date and stats (WS-G).
@@ -351,6 +360,7 @@ export default function ImportRound() {
                 isMe: selfOnly || meIdx === pi,
                 scores: holeNums.map((_, i) => p.cells[i]?.value ?? null),
                 uncertain: holeNums.map((_, i) => !!p.cells[i]?.uncertain),
+                cellStatus: (i: number) => (statIssueOf(p.cells[i]?.value ?? null, hstats[pi]?.[holeNums[i]]) ? "fix" as const : undefined),   // WS-SV
               }));
               return (
                 <div className="ihe">

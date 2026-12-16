@@ -4598,3 +4598,14 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
   .shots-sheet { max-height: calc(100% - 140px); }
 }
 /* ==== end WS-A2 ==== */
+
+/* WS-SV — score/statistic integrity: the unresolved "putts exceed strokes — fix" cell flag, the staged-strokes
+   prompt and the locked-putts note. Text uses the text-safe tokens (>= 4.5:1 in all three appearances). */
+.scard-cell.sv-fix { position: relative; outline: 2px dashed var(--over); outline-offset: -3px; }
+.scard-cell.sv-fix::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--over); box-shadow: 0 0 0 1.5px var(--card); pointer-events: none; }
+.se-fix.sv-staged p, .se-fix.sv-unresolved p { color: var(--over-text); align-items: flex-start; line-height: 1.35; }
+.se-fix .sv-lock-note { font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.35; }
+.st-sample .sv-excl { color: var(--over-text); }
+.sv-fix-note { display: flex; gap: 6px; align-items: flex-start; }
+.sv-fix-dot { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--over); }
+/* WS-SV end */
