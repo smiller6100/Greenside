@@ -2,10 +2,10 @@
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
-  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, validTz, proofEstablishes, storedCardEligible,
+  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, validTz, proofEstablishes, storedCardEligible, isCorrection,
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
-import { cleanPairings, autoPairs } from "../src/lib/leagueMatch.ts";
+import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
 // handicaps + flights, event substitutes, weekly leaderboards (stroke formats or match play) and season standings.
@@ -148,7 +148,22 @@ export class League implements DurableObject {
     };
   }
 
+  // G: every state-changing request runs strictly one at a time. DO input gates alone don't serialise two requests
+  // whose bodies arrive together (each awaits its body read before touching storage), which let two official
+  // mutations read the same week revision and both apply. A single in-object mutex closes that window; reads
+  // (GET) stay concurrent.
+  _lock: Promise<unknown> = Promise.resolve();
+  serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this._lock.then(fn, fn);
+    this._lock = run.catch(() => {});
+    return run;
+  }
   async fetch(request: Request): Promise<Response> {
+    if (request.method === "POST") return this.serial(() => this.handle(request));
+    return this.handle(request);
+  }
+
+  async handle(request: Request): Promise<Response> {
     const url = new URL(request.url); const path = url.pathname;
 
     if (path.endsWith("/create") && request.method === "POST") {
@@ -466,12 +481,12 @@ export class League implements DurableObject {
           const seasons = await this.seasons(); const s = seasons.find((x) => x.id === ev.seasonId);
           if (!s || s.format !== "match") return err("Pairings are for match-play seasons");
           const allowed = new Set(active.map((m) => m.id));
-          let pairs: { a: string; b: string }[];
+          let pairs: Pairing[]; const mf = s.matchFormat === "fourball" ? "fourball" : "singles";
           if (op === "pairings.auto") {
             // Within each flight, in season-standings order (then handicap): 1v2, 3v4, ...
             const st = await this.fullState(meta, true, null); const comp = st.computed[s.id];
-            pairs = (comp.standings.flights as any[]).flatMap((f) => autoPairs(f.rows.map((r: any) => r.memberId).filter((id: string) => allowed.has(id))));
-          } else { const c = cleanPairings(b.pairings, allowed); if ("error" in c) return err(c.error); pairs = c; }
+            pairs = (comp.standings.flights as any[]).flatMap((f) => autoPairs(f.rows.map((r: any) => r.memberId).filter((id: string) => allowed.has(id)), mf));
+          } else { const c = cleanPairings(b.pairings, allowed, mf); if ("error" in c) return err(c.error); pairs = c; }
           ev.pairings = pairs;
           this.touch(ev, { by: "admin", op: "pairings.set", detail: `${pairs.length} matches` });
         }
@@ -554,10 +569,7 @@ export class League implements DurableObject {
         const prev = ev.results[a.memberId];
         // An official card already holds this player from THIS round: any later submission of the round is a score
         // correction to that card (association unchanged).
-        // Legacy cards (filed before identities existed) carry no playerId: a re-submission corrects one only when the
-        // new association is itself verified, or it is the same golfer (same card name) — never another player's
-        // scores swapped into an existing card.
-        const correction = !!prev && prev.roundCode === roundCode && (prev.playerId ? prev.playerId === a.playerId : (a.official || normName(prev.playedBy) === normName(a.playedBy)));
+        const correction = isCorrection(prev, roundCode, a);
         if (a.official || correction) {
           const nr: EventResult = correction ? { ...r, assoc: prev!.assoc, submittedAt: prev!.submittedAt } : r;
           if (el.overridden?.length) nr.elig = [...el.overridden];

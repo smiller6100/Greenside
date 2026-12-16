@@ -324,7 +324,7 @@ async function run() {
   let SM = await st(LM); const mt = SM.computed[sm.id].matches[evm];
   const m1 = mt.find((m) => m.a === ids.Al.memberId);
   ok(m1.outcome.status === "final" && m1.outcome.winner === "A" && m1.outcome.wonA === 14 && m1.outcome.halved === 4 && m1.outcome.pointsA === 18 && m1.outcome.pointsB === 2, `I: net match with full-difference strokes: Al wins 14 holes, 4 halved → 14+2+2=18 vs 2 (${JSON.stringify({ t: m1.outcome.text, a: m1.outcome.pointsA, b: m1.outcome.pointsB })})`);
-  ok(/^\d+ & \d+$/.test(m1.outcome.text), `I: closed-out status shown as "N & M" (${m1.outcome.text})`);
+  ok(/^\d+&\d+$/.test(m1.outcome.text), `I: closed-out status uses the shared match-play wording "N&M" (${m1.outcome.text})`);
   const m2 = mt.find((m) => m.a === ids.Cal.memberId);
   ok(m2.outcome.status === "pending", "I: a match without cards is pending (no points)");
   const board = SM.computed[sm.id].boards[evm][0].rows;

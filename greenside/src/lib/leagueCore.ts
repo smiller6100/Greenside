@@ -5,7 +5,7 @@
 // This module only adds league rules on top: course handicap, flights, substitutes, weekly finish points
 // (ties split), season totals and drop-worst-N.
 import { computeStandings, strokesOn, type RoundState } from "./golf";
-import { playMatch, DEFAULT_MATCH_POINTS, type MatchPointsRule, type MatchOutcome } from "./leagueMatch";
+import { playSides, DEFAULT_MATCH_POINTS, cleanAllowance, defaultAllowance, sideA, sideB, type MatchPointsRule, type MatchOutcome, type LeagueMatchFormat, type Pairing } from "./leagueMatch";
 
 export type ScoringFormat = "net" | "gross" | "stableford" | "match";
 export const SCORING_FORMATS: { id: ScoringFormat; label: string; help: string }[] = [
@@ -44,6 +44,8 @@ export interface Season {
   flightBasis?: FlightBasis;            // absent = "fixed"
   flightOf?: Record<string, string>;    // fixed flights by handicap: memberId -> flight (managed by the League DO)
   matchPoints?: MatchPointsRule;        // format "match": points per hole won + points for winning the match
+  matchFormat?: LeagueMatchFormat;      // format "match": "singles" (absent = singles) or two-man "fourball" (better ball)
+  matchAllowance?: number;              // format "match": handicap allowance % (absent = 100 singles / 90 better ball)
   createdAt?: number;
 }
 export interface Member {
@@ -95,7 +97,7 @@ export interface EventResult {
 export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified"; proposedBy: string; proposedAt: number }
 export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
 // Scoring rules frozen onto a finalized week so later season edits never silently change it.
-export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule }
+export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule; matchFormat?: LeagueMatchFormat; matchAllowance?: number }
 // Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
 // flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
 // standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
@@ -114,7 +116,7 @@ export interface LeagueEvent {
   pending?: Record<string, PendingResult>;       // memberId -> card awaiting confirmation
   audit?: AuditEntry[];                          // newest last, capped
   final?: { at: number; by: string; rules: FrozenRules; reason?: string } | null;
-  pairings?: { a: string; b: string }[];         // format "match": this week's matches
+  pairings?: Pairing[];                          // format "match": this week's matches (a2/b2 = better-ball partners)
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -147,7 +149,9 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   const flightBasis: FlightBasis = raw?.flightBasis === "weekly" ? "weekly" : "fixed";
   const mpN = (v: any, d: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : d; };
   const matchPoints: MatchPointsRule = { hole: mpN(raw?.matchPoints?.hole, DEFAULT_MATCH_POINTS.hole, 10), match: mpN(raw?.matchPoints?.match, DEFAULT_MATCH_POINTS.match, 20) };
-  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, createdAt: Number(raw?.createdAt) || Date.now() };
+  const matchFormat: LeagueMatchFormat = raw?.matchFormat === "fourball" ? "fourball" : "singles";
+  const matchAllowance = cleanAllowance(raw?.matchAllowance, matchFormat);
+  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, matchFormat, matchAllowance, createdAt: Number(raw?.createdAt) || Date.now() };
 }
 export function cleanHcp(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -358,18 +362,21 @@ export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: Leagu
 // F (integrity): the rules a week is scored by. A finalized week carries the rules it was finalized under, so a
 // later season edit (format, points, flights, substitutes) never silently rewrites it; open weeks follow the season.
 export function rulesOf(season: Season): FrozenRules {
-  return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined };
+  return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined,
+    matchFormat: season.matchFormat || "singles", matchAllowance: season.matchAllowance ?? defaultAllowance(season.matchFormat) };
 }
 export function seasonForEvent(ev: LeagueEvent, season: Season): Season {
   return ev.final?.rules ? { ...season, ...ev.final.rules, flightOf: season.flightOf } : season;
 }
 
 // Match play: this week's matches from the pairings and each side's card (a counted substitute plays for the member).
-export interface WeekMatch { a: string; b: string; outcome: MatchOutcome }
+export interface WeekMatch { a: string; b: string; a2?: string; b2?: string; outcome: MatchOutcome }
 export function eventMatches(ev: LeagueEvent, season0: Season): WeekMatch[] {
   const season = seasonForEvent(ev, season0);
   const card = (id: string) => { const r = ev.results?.[id]; if (!r || (r.isSub && !season.subsCount)) return null; return { holeNums: r.holeNums, sis: r.sis, scores: r.scores, courseHcp: r.courseHcp }; };
-  return (ev.pairings || []).map((p) => ({ a: p.a, b: p.b, outcome: playMatch(card(p.a), card(p.b), season.matchPoints || DEFAULT_MATCH_POINTS, { finalized: !!ev.finalizedAt }) }));
+  // Weeks finalized before allowances existed have no frozen allowance: they keep the 100% they were scored with.
+  const allowance = ev.final?.rules ? (ev.final.rules.matchAllowance ?? 100) : (season.matchAllowance ?? defaultAllowance(season.matchFormat));
+  return (ev.pairings || []).map((p) => ({ ...p, outcome: playSides(sideA(p).map(card), sideB(p).map(card), season.matchPoints || DEFAULT_MATCH_POINTS, { finalized: !!ev.finalizedAt, allowance }) }));
 }
 
 export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Member[], currentFlights: Record<string, string>): FlightBoard[] {
@@ -411,14 +418,16 @@ export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Memb
 function matchBoard(ev: LeagueEvent, season: Season, byId: Record<string, { id: string; name: string; hcp: number | null }>, flights: Record<string, string>): FlightBoard[] {
   const rows: (BoardRow & { flight: string })[] = [];
   for (const m of eventMatches(ev, season)) {
-    for (const side of ["A", "B"] as const) {
-      const id = side === "A" ? m.a : m.b, opp = side === "A" ? m.b : m.a; if (!byId[id]) continue;
+    // Better ball: both partners on a side receive the side's points.
+    const slots: ["A" | "B", string, string][] = [...sideA(m).map((id) => ["A", id, sideB(m).join("+")] as ["A", string, string]), ...sideB(m).map((id) => ["B", id, sideA(m).join("+")] as ["B", string, string])];
+    for (const [side, id, oppIds] of slots) {
+      const opp = oppIds; if (!byId[id]) continue;
       const o = m.outcome; const r = ev.results?.[id];
       const counted = o.status === "final" || o.status === "forfeit";
       const pts = side === "A" ? o.pointsA : o.pointsB;
       if (!counted) continue; // unfinished matches are shown in the week's match list, not ranked
       const res = o.status === "forfeit" ? (o.winner === side ? "W/O" : "–") : o.winner === "H" ? "H" : o.winner === side ? "W" : "L";
-      rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${byId[opp]?.name || "Former member"}`,
+      rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${opp.split("+").map((x) => byId[x]?.name || "Former member").join(" & ")}`,
         pos: "", place: null, value: counted ? pts : null, display: res, gross: r?.gross ?? 0, net: r?.net ?? 0, points: counted ? pts : 0, thru: r?.thru ?? 0, holes: r?.holes ?? ev.holes, flight: flights[id] ?? "" });
     }
   }
@@ -588,6 +597,16 @@ export function storedCardEligible(r: EventResult, ev: Pick<LeagueEvent, "holes"
   }
   if (c?.teeName && r.teeName && !r.elig?.includes("tee") && normName(c.teeName) !== normName(r.teeName)) return `${r.playedBy}'s card was played from the ${r.teeName} tees`;
   return null;
+}
+
+// G + legacy: is a submission of `roundCode` a score CORRECTION of the member's existing official card (association
+// unchanged) rather than a new attribution? Same round and the same round player. Legacy cards (filed before
+// identities existed) carry no playerId: a re-submission corrects one only when the new association is itself
+// verified, or it is the same golfer (same card name) — never another player's scores swapped into an existing card.
+export function isCorrection(prev: EventResult | null | undefined, roundCode: string, a: { playerId: string; playedBy: string; official: boolean }): boolean {
+  if (!prev || prev.roundCode !== roundCode) return false;
+  if (prev.playerId) return prev.playerId === a.playerId;
+  return a.official || normName(prev.playedBy) === normName(a.playedBy);
 }
 
 // ---- B + C: associating round players with league members ----

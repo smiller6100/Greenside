@@ -102,10 +102,10 @@ const players = [{ id: "p1", name: "ann" }, { id: "p2", name: "Bo" }, { id: "p3"
   const mk = (scores, ch) => ({ holeNums: course18.map((h) => h.num), sis: SI, scores, courseHcp: ch });
   ok(JSON.stringify(M.matchStrokes(12, 4)) === JSON.stringify({ a: 8, b: 0 }) && JSON.stringify(M.matchStrokes(3, 9)) === JSON.stringify({ a: 0, b: 6 }), "higher handicap receives the full difference");
   const even = M.playMatch(mk(Array(18).fill(4), 0), mk(Array(18).fill(4), 0));
-  ok(even.status === "final" && even.winner === "H" && even.text === "AS" && even.pointsA === 10 && even.pointsB === 10, "all square: 18 halves (9 pts each) + split match points");
+  ok(even.status === "final" && even.winner === "H" && even.text === "Halved" && even.pointsA === 10 && even.pointsB === 10, "all square: 18 halves (9 pts each) + split match points");
   const a = Array(18).fill(4), b = Array(18).fill(5);
   const big = M.playMatch(mk(a, 0), mk(b, 0));
-  ok(big.closedAt === 10 && big.text === "10 & 8" && big.pointsA === 20 && big.pointsB === 0, `close-out at 10 & 8; every hole still counts for hole points (${big.text} ${big.pointsA})`);
+  ok(big.closedAt === 10 && big.text === "10&8" && big.pointsA === 20 && big.pointsB === 0, `close-out at 10&8 (shared wording); every hole still counts for hole points (${big.text} ${big.pointsA})`);
   const one = M.playMatch(mk([3, ...Array(17).fill(4)], 0), mk(Array(18).fill(4), 0));
   ok(one.text === "1 UP" && one.winner === "A", "won on the last hole → 1 UP");
   const prog = M.playMatch(mk([3, 4, 4, null, ...Array(14).fill(null)], 0), mk([4, 4, 4, 4, ...Array(14).fill(null)], 0));

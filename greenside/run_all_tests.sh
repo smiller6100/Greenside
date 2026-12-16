@@ -119,6 +119,8 @@ run "P4 league core (pure)"        "node" worker/p4_league_core_test.mjs
 run "P4 league DO endpoints"        "node" worker/p4_league_do_test.mjs
 run "P4 league integrity (pure)"   "node" worker/p4_league_integrity_core_test.mjs
 run "P4 league integrity (DO)"     "node" worker/p4_league_integrity_test.mjs
+run "Integrity2 league (pure)"      "node" worker/integrity2_league_core_test.mjs
+run "Integrity2 league (DO, adv.)"  "node" worker/integrity2_league_test.mjs
 run "T1 tournament rules (pure)"    "node" worker/t1_tournament_core_test.mjs
 run "T0 tournaments (full worker)"  "node" worker/t0_tournament_test.mjs
 

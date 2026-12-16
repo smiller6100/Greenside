@@ -9,7 +9,7 @@ import {
   getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, submitMessage, type MyLeague,
 } from "../lib/leagues";
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
-import { DEFAULT_MATCH_POINTS } from "../lib/leagueMatch";
+import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
@@ -42,6 +42,8 @@ const joinError = (e: string, name: string) => e === "claim_required" ? `${name}
 function seasonSummary(s: Season): string {
   const parts = [fmtLabel(s.format), fmtRange(s.start, s.end)];
   if (s.format === "match") parts.push(`${fmtPts(s.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole)} per hole + ${fmtPts(s.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match)} per match`);
+  if (s.format === "match" && s.matchFormat === "fourball") parts.push("Better ball");
+  if (s.format === "match" && (s.matchAllowance ?? defaultAllowance(s.matchFormat)) !== 100) parts.push(`${s.matchAllowance ?? defaultAllowance(s.matchFormat)}% allowance`);
   if (s.flightMode !== "none") parts.push(`Flights ${s.bands.map((b) => b.name).join(" / ")}`);
   if (s.dropWorst) parts.push(`Drop worst ${s.dropWorst}`);
   if (hcpBasisOf(s) === "season") parts.push("Season-start index");
@@ -336,7 +338,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       {sheet?.kind === "event" && season && <EventSheet season={season} ev={sheet.ev} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
       {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} code={l.code} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} actFull={actFull} />}
-      {sheet?.kind === "pairings" && season && <PairingsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} />}
+      {sheet?.kind === "pairings" && season && <PairingsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} team={season.matchFormat === "fourball"} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "add" && <AddMembers members={members} onClose={() => setSheet(null)} act={act} />}
       {sheet?.kind === "file" && <FileRoundSheet l={me} events={events.filter((e) => !e.finalizedAt)} initial={sheet.ev.id} onClose={() => setSheet(null)} onFiled={() => load()} />}
     </div></div>
@@ -518,11 +520,13 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
           {matches.length === 0 && <p className="lgx-empty sm">{admin ? "No pairings yet." : "Pairings haven't been set yet."}</p>}
           {matches.map((m: any) => {
             const o = m.outcome; const done = o.status === "final" || o.status === "forfeit";
-            const lead = o.winner === "A" ? m.a : o.winner === "B" ? m.b : o.up > 0 ? m.a : o.up < 0 ? m.b : null;
+            const sideName = (x: string, y?: string) => (y ? `${nameOf(x)} & ${nameOf(y)}` : nameOf(x));
+            const nA = sideName(m.a, m.a2), nB = sideName(m.b, m.b2);
+            const lead = o.winner === "A" ? nA : o.winner === "B" ? nB : o.up > 0 ? nA : o.up < 0 ? nB : null;
             return (
               <div className="lgx-match" key={m.a + m.b}>
-                <span className="lgx-match-nm"><b className={o.winner === "A" ? "won" : ""}>{nameOf(m.a)}</b> vs <b className={o.winner === "B" ? "won" : ""}>{nameOf(m.b)}</b></span>
-                <span className="lgx-match-st">{o.status === "pending" || o.status === "mismatch" ? o.text : o.winner === "H" ? "Halved" : lead ? `${nameOf(lead)} ${o.text}` : o.text}{done ? ` · ${fmtPts(o.pointsA)}–${fmtPts(o.pointsB)}` : ""}</span>
+                <span className="lgx-match-nm"><b className={o.winner === "A" ? "won" : ""}>{nA}</b> vs <b className={o.winner === "B" ? "won" : ""}>{nB}</b></span>
+                <span className="lgx-match-st">{o.status === "pending" || o.status === "mismatch" ? o.text : o.winner === "H" ? "Halved" : lead ? `${lead} ${o.text}` : o.text}{done ? ` · ${fmtPts(o.pointsA)}–${fmtPts(o.pointsB)}` : ""}</span>
               </div>
             );
           })}
@@ -574,13 +578,14 @@ function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }
     subsCount: season?.subsCount ?? true,
     hcpBasis: season ? hcpBasisOf(season) : "day", flightBasis: season?.flightBasis === "weekly" ? "weekly" : "fixed",
     mpHole: String(season?.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole), mpMatch: String(season?.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match),
+    mFormat: season?.matchFormat === "fourball" ? "fourball" : "singles", mAllow: String(season?.matchAllowance ?? defaultAllowance(season?.matchFormat)),
   }));
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
   const save = async () => {
     setBusy(true); setErr("");
     const bands: FlightBand[] = f.bands.map((b, i) => ({ name: b.name.trim(), max: f.flightMode === "manual" || i === f.bands.length - 1 && b.max === "" ? null : b.max === "" ? null : Number(b.max) }));
-    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount, hcpBasis: f.hcpBasis, flightBasis: f.flightBasis, matchPoints: { hole: Number(f.mpHole), match: Number(f.mpMatch) } } });
+    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount, hcpBasis: f.hcpBasis, flightBasis: f.flightBasis, matchPoints: { hole: Number(f.mpHole), match: Number(f.mpMatch) }, matchFormat: f.mFormat, matchAllowance: Number(f.mAllow) } });
     setBusy(false);
     if (e) setErr(e); else onSaved(season?.id);
   };
@@ -600,10 +605,22 @@ function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }
           <em className="lgx-fhelp">{SCORING_FORMATS.find((x) => x.id === f.format)?.help}.</em>
         </div>
         {f.format === "match" ? (
-          <div className="lgx-2">
-            <label className="lgx-f"><span>Points per hole won</span><input className="lgx-in" type="number" min={0} max={10} step="0.5" value={f.mpHole} onChange={(e) => set("mpHole", e.target.value)} /></label>
-            <label className="lgx-f"><span>Points for winning the match</span><input className="lgx-in" type="number" min={0} max={20} step="0.5" value={f.mpMatch} onChange={(e) => set("mpMatch", e.target.value)} /></label>
-          </div>
+          <>
+            <div className="lgx-2">
+              <label className="lgx-f"><span>Points per hole won</span><input className="lgx-in" type="number" min={0} max={10} step="0.5" value={f.mpHole} onChange={(e) => set("mpHole", e.target.value)} /></label>
+              <label className="lgx-f"><span>Points for winning the match</span><input className="lgx-in" type="number" min={0} max={20} step="0.5" value={f.mpMatch} onChange={(e) => set("mpMatch", e.target.value)} /></label>
+            </div>
+            <div className="lgx-2">
+              <label className="lgx-f"><span>Matches</span>
+                <select className="lgx-in" value={f.mFormat} onChange={(e) => setF((p) => ({ ...p, mFormat: e.target.value, mAllow: String(defaultAllowance(e.target.value as any)) }))}>
+                  <option value="singles">Singles (1 v 1)</option><option value="fourball">Two-man better ball</option>
+                </select>
+              </label>
+              <label className="lgx-f"><span>Handicap allowance</span>
+                <select className="lgx-in" value={f.mAllow} onChange={(e) => set("mAllow", e.target.value)}>{MATCH_ALLOWANCES.map((a) => <option key={a} value={String(a)}>{a}%{a === defaultAllowance(f.mFormat as any) ? " (recommended)" : ""}</option>)}</select>
+              </label>
+            </div>
+          </>
         ) : (
           <>
             <label className="lgx-f"><span>Weekly finish points (1st, 2nd, …)</span><input className="lgx-in" value={f.points} onChange={(e) => set("points", e.target.value)} inputMode="numeric" /></label>
@@ -832,25 +849,34 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
 }
 
 // Match play: this week's one-on-one pairings (admin).
-function PairingsSheet({ ev, members, onClose, act }: { ev: LeagueEvent; members: any[]; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
-  const [pairs, setPairs] = useState<{ a: string; b: string }[]>(ev.pairings?.length ? ev.pairings : []);
+function PairingsSheet({ ev, members, team, onClose, act }: { ev: LeagueEvent; members: any[]; team: boolean; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
+  const blank: Pairing = team ? { a: "", a2: "", b: "", b2: "" } : { a: "", b: "" };
+  const [pairs, setPairs] = useState<Pairing[]>(ev.pairings?.length ? ev.pairings.map((p) => ({ ...blank, ...p })) : []);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const used = (i: number) => new Set(pairs.flatMap((p, j) => (j === i ? [] : [p.a, p.b])));
-  const sel = (i: number, k: "a" | "b") => (
-    <select className="lgx-in" aria-label={`Match ${i + 1} golfer ${k === "a" ? 1 : 2}`} value={pairs[i][k]} onChange={(e) => setPairs(pairs.map((p, j) => (j === i ? { ...p, [k]: e.target.value } : p)))}>
+  const keys = (team ? ["a", "a2", "b", "b2"] : ["a", "b"]) as (keyof Pairing)[];
+  const used = (i: number, k: keyof Pairing) => new Set(pairs.flatMap((p, j) => keys.filter((x) => !(j === i && x === k)).map((x) => p[x] || "")).filter(Boolean));
+  const sel = (i: number, k: keyof Pairing, label: string) => (
+    <select className="lgx-in" aria-label={`Match ${i + 1} ${label}`} value={pairs[i][k] || ""} onChange={(e) => setPairs(pairs.map((p, j) => (j === i ? { ...p, [k]: e.target.value } : p)))}>
       <option value="">Choose…</option>
-      {members.filter((m) => !used(i).has(m.id) && m.id !== pairs[i][k === "a" ? "b" : "a"]).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+      {members.filter((m) => !used(i, k).has(m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
     </select>
   );
-  const save = async () => { setBusy(true); setErr(""); const e = await act("pairings.set", { eventId: ev.id, pairings: pairs.filter((p) => p.a && p.b), ifRev: ev.rev ?? 0 }); setBusy(false); if (e) setErr(e); else onClose(); };
+  const full = (p: Pairing) => keys.every((k) => p[k]);
+  const save = async () => { setBusy(true); setErr(""); const e = await act("pairings.set", { eventId: ev.id, pairings: pairs.filter(full).map((p) => (team ? p : { a: p.a, b: p.b })), ifRev: ev.rev ?? 0 }); setBusy(false); if (e) setErr(e); else onClose(); };
+  const per = team ? 4 : 2;
   return (
     <Sheet title="Pairings" onClose={onClose}>
-      <p className="lgx-help">Each golfer plays one net match this week. The higher handicap receives the difference in strokes.</p>
+      <p className="lgx-help">{team ? "Two-man better ball: each side's better net score on a hole counts. Strokes follow the season's handicap allowance, off the lowest golfer in the match." : "Each golfer plays one net match this week. The higher handicap receives the difference in strokes (at the season's allowance)."}</p>
       <div className="lgx-form">
         {pairs.map((_, i) => (
-          <div className="lgx-pair" key={i}>{sel(i, "a")}<span className="lgx-vs">vs</span>{sel(i, "b")}<button className="lgx-iconbtn" aria-label={`Remove match ${i + 1}`} onClick={() => setPairs(pairs.filter((__, j) => j !== i))}><X size={16} /></button></div>
+          <div className="lgx-pair" key={i}>
+            {team ? <span className="lgx-pairside">{sel(i, "a", "side 1 golfer 1")}{sel(i, "a2", "side 1 golfer 2")}</span> : sel(i, "a", "golfer 1")}
+            <span className="lgx-vs">vs</span>
+            {team ? <span className="lgx-pairside">{sel(i, "b", "side 2 golfer 1")}{sel(i, "b2", "side 2 golfer 2")}</span> : sel(i, "b", "golfer 2")}
+            <button className="lgx-iconbtn" aria-label={`Remove match ${i + 1}`} onClick={() => setPairs(pairs.filter((__, j) => j !== i))}><X size={16} /></button>
+          </div>
         ))}
-        {pairs.length * 2 + 1 < members.length + 1 && <button className="lgx-link" onClick={() => setPairs([...pairs, { a: "", b: "" }])}><Plus size={14} /> Add match</button>}
+        {(pairs.length + 1) * per <= members.length && <button className="lgx-link" onClick={() => setPairs([...pairs, { ...blank }])}><Plus size={14} /> Add match</button>}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>Save pairings</button></div>
       </div>
