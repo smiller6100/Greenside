@@ -4535,3 +4535,66 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav already
 .lgx-hist time, .lgx-hist small { color: var(--mut); font-size: 12px; overflow-wrap: anywhere; }
 .lgx-hist em { font-style: normal; color: var(--ink); }
 /* ==== end Integrity 3 ==== */
+
+/* ==== WS-A2 — physical readiness of the shared hole view: touch targets, score-target identity, safe areas,
+   landscape, small screens. Every inset reads the --sa-* custom properties (defaulting to env(safe-area-inset-*)),
+   so automated tests can inject real iPhone inset values that Chromium itself never reports. ==================== */
+:root { --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px); }
+.hx { --hx-sb: var(--sa-b); }
+main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads the home-indicator area */
+
+/* Group / match scoring: the totals card is a compact 2-column grid of >=44x44 buttons (my side on top, the other
+   side below), so all four four-ball balls stay one-tap targets without growing a bulky overlay. Grid gaps keep
+   the hit zones from overlapping. */
+.glmap-tot.pick { display: grid; grid-template-columns: repeat(2, minmax(56px, auto)); gap: 2px; padding: 3px; max-width: none; min-width: 0; align-items: stretch; }
+.glmap-tot.pick:has(> :only-child) { grid-template-columns: minmax(56px, auto); }
+.glmap-tot.pick > .gmt-row { min-height: 44px; min-width: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; justify-items: start; column-gap: 5px; row-gap: 1px; padding: 3px 7px; border-radius: 10px; width: auto; }
+.glmap-tot.pick > .gmt-row > .gmt-sw { margin: 0; }
+.glmap-tot.pick > .gmt-row > b { grid-column: 1 / -1; }
+.glmap-tot.pick > .gmt-row > span { max-width: 72px; font-size: 11px; line-height: 1.2; }
+.glmap-tot.pick > .gmt-row > b { font-size: 14px; line-height: 1.15; }
+.glmap-tot.pick > .gmt-row.tap.locked { cursor: progress; }
+.glmap-tot.pick > .gmt-row.tap.ask { box-shadow: inset 0 0 0 1.5px #ffd60a; }
+/* Whose score the dock enters: the selected ball by name (and team swatch), readable at a glance. */
+.gdk-lbl.gdk-who { display: inline-flex; align-items: center; gap: 5px; color: #fff; font-size: 10px; letter-spacing: .06em; max-width: 96px; }
+.gdk-lbl.gdk-who .gmt-sw { width: 8px; height: 8px; }
+.gdk-cap.ask { color: #ffd60a; }
+
+/* Safe areas: overlays clear the notch / Dynamic Island / rounded corners in landscape; the map stays full-bleed. */
+.glmap-panel { left: calc(10px + var(--sa-l)); }
+.glmap-tot { right: calc(8px + var(--sa-r)); }
+.glmap-gear { right: calc(8px + var(--sa-r)); }
+.glmap-top { left: calc(8px + var(--sa-l)); right: calc(56px + var(--sa-r)); }
+.glmap-dock { left: calc(10px + var(--sa-l)); right: calc(10px + var(--sa-r)); }
+.hx-info, .shots-sheet { left: calc(10px + var(--sa-l)); right: calc(10px + var(--sa-r)); }
+.glmap-attrib { padding-left: calc(10px + var(--sa-l)); padding-right: calc(10px + var(--sa-r)); }
+.frame:has(.hx .glmap) > .topbar { padding-top: calc(9px + var(--sa-t)); padding-left: calc(20px + var(--sa-l)); padding-right: calc(20px + var(--sa-r)); }
+.frame:has(.hx .glmap) > main.body { padding-left: calc(8px + var(--sa-l)); padding-right: calc(8px + var(--sa-r)); }
+.frame:has(.hx .glmap) > main.body .hole-map-col { margin-left: calc(-8px - var(--sa-l)); margin-right: calc(-8px - var(--sa-r)); }
+.frame:has(.hx .glmap) > nav.tabs { padding-left: calc(12px + var(--sa-l)); padding-right: calc(12px + var(--sa-r)); }
+.tabs { padding-bottom: calc(3px + var(--sa-b)); }
+.frame.hx-cup:has(.hx .glmap) > .hx-mstat { margin: calc(4px + var(--sa-t)) calc(8px + var(--sa-r)) 4px calc(8px + var(--sa-l)); }
+.frame.hx-cup:has(.hx .glmap) > .hx-seg { margin-left: calc(8px + var(--sa-l)); margin-right: calc(8px + var(--sa-r)); }
+
+/* Small phones (iPhone SE 1st gen, 320 wide): the full map attribution fits on one line, never truncated. */
+@media (max-width: 359px) { .glmap-attrib { font-size: 9px; letter-spacing: 0; padding-left: calc(6px + var(--sa-l)); padding-right: calc(6px + var(--sa-r)); } }
+
+/* Short viewports (landscape phone, keyboard-shrunk windows): the map takes whatever height is left instead of a
+   300px floor that pushed the dock and the attribution off the bottom. */
+@media (max-height: 560px) { .frame:has(.hx .glmap) .holemap-wrap > .glmap { min-height: 0; } }
+/* Landscape phone: the playing view uses the full width; the distance panel takes the upper-left column, the hole
+   header sits between it and the gear, and the dock is centred between the panel and the totals card. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .gs:has(.hx .glmap) > .frame:has(.hx .glmap) { max-width: none; }
+  .frame:has(.hx .glmap) > .topbar { padding-top: calc(6px + var(--sa-t)); padding-bottom: 0; }
+  .frame:has(.hx .glmap) .kbd-hint { display: none; }   /* a phone on its side is still touch: no keyboard legend */
+  .frame:has(.hx .glmap) > main.body > .seg .seg-btn, .frame.hx-cup:has(.hx .glmap) > .hx-seg .seg-btn { padding-top: 6px; padding-bottom: 6px; }
+  .frame:has(.hx .glmap) > nav.tabs button { padding-top: 3px; padding-bottom: 3px; }
+  .glmap-panel { top: 8px; }
+  .glmap-top { left: calc(132px + var(--sa-l)); right: calc(60px + var(--sa-r)); max-width: 420px; }
+  .glmap-tot { top: 60px; }
+  .glmap-dock { left: max(calc(132px + var(--sa-l)), calc(50% - 230px)); right: max(calc(178px + var(--sa-r)), calc(50% - 230px)); }
+  .hx-info { top: 8px; max-height: calc(100% - 40px); overflow-y: auto; }
+  .shots-sheet { max-height: calc(100% - 140px); }
+}
+/* ==== end WS-A2 ==== */
