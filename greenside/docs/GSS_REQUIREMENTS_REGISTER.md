@@ -48,7 +48,8 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 ### R-PLAYERS-2 — Shared AddGolfers picker
 - Expected: search, friends-first, recent, add-by-exact-username (privacy-safe, rate-limited, minimal identity
   lookup), guests, multi-select, dedup by account id, remove, dialog a11y, 44px targets. Reusable across modes.
-- Status: **Done** for everyday. **Partial** on reuse: not yet wired into leagues/outings/Cup setup (R-SHARED-2).
+- Status: **Done** for everyday. Reuse in Cup setup + outing registration done on review branch (R-SHARED-2);
+  leagues still pending.
 - Source: `src/components/AddGolfers.tsx`, `worker/index.ts` (`/api/account/find`), `worker/UserProfile.ts`
   (`do/ident`). Tests: `ux/b6_players_test.mjs`. Evidence: `add-golfers-mobile.png`. Deployed: live.
 
@@ -138,7 +139,18 @@ current correctness-blocking fixes. Evidence paths are under `docs/ux-evidence/`
 - Status: **Open/Deferred** (large; Ryder Cup still uses `cupLayout` adapter paths). Tracked for a dedicated slice.
 
 ### R-SHARED-2 — AddGolfers picker reuse in leagues/outings/Cup
-- Status: **Deferred**.
+- Expected: one shared picker wherever golfers are added; formats differ in rules (handicap, side, contact,
+  max count), not in feeling like separate apps.
+- Status: **Done (review branch, not deployed)** for Ryder Cup commissioner setup (Players & teams: friends,
+  recent, @username, guests, handicap, Unassigned/Team A/Team B; new commissioner-only `rosterAdd` in
+  `worker/CupEvent.ts`, account golfers keyed `acct_<id>`, no token issued) and outing registration (staff
+  Walk-in + group "Add golfer": Individual/Group slot, email/phone per policy, group-size cap; names only —
+  no lookup/friends, account linkage stays the golfer's own claim flow). Audited, no golfer-adding UI:
+  `OutingDash.tsx` (players self-join by QR), `ScoringAssignment.tsx` (places already-registered golfers /
+  approves walk-up requests). **Not converted:** Leagues (file owned elsewhere), `PublicSignup.tsx` (public
+  no-login self-registration form), Round.tsx mid-round join (file owned elsewhere).
+- Source: `src/components/AddGolfers.tsx`, `src/screens/Cup.tsx`, `src/screens/RegistrationManager.tsx`.
+  Tests: `ux/rshared2_addgolfers_test.mjs`, `ux/b6_players_test.mjs`. Evidence: `docs/review/addgolfers/`.
 
 ### R-SHARED-3 — Extract a shared CoursePicker used by everyday Home too
 - Status: **Implemented + FV (not deployed; pending independent review)**. `src/components/CoursePicker.tsx` is the

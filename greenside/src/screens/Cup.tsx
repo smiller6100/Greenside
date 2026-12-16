@@ -12,6 +12,7 @@ import { useGps } from "../lib/useGps";
 import { useShotTracking, type ClubRef } from "../lib/useShotTracking";
 import ShotTracker from "../components/ShotTracker";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
+import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -863,6 +864,7 @@ function CommissionerSetup({ state, send, meId }: any) {
         </div>
         {draftMode && <DraftPanel state={state} send={send} isAdmin={true} captainTeam={null} meId={meId} />}
         <div className="cup-sub" style={{ marginTop: 16 }}><Flag size={14} /> Players &amp; teams</div>
+        <CupAddGolfers state={state} send={send} />
         <TeamColumns state={state} send={send} />
         {unassigned.length > 0 && (
           <div className="cup-unassigned">
@@ -887,7 +889,7 @@ function CommissionerSetup({ state, send, meId }: any) {
             ))}
           </div>
         )}
-        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Share the Cup code (below) — everyone joins on their own phone and their names appear here automatically, each set to their own handicap.</p>}
+        {rosterCount === 0 && <p className="hint" style={{ marginTop: 8 }}>Add golfers above, or share the Cup code (below) — anyone can join on their own phone and their name appears here automatically, set to their own handicap.</p>}
       </>
     );
     return (
@@ -912,6 +914,42 @@ function CommissionerSetup({ state, send, meId }: any) {
         </div>
       ))}
     </div>
+  );
+}
+
+// R-SHARED-2 — the commissioner adds golfers with the SAME shared picker everyday Home uses (friends,
+// recent partners, exact @username, guests), plus the Cup's rules: a handicap per golfer and which side
+// they go on. Account golfers keep their account id ("acct_<id>"), so they are recognized when they open
+// the Cup on their own phone; nobody's scoring credential is created here (see worker rosterAdd).
+const CUP_ROSTER_MAX = 64;
+function CupAddGolfers({ state, send }: any) {
+  const [open, setOpen] = useState(false);
+  const src = useGolferSources(open);
+  const draftLive = state.teamMode === "draft" && !!state.draft?.turn;
+  const existingKeys = useMemo(() => {
+    const k = new Set<string>();
+    for (const p of state.roster || []) k.add(String(p.id).startsWith("acct_") ? acctKey(String(p.id).slice(5)) : nameKey(p.name || ""));
+    return k;
+  }, [state.roster]);
+  const sides = useMemo(() => draftLive ? undefined : [
+    { id: "none", label: "Unassigned" },
+    { id: "A", label: state.teams.A.name, color: state.teams.A.color },
+    { id: "B", label: state.teams.B.name, color: state.teams.B.color },
+  ], [draftLive, state.teams.A.name, state.teams.A.color, state.teams.B.name, state.teams.B.color]);
+  const room = Math.max(0, Math.min(24, CUP_ROSTER_MAX - (state.roster || []).length));
+  const onConfirm = (picks: PickedGolfer[], side?: string) => {
+    const team = side === "A" || side === "B" ? side : null;
+    const ok = send({ type: "rosterAdd", players: picks.map((p) => ({ name: p.name, acctId: p.acctId, hcp: p.hcp ? Number(p.hcp) : 0, team })) });
+    return ok ? true : "Not saved — you're offline. Reconnect and try again.";
+  };
+  return (
+    <>
+      {room > 0 && <button className="addgolfers cup-addgolfers" onClick={() => setOpen(true)}><Search size={16} strokeWidth={2.2} /> Add golfers</button>}
+      {draftLive && <p className="hint" style={{ margin: "6px 2px 0" }}>The draft is on the clock — golfers you add go into the draft pool.</p>}
+      <AddGolfers open={open} onClose={() => setOpen(false)} onConfirm={onConfirm}
+        friends={src.friends} recent={src.recent} signedIn={src.signedIn} existingKeys={existingKeys} maxAdd={room}
+        fields={{ hcp: true }} sides={sides} defaultSide="none" fullNote="That's the most you can add to this Cup at once." />
+    </>
   );
 }
 

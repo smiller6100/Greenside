@@ -3149,3 +3149,33 @@ html.bag-dragging, html.bag-dragging * { user-select:none !important; -webkit-us
 .ninechip-n { background:rgba(0,0,0,.32); color:#fff; }
 .cp-sheet .ninepick { margin:0; }
 /* end CoursePicker shared */
+/* R-SHARED-2 AddGolfers reuse */
+/* The shared picker grows only where a format needs per-golfer fields (Cup handicap, registration contact). */
+.ag-sheet.ag-wide { max-width: 480px; }
+.ag-top { margin-bottom: 10px; }
+.ag-top .rm-kind2 { margin-bottom: 8px; }
+.ag-top .rm-kind2 button { min-height: 40px; }
+.ag-top .rm-in { background: var(--card); color: var(--ink); border-color: var(--line); margin-bottom: 0; min-height: 44px; font-size: 16px; }
+.ag-top .rm-in::placeholder { color: var(--mut); }
+.ag-sides { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ag-sides-l { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin-right: 2px; }
+.ag-sides button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; max-width: 100%; padding: 8px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ag-sides button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.ag-sides button i { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
+.ag-sides button.on { border-color: var(--pine); background: var(--pine); color: var(--cream); }
+.ag-slist { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 38vh; overflow-y: auto; }
+.ag-srow { border: 1px solid var(--line); background: var(--card); border-radius: 13px; padding: 8px 8px 10px 10px; }
+.ag-srow-h { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ag-snm { flex: 1; min-width: 0; color: var(--ink); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; line-height: 1.25; }
+.ag-snm em { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--mut); margin-left: 7px; white-space: nowrap; }
+.ag-srm { flex: none; width: 44px; height: 44px; border: none; background: transparent; color: var(--mut); border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ag-sfields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding-left: 39px; }
+.ag-f { display: flex; flex-direction: column; gap: 3px; flex: 1 1 150px; min-width: 0; }
+.ag-f.ag-f-hcp { flex: 0 0 96px; }
+.ag-f span { font-size: 11.5px; font-weight: 700; color: var(--mut); }
+.ag-f input { width: 100%; min-height: 44px; border: 1px solid var(--line); background: var(--cream); color: var(--ink); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; }
+.ag-f.bad input { border-color: var(--over); box-shadow: 0 0 0 1px var(--over); }
+.ag-err { margin-top: 10px; padding: 9px 11px; border-radius: 10px; border-left: 3px solid var(--over); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600; }
+.cup-addgolfers { margin: 4px 0 12px; }
+.modal.ag-modal { z-index: 90; }
+/* end R-SHARED-2 */
