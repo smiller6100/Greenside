@@ -164,8 +164,8 @@ const HUB_SELS = [".cx-sbname", ".cx-sbscore", ".cupsb-legend", ".cupsb-need", "
   for (const s of await pg.evaluate(SAMPLE, HUB_SELS)) { if (s.missing) { ok(false, `contrast signature: ${s.sel} missing`); continue; } ok(s.r >= 4.5, `contrast signature ${s.sel} ${s.r.toFixed(2)}:1`); }
   // one tap into the live match, back returns to the hub
   await pg.locator(".cuph-next").click(); await pg.waitForTimeout(700);
-  ok(await pg.locator(".mv-head2").isVisible(), "one tap from the hub opens the live match view");
-  ok(/2 UP/.test(await pg.locator(".mv-statusbadge").textContent()), "match status visible in the match view");
+  ok(await pg.locator(".hx-mstat").first().isVisible(), "one tap from the hub opens the live match (shared hole view)");
+  ok(/2 UP/.test(await pg.locator(".hx-mstat .hx-ms-hl").first().textContent()), "match status visible in the match view");
   await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(400);
   ok(await pg.locator(".cuph").isVisible(), "back returns to the hub");
   // session strip -> four-ball results

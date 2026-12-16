@@ -1366,7 +1366,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               const myStats = me ? (state.stats?.[me]?.[hole.num] || {}) : {};
               const myPops = me && useHcp ? strokesOn(myHcp, hole.si) : 0;
               const adapter: HoleFormatAdapter = {
-                kind: (state as any).tournamentId ? "tournament" : state.outing ? "outing" : "everyday",
+                kind: (state as any).tournament ? "tournament" : state.outing ? "outing" : "everyday",
                 label: "Stroke play",
                 ballMode: "individual",
                 players: glPlayers,

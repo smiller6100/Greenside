@@ -121,8 +121,8 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
   } else {
     await pg.goto(`${base}/#/cup/${CUP}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(700);
-    if (viewerIn) await pg.click(".mycup-cur").catch(() => {});
-    else { await pg.click(".cup-match").catch(() => {}); }
+    if (viewerIn) await pg.click(".cuph-next, .mycup-cur").catch(() => {});
+    else { await pg.click(".cuph-matches .cx-match, .cup-match").catch(() => {}); }
     await pg.waitForSelector(noMap ? ".hx" : ".glmap-top", { timeout: 15000 }).catch(() => {});
   }
   await pg.waitForTimeout(1200); // map style load + framing
