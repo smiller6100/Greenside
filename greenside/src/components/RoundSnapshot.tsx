@@ -1,6 +1,6 @@
 import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
 import Scorecard, { ScorecardStats } from "./Scorecard";
-import { validHoleStat } from "../lib/statValidity";
+import { validHoleStat, statIssueOf } from "../lib/statValidity";
 
 // A-01 — the OFFLINE historical scorecard. Renders entirely from a saved round SNAPSHOT (course, scores,
 // players, stats) with NO network and NO live session, so a completed round is always reviewable — even
@@ -69,6 +69,7 @@ export default function RoundSnapshot({ snap }: { snap: any }) {
         players={players.map((p: any) => ({
           key: p.id, name: String(p.name || ""), isMe: !!snap.me && p.id === snap.me,
           scores: course.map((h: any) => (scores[p.id] || {})[h.num] ?? null),
+          cellStatus: (hi: number) => (statIssueOf((scores[p.id] || {})[course[hi]?.num], (rstats[p.id] || {})[course[hi]?.num]) ? "fix" as const : undefined),   // WS-SV
           pops: useHcp ? course.map((h: any) => strokesOn(p.hcp, h.si)) : undefined,
         }))}
       />

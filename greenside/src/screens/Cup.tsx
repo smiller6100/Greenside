@@ -17,6 +17,8 @@ import SharedCoursePicker, { type CoursePick } from "../components/CoursePicker"
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
 import { useCupOps, cupRejectText, cupCellKey } from "../lib/cupOps";
+import { statIssueOf } from "../lib/statValidity";                          // WS-SV
+import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";  // WS-SV
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
@@ -1424,11 +1426,16 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       fairway: opOf(ops.cellState("stat", mt.id, edit.slot, edit.hole, "fir", sc.fir != null), sc.fir != null),
     } : undefined;
     const cellKeys = [cupCellKey("score", mt.id, edit.slot, edit.hole), cupCellKey("stat", mt.id, edit.slot, edit.hole, "putts"), cupCellKey("stat", mt.id, edit.slot, edit.hole, "fir")];
-    const issues: EditorIssue[] = (ops.rejections as OutboxEntry[]).filter((r) => cellKeys.includes(cupCellKey(r.kind as any, String(r.group), r.player, r.hole, r.key))).map((r) => ({
-      id: r.opId, what: cupOpWhat(r), why: `tried ${cupOpVal(r)} · ${cupRejectText(r.rejected)}`,
-      actions: [{ label: "Try again", onClick: () => retryOp(r), primary: true }, { label: "Discard", onClick: () => ops.discard(r) }],
-    }));
     const tr = teamBall ? undefined : trackAt(edit.slot, edit.hole);
+    // WS-SV — the golfer's recorded putts, and whether this scorer may change them (score permission != stat permission).
+    const svPutts = teamBall ? null : (sc.putts ?? null);
+    const svLock = teamBall ? null : !tr ? (svPutts != null ? statLockReason({ recorded: true, isSelf: false, isAdmin: false, by: null, myTag: "-", golferName: rosterById[edit.slot]?.name }) : null)
+      : statLockReason({ recorded: svPutts != null, isSelf: edit.slot === meId, isAdmin, by: (mt.statBy as any)?.[edit.slot]?.[edit.hole]?.putts, myTag: meId, golferName: rosterById[edit.slot]?.name });
+    const issues: EditorIssue[] = (ops.rejections as OutboxEntry[]).filter((r) => cellKeys.includes(cupCellKey(r.kind as any, String(r.group), r.player, r.hole, r.key))).map((r) => ({
+      id: r.opId, what: cupOpWhat(r), why: `tried ${cupOpVal(r)} · ${integrityWhy(r.rejected, { strokes: v ?? null, putts: svPutts, value: r.value }) || cupRejectText(r.rejected)}`,
+      actions: fixActionsFor(r, { strokes: v ?? null, putts: svPutts, locked: svLock, setPutts: tr ? tr.onPutts : undefined, retry: () => retryOp(r), discard: () => ops.discard(r) })
+        || [{ label: "Try again", onClick: () => retryOp(r), primary: true }, { label: "Discard", onClick: () => ops.discard(r) }],
+    }));
     const nextIdx = edit.hole + 1 < course.holes.length ? edit.hole + 1 : null;
     const ownSlot = teamBall ? edit.slot === mySide : edit.slot === meId;
     const statsNote = teamBall ? "Team ball — putts and fairways aren't recorded as individual stats."
@@ -1450,6 +1457,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         stats={tr ? { putts: tr.putts, fairway: tr.fairway, onPutts: tr.onPutts, onFairway: tr.onFairway } : null}
         ops={opState}
         issues={issues}
+        puttsLocked={svLock}
+        recordedPutts={svPutts}
         statsNote={statsNote}
         readOnly={!canEdit}
         readOnlyNote={finalized ? "This Cup is finalized — scores are locked." : "Watching live — only this match's players and the commissioner can score."}
@@ -1492,7 +1501,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {tab === "scorecard" ? (
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId}
           canEditKey={cardEditable} onEdit={canEdit ? (key: string, hi: number) => openEditor(key, hi, "card") : undefined}
-          cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : cs.includes("pending") ? "pending" : undefined; }}
+          cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : statIssueOf(valAt(key, hi), statCell(key, hi)) ? "fix" : cs.includes("pending") ? "pending" : undefined; }}   /* WS-SV — "fix": putts exceed strokes */
           readOnlyNote={!canEdit ? (finalized ? "Finalized — this card is locked." : "Watching live — read only.") : finalized ? "Finalized — corrections need a reason and are audited." : "Tap any score to edit strokes, putts and fairway."} />
       ) : tab === "matches" ? (
         (inspectId && inspectMt) ? (

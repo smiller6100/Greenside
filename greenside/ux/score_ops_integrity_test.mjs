@@ -14,7 +14,8 @@
 //   3 rejected score + rejected statistic (finalize while offline + stats turned off): editor lists both with
 //     Try again / Discard, Save & next disabled, Close says not everything is saved, card cell + banner persist
 //     after closing; after the commissioner reopens, Try again saves both (no duplicates)
-//   4 putts > strokes: lowering strokes keeps both and prompts the fix; one tap fixes it; score-only edit keeps putts
+//   4 putts > strokes: lowering strokes below putts is STAGED (not sent — WS-SV) and prompts the fix; set putts /
+//     keep strokes / clear putts each resolve it; score-only edit keeps putts
 //   5 account transition: an op queued under one account is NOT replayed after switching accounts; it is replayed
 //     when the original account returns
 // Everyday round (useRound outbox): offline entry shows "On this device" and still advances; a real server
@@ -260,6 +261,10 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await pg.locator(`${ED} .sp-step`).first().click(); await pg.waitForTimeout(600);
   ok(await pg.locator(`${ED} .se-fix`).isVisible().catch(() => false), "4: lowering strokes (2) below putts (3) prompts the fix");
   ok(await pg.locator(`${ED} .se-pn`).innerText() === "3", "4: putts are NOT silently changed");
+  // WS-SV — CORRECTED: the lowered strokes used to be SENT and stored (2 strokes with 3 putts — an impossible card the
+  // stats then counted). They are now STAGED: nothing is sent until the golfer resolves it.
+  ok(await cupScore(13) === 3 && (await cupStat(13)).putts === 3, "4 (WS-SV): the staged 2 strokes were NOT sent — storage still 3 / 3");
+  ok(await chip(pg, "Strokes") === "held", "4 (WS-SV): the strokes chip says 'Not saved — fix putts'");
   ok(!(await pg.locator(`${ED} .se-next`).isEnabled().catch(() => false)), "4: Save & next is disabled until it's fixed");
   await shot(pg, "putts_exceed_fix");
   await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 2" }).click(); await pg.waitForTimeout(900);
@@ -267,9 +272,42 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   ok(await pg.locator(`${ED} button[aria-label='putts plus']`).isDisabled(), "4: putts can't be raised above strokes");
   await pg.locator(`${ED} .sp-step`).last().click(); await pg.waitForTimeout(900);
   ok(await cupScore(13) === 3 && (await cupStat(13)).putts === 2, "4: a score-only edit keeps the recorded putts");
+  // WS-SV — the other two fixes: keep the strokes (staged value discarded), and clear putts (strokes then saved).
+  await pg.locator(`${ED} .sp-step`).first().click(); await pg.waitForTimeout(250);
+  await pg.locator(`${ED} .sp-step`).first().click(); await pg.waitForTimeout(400);
+  ok(await pg.locator(`${ED} .se-fix.sv-staged`).isVisible().catch(() => false), "4 (WS-SV): 1 stroke below 2 putts is staged with the fix prompt");
+  await pg.locator(`${ED} .se-fix button`, { hasText: "Keep 2 strokes" }).click(); await pg.waitForTimeout(700);
+  ok(await pg.locator(`${ED} .se-fix`).count() === 0 && await cupScore(13) === 2 && (await cupStat(13)).putts === 2, "4 (WS-SV): 'Keep 2 strokes' discards only the staged value (storage 2 / 2)");
+  await pg.locator(`${ED} .sp-step`).first().click(); await pg.waitForTimeout(400);
+  await pg.locator(`${ED} .se-fix button`, { hasText: "Clear putts" }).click(); await pg.waitForTimeout(900);
+  ok(await cupScore(13) === 1 && (await cupStat(13)).putts == null, "4 (WS-SV): 'Clear putts' sends the clear, then the strokes (1 stroke, putts unknown — not 0)");
+  await pg.locator(`${ED} .se-pq button[aria-label='1 putts']`).click(); await pg.waitForTimeout(700);
+  await pg.locator(`${ED} .sp-step`).last().click(); await pg.waitForTimeout(700);
   await pg.locator(`${ED} .cell-done`).click();
   ok(errs.length === 0, `4: no page errors (${errs.join("|")})`);
   await ctx.close(); log("4 done");
+}
+
+// ===== 4b (WS-SV). a queued strokes change refused because putts arrived meanwhile -> the fix prompt =====
+{
+  const { ctx, pg, errs } = await openCup();
+  await goOffline(ctx, pg);
+  await cellBtn(pg, 15).click(); await pg.waitForTimeout(300);
+  await pg.locator(`${ED} button[aria-label='set score 3']`).click(); await pg.waitForTimeout(300);
+  await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(200);
+  A({ type: "stat", reqId: "ws-sv-cm", matchId: MID, playerId: ME, hole: 14, key: "putts", value: 4 }); await sleep(300);   // the commissioner records 4 putts meanwhile
+  await goOnline(ctx); await pg.waitForTimeout(4500);
+  ok(await cupScore(15) == null && (await cupStat(15)).putts === 4, "4b (WS-SV): the replayed 3 strokes were refused (4 putts recorded) — nothing impossible stored");
+  await cellBtn(pg, 15).click(); await pg.waitForTimeout(500);
+  const it = (await pg.locator(`${ED} .se-issue`).innerText().catch(() => "")).replace(/\s+/g, " ");
+  ok(/Strokes/.test(it) && /4 putts is more than 3 strokes/.test(it), `4b (WS-SV): the editor explains the refusal with both values ("${it.slice(0, 140)}")`);
+  ok(await pg.locator(`${ED} .se-issue button`, { hasText: "Set putts to 3" }).count() === 1 && await pg.locator(`${ED} .se-issue button`, { hasText: "Clear putts" }).count() === 1, "4b (WS-SV): fix actions: Set putts to 3 / Clear putts / Discard");
+  await shot(pg, "ws_sv_cup_refused_fix");
+  await pg.locator(`${ED} .se-issue button`, { hasText: "Set putts to 3" }).click(); await pg.waitForTimeout(1500);
+  ok(await cupScore(15) === 3 && (await cupStat(15)).putts === 3 && await pg.locator(`${ED} .se-issue`).count() === 0, "4b (WS-SV): one tap sends the putts then the strokes again: storage 3 / 3, issue resolved");
+  await pg.locator(`${ED} .cell-done`).click();
+  ok(errs.length === 0, `4b: no page errors (${errs.join("|")})`);
+  await ctx.close(); log("4b done");
 }
 
 // ===== 5. account transition: no replay under another identity =====
