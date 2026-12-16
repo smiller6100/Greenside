@@ -148,6 +148,7 @@ export class UserProfile implements DurableObject {
           carry: c.carry == null ? null : (Number(c.carry) || null),
           total: c.total == null ? null : (Number(c.total) || null),
           order: Number(c.order) || 0,
+          orderAt: Number(c.orderAt) || undefined,   // the order's own merge clock (bag.ts mergeBags)
           updatedAt: Number(c.updatedAt) || 0,
           removedAt: c.removedAt == null ? undefined : (Number(c.removedAt) || undefined),
         })).filter((c: any) => c.id && c.name);
