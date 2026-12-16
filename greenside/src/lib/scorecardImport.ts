@@ -5,6 +5,8 @@
 // model's arithmetic), detects duplicates against existing rounds, and builds a History-eligible round from
 // the REVIEWED values. Nothing here fabricates a score — an unreadable cell stays blank for the golfer.
 
+import { sanitizePrinted, type CardSignature } from "./courseIdentify";
+
 export type ScanPlayer = { name: string; scores: (number | null)[] }; // scores[i] = hole i+1, null = unreadable
 export type ScanResult = { course?: string | null; holes?: number; players: ScanPlayer[] };
 
@@ -166,6 +168,38 @@ export function reviewFromRound(r: any): ReviewModel | null {
   return { course: String(r.courseName || r.name || ""), holes: nums.length, players, anyUncertain: false };
 }
 
+// WS-G (P3b) — LATER course association that preserves the played round's historical identity. `rebuilt` is the
+// round buildImportedRound produced from the attach review (it carries the confirmed course: per-hole par/SI/
+// yardage in layout order, catalog id/version, layout, tee, rating/slope). The result keeps the ORIGINAL round's
+// identity (code, participant `me`, player ids, played date, finalized time, account, env, source) and its
+// per-hole stats, takes the scores from the review (the golfer may have corrected a cell) keyed by the SAME hole
+// numbers and player ids, and bumps savedAt so the attached copy wins the client merge (one record, never two).
+// A blank in the review never erases an original score.
+export function attachCourseToRound(orig: any, rebuilt: any, now = Date.now()): any {
+  if (!orig || !rebuilt) return rebuilt || orig;
+  const ids: string[] = (orig.players || []).map((p: any) => p.id);
+  const scores: Record<string, Record<number, number>> = {};
+  (rebuilt.players || []).forEach((p: any, i: number) => {
+    const id = ids[i] || p.id;
+    const prev = (orig.scores || {})[id] || {};
+    scores[id] = { ...prev, ...((rebuilt.scores || {})[p.id] || {}) };
+  });
+  for (const id of ids) if (!scores[id]) scores[id] = { ...((orig.scores || {})[id] || {}) };
+  const sameName = !orig.courseName || String(orig.courseName) === String(rebuilt.courseName || "");
+  return {
+    ...orig,
+    savedAt: Math.max(now, (Number(orig.savedAt) || 0) + 1),
+    name: rebuilt.name || orig.name, courseName: rebuilt.courseName || orig.courseName,
+    ...(sameName ? {} : { importedCourseName: orig.importedCourseName || orig.courseName }),
+    course: rebuilt.course, holeNums: orig.holeNums || rebuilt.holeNums,
+    courseId: rebuilt.courseId, courseVersion: rebuilt.courseVersion, courseLayout: rebuilt.courseLayout,
+    teeName: rebuilt.teeName, teeRating: rebuilt.teeRating, teeSlope: rebuilt.teeSlope, parKnown: !!rebuilt.parKnown,
+    players: (orig.players || []).map((p: any, i: number) => ({ ...p, name: (rebuilt.players || [])[i]?.name || p.name })),
+    scores, me: orig.me ?? rebuilt.me, stats: orig.stats || rebuilt.stats || {},
+    courseAttachedAt: now,
+  };
+}
+
 // P3 — a printed card (read off the scan, confirmed by the golfer) as a catalog contribution payload. Unknown
 // values stay null (never filled in); unnamed yardage rows get neutral "Tee n" labels, longest first.
 export function courseFromSignature(sig: { name?: string | null; where?: string | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: { name?: string | null; yards: (number | null)[]; rating?: number | null; slope?: number | null }[] | null }, holes: number): any | null {
@@ -182,4 +216,20 @@ export function courseFromSignature(sig: { name?: string | null; where?: string 
     holes: t.yards.map((y, k) => ({ num: k + 1, par: pars[k], si: si ? si[k] : null, yards: y })),
   }));
   return { name, where: String(sig.where || "").trim(), holes: holeRows, tees, defaultTee: tees[order[Math.floor(order.length / 2)]]?.name || null };
+}
+
+// The /api/scorecard/scan reply normalisation (moved verbatim from the worker, WS-G): clamp each per-hole value to
+// a plausible stroke count (anything else -> 0 = unreadable, never guessed), cap players, and sanitize the PRINTED
+// course metadata used as identification evidence. `score` = readable cells (the worker keeps the best model).
+export function visionReplyToScan(parsed: any, holes: number): { score: number; payload: { course: string; holes: number; players: { name: string; scores: number[] }[]; printed?: CardSignature } } | null {
+  const playersIn = Array.isArray(parsed?.players) ? parsed.players : [];
+  const players = playersIn.slice(0, 8).map((p: any) => ({
+    name: String(p?.name || "").slice(0, 40).trim(),
+    scores: (Array.isArray(p?.scores) ? p.scores : []).slice(0, holes).map((v: any) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0; }),
+  })).filter((p: any) => p.scores.length);
+  if (!players.length) return null;
+  const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);
+  // P3 — printed course metadata (course identification evidence), sanitized; never part of the score.
+  const printed = sanitizePrinted(parsed?.printed ? { ...parsed.printed, course: parsed.printed.course || parsed?.course } : null, holes);
+  return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players, ...(printed ? { printed } : {}) } };
 }

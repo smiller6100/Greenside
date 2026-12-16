@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronLeft, Camera, PenLine, AlertTriangle, Check, MapPin, ChevronRight, ScanSearch } from "lucide-react";
-import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
+import { normalizeScan, recomputeTotal, readyToImport, findDuplicate, buildImportedRound, manualRoundTemplate, reviewFromRound, attachCourseToRound, courseFromSignature, type ReviewModel } from "../lib/scorecardImport";
 import type { Scored, CardSignature } from "../lib/courseIdentify";
 import { getAccount, pushRound, golfName } from "../lib/account";
 import CoursePicker, { type CoursePick, type CourseHit } from "../components/CoursePicker";
@@ -212,17 +212,19 @@ export default function ImportRound() {
       parsComplete: coursePick?.parsComplete ?? false,
     });
     if (reuse) round.code = reuse;
-    if (attachCode) round.code = attachCode;   // later association updates the SAME imported round
+    // Later association updates the SAME imported round, keeping its identity, played date and stats (WS-G).
+    let toSave = round;
+    if (attachCode) { const orig = loadRounds().find((r: any) => r.code === attachCode); toSave = orig ? attachCourseToRound(orig, round) : { ...round, code: attachCode }; }
     // §1D — honest save: only report success if the local write actually succeeded.
     let ok = false;
     try {
-      const list = loadRounds().filter((r) => r.code !== round.code);
-      list.unshift(round);
+      const list = loadRounds().filter((r) => r.code !== toSave.code);
+      list.unshift(toSave);
       localStorage.setItem("gs:rounds", JSON.stringify(list));
       ok = true;
     } catch { ok = false; }
     if (!ok) { setSaveErr("Couldn't save on this device — storage may be full. Nothing was added."); return; }
-    if (getAccount()) pushRound(round); // syncs in the background; the on-device save is what we confirm here
+    if (getAccount()) pushRound(toSave); // syncs in the background; the on-device save is what we confirm here
     setSaved(true);
     setTimeout(() => { location.hash = "#/history"; }, 900);
   };

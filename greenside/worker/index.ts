@@ -19,6 +19,7 @@ import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource 
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
+import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
@@ -1452,11 +1453,11 @@ export default {
           `Each player is one row; "scores" are that player's gross strokes for holes 1 to ${holes} in order. ` +
           `Read left to right, ${holes === 18 ? "front nine then back nine" : "holes 1 to 9"}. Ignore OUT, IN, TOTAL, HANDICAP/NET and PAR rows — give only the real per-hole strokes. ` +
           `If a handwritten digit is unreadable or blank, use 0 for that hole (do NOT guess). Return every player row you can see. ` +
-          `ALSO, only from PRINTED text on the card (never handwriting), fill "printed": {"course":"<printed course name>","city":"<printed town/city or empty>","par":[${holes} numbers],"handicap":[${holes} numbers],"tees":[{"name":"<tee colour/name>","yards":[${holes} numbers],"rating":<number or 0>,"slope":<number or 0>}]} — one tee entry per printed yardage row. Use 0 for anything not printed or unreadable. Return only the JSON.`;
+          `ALSO, only from PRINTED text on the card (never handwriting), fill "printed": {"course":"<printed course name>","city":"<printed town/city or empty>","par":[${holes} numbers],"handicap":[${holes} numbers],"rows":<how many yardage rows are printed on the card>,"tees":[{"name":"<tee colour/name>","yards":[${holes} numbers],"rating":<number or 0>,"slope":<number or 0>}]} — one tee entry per printed yardage row. Use 0 for anything not printed or unreadable. Return only the JSON.`;
         const schema = { type: "object", properties: {
           course: { type: "string" },
           players: { type: "array", items: { type: "object", properties: { name: { type: "string" }, scores: { type: "array", items: { type: "number" } } }, required: ["name", "scores"] } },
-          printed: { type: "object", properties: { course: { type: "string" }, city: { type: "string" }, par: { type: "array", items: { type: "number" } }, handicap: { type: "array", items: { type: "number" } },
+          printed: { type: "object", properties: { course: { type: "string" }, city: { type: "string" }, rows: { type: "number" }, par: { type: "array", items: { type: "number" } }, handicap: { type: "array", items: { type: "number" } },
             tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } }, rating: { type: "number" }, slope: { type: "number" } } } } } },
         }, required: ["players"] };
         const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
@@ -1464,18 +1465,9 @@ export default {
         const runMoon = async () => asText((await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", { task: "query", image: dataUrl, question: prompt, max_tokens: 2400, temperature: 0.1 }) as any)?.answer);
         const runSmall = async () => asText((await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", { image, prompt }) as any)?.response);
         // Normalize one reply; score by how many plausible cells were read (best-of across models).
-        const build = (parsed: any) => {
-          const playersIn = Array.isArray(parsed?.players) ? parsed.players : [];
-          const players = playersIn.slice(0, 8).map((p: any) => ({
-            name: String(p?.name || "").slice(0, 40).trim(),
-            scores: (Array.isArray(p?.scores) ? p.scores : []).slice(0, holes).map((v: any) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0; }),
-          })).filter((p: any) => p.scores.length);
-          if (!players.length) return null;
-          const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);
-          // P3 — printed course metadata (course identification evidence), sanitized; never part of the score.
-          const printed = sanitizePrinted(parsed?.printed ? { ...parsed.printed, course: parsed.printed.course || parsed?.course } : null, holes);
-          return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players, ...(printed ? { printed } : {}) } };
-        };
+        // WS-G: the reply normalisation lives in src/lib/scorecardImport.ts (visionReplyToScan) so the scorecard
+        // test corpus exercises exactly this code.
+        const build = (parsed: any) => visionReplyToScan(parsed, holes);
         let best: any = null;
         const target = holes * 0.8;
         for (const run of [runScout, runMoon, runSmall]) {

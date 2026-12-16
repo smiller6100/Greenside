@@ -10,7 +10,7 @@ import { unlinkSync } from "node:fs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const cwd = process.cwd();
 const out = cwd + "/_p3b_tee_bundle.mjs";
-await build({ stdin: { contents: `export * from "${cwd}/src/lib/teeAssoc.ts"; export { geometryIntegrity } from "${cwd}/src/lib/holeNav.ts";`, resolveDir: cwd, loader: "ts" }, bundle: true, format: "esm", outfile: out, logLevel: "silent" });
+await build({ stdin: { contents: `export * from "${cwd}/src/lib/teeAssoc.ts"; export { geometryIntegrity } from "${cwd}/src/lib/holeNav.ts"; export { sanitizePrinted, scoreCandidate } from "${cwd}/src/lib/courseIdentify.ts";`, resolveDir: cwd, loader: "ts" }, bundle: true, format: "esm", outfile: out, logLevel: "silent" });
 const M = await import(out + "?t=" + Date.now());
 try { unlinkSync(out); } catch {}
 console.log("P3b tee geometry + map keys (pure rules)");
@@ -138,5 +138,21 @@ ok(LA({ scope: "browndeerpark", courseName: "Brown Deer Park", legacyName: "osm"
 ok(!LA({ scope: "browndeer", legacyName: "Brown Deer North", legacyHoles: 18, wantHoles: 18 }).ok, "a name that merely contains the scope is another course");
 
 ok(!M.sameCourseName("Brown Deer North", "Brown Deer South") && M.sameCourseName("Brown Deer Park", "Brown Deer Park Golf Course") && M.sameCourseName("The Legends at Merrill Hills", "Legends at Merrill Hills"), "sameCourseName separates facility courses, tolerates suffixes");
+// ---- identification safety rules added from the corpus findings ----
+{ const par = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5];
+  const yB = par.map((p, i) => (p === 3 ? 180 : p === 5 ? 520 : 400) + i), yW = yB.map((y, i) => y - 30 - (i % 4));
+  const cand = { id: "c1", name: "Fox Hollow Golf Club", where: "Hartland, WI", holes: par.map((p, i) => ({ num: i + 1, par: p })), tees: [{ name: "Black", holes: yB.map((y, i) => ({ num: i + 1, yards: y })) }, { name: "White", holes: yW.map((y, i) => ({ num: i + 1, yards: y })) }] };
+  const garbled = par.map(() => 111);
+  const sigDropped = M.sanitizePrinted({ course: "Fox Hollow Golf Club", par, tees: [{ name: "Black", yards: yB }, { name: "?", yards: garbled }] }, 18);
+  ok(M.scoreCandidate(sigDropped, cand).tee === null, "one matching row among several read rows -> no tee named");
+  const sigRows = M.sanitizePrinted({ course: "Fox Hollow Golf Club", par, rows: 2, tees: [{ name: "Black", yards: yB }] }, 18);
+  ok(sigRows.teeRows === 2 && M.scoreCandidate(sigRows, cand).tee === null, "reader reports 2 printed rows but parsed 1 -> no tee named");
+  const sigOne = M.sanitizePrinted({ course: "Fox Hollow Golf Club", par, rows: 1, tees: [{ name: "White", yards: yW }] }, 18);
+  ok(M.scoreCandidate(sigOne, cand).tee === "White", "single printed row -> tee named (golfer still confirms)");
+  ok(M.sanitizePrinted({ course: "X", rows: 99 }, 18).teeRows === undefined, "implausible row count dropped");
+  const fac = { id: "f", name: "Brookside Links", where: "Pewaukee, WI", holes: [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => ["Red", "White", "Blue"].map((nine) => ({ num: n, par: 4, nine }))), tees: [] };
+  const sc = M.scoreCandidate(M.sanitizePrinted({ course: "Brookside Links", city: "Pewaukee, WI" }, 18), fac);
+  ok(sc.confidence <= 0.75 && sc.evidence.some((e) => /nines/.test(e)), `multi-nine facility capped below confident (${sc.confidence})`);
+}
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
