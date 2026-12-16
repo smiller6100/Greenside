@@ -17,6 +17,8 @@ import { normEnv, can } from "./org";
 import { computeField, groupKey } from "../src/lib/paceField";
 import { tvPayload, normPaceSettings } from "../src/lib/pace";
 import { buildPaceReport } from "../src/lib/paceReport";
+import { validateCard, geometryVsCard } from "../src/lib/courseQA";
+import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 
@@ -891,7 +893,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
       const catHoles = Array.isArray(cfg.catalogHoles) && cfg.catalogHoles.length ? cfg.catalogHoles : cfg.course;
       const catTees = Array.isArray(cfg.catalogTees) && cfg.catalogTees.length ? cfg.catalogTees : (cfg.tees || null);
       await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null }) });
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round" }) });
     } catch { /* non-fatal */ }
   }
   // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never
@@ -1068,6 +1070,47 @@ export default {
       return Response.json({ courses: merged.slice(0, nN) });
     }
 
+    // ---- P3: identify a course from a scanned scorecard's printed text ----
+    // Matches the scan's signature (name / town / par row / per-tee yardage rows / rating-slope) against the
+    // SAVED catalog only — no provider API call, no new cost. Returns ranked candidates with confidence and a
+    // decision (confident / ambiguous / none). The client always asks the golfer to confirm.
+    if (path === "/api/courses/identify" && request.method === "POST") {
+      if ((await rateLimited(env, [{ key: "ident:ip:" + clientIp(request), windowMs: 600000, max: 120 }], { required: false })).limited) return Response.json({ error: "rate-limited" }, { status: 429 });
+      const b = await request.json<any>().catch(() => null);
+      const holes = Number(b?.holes) === 9 ? 9 : 18;
+      const sig = sanitizePrinted(b?.signature || b, holes);
+      if (!sig) return Response.json({ status: "none", candidates: [] });
+      const tokens = candidateTokens(sig);
+      let cands: any[] = [];
+      try { cands = (((await (await catalog(env).fetch("https://do/candidates", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tokens }) })).json()) as any).courses) || []; } catch { /* */ }
+      const d = decide(rankCandidates(sig, cands));
+      return Response.json({ status: d.status, candidates: d.candidates, signature: sig });
+    }
+
+    // ---- P3: safe catalog contribution from a confirmed printed scorecard ----
+    // Structural QA must pass (no error-severity issue); a new course is saved UNVERIFIED with provenance, an
+    // existing course is never overwritten (the card becomes a reviewable candidate). Test-env callers never
+    // write to the shared catalog.
+    if (path === "/api/courses/contribute" && request.method === "POST") {
+      if ((await rateLimited(env, [{ key: "contrib:ip:" + clientIp(request), windowMs: 3600000, max: 20 }], { required: true })).limited) return Response.json({ ok: false, error: "rate-limited" }, { status: 429 });
+      const b = await request.json<any>().catch(() => null);
+      if (!b || !b.course || b.confirmed !== true) return Response.json({ ok: false, error: "confirmation-required" }, { status: 400 });
+      if (normEnv(b.env) === "test") return Response.json({ ok: false, error: "test-env" }, { status: 403 });
+      const c = b.course;
+      const name = String(c.name || "").trim();
+      const holesIn = Array.isArray(c.holes) ? c.holes.slice(0, 36) : [];
+      const clean = (h: any) => ({ num: Number(h.num), par: Number.isInteger(h.par) ? h.par : null, si: Number.isInteger(h.si) ? h.si : null, yards: Number.isInteger(h.yards) && h.yards > 0 ? h.yards : null });
+      const course = { name: name.slice(0, 120), where: String(c.where || "").slice(0, 80), holes: holesIn.map(clean),
+        tees: (Array.isArray(c.tees) ? c.tees.slice(0, 8) : []).map((t: any) => ({ name: String(t.name || "").slice(0, 30), rating: Number.isFinite(t.rating) ? t.rating : null, slope: Number.isInteger(t.slope) ? t.slope : null, holes: (Array.isArray(t.holes) ? t.holes.slice(0, 36) : []).map(clean) })).filter((t: any) => t.name && t.holes.length),
+        defaultTee: c.defaultTee ? String(c.defaultTee).slice(0, 30) : null };
+      if (name.length < 3 || !course.holes.length) return Response.json({ ok: false, error: "bad-course" }, { status: 400 });
+      const qa = validateCard(course);
+      if (!qa.ok) return Response.json({ ok: false, error: "qa-failed", issues: qa.issues.filter((i) => i.severity === "error") }, { status: 422 });
+      const acct = await accountAuth(env, request);
+      const r: any = await (await catalog(env).fetch("https://do/contribute", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ course, provenance: { source: "scan-user", acct: acct ? acct.id : null } }) })).json();
+      return Response.json({ ...r, warnings: qa.issues.filter((i) => i.severity === "warn") });
+    }
+
     // ---- Course detail ----
     const cm = path.match(/^\/api\/courses\/([A-Za-z0-9_-]+)$/);
     if (cm && request.method === "GET") {
@@ -1091,7 +1134,7 @@ export default {
               // Bank it into the catalog so it's served from there forever after — no more API calls.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1132,7 +1175,7 @@ export default {
               // for this course, for anyone. This is what keeps the daily API quota from blocking people.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1388,10 +1431,13 @@ export default {
           `{"course":"<course name or empty>","players":[{"name":"<player name>","scores":[${holes} numbers]}]}. ` +
           `Each player is one row; "scores" are that player's gross strokes for holes 1 to ${holes} in order. ` +
           `Read left to right, ${holes === 18 ? "front nine then back nine" : "holes 1 to 9"}. Ignore OUT, IN, TOTAL, HANDICAP/NET and PAR rows — give only the real per-hole strokes. ` +
-          `If a handwritten digit is unreadable or blank, use 0 for that hole (do NOT guess). Return every player row you can see. Return only the JSON.`;
+          `If a handwritten digit is unreadable or blank, use 0 for that hole (do NOT guess). Return every player row you can see. ` +
+          `ALSO, only from PRINTED text on the card (never handwriting), fill "printed": {"course":"<printed course name>","city":"<printed town/city or empty>","par":[${holes} numbers],"handicap":[${holes} numbers],"tees":[{"name":"<tee colour/name>","yards":[${holes} numbers],"rating":<number or 0>,"slope":<number or 0>}]} — one tee entry per printed yardage row. Use 0 for anything not printed or unreadable. Return only the JSON.`;
         const schema = { type: "object", properties: {
           course: { type: "string" },
           players: { type: "array", items: { type: "object", properties: { name: { type: "string" }, scores: { type: "array", items: { type: "number" } } }, required: ["name", "scores"] } },
+          printed: { type: "object", properties: { course: { type: "string" }, city: { type: "string" }, par: { type: "array", items: { type: "number" } }, handicap: { type: "array", items: { type: "number" } },
+            tees: { type: "array", items: { type: "object", properties: { name: { type: "string" }, yards: { type: "array", items: { type: "number" } }, rating: { type: "number" }, slope: { type: "number" } } } } } },
         }, required: ["players"] };
         const asText = (resp: any) => (typeof resp === "string" ? resp : resp ? JSON.stringify(resp) : "");
         const runScout = async () => asText((await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUrl } }] }], max_tokens: 2400, temperature: 0.1, guided_json: schema }) as any)?.response);
@@ -1406,7 +1452,9 @@ export default {
           })).filter((p: any) => p.scores.length);
           if (!players.length) return null;
           const cells = players.reduce((s: number, p: any) => s + p.scores.filter((v: number) => v > 0).length, 0);
-          return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players } };
+          // P3 — printed course metadata (course identification evidence), sanitized; never part of the score.
+          const printed = sanitizePrinted(parsed?.printed ? { ...parsed.printed, course: parsed.printed.course || parsed?.course } : null, holes);
+          return { score: cells, payload: { course: String(parsed?.course || "").slice(0, 120), holes, players, ...(printed ? { printed } : {}) } };
         };
         let best: any = null;
         const target = holes * 0.8;
@@ -1465,6 +1513,33 @@ export default {
       }
       if (path === "/api/admin/courses" && request.method === "GET") {
         const r = await catalog(env).fetch("https://do/list");
+        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+      }
+      // P3 — course QA (course-management tooling, never the golfer's playing UI): structural card QA +
+      // card-vs-map per hole for a tee, from the STORED catalog record and the SAVED hole map (live OSM only
+      // when ?live=1). Read-only: it never changes the card, the map or any played snapshot.
+      if (path === "/api/admin/courses/qa" && request.method === "GET") {
+        const id = url.searchParams.get("id") || "";
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        const card = { holes: rec.holes || [], tees: rec.tees || [], defaultTee: rec.defaultTee };
+        const report = validateCard(card);
+        let map: any = null, mapSource = "none";
+        if (rec.lat != null && rec.lng != null) {
+          const ck = `${Number(rec.lat).toFixed(4)},${Number(rec.lng).toFixed(4)}`;
+          try { const sm: any = await (await catalog(env).fetch(`https://do/getmap?key=${encodeURIComponent(ck)}`)).json(); if (sm && sm.found && sm.map) { map = sm.map; mapSource = `saved (${sm.provenance || "osm"}${sm.verified ? ", verified" : ""}, v${sm.version || 1})`; } } catch { /* */ }
+          if (!map && url.searchParams.get("live") === "1") { try { map = await (await holeMapFor(Number(rec.lat), Number(rec.lng), (rec.holes || []).length)).json(); mapSource = "live OSM"; } catch { /* */ } }
+        }
+        const teeNames = (rec.tees || []).map((t: any) => t.name);
+        const tee = url.searchParams.get("tee") || rec.defaultTee || teeNames[0] || null;
+        const geo = map && map.available !== false ? geometryVsCard(card, map, { tee, courseLat: rec.lat, courseLng: rec.lng }) : null;
+        return Response.json({ ok: true, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+          candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
+          card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
+      }
+      if (path === "/api/admin/courses/verify" && request.method === "POST") {
+        const body = await request.text();
+        const r = await catalog(env).fetch("https://do/setverified", { method: "POST", headers: { "content-type": "application/json" }, body });
         return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/delete" && request.method === "POST") {

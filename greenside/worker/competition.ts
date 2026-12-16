@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { validateCard } from "../src/lib/courseQA";
 
 // Shared competition primitives — the identity/authorization rules and the immutable course-snapshot
 // helpers that CupEvent already relied on, lifted out verbatim so they can be unit-tested directly
@@ -60,6 +61,14 @@ export type CourseSnapshot = {
   lng?: number | null;
   holes: { num: number; par: number; si: number; yards?: number }[];
   teeName?: string | null;          // the tee set the card yardage belongs to (when the picker chose one)
+  // P3 — explicit commissioner selection (all optional + additive; older snapshots simply lack them).
+  layout?: "18" | "front9" | "back9" | "9" | "nines" | null;   // which part of the course was chosen
+  nines?: string[] | null;          // multi-nine course: the nines, in play order
+  rating?: number | null;           // course rating of the chosen tee for THIS layout (null when not rated for it)
+  slope?: number | null;
+  teeTotal?: number | null;         // total scorecard yardage of the chosen tee for this layout
+  catalogVersion?: string | null;   // catalog record version at pick time
+  qa?: { ok: boolean; errors: string[]; warnings: number; geometry?: string | null } | null; // validation at pick time
   addedAt: number;
 };
 
@@ -67,7 +76,7 @@ export const holesSig = (holes: any[]): string =>
   (holes || []).map((h) => `${h.num}:${h.par}:${h.si}:${h.yards ?? ""}`).join("|");
 
 export function snapshotToLegacy(s: CourseSnapshot) {
-  return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes, teeName: s.teeName ?? null };
+  return { name: s.name, where: s.where || "", lat: s.lat ?? null, lng: s.lng ?? null, holes: s.holes, teeName: s.teeName ?? null, layout: s.layout ?? null, rating: s.rating ?? null, slope: s.slope ?? null };
 }
 
 export function newCourseId(courses: Record<string, CourseSnapshot> | undefined): string {
@@ -76,17 +85,42 @@ export function newCourseId(courses: Record<string, CourseSnapshot> | undefined)
   return id;
 }
 
+// P3 — server-side gate for a NEW snapshot: the card must pass structural QA (hole identity, par, stroke
+// index, tee yardage, rating/slope ranges). Error-severity issues reject the course; warnings are recorded.
+export function snapshotInputProblems(c: any): string[] {
+  if (!c || !Array.isArray(c.holes) || !c.holes.length) return ["no holes"];
+  if (c.holes.length > 36) return ["too many holes"];
+  const holes = c.holes.map((h: any) => ({ num: Number(h.num), par: h.par, si: h.si }));
+  const rep = validateCard({ holes, tees: [{ name: String(c.teeName || "Card"), rating: c.rating ?? null, slope: c.slope ?? null, holes: c.holes.map((h: any) => ({ num: Number(h.num), yards: h.yards })) }] });
+  // Hole numbers of a carved-out back nine (10..18) are legitimate identities — only uniqueness matters there.
+  return rep.issues.filter((i) => i.severity === "error" && !(i.code === "hole-numbering" && c.layout === "back9")).map((i) => i.msg);
+}
+
 // Build (or reuse) an immutable snapshot for a course. Never deduped by name or coordinates alone —
 // only an exact scorecard match (with the same catalog id when one is present) reuses an entry.
 export function makeSnapshot(courses: Record<string, CourseSnapshot> | undefined, c: any): CourseSnapshot {
   const holes = (c.holes || []).map((h: any) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards }));
   const sig = holesSig(holes);
   const cat = c.catalogCourseId != null ? String(c.catalogCourseId) : null;
+  const teeName = c.teeName ? String(c.teeName).slice(0, 40) : null;
+  const layout = ["18", "front9", "back9", "9", "nines"].includes(c.layout) ? c.layout : null;
+  const rating = Number.isFinite(Number(c.rating)) && c.rating != null && Number(c.rating) >= 25 && Number(c.rating) <= 82 ? Math.round(Number(c.rating) * 10) / 10 : null;
+  const slope = Number.isInteger(Number(c.slope)) && c.slope != null && Number(c.slope) >= 55 && Number(c.slope) <= 155 ? Number(c.slope) : null;
   for (const k in (courses || {})) {
     const e = courses![k];
-    if (cat && e.catalogCourseId === cat && holesSig(e.holes) === sig) return e;
-    if (!cat && !e.catalogCourseId && holesSig(e.holes) === sig && e.name === c.name) return e;
+    // Reuse only an IDENTICAL selection (same catalog course, card, tee, layout and rating/slope) — an existing
+    // snapshot is immutable, so a different tee or layout always gets its own entry.
+    const sameSel = (e.teeName ?? null) === teeName && (e.layout ?? null) === layout && (e.rating ?? null) === rating && (e.slope ?? null) === slope;
+    if (cat && e.catalogCourseId === cat && holesSig(e.holes) === sig && sameSel) return e;
+    if (!cat && !e.catalogCourseId && holesSig(e.holes) === sig && e.name === c.name && sameSel) return e;
   }
+  const qa = c.qa && typeof c.qa === "object" ? {
+    ok: !!c.qa.ok,
+    errors: (Array.isArray(c.qa.errors) ? c.qa.errors : []).slice(0, 8).map((x: any) => String(x).slice(0, 160)),
+    warnings: Math.max(0, Math.min(99, Number(c.qa.warnings) || 0)),
+    geometry: c.qa.geometry ? String(c.qa.geometry).slice(0, 200) : null,
+  } : null;
+  const teeTotal = holes.every((h: any) => Number(h.yards) > 0) ? holes.reduce((s: number, h: any) => s + Number(h.yards), 0) : null;
   return {
     id: newCourseId(courses),
     catalogCourseId: cat,
@@ -95,7 +129,11 @@ export function makeSnapshot(courses: Record<string, CourseSnapshot> | undefined
     lat: c.lat ?? null,
     lng: c.lng ?? null,
     holes,
-    teeName: c.teeName ? String(c.teeName).slice(0, 40) : null,
+    teeName,
+    layout, nines: Array.isArray(c.nines) ? c.nines.slice(0, 4).map((x: any) => String(x).slice(0, 30)) : null,
+    rating, slope, teeTotal,
+    catalogVersion: c.catalogVersion != null ? String(c.catalogVersion).slice(0, 20) : null,
+    qa,
     addedAt: Date.now(),
   };
 }

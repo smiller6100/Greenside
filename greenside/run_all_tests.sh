@@ -99,6 +99,8 @@ run "package B3 preferences"       "node" worker/b3_prefs_test.mjs
 run "unit display propagation"      "node" worker/unit_display_test.mjs
 run "shared hole logic + eligibility" "node" worker/format_parity_test.mjs
 run "shared hole adapters (pure rules)" "node" worker/hole_adapter_test.mjs
+run "P3 course intel (pure rules)"   "node" worker/p3_course_intel_test.mjs
+run "P3 catalog routes (worker+DOs)" "node" worker/p3_catalog_routes_test.mjs
 run "hole-experience pref integrity" "node" worker/hole_experience_prefs_test.mjs
 run "useGps lifecycle"              "node" worker/gps_lifecycle_test.mjs
 run "shot tracking (shared)"          "node" worker/shot_tracking_test.mjs

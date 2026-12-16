@@ -19,7 +19,7 @@
 // revokes every link/QR already sent. Existing roster members are unaffected (they reclaim via "claim").
 import {
   isCommissioner, resolveActor, canScoreMatch, shouldIssueToken, mintToken,
-  holesSig, snapshotToLegacy, newCourseId, makeSnapshot,
+  holesSig, snapshotToLegacy, newCourseId, makeSnapshot, snapshotInputProblems,
   type CourseSnapshot,
 } from "./competition";
 
@@ -367,6 +367,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         const c = data.course;
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
+        if (snapshotInputProblems(c).length) return; // P3 — structural card QA gate (par / SI / hole identity)
         const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }

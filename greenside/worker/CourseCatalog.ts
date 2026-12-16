@@ -35,6 +35,15 @@ export class CourseCatalog implements DurableObject {
       // migrations for older tables — ignore if the column already exists
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN tees TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN default_tee TEXT"); } catch {}
+      // P3 — course-data provenance (in-DO addColumnIfMissing DDL; no Wrangler migration). `provenance` is
+      // where the card came from (round / provider / scan-user / admin), `verified` is a separate VALIDATION
+      // state that makes the row write-protected, `version` bumps on every content change, and `candidates`
+      // holds bounded, provenance-tagged contributions that disagreed with the stored card (never applied
+      // automatically — reviewed in course QA).
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN provenance TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
       // Lightweight usage counters: one row per (UTC day, event type).
       this.ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS metrics (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (day, type))`
@@ -61,6 +70,16 @@ export class CourseCatalog implements DurableObject {
         `CREATE TABLE IF NOT EXISTS linkcodes (code TEXT PRIMARY KEY, account TEXT, secret TEXT, expires INTEGER)`
       );
     });
+  }
+
+  // Append a provenance-tagged contribution to a course's bounded candidate list (newest last, max 10).
+  addCandidate(id: string, cand: any) {
+    const sql = this.ctx.storage.sql;
+    const r: any = sql.exec("SELECT candidates FROM courses WHERE id = ?", id).toArray()[0];
+    if (!r) return;
+    let list: any[] = []; try { list = r.candidates ? JSON.parse(r.candidates) : []; } catch { list = []; }
+    list.push(cand);
+    sql.exec("UPDATE courses SET candidates=? WHERE id=?", JSON.stringify(list.slice(-10)), id);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -283,7 +302,58 @@ export class CourseCatalog implements DurableObject {
       const r: any = rows[0];
       sql.exec("UPDATE courses SET plays = plays + 1 WHERE id = ?", id);
       let tees = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch {}
-      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: JSON.parse(r.holes), tees, defaultTee: r.default_tee || null });
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: JSON.parse(r.holes), tees, defaultTee: r.default_tee || null, provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1 });
+    }
+
+    // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
+    if (url.pathname.endsWith("/getraw")) {
+      const id = url.searchParams.get("id") || "";
+      const r: any = sql.exec("SELECT * FROM courses WHERE id = ?", id).toArray()[0];
+      if (!r) return Response.json({ found: false }, { status: 404 });
+      const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+      return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
+        provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays });
+    }
+
+    // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
+    // bounded. Scoring happens in the worker (src/lib/courseIdentify.ts), not here.
+    if (url.pathname.endsWith("/candidates") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const toks: string[] = (Array.isArray(b?.tokens) ? b.tokens : []).map((t: any) => String(t).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((t: string) => t.length >= 3).slice(0, 6);
+      if (!toks.length) return Response.json({ courses: [] });
+      const where = toks.map((_, i) => `lower(name) LIKE ?${i + 1} OR lower(where_txt) LIKE ?${i + 1}`).join(" OR ");
+      const rows = sql.exec(`SELECT id,name,where_txt,holes,tees,verified FROM courses WHERE ${where} ORDER BY plays DESC LIMIT 60`, ...toks.map((t) => `%${t}%`)).toArray() as any[];
+      const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+      return Response.json({ courses: rows.map((r) => ({ id: r.id, name: r.name, where: r.where_txt, holes: pj(r.holes, []), tees: pj(r.tees, null), verified: !!Number(r.verified) })) });
+    }
+
+    // P3 — safe catalog contribution (user-confirmed, provenance-tagged). A NEW course is inserted as an
+    // unverified "scan-user" card; an EXISTING course is never overwritten — the contribution is appended to
+    // its bounded candidate list for course-QA review.
+    if (url.pathname.endsWith("/contribute") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const c = b?.course;
+      if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false, error: "bad-course" });
+      const prov = { source: String(b.provenance?.source || "scan-user").slice(0, 20), acct: b.provenance?.acct ? String(b.provenance.acct).slice(0, 60) : null, at: Date.now() };
+      const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const ex: any = sql.exec("SELECT id, candidates FROM courses WHERE key = ?", key).toArray()[0];
+      const card = { holes: c.holes, tees: Array.isArray(c.tees) && c.tees.length ? c.tees : null, defaultTee: c.defaultTee || null };
+      if (ex) {
+        this.addCandidate(ex.id, { ...card, provenance: prov });
+        return Response.json({ ok: true, id: ex.id, status: "candidate" });
+      }
+      const id = "c_" + crypto.randomUUID().slice(0, 8);
+      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
+        id, key, String(c.name).slice(0, 120), String(c.where || "").slice(0, 80), c.lat ?? null, c.lng ?? null, JSON.stringify(c.holes), card.tees ? JSON.stringify(card.tees) : null, card.defaultTee, Date.now(), prov.source);
+      return Response.json({ ok: true, id, status: "created" });
+    }
+
+    // P3 — admin verification toggle (course QA). Verified rows are write-protected from every automatic path.
+    if (url.pathname.endsWith("/setverified") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      if (!b?.id) return Response.json({ ok: false });
+      sql.exec("UPDATE courses SET verified=? WHERE id=?", b.verified ? 1 : 0, String(b.id));
+      return Response.json({ ok: true, verified: !!b.verified });
     }
 
     if (url.pathname.endsWith("/upsert") && request.method === "POST") {
@@ -293,9 +363,23 @@ export class CourseCatalog implements DurableObject {
       const holes = JSON.stringify(c.holes);
       const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
       const defTee = c.defaultTee || null;
-      const existing = sql.exec("SELECT id, holes, tees FROM courses WHERE key = ?", key).toArray();
+      const existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE key = ?", key).toArray();
+      const source = String(c.source || "").slice(0, 20) || null;
       if (existing.length) {
         const ex: any = existing[0];
+        const sameCard = (a: any, b: any) => {
+          const sig = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}${h.num}:${h.par}:${h.si}:${Number(h.yards) || 0}`).join("|");
+          const tsig = (ts: any[]) => (ts || []).map((t: any) => `${t.name}=${sig(t.holes)}`).sort().join("/");
+          return tsig(a) === tsig(b);
+        };
+        let exTees: any = null; try { exTees = ex.tees ? JSON.parse(ex.tees) : null; } catch { /* */ }
+        // P3 — a VERIFIED card is never overwritten automatically: a differing incoming card becomes a
+        // reviewable candidate instead.
+        if (Number(ex.verified)) {
+          if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() } });
+          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
+          return Response.json({ id: ex.id, kept: true, verified: true });
+        }
         const yardSum = (hsJson: string, tsJson: string) => {
           let s = 0;
           try { for (const h of JSON.parse(hsJson || "[]")) s += Number(h.yards) || 0; } catch {}
@@ -310,12 +394,21 @@ export class CourseCatalog implements DurableObject {
           sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=? WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, ex.id);
           return Response.json({ id: ex.id, kept: true });
         }
-        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=?,holes=?,tees=?,default_tee=? WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, ex.id);
+        // P3 / Hole 8 root cause — a ROUND re-saving its course must not rewrite the shared card. Before this,
+        // every new everyday round replaced the catalog's top-level `holes` AND `default_tee` with that golfer's
+        // selected tee, so the next reader (e.g. the Cup picker) inherited a forward tee. A round now only
+        // fills a course that has no yardage yet; a differing card from a round becomes a reviewable candidate.
+        if (source === "round" && exYards > 0) {
+          if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: "round", at: Date.now() } });
+          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
+          return Response.json({ id: ex.id, kept: true });
+        }
+        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
         return Response.json({ id: ex.id });
       }
       const id = "c_" + crypto.randomUUID().slice(0, 8);
-      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created) VALUES (?,?,?,?,?,?,?,?,?,0,?)",
-        id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now());
+      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
+        id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now(), source);
       return Response.json({ id });
     }
 

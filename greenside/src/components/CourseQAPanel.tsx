@@ -1,0 +1,84 @@
+import { useEffect, useState } from "react";
+import { AlertTriangle, Check, RefreshCw, ShieldCheck } from "lucide-react";
+
+// P3 — course QA (course-management tooling, admin only; never shown in the golfer's playing UI). Reads the
+// STORED catalog record + the SAVED hole map through /api/admin/courses/qa and shows: provenance / verified
+// state, structural card checks (par, stroke index, 9/18/27 composition, tee yardage order, scaled rows,
+// rating/slope), and the per-hole card-vs-map comparison for a chosen tee with likely causes. Read-only apart
+// from the explicit "Mark verified" toggle; it never edits the card, the map or any played snapshot.
+export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: string }) {
+  const [tee, setTee] = useState<string>("");
+  const [live, setLive] = useState(false);
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = async (t = tee, lv = live) => {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch(`/api/admin/courses/qa?id=${encodeURIComponent(id)}${t ? `&tee=${encodeURIComponent(t)}` : ""}${lv ? "&live=1" : ""}`, { headers: { "x-admin-key": adminKey } });
+      const j: any = await r.json();
+      if (!j.ok) { setErr(j.error === "not-found" ? "Course not found." : "QA failed."); setD(null); } else { setD(j); if (!t && j.geometry?.tee) setTee(j.geometry.tee); }
+    } catch { setErr("Couldn't run the course check."); } finally { setBusy(false); }
+  };
+  useEffect(() => { load("", false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
+  const setVerified = async (v: boolean) => {
+    await fetch("/api/admin/courses/verify", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify({ id, verified: v }) }).catch(() => {});
+    load();
+  };
+  if (busy && !d) return <div className="cqa"><span className="spin xs" /> Checking course data…</div>;
+  if (err) return <div className="cqa"><span className="cqa-err">{err}</span></div>;
+  if (!d) return null;
+  const sev = (s: string) => (s === "error" ? "cqa-err" : s === "warn" ? "cqa-warn" : "cqa-info");
+  const geo = d.geometry;
+  return (
+    <div className="cqa" data-testid="course-qa">
+      <div className="cqa-meta">
+        <span>{d.course.holes} holes · tees: {d.course.tees.join(", ") || "none"} · default {d.course.defaultTee || "—"}</span>
+        <span>Source: {d.course.provenance || "unrecorded"} · v{d.course.version} · {d.course.verified ? <b className="cqa-ok"><ShieldCheck size={12} /> verified (write-protected)</b> : "unverified"}</span>
+        <span>Map: {d.map.source}{d.map.holes ? ` · ${d.map.holes} holes` : ""}{d.map.courses != null ? ` · ${d.map.courses} course boundar${d.map.courses === 1 ? "y" : "ies"}` : ""}</span>
+      </div>
+      <div className="cqa-h">Card checks {d.card.ok ? <span className="cqa-ok"><Check size={12} /> no errors</span> : <span className="cqa-err"><AlertTriangle size={12} /> errors</span>}</div>
+      {d.card.issues.length === 0 && <div className="cqa-row cqa-info">Par {d.card.parTotal ?? "?"} · {d.card.composition} holes · all structural checks pass.</div>}
+      {d.card.issues.map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}</div>)}
+      {d.course.tees.length > 0 && (
+        <div className="cqa-tees">
+          <span>Compare map with</span>
+          {d.course.tees.map((t: string) => <button key={t} className={geo?.tee === t ? "on" : ""} onClick={() => { setTee(t); load(t); }}>{t}</button>)}
+          <label><input type="checkbox" checked={live} onChange={(e) => { setLive(e.target.checked); load(tee, e.target.checked); }} /> live OSM if no saved map</label>
+          <button className="cqa-re" onClick={() => load()} aria-label="Re-run"><RefreshCw size={13} /></button>
+        </div>
+      )}
+      {!geo && <div className="cqa-row cqa-info">No hole map to compare (no saved map{d.course.lat == null ? " and no course location" : ""}).</div>}
+      {geo && (
+        <>
+          <div className="cqa-h">Card vs map · {geo.tee || "card"} tee</div>
+          <div className="cqa-row">{geo.summary}</div>
+          {geo.facility.map((f: any) => <div key={f.code} className={`cqa-row ${sev(f.severity)}`}>{f.msg}</div>)}
+          <table className="cqa-tbl">
+            <thead><tr><th>Hole</th><th>Par</th><th>Card</th><th>Map</th><th>Δ</th><th>Likely cause</th></tr></thead>
+            <tbody>
+              {geo.holes.map((h: any) => (
+                <tr key={h.num} className={h.status === "flag" ? "flag" : ""}>
+                  <td>{h.num}</td><td>{h.par ?? "—"}</td><td>{h.cardYds ?? "—"}</td><td>{h.mapYds != null ? `≈${h.mapYds}` : "—"}</td>
+                  <td>{h.delta != null ? (h.delta > 0 ? "+" : "") + h.delta : "—"}</td>
+                  <td>{h.status === "ok" ? (h.matchedTee && h.matchedTee !== geo.tee ? `ok (also ≈ ${h.matchedTee})` : "ok") : h.status === "nomap" ? "not mapped" : h.status === "nocard" ? "no card yardage" : h.causes.join(" ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {d.candidates.length > 0 && (
+        <>
+          <div className="cqa-h">Pending contributions ({d.candidates.length})</div>
+          {d.candidates.map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">{c.provenance?.source || "unknown"} · {c.holes} holes · tees {c.tees.join(", ") || "—"}{c.provenance?.at ? ` · ${new Date(c.provenance.at).toLocaleDateString()}` : ""} — not applied</div>)}
+        </>
+      )}
+      <div className="cqa-acts">
+        {d.course.verified
+          ? <button className="ghostbtn sm" onClick={() => setVerified(false)}>Remove verified</button>
+          : <button className="ghostbtn sm" disabled={!d.card.ok} onClick={() => setVerified(true)}>Mark card verified</button>}
+      </div>
+    </div>
+  );
+}

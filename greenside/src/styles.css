@@ -3917,3 +3917,38 @@ div.cx-match { cursor: default; }
 }
 @media (min-width: 760px) { .tn-lb-row { grid-template-columns: 52px minmax(0, 1fr) 72px 56px 72px; padding: 6px 14px; } }
 /* end C tournaments */
+/* P3 — course picker: per-tee facts + data checks (shared sheet; Cup commissioner + import) */
+.cp-tees button .cp-tee-meta { font-weight: 500; }
+.cp-qa { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 12.5px; line-height: 1.4; color: var(--mut); background: var(--card); }
+.cp-qa.err { background:#fdecea; color:#b4432e; border-color:#f3c6bf; }
+.cp-qa.warn { background:#fdf1e7; color:#8a4b2b; border-color:#f0cba8; }
+.cp-qa-h { font-weight: 600; color: var(--pine); }
+.cp-qa.warn .cp-qa-h { color: inherit; }
+.cp-qa-row { display: block; }
+.csc-info { flex-wrap: wrap; }
+/* P3 — scorecard course identification (import) */
+.imp-ident { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-bottom: 10px; }
+.imp-ident-h { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--pine); }
+.imp-ident-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; font: inherit; text-align: left; color: var(--ink); cursor: pointer; }
+.imp-ident-nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.imp-ident-nm b { font-size: 14px; }
+.imp-ident-nm em, .imp-ident-nm small { font-style: normal; font-size: 12px; color: var(--mut); line-height: 1.35; }
+.imp-ident-conf { font-size: 12px; font-weight: 700; color: var(--pine); }
+.imp-ident-add { min-height: 42px; border: 1px dashed var(--pine); border-radius: 10px; background: transparent; font: inherit; font-weight: 600; color: var(--pine); cursor: pointer; }
+.imp-ident-msg { font-size: 12.5px; color: var(--pine); }
+.imp-ident-msg.err { color: #b4432e; }
+.imp-ident-note { font-size: 12px; color: var(--mut); }
+/* P3 — course QA panel (admin course management) */
+.adminrow:has(.cqa) { flex-wrap: wrap; }
+.cqa { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink); line-height: 1.4; }
+.cqa-meta { display: flex; flex-direction: column; gap: 2px; color: var(--mut); }
+.cqa-h { margin-top: 6px; font-weight: 700; color: var(--pine); display: flex; gap: 8px; align-items: center; }
+.cqa-row { padding: 2px 0; }
+.cqa-err { color: #b4432e; } .cqa-warn { color: #8a4b2b; } .cqa-info { color: var(--mut); } .cqa-ok { color: var(--pine); display: inline-flex; gap: 3px; align-items: center; }
+.cqa-tees { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; color: var(--mut); }
+.cqa-tees button { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; color: var(--pine); cursor: pointer; }
+.cqa-tees button.on { border-color: var(--pine); font-weight: 700; }
+.cqa-tbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 12px; }
+.cqa-tbl th, .cqa-tbl td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.cqa-tbl tr.flag td { background: #fdf1e7; color: #8a4b2b; }
+.cqa-acts { margin-top: 8px; }

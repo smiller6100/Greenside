@@ -148,3 +148,35 @@ export function manualRoundTemplate(holes: number, playerNames: string[]): Revie
     anyUncertain: false,
   };
 }
+
+// P3 — LATER catalog association: reopen an already-imported round (saved unmatched) in the same review model,
+// keeping each score with its own hole number, so the golfer can attach a confirmed catalog course afterwards.
+// The original import id is kept so the association UPDATES that round instead of duplicating it.
+export function reviewFromRound(r: any): ReviewModel | null {
+  if (!r || !r.imported || !Array.isArray(r.players) || !r.players.length) return null;
+  const nums: number[] = Array.isArray(r.holeNums) && r.holeNums.length ? r.holeNums : (Array.isArray(r.course) ? r.course.map((h: any) => h.num) : []);
+  if (!nums.length) return null;
+  const players: ReviewPlayer[] = r.players.map((p: any) => ({
+    name: String(p.name || ""),
+    cells: nums.map((num) => { const v = (r.scores || {})[p.id]?.[num]; return { hole: num, value: Number.isInteger(v) ? v : null, uncertain: false }; }),
+  }));
+  return { course: String(r.courseName || r.name || ""), holes: nums.length, players, anyUncertain: false };
+}
+
+// P3 — a printed card (read off the scan, confirmed by the golfer) as a catalog contribution payload. Unknown
+// values stay null (never filled in); unnamed yardage rows get neutral "Tee n" labels, longest first.
+export function courseFromSignature(sig: { name?: string | null; where?: string | null; pars?: (number | null)[] | null; si?: (number | null)[] | null; tees?: { name?: string | null; yards: (number | null)[]; rating?: number | null; slope?: number | null }[] | null }, holes: number): any | null {
+  const name = String(sig?.name || "").trim();
+  const pars = sig?.pars || [];
+  if (name.length < 3 || pars.length !== holes || pars.some((p) => p == null)) return null;
+  const si = sig.si && sig.si.length === holes && sig.si.every((v) => v != null) ? sig.si : null;
+  const holeRows = Array.from({ length: holes }, (_, i) => ({ num: i + 1, par: pars[i], si: si ? si[i] : null }));
+  const teesIn = (sig.tees || []).filter((t) => (t.yards || []).filter((y) => y != null).length === holes);
+  const totals = teesIn.map((t) => t.yards.reduce((a: number, y) => a + (y || 0), 0));
+  const order = teesIn.map((_, i) => i).sort((a, b) => totals[b] - totals[a]);
+  const tees = teesIn.map((t, i) => ({
+    name: (t.name || "").trim() || `Tee ${order.indexOf(i) + 1}`, rating: t.rating ?? null, slope: t.slope ?? null,
+    holes: t.yards.map((y, k) => ({ num: k + 1, par: pars[k], si: si ? si[k] : null, yards: y })),
+  }));
+  return { name, where: String(sig.where || "").trim(), holes: holeRows, tees, defaultTee: tees[order[Math.floor(order.length / 2)]]?.name || null };
+}

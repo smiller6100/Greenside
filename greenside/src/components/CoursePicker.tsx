@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Search, X, MapPin, Star, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
+import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
 
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
 //   * everyday play (Home → Start): `variant="inline"` renders the discovery list in place on the setup
@@ -34,6 +35,12 @@ export type CoursePick = {
   layout: "18" | "front9" | "back9" | "9" | "nines";
   nines?: string[];                   // multi-nine course: the nines played, in order
   holes: number;
+  // P3 — carried for competition snapshots (all optional; import ignores what it doesn't need).
+  lat?: number | null;
+  lng?: number | null;
+  teeTotal?: number | null;           // chosen tee's yardage total for this layout (null if any hole unknown)
+  catalogTees?: any[] | null;         // the catalog's raw tee sets (tee recognition from scanned yardage rows)
+  qa?: { ok: boolean; errors: string[]; warnings: number; geometry: string | null } | null;
 };
 export type CourseHit = { id: string; name: string; where: string; lat: number | null; lng: number | null; saved?: boolean; distance?: number };
 // One nine of a multi-nine (27-hole) course, in the raw per-nine shape Home's round setup and catalog save use.
@@ -42,7 +49,7 @@ export type ComposedTee = { name: string; total: number; holes: Hole[]; rating?:
 
 type CourseHole = { num: number; par: number | null; si: number | null; nine?: string | null };
 type TeeInfo = { name: string; rating: number | null; slope: number | null; yardsByNum: Record<number, number | null> };
-type Detail = { id: string; version: string | null; name: string; where: string; holes: CourseHole[]; tees: TeeInfo[]; defaultTee: string; nines: NineRaw[] | null };
+type Detail = { id: string; version: string | null; name: string; where: string; holes: CourseHole[]; tees: TeeInfo[]; defaultTee: string; nines: NineRaw[] | null; lat: number | null; lng: number | null; raw: any; qa: CardReport };
 
 // ---------- shared data helpers ----------
 
@@ -123,6 +130,13 @@ const hitFromSaved = (c: any): CourseHit => ({ id: /::/.test(c.id) ? "" : c.id, 
 type SheetProps = {
   variant?: "sheet";
   open: boolean; onClose: () => void; onPick: (pick: CoursePick) => void; defaultHoles?: number; initialQuery?: string;
+  // P3 — "competition" (Ryder Cup commissioner): requires a complete card (par + stroke index for every hole),
+  // shows the card-vs-map check, and offers no unmatched fallback (a match can't be scored on an unknown card).
+  purpose?: "import" | "competition";
+  // Open straight on a course's confirm step (e.g. a scorecard-identification match), with the recognised
+  // tee/layout preselected. The golfer still confirms.
+  preselect?: { hit: CourseHit; tee?: string | null; layout?: "18" | "front9" | "back9" | "9" | null } | null;
+  title?: string;
 };
 type InlineProps = {
   variant: "inline";
@@ -153,6 +167,9 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   const [searchOpen, setSearchOpen] = useState(false);    // inline: surface favorites/recents/nearby after focus
   const [nearby, setNearby] = useState<CourseHit[]>([]);
   const [nearState, setNearState] = useState<"idle" | "locating" | "ok" | "off">("idle");
+  const [geo, setGeo] = useState<{ map: any } | null>(null);     // competition: the hole map for the card-vs-map check
+  const [geoState, setGeoState] = useState<"idle" | "loading" | "ok" | "none">("idle");
+  const competition = !inline && (props as SheetProps).purpose === "competition";
   const inputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<Element | null>(null);
@@ -163,9 +180,10 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (inline) return;
     if (open) {
       restoreRef.current = document.activeElement;
-      setQ(sheet?.initialQuery || ""); setResults([]); setSearchState("idle"); setDetail(null); setErr(""); setLayout("18"); setNinePick([]);
+      setQ(sheet?.initialQuery || ""); setResults([]); setSearchState("idle"); setDetail(null); setErr(""); setLayout("18"); setNinePick([]); setGeo(null); setGeoState("idle");
       searchSeq.current++; detailSeq.current++;
-      setTimeout(() => inputRef.current?.focus(), 60);
+      if (sheet?.preselect?.hit) { const ps = sheet.preselect; choose(ps.hit, { tee: ps.tee || null, layout: ps.layout || null }); }
+      else setTimeout(() => inputRef.current?.focus(), 60);
     } else if (restoreRef.current instanceof HTMLElement) {
       restoreRef.current.focus();
     }
@@ -222,7 +240,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     } catch { setNearby([]); setNearState("off"); }
   }
 
-  async function choose(hit: CourseHit) {
+  async function choose(hit: CourseHit, pre?: { tee: string | null; layout: string | null }) {
     const seq = ++detailSeq.current;        // invalidate any in-flight detail/search
     searchSeq.current++;
     setLoadingDetail(true); setErr("");
@@ -267,16 +285,66 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         return { name: String(t.name), rating: t.rating ?? null, slope: t.slope ?? null, yardsByNum };
       });
       const pick = nines ? (nines.length >= 2 ? [0, 1] : nines.map((_, i) => i)) : [];
-      const defaultTee = nines ? composeNineTees(nines, pick).teeName : String(data.defaultTee || tees[0]?.name || "");
-      setDetail({ id: String(data.id || hit.id), version: data.version != null ? String(data.version) : (data.rev != null ? String(data.rev) : null), name: String(data.name || hit.name), where: String(data.where || hit.where || ""), holes, tees, defaultTee, nines });
+      const catDefault = nines ? composeNineTees(nines, pick).teeName : String(data.defaultTee || tees[0]?.name || "");
+      const defaultTee = pre?.tee && tees.some((t) => t.name === pre.tee) ? pre.tee : catDefault;
+      const lat = Number.isFinite(Number(data.lat ?? hit.lat)) && (data.lat ?? hit.lat) != null ? Number(data.lat ?? hit.lat) : null;
+      const lng = Number.isFinite(Number(data.lng ?? hit.lng)) && (data.lng ?? hit.lng) != null ? Number(data.lng ?? hit.lng) : null;
+      const qa = validateCard({ holes: data.holes || [], tees: data.tees || [], defaultTee: data.defaultTee || null });
+      setDetail({ id: String(data.id || hit.id), version: data.version != null ? String(data.version) : (data.rev != null ? String(data.rev) : null), name: String(data.name || hit.name), where: String(data.where || hit.where || ""), holes, tees, defaultTee, nines, lat, lng, raw: data, qa });
       setNinePick(pick);
       setTee(defaultTee);
-      setLayout(holes.length === 9 ? "9" : "18");
+      setLayout(holes.length === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : "18");
+      // Competition: load the hole map (same GET the hole view uses — saved map first) for the card-vs-map check.
+      setGeo(null); setGeoState("idle");
+      if (!inline && (props as SheetProps).purpose === "competition" && lat != null && lng != null && !nines) {
+        setGeoState("loading");
+        const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 15000);
+        fetch(`/api/holemap?lat=${lat}&lng=${lng}&holes=${holes.length}`, { signal: ctrl.signal }).then((r) => r.json()).then((m: any) => {
+          if (seq !== detailSeq.current) return;
+          if (m && m.available && Array.isArray(m.holes) && m.holes.length) { setGeo({ map: m }); setGeoState("ok"); } else setGeoState("none");
+        }).catch(() => { if (seq === detailSeq.current) setGeoState("none"); }).finally(() => clearTimeout(tm));
+      }
     } catch { if (seq === detailSeq.current) setErr(inline ? "Couldn't load that course. Try another or scan it." : "Couldn't load that course. Try again, or enter it manually below."); }
     finally { if (seq === detailSeq.current) setLoadingDetail(false); }
   }
 
   const validPar = (p: any) => (Number.isInteger(p) && p >= 1 && p <= 8 ? (p as number) : null);
+
+  // P3 — the card-vs-map check for the selected tee (competition only; standard single-layout courses).
+  const geoReport: GeoReport | null = detail && geo && !detail.nines ? geometryVsCard({ holes: detail.raw?.holes || [], tees: detail.raw?.tees || [], defaultTee: detail.raw?.defaultTee || null }, geo.map, { tee, courseLat: detail.lat, courseLng: detail.lng }) : null;
+  const qaSummary = () => detail ? {
+    ok: detail.qa.ok, errors: detail.qa.issues.filter((i) => i.severity === "error").map((i) => i.msg), warnings: detail.qa.issues.filter((i) => i.severity === "warn").length,
+    geometry: geoReport ? geoReport.summary : null,
+  } : null;
+  // What the chosen layout needs to be playable as a competition card: par AND stroke index on every hole.
+  const layoutHoles = (): CourseHole[] => {
+    if (!detail) return [];
+    const ordered = [...detail.holes].sort((a, b) => a.num - b.num);
+    if (detail.nines) return ordered.filter((h) => ninePick.some((i) => detail.nines![i].name === h.nine));
+    return ordered.length !== 18 ? ordered : layout === "front9" ? ordered.slice(0, 9) : layout === "back9" ? ordered.slice(9, 18) : ordered;
+  };
+  const compBlock = (): string => {
+    if (!competition || !detail) return "";
+    const lh = layoutHoles();
+    if (!lh.length) return "This course has no holes on file.";
+    if (lh.some((h) => h.par == null)) return "This course's card is missing par on some holes — it can't be used for match play until it's complete.";
+    if (lh.some((h) => h.si == null)) return "This course's card is missing the stroke index on some holes — handicap strokes can't be allocated.";
+    const errs = detail.qa.issues.filter((i) => i.severity === "error");
+    if (errs.length) return `This card failed a data check: ${errs[0].msg}`;
+    return "";
+  };
+  // Per-tee facts for the chosen layout: total yardage (only when every hole is known), par, rating/slope
+  // (only when the tee is rated for this layout — never an 18-hole rating on a carved-out nine).
+  const teeFacts = (t: { name: string; rating: number | null; slope: number | null }) => {
+    if (!detail || detail.nines) return { yds: null as number | null, par: null as number | null, rs: null as string | null };
+    const lh = layoutHoles();
+    const ti = detail.tees.find((x) => x.name === t.name);
+    const ys = lh.map((h) => (ti ? ti.yardsByNum[h.num] : null));
+    const yds = ys.length && ys.every((y) => typeof y === "number" && y > 0) ? ys.reduce((a: number, y) => a + (y || 0), 0) : null;
+    const par = lh.length && lh.every((h) => h.par != null) ? lh.reduce((a, h) => a + (h.par || 0), 0) : null;
+    const rated = (detail.holes.length === 9) || layout === "18";
+    return { yds, par, rs: rated && t.rating != null && t.slope != null ? `${t.rating}/${t.slope}` : null };
+  };
 
   function confirm() {
     if (!detail || !sheet) return;
@@ -296,6 +364,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
         si: allSi ? composedSi : null, yards: yardsRaw.some((y) => y != null) ? yardsRaw : null,
         teeName: teeC?.name, rating: null, slope: null,   // a combo's rating/slope isn't in the catalog — never borrowed
         layout: ninePick.length === 1 ? "9" : "nines", nines: ninePick.map((i) => raw[i].name), holes: holeNums.length,
+        lat: detail.lat, lng: detail.lng, teeTotal: yardsRaw.every((y) => y != null) ? yardsRaw.reduce((a: number, y) => a + (y || 0), 0) : null,
+        catalogTees: detail.raw?.tees || null, qa: qaSummary(),
       });
       sheet.onClose();
       return;
@@ -322,6 +392,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       holeNums, pars: anyPar ? pars : null, parsComplete, si: anySi ? si : null, yards: anyYd ? yards : null,
       teeName: teeInfo?.name, rating: ratingValid ? (teeInfo?.rating ?? null) : null, slope: ratingValid ? (teeInfo?.slope ?? null) : null,
       layout: layoutFinal, holes: slice.length,
+      lat: detail.lat, lng: detail.lng, teeTotal: yards.every((y) => typeof y === "number") ? yards.reduce((a: number, y) => a + (y || 0), 0) : null,
+      catalogTees: detail.raw?.tees || null, qa: qaSummary(),
     });
     sheet.onClose();
   }
@@ -451,7 +523,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     <div className="modal" onClick={sheet!.onClose} onKeyDown={onKeyDown}>
       <div className="sheet cp-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Select course" onClick={(e) => e.stopPropagation()}>
         <div className="ag-head">
-          <h3>{detail ? "Confirm course" : "Select course"}</h3>
+          <h3>{detail ? (sheet!.title ? "Confirm course & tees" : "Confirm course") : (sheet!.title || "Select course")}</h3>
           <button className="ag-x" onClick={sheet!.onClose} aria-label="close"><X size={20} /></button>
         </div>
 
@@ -491,7 +563,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                   {searchState === "error" && <div className="ag-hint">{err || "Course search is unavailable right now."}</div>}
                 </div>
               )}
-              {q.trim().length >= 2 && (
+              {q.trim().length >= 2 && !competition && (
                 <button className="ag-guest" onClick={useManual}>Use “{q.trim()}” as an unmatched course</button>
               )}
             </div>
@@ -522,21 +594,42 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
               </div>
             )}
             {!detail.nines && detail.holes.length === 9 && <div className="cp-group"><div className="ag-lbl">Layout</div><div className="cp-note">9-hole course</div></div>}
-            {teeList.length > 1 && (
+            {(teeList.length > 1 || (competition && teeList.length === 1)) && (
               <div className="cp-group">
                 <div className="ag-lbl">Tees</div>
                 <div className="cp-tees">
-                  {teeList.map((t) => (
+                  {teeList.map((t) => { const f = teeFacts(t); const meta = [f.yds ? `${f.yds.toLocaleString()} yds` : null, f.par ? `Par ${f.par}` : null, f.rs].filter(Boolean).join(" · "); return (
                     <button key={t.name} className={tee === t.name ? "on" : ""} aria-pressed={tee === t.name} onClick={() => setTee(t.name)}>
-                      {tee === t.name ? <Check size={14} /> : null}{t.name}{t.rating != null && t.slope != null ? <em>{t.rating}/{t.slope}</em> : null}
+                      {tee === t.name ? <Check size={14} /> : null}{t.name}{meta ? <em className="cp-tee-meta">{meta}</em> : null}
                     </button>
-                  ))}
+                  ); })}
                 </div>
+              </div>
+            )}
+            {/* P3 — data checks. Import: a quiet note on structural problems. Competition: the same plus the
+                card-vs-map check for the selected tee, and a block when the card can't be scored. */}
+            {detail.qa.issues.some((i) => i.severity === "error") && !competition && (
+              <div className="cp-qa warn" role="note">Course data check: {detail.qa.issues.find((i) => i.severity === "error")!.msg}</div>
+            )}
+            {competition && compBlock() && <div className="cp-qa err" role="alert">{compBlock()}</div>}
+            {competition && !compBlock() && (
+              <div className={`cp-qa${geoReport && geoReport.flagged ? " warn" : ""}`} role="status">
+                {geoState === "loading" && <span><span className="spin xs" /> Checking the card against the course map…</span>}
+                {geoState === "none" && <span>No course map to check against — the card will be used as printed.</span>}
+                {geoReport && (
+                  <>
+                    <span className={geoReport.flagged ? "cp-qa-h warn" : "cp-qa-h"}>Map check · {geoReport.summary}</span>
+                    {geoReport.holes.filter((h) => h.status === "flag").slice(0, 4).map((h) => (
+                      <span key={h.num} className="cp-qa-row">Hole {h.num}: card {h.cardYds} vs map ≈{h.mapYds} — {h.causes[0]}</span>
+                    ))}
+                    {geoReport.facility.filter((f) => f.severity !== "info" || f.code === "systematic-tee").map((f) => <span key={f.code} className="cp-qa-row">{f.msg}</span>)}
+                  </>
+                )}
               </div>
             )}
             <div className="cp-foot">
               <button className="ag-cancel" onClick={() => setDetail(null)}>Back</button>
-              <button className="ag-done" onClick={confirm}>Use this course</button>
+              <button className="ag-done" onClick={confirm} disabled={!!compBlock()}>Use this course</button>
             </div>
           </div>
         )}
