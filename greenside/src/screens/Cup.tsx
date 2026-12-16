@@ -1247,6 +1247,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const hole = course.holes[h];
   const teamBall = isTeamBall(mt.format);
   // A1 — displayed values = authoritative state + this device's durably queued (or just-made) ops.
+  // WS-A2 × A1: a score/stat op for THIS match is still in flight (durably queued, not yet acknowledged).
+  const saving = ops.pendingList.some((e) => String(e.group) === mt.id);
   const valAt = (slot: string, hh: number): number | null => ops.scoreAt(mt.id, slot, hh, mt.scores[slot]?.[hh] ?? null);
   const dispVal = (slot: string): number | null => valAt(slot, h);
   const scoreOf = (slot: string) => dispVal(slot);
