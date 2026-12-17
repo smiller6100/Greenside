@@ -26,7 +26,7 @@ export function useClubMember(signedIn: boolean): boolean {
   return member;
 }
 
-export function GolferNavItems({ signedIn, roundsCount, onClose, onAdmin }: { signedIn: boolean; roundsCount: number; onClose: () => void; onAdmin: () => void }) {
+export function GolferNavItems({ signedIn, roundsCount, onClose, onAdmin, current = "everyday" }: { signedIn: boolean; roundsCount: number; onClose: () => void; onAdmin: () => void; current?: GolferNavId | "course-mgmt" | null }) { // [DESK8] current: the persistent desktop rail marks the screen it is on
   const member = useClubMember(signedIn);
   const go = (hash: string, needsAccount?: boolean) => {
     onClose();
@@ -37,7 +37,7 @@ export function GolferNavItems({ signedIn, roundsCount, onClose, onAdmin }: { si
     const it = GOLFER_NAV.find((x) => x.id === id)!;
     const Ic = ICON[id]; const locked = !!it.needsAccount && !signedIn;
     return (
-      <button key={id} data-nav={id} className={locked ? "locked" : ""} aria-current={id === "everyday" ? "page" : undefined} onClick={() => go(it.hash, it.needsAccount)}>
+      <button key={id} data-nav={id} className={locked ? "locked" : ""} aria-current={id === current ? "page" : undefined} onClick={() => go(it.hash, it.needsAccount)}>
         <Ic size={18} /> {it.label}
         {id === "history" && roundsCount ? <span className="dn-n">{roundsCount}</span> : null}
         {locked && <Lock size={14} className="dn-lock" />}

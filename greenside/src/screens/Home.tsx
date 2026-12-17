@@ -92,6 +92,8 @@ export default function Home() {
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // [DESK8] the desktop rail's "Course data admin" opens this same sheet (Home owns it); flag survives the hop to Home.
+  useEffect(() => { const f = () => { try { if (sessionStorage.getItem("gs:open-course-admin")) { sessionStorage.removeItem("gs:open-course-admin"); setAdminOpen(true); } } catch { /* */ } }; f(); window.addEventListener("gs:course-admin", f); return () => window.removeEventListener("gs:course-admin", f); }, []);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [myRounds, setMyRounds] = useState<any[]>([]);
   const [viewRound, setViewRound] = useState<any | null>(null);

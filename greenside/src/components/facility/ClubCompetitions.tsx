@@ -3,8 +3,9 @@
 // pattern, one create pattern, one boundary note. Lists come from the server, which lists only events whose record
 // carries this club's facility owner marker — a golfer's private event at this course never appears here.
 import { useEffect, useState, type ReactNode } from "react";
-import { Trophy, Swords, Medal, Plus, ChevronRight, Lock, AlertTriangle } from "lucide-react";
+import { Trophy, Swords, Medal, Plus, Lock, AlertTriangle } from "lucide-react";
 import { listClubCompetitions, createClubLeague, openClubConsole, consoleErr, markFromCourseMgmt, type ClubComp, type CompSummaryLeague, type CompSummaryCup } from "../../lib/facilityComp";
+import { EventRow, type EventChipTone } from "../desk8/EventRow"; // [DESK8] one event row
 
 export type CompSection = "tournaments" | "leagues" | "cups";
 
@@ -35,13 +36,13 @@ export function CompSwitch({ cur, go, counts }: { cur: CompSection; go: (s: Comp
     { id: "tournaments", label: "Tournaments", Icon: Medal }, { id: "leagues", label: "Leagues", Icon: Trophy }, { id: "cups", label: "Ryder Cup", Icon: Swords },
   ];
   return (
-    <div className="cc-switch" role="tablist" aria-label="Competitions">
+    <div className="cc-wrap-q">{/* [DESK8] container for the switch's width-based layout */}<div className="cc-switch" role="tablist" aria-label="Competitions">
       {items.map(({ id, label, Icon }) => (
         <button key={id} role="tab" aria-selected={cur === id} className={cur === id ? "on" : ""} onClick={() => go(id)}>
           <Icon size={15} /><span>{label}</span>{counts[id] ? <em>{counts[id]}</em> : null}
         </button>
       ))}
-    </div>
+    </div></div>
   );
 }
 
@@ -84,19 +85,9 @@ function CompRow({ c, orgId, canManage, onErr }: { c: ClubComp; orgId: string; c
     if (!r.ok) onErr(consoleErr(r.error));
   };
   const Icon = c.type === "league" ? Trophy : Swords;
-  const body = (<>
-    <span className="av"><Icon size={15} /></span>
-    <span className="cc-row-main">
-      <span className="nm">{c.name || c.code}</span>
-      <span className="sub">{d.line}</span>
-      {d.next && <span className="sub cc-next">{d.next}</span>}
-    </span>
-    <span className={"cc-chip " + d.chip.k}>{d.chip.t}</span>
-    {canManage && (busy ? <span className="spin sm" aria-label="Opening" /> : <ChevronRight size={16} className="cc-chev" aria-hidden />)}
-  </>);
-  return canManage
-    ? <button className="cm-roster cc-row" onClick={open} aria-label={`Open ${c.name || c.code}`}>{body}</button>
-    : <div className="cm-roster cc-row ro">{body}</div>;
+  // [DESK8] the shared Course Management event row (same component as club tournaments and outings)
+  return <EventRow icon={<Icon size={15} />} name={c.name || c.code} line={d.line} next={d.next} chip={{ t: d.chip.t, k: d.chip.k as EventChipTone }}
+    readOnly={!canManage} busy={busy} onOpen={open} />;
 }
 
 function CompList({ orgId, kind, list, canManage, empty }: { orgId: string; kind: "league" | "cup"; list: ClubComp[] | null; canManage: boolean; empty: { title: string; sub: string } }) {
