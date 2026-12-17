@@ -7,6 +7,7 @@ import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending } from "./roundSync.ts"; // WS-LG
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
+import { RoundStore } from "./roundStore.ts"; // STORE
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -68,8 +69,13 @@ export class GolfRound implements DurableObject {
   // WS-DELTA — versioned, coalesced state broadcasts (delta frames for capable clients, full state for legacy).
   delta = new RoundBroadcaster({ getWebSockets: (t?: string) => this.ctx.getWebSockets(t), getTags: (ws: WebSocket) => (this.ctx as any).getTags(ws) }, () => this.retiredNow);
 
+  // STORE — bounded-write storage layer (journaled `state`, per-op ledger keys); `this.ctx.storage` is its facade.
+  rstore!: RoundStore;
+
   constructor(ctx: DurableObjectState, env: Env) {
-    this.ctx = ctx;
+    const test = (env as any)?.TEST_MODE === "1";   // STORE
+    this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: (env as any)?.STORE_JOURNAL !== "off", bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
+    this.ctx = this.rstore.wrapCtx(ctx);   // STORE
     this.env = env;
     // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
     // with no request concurrency), so the scoring write path reads them SYNCHRONOUSLY and adds no storage
@@ -84,12 +90,14 @@ export class GolfRound implements DurableObject {
         // as "never written" — which would let a stale op win.
         try { const map: Map<string, any> = await ctx.storage.get([...keys, "sconf"] as any) as any; if (map) { for (const k of keys) this._cmResolved[k] = map.get(k) || {}; this._sconf = map.get("sconf") || {}; } }
         catch { /* leave unresolved; cmShard will read lazily, and a genuine failure defers the write */ }
+        try { await this.rstore.init(); } catch { /* STORE — loaded lazily by the first storage call instead */ }
       });
     }
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
 
     // Create / initialise the round (called once by the Worker on create).
     if (url.pathname.endsWith("/init") && request.method === "POST") {
@@ -1452,7 +1460,7 @@ export class GolfRound implements DurableObject {
     // A.2f-F1 — a RETIRED (reset) sandbox outing accepts NO further activity over the old link: identify,
     // self-join (addPlayer), coordinator claim, score/clear/stat, GPS pos/share — all ignored. This is the
     // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
-    if ((await this.ctx.storage.get<any>("state"))?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; }
+    if ((await this.rstore.peekState())?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; } // STORE: read-only peek
     // WS-DELTA — capability hello and snapshot requests (read-only; no scoring path involved).
     if ((data.type === "hello" || data.type === "snapshot") && await this.delta.onMessage(ws, data, () => this.ctx.storage.get<any>("state"))) return;
 
@@ -1689,7 +1697,9 @@ export class GolfRound implements DurableObject {
       return;
     }
 
-    const state = await this.ctx.storage.get<any>("state");
+    // STORE — an op only READS this copy before its write lock (the lock reads its own), so it gets a shallow copy of
+    // the authoritative state instead of a deep one; every other message type mutates `state` and gets a deep copy.
+    const state = data.type === "op" ? await this.rstore.peekState().then((p) => (p ? { ...p } : p)) : await this.ctx.storage.get<any>("state");
     if (!state) return;
     // An org outing created without a roster has no `players` array; normalize so self-join/claim paths work
     // instead of throwing on `state.players.length` (found by the P5 pace test seed).
@@ -1762,8 +1772,7 @@ export class GolfRound implements DurableObject {
       const opId = typeof data.opId === "string" ? data.opId.slice(0, 200) : "";
       if (!opId) return;
       await this.withWriteLock(async () => {
-        const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
-        const rec = applied[opId]; if (!rec || rec.outcome !== "conflict") return;
+        const rec = await this.ctx.storage.get<any>("ao:" + opId); if (!rec || rec.outcome !== "conflict") return; // STORE: per-op ledger key
         const sconf = this._sconf ?? await this.loadSconf();
         const c = sconf[rec.cellKey]; if (!c || c.rev !== rec.rev) return;
         const st = await this.ctx.storage.get<any>("state");
@@ -1969,6 +1978,7 @@ export class GolfRound implements DurableObject {
   }
 
   async alarm() {
+    try { await this.rstore.onAlarm(); } catch { /* STORE — idle checkpoint; retried by the next write or alarm */ }
     const now = Date.now();
     const map = await this.ctx.storage.list<any>({ prefix: "pos:" });
     let remaining = 0;
@@ -2284,16 +2294,18 @@ export class GolfRound implements DurableObject {
       // P0-TOUR — the gate runs BEFORE the state is loaded: a lease refresh inside it may apply a newer parent
       // projection to `state` (players, groups, round status). The state written below is the one read AFTER it,
       // and authorization is re-checked against that state, so the write can never persist a pre-refresh snapshot.
-      const st0 = await this.ctx.storage.get<any>("state");
-      if (!st0 || st0.retired || this.retiredNow) return;
-      if (st0.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
+      const st0p = await this.rstore.peekState();   // STORE: read-only peek; the copy that is written is read below
+      if (!st0p || st0p.retired || this.retiredNow) return;
+      if (st0p.tournament) { const g = await this.tourGateLocked(playerId, hole); if (g) { tourRefuse(g); return; } }
+      const st0 = st0p.tournament ? st0p : await this.ctx.storage.get<any>("state");
       const st = st0.tournament ? await this.ctx.storage.get<any>("state") : st0;   // fresh under the lock — no lost update
       if (!st || st.retired || this.retiredNow) return;
       if (st0.tournament && kind !== "teamScore") {
         if (!(st.players || []).some((p: any) => p.id === playerId)) return ackBad("no-player");
         if (!this.canEditWho(await this.identLive(ws), st, playerId)) return ackBad("forbidden");
       }
-      const applied = (await this.ctx.storage.get<any>("appliedOps")) || {};
+      // STORE — the dedup ledger is one key per op (`ao:<opId>`, bounded by roundStore; old `appliedOps` read/migrated there).
+      const applied: Record<string, any> = {}; { const r = await this.ctx.storage.get<any>("ao:" + opId); if (r) applied[opId] = r; }
       // B1-C04 / Obligation 2 — idempotent replay PRESERVES THE TERMINAL OUTCOME, BOUND to the original
       // operation's TARGET and AUTHOR: a replay with the same opId but a different cellKey/author is NOT the
       // same operation and must not receive another operation's outcome.
@@ -2340,9 +2352,8 @@ export class GolfRound implements DurableObject {
         const lost = kind === "clear" ? null : op.value;
         if (sconf && (lost ?? null) !== (curValue ?? null)) {
           sconf[cellKey2] = { rev: meta.rev, pid: playerId, hole, at: Date.now() };
-          this.pruneApplied(applied);
-          await this.ctx.storage.put({ appliedOps: applied, sconf });
-        } else await this.commitApplied(applied);
+          await this.ctx.storage.put({ ["ao:" + opId]: applied[opId], sconf });   // STORE
+        } else await this.ctx.storage.put("ao:" + opId, applied[opId]);         // STORE
         emitConflict(cellKey2, curValue, meta.rev);
         return;
       }
@@ -2361,8 +2372,7 @@ export class GolfRound implements DurableObject {
       this.capMirror(st);
       applied[opId] = { outcome: "applied", rev, cellKey: cellKey2, author, ts: Date.now() };
       if (this.retiredNow) return;
-      this.pruneApplied(applied);
-      const writes: Record<string, any> = { state: st, appliedOps: applied, [shardKey]: shard };
+      const writes: Record<string, any> = { state: st, ["ao:" + opId]: applied[opId], [shardKey]: shard };   // STORE: one atomic put
       if (sconf && sconf[cellKey2]) { delete sconf[cellKey2]; writes.sconf = sconf; } // a newer authoritative write resolves it
       await this.ctx.storage.put(writes);
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }

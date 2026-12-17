@@ -30,6 +30,7 @@ npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bund
 npx esbuild worker/_cupstats_entry.ts --bundle --format=esm --outfile=cupstats_bundle.mjs >/dev/null 2>&1 && echo "  cupstats_bundle ok"  # WS-CUPSTATS
 npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
 npx esbuild src/lib/roundDelta.ts    --bundle --format=esm --outfile=rounddelta_bundle.mjs >/dev/null 2>&1 && echo "  rounddelta_bundle ok"   # WS-DELTA
+npx esbuild worker/roundStore.ts     --bundle --format=esm --outfile=roundstore_bundle.mjs >/dev/null 2>&1 && echo "  roundstore_bundle ok"   # STORE
 
 TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
 run() { # name runner file [env]
@@ -166,6 +167,8 @@ run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
 run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
+run "STORE layer (pure, crash points)" "node" worker/store_unit_test.mjs
+run "STORE real DO restarts + old-format round trip" "node" worker/store_round_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
