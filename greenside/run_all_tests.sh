@@ -281,6 +281,7 @@ run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
 run "SPECT spectator delta core (pure)" "node" worker/spect_unit_test.mjs
 run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
 run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_test.mjs
+run "OWNER5B resume landing" "node" worker/owner5b_resume_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

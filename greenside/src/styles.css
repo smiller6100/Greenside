@@ -5257,3 +5257,33 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .row.lead .mt, .row.lead .val .unit { color: var(--lead-text); }
 .row.lead .nm em { background: transparent; color: var(--lead-text); box-shadow: inset 0 0 0 1.5px var(--lead-text); }
 /* OWNER5-HOLE end */
+/* OWNER5B — Round.tsx follow-up: tournament entry sheet (TOUR7), tracking switch (PREMIUM #38), 44 px round targets */
+.sheet.tjs h3 { margin-top: 6px; overflow-wrap: anywhere; }
+.tjs-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--pine); }
+.tjs-play { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; }
+.tjs-watch { width: 100%; min-height: 48px; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px solid var(--line); border-radius: 15px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.tjs-watch:active { transform: translateY(1px); }
+.tjs-err { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--over) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--over) 35%, transparent); color: var(--ink); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+.tjs-link { min-height: 44px; padding: 0; border: none; background: none; color: var(--pine); font: inherit; font-size: 14px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* #38 — the stats toggle is a switch: left-aligned, constant label, the track shows the state */
+.statline { justify-content: flex-start; }
+.statstoggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px 0 8px; color: var(--ink); font-size: 13px; }
+.statstoggle.on { color: var(--ink); }
+.st-sw { position: relative; flex: 0 0 auto; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--mut) 45%, transparent); transition: background .15s; }
+.st-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+.statstoggle.on .st-sw { background: var(--pine); }
+.statstoggle.on .st-sw i { transform: translateX(14px); }
+/* 44 px targets in the round: top-bar actions, bottom tabs, hole-view quick score, clear, fairway and putts */
+.topbar-right .gearbtn { width: 44px; height: 44px; }
+.tabs button { min-height: 44px; }
+.pcard .sp-q { min-width: 44px; height: 44px; font-size: 15px; border-radius: 11px; }
+.pcard .sp-quick { gap: 6px; }
+.pcard .sp-clear { width: 44px; height: 44px; } .pcard .sp-undo { height: 44px; } .pcard .sp-clear-spacer { width: 44px; flex-basis: 44px; }
+.statstrip .fwb, .statstrip .pbtn { width: 44px; height: 44px; border-radius: 11px; }
+.statstrip { gap: 12px; flex-wrap: wrap; }
+.statgrp { gap: 4px; }
+/* The course-capture map (no hole map yet: "Place the Green") sits ABOVE the diagram scoring cards. The full-height
+   playing-map rules collapsed its column to 0 px, so the 300 px map was painted over the golfers' cards. With
+   scoring cards in the hole body, the map keeps its own height and the cards scroll below it. */
+.frame:has(.hx .glmap) .hole-body:has(> .cards), .frame:has(.hx .glmap) .hole-body:has(> .cards) > .hole-map-col { flex: 0 0 auto; }
+/* OWNER5B end */

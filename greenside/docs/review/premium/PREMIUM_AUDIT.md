@@ -35,9 +35,9 @@ Severity scale:
 | 2 | **Import "Add a past round": the two option titles were unreadable** ("Scan a scorecard", "Enter it by hand"). They used legacy dark ink `#20321f` on the forest card (1.38:1). | `import_in`, `import_out` | PREMIUM | **FIXED** PA-02 |
 | 3 | **Account > Privacy & data: the device-round names were invisible** (`#1d2b22` on forest, 1.03:1). The golfer cannot see which rounds they are adding to their account. | `profile_privacy` | PREMIUM | **FIXED** PA-03 |
 | 4 | **Join an outing: "Find" was pushed off-screen.** The page scrolled sideways at 320, 390 and 1.3× text, because the input kept its intrinsic width. | `outing_join` (automated h-overflow) | unowned (Outings join) | **FIXED** PA-07 |
-| 5 | **Unknown Ryder Cup code spins forever.** `#/cup/ZZZZZZ` shows "Loading the Cup…" indefinitely. There is no not-found state and no way back. | `err_cup` | OWNER5-HOLE | open |
+| 5 | **Unknown Ryder Cup code spins forever.** `#/cup/ZZZZZZ` shows "Loading the Cup…" indefinitely. There is no not-found state and no way back. | `err_cup` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (not-found / unreachable card with "Back to Home" and "Try again") |
 | 6 | **Tournament event tabs overflow the page at 320 and 1.3× text.** The "Leaderboard / Tee times / Manage" strip pushes "Manage" off-screen and the page scrolls sideways (automated h-overflow). | `tour_event` | TOUR7 | fixed (TOUR7b; removed from KNOWN_P0) |
-| 7 | **Round leaderboard: the leader card's sub-line is unreadable.** "Hcp 18 · Thru 6" is ivory at 60% on the lime leader card (1.17:1). The "You" pill measures 1.8:1. | `round_board`, `round_resume`, `offline_round` | OWNER5-HOLE | open |
+| 7 | **Round leaderboard: the leader card's sub-line is unreadable.** "Hcp 18 · Thru 6" is ivory at 60% on the lime leader card (1.17:1). The "You" pill measures 1.8:1. | `round_board`, `round_resume`, `offline_round` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (full `--lead-text`, >= 4.5:1 in all three appearances) |
 | 8 | **The Home setup background illustration (flag) draws over the Handicaps "Off" segment.** | `home_in`, `landing` | INTEL-NAV | open |
 | 9 | **Course Management at landscape 844×390: the "Staff" tab and "Back to GS2 Golf" overlap.** Two buttons share 208×24 px (automated interactive overlap). | `org_staff` land | COURSE-COMP | open |
 
@@ -45,8 +45,8 @@ Severity scale:
 
 | # | Finding | Where | Owner | Status |
 |---|---|---|---|---|
-| 10 | **Reopening a live round lands on the Leaderboard tab and then Hole 1.** It should land on the next hole to play: GS2 knows holes 1-6 are scored. The everyday reference experience starts one or two taps away from scoring. | `round_resume` → `round_hole` | OWNER5-HOLE | open |
-| 11 | **Naming confusion in the round.** The bottom tab "Scorecard" opens the *hole view*, and inside it a "Hole \| Full Card" segment opens the actual scorecard. Two controls, three names, one destination. | `round_hole`, `round_scorecard` | OWNER5-HOLE | open |
+| 10 | **Reopening a live round lands on the Leaderboard tab and then Hole 1.** It should land on the next hole to play: GS2 knows holes 1-6 are scored. The everyday reference experience starts one or two taps away from scoring. | `round_resume` → `round_hole` | OWNER5-HOLE | **FIXED** OWNER5B (reopening lands on the Scorecard tab at the golfer's next unscored hole in play order; last hole when all are scored; spectators and fresh rounds keep the Leaderboard) |
+| 11 | **Naming confusion in the round.** The bottom tab "Scorecard" opens the *hole view*, and inside it a "Hole \| Full Card" segment opens the actual scorecard. Two controls, three names, one destination. | `round_hole`, `round_scorecard` | OWNER5-HOLE | **KEPT, for owner review** OWNER5B (no wiring defect: "Scorecard" is the OWNER-3 scoring destination and opens Hole; Full Card is the scorecard; the editor opens only from a Full Card cell. Renaming is listed in docs/review/owner5b/NOTES.md) |
 | 12 | **The History list was out of date order.** Rows show the PLAY date but were sorted by sync revision, so "Dec 16" appeared above "Dec 17". | `history_in` | PREMIUM | **FIXED** PA-13 (unfinished rounds first, then newest play date) |
 | 13 | **The History detail title was the round's internal name** ("Finished Round") while its list row said "Pinecrest Golf Club". The course was then repeated in the sub-line. | `history_detail` | PREMIUM | **FIXED** PA-14 |
 | 14 | **History detail showed "77 (−6)" beside a card that says ±Par +5.** The board shows a gross total with a NET to-par, without a label. | `history_detail` | PREMIUM | **FIXED** PA-18 (labelled "net −6") |
@@ -61,7 +61,7 @@ Severity scale:
 | 23 | **The public TourWatch board says "Live, provisional scores" while the badge says "Not started".** Pre-start dashes also mix a thick em-dash (to par) and an en-dash (thru). | `tour_watch` | SPECT (PublicBoard) | open |
 | 24 | **Desktop 1280 renders every golfer screen as a 440 px phone column** on a green gradient: no desktop layout, no use of width. Course Management is the only screen with a real desktop shell. | all `1280` sheets | INTEL-NAV (shell) | open, for review |
 | 25 | **The drawer section headers ("MY GOLF", 10.5 px) and the version line are 3.73:1.** Locked items in the signed-out drawer are 3.38:1. The drawer close "×" is an 18×18 target. | `menu_in`, `menu_out` | INTEL-NAV | open |
-| 26 | **Cup header actions (settings / chat / invite) are three bare 22 px icons with no spacing.** They are under target size and crowd the title. | `cup_live` | OWNER5-HOLE | open |
+| 26 | **Cup header actions (settings / chat / invite) are three bare 22 px icons with no spacing.** They are under target size and crowd the title. | `cup_live` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (44x44 header actions) |
 | 27 | **Signed-in Home does not offer "Resume" for the round in progress.** History knows about it; Home only uses `gs:lastRound`. | `home_in` | INTEL-NAV | open |
 | 28 | **Outing dashboard defaults "Organizer: Just me (one-off outing)" for a golfer who owns a club.** GS2 already knows the club. The disabled "Create outing" is a muddy olive block that reads as a broken button. | `outing_dash` | COURSE-COMP | open |
 | 29 | **Clubhouse "owner" badge: white on gold (1.8:1).** Course Management role tag "Owner" in Daylight: 2.5:1. Live Course helper text `p.s`: 3.3:1. | `clubhouse_in`, `org_staff` | SPECT / COURSE-COMP | open |
@@ -78,7 +78,7 @@ Severity scale:
 | 35 | Sign-in inputs use placeholders that repeat their labels ("username" under USERNAME). The selected segment on sign-in is pale mint, while Home and Outing segments use lime: two "selected" languages. | `signin` | PREMIUM / global |
 | 36 | The History "Ryder Cup" badge was 4.24:1. | `history_in` | **FIXED** PA-16 |
 | 37 | Import option sub-lines were 4.40:1. | `import_in` | **FIXED** PA-16 |
-| 38 | Round hole view: "Tracking fairways & putts" floats right-aligned with no control. "scratch here" appears under a player with a handicap. | `round_hole` | OWNER5-HOLE |
+| 38 | Round hole view: "Tracking fairways & putts" floats right-aligned with no control. "scratch here" appears under a player with a handicap. | `round_hole` | OWNER5-HOLE · **FIXED** OWNER5B (a left-aligned switch with a constant label; "scratch" only for a 0 handicap, otherwise "no stroke here") |
 | 39 | `FullLogo` ("Green Side / Strokes / Live Golf Scorecard") is imported by Home but never rendered: dead legacy brand code. | `Home.tsx` | INTEL-NAV |
 | 40 | History detail of a record with no `players` array renders an empty card with a TOTALS header and no rows (not seen with real synced rounds). | `RoundSnapshot` | PREMIUM (noted) |
 | 41 | The automated check lists Account > Privacy & data's "Friends" link (43×17) as a small target. It is an inline link inside a sentence, which WCAG 2.5.8 exempts; the checker only exempts `<a>` inline links. Kept as is. | `profile_privacy` | PREMIUM (noted) |
@@ -105,16 +105,16 @@ Most widespread small tap targets (<44 px), for the owning tags:
 
 | Route | Element | Size | Combos | Owner |
 |---|---|---|---|---|
-| `round_scorecard` | `button.scard-tap` | 29x34 | 10 | OWNER5-HOLE |
-| `round_dock_par` | `button.sp-q` | 32x30 | 10 | OWNER5-HOLE |
-| `round_hole` | `button.sp-q` | 32x30 | 9 | OWNER5-HOLE |
-| `round_scorecard` | `button.scard-nm` | 70x34 | 9 | OWNER5-HOLE |
+| `round_scorecard` | `button.scard-tap` | 29x34 | 10 | OWNER5-HOLE · kept (OWNER5B: dense 18-hole grid; 44 px cells would scroll the card sideways at 390, see NOTES) |
+| `round_dock_par` | `button.sp-q` | 32x30 | 10 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
+| `round_hole` | `button.sp-q` | 32x30 | 9 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
+| `round_scorecard` | `button.scard-nm` | 70x34 | 9 | OWNER5-HOLE · kept (OWNER5B: 34 px tall row of the same grid) |
 | `history_detail_cup` | `button.scard-nm` | 70x34 | 8 | PREMIUM |
-| `round_dock_par` | `button.fwb` | 30x30 | 10 | OWNER5-HOLE |
-| `round_dock_par` | `button.pbtn` | 28x28 | 10 | OWNER5-HOLE |
+| `round_dock_par` | `button.fwb` | 30x30 | 10 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
+| `round_dock_par` | `button.pbtn` | 28x28 | 10 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
 | `org_staff` | `button.cm-btn.ghost` | 98x31 | 10 | COURSE-COMP |
-| `round_hole` | `button.fwb` | 30x30 | 9 | OWNER5-HOLE |
-| `round_hole` | `button.pbtn` | 28x28 | 9 | OWNER5-HOLE |
+| `round_hole` | `button.fwb` | 30x30 | 9 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
+| `round_hole` | `button.pbtn` | 28x28 | 9 | OWNER5-HOLE · **FIXED** OWNER5B (44x44) |
 
 ---
 

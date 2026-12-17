@@ -349,6 +349,7 @@ const overlaps = (pg) => pg.evaluate(() => {
       const rg = document.createRange(); rg.selectNodeContents(n);
       // a text run's box is its em box (font-size tall, centred on the line), not the font's ascent+descent content
       // area, which overhangs tight line-heights (a 10px label over a 32px number) without any ink touching
+      if (n.parentElement.closest(".sr-only")) continue; // OWNER5B — visually-hidden screen-reader text draws nothing
       const fs = parseFloat(getComputedStyle(n.parentElement).fontSize) || 12;
       for (const r0 of rg.getClientRects()) {
         const cy = (r0.top + r0.bottom) / 2, hh = Math.min(r0.height, fs) / 2;
@@ -362,7 +363,7 @@ const overlaps = (pg) => pg.evaluate(() => {
     });
     // clipped text must be ellipsized, not cut
     card.querySelectorAll("*").forEach((el) => {
-      if (!vis(el)) return; const cs = getComputedStyle(el);
+      if (!vis(el) || el.closest(".sr-only")) return; const cs = getComputedStyle(el); // OWNER5B — STATS-CI's sr-only action hint is clipped by design
       if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) bad.push(`content scrolled out of view: ${nm(el)}`);
       if ((cs.overflowX === "hidden" || cs.overflowX === "clip") && el.scrollWidth > el.clientWidth + 1 && [...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && cs.textOverflow !== "ellipsis") bad.push(`text cut without ellipsis: ${nm(el)} "${el.textContent.trim().slice(0, 24)}"`);
     });

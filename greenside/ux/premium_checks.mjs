@@ -59,6 +59,10 @@ export function isConsoleNoise(text, url, expect4xx) {
   const t = String(text || ""); const u = String(url || "");
   if (/net::ERR_(FAILED|ABORTED|BLOCKED_BY_CLIENT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/.test(t)) return true;
   if (/fonts\.(googleapis|gstatic)|openstreetmap|overpass|arcgis|basemaps|tile\.|nominatim|\/api\/weather|\/api\/holemap/.test(u + " " + t)) return true;
+  // OWNER5B — the harness aborts every map tile host (route above); MapLibre then reports the aborted tile fetch as
+  // "TypeError: Failed to fetch" from its own bundle, with no URL in the text (seen on #/clubhouse, which INTEL-NAV
+  // now redirects into Course Management's map). That is the harness's own abort, not an app error.
+  if (/^TypeError: Failed to fetch/.test(t) && /maplibre-gl[-\w]*\.js/.test(t)) return true;
   if (/Failed to load resource: the server responded with a status of 4\d\d/.test(t)) return !!expect4xx;
   return false;
 }
