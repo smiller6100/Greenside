@@ -1,6 +1,6 @@
 # OWNER5-HOLE — Cup scoring banner without overlap (O5-01) and tee-to-green hole orientation (O5-05)
 
-**Status: committed in worktree `SHA_PLACEHOLDER`; not merged/deployed.** Base: `claude/cool-gates-flb7v7` @ `801dc3d` (code `3c3fbb2`).
+**Status: committed in worktree `SHA_PLACEHOLDER`; not merged/deployed.** Work commit `09c759c` on `801dc3d`, then dev `a9846b4` (COURSE-COMP, STORE2, TOUR7, PREMIUM) merged in. Conflicts: appended CSS blocks and suite lines, both kept. All results below are on the merged tip unless marked otherwise.
 
 Both fixes are in shared code, so they apply to every format: everyday rounds, outings, leagues, tournaments, and Cup singles, four-ball, foursomes and scramble. The hole map (`HoleMapGL`) is used by every format. The Cup header (`CupMatchStatus`) is used by every Cup format.
 
@@ -82,14 +82,15 @@ Unchanged: attribution, GPS yardage maths (B/C/F, target, origin caption), map c
 | **New** `ux/owner5_hole_app_test.mjs` (running app, real Worker + DOs) | **1578 passed, 0 failed** |
 | — before the fix (same gate, pre-fix build) | 1350 passed, **298 failed** (144 overlap, 64 totals-card placement, 62 "hole uses the screen height", 16 tee/green off the visible map after resize, 12 compact budget) |
 | **New** `worker/owner5_holemap_orient_test.mjs` (registered in `run_all_tests.sh`) | 7/0. Mutation (reversal disabled): 4/3 |
-| hole_parity | 2099/0 |
+| hole_parity | **2099 passed, 0 failed** (after the corrected tournament read; pre-merge 2099/0) |
 | cup_hub | 101/0 |
 | cupops_recovery | 125/0 |
 | live_scorecard_app | 107/0 |
 | scorecard_visual | 84/0 |
 | p0_tour_shots | 39/0 |
 | cup_commish | 155/0 |
-| `bash run_all_tests.sh` | 5172 passed, 0 failed, 127 suites (pre-merge tip) |
+| `bash run_all_tests.sh` | **5542 passed, 0 failed, 133 suites, RESULT: PASS** (pre-merge: 5172/0, 127) |
+| `node ux/premium_audit.mjs --gate` | 1775 passed, 0 failed |
 
 The gate checks the following.
 
@@ -125,7 +126,7 @@ The banner checks are:
 - clipped text must end in an ellipsis, and nothing may be scrolled out of view;
 - the OWNER-3/4 shape: no page scroll, map to the screen bottom, totals card top-right under the hole header, the map keeps its height, the banner stays compact (≤ 150 px, or ≤ 32% of the screen with larger text), no side rail, no editor.
 
-**Corrected assertions:** none. No existing test was edited.
+**Corrected assertions:** one, from the merge. `ux/hole_parity_test.mjs` (tournament dock check) read putts and fairway through an **anonymous** `GET /api/round/CODE`. TOUR7 now projects that read: statistics are staff/group-only. That made the check fail on the merged tip (2098/1). It now reads as Sam, who is the organizer and the golfer, which is the same correction TOUR7 made in its own suites. The assertion's values are unchanged.
 
 ## Evidence (this folder, ~1.6 MB)
 
