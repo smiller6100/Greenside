@@ -320,6 +320,7 @@ ok(r.ok && r.version === v0 + 1 && (await card(CODE2, A, 5)) === 2 && ca.length 
 ok(!v.pendingCorrections?.length, "D1 no longer pending");
 // D2 crash after the card + marker write, before the record
 const orig3 = await card(CODE2, B, 6);
+await setFlag(CODE, "__tourHoldCorrAlarm", true); // TOUR4b: the retry alarm (which finishes written corrections) waits until D2 is inspected
 await setFlag(CODE, "__tourCrashAt", "corr-afterCard");
 r = await adm({ action: "correct", correctionId: "corr_d2_0002", pid: B, round: 2, hole: 6, strokes: 7, reason: "Lost ball not counted" });
 v = await view();
@@ -327,6 +328,7 @@ ok(r.s === 500 && (await card(CODE2, B, 6)) === 7 && v.official.version === v0 +
 r = await adm({ action: "correct", correctionId: "corr_d2_0002", pid: B, round: 2, hole: 6, strokes: 7, reason: "Lost ball not counted" });
 ca = await corrAudits();
 const d2 = ca.find((x) => x.detail.correctionId === "corr_d2_0002");
+await setFlag(CODE, "__tourHoldCorrAlarm", null); // TOUR4b: release the hold
 ok(r.ok && r.version === v0 + 2 && ca.length === 2 && d2 && d2.detail.from === orig3 && d2.detail.to === 7, `D2 retry: exactly one version + audit, and "from" is the ORIGINAL value (${orig3}), not the already-corrected card`);
 // D3 crash after the record commit (lost response): the retry is a replay
 await setFlag(CODE, "__tourCrash", "afterIntent");

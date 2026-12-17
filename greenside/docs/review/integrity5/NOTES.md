@@ -155,3 +155,12 @@ Regenerated screenshots of other folders were reverted (not intended changes).
   route did that on its response); each entrant's history re-syncs when they open the official result, as before.
 - `TOUR_CALL_MS` = 8 s is a judgement: long enough for a loaded object, short enough to keep a 20 s lease meaningful.
 - No real-device test; UI checked in Playwright at 390x844 and 1280x900.
+
+## 7. Follow-up TOUR4b: P0-TOUR D2 race with the alarm (deterministic test hold)
+Under load, `worker/p0_tour_integrity_test.mjs` check "D2 crash after the card write … reported pending" failed in 3 of 9
+parallel runs: that suite uses `TOUR_RETRY_MS=250`, and the retry alarm (fix 1.3) correctly finished the written
+correction before the test read the interrupted state. The product behaviour is right; the inspection lost the race.
+Fix: a TEST_MODE-only flag `__tourHoldCorrAlarm` (parent storage, not consumed, inert in production) makes
+`finishCorrectionsByAlarm` skip healing while set. p0_tour_integrity sets it just before D2 and clears it after the D2
+retry (two added setup lines; none of the 76 assertions edited). Projection deliveries and orphan rollback are not
+held. Evidence: p0_tour_integrity 9 runs (3 rounds x 3 in parallel) all 76/0; tour4_integrity 3 in parallel all 101/0.
