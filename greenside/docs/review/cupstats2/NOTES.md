@@ -1,6 +1,6 @@
 # CUPSTATS2: Cup History / Stats integrity verification and fixes
 
-**Status:** committed in worktree SHA_PLACEHOLDER; not merged/deployed.
+**Status:** committed in worktree `21d3d44`; not merged/deployed.
 **Base:** `origin/claude/cool-gates-flb7v7` @ `aff8c17`. Builds on WS-CUPSTATS (`docs/review/cupstats/NOTES.md`).
 **Still behind `CUP_HISTORY`** (off by default; route answers `404 disabled` and the client clears its Cup records).
 **Accepted direction unchanged:**
