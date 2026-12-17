@@ -151,8 +151,8 @@ const hist = [
 ];
 const histInit = { "gs:rounds": JSON.stringify(hist) };
 const openRound = (tab) => async (page) => {
-  await page.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {}); await page.waitForTimeout(700);
-  if (tab === "card") { await page.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await page.waitForTimeout(500); }
+  await page.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await page.waitForTimeout(700);
+  if (tab === "card") { await page.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await page.waitForTimeout(500); }
 };
 const KEY = [
   ["home", "#/", { init: histInit }],

@@ -102,7 +102,7 @@ async function holeView(w, h, shot) {
   const c = made.code;
   const { ctx, pg, errs } = await ctxPage(w, h, { [`gs:me:${c}`]: "p1", [`gs:claimed:${c}`]: "1", [`gs:creator:${c}`]: "1", [`gs:admin:${c}`]: made.adminToken });
   await pg.goto(`${base}/#/r/${c}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(900);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {});
   const holeNo = async () => Number(((await pg.locator(".glmap-top .gm-navmid").innerText().catch(() => "")).match(/hole\s*(\d+)/i) || [])[1] || 0);
   for (let i = 0; i < 20 && (await holeNo()) !== 8; i++) { await pg.click(`.gm-navbtn[aria-label='${(await holeNo()) > 8 ? "previous" : "next"} hole']`).catch(() => {}); await pg.waitForTimeout(150); }

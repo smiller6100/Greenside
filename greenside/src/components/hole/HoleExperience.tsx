@@ -86,10 +86,10 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const capture = !playable && captureOk && !geo.skipped.has(hole.num);
   if (!playable && !capture) {
     if (geo.skipped.has(hole.num) && captureOk) return wrap(
-      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Full Card."}</div>, scoringBelow);
+      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Scorecard."}</div>, scoringBelow);
     return wrap(
       <div className="holemap-empty">
-        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Full Card.</>}
+        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Scorecard.</>}
         {coordsOk || p.courseName ? <button className="hm-maplink" onClick={geo.reload}><RefreshCw size={13} /> Try again</button> : null}
       </div>, scoringBelow);
   }

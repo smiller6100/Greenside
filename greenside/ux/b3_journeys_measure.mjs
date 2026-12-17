@@ -29,7 +29,7 @@ async function firstScoreShowing(pg) { // a non-ghost self score indicates a rec
   return await pg.locator(".pcard.self .scorepad .sp-num").first().evaluate((el) => !el.classList.contains("sp-ghost")).catch(() => false);
 }
 async function scoreSelf(pg, t) {
-  await t.tap(() => pg.getByText("Scorecard", { exact: true }).last().click());
+  await t.tap(() => pg.locator("nav.tabs button", { hasText: "Play" }).click());
   await pg.waitForTimeout(500);
   await t.tap(() => pg.locator(".pcard.self button[aria-label*='one stroke more']").first().click().catch(() => pg.locator("button[aria-label*='one stroke more']").first().click()));
   await pg.waitForTimeout(900);

@@ -50,14 +50,14 @@ await ctx.addInitScript(([c, tok, a]) => { localStorage.setItem(`gs:me:${c}`, "p
 const pg = await ctx.newPage();
 async function gotoHole(p, t) { const cur = async () => { const x = await p.locator(".hnum").first().innerText().catch(() => ""); const m = /Hole\s+(\d+)/.exec(x || ""); return m ? Number(m[1]) : NaN; }; const r = p.locator("button.nav").last(), l = p.locator("button.nav").first(); for (let i = 0; i < 18; i++) { const c = await cur(); if (c === t || Number.isNaN(c)) break; await (c < t ? r : l).click().catch(() => {}); await p.waitForTimeout(55); } await p.waitForTimeout(60); }
 await pg.goto(`${base}/#/r/${code}?nomap=1`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1500);
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {}); await pg.waitForTimeout(700);
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await pg.waitForTimeout(700);
 // Score holes 1–3 ONLINE (reach the server), then go offline and score 4–6, then finish offline.
 for (let h = 1; h <= 3; h++) { await gotoHole(pg, h); await pg.locator("button[aria-label*='one stroke more']").first().click().catch(() => {}); await pg.waitForTimeout(80); }
 await pg.waitForTimeout(700);
 await ctx.setOffline(true); globalThis.__cutWs(); await pg.waitForTimeout(800);
 for (let h = 4; h <= 6; h++) { await gotoHole(pg, h); await pg.locator("button[aria-label*='one stroke more']").first().click().catch(() => {}); await pg.waitForTimeout(80); } // each = 5
 await pg.waitForTimeout(400);
-await pg.getByText("Home", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Leave" }).click().catch(() => {});
 await pg.waitForTimeout(500);
 await pg.getByText("End round", { exact: true }).click().catch(() => {}); await pg.waitForTimeout(1500);
 // Meanwhile ANOTHER device makes an authoritative edit to hole 5 (value 8) — while our golfer is offline.

@@ -70,7 +70,7 @@ ok(/#\/r\/[A-Za-z0-9]+/.test(startedUrl), `B3: an everyday round starts and land
 
 // --- Casual-round join QR on the share sheet ---
 await pg.waitForTimeout(1500);
-await pg.getByText("Home", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Leave" }).click().catch(() => {});
 await pg.waitForTimeout(700);
 const code = (startedUrl.match(/#\/r\/([A-Za-z0-9]+)/) || [])[1] || "";
 const qr = pg.locator(".rd-qr svg").first();
