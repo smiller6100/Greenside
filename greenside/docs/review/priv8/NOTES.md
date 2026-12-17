@@ -1,6 +1,6 @@
 # PRIV8 — public and visitor privacy by explicit allowlist
 
-Status: committed in worktree (PRIV8 content commit; SHA in the follow-up status commit / workstream report); not merged/deployed.
+Status: committed in worktree 0b5d800 (content; this status line in the follow-up commit); not merged/deployed.
 Base: origin/claude/cool-gates-flb7v7 75da8c4 (code cf73318; production 921e9b8 = Package 7).
 No new Durable Object classes, no migrations, no storage keys renamed, no new services or recurring cost. No UI change.
 
