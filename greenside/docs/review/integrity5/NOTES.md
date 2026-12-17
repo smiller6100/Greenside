@@ -6,7 +6,7 @@ atomic projection apply, applied-version marker, gate re-authorization, recovera
 Durable Object classes, no migrations, no storage keys renamed: new keys are plain additive ones in the existing
 GolfRound storage. GolfRound.ts is **not** edited.
 
-Status: committed in worktree __SHA__; not merged/deployed.
+Status: committed in worktree 2b9db40; not merged/deployed. (This status line is recorded in a follow-up docs-only commit.)
 
 ## 1. Defects found and fixed (all labelled TOUR4)
 
