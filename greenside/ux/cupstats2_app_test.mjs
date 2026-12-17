@@ -76,6 +76,7 @@ A({ type: "matchAdd", sessionId: sid("Sunday Singles"), sideA: [ANN], sideB: [GI
 st = await cupState(C);
 const mIn = (n) => st.matches.find((m) => m.sessionId === sid(n)).id; const MS = mIn("Saturday Singles"), MF = mIn("Four-Ball"), MX = mIn("Sunday Singles");
 let rq = 0;
+const revOfM = async (mid) => ((await cupState(C)).matches || []).find((m) => m.id === mid)?.rev || 0;   // CUP3 integration
 const score = (matchId, slot, hole, value, extra = {}) => A({ type: "score", matchId, slot, hole, value, reqId: "s" + rq++, ...extra });
 const stat = (matchId, playerId, hole, key, value) => A({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++ });
 // Singles won 5&4 on hole 14 — and the pair kept entering "bye" holes 15-18 afterwards.
@@ -121,7 +122,8 @@ const openHistory = async (pg, n) => { await pg.goto(`${base}/#/history`, { wait
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   await openHistory(pg, 3);
   ok(await cardsOf(pg).count() === 3, `History: three Cup matches before the deletion (got ${await cardsOf(pg).count()})`);
-  for (const [slot, h] of [[ANN, 0], [GIL, 0], [ANN, 1], [GIL, 1]]) score(MX, slot, h, null);
+  // CUP3 integration — rewrites of already-scored cells carry the match revision (basis), as every current client does.
+  for (const [slot, h] of [[ANN, 0], [GIL, 0], [ANN, 1], [GIL, 1]]) score(MX, slot, h, null, { basis: await revOfM(MX) });
   await sleep(300); A({ type: "matchRemove", id: MX }); await sleep(400);
   await pg.reload({ waitUntil: "load" }); await pg.waitForTimeout(1500);
   ok(await cardsOf(pg).count() === 2 && await pg.locator(".hist-card", { hasText: /In progress|Not started/ }).count() === 0, "deleted match: withdrawn from History on refresh (not orphaned)");
@@ -173,7 +175,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
   const before = await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:cuprec") || "[]"));
   const oldF = before.find((r) => r.cup.format === "fourball");
   A({ type: "cupFinalize", reason: "" }); await sleep(300);
-  score(MF, ANN, 0, PARS[0] + 1, { reason: "signed card: bogey on 1" }); await sleep(500);
+  score(MF, ANN, 0, PARS[0] + 1, { reason: "signed card: bogey on 1", basis: await revOfM(MF) });   // CUP3 — basis await sleep(500);
   await pg.reload({ waitUntil: "load" }); await pg.waitForTimeout(1500);
   const after = await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:cuprec") || "[]"));
   const newF = after.filter((r) => r.cup.format === "fourball");

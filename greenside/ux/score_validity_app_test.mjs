@@ -216,7 +216,10 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 2000, from); await c.identify("a1", { sk: ses?.sk });
   for (let h = 1; h <= 18; h++) await c.op({ kind: "score", player: "a1", hole: h, value: 4 });
-  from = c.inbox.length; c.send({ type: "__test_legacy_cell", pid: "a1", hole: 6, strokes: 3, putts: 4 }); await c.waitFor((m) => m.type === "__test_legacy_ok", 2000, from); c.close();
+  from = c.inbox.length; c.send({ type: "__test_legacy_cell", pid: "a1", hole: 6, strokes: 3, putts: 4 }); await c.waitFor((m) => m.type === "__test_legacy_ok", 2000, from);
+  // LGCID integration — this scripted "phone" scored the round, so it is an expected device; like the real app it checks
+  // in with its (empty) outbox before leaving, otherwise filing is rightly held as "a phone hasn't checked in".
+  c.send({ type: "syncReport", dev: "dev-x", pend: {} }); await sleep(300); c.close();
   const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
   await openCard(pg, code);
   ok(/sv-fix/.test(await cellTd(pg, 6).getAttribute("class") || ""), "L: the league card shows the hole to fix");
