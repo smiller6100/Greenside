@@ -1,6 +1,6 @@
 # STATS-CI (Package 7): personal fairway stats (O5-23..O5-27), CI regression workflow, accessibility coverage
 
-**Status: committed in worktree `SHA_PLACEHOLDER`; not merged/deployed.**
+**Status: committed in worktree `4903838` (code; this NOTES/log commit is on top); not merged/deployed.**
 Base: `origin/claude/cool-gates-flb7v7` @ `801dc3d` (code `3c3fbb2`). No new DO classes, no migrations, no renamed keys,
 no paid services, no emojis. `CUP_HISTORY` stays off by default.
 
@@ -185,7 +185,7 @@ can't silently audit the wrong page.
 | `ux/hist_entry_app_test` · `ux/cupstats2_app_test` · `ux/p4_leagues_test` (gates) | 77/0 · 59/0 · 179/0 |
 | `ux/cup_hub_test` · `ux/hole_parity_test` · `ux/cup_commish_test` (touched areas) | 101/0 · **2099/0** · 155/0 (hole_parity's first run crashed under load: a Playwright click on `.glmap-dock .gdk-num` was intercepted by the `.glmap-framing` status overlay, outside this slice; the rerun was 2099/0) |
 | `node a2f_a11y.mjs` | **111 / 0**, 0 material, 0 minor |
-| `bash run_all_tests.sh` (final tip) | FULL_PLACEHOLDER |
+| `bash run_all_tests.sh` (code tip `4903838`, `RUNNER_LOG` → `full_suite_run.txt`) | **5232 passed, 0 failed, 127 suites, RESULT: PASS, exit 0** (baseline 5164/126; one new suite). An earlier run on `9817820` had one flake: P0-TOUR E3 (tournament crash-timing race, load average about 7). Five isolated reruns were 76/0. It's outside this slice. |
 
 **Failure injection** (`failure_injection.txt`). Each fix was reverted on its own, and `statsci_fairway_test` went red
 every time:
