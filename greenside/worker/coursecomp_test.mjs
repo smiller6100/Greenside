@@ -161,7 +161,9 @@ ok((await J(await get(`/api/league/${cLg.code}/info`, null))).owner?.kind === "f
 ok((await orgEvents(LAKE, OWN)).some((e) => e.type === "league" && e.code === cLg.code), "C: club league is in Lakeside's index");
 // same engine, driven by the console credential
 const conM = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, MGR, {}));
-ok(conM.ok && conM.adminSecret === cLg.adminSecret, "C: manager opens the console");
+// FACSEC8: corrected — P7 asserted the console returned the league's SHARED secret (the defect under review); each
+// staff open now returns that account's own grant, never the creator's / the event's credential.
+ok(conM.ok && conM.adminSecret && conM.adminSecret.startsWith("fsg_") && conM.adminSecret !== cLg.adminSecret, "C: manager opens the console (own per-staff grant, not a shared credential)");
 const conA = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, ADM, {}));
 ok(conA.ok && conA.adminSecret, "C: another Lakeside event manager (admin) opens the console");
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, PRO, {}))).error === "forbidden", "C: pro-shop refused the console");
@@ -195,7 +197,7 @@ ok(cs.name === "Club Cup" && cs.teams?.A?.name === "Members" && (cs.roster || []
 const cupOwnerRec = await J(await mf.getDurableObjectNamespace("CUP_EVENT").then((ns) => ns.get(ns.idFromName(cCup.code)).fetch("https://do/__owner", { method: "POST", body: "{}" })));
 ok(cupOwnerRec.owner?.kind === "facility" && cupOwnerRec.owner?.facilityId === LAKE, "D: club Cup carries the facility owner marker");
 const conC = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, ADM, {}));
-ok(conC.ok && conC.adminToken === cCup.adminToken, "D: admin opens the Cup console");
+ok(conC.ok && conC.adminToken && conC.adminToken.startsWith("fsg_") && conC.adminToken !== cCup.adminToken, "D: admin opens the Cup console (own per-staff grant; FACSEC8 corrected)");
 ok(await cupRename(cCup.code, conC.adminToken, "Club Cup 2026"), "D: the console credential drives the commissioner socket");
 ok((await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, PRO, {}))).error === "forbidden", "D: pro-shop refused the Cup console");
 ok((await J(await post(`/api/org/${HILL}/cup/${cCup.code}/console`, OWN2, {}))).error === "other-facility", "D: Hilltop's owner refused");
@@ -206,12 +208,17 @@ const crow = cl.competitions?.find((c) => c.code === cCup.code);
 ok(crow && crow.type === "cup" && crow.summary?.teams?.A?.name === "Members" && crow.summary?.phase && cl.canManage === true, "D: competitions list shows the club Cup with its phase");
 
 // ================================================================ E. revocation
-const before = conM.adminSecret, beforeCup = conC.adminToken;
+// FACSEC8: corrected — P7 used the ADMIN's copy of the shared Cup credential to show the revoked MANAGER lost access
+// (only true because one credential was shared). The revoked manager's OWN Cup grant is what must stop working.
+const conMC = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, MGR, {}));
+ok(conMC.ok && await cupRename(cCup.code, conMC.adminToken, "Club Cup by MGR"), "E: manager's own Cup grant works before revocation");
+const before = conM.adminSecret, beforeCup = conMC.adminToken;
 ok((await J(await post(`/api/org/${LAKE}/revoke`, OWN, { accountId: MGR.id }))).ok, "E: owner revokes the manager");
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, MGR, {}))).error === "not-a-member", "E: revoked manager refused the console");
 la = await leagueAdmin(cLg.code, before, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18 } });
-ok(!la.ok, "E: revoked manager's earlier league credential no longer works (rotated)");
-ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename")), "E: revoked manager's earlier Cup credential no longer works (rotated)");
+ok(!la.ok, "E: revoked manager's earlier league grant no longer works");
+ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename")), "E: revoked manager's earlier Cup grant no longer works");
+ok(await cupRename(cCup.code, conC.adminToken, "Club Cup by ADM"), "E: the remaining admin's own grant is unaffected by another member's revocation");
 const conA2 = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, ADM, {}));
 ok(conA2.ok && conA2.adminSecret && conA2.adminSecret !== before, "E: remaining staff re-open the console with the new credential");
 ok((await leagueAdmin(cLg.code, conA2.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18, name: "Week 2" } })).ok, "E: the new credential works");

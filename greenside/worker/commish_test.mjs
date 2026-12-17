@@ -340,9 +340,13 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   await pj(`/api/org/${LAKE}/revoke`, { accountId: MG1.accountId }, oa(OWN));
   s1.send({ type: "meta", name: "Revoked rename", token: K1 }); await sleep(150);
   ok((await cupState(CC)).name === "Club Cup B", "club Cup: revoked manager's open socket is refused on its next message");
+  // FACSEC8: corrected — P7 reused the REVOKED manager's socket for the remaining staff; that socket is now closed by
+  // the revocation (it was bound to MG1's verified staff account), so the remaining manager uses their own connection.
+  ok(s1.msgs.some((m) => m.type === "denied" && m.reason === "revoked") || s1.ws.readyState >= 2, "club Cup: the revoked manager's open socket was told + closed");
+  const s2 = await sock(CC);
   const K2 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG2))).adminToken;
-  s1.send({ type: "meta", name: "Club Cup C", token: K2 }); await sleep(150);
-  ok(K2 && K2 !== K1 && (await cupState(CC)).name === "Club Cup C", "club Cup: remaining staff reopen it with the rotated credential");
+  s2.send({ type: "meta", name: "Club Cup C", token: K2 }); await sleep(150); s2.close();
+  ok(K2 && K2 !== K1 && (await cupState(CC)).name === "Club Cup C", "club Cup: remaining staff reopen it with their own grant");
   const pc = await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(PRO));
   ok(pc.error === "forbidden" && !pc.adminToken, "club Cup: pro-shop gets no organizer credential");
   s1.close();
@@ -360,7 +364,7 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   const lclm = await pj(`/api/league/${cl.code}/commish`, { action: "claim" }, { ...oa(MG2), "x-league-admin": KL });
   ok(lclm.status === 409 && lclm.error === "club-event" && (await lget(cl.code, { "x-league-admin": KL })).role === "admin", "club league: claim refused; the staff credential still organizes it");
   await pj(`/api/org/${LAKE}/setrole`, { accountId: MG2.accountId, newRole: "proshop" }, oa(OWN));
-  ok((await lget(cl.code, { ...oa(MG2), "x-league-admin": KL })).role !== "admin", "club league: demoted manager's credential stops working at once (rotated)");
+  ok((await lget(cl.code, { ...oa(MG2), "x-league-admin": KL })).role !== "admin", "club league: demoted manager's grant stops working at once");
   const KL2 = (await pj(`/api/org/${LAKE}/league/${cl.code}/console`, {}, oa(OWN))).adminSecret;
   ok(KL2 && KL2 !== KL && (await lget(cl.code, { "x-league-admin": KL2 })).role === "admin", "club league: the owner reopens it with the new credential");
   // private league created by a staff member: accounts-governed; the club has no lane

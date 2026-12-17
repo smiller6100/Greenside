@@ -27,6 +27,7 @@ import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
+import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck } from "./facsec8"; // FACSEC8
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
@@ -211,6 +212,8 @@ function normalize(s: any): CupState {
   return s as CupState;
 }
 
+// FACSEC8 — the organizer message types recorded in the actor-specific staff audit (score/chat traffic is not).
+const CUP_STAFF_AUDIT = new Set(["meta", "rosterAdd", "rosterRemove", "team", "captain", "session", "sessionRemove", "match", "matchRemove", "draft", "cupFinalize", "seatCode", "seatRotate", "course", "courseAdd", "score", "stat"]);
 export class CupEvent implements DurableObject {
   ctx: DurableObjectState;
   env: Env;
@@ -277,7 +280,44 @@ export class CupEvent implements DurableObject {
       const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
       const n = normalize(st); const board = cupBoardSummary(n);
       return Response.json({ ok: true, owner, env: (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", name: n.name, code: n.code,
-        adminToken: owner.kind === "facility" ? String((await this.ctx.storage.get("adminToken")) || "") : "", summary: board });
+        adminToken: "", summary: board }); // FACSEC8: the shared credential never leaves
+    }
+    // FACSEC8 — Worker-internal: per-staff grant issue, revoked-account clean-up (drop grants + close that account's
+    // open sockets; idempotent), TEST_MODE failure seams.
+    if (url.hostname === "do" && url.pathname.endsWith("/__staff-grant") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      if (owner.kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
+      if (!b?.acct) return Response.json({ ok: false, error: "bad" }, { status: 400 });
+      await this.retireLegacy();
+      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0);
+      const v = await verifyStaff(this.env, owner, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", String(b.acct), null);
+      if (v.ok) await staffAudit(this.ctx.storage, { op: String(b.op || "console.open"), ref: v.actor.ref, role: v.actor.role });
+      return Response.json({ ok: true, token, audit: ((await this.ctx.storage.get<any[]>("staffAudit")) || []).slice(-40) });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__staff-revoke") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const fail = (this.env as any)?.TEST_MODE === "1" ? await this.ctx.storage.get<any>("__fs8fail") : null;
+      if (fail && fail.n > 0 && fail.mode === "down") { await this.ctx.storage.put("__fs8fail", { ...fail, n: fail.n - 1 }); return Response.json({ ok: false, error: "test-down" }, { status: 500 }); }
+      const acct = String(b?.acct || ""), gen = Number(b?.gen) || 0;
+      const n = await dropGrants(this.ctx.storage, acct, gen);
+      await this.retireLegacy();
+      let closed = 0;
+      for (const ws of this.ctx.getWebSockets()) {
+        let att: any = null; try { att = ws.deserializeAttachment(); } catch { /* */ }
+        if (att && att.staff === acct && (Number(att.gen) || 0) < gen) {
+          try { ws.send(JSON.stringify({ type: "denied", status: 403, action: "staff", reason: "revoked", error: staffMsg("revoked") })); ws.close(4403, "staff-revoked"); } catch { /* */ }
+          closed++;
+        }
+      }
+      if (n || closed) await staffAudit(this.ctx.storage, { op: "staff.revoked", ref: "", detail: `${n} credential(s) dropped, ${closed} socket(s) closed` });
+      if (fail && fail.n > 0 && fail.mode === "ackloss") { await this.ctx.storage.put("__fs8fail", { ...fail, n: fail.n - 1 }); return Response.json({ ok: false, error: "test-ack-lost" }, { status: 500 }); }
+      return Response.json({ ok: true, dropped: n, closed });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_fs8") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({}));
+      if (b.peek) return Response.json({ ok: true, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], sockets: this.ctx.getWebSockets().map((w) => { try { return w.deserializeAttachment(); } catch { return null; } }) });
+      await this.ctx.storage.put("__fs8fail", { mode: String(b.mode || "down"), n: Number(b.n) || 0 }); return Response.json({ ok: true });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
@@ -373,6 +413,7 @@ export class CupEvent implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const acctId = String(b.acctId || "");
       if (!ACCT_RE.test(acctId)) return Response.json({ ok: false, error: "bad-account" }, { status: 400 });
+      const fs8pre = await this.preStaff(b.token); // FACSEC8: cross-DO check before the state read (see preStaff)
       const raw = await this.ctx.storage.get<CupState>("state");
       if (!raw) return Response.json({ ok: false, error: "Cup not found" }, { status: 404 });
       const state = normalize(raw);
@@ -387,7 +428,7 @@ export class CupEvent implements DurableObject {
         if (action !== "join") return Response.json({ ok: false, error: "not-on-roster", message: "You're not on this Cup's roster yet. Ask the commissioner for an invite." }, { status: 404 });
         // A new account seat needs the Cup invite — or the commissioner's own admin token (the signed-in
         // commissioner adding themselves to play).
-        const commish = !!(await this.commishAuth(state, b.token)); // [COMMISH]
+        const commish = !!(await this.commishAuth(state, b.token, undefined, fs8pre)); // [COMMISH] (FACSEC8 pre-verified)
         if (!commish) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!b.invite) return Response.json({ ok: false, error: INVITE_ONLY_MSG }, { status: 403 });
@@ -436,16 +477,39 @@ export class CupEvent implements DurableObject {
   // by the club's staff through the facility credential (storage "adminToken"), which the console hands only to a live
   // manageEvents role and rotates the moment one loses it. That lane is independent of the commissioner list, so no
   // claim or appointment can retire it, and it never exists for a private (golfer-owned) Cup.
-  async commishAuth(state: any, token: unknown): Promise<{ acct: string; facility?: true } | null> {
+  //
+  // FACSEC8 — the club lane no longer uses the shared "adminToken": only a per-staff grant ("fsg_…", issued by the
+  // console to a verified account) counts, and every use re-verifies that account's live role at the Organization DO
+  // (fail closed). `out` receives the refusal reason / the verified staff actor for the caller.
+  // The live check calls ANOTHER Durable Object, which opens this object's input gate: callers that read-modify-write
+  // the Cup state must run preStaff() BEFORE reading the state (and pass its result), so no other message can interleave
+  // between their read and their write (otherwise a concurrent update could be lost).
+  async preStaff(token: unknown): Promise<StaffCheck | null> {
+    if (!isGrantToken(token)) return null;
+    const ownerRec = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+    if (ownerRec.kind !== "facility") return null;
+    return useGrant(this.ctx.storage, this.env, ownerRec, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", token);
+  }
+  async commishAuth(state: any, token: unknown, out?: { err?: string; staff?: StaffActor }, pre?: StaffCheck | null): Promise<{ acct: string; facility?: true; staff?: StaffActor } | null> {
     if (!token || !state) return null;
-    const facility = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind === "facility";
+    const ownerRec = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+    const facility = ownerRec.kind === "facility";
     const adminToken = await this.ctx.storage.get("adminToken");
     let acct: string | null = null;
     if (accountsGovern(state)) acct = tokenOwner(state, await this.ctx.storage.get<Record<string, string>>("commishTok"), token);
     else if (!facility && isCommissioner(adminToken, token)) return { acct: "" };
     if (acct) return { acct };
-    const staff = facility && isCommissioner(adminToken, token);
-    return organizerAuthorized(false, staff ? { ok: true } : null) ? { acct: "", facility: true } : null;
+    if (!facility) return null;
+    const v = pre !== undefined ? pre : await this.preStaff(token);
+    if (v && v.ok) { if (out) out.staff = v.actor; return organizerAuthorized(false, { ok: true }) ? { acct: "", facility: true, staff: v.actor } : null; }
+    if (out) out.err = v ? v.reason : "staff-reauth"; // a pre-FACSEC8 shared credential: reopen from Course Management
+    return null;
+  }
+  // FACSEC8 — retire a club Cup's Package 7 shared credential once (replaced by a value never disclosed).
+  async retireLegacy(): Promise<void> {
+    if (ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind !== "facility" || (await this.ctx.storage.get("fs8Retired"))) return;
+    const b = crypto.getRandomValues(new Uint8Array(24));
+    await this.ctx.storage.put({ adminToken: "x" + [...b].map((x) => x.toString(16).padStart(2, "0")).join(""), fs8Retired: Date.now() });
   }
 
   async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
@@ -506,6 +570,7 @@ export class CupEvent implements DurableObject {
     if (typeof message !== "string") return;
     let data: any;
     try { data = JSON.parse(message); } catch { return; }
+    const fs8pre = await this.preStaff(data?.token); // FACSEC8: the cross-DO role check runs BEFORE the state is read
     const raw = await this.ctx.storage.get<CupState>("state");
     if (!raw) return;
     const state = normalize(raw);
@@ -515,7 +580,17 @@ export class CupEvent implements DurableObject {
     // client-supplied id. Ownership checks derive from this, so a public roster id grants nothing.
     // Fail closed: a missing admin token must not make every sender a commissioner.
     // [COMMISH] account-bound commissioner credential (or the legacy token before migration) — see commishAuth.
-    const isAdmin = !!(await this.commishAuth(state, data.token));
+    const fs8: { err?: string; staff?: StaffActor } = {}; // FACSEC8
+    const isAdmin = !!(await this.commishAuth(state, data.token, fs8, fs8pre));
+    if (fs8.staff) { // FACSEC8: tag this socket with the verified staff account (closed on revocation) + actor-specific audit
+      let att: any = null; try { att = ws.deserializeAttachment(); } catch { /* */ }
+      const gr: any = Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}).find((g: any) => g.ref === fs8.staff!.ref);
+      if (!att || att.staff !== fs8.staff.acct) { try { ws.serializeAttachment({ ...(att || {}), staff: fs8.staff.acct, gen: gr ? gr.gen : 0 }); } catch { /* */ } }
+      if (CUP_STAFF_AUDIT.has(String(data.type))) await staffAudit(this.ctx.storage, { op: "cup." + String(data.type), ref: fs8.staff.ref, role: fs8.staff.role, detail: data.matchId || data.id ? String(data.matchId || data.id).slice(0, 40) : undefined });
+    } else if (fs8.err) { // never silent: the holder of a refused staff credential is told to reopen from Course Management
+      try { ws.send(JSON.stringify({ type: "denied", status: fs8.err === "auth-unavailable" ? 503 : 403, action: String(data.type || ""), reason: fs8.err === "auth-unavailable" ? "auth-unavailable" : "staff-reauth", error: staffMsg(fs8.err), reqId: data.reqId || null })); } catch { /* */ }
+      if (fs8.err !== "auth-unavailable") { const { token: _t, ...rest } = data; data = rest; } // continue as a non-admin (their seat, if any, still works)
+    }
     const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
     const actorId = resolveActor(tokens, data.ptoken);
     const captainOf = (side: Side) => !!actorId && state.captains[side] === actorId;

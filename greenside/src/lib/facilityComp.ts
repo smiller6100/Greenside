@@ -49,7 +49,8 @@ function keepCup(code: string, name: string, token: string) {
 }
 
 // Open a club competition's console: the server re-checks the live role, the facility owner marker, the club's event
-// index and the environment on every open, and returns the CURRENT credential (rotated when staff lose access).
+// index and the environment on every open, and returns THIS staff member's own grant (FACSEC8: account-bound, re-verified
+// by the event on every use; never a shared event credential).
 export async function openClubConsole(orgId: string, kind: "league" | "cup", code: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/${kind}/${encodeURIComponent(code)}/console`, { method: "POST", headers: { ...authHeaders(), ...json }, body: "{}" });
@@ -70,6 +71,8 @@ export const CONSOLE_ERR: Record<string, string> = {
   env: "Sandbox events stay in the test club.",
   "not-in-index": "This event isn't in your club's list.",
   offline: "You're offline. Try again when you're connected.",
+  "auth-unavailable": "Couldn't confirm your club role right now. Try again in a moment.", // FACSEC8 (fail closed)
+  unavailable: "This event is unavailable right now. Try again in a moment.", // FACSEC8
 };
 export const consoleErr = (e?: string) => (e && CONSOLE_ERR[e]) || "Couldn't open this event. Try again.";
 

@@ -399,8 +399,10 @@ export default function CourseMgmt() {
   const doJoin = async () => { setMsg(""); const [id, code] = joinStr.split("~"); if (!id || !code) { setMsg("Paste the full invite (organization~code)."); return; } const r = await acceptInvite(id.trim(), code.trim()); if (r.ok) { setJoinStr(""); await loadOrgs(); openOrg(id.trim()); } else setMsg(r.error || "That invite didn't work."); };
   const doTestClub = async () => { const r = await ensureTestClub(); if (r.ok && r.orgId) { await loadOrgs(); openOrg(r.orgId); } else setMsg(r.error || "Only a platform owner can set up the test club."); };
   const doInvite = async () => { if (!orgId) return; const r = await inviteStaff(orgId, inviteRole); if (r.ok && r.code) setInviteOut(`${orgId}~${r.code}`); else setMsg(r.error || "Couldn't create an invite."); };
-  const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; await setRole(orgId, id, r); openOrg(orgId); };
-  const doRevoke = async (id: string) => { if (!orgId) return; await revokeStaff(orgId, id); openOrg(orgId); };
+  // FACSEC8 — say what a revocation actually did: admin access ends at once; open event sessions close per event.
+  const revNote = (d: any) => { const rv = d?.revocation; if (!d?.ok || !rv) return; const n = (rv.pending || []).length; setMsg(rv.cleanup === "complete" ? "Access removed. Their club event access ended immediately and their open event sessions are closed." : `Access removed. Their club event access ended immediately; closing their open sessions in ${n} event${n === 1 ? "" : "s"} is still in progress and retries automatically.`); };
+  const doRole = async (id: string, r: OrgRole) => { if (!orgId) return; const d = await setRole(orgId, id, r); await openOrg(orgId); revNote(d); };
+  const doRevoke = async (id: string) => { if (!orgId) return; const d = await revokeStaff(orgId, id); await openOrg(orgId); revNote(d); };
   const doBrand = async () => { if (!orgId) return; await setBranding(orgId, { displayName: brandName.trim() }); openOrg(orgId); setMsg("Branding saved."); };
   const doTransferStart = async (id: string) => { if (!orgId) return; await transferInitiate(orgId, id); setMsg("Transfer offered — it applies once they accept and you confirm."); };
   const doTransferApply = async () => { if (!orgId) return; const r = await transferApply(orgId); setMsg(r.ok ? "Ownership transferred." : (r.error || "They haven't accepted yet.")); openOrg(orgId); };
@@ -727,6 +729,7 @@ export default function CourseMgmt() {
               </div>
             ))}
             {role === "owner" && <button className="cm-btn ghost sm" style={{ marginTop: 6 }} onClick={doTransferApply}>Apply a pending ownership transfer</button>}
+            {view?.staffRev?.status === "pending" && <p className="cm-help" role="status" data-fs8="pending">Removed staff can no longer run club events. Closing their open sessions in {view.staffRev.pending.length} event{view.staffRev.pending.length === 1 ? "" : "s"} is in progress and retries automatically.</p>}{/* FACSEC8 */}
           </div>
           <div className="cm-panel"><h3>Invite a staff member</h3>
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "flex-end" }}>
