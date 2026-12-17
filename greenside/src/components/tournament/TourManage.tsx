@@ -12,6 +12,7 @@ import TourSetup from "./TourSetup";
 import PairingBoard from "./PairingBoard";
 import { BracketSetup } from "./Bracket";
 import ShareCard from "./ShareCard";
+import { fixText } from "../../lib/statValidity";   // SV2
 
 type Busy = string | null;
 const ACTION_LABEL: Record<string, string> = {
@@ -45,14 +46,17 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
   const can = !!v.canManage;
   const pre = isPreStart(v.status), official = isOfficial(v.status);
 
-  const act = async (body: Record<string, unknown>, key = String(body.action)): Promise<string | null> => {
+  const act = async (body: Record<string, unknown>, key = String(body.action), onFail?: (r: any) => void): Promise<string | null> => {
     setBusy(key); setMsg("");
     const r = await tourAdmin(orgId, v.code, body);
     setBusy(null);
     if (!r.ok && body.action === "promote" && !body.reason && (r.error === "full-needs-reason" || r.error === "fifo")) { const w = (v.waitlist || []).find((x) => x.pid === body.pid); setSheet({ kind: "admit", pid: String(body.pid), name: w?.name || "" }); return null; }
     if (!r.ok) {
       if (r.error === "unsettled") { setUnsettled(r.unsettled || []); setSettleAction(body.action === "completeRound" ? "completeRound" : "finalize"); setSheet({ kind: "finalize" }); return null; }
-      const m = r.error === "incomplete" ? (r.problems || []).join(" · ") : r.error === "matches-undecided" ? `Still to decide: ${(r.matches || []).map((x: any) => `${x.a} v ${x.b} (${x.needs ? "halved — record extra holes" : x.label})`).join("; ")}` : errText(r.error);
+      onFail?.(r);
+      // SV2 — a correction that would leave putts above strokes: both values, and what to do about it.
+      const m = r.error === "strokes-below-putts" && typeof r.strokes === "number" && typeof r.putts === "number" ? `${fixText(r.strokes, r.putts)} on that hole, so the correction can't be published. Correct the putts in this correction too, or the strokes.`
+        : r.error === "incomplete" ? (r.problems || []).join(" · ") : r.error === "matches-undecided" ? `Still to decide: ${(r.matches || []).map((x: any) => `${x.a} v ${x.b} (${x.needs ? "halved — record extra holes" : x.label})`).join("; ")}` : errText(r.error);
       setMsg(m); return m;
     }
     await reload(); return null;
@@ -251,7 +255,7 @@ function auditDetail(a: { action: string; detail: any }): string {
   const d = a.detail || {};
   const who = d.name ? d.name : "";
   switch (a.action) {
-    case "correction": return `${who}${d.what === "playoff" ? `playoff: ${d.winner} won` : ""}${d.what === "score" ? `${d.round > 1 ? ` round ${d.round}` : ""} hole ${d.hole}: ${d.from ?? "–"} → ${d.to ?? "–"}` : d.what ? ` (${d.what})` : ""} — ${d.reason || ""} · official v${d.version}${d.completedBy === "system" ? " · finished automatically after an interruption" : ""}`; // TOUR4: completedBy
+    case "correction": return `${who}${d.what === "playoff" ? `playoff: ${d.winner} won` : ""}${d.what === "score" ? `${d.round > 1 ? ` round ${d.round}` : ""} hole ${d.hole}: ${d.from ?? "–"} → ${d.to ?? "–"}${d.puttsTo !== undefined ? `, putts ${d.puttsFrom ?? "–"} → ${d.puttsTo ?? "–"}` : ""}` : d.what ? ` (${d.what})` : ""} — ${d.reason || ""} · official v${d.version}${d.completedBy === "system" ? " · finished automatically after an interruption" : ""}`; // TOUR4: completedBy
     case "entry-status": return `${who}: ${String(d.from).toUpperCase()} → ${String(d.to).toUpperCase()}${d.reason ? ` — ${d.reason}` : ""}`;
     case "penalty": return `${who}: +${d.strokes}${d.hole ? ` on ${d.hole}` : ""} — ${d.reason}`;
     case "suspended": case "cancelled": return d.reason || "";
@@ -345,22 +349,26 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
 // P0-TOUR — correction ids for changes not yet confirmed by the server (per page session).
 const CORR_IDS = new Map<string, string>();
 
-function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; act: (b: Record<string, unknown>, k?: string) => Promise<string | null>; onClose: () => void }) {
+function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; act: (b: Record<string, unknown>, k?: string, onFail?: (r: any) => void) => Promise<string | null>; onClose: () => void }) {
   const pre = isPreStart(v.status), official = isOfficial(v.status);
   const [mode, setMode] = useState<"menu" | "status" | "penalty" | "hcp" | "correct" | "move" | "sub">("menu");
   const [status, setStatus] = useState<"active" | "wd" | "dq" | "nc">(e.status === "active" ? "wd" : "active");
   const [strokes, setStrokes] = useState("2"); const [hole, setHole] = useState(""); const [idx, setIdx] = useState(e.hcpIndex == null ? "" : String(e.hcpIndex)); const [grp, setGrp] = useState(e.group || "1");
   const [rnd, setRnd] = useState(String(v.cur || 1));
+  // SV2 — putts in a committee correction: "" = keep as recorded, "clear" = not recorded, "0".."10" = set.
+  const [putts, setPutts] = useState("");
+  const [svFix, setSvFix] = useState<{ strokes: number; putts: number } | null>(null);
+  const puttsBody = (): Record<string, unknown> => putts === "" ? {} : { putts: putts === "clear" ? null : Number(putts) };
   const holes = (v.frozen?.course || v.cfg.course)?.holeNums || [];
   const groups = Math.max(1, ...v.groups.map((g) => Number(g.group)));
   const done = (x: string | null) => { if (!x) onClose(); return x; };
   // P0-TOUR — one correction id per intended change, reused on every retry of it (a lost response, an interrupted
   // save, the sheet closed and reopened, or a reload while the server still lists it as unfinished): it is never
   // published twice. A different change gets a new id.
-  const correctionId = (round: number, h: number, to: number) => {
-    const p = (v.pendingCorrections || []).find((x) => x.pid === e.pid && x.round === round && x.hole === h && x.to === to);
+  const correctionId = (round: number, h: number, to: number, pt: string) => {
+    const p = pt === "" ? (v.pendingCorrections || []).find((x) => x.pid === e.pid && x.round === round && x.hole === h && x.to === to) : null;
     if (p) return p.correctionId;
-    const key = `${v.code}|${e.pid}|${round}|${h}|${to}`;
+    const key = `${v.code}|${e.pid}|${round}|${h}|${to}|${pt}`;   // SV2 — a different putts value is a different change
     let id = CORR_IDS.get(key);
     if (!id) { id = "cor_" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); CORR_IDS.set(key, id); }
     return id;
@@ -372,10 +380,18 @@ function GolferSheet({ v, e, act, onClose }: { v: TourView; e: TourEntryView; ac
     <div className="tn-row2"><label className="tn-field"><span>Strokes</span><select value={strokes} onChange={(x) => setStrokes(x.target.value)}>{[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}</select></label>
       <label className="tn-field"><span>Hole</span><select value={hole} onChange={(x) => setHole(x.target.value)}><option value="">Not hole-specific</option>{holes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label></div>
   </ReasonSheet>;
-  if (mode === "correct") return <ReasonSheet title={`Correct a score — ${e.name}`} intro="Publishes a new official version. The change, its reason and who made it are recorded." confirm="Publish correction" onClose={onClose} onSubmit={(reason) => { const h = Number(hole || holes[0]); const id = correctionId(Number(rnd), h, Number(strokes)); return act({ action: "correct", correctionId: id, pid: e.pid, round: Number(rnd), hole: h, strokes: Number(strokes), reason }).then((x) => { if (!x) for (const [k, val] of CORR_IDS) if (val === id) CORR_IDS.delete(k); return done(x); }); }}>
+  if (mode === "correct") return <ReasonSheet title={`Correct a score — ${e.name}`} intro="Publishes a new official version. The change, its reason and who made it are recorded." confirm="Publish correction" onClose={onClose} onSubmit={(reason) => { const h = Number(hole || holes[0]); const id = correctionId(Number(rnd), h, Number(strokes), putts); setSvFix(null); return act({ action: "correct", correctionId: id, pid: e.pid, round: Number(rnd), hole: h, strokes: Number(strokes), ...puttsBody(), reason }, "correct", (r) => { if (r?.error === "strokes-below-putts" && typeof r.strokes === "number" && typeof r.putts === "number") setSvFix({ strokes: r.strokes, putts: r.putts }); }).then((x) => { if (!x) for (const [k, val] of CORR_IDS) if (val === id) CORR_IDS.delete(k); return done(x); }); }}>
     {v.multi && <label className="tn-field"><span>Round</span><select value={rnd} onChange={(x) => setRnd(x.target.value)}>{v.rounds.filter((x) => x.status !== "scheduled").map((x) => <option key={x.n} value={x.n}>Round {x.n}</option>)}</select></label>}
     <div className="tn-row2"><label className="tn-field"><span>Hole</span><select value={hole || String(holes[0])} onChange={(x) => setHole(x.target.value)}>{holes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-      <label className="tn-field"><span>Strokes</span><input inputMode="numeric" value={strokes} onChange={(x) => setStrokes(x.target.value)} /></label></div>
+      <label className="tn-field"><span>Strokes</span><input inputMode="numeric" value={strokes} onChange={(x) => { setStrokes(x.target.value); setSvFix(null); }} /></label></div>
+    {/* SV2 — the putts in the same audited correction (the API validates strokes and putts together). */}
+    <label className="tn-field"><span>Putts</span><select value={putts} aria-label="Putts" onChange={(x) => { setPutts(x.target.value); setSvFix(null); }}>
+      <option value="">Keep as recorded</option><option value="clear">Not recorded (clear)</option>
+      {Array.from({ length: 11 }, (_, n) => n).map((n) => <option key={n} value={String(n)} disabled={Number(strokes) >= 1 && n > Number(strokes)}>{n}</option>)}
+    </select></label>
+    {svFix && <div className="tn-gate sv2-tn-fix" role="status"><span>Correct the putts with the strokes:</span>
+      <span className="sv2-tn-acts"><button type="button" className="tn-btn ghost" onClick={() => { setPutts(String(svFix.strokes)); setSvFix(null); }}>Set putts to {svFix.strokes}</button>
+        <button type="button" className="tn-btn ghost" onClick={() => { setPutts("clear"); setSvFix(null); }}>Clear putts</button></span></div>}
   </ReasonSheet>;
   if (mode === "hcp") {
     if (pre) return <TnSheet title={`Handicap — ${e.name}`} onClose={onClose}><label className="tn-field"><span>Handicap index</span><input inputMode="decimal" value={idx} onChange={(x) => setIdx(x.target.value)} /></label>

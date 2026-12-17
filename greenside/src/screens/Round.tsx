@@ -8,6 +8,7 @@ import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
 import type { OutboxEntry } from "../lib/outbox";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
 import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";    // WS-SV
+import { puttsCap, strokesBlock } from "../lib/dockGuard";    // SV2
 
 // A1 — plain-language labels for an outbox op shown in the editor's issue list and the review bar.
 const opWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : e.kind === "teamScore" ? "Team score" : "Strokes";
@@ -67,6 +68,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // re-keys on a score change), leaving the remembered node detached and focus on <body>. Fall back to the SAME
   // cell by its stable data-cell key, so keyboard/screen-reader users always land back where they were.
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; const key = el?.getAttribute?.("data-cell"); setTimeout(() => { try { const target = el && document.contains(el) ? el : key ? document.querySelector<HTMLElement>(`.scard-tap[data-cell="${key}"]`) : null; target?.focus(); } catch { /* */ } }, 0); };
+  const [svNote, setSvNote] = useState<{ pid: string; hole: number; text: string } | null>(null);   // SV2 — no-map stepper refusal, inline
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
@@ -1369,12 +1371,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       status={cellStatus("score", p.id, hole.num, val != null)}
                       rev={cellBasis("score", p.id, hole.num)}
                       ackRev={cellAckedRev("score", p.id, hole.num)}
-                      onAdjust={(d) => adjust(p.id, d)}
-                      onSet={(v) => sendScore(p.id, hole.num, v)}
+                      onAdjust={(d) => { const t = Math.max(1, (val ?? hole.par) + d); const m = strokesBlock(t, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); adjust(p.id, d); }}
+                      onSet={(v) => { const m = strokesBlock(v, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); sendScore(p.id, hole.num, v); }}
                       onClear={() => sendClear(p.id, hole.num)}
                       onUndo={(v, exp) => v == null ? sendUndo("clear", p.id, hole.num, null, exp) : sendUndo("score", p.id, hole.num, v, exp)}
                       scoreTone={scoreTone}
                     />
+                    {svNote && svNote.pid === p.id && svNote.hole === hole.num && <p className="sv2-step-note" role="alert">{svNote.text}</p>}
                     {trackStats && (() => {
                       const stc = (state.stats?.[p.id] || {})[hole.num] || {};
                       const firV = stc.fir as boolean | undefined;
@@ -1393,7 +1396,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                             <span className="stat-lbl">Putts</span>
                             <button className="pbtn" onClick={() => { if (puttsV == null) return; const n = puttsV - 1; sendStat(p.id, hole.num, "putts", n < 0 ? null : n); }} aria-label="putts minus"><Minus size={13} strokeWidth={2.6} /></button>
                             <span className="pnum">{puttsV ?? "–"}</span>
-                            <button className="pbtn" onClick={() => sendStat(p.id, hole.num, "putts", Math.min(10, (puttsV ?? 0) + 1))} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
+                            <button className={`pbtn${val != null && (puttsV ?? 0) >= puttsCap(val) ? " sv2-capped" : ""}`} aria-disabled={(val != null && (puttsV ?? 0) >= puttsCap(val)) || undefined} title={val != null && (puttsV ?? 0) >= puttsCap(val) ? "Putts can't be more than strokes" : undefined} onClick={() => { if (val != null && (puttsV ?? 0) >= puttsCap(val)) return; sendStat(p.id, hole.num, "putts", Math.min(puttsCap(val), (puttsV ?? 0) + 1)); }} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
                           </div>
                           {gir != null && <span className={`girb ${gir ? "on" : ""}`}>GIR</span>}
                         </div>
@@ -1442,7 +1445,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   const sc = state.scores[p.id] || {};
                   const ppPlayed = course.filter((h) => sc[h.num] != null);
                   const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - h.par), 0);
-                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
+                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, putts: ((state as any).stats?.[p.id]?.[hole.num]?.putts ?? null) as number | null /* SV2 */, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
                 })
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
