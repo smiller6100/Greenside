@@ -5,10 +5,12 @@ import { useState, useEffect } from "react";
 // score a round. The everyday round is split too but never waits: main.tsx starts its chunk in parallel with
 // the entry on a round deep link, and Home warms it at idle time (screens/Home.tsx -> prefetchRound).
 import Home from "./screens/Home";
+// History stays in the entry too: it is the golfer's offline record and must open with no signal even on the first
+// launch of a new version (premium gate offline_history). Small (about 8 kB gzip with its detail views).
+import History from "./screens/History";
 import { lazyScreen } from "./lib/lazyScreen";
 import { RouteBoundary } from "./components/RouteFallback";
 import { loadRound, prefetchRound } from "./lib/roundChunk";
-import { whenIdle } from "./lib/lazyScreen";
 const Round = lazyScreen(loadRound);
 const Stats = lazyScreen(() => import("./screens/Stats"));
 const Profile = lazyScreen(() => import("./screens/Profile"));
@@ -19,7 +21,6 @@ const CourseMgmt = lazyScreen(() => import("./screens/CourseMgmt"));
 const PublicSignup = lazyScreen(() => import("./screens/PublicSignup"));
 const GroupCheckin = lazyScreen(() => import("./screens/GroupCheckin"));
 const JoinOuting = lazyScreen(() => import("./screens/JoinOuting"));
-const History = lazyScreen(() => import("./screens/History"));
 const ImportRound = lazyScreen(() => import("./screens/ImportRound"));
 const MyBag = lazyScreen(() => import("./components/MyBag"));
 const Friends = lazyScreen(() => import("./screens/Friends"));
@@ -104,14 +105,8 @@ export default function App() {
     return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
   })();
   // PERF8 — from Home only, and only when the browser is idle: warm the everyday round chunk (the next tap is
-  // usually Start / Resume) and History (a golfer-facing screen that must keep opening offline on the course,
-  // as it did before the split). Nothing else is prefetched.
-  useEffect(() => {
-    if (!onHome) return;
-    const a = prefetchRound();
-    const b = whenIdle(() => { void History.preload(); }, 4000);
-    return () => { a(); b(); };
-  }, [onHome]);
+  // usually Start / Resume). Nothing else is prefetched.
+  useEffect(() => { if (onHome) return prefetchRound(); }, [onHome]);
   // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound
   // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
   // is excluded here to avoid a duplicate connection.

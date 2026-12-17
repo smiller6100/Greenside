@@ -93,7 +93,10 @@ export function initSwUpdates() {
   if (!("serviceWorker" in navigator)) return;
   try { trackWrites(); } catch { /* */ }
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloading) { reloading = false; location.reload(); } });
-  window.addEventListener("load", () => {
+  // Register once the page has loaded and the device is online (registering offline only logs a fetch error; the
+  // already-installed worker keeps serving the app meanwhile).
+  const register = () => {
+    if (!navigator.onLine) { window.addEventListener("online", register, { once: true }); return; }
     navigator.serviceWorker.register("/sw.js").then((r) => {
       watch(r);
       // An installed PWA can stay open for days without a navigation, so look for a new version when the app
@@ -103,7 +106,8 @@ export function initSwUpdates() {
         if (document.visibilityState === "visible" && Date.now() - lastCheck > CHECK_EVERY) { lastCheck = Date.now(); r.update().catch(() => { /* offline */ }); }
       });
     }).catch(() => { /* non-fatal */ });
-  });
+  };
+  if (document.readyState === "complete") register(); else window.addEventListener("load", register, { once: true });
   for (const ev of ["hashchange", "online", "offline", "gs-cupops", "focus"]) window.addEventListener(ev, () => void evaluate());
   setInterval(() => { if (waiting) void evaluate(); }, 4000);
 }
