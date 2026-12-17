@@ -79,7 +79,7 @@ type OpLedger = Record<string, { ck: string; a: string; ts: number }>;
 // (basis >= r) or is the SAME author's strictly newer edit (seq > q); otherwise it is STALE: a stale op whose value
 // equals the stored one is acknowledged (`same`), any other is refused "superseded" with the stored value, so a
 // late/out-of-order/replayed-after-eviction op can never overwrite a newer accepted write. Ops without `basis`
-// (older clients) keep the previous last-write-wins behaviour, and still advance the revision.
+// (older clients) are accepted only as the FIRST write to a cell (CUP3: any later one is refused "upgrade-required").
 type CellRev = Record<string, { r: number; a: string; q: number }>;
 const OPS_MAX = 2500;
 function pruneOps(l: OpLedger) {
@@ -1008,6 +1008,11 @@ export class CupEvent implements DurableObject {
         const cmeta = rshard[ck] || { r: 0, a: "", q: -1 };
         const hasBasis = Number.isInteger(data.basis) && data.basis >= 0 && data.basis <= 1e9;
         const seqN = Number.isInteger(data.seq) && data.seq >= 0 && data.seq <= 1e7 ? (data.seq as number) : null;
+        // CUP3 — protocol upgrade: once a cell has a protected revision (a crev entry), a write WITHOUT `basis` (an
+        // older client) can't prove it saw that revision, so it is refused "upgrade-required" (nothing written; the
+        // client keeps its op and the updated app replays it WITH a basis through the gate below). A first write to
+        // a cell (no crev yet) from an older client is still accepted.
+        if (!hasBasis && rshard[ck]) return nack("upgrade-required", { rev: rshard[ck].r });
         const stale = hasBasis && !(data.basis >= cmeta.r || (author === cmeta.a && seqN != null && seqN > cmeta.q));
         const bumpRev = (writes: Record<string, unknown>) => {
           mt.rev = (mt.rev || 0) + 1;

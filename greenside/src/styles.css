@@ -4884,3 +4884,15 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .t6-series h3 { display:flex; align-items:center; gap:6px; font-size:15px; margin:0 0 6px; }
 .t6-back { display:inline-flex; align-items:center; gap:4px; }
 /* T6 end */
+
+/* CUP3 — Ryder Cup op recovery corrections: "Update the app" notice, superseded both-values row */
+.cup-upgrade { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 10px 12px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--over) 40%, var(--line)); background: color-mix(in srgb, var(--over) 10%, var(--card)); color: var(--ink); }
+.cup-upgrade > span { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cup-upgrade b { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.cup-upgrade em { font-style: normal; font-size: 12.5px; color: var(--ink); }
+.cup-upgrade .cup-upgrade-go { background-color: var(--primary); display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; width: auto; flex: none; font-size: 13px; }
+.frame.cupx > .cup-upgrade, .frame.home > .cup-upgrade { margin-left: 22px; margin-right: 22px; }
+.cup-super .conflict-vals b { font-size: 14px; }
+.cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
+.cupl-corr .cup-opsbar { margin: 8px 0; }
+/* CUP3 end */

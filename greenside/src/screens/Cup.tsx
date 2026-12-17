@@ -21,6 +21,8 @@ import { statIssueOf } from "../lib/statValidity";                          // W
 import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";  // WS-SV
 import { strokesBlock } from "../lib/dockGuard";                               // SV2
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
+import { CupOpRows, CupUpgradeNotice, cupOpChoice, cupOpWhat, cupOpVal } from "../components/cup/CupOpRows"; // CUP3
+import { rebindCupSeat, markCupBinding, useAccountKey } from "../lib/cupSeatBinding"; // CUP3
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
 import AddGolfers, { acctKey, nameKey, useGolferSources, type PickedGolfer } from "../components/AddGolfers";
@@ -211,14 +213,14 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
       });
       const d: any = await r.json();
       if (!d.code) { setErr("Couldn't create the Cup — check your connection and try again."); return; }
-      try { localStorage.setItem("gs:cup:" + d.code + ":token", d.adminToken); } catch { /* */ }
+      try { localStorage.setItem("gs:cup:" + d.code + ":token", d.adminToken); markCupBinding(d.code, "token"); } catch { /* */ }   // CUP3 tag
       if (playing && acct) {
         // The commissioner's own account seat, bound through the authenticated route (their admin token
         // stands in for the invite). If this fails (offline) the hub's join card still offers it.
         try {
           const jr = await fetch(`/api/cup/${d.code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action: "join", name: acct.name || acct.username || "Commissioner", hcp: seed ? Math.max(0, Math.round(seed.index)) : 0, token: d.adminToken }) });
           const jd: any = await jr.json().catch(() => ({}));
-          if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); }
+          if (jr.ok && jd.token) { localStorage.setItem("gs:cup:" + d.code + ":ptoken", jd.token); localStorage.setItem("gs:cup:" + d.code + ":me", jd.id); markCupBinding(d.code, "seat"); }   // CUP3 tag
         } catch { /* */ }
       }
       addMyCup(d.code, name.trim() || "Ryder Cup"); location.hash = "#/cup/" + d.code;
@@ -296,6 +298,10 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
 
 /* ------------------------------------------------------------------ Board + management */
 function CupBoard({ code }: { code: string }) {
+  // CUP3 — the seat, credentials and commissioner token read below are the SIGNED-IN account's: another account's
+  // binding is stashed (and restored when it signs back in). `acctKey` re-renders this screen on an account switch.
+  const acctKey = useAccountKey();
+  rebindCupSeat(code);
   const [state, setState] = useState<any>(null);
   const [view, setView] = useState<"board" | "setup">("board"); // the hub IS the landing view for everyone
   // P0-CUP — the app-level "unsaved Cup changes" indicator deep-links to a match: #/cup/<CODE>?match=<id>.
@@ -367,7 +373,7 @@ function CupBoard({ code }: { code: string }) {
   // (account id + secret checked by the Worker). The credential is stored only after the server has
   // persisted the seat. Guests bind over the socket at join, with a private retry nonce.
   const opsRef = useRef<any>(null);   // A1 — the Cup's durable score-op queue (set below; read from socket callbacks)
-  const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); } catch { /* */ } setTimeout(() => opsRef.current?.replay(), 0); };
+  const storePtoken = (t: string) => { ptoken.current = t; setIdDenied(false); try { localStorage.setItem("gs:cup:" + code + ":ptoken", t); markCupBinding(code, "seat"); } catch { /* */ } setTimeout(() => opsRef.current?.replay(), 0); };   // CUP3 tag
   const bindAccount = async (action: "claim" | "join", extra: Record<string, unknown> = {}): Promise<{ ok: boolean; status: number; error?: string }> => {
     try {
       const r = await fetch(`/api/cup/${code}/account`, { method: "POST", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ action, ...extra, token: token.current || undefined }) });
@@ -453,6 +459,19 @@ function CupBoard({ code }: { code: string }) {
     label: (mid) => { const s = stateRef.current; const m = s?.matches?.find((x: any) => x.id === mid); if (!m) return ""; const nm = (ids: string[]) => ids.map((i) => (s.roster.find((r: any) => r.id === i)?.name || "").split(" ")[0]).filter(Boolean).join(" & "); return `${nm(m.sideA)} v ${nm(m.sideB)}`; },
   });
   opsRef.current = ops;
+  // CUP3 — account switch: drop everything that belonged to the previous identity's view (seat manager, rotation
+  // result, commissioner invite/denials, "already bound" flag, setup view), re-claim this account's seat (if it has
+  // one in this Cup) and replay ITS queued ops. The match view remounts (keyed by acctKey) so no editor stays open.
+  const acctSeen = useRef(acctKey);
+  useEffect(() => {
+    if (acctSeen.current === acctKey) return;
+    acctSeen.current = acctKey;
+    setSeats(null); setRotated(null); setSeatsOpen(false); setSeatFocus(null); setSeatErr(""); setIdDenied(false);
+    setAdminInvite(""); setInviteOpen(false); setDenied(""); setLastAck(null); setView("board");
+    const ws = wsRef.current; if (ws && ws.readyState === WebSocket.OPEN) reclaim(ws);
+    setTimeout(() => { void opsRef.current?.refresh(); void opsRef.current?.replay(); }, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [acctKey]);
   const mePlayer = state?.roster?.find((p: any) => p.id === meId.current) || null;
   useEffect(() => { if (mePlayer && invite) { try { localStorage.removeItem("gs:cup:" + code + ":invite"); } catch { /* */ } } }, [!!mePlayer, invite, code]);
   // My role: commissioner (holds the token), captain of a team, or ordinary player.
@@ -464,7 +483,7 @@ function CupBoard({ code }: { code: string }) {
     const n = joinName.trim(); if (!n) return;
     let id = meId.current;
     if (!id) { id = newGuestId(); meId.current = id; }
-    try { localStorage.setItem("gs:cup:" + code + ":me", id); } catch { /* */ }
+    try { localStorage.setItem("gs:cup:" + code + ":me", id); markCupBinding(code, "seat"); } catch { /* */ }   // CUP3 tag
     if (id.startsWith("acct_") && acct && id === "acct_" + acct.id) {
       void bindAccount("join", { name: n, hcp: parseInt(joinHcp) || 0, invite: invite || undefined }).then((res) => {
         if (!res.ok && (res.status === 403 || res.status === 409)) { setInviteState("invalid"); setInviteErr(res.error || "Joining this Cup is by invitation only."); }
@@ -506,7 +525,7 @@ function CupBoard({ code }: { code: string }) {
     const mt = state.matches.find((x: any) => x.id === matchId);
     if (!mt) { setMatchId(null); return null; }
     const standings = cupTotals(state.matches.map(resultFor)).banked;
-    return <MatchView key={mt.id} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} />;
+    return <MatchView key={mt.id + "|" + acctKey} state={state} mt={mt} course={courseForSession(state, mt.sessionId)} rosterById={rosterById} result={resultFor(mt)} resultFor={resultFor} onBack={() => setMatchId(null)} send={send} meId={meId.current} conn={conn} isAdmin={isAdmin} standings={standings} idDenied={idDenied} ops={ops} initialTab={openTab} />;
   }
 
   const myId = meId.current;
@@ -554,7 +573,7 @@ function CupBoard({ code }: { code: string }) {
 
       {view === "setup" && isAdmin && denied && !inviteOpen && <div className="cup-saveerr wsb-denied" role="alert">{denied}<button className="linkbtn" onClick={() => setDenied("")} aria-label="Dismiss">Dismiss</button></div>}
       {view === "setup" && canSetup ? (
-        <CupSetup state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} onInvite={() => setInviteOpen(true)} lastAck={lastAck} onOpenMatch={openMatch} onSeats={() => openSeats(null)} />
+        <CupSetup state={state} send={send} isAdmin={isAdmin} captainTeam={myCaptainTeam} meId={meId.current} onInvite={() => setInviteOpen(true)} lastAck={lastAck} onOpenMatch={openMatch} onSeats={() => openSeats(null)} ops={ops} />
       ) : (
         <CupHub code={code} state={state} meId={myId} isAdmin={isAdmin} captainTeam={myCaptainTeam}
           onOpenMatch={openMatch} onOpenCard={openCard} onSetup={canSetup ? goSetup : undefined}
@@ -721,7 +740,7 @@ function CaptainSetup({ state, send, captainTeam, meId }: any) {
 
 // What the commissioner sees: a readiness checklist — each item shows done / still-to-do and opens
 // its editor inline. Starts expanded on the first incomplete step.
-function CommissionerSetup({ state, send, meId, onInvite, lastAck, onOpenMatch, onSeats }: any) {
+function CommissionerSetup({ state, send, meId, onInvite, lastAck, onOpenMatch, onSeats, ops }: any) {
   const unassigned = state.roster.filter((p: any) => !p.team);
   const draftMode = state.teamMode === "draft";
   // Manual A/B buttons are available except while a draft is actively on the clock — so the
@@ -783,7 +802,7 @@ function CommissionerSetup({ state, send, meId, onInvite, lastAck, onOpenMatch, 
       </>
     );
     if (key === "live") return <StartMonitor state={state} send={send} onOpenMatch={onOpenMatch} />;
-    if (key === "finalize") return <FinalizeCup state={state} send={send} lastAck={lastAck} />;
+    if (key === "finalize") return <FinalizeCup state={state} send={send} lastAck={lastAck} ops={ops} />;   // CUP3 ops: corrections go through the durable queue
     if (key === "course") return (
       <>
         <CoursePicker state={state} send={send} />
@@ -1221,28 +1240,17 @@ function offlineCopy(ops: any): string {
     ? "Offline — reconnecting. This device can't store scores offline: keep this screen open until it reconnects."
     : "Offline — reconnecting. Scores you enter are kept on this device and sent when you're back.";
 }
-const cupOpWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : "Strokes";
-const cupOpVal = (e: OutboxEntry) => e.kind === "clear" || e.value == null ? "cleared" : e.kind === "stat" && e.key === "fir" ? fairwayLabel(e.value === true ? "hit" : e.value === "L" ? "left" : e.value === "R" ? "right" : "miss") : String(e.value);
+// CUP3 — cupOpWhat / cupOpVal moved to components/cup/CupOpRows (shared with the correction panel).
 // A1 — the Cup's pending/rejected score operations, visible wherever the golfer is: a one-line summary on the
 // hub; the full actionable list (Try again / Discard) in the match. Never hidden just because an editor closed.
 function CupOpsSummary({ ops, conn, hub, who, holeNum, onRetry }: { ops: any; conn: string; hub?: boolean; who?: (e: OutboxEntry) => string; holeNum?: (e: OutboxEntry) => number; onRetry?: (e: OutboxEntry) => void }) {
   const pend = ops.pendingList.length, rej: OutboxEntry[] = ops.rejections;
   return (<>
-    {rej.length > 0 && (hub
-      ? <div className="cup-saveerr" role="alert">{rej.length} score change{rej.length === 1 ? "" : "s"} the Cup didn't accept — open the match to fix {rej.length === 1 ? "it" : "them"}.</div>
-      : <div className="conflictbar cup-opsbar" role="alert">
-          <div className="conflictbar-h">Fix {rej.length} change{rej.length === 1 ? "" : "s"} the Cup didn't accept</div>
-          {rej.slice(0, 6).map((r) => (
-            <div className="conflictrow" key={r.opId}>
-              <span className="conflict-what">{who ? who(r) : r.player} · H{holeNum ? holeNum(r) : r.hole + 1} {cupOpWhat(r)}</span>
-              <span className="conflict-vals">tried <b>{cupOpVal(r)}</b> · {cupRejectText(r.rejected)}</span>
-              <span className="conflict-acts">
-                <button className="cf-keep" onClick={() => (onRetry ? onRetry(r) : ops.retry(r))}>Try again</button>
-                <button className="cf-use" onClick={() => ops.discard(r)}>Discard</button>
-              </span>
-            </div>
-          ))}
-        </div>)}
+    {/* CUP3 — superseded shows both values (Keep mine / Use saved); upgrade-required asks for the app update */}
+    {hub && <CupUpgradeNotice n={rej.filter((r) => r.rejected === "upgrade-required").length} />}
+    {rej.some((r) => r.rejected !== "upgrade-required") && hub
+      && <div className="cup-saveerr" role="alert">{rej.filter((r) => r.rejected !== "upgrade-required").length} score change{rej.length === 1 ? "" : "s"} the Cup didn't accept — open the match to fix {rej.length === 1 ? "it" : "them"}.</div>}
+    {rej.length > 0 && !hub && <CupOpRows rows={rej} retry={(r) => (onRetry ? onRetry(r) : ops.retry(r))} discard={(r) => ops.discard(r)} who={who} holeNum={holeNum} />}
     {pend > 0 && <div className={conn === "online" ? "cup-saving" : "cup-conn cup-pendnote"} role="status">{conn === "online" ? <><span className="spin sm" /> Saving {pend} change{pend === 1 ? "" : "s"}…</> : <>{pend} change{pend === 1 ? "" : "s"} {ops.durable === false ? "waiting — not stored on this device" : "saved on this device"} · sent when you reconnect</>}</div>}
     {ops.storageError && <div className="cup-saveerr" role="alert">This device couldn't store a score offline — keep the app open until it reconnects.</div>}
   </>);
@@ -1432,7 +1440,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     const eh = course.holes[edit.hole] || hole;
     const v = valAt(edit.slot, edit.hole);
     // A1 — per-field operation state and this cell's unresolved refusals (with Try again / Discard).
-    const opOf = (st: string, has: boolean): OpState => st === "rejected" ? "rejected" : st === "pending" ? (conn !== "online" ? (ops.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
+    const opOf = (st: string, has: boolean): OpState => st === "rejected" ? "rejected" : st === "unsaved" ? (conn !== "online" ? "local" : "saving") /* CUP3: live-only, never "saved" */ : st === "pending" ? (conn !== "online" ? (ops.durable === false ? "local" : "offline") : "saving") : has ? "saved" : "none";
     const sc = statCell(edit.slot, edit.hole);
     const opState = canEdit ? {
       score: opOf(ops.cellState("score", mt.id, edit.slot, edit.hole, undefined, v != null), v != null),
@@ -1447,7 +1455,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       : statLockReason({ recorded: svPutts != null, isSelf: edit.slot === meId, isAdmin, by: (mt.statBy as any)?.[edit.slot]?.[edit.hole]?.putts, myTag: meId, golferName: rosterById[edit.slot]?.name });
     const issues: EditorIssue[] = (ops.rejections as OutboxEntry[]).filter((r) => cellKeys.includes(cupCellKey(r.kind as any, String(r.group), r.player, r.hole, r.key))).map((r) => ({
       id: r.opId, what: cupOpWhat(r), why: `tried ${cupOpVal(r)} · ${integrityWhy(r.rejected, { strokes: v ?? null, putts: svPutts, value: r.value }) || cupRejectText(r.rejected)}`,
-      actions: fixActionsFor(r, { strokes: v ?? null, putts: svPutts, locked: svLock, setPutts: tr ? tr.onPutts : undefined, retry: () => retryOp(r), discard: () => ops.discard(r) })
+      ...(cupOpChoice(r, () => retryOp(r), () => ops.discard(r)) || {}),   // CUP3 — superseded: both values; upgrade-required: reload
+      actions: cupOpChoice(r, () => retryOp(r), () => ops.discard(r))?.actions || fixActionsFor(r, { strokes: v ?? null, putts: svPutts, locked: svLock, setPutts: tr ? tr.onPutts : undefined, retry: () => retryOp(r), discard: () => ops.discard(r) })
         || [{ label: "Try again", onClick: () => retryOp(r), primary: true }, { label: "Discard", onClick: () => ops.discard(r) }],
     }));
     const nextIdx = edit.hole + 1 < course.holes.length ? edit.hole + 1 : null;
@@ -1463,7 +1472,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         pops={popsAt(edit.hole)[edit.slot] || 0}
         cellId={`cup:${mt.id}:${edit.slot}:${edit.hole}`}
         value={v}
-        status={ops.cellState("score", mt.id, edit.slot, edit.hole, undefined, v != null)}
+        status={((st) => (st === "unsaved" ? "pending" : st))(ops.cellState("score", mt.id, edit.slot, edit.hole, undefined, v != null))}   /* CUP3: unsaved (live-only) shows as pending */
         onAdjust={(d) => adjustAt(edit.slot, edit.hole, d)}
         onSet={(val) => setScoreAt(edit.slot, edit.hole, val)}
         onClear={() => setScoreAt(edit.slot, edit.hole, null)}
@@ -1515,7 +1524,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       {tab === "scorecard" ? (
         <MatchScorecard state={state} mt={mt} result={result} rosterById={rosterById} meId={meId}
           canEditKey={cardEditable} onEdit={canEdit ? (key: string, hi: number) => openEditor(key, hi, "card") : undefined}
-          cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : statIssueOf(valAt(key, hi), statCell(key, hi)) ? "fix" : cs.includes("pending") ? "pending" : undefined; }}   /* WS-SV — "fix": putts exceed strokes */
+          cellStatus={(key: string, hi: number) => { const cs = [ops.cellState("score", mt.id, key, hi, undefined, false), ops.cellState("stat", mt.id, key, hi, "putts", false), ops.cellState("stat", mt.id, key, hi, "fir", false)]; return cs.includes("rejected") ? "attn" : statIssueOf(valAt(key, hi), statCell(key, hi)) ? "fix" : cs.includes("pending") || cs.includes("unsaved") ? "pending" : undefined; }}   /* WS-SV — "fix": putts exceed strokes */
           readOnlyNote={!canEdit ? (finalized ? "Finalized — this card is locked." : "Watching live — read only.") : finalized ? "Finalized — corrections need a reason and are audited." : "Tap any score to edit strokes, putts and fairway."} />
       ) : tab === "matches" ? (
         (inspectId && inspectMt) ? (

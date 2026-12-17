@@ -269,3 +269,23 @@ export async function discardRejected(opId: string): Promise<void> {
 export async function resolveConflict(opId: string): Promise<void> {
   try { await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); }); } catch { /* */ }
 }
+
+// CUP3 — read ONE op (all identities) straight from storage, so a retry/discard re-validates the op as it is stored,
+// never a UI copy captured earlier. THROWS on storage failure.
+export async function getOp(opId: string): Promise<OutboxEntry | null> {
+  return backend.tx("readonly", async (s) => ((await s.get(opKey(opId))) as OutboxEntry) || null);
+}
+// CUP3 — delete one op; THROWS on storage failure (unlike discardRejected, so the caller can keep a deletion intent).
+export async function deleteOp(opId: string): Promise<void> {
+  await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); });
+}
+// CUP3 — put a refused op back in the queue (an "upgrade-required" refusal, once the updated app is running): it is
+// replayed WITH its recorded basis through the server's revision gate. THROWS on storage failure.
+export async function requeueOp(opId: string): Promise<boolean> {
+  return backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return false;
+    delete e.acked; delete e.rejected; delete e.serverValue; delete e.serverRev;
+    s.put(opKey(opId), e);
+    return true;
+  });
+}

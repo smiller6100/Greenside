@@ -8,6 +8,9 @@ import { Play, Lock, Unlock, History, Check, PencilLine, ChevronRight } from "lu
 import { LiveStatus } from "../competition";
 import { sessionSummaries, cupStanding, setupSteps, rosterIndex, namesOf, courseForSession, isTeamBall, matchResultFor } from "../../lib/cupState";
 import { matchStatus, formatPoints as fp } from "../../lib/matchStatus";
+import { effCourseId } from "../../lib/cupState";
+import { CupOpRows } from "./CupOpRows";   // CUP3
+import { cupCellKey } from "../../lib/cupOps";
 
 export function SetupProgress({ state }: { state: any }) {
   const steps = setupSteps(state);
@@ -73,7 +76,7 @@ export function HolderPicker({ state, send }: { state: any; send: (o: any) => bo
   );
 }
 
-export function FinalizeCup({ state, send, lastAck }: { state: any; send: (o: any) => boolean; lastAck?: any }) {
+export function FinalizeCup({ state, send, lastAck, ops }: { state: any; send: (o: any) => boolean; lastAck?: any; ops?: any }) {
   const st = cupStanding(state);
   const byId = rosterIndex(state);
   const [confirm, setConfirm] = useState(false);
@@ -98,13 +101,23 @@ export function FinalizeCup({ state, send, lastAck }: { state: any; send: (o: an
         <button className="primary cupl-finalbtn" disabled={!(state.matches || []).length} onClick={() => setConfirm(true)}><Lock size={15} aria-hidden="true" /> Finalize the Cup</button>
       )}
 
-      <Corrections state={state} send={send} lastAck={lastAck} />
+      <Corrections state={state} send={send} lastAck={lastAck} ops={ops} />
       <AuditTrail state={state} />
     </div>
   );
 }
 
-function Corrections({ state, send, lastAck }: { state: any; send: (o: any) => boolean; lastAck?: any }) {
+// CUP3 — a correction goes through the SAME durable Cup op queue as every score (lib/cupOps): stored first, sent with
+// the commissioner's identity context re-verified, a `basis` for the revision gate, explicit outcomes, and refusals
+// listed here with Keep mine / Use saved (superseded) or Try again / Discard. (Before CUP3 it was sent directly over
+// the socket: no queue, no retry, no identity context.) `send` is kept only for callers without the queue.
+const CORR_TEXT: Record<string, string> = {
+  sent: "Sending…", durable: "Saved on this device — it sends when you're back online.", held: "Held: the sign-in changed while saving. It sends when that account is back.",
+  "failed-storage": "Sent, but this device couldn't store it — keep this screen open until it's confirmed.",
+  "failed-send": "Not saved — you're offline and this device couldn't store it. Try again when connected.",
+  "identity-mismatch": "That change belongs to another sign-in.",
+};
+function Corrections({ state, send, lastAck, ops }: { state: any; send: (o: any) => boolean; lastAck?: any; ops?: any }) {
   const byId = useMemo(() => rosterIndex(state), [state]);
   const played = (state.matches || []).filter((m: any) => Object.values(m.scores || {}).some((a: any) => Array.isArray(a) && a.some((v) => v != null)));
   const [open, setOpen] = useState(false);
@@ -114,14 +127,37 @@ function Corrections({ state, send, lastAck }: { state: any; send: (o: any) => b
   const [val, setVal] = useState("");
   const [why, setWhy] = useState("");
   const [sent, setSent] = useState<string>("");
+  const [last, setLast] = useState<{ mid: string; slot: string; hole: number; outcome: string } | null>(null);
   if (!played.length) return null;
   const mt = played.find((m: any) => m.id === mid) || null;
   const holes = mt ? courseForSession(state, mt.sessionId).holes : [];
   const slots: { id: string; label: string }[] = mt ? (isTeamBall(mt.format) ? [{ id: "A", label: `${state.teams.A.name} ball` }, { id: "B", label: `${state.teams.B.name} ball` }] : [...mt.sideA, ...mt.sideB].map((id: string) => ({ id, label: byId[id]?.name || "—" }))) : [];
   const cur = mt && slot ? mt.scores?.[slot]?.[hole] ?? null : null;
   const reqOk = lastAck && sent && lastAck.reqId === sent;
+  // The queue's view of the last correction made here.
+  const lastState: string | null = ops && last ? ops.cellState("score", last.mid, last.slot, last.hole, undefined, true) : null;
+  const status = !last ? "" : lastState === "rejected" ? "That correction wasn't accepted — see below."
+    : lastState === "pending" || lastState === "unsaved" ? (CORR_TEXT[last.outcome] || "Sending…")
+    : last.outcome === "failed-send" || last.outcome === "identity-mismatch" ? CORR_TEXT[last.outcome]
+    : "Saved and recorded in the audit trail.";
+  const corrRej = ops ? (ops.rejections as any[]).filter((r) => r.extra?.reason) : [];
+  const whoOf = (r: any) => { const m = (state.matches || []).find((x: any) => x.id === r.group); return r.player === "A" || r.player === "B" ? `${state.teams[r.player].name} ball` : (byId[r.player]?.name || "—").split(" ")[0] + (m ? "" : ""); };
+  const save = async () => {
+    if (!mt) return;
+    if (ops) {
+      const k = { mid: mt.id, slot, hole };
+      setLast({ ...k, outcome: "sent" });
+      const outcome = await ops.submit({ kind: "score", matchId: mt.id, slot, hole, value: Number(val), reason: why.trim(), expectedCourseId: effCourseId(state, mt.sessionId) });
+      setLast({ ...k, outcome });
+      if (outcome !== "failed-send") { setVal(""); setWhy(""); }
+      return;
+    }
+    const reqId = "corr-" + Date.now().toString(36);
+    if (send({ type: "score", matchId: mt.id, slot, hole, value: Number(val), reason: why.trim(), reqId })) { setSent(reqId); setVal(""); setWhy(""); }
+  };
   return (
     <div className="cupl-corr">
+      {corrRej.length > 0 && <CupOpRows rows={corrRej} retry={(r) => ops.retry(r)} discard={(r) => ops.discard(r)} who={whoOf} title={`${corrRej.length} correction${corrRej.length === 1 ? "" : "s"} not accepted`} />}
       {!open ? <button className="linkbtn" onClick={() => setOpen(true)}><PencilLine size={13} aria-hidden="true" /> Correct a result</button> : (
         <>
           <div className="cup-sub" style={{ marginTop: 12 }}><PencilLine size={14} /> Correct a result</div>
@@ -138,13 +174,11 @@ function Corrections({ state, send, lastAck }: { state: any; send: (o: any) => b
           )}
           {mt && <input className="dash-pw" style={{ margin: "8px 0 0" }} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Reason (shown in the audit trail)" maxLength={140} />}
           <div className="pf-coderow" style={{ marginTop: 8 }}>
-            <button className="primary" style={{ flex: 1 }} disabled={!mt || !slot || !val || !why.trim()} onClick={() => {
-              const reqId = "corr-" + Date.now().toString(36);
-              if (send({ type: "score", matchId: mt.id, slot, hole, value: Number(val), reason: why.trim(), reqId })) { setSent(reqId); setVal(""); setWhy(""); }
-            }}>Save correction</button>
+            <button className="primary" style={{ flex: 1 }} disabled={!mt || !slot || !val || !why.trim()} onClick={() => { void save(); }}>Save correction</button>
             <button className="linkbtn" onClick={() => setOpen(false)}>Close</button>
           </div>
-          {reqOk && <p className="hint" role="status" style={{ margin: "6px 2px 0" }}>{lastAck.ok ? "Saved and recorded in the audit trail." : "That correction wasn't accepted."}</p>}
+          {ops ? (status && <p className="hint cupl-corr-st" role="status" style={{ margin: "6px 2px 0" }}>{status}</p>)
+            : reqOk && <p className="hint" role="status" style={{ margin: "6px 2px 0" }}>{lastAck.ok ? "Saved and recorded in the audit trail." : "That correction wasn't accepted."}</p>}
         </>
       )}
     </div>
