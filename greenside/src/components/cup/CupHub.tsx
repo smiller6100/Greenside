@@ -6,7 +6,7 @@
 //   4. Matches for that session as side-vs-side cards with prominent status; Teams; and You (record).
 // Desktop/tablet: board + action on the left, matches on the right (no long scroll).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, MapPin, Flag, Target } from "lucide-react";
+import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, MapPin, Flag, Target, ShieldCheck } from "lucide-react";
 import { MatchCard, StatusChip, TeamBadge, LiveStatus, markColor } from "../competition";
 import CupScoreboard from "./CupScoreboard";
 import Celebration, { alreadyCelebrated } from "./Celebration";
@@ -230,6 +230,8 @@ function seg(ms: any, i: number, short: (s: "A" | "B") => string) {
 
 function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: any) {
   const pool = (state.roster || []).filter((p: any) => !p.team);
+  const commish: any[] = state.commissioners || []; // [COMMISH] who runs this Cup (public)
+  const isCm = (id: string) => commish.some((c) => "acct_" + c.acct === id);
   return (
     <div className="cuph-panel" role="tabpanel">
       <div className="cuph-teams">
@@ -242,7 +244,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
               <ul>
                 {members.map((p: any) => (
                   <li key={p.id} className={p.id === meId ? "is-me" : ""}>
-                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{p.id === meId && <em>you</em>}</span>
+                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{isCm(p.id) && <ShieldCheck size={12} className="cmx-badge" aria-label="Commissioner" />}{p.id === meId && <em>you</em>}</span>
                     <span className="cuph-ph">{p.hcp}</span>
                     {isAdmin && onManageSeat && (
                       <button className="cuph-rec" onClick={() => onManageSeat(p.id)} aria-label={`Seat and device for ${p.name}`}><Smartphone size={13} aria-hidden="true" /></button>
@@ -255,6 +257,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
           );
         })}
       </div>
+      {commish.length > 0 && <p className="cuph-pool cmx-runby" data-testid="cup-runby"><ShieldCheck size={13} aria-hidden="true" /> Run by {commish.map((c) => c.name + (c.role === "lead" ? " (lead)" : "")).join(", ")}</p>}
       {pool.length > 0 && <p className="cuph-pool"><Users size={13} aria-hidden="true" /> {pool.length} waiting for a team: {pool.map((p: any) => p.name).join(", ")}</p>}
       {isAdmin && onManageSeat && <p className="cuph-hint">Lost or new phone? Tap <Smartphone size={12} aria-hidden="true" /> next to a golfer, or <button className="linkbtn cuph-seats" onClick={() => onManageSeat(null)}>manage all seats</button>.</p>}
     </div>

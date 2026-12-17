@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { getAccount, syncDown } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
+  leagueHeaders, rememberLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
@@ -14,6 +14,8 @@ import Scorecard from "../components/Scorecard";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
+import CommishPanel from "../components/CommishPanel"; // [COMMISH]
+import { leagueCommish, leagueCommishUrl } from "../lib/commish"; // [COMMISH]
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -64,6 +66,34 @@ function Sheet({ title, onClose, children, wide }: { title: string; onClose: () 
   );
 }
 
+// [COMMISH] commissioner link landing: #/leagues/commish/CODE/TOKEN — a signed-in account accepts and the league is
+// added to this device's list (it may not hold a roster spot: commissioners don't have to play).
+function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; invite: string; onDone: (l: MyLeague) => void; onCancel: () => void }) {
+  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const signedIn = !!getAccount();
+  const accept = async () => {
+    setBusy(true); setMsg("");
+    const r = await leagueCommish(code, "accept", { invite });
+    setBusy(false);
+    if (!r.ok) { setMsg(r.message || "That didn't work — try again."); return; }
+    const prev = getLeagues().find((x) => x.code === code);
+    const l: MyLeague = prev || { code, name: r.league || code, memberId: "" };
+    rememberLeague(l); onDone(l);
+  };
+  return (
+    <div className="gs"><div className="frame home lgx">
+      <header className="dash-head"><button className="backbtn" onClick={onCancel} aria-label="Back"><ChevronLeft size={20} /></button><h2>Leagues</h2><span /></header>
+      <div className="panel"><div className="lgx-card cmx-accept" data-testid="commish-accept">
+        <h3 className="lgx-h"><ShieldCheck size={18} /> Help run this league</h3>
+        <p className="lgx-help">{signedIn ? "You've been invited to be a commissioner. Commissioners set up seasons and weeks, manage the roster and file results." : "You've been invited to be a commissioner. Sign in to your GS2 account to accept."}</p>
+        {msg && <div className="cmx-err" role="alert">{msg}</div>}
+        {signedIn ? <button className="lgx-btn primary-ish lgx-full" disabled={busy} onClick={accept}>{busy ? "Accepting…" : "Accept"}</button> : <a className="lgx-btn primary-ish lgx-full" href="#/signup">Sign in</a>}
+        <button className="lgx-link" onClick={onCancel}>Not now</button>
+      </div></div>
+    </div></div>
+  );
+}
+
 export default function Leagues() {
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
   const [sel, setSel] = useState<MyLeague | null>(() => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? getLeagues().find((l) => l.code === m[1]) || null : null; });
@@ -92,6 +122,8 @@ export default function Leagues() {
     else setMsg("No league found for that code.");
   };
 
+  const cmM = location.hash.match(/^#\/leagues\/commish\/([A-Za-z0-9]+)\/([0-9a-f]{32})/); // [COMMISH]
+  if (cmM) return <CommishAcceptView code={cmM[1].toUpperCase()} invite={cmM[2]} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
   if (claimM) return <ClaimView code={claimM[1].toUpperCase()} claim={claimM[2]} hcp={myIndex} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
   if (sel) return <LeagueView l={sel} onBack={close} onLeave={() => { forgetLeague(sel.code); close(); }} />;
 
@@ -290,8 +322,21 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   ) : null;
   const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={data.me} /> : null;
   const scheduleCol = season ? <SchedulePanel events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
-  const rosterCol = <RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />;
+  // [COMMISH] who runs the league (everyone sees it; commissioners manage it) + roster badges.
+  const cmList: any[] = data.commissioners || [];
+  const cmIds = new Set(cmList.map((c) => c.memberId).filter(Boolean));
+  const commishCol = (
+    <div className="lgx-card cmx-card">
+      <h3 className="lgx-h"><ShieldCheck size={16} /> Commissioners</h3>
+      <CommishPanel kind="league" eventName={data.league.name} list={cmList} meIs={(c) => !!c.you}
+        canManage={admin} signedIn={!!getAccount()} legacy={data.commishMode !== "accounts"}
+        candidates={admin ? members.filter((m: any) => m.account && !cmIds.has(m.id)).map((m: any) => ({ id: m.id, name: m.name })) : []}
+        guestCount={members.filter((m: any) => !m.account).length} audit={admin ? (data.roleAudit || []).filter((e: any) => e.op !== "commish.invite") : undefined}
+        run={async (action, body) => { const r = await leagueCommish(l.code, action, body, leagueHeaders(me)); if (r.ok) await load(); return r; }} linkFor={(t) => leagueCommishUrl(l.code, t)} />
+    </div>
+  );
+  const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
@@ -323,7 +368,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
             ) : tab === "schedule" ? scheduleCol : standingsCol}
             {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
-            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? "This device holds the admin key — you will lose admin access." : ""}`)) onLeave(); }}>Remove from my leagues</button>
+            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : "This device holds the admin key — you will lose admin access.") : ""}`)) onLeave(); }}>Remove from my leagues</button>
           </>
         )}
       </div>
@@ -417,7 +462,7 @@ function SchedulePanel({ events, comp, admin, onOpen, onAdd }: { events: LeagueE
   );
 }
 
-function RosterPanel({ members, formers, season, comp, admin, meId, onEdit, onAdd, onRestore }: { members: any[]; formers: any[]; season?: Season; comp: any; admin: boolean; meId: string | null; onEdit: (id: string) => void; onAdd: () => void; onRestore: (id: string) => void }) {
+function RosterPanel({ members, formers, season, comp, admin, meId, cmIds, onEdit, onAdd, onRestore }: { members: any[]; formers: any[]; season?: Season; comp: any; admin: boolean; meId: string | null; cmIds?: Set<string>; onEdit: (id: string) => void; onAdd: () => void; onRestore: (id: string) => void }) {
   const flights = comp?.flights || {};
   const showFlight = season && season.flightMode !== "none";
   const sorted = [...members].sort((a, b) => (showFlight ? String(flights[a.id]).localeCompare(String(flights[b.id])) : 0) || (a.hcp ?? 99) - (b.hcp ?? 99) || a.name.localeCompare(b.name));
@@ -429,7 +474,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, onEdit, onAd
         const Row: any = admin ? "button" : "div";
         return (
           <Row key={m.id} className={`lgx-tr ro${m.id === meId ? " me" : ""}`} {...(admin ? { onClick: () => onEdit(m.id), "aria-label": `Edit ${m.name}` } : {})}>
-            <span className="lgx-nm">{m.name}<em>{m.linked ? "On GS2" : admin && m.claimOpen ? "Invite sent" : "Not linked yet"}</em></span>
+            <span className="lgx-nm">{cmIds?.has(m.id) ? <span className="cmx-nmrow">{m.name}<ShieldCheck size={13} className="cmx-badge" aria-label="Commissioner" /></span> : m.name}<em>{m.linked ? "On GS2" : admin && m.claimOpen ? "Invite sent" : "Not linked yet"}</em></span>
             <span className="lgx-idx">{fmtHcp(m.hcp)}<em>{m.hcpSource === "gs2" ? "GS2 est." : m.hcpSource === "league" ? "League" : ""}</em></span>
             {showFlight ? <span className="lgx-fl">{flights[m.id]}</span> : <span />}
           </Row>

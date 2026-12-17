@@ -114,6 +114,7 @@ bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
 bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
+bundle worker/commissioners.ts     commish_bundle.mjs   # COMMISH
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -244,6 +245,7 @@ run "STORE real DO restarts + old-format round trip" "node" worker/store_round_t
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

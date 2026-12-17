@@ -60,6 +60,8 @@ function pickFields(src: any, allow: readonly string[]): Record<string, unknown>
 function staffForward(src: any, allow: readonly string[], trusted: Record<string, unknown>): string {
   return JSON.stringify({ ...pickFields(src, allow), ...trusted }); // trusted LAST — authoritative, non-overridable
 }
+// [COMMISH] plain JSON pass-through (no-store) for League DO answers.
+const pass0 = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 // Fields the registration/scoring DO handlers legitimately read from the client.
 const REG_MUTATE_FIELDS = ["action", "regId", "golferId", "teamName", "name", "email", "phone", "checkedIn", "override", "forceWaitlist", "opId", "golfers", "kind", "patch"] as const;
 const SCORING_FIELDS = ["golferId", "group", "size", "confirm", "updates", "override", "name", "all", "start", "enabled", "mode", "accountId", "id"] as const;
@@ -1758,6 +1760,18 @@ export default {
         }
         return Response.json({ total: ids ? slice.length : all.length, offset, returned: slice.length, nextOffset: ids ? null : (offset + slice.length < all.length ? offset + slice.length : null), courses: out });
       }
+      // [COMMISH] documented recovery: the site operator (ADMIN_KEY) names a new lead commissioner when the lead's account
+      // is lost. Reason required; recorded in the event's permission audit. Works for Cups and leagues.
+      if (path === "/api/admin/commish-recover" && request.method === "POST") {
+        const key = request.headers.get("x-admin-key") || "";
+        if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) return new Response("Unauthorized", { status: 401 });
+        const b = await request.json<any>().catch(() => ({}));
+        const code = String(b.code || "").toUpperCase();
+        if (!/^[A-Z0-9]{3,12}$/.test(code)) return Response.json({ ok: false, error: "bad-code" }, { status: 400 });
+        const ns = b.kind === "league" ? env.LEAGUE : env.CUP_EVENT;
+        const r = await ns.get(ns.idFromName(code)).fetch("https://do/commish-recover", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acct: String(b.acct || ""), name: String(b.name || ""), reason: String(b.reason || "") }) });
+        return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      }
       return new Response("Not found", { status: 404 });
     }
 
@@ -3123,14 +3137,26 @@ export default {
       if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64) }) }); // public path: never a test league
-      return Response.json({ ok: true, code, adminSecret });
+      // [COMMISH] a signed-in creator is the league's lead commissioner account from the start.
+      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
+      const commish = ca ? { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) } : null;
+      await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }); // public path: never a test league
+      return Response.json({ ok: true, code, adminSecret, commissioner: !!commish });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness|commish)$/);
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
-      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "" };
+      // [COMMISH] league commissioners are ACCOUNTS: the caller's account is verified on every request (so a revoked
+      // commissioner loses rights on the very next request) and forwarded as x-league-acct. A client-sent
+      // x-league-acct is never forwarded.
+      const lAcct = request.headers.get("x-account-id") && action !== "info" ? await accountAuth(env, request) : null;
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "", "x-league-acct": lAcct?.id || "" };
+      if (action === "commish" && request.method === "POST") {
+        if (!lAcct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to do that." }, { status: 401, headers: { "cache-control": "no-store" } });
+        const b = await request.json<any>().catch(() => ({}));
+        return pass0(await stub.fetch("https://do/commish", { method: "POST", headers: fwdHeaders, body: staffForward(b, ["action", "name", "invite", "cid", "memberId"], {}) }));
+      }
       // Round identity proof (B/C): the caller's declared round player is verified against the round's OWN credentials
       // by GolfRound's internal /league-verify — the per-player key minted for that player, the round's host token, or
       // (managed outings) the caller's VERIFIED account owning that player's slot. Only booleans come back, plus the
@@ -3147,7 +3173,7 @@ export default {
             devices: Array.isArray(v?.devices) ? v.devices.slice(0, 64) : [] }; // LGCID: every expected phone's status
         } catch { return { ok: false, proof: null, conflicts: [], devicePending: [] }; }
       };
-      const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      const pass = pass0;
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
         return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
       }
@@ -3384,8 +3410,22 @@ export default {
       const code = genCode();
       const adminToken = genCode(20);
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code));
-      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken }) });
-      return Response.json({ code, adminToken });
+      // [COMMISH] a signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is then that account's own
+      // commissioner credential. Signed out, it stays the legacy shared token until the creator signs in and claims it.
+      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
+      const commish = ca ? { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) } : null;
+      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish }) }); // trusted fields last
+      return Response.json({ code, adminToken, commissioner: !!commish });
+    }
+    // [COMMISH] commissioner management for a Cup — account-authenticated; the verified id is forwarded, never a client id.
+    const cupCm = path.match(/^\/api\/cup\/([A-Za-z0-9]+)\/commish$/);
+    if (cupCm && request.method === "POST") {
+      const a = await accountAuth(env, request);
+      if (!a) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to do that." }, { status: 401, headers: { "cache-control": "no-store" } });
+      const b = await request.json<any>().catch(() => ({}));
+      const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(cupCm[1].toUpperCase()));
+      const r = await stub.fetch("https://do/commish", { method: "POST", headers: { "content-type": "application/json" }, body: staffForward(b, ["action", "name", "token", "invite", "cid", "seat"], { acctId: a.id }) });
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     // Roster security (workstream B): an ACCOUNT golfer binds/joins their Cup seat only through this
     // authenticated route. The Worker verifies x-account-id + x-account-secret, then forwards the VERIFIED

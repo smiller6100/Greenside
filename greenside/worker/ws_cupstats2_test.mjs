@@ -85,7 +85,8 @@ const mIn = (n) => st.matches.find((m) => m.sessionId === sid(n)).id;
 const MS = mIn("Singles"), MF = mIn("Four-Ball"), MP = mIn("Pairs Two"), MX = mIn("Singles Two");
 let rq = 0;
 const score = (matchId, slot, hole, value, extra = {}) => A({ type: "score", matchId, slot, hole, value, reqId: "s" + rq++, ...extra });
-const stat = (matchId, playerId, hole, key, value) => A({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++ });
+// [COMMISH] O5-04: the commissioner may not record a golfer's stats during play; Ann's stats use her own seat credential.
+const stat = (matchId, playerId, hole, key, value) => admin.send({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++, ptoken: playerId === ANN ? annTok : undefined });
 
 // Singles 5&4: Ann wins 1-5, halves 6-14 → 5 UP with 4 to play after 14. Then BOTH keep entering 15-18 (bye holes).
 for (let h = 0; h < 14; h++) { score(MS, ANN, h, h < 5 ? PARS[h] - 1 : PARS[h]); score(MS, BOB, h, PARS[h]); }
