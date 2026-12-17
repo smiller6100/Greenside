@@ -1,6 +1,6 @@
 # OWNER5-HOLE — Cup scoring banner without overlap (O5-01) and tee-to-green hole orientation (O5-05)
 
-**Status: committed in worktree `SHA_PLACEHOLDER`; not merged/deployed.** Work commit `09c759c` on `801dc3d`, then dev `a9846b4` (COURSE-COMP, STORE2, TOUR7, PREMIUM) merged in. Conflicts: appended CSS blocks and suite lines, both kept. All results below are on the merged tip unless marked otherwise.
+**Status: committed in worktree `c6ed1f3`; not merged/deployed.** Work commit `09c759c` on `801dc3d`, then dev `a9846b4` (COURSE-COMP, STORE2, TOUR7, PREMIUM) merged in. Conflicts: appended CSS blocks and suite lines, both kept. All results below are on the merged tip unless marked otherwise.
 
 Both fixes are in shared code, so they apply to every format: everyday rounds, outings, leagues, tournaments, and Cup singles, four-ball, foursomes and scramble. The hole map (`HoleMapGL`) is used by every format. The Cup header (`CupMatchStatus`) is used by every Cup format.
 
