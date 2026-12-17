@@ -1,6 +1,6 @@
 # TOUR7 — tournament live-round privacy (P0), WHS allowances, foursomes, integrity journeys
 
-Status: TOUR7 d322a16 (merged into dev as part of a9846b4). TOUR7b follow-up: see the TOUR7b section; committed in worktree (branch tour7b) TOUR7B_SHA; not merged/deployed.
+Status: TOUR7 d322a16 (merged into dev as part of a9846b4). TOUR7b follow-up: see the TOUR7b section; committed in worktree (branch tour7b) c5ef8a4; not merged/deployed.
 Tournaments remain test-environment gated. No new Durable Object classes, no migrations, no new storage keys renamed.
 
 ## TOUR7b — premium-bar follow-up (on dev a9846b4)
