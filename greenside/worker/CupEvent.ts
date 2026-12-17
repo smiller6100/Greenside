@@ -26,6 +26,8 @@ import {
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
+import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
+import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -225,9 +227,11 @@ export class CupEvent implements DurableObject {
       if (!existing) {
         // [COMMISH] a signed-in creator (verified by the Worker) is the Cup's lead commissioner from the start: the
         // returned credential is THEIR account's commissioner credential, never a shared admin secret.
-        const cm = cfg.commish && typeof cfg.commish.acct === "string" ? seedLead(cfg.commish.acct, String(cfg.commish.name || ""), Date.now(), "create") : null;
+        // A club Cup (facility owner marker, Worker-set) is never seeded with a commissioner account: its staff run it.
+        const cm = cfg.commish && typeof cfg.commish.acct === "string" && normOwner(cfg.owner).kind !== "facility" ? seedLead(cfg.commish.acct, String(cfg.commish.name || ""), Date.now(), "create") : null;
         if (cm && cm.ok && cfg.adminToken) await this.ctx.storage.put("commishTok", { [cfg.commish.acct]: cfg.adminToken });
         else if (cfg.adminToken) await this.ctx.storage.put("adminToken", cfg.adminToken);
+        await this.ctx.storage.put({ owner: normOwner(cfg.owner), cupEnv: cfg.env === "test" ? "test" : "prod" }); // COURSE-COMP: set by the Worker only
         const state: CupState = {
           code: cfg.code,
           name: String(cfg.name || "Ryder Cup").slice(0, 60),
@@ -250,6 +254,7 @@ export class CupEvent implements DurableObject {
           sessions: [],
           matches: [],
           ...(cm && cm.ok ? { commissioners: cm.list, roleAudit: [cm.audit] } : {}), // [COMMISH]
+          ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
         if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
@@ -260,6 +265,25 @@ export class CupEvent implements DurableObject {
         }
         await this.ctx.storage.put("state", state);
       }
+      return Response.json({ ok: true });
+    }
+
+    // COURSE-COMP — Worker-internal (hostname "do"; a forwarded public request never matches): owner marker + env +
+    // a status summary for Course Management, the commissioner credential for AUTHORIZED facility staff, and its
+    // rotation when a staff member loses access. A private Cup's credential is never returned or rotated here.
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
+      const st: any = await this.ctx.storage.get("state");
+      if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      const n = normalize(st); const board = cupBoardSummary(n);
+      return Response.json({ ok: true, owner, env: (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", name: n.name, code: n.code,
+        adminToken: owner.kind === "facility" ? String((await this.ctx.storage.get("adminToken")) || "") : "", summary: board });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const t = String(b?.adminToken || ""); if (t.length < 12) return Response.json({ ok: false, error: "bad" }, { status: 400 });
+      if (ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
+      await this.ctx.storage.put("adminToken", t);
       return Response.json({ ok: true });
     }
 
@@ -407,13 +431,21 @@ export class CupEvent implements DurableObject {
   // credential (commishTok, removed the moment that account loses the role) counts; the legacy shared admin token
   // counts only while no commissioner account exists yet. Re-read from storage on EVERY message, so a revocation
   // applies to already-open sockets and queued requests immediately.
-  async commishAuth(state: any, token: unknown): Promise<{ acct: string } | null> {
+  //
+  // [COMMISH x COURSE-COMP] A CLUB Cup (facility owner marker, written only by the Worker's facility route) is also run
+  // by the club's staff through the facility credential (storage "adminToken"), which the console hands only to a live
+  // manageEvents role and rotates the moment one loses it. That lane is independent of the commissioner list, so no
+  // claim or appointment can retire it, and it never exists for a private (golfer-owned) Cup.
+  async commishAuth(state: any, token: unknown): Promise<{ acct: string; facility?: true } | null> {
     if (!token || !state) return null;
-    if (accountsGovern(state)) {
-      const acct = tokenOwner(state, await this.ctx.storage.get<Record<string, string>>("commishTok"), token);
-      return acct ? { acct } : null;
-    }
-    return isCommissioner(await this.ctx.storage.get("adminToken"), token) ? { acct: "" } : null;
+    const facility = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind === "facility";
+    const adminToken = await this.ctx.storage.get("adminToken");
+    let acct: string | null = null;
+    if (accountsGovern(state)) acct = tokenOwner(state, await this.ctx.storage.get<Record<string, string>>("commishTok"), token);
+    else if (!facility && isCommissioner(adminToken, token)) return { acct: "" };
+    if (acct) return { acct };
+    const staff = facility && isCommissioner(adminToken, token);
+    return organizerAuthorized(false, staff ? { ok: true } : null) ? { acct: "", facility: true } : null;
   }
 
   async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }

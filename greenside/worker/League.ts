@@ -9,6 +9,7 @@ import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.t
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
 import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./commissioners"; // [COMMISH]
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
+import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
@@ -68,7 +69,14 @@ export class League implements DurableObject {
     // Before that (legacy league) the secret is the admin until its holder signs in and claims the league.
     const cm = await this.ctx.storage.get<any>("commish");
     const vAcct = request.headers.get("x-league-acct") || "";
-    const admin = accountsGovern(cm) ? (!!vAcct && isCommishAcct(cm, vAcct)) : (!!meta.adminSecret && eq(a, meta.adminSecret));
+    // [COMMISH x COURSE-COMP] a CLUB league (facility owner marker, set by the Worker only) is run by the club's staff
+    // with the facility credential (meta.adminSecret, issued by the re-authorizing console and rotated the moment a
+    // staff member loses the role); it never becomes account-governed, so no claim can retire it. A private league
+    // never grants the facility lane.
+    const facility = ownerOf("league", meta).kind === "facility";
+    const secretOk = !!meta.adminSecret && eq(a, meta.adminSecret);
+    const commish = accountsGovern(cm) ? (!!vAcct && isCommishAcct(cm, vAcct)) : (!facility && secretOk);
+    const admin = organizerAuthorized(commish, facility ? { ok: secretOk } : null);
     let member = null;
     if (t) member = (await this.members()).find((m) => m.token && !m.removedAt && eq(t, m.token)) || null;
     // G: the current Leagues client declares itself; for it every week change MUST carry the revision it showed.
@@ -156,7 +164,7 @@ export class League implements DurableObject {
       seasons, events: outEvents, computed,
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
-      ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin), // [COMMISH]
+      ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
     };
   }
 
@@ -181,9 +189,9 @@ export class League implements DurableObject {
     if (path.endsWith("/create") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const meta = await this.ctx.storage.get<any>("meta");
-      if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz) });
-      // [COMMISH] signed-in creator (verified by the Worker) → lead commissioner account.
-      if (!meta && b.commish && typeof b.commish.acct === "string") { const sd = seedLead(b.commish.acct, String(b.commish.name || ""), Date.now(), "create"); if (sd.ok) await this.ctx.storage.put("commish", { commissioners: sd.list, audit: [sd.audit] }); }
+      if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz), owner: normOwner(b.owner) }); // COURSE-COMP: owner marker (set by the Worker only)
+      // [COMMISH] signed-in creator (verified by the Worker) → lead commissioner account. Club leagues are run by staff.
+      if (!meta && b.commish && typeof b.commish.acct === "string" && normOwner(b.owner).kind !== "facility") { const sd = seedLead(b.commish.acct, String(b.commish.name || ""), Date.now(), "create"); if (sd.ok) await this.ctx.storage.put("commish", { commissioners: sd.list, audit: [sd.audit] }); }
       return J({ ok: true });
     }
 
@@ -193,7 +201,27 @@ export class League implements DurableObject {
     // Public: league name + member count only (no roster names — minimal disclosure).
     if (path.endsWith("/info")) {
       const members = await this.members();
-      return J({ ok: true, name: meta.name, memberCount: members.filter((m) => !m.removedAt).length });
+      return J({ ok: true, name: meta.name, memberCount: members.filter((m) => !m.removedAt).length, owner: publicOwner(ownerOf("league", meta)) }); // COURSE-COMP
+    }
+    // COURSE-COMP — Worker-internal (only worker/facilityRoutes.ts builds these URLs; no public route reaches them).
+    // /owner: the owner marker, env and a short status summary for Course Management, plus the admin credential the
+    // Worker hands to AUTHORIZED facility staff. /owner-rotate: replace that credential (staff revoked/demoted).
+    if (path.endsWith("/__owner") && request.method === "POST") {
+      const members = (await this.members()).filter((m) => !m.removedAt);
+      const seasons = await this.seasons(); const evs = await this.events();
+      const today = new Date().toISOString().slice(0, 10);
+      const cur = seasons.slice().sort((a, b) => b.start.localeCompare(a.start)).find((s) => s.start <= today && s.end >= today) || seasons.slice().sort((a, b) => b.start.localeCompare(a.start))[0] || null;
+      const next = evs.filter((e) => !e.finalizedAt && e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+      const summary = { members: members.length, seasons: seasons.length, season: cur ? { name: cur.name, start: cur.start, end: cur.end, format: cur.format } : null,
+        events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name, code: meta.code, adminSecret: meta.adminSecret || "", summary });
+    }
+    if (path.endsWith("/__owner-rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const s = String(b.adminSecret || ""); if (s.length < 12) return J({ ok: false, error: "bad" }, 400);
+      if (ownerOf("league", meta).kind !== "facility") return J({ ok: false, error: "private-event" }, 403); // a private league's key is never touched
+      meta.adminSecret = s; await this.ctx.storage.put("meta", meta);
+      return J({ ok: true });
     }
 
     // Peek at an admin-issued claim credential (league + the position it opens, nothing else).
@@ -243,7 +271,7 @@ export class League implements DurableObject {
     }
 
     // [COMMISH] commissioner management (Worker-verified account in x-league-acct) and the site-operator recovery.
-    if (path.endsWith("/commish-recover") && request.method === "POST") return leagueCommishRecover(this, await request.json<any>().catch(() => ({})));
+    if (path.endsWith("/commish-recover") && request.method === "POST") return leagueCommishRecover(this, await request.json<any>().catch(() => ({})), meta);
     if (path.endsWith("/commish") && request.method === "POST") return leagueCommishAction(this, request, meta);
 
     const { admin, member, strict } = await this.role(request, meta);

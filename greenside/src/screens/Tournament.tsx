@@ -5,7 +5,7 @@
 //                                 leaderboard (live provisional / official), groups, and Manage for staff.
 // Play happens in the everyday Round screen (#/r/<CODE>) — the tournament round IS a GolfRound round.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Trophy, Plus, ChevronRight, Flag, Clock, Users, MapPin, Play, RotateCcw, CheckCircle2, AlertTriangle, LogIn, Hash, Building2, PauseCircle, CircleSlash, ShieldCheck, UserCheck } from "lucide-react";
+import { ChevronLeft, Trophy, Plus, ChevronRight, Flag, Clock, Users, MapPin, Play, RotateCcw, CheckCircle2, AlertTriangle, LogIn, Hash, Building2, PauseCircle, CircleSlash, ShieldCheck, UserCheck, Lock } from "lucide-react";
 import { getAccount, authHeaders, golfName } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
 import { isPreStart, isOfficial, isLive, fmtRelPar, fmtHcp, parseIndex, HCP_SOURCE_LABEL, ROUND_STATUS_LABEL, type TourConfig } from "../lib/tournament";
@@ -22,6 +22,7 @@ import Bracket, { MyMatch } from "../components/tournament/Bracket";
 import TeamBoard from "../components/tournament/TeamBoard";
 import { tourConsent, linkSeriesPass } from "../lib/tournamentApi";
 import { goTourBack, tourBackTarget } from "../components/tournament/OrgTournaments"; // T6 — Back returns to Course management when opened from there
+import { PRIVATE_ORG } from "../lib/tournamentApi"; import { privateToursAvailable } from "../lib/facilityComp"; // COURSE-COMP
 
 function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string } {
   const h = location.hash;
@@ -51,6 +52,8 @@ function Hub() {
   const [mine, setMine] = useState<KnownTour[]>(knownTournaments);
   const [orgs, setOrgs] = useState<{ orgId: string; name: string; role: string; events: { code: string; name: string; startsAt?: number; status?: string }[] }[]>([]);
   const signedIn = !!getAccount();
+  const [privOk, setPrivOk] = useState(false); // COURSE-COMP — private tournaments only where tournaments are open
+  useEffect(() => { if (signedIn) privateToursAvailable().then(setPrivOk); }, [signedIn]);
   useEffect(() => { try { sessionStorage.removeItem("gs:tour:from"); } catch { /* */ } }, []); // T6 — opened from the hub: Back goes to the hub
   useEffect(() => {
     let live = true;
@@ -92,6 +95,13 @@ function Hub() {
             <ul className="tn-list">{mine.map((t) => <TourLink key={t.code} code={t.code} name={t.name} startsAt={t.startsAt} status={t.status} />)}</ul>
           </section>
         )}
+        {signedIn && privOk && (
+          <section className="tn-card cc-priv-card">{/* COURSE-COMP — golfer-organized */}
+            <div className="tn-card-head"><h3><Lock size={17} /> Organize for friends</h3>
+              <button className="tn-btn primary sm" onClick={() => { location.hash = `#/tournaments/new/${PRIVATE_ORG}`; }}><Plus size={15} /> Private tournament</button></div>
+            <p className="tn-empty">A private event you run for your group. The course you play doesn't get access to it.</p>
+          </section>
+        )}
         {orgs.map((o) => (
           <section key={o.orgId} className="tn-card">
             <div className="tn-card-head"><h3><Building2 size={17} /> {o.name}</h3>
@@ -115,14 +125,21 @@ function TourLink({ code, name, startsAt, status }: { code: string; name: string
   );
 }
 
+// COURSE-COMP — who runs this event, said once on the hero: a golfer's private event or a club event.
+function OwnerChip({ v }: { v: TourView }) {
+  if (v.owner?.kind === "golfer") return <span className="tn-chip cc-own-chip" title="Organized by a golfer. The course it is played at has no access to it."><Lock size={12} /> {v.organizer ? "Private · you organize" : "Private event"}</span>;
+  return null;
+}
+
 // ---------------------------------------------------------------- create
 function NewScreen({ orgId }: { orgId: string }) {
+  const priv = orgId === PRIVATE_ORG; // COURSE-COMP — golfer-organized
   return (
     <>
-      <Head title="New tournament" back={goTourBack} />
+      <Head title={priv ? "New private tournament" : "New tournament"} back={goTourBack} />
       <div className="panel">
-        <p className="tn-lede">Name it, pick the date and the course — the rest has sensible defaults. Start from a format or one of your past events to reuse its setup.</p>
-        <TourSetup templates extraStart={<PastEventStart orgId={orgId} />} submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={goTourBack}
+        <p className="tn-lede">{priv ? "For your group: name it, pick the date and the course. You run it — choosing a course doesn't give that course any access to your event." : "Name it, pick the date and the course — the rest has sensible defaults. Start from a format or one of your past events to reuse its setup."}</p>
+        <TourSetup templates extraStart={priv ? undefined : <PastEventStart orgId={orgId} />} submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={goTourBack}
           onSubmit={async (cfg: TourConfig, publish: boolean) => {
             const r = await createTournament(orgId, cfg);
             if (!r.ok || !r.code) return errText(r.error);
@@ -168,7 +185,7 @@ function EventScreen({ code }: { code: string }) {
   const course = v.frozen?.course || v.cfg.course;
   const fmt = v.frozen?.format || v.cfg.format;
   const allowance = v.frozen?.allowance ?? v.cfg.allowance;
-  const staffView = !!v.role;
+  const staffView = !!v.role || !!v.organizer; // COURSE-COMP — a private event's organizer runs it like staff
   const curR = v.rounds?.[v.cur - 1];
   // WS-T5: the committee records match results straight from the bracket on the leaderboard tab.
   const staffAct = async (body: Record<string, unknown>): Promise<string | null> => { const r = await tourAdmin(v.orgId || "", v.code, body); if (!r.ok) return errText(r.error); await load(); return null; };
@@ -178,7 +195,7 @@ function EventScreen({ code }: { code: string }) {
       <div className="panel tn-event">
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader
-            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length} rounds</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}</span>}
+            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length} rounds</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}<OwnerChip v={v} /></span>}
             title={v.cfg.name}
             meta={<span className="tn-hero-meta">
               <span><Clock size={14} /> {v.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : "Date to be set"}{v.multi && v.rounds[v.rounds.length - 1]?.startsAt ? ` – ${fmtWhen(v.rounds[v.rounds.length - 1].startsAt, { time: false })}` : ""}</span>

@@ -337,6 +337,47 @@ ok(await gmp.locator(".cmx-card .cmx-row").count() === 2 && await gmp.locator(".
 await shot(gmp, "league_member_view_390", ["signature"]);
 ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg.errs, ...gmp.errs].join("|")})`);
 
+// ===== 11. COMMISH x COURSE-COMP: a club Cup / league is run by the club's staff =====
+{
+  const OWNA = await signup("cmclubown", "Olive Owner"), MGRA = await signup("cmclubmgr", "Max Manager");
+  const ORG = (await post("/api/org/create", { name: "Lakeside GC" }, authH(OWNA))).orgId;
+  const oi = await post(`/api/org/${ORG}/invite`, { role: "manager" }, authH(OWNA)); await post(`/api/org/${ORG}/accept`, { code: oi.code }, authH(MGRA));
+  const MACC = accOf(MGRA, "Max Manager", "cmclubmgr");
+  const mctx = await newCtx(MACC); const mpg = await newPage(mctx);
+  await mpg.goto(`${base}/#/cup-club/${ORG}`, { waitUntil: "domcontentloaded" });
+  await mpg.waitForSelector("h2:has-text('New club Ryder Cup')", { timeout: 12000 }).catch(() => {});
+  ok(await mpg.locator("h2", { hasText: "New club Ryder Cup" }).count() === 1, "11 club: Course Management's club mode of the Cup create screen renders");
+  ok(await noHScroll(mpg), "11 club create 390: no horizontal overflow");
+  await shot(mpg, "cup_club_create_390");
+  await mpg.getByPlaceholder(/Fall Classic/).fill("Lakeside Member Cup");
+  await mpg.getByRole("button", { name: /Create/ }).last().click();
+  await mpg.waitForURL(/#\/cup\/[A-Z0-9]+/, { timeout: 10000 }).catch(() => {});
+  const CC = mpg.url().split("#/cup/")[1]?.replace(/\?.*/, "") || "";
+  await settle(mpg);
+  const cst = await get(`/api/cup/${CC}`);
+  ok(cst.clubRun === true && !(cst.commissioners || []).length, "11 club: the Cup is club-run with no commissioner accounts");
+  await openCommish(mpg);
+  const step = (await mpg.locator(".cup-check", { hasText: "Commissioners" }).innerText()).replace(/\s+/g, " ");
+  ok(/Club staff/.test(step), `11 club: the Commissioners step says the club's staff run it (${step.slice(0, 80)})`);
+  ok(await mpg.locator('[data-testid="commish-club"]').isVisible() && await mpg.locator('[data-testid="commish-claim"]').count() === 0 && await mpg.locator(".cmx-add").count() === 0, "11 club: staff note shown; no 'Use my account', no 'Add a commissioner'");
+  await mpg.waitForTimeout(1200);
+  ok(!!(await lsGet(mpg, `gs:cup:${CC}:token`)) && await mpg.locator('button[aria-label="Setup"]').count() === 1, "11 club: the staff credential stays on the device (commissioner sync never drops it)");
+  for (const ap of ["signature", "daylight", "battery"]) { await mpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await mpg.waitForTimeout(120); const c = await contrast(mpg, ".cmx-club .cmx-note"); ok(c.worst >= 4.5, `11 club contrast ${ap} ${c.worst.toFixed(2)} (${c.which})`); }
+  await mpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  ok(await noHScroll(mpg), "11 club Commissioners 390: no horizontal overflow");
+  await shot(mpg, "cup_club_commish_390");
+  await mpg.setViewportSize({ width: 1280, height: 860 }); await mpg.waitForTimeout(300); ok(await noHScroll(mpg), "11 club 1280: no horizontal overflow"); await shot(mpg, "cup_club_commish_1280");
+  // club league: the roster tab's Commissioners card explains the club runs it
+  const cl = await post(`/api/org/${ORG}/league`, { name: "Club League" }, authH(MGRA));
+  const lctx2 = await newCtx(MACC); await lctx2.addInitScript(([l]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: cl.code, name: "Club League", adminSecret: cl.adminSecret }]);
+  const lp2 = await newPage(lctx2);
+  await lp2.goto(`${base}/#/leagues/${cl.code}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
+  await lp2.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click().catch(() => {}); await lp2.waitForTimeout(300);
+  ok(await lp2.locator('.cmx-card [data-testid="commish-club"]').isVisible() && await lp2.locator(".cmx-card .cmx-add").count() === 0, "11 club league: the Commissioners card says the club's staff run it");
+  await shot(lp2, "league_club_commish_390", ["signature"]);
+  ok(mpg.errs.length === 0 && lp2.errs.length === 0, `11: no page errors (${[...mpg.errs, ...lp2.errs].join("|")})`);
+}
+
 console.log(`timing (ms, warm local build): ${JSON.stringify(timing)}`);
 ok(timing.hub < 3000 && timing.league < 3000, `render time within budget (${JSON.stringify(timing)})`);
 console.log(`\nCOMMISH running app: ${PASS} passed, ${FAIL} failed`);

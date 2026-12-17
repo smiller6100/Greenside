@@ -4,7 +4,7 @@
 // account golfer already in the event, or send a single-use commissioner link with the same Text / Email / Copy /
 // Share actions as the golfer invite. Every action is decided by the server; refusals are shown verbatim.
 import { useState } from "react";
-import { ShieldCheck, Crown, UserPlus, ChevronDown, ChevronRight, MessageSquare, Mail, Copy, Share2, Check, History, LogOut, X } from "lucide-react";
+import { ShieldCheck, Crown, UserPlus, ChevronDown, ChevronRight, MessageSquare, Mail, Copy, Share2, Check, History, LogOut, X, Building2 } from "lucide-react";
 import { auditLine, roleLabel, type CommishEntry, type CommishResult } from "../lib/commish";
 
 type Candidate = { id: string; name: string };
@@ -12,13 +12,29 @@ type Props = {
   eventName: string; kind: "cup" | "league";
   list: CommishEntry[]; meIs: (c: CommishEntry) => boolean;
   canManage: boolean; signedIn: boolean; legacy: boolean; finalized?: boolean;
+  club?: boolean; // [COMMISH x COURSE-COMP] a club-run event: its facility's staff organize it (no commissioner accounts)
   candidates: Candidate[]; guestCount?: number;
   audit?: any[];
   run: (action: string, body?: Record<string, unknown>) => Promise<CommishResult>;
   linkFor: (token: string) => string;
 };
 
-export default function CommishPanel({ eventName, kind, list, meIs, canManage, signedIn, legacy, finalized, candidates, guestCount = 0, audit, run, linkFor }: Props) {
+export default function CommishPanel(props: Props) {
+  if (props.club) {
+    const noun = props.kind === "cup" ? "Cup" : "league";
+    return (
+      <div className="cmx" data-testid="commish-panel">
+        <div className="cmx-club" data-testid="commish-club">
+          <span className="cmx-av lead" aria-hidden="true"><Building2 size={15} /></span>
+          <p className="cmx-note">Your club runs this {noun}. Staff with an events role manage it from Course management, and their access follows their club role.</p>
+        </div>
+      </div>
+    );
+  }
+  return <CommishPanelInner {...props} />;
+}
+
+function CommishPanelInner({ eventName, kind, list, meIs, canManage, signedIn, legacy, finalized, candidates, guestCount = 0, audit, run, linkFor }: Props) {
   const [adding, setAdding] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [busy, setBusy] = useState("");

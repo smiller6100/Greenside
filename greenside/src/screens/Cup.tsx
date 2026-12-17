@@ -35,6 +35,7 @@ import { useCupCommishSync, cupIsCommish, cupCommish, cupCommishUrl, parseCupCom
 import { SetupProgress, StartMonitor, FinalizeCup, HolderPicker } from "../components/cup/CupLifecycle";
 import SeatManager, { type SeatInfo, type SeatRotated } from "../components/cup/SeatManager";
 import { DEMO_COURSE, isTeamBall, courseForSession, effCourseId, matchInputs, cupStanding, matchResultFor, setupSteps } from "../lib/cupState";
+import { backToCourseMgmt, clearCourseMgmtOrigin, createClubCup, markFromCourseMgmt, consoleErr } from "../lib/facilityComp"; // COURSE-COMP
 
 const FORMATS: { id: Format; label: string; sub: string; team: boolean }[] = [
   { id: "fourball", label: "Four-Ball", sub: "2v2 · each plays own ball, best counts", team: false },
@@ -117,12 +118,17 @@ function scoreCup(state: any): { a: number; b: number; matches: number; allDone:
 
 export default function Cup() {
   const [code, setCode] = useState<string | null>(parseCup());
-  useEffect(() => { const on = () => setCode(parseCup()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  const [club, setClub] = useState<string | null>(parseClubCup()); // COURSE-COMP
+  useEffect(() => { const on = () => { setCode(parseCup()); setClub(parseClubCup()); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  if (club) return <CupCreate club={club} onBack={() => { if (!backToCourseMgmt()) location.hash = "#/org"; }} />; // COURSE-COMP — Course management > Ryder Cup > New
   return code ? <CupBoard code={code} /> : <CupHome />;
 }
+// COURSE-COMP — #/cup-club/<orgId>: a club Ryder Cup, created by the club's staff with the SAME create screen + engine.
+function parseClubCup(): string | null { const m = location.hash.match(/^#\/cup-club\/([A-Za-z0-9_-]+)/); return m ? m[1] : null; }
 
 /* ------------------------------------------------------------------ Home list */
 function CupHome() {
+  useEffect(() => { clearCourseMgmtOrigin(); }, []); // COURSE-COMP
   const [cups, setCups] = useState<any[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -188,7 +194,7 @@ function CupHome() {
 // WS-B — one short screen. Asks only what GS2 can't know (event + team names), offers the course & tees up front
 // (the shared picker; optional), seats a signed-in commissioner who's playing straight away (name + handicap
 // come from the account), and keeps the rules behind one "Change" (sensible defaults; all editable in setup).
-function CupCreate({ onBack }: { onBack?: () => void }) {
+function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { // COURSE-COMP: club = the organizing facility
   const acct = getAccount();
   const seed = acct ? getHcpSeed() : null;
   const [name, setName] = useState("");
@@ -202,19 +208,19 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [course, setCourse] = useState<any>(null);
   const [picking, setPicking] = useState(false);
-  const [playing, setPlaying] = useState(!!acct);
+  const [playing, setPlaying] = useState(!!acct && !club); // COURSE-COMP: club staff usually run, not play
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const create = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await fetch("/api/cup/create", {
-        method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, // [COMMISH] signed in → my account is the lead commissioner
-        body: JSON.stringify({ creatorName: acct ? acct.name || acct.username || "" : "", name: name.trim() || "Ryder Cup", method, scoring, statsOn: trackStats, teams: { A: { name: teamA.trim() || "Team A", color: colorA }, B: { name: teamB.trim() || "Team B", color: colorB } }, course: course || DEMO_COURSE }),
-      });
-      const d: any = await r.json();
-      if (!d.code) { setErr("Couldn't create the Cup — check your connection and try again."); return; }
+      const cfg = { name: name.trim() || "Ryder Cup", method, scoring, statsOn: trackStats, teams: { A: { name: teamA.trim() || "Team A", color: colorA }, B: { name: teamB.trim() || "Team B", color: colorB } }, course: course || DEMO_COURSE };
+      // COURSE-COMP — a club Cup is created through the club route (server-checked staff role + facility owner marker).
+      // [COMMISH] a private Cup created signed in makes my account its lead commissioner; a club Cup is run by the club's staff.
+      const d: any = club ? await createClubCup(club, cfg) : await (await fetch("/api/cup/create", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ ...cfg, creatorName: acct ? acct.name || acct.username || "" : "" }) })).json();
+      if (club && d.ok) markFromCourseMgmt("cups");
+      if (!d.code) { setErr(club && d.error && d.error !== "offline" ? consoleErr(d.error) : "Couldn't create the Cup — check your connection and try again."); return; }
       try { localStorage.setItem("gs:cup:" + d.code + ":token", d.adminToken); markCupBinding(d.code, "token"); } catch { /* */ }   // CUP3 tag
       if (playing && acct) {
         // The commissioner's own account seat, bound through the authenticated route (their admin token
@@ -232,9 +238,9 @@ function CupCreate({ onBack }: { onBack?: () => void }) {
 
   return (
     <div className="gs"><div className="frame home">
-      <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>New Cup</h2><span /></header>
+      <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>{club ? "New club Ryder Cup" : "New Cup"}</h2><span /></header>
       <div className="panel wsb-create">
-        <p className="cup-intro"><Trophy size={15} /> Team match play for your golf weekend — Four-Ball, Foursomes and Singles sessions, live match status and a running Cup score.</p>
+        <p className="cup-intro"><Trophy size={15} /> {club ? "A Ryder Cup your club runs: your staff manage teams, sessions, pairings and results from Course management. Same live match status and Cup score golfers know." : "Team match play for your golf weekend — Four-Ball, Foursomes and Singles sessions, live match status and a running Cup score."}</p>
 
         <div className="field"><span>Event name</span><input className="dash-pw" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fall Classic 2026" /></div>
 
@@ -543,7 +549,7 @@ function CupBoard({ code }: { code: string }) {
   return (
     <div className="gs"><div className={`frame home cupx ${view === "setup" ? "setup" : ""}`}>
       <header className="dash-head">
-        <button className="backbtn" onClick={() => { if (view === "setup") setView("board"); else location.hash = ""; }} aria-label={view === "setup" ? "Back to the Cup" : "Back"}><ChevronLeft size={20} /></button>
+        <button className="backbtn" onClick={() => { if (view === "setup") setView("board"); else if (!backToCourseMgmt()) location.hash = ""; /* COURSE-COMP */ }} aria-label={view === "setup" ? "Back to the Cup" : "Back"}><ChevronLeft size={20} /></button>
         <h2>{view === "setup" ? (isAdmin ? "Cup setup" : "My team") : state.name}</h2>
         <div className="cup-head-btns">
           {canSetup && <button className={`backbtn ${view === "setup" ? "on" : ""}`} onClick={() => setView(view === "setup" ? "board" : "setup")} aria-label={isAdmin ? "Setup" : "My team"}><Settings size={18} /></button>}
@@ -1587,6 +1593,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
 
 /* ------------------------------------------------------------------ [COMMISH] Commissioners (setup) */
 function commishStatus(state: any): string {
+  if (state.clubRun) return "Club staff"; // [COMMISH x COURSE-COMP]
   const l = state.commissioners || [];
   if (!l.length) return "Just you";
   const first = (n: string) => String(n || "").split(" ")[0];
@@ -1600,7 +1607,7 @@ function CupCommish({ code, state }: { code: string; state: any }) {
   const guests = (state.roster || []).filter((p: any) => !String(p.id).startsWith("acct_")).length;
   return (
     <CommishPanel kind="cup" eventName={state.name} list={list} meIs={(c) => !!a && c.acct === a.id}
-      canManage={list.length ? !!a && list.some((c: any) => c.acct === a.id) : true} signedIn={!!a} legacy={!list.length} finalized={!!state.finalizedAt}
+      canManage={list.length ? !!a && list.some((c: any) => c.acct === a.id) : true} signedIn={!!a} legacy={!list.length} finalized={!!state.finalizedAt} club={!!state.clubRun}
       candidates={candidates} guestCount={guests} audit={(state.roleAudit || []).filter((e: any) => e.op !== "commish.invite")}
       run={(action, body) => (action === "claim" ? claimLegacyCup(code) : cupCommish(code, action, body))} linkFor={(t) => cupCommishUrl(code, t)} />
   );

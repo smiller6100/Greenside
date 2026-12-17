@@ -1,6 +1,6 @@
 # COMMISH — multiple commissioners for Ryder Cups and leagues (O5-02, O5-03, O5-04)
 
-Status: committed in worktree `05fcb4a` (code, tests, evidence; this status line in the follow-up commit); not merged/deployed.
+Status: committed in worktree (merge of dev 38c9d2f; SHA in the handback report, recorded in the follow-up commit); not merged into dev/deployed.
 
 ## What changed
 
@@ -94,6 +94,74 @@ Status: committed in worktree `05fcb4a` (code, tests, evidence; this status line
   - Create sends the account.
 - **CSS:** one `/* COMMISH */` block at the end of `styles.css`.
 
+## Integration with COURSE-COMP + STORE2 (merge of dev 38c9d2f)
+Conflicts in run_all_tests.sh and styles.css: both sides' lines and blocks kept. Cup.tsx create: a club Cup goes through
+COURSE-COMP's club route; a private Cup still sends the account headers and creator name. CupEvent / League / index.ts:
+both the owner marker and the commissioner seed are written at init (trusted fields last: `commish`, `owner: null`,
+`env: "prod"` on the public route).
+
+**Rules for club-owned (facility) events.** A club Cup or league carries the facility owner marker, which only the
+Worker's facility route writes.
+- **Staff organize through COURSE-COMP's hook, not a legacy token.** Authority is
+  `organizerAuthorized(commissioner, facility)`:
+  - The Cup's `commishAuth` and the League's `role()` accept the facility credential (storage `adminToken` /
+    `meta.adminSecret`) only when the event is facility-owned.
+  - That credential is a separate lane from the commissioner list, so nothing on the commissioner side can retire it.
+  - The console issues it only to a live `manageEvents` role.
+- **Club events never move onto commissioner accounts.**
+  - `claim` (Cup and league) returns 409 `club-event`, and so does operator recovery.
+  - A `commish` field forged into the club create cfg is ignored at init.
+  - With no listed commissioners there is nobody to appoint from, so invite and appoint are refused (`not-commissioner`).
+  - A claim can therefore never kill the staff credential.
+- **A golfer's private event grants staff nothing.**
+  - The facility lane exists only under the facility marker, and the public create routes force `owner: null`.
+  - A Cup or league that a club manager creates as a golfer is account-governed. The club console refuses it with
+    `private-event`.
+- **Revocation and demotion cut access at once.**
+  - COURSE-COMP rotates the credential on role loss.
+  - `commishAuth` re-reads it from storage on every message, so the revoked manager's *open* socket is refused on its
+    next message.
+  - The League checks the secret on every request.
+- **Last-commissioner protection.**
+  - It applies unchanged to private, account-governed events.
+  - A club event has no commissioner list at all, so there is nothing to protect. It can't be left without an
+    organizer because the club's staff, under the org's own role management, are always its organizers.
+  - COURSE-COMP rotates the credential rather than deleting it, so remaining staff reopen from Course Management.
+- **UI.**
+  - Cup setup › Commissioners shows "Club staff" with a short note: "Your club runs this Cup. Staff with an events role
+    manage it from Course management…".
+  - There is no "Use my account" or "Add a commissioner" on a club event, and the league roster card shows the same
+    note.
+  - The client's commissioner sync never drops the staff credential, because a club Cup is never account-governed.
+  - The league "Remove from my leagues" confirm says the event can be reopened from Course Management.
+- **Tests.**
+  - `commish_test` adds 17 club checks (now 130 / 0). Two mutations were checked:
+    - dropping the claim refusal: 3 failures;
+    - dropping the facility lane: 4 failures.
+  - `commish_app_test` adds section 11 (now 92 / 0):
+    - the club create screen;
+    - the Commissioners step in club mode, with contrast in all three appearances, 390 and 1280, and no overflow;
+    - the club league card.
+  - Screenshots: `cup_club_create_390_*`, `cup_club_commish_{390,1280}_*` and `league_club_commish_390_signature`.
+- **Test wiring change (no assertion changed):** `worker/coursecomp_test.mjs` §B/§E. The golfer's private league is
+  created signed in, so it is account-governed and its device secret alone is no longer admin. The two calls that act
+  as that golfer now also send the golfer's account headers (an optional `a` argument on `leagueAdmin` and
+  `leagueState`). It is the same change as in p4_leagues, and the suite is 105 / 0.
+- **Gates after the merge:**
+
+  | Gate | Result |
+  | --- | --- |
+  | cup_commish | 155 / 0 |
+  | cup_hub | 101 / 0 |
+  | cupops_recovery | 125 / 0 |
+  | p4_leagues | 179 / 0 |
+  | commish_app | 92 / 0 |
+  | coursecomp_app | 174 / 0 |
+  | tournament_t6 | 169 / 0 |
+  | lgcid_readiness_app | 20 / 0 |
+
+  `cup_commish_security_test` passed 72 / 0 on three reruns in a row.
+
 ## Tests and failure injection
 - **`worker/commish_test.mjs` (new, registered): 113 / 0.** Covers:
   - Pure unit checks, including the facility-role layering.
@@ -135,7 +203,10 @@ Status: committed in worktree `05fcb4a` (code, tests, evidence; this status line
 - **Test wiring change (no assertion changed):** `ux/p4_leagues_test.mjs`. Sam creates the league while signed in, so the league is now governed by commissioner accounts and the shared secret alone no longer grants admin. The test's admin headers (and one state call) now also send Sam's account headers. Labelled `[COMMISH]`.
 - **Test wiring change (no assertion changed):** `worker/ws_cupstats_test.mjs` and `worker/ws_cupstats2_test.mjs`. Their setup recorded Ann's and Bob's putts and fairways through the commissioner token during play, which O5-04 now refuses (the full suite caught it: the export had no stats). The setup now sends each golfer's stats with that golfer's own seat credential, as the app does. Ida has no seat, so in `ws_cupstats` Ann records her partner's stat in group mode, then the Cup returns to personal mode. All export assertions are unchanged and pass (60 / 0, 51 / 0).
 
-## Final run (this commit)
+## Final run after the merge with dev 38c9d2f
+- Full suite `bash run_all_tests.sh`: **5463 passed, 0 failed, 129 suites green**.
+
+## Final run (pre-merge commit 05fcb4a)
 - Full suite `bash run_all_tests.sh`: **5278 passed, 0 failed, 127 suites green** (baseline before this slice: 5164 / 126).
 - Gates: commish_app 79 / 0 on the final build. The others ran on the build just before the last panel wording/layout tweaks (CommishPanel and CSS only): cup_commish 155 / 0, cup_hub 101 / 0, cupops_recovery 125 / 0, p4_leagues 179 / 0, lgcid_readiness_app 20 / 0, wslg_sync_report 10 / 0.
 

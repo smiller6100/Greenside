@@ -278,7 +278,7 @@ try {
     for (const w of [390, 1280]) {
       const O = await ctxFor(OWN, w); const pg = O.pg;
       await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-      await pg.getByRole("button", { name: "Outings" }).first().click();
+      await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings
       await pg.waitForSelector(".t5-orgtour");
       await pg.waitForFunction(() => document.querySelectorAll(".t6-next").length >= 1, null, { timeout: 9000 }).catch(() => {});
       ok(await pg.locator(".t6-next").count() >= 1, `Tournaments panel shows each event's next step (${w})`);
@@ -289,7 +289,7 @@ try {
       await pg.getByRole("button", { name: "Back to Course management" }).click();
       await pg.waitForURL(/#\/org/);
       await pg.waitForSelector(".t5-orgtour", { timeout: 9000 }).catch(() => {});
-      ok(await pg.locator(".t5-orgtour").count() === 1, `Back returns to Course management on the Outings section (${w})`);
+      ok(await pg.locator(".t5-orgtour").count() === 1, `Back returns to Course management on the Tournaments section (${w})`);
       ok(O.errs.length === 0, `CM ${w}: no errors ${O.errs.join(" | ")}`);
       await O.ctx.close();
     }

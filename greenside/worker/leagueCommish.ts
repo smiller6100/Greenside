@@ -9,14 +9,19 @@ import {
   accountsGovern, entryOf, seedLead, appoint, remove, leave, transferLead, recoverLead, newCommishInvite, inviteCheck,
   sameSecret, pushAudit, COMMISH_INVITE_TTL, listOf, type Outcome, type CommishInvite,
 } from "./commissioners";
+import { ownerOf } from "./facilityAuth.ts"; // [COMMISH x COURSE-COMP]
 
 type Lg = { ctx: DurableObjectState; members(): Promise<any[]>; leagueAudit(e: any): Promise<void> };
+// [COMMISH x COURSE-COMP] A club league is run by its facility's staff (meta.adminSecret, issued by the re-authorizing
+// console and rotated on role loss); it never moves onto commissioner accounts, so it can't be left without an organizer.
+const CLUB = { error: "club-event", message: "This league is run by the club's staff from Course management." };
+const isClub = (meta: any) => ownerOf("league", meta).kind === "facility";
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 
-export function leagueCommishView(cm: any, members: any[], acct: string, admin: boolean) {
+export function leagueCommishView(cm: any, members: any[], acct: string, admin: boolean, meta?: any) {
   const list = listOf(cm);
   return {
-    commishMode: accountsGovern(cm) ? "accounts" : "legacy",
+    commishMode: meta && isClub(meta) ? "club" : accountsGovern(cm) ? "accounts" : "legacy",
     commissioners: list.map((c) => ({ cid: c.cid, name: c.name, role: c.role, since: c.since, memberId: members.find((m) => m.accountId && m.accountId === c.acct && !m.removedAt)?.id || null, you: !!acct && c.acct === acct })),
     ...(admin ? { roleAudit: (cm?.audit || []).slice(-50) } : {}),
   };
@@ -44,6 +49,7 @@ export async function leagueCommishAction(lg: Lg, request: Request, meta: any): 
       const e = entryOf(cm, acct);
       return e ? J({ ok: true, cid: e.cid, role: e.role }) : fail({ error: "not-commissioner", message: "You're not a commissioner of this league." });
     }
+    if (isClub(meta)) return fail(CLUB, 409);
     // Legacy league: the current admin-secret holder signs in — that account becomes the sole (lead) commissioner.
     if (!meta.adminSecret || !sameSecret(request.headers.get("x-league-admin") || "", meta.adminSecret)) return fail({ error: "not-commissioner", message: "You're not a commissioner of this league." });
     const out = seedLead(acct, myName(), now, "migrate") as Outcome & { ok: true };
@@ -92,10 +98,11 @@ export async function leagueCommishAction(lg: Lg, request: Request, meta: any): 
   if (!out.ok) return fail(out, out.error === "not-commissioner" || out.error === "lead-only" ? 403 : 409);
   if ((action === "remove" || action === "leave") && cm.invite && cm.invite.by === out.entry!.cid) delete cm.invite;
   await commit(lg, cm, out);
-  return J({ ok: true, cid: out.entry!.cid, ...leagueCommishView(cm, members, acct, true) });
+  return J({ ok: true, cid: out.entry!.cid, ...leagueCommishView(cm, members, acct, true, meta) });
 }
 
-export async function leagueCommishRecover(lg: Lg, b: any): Promise<Response> {
+export async function leagueCommishRecover(lg: Lg, b: any, meta?: any): Promise<Response> {
+  if (meta && isClub(meta)) return J({ ok: false, ...CLUB }, 409);
   const cm: any = (await lg.ctx.storage.get<any>("commish")) || { commissioners: [], audit: [] };
   const out = recoverLead(cm, String(b?.acct || ""), String(b?.name || ""), Date.now(), String(b?.reason || ""));
   if (!out.ok) return J(out, 400);

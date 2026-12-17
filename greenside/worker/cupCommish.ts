@@ -10,9 +10,15 @@ import {
   accountsGovern, entryOf, seedLead, appoint, remove, leave, transferLead, recoverLead, newCommishInvite, inviteCheck,
   mintCommishToken, sameSecret, pushAudit, ACCT_ID_RE, COMMISH_INVITE_TTL, type Outcome, type CommishInvite,
 } from "./commissioners";
+import { ownerOf } from "./facilityAuth.ts"; // [COMMISH x COURSE-COMP]
 
 type Dob = { ctx: DurableObjectState; broadcast(obj: any): void };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
+// [COMMISH x COURSE-COMP] A club Cup is run by its facility's staff (credential issued by the re-authorizing Course
+// Management console, rotated on role loss). It is never moved onto commissioner accounts, so no claim can retire the
+// staff credential and the Cup can never be left without an organizer.
+const CLUB = { error: "club-event", message: "This Cup is run by the club's staff from Course management." };
+const isClub = async (dob: Dob) => ownerOf("cup", { owner: await dob.ctx.storage.get("owner") }).kind === "facility";
 const FINAL_MSG = "The Cup is final. Commissioners can't be changed until it is reopened.";
 
 async function load(dob: Dob) {
@@ -49,6 +55,7 @@ export async function cupCommishAction(dob: Dob, b: any): Promise<Response> {
       if (!had) await dob.ctx.storage.put("commishTok", tokens);
       return J({ ok: true, token, cid: e.cid, role: e.role });
     }
+    if (await isClub(dob)) return fail(CLUB, 409);
     const legacy = await dob.ctx.storage.get<string>("adminToken");
     if (!legacy || !sameSecret(b?.token, legacy)) return fail({ error: "not-commissioner", message: "You're not a commissioner of this Cup." });
     const out = seedLead(acct, String(b?.name || ""), now, "migrate") as Outcome & { ok: true };
@@ -126,6 +133,7 @@ export async function cupCommishAction(dob: Dob, b: any): Promise<Response> {
 export async function cupCommishRecover(dob: Dob, b: any): Promise<Response> {
   const { state, tokens } = await load(dob);
   if (!state) return J({ ok: false, error: "not-found" }, 404);
+  if (await isClub(dob)) return J({ ok: false, ...CLUB }, 409);
   const out = recoverLead(state, String(b?.acct || ""), String(b?.name || ""), Date.now(), String(b?.reason || ""));
   if (!out.ok) return J(out, 400);
   apply(state, out);

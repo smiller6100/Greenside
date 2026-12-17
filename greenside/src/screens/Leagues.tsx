@@ -8,6 +8,7 @@ import { useMediaQuery } from "../lib/useScrollLock";
 import {
   leagueHeaders, rememberLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
+import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
@@ -112,7 +113,8 @@ export default function Leagues() {
     window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on);
   }, []);
   const open = (l: MyLeague) => { setSel(l); if (location.hash !== `#/leagues/${l.code}`) location.hash = `#/leagues/${l.code}`; };
-  const close = () => { setSel(null); setLeagues(getLeagues()); location.hash = "#/leagues"; };
+  useEffect(() => { if (!sel) clearCourseMgmtOrigin(); }, [sel]); // COURSE-COMP: the Leagues list is its own journey
+  const close = () => { setSel(null); setLeagues(getLeagues()); if (backToCourseMgmt()) return; location.hash = "#/leagues"; }; // COURSE-COMP: opened from Course management -> back there
   const doCreate = async () => { if (!newName.trim()) return; setBusy(true); setMsg(""); const l = await createLeague(newName.trim(), myName(), myIndex); setBusy(false); if (l) { setLeagues(getLeagues()); setNewName(""); open(l); } else setMsg("Couldn't create the league. Check your connection and try again."); };
   const doJoin = async () => {
     const c = joinCode.trim().toUpperCase(); if (c.length < 4) return; setBusy(true); setMsg("");
@@ -329,7 +331,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     <div className="lgx-card cmx-card">
       <h3 className="lgx-h"><ShieldCheck size={16} /> Commissioners</h3>
       <CommishPanel kind="league" eventName={data.league.name} list={cmList} meIs={(c) => !!c.you}
-        canManage={admin} signedIn={!!getAccount()} legacy={data.commishMode !== "accounts"}
+        canManage={admin} signedIn={!!getAccount()} legacy={data.commishMode === "legacy"} club={data.commishMode === "club"}
         candidates={admin ? members.filter((m: any) => m.account && !cmIds.has(m.id)).map((m: any) => ({ id: m.id, name: m.name })) : []}
         guestCount={members.filter((m: any) => !m.account).length} audit={admin ? (data.roleAudit || []).filter((e: any) => e.op !== "commish.invite") : undefined}
         run={async (action, body) => { const r = await leagueCommish(l.code, action, body, leagueHeaders(me)); if (r.ok) await load(); return r; }} linkFor={(t) => leagueCommishUrl(l.code, t)} />
@@ -368,7 +370,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
             ) : tab === "schedule" ? scheduleCol : standingsCol}
             {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
-            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : "This device holds the admin key — you will lose admin access.") : ""}`)) onLeave(); }}>Remove from my leagues</button>
+            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the admin key — you will lose admin access.") : ""}`)) onLeave(); }}>Remove from my leagues</button>
           </>
         )}
       </div>

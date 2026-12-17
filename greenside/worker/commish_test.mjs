@@ -310,6 +310,65 @@ ok(l2sec.status === 403, "league create: the device secret alone is not admin wh
 const l2u5 = await mf.dispatchFetch(`${B}/api/league/${L2}/state`, { headers: { ...H(), ...auth(U5) } });
 ok(l2u5.status === 403, "league create: another account is not admin");
 
+// ================================================================ COMMISH x COURSE-COMP: club-run events
+// A club Cup / league (facility owner marker, created through Course Management) is organized by the club's staff with
+// the facility credential the re-authorizing console issues. It never moves onto commissioner accounts, so no claim
+// can retire that credential; staff revocation/demotion still rotates it at once; a private event grants staff nothing.
+{
+  const oa = (u) => ({ "x-account-id": u.accountId, "x-account-secret": u.secret });
+  const OWN = await signup("cc_own", "Olive Owner"), MG1 = await signup("cc_mg1", "Max Manager"), MG2 = await signup("cc_mg2", "Mia Manager"), PRO = await signup("cc_pro", "Pat Proshop");
+  const LAKE = (await pj("/api/org/create", { name: "Lakeside GC" }, oa(OWN))).orgId;
+  const join = async (u, role) => { const inv = await pj(`/api/org/${LAKE}/invite`, { role }, oa(OWN)); return pj(`/api/org/${LAKE}/accept`, { code: inv.code }, oa(u)); };
+  await join(MG1, "manager"); await join(MG2, "manager"); await join(PRO, "proshop");
+  ok(!!LAKE, "club: Lakeside created with two managers and a pro-shop member");
+  // club Cup — a forged `commish` in the client cfg must not seed a commissioner account
+  const cc = await pj(`/api/org/${LAKE}/cup`, { cfg: { name: "Club Cup", course: { name: "C", holes }, commish: { acct: U5.accountId, name: "Eve" } } }, oa(MG1));
+  const CC = cc.code; let cs = await cupState(CC);
+  ok(cc.ok && cs.clubRun === true && !(cs.commissioners || []).length, "club Cup: marked club-run, no commissioner account (a forged commish in the cfg is ignored)");
+  const K1 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG1))).adminToken;
+  const s1 = await sock(CC);
+  s1.send({ type: "meta", name: "Club Cup A", token: K1 }); await sleep(150);
+  ok((await cupState(CC)).name === "Club Cup A", "club Cup: the console credential organizes it (facility lane)");
+  const clm = await cm(CC, MG1, { action: "claim", token: K1, name: "Max" });
+  ok(clm.status === 409 && clm.error === "club-event", "club Cup: claiming it onto an account is refused (club-event)");
+  s1.send({ type: "meta", name: "Club Cup B", token: K1 }); await sleep(150);
+  ok((await cupState(CC)).name === "Club Cup B" && !((await cupState(CC)).commissioners || []).length, "club Cup: the staff credential survives the refused claim");
+  const rcv = await pj("/api/admin/commish-recover", { kind: "cup", code: CC, acct: U5.accountId, name: "Eve", reason: "x" }, { "x-admin-key": "ADMINKEY" });
+  ok(rcv.status === 409 && rcv.error === "club-event", "club Cup: operator recovery is refused too (staff are always its organizers)");
+  ok((await cm(CC, MG1, { action: "invite" })).error === "not-commissioner" && (await cm(CC, MG1, { action: "appoint", seat: "acct_" + U5.accountId })).error === "not-commissioner", "club Cup: no commissioner accounts can be added (no last-commissioner state to protect)");
+  // revocation on an OPEN socket: the next message is refused, other staff re-open with the rotated credential
+  await pj(`/api/org/${LAKE}/revoke`, { accountId: MG1.accountId }, oa(OWN));
+  s1.send({ type: "meta", name: "Revoked rename", token: K1 }); await sleep(150);
+  ok((await cupState(CC)).name === "Club Cup B", "club Cup: revoked manager's open socket is refused on its next message");
+  const K2 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG2))).adminToken;
+  s1.send({ type: "meta", name: "Club Cup C", token: K2 }); await sleep(150);
+  ok(K2 && K2 !== K1 && (await cupState(CC)).name === "Club Cup C", "club Cup: remaining staff reopen it with the rotated credential");
+  const pc = await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(PRO));
+  ok(pc.error === "forbidden" && !pc.adminToken, "club Cup: pro-shop gets no organizer credential");
+  s1.close();
+  // a golfer's private Cup (even created by a club manager, with a spoofed owner) grants the club nothing
+  const pv = await pj("/api/cup/create", { name: "Mia's Cup", course: { name: "C", holes }, creatorName: "Mia Manager", owner: { kind: "facility", facilityId: LAKE } }, oa(MG2));
+  const pcs = await cupState(pv.code);
+  ok(pv.commissioner === true && !pcs.clubRun && pcs.commissioners?.length === 1, "private Cup: account-governed, never club-run (spoofed owner ignored)");
+  ok((await pj(`/api/org/${LAKE}/cup/${pv.code}/console`, {}, oa(OWN))).error === "private-event", "private Cup: the club owner gets no console");
+  // club league
+  const cl = await pj(`/api/org/${LAKE}/league`, { name: "Club League" }, oa(MG2));
+  const lget = (code, h) => mf.dispatchFetch(`${B}/api/league/${code}/state`, { headers: { ...H(), ...h } }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
+  const KL = (await pj(`/api/org/${LAKE}/league/${cl.code}/console`, {}, oa(MG2))).adminSecret;
+  const ls1 = await lget(cl.code, { ...oa(MG2), "x-league-admin": KL });
+  ok(ls1.role === "admin" && ls1.commishMode === "club" && !ls1.commissioners.length, "club league: staff credential is admin; mode club, no commissioner accounts");
+  const lclm = await pj(`/api/league/${cl.code}/commish`, { action: "claim" }, { ...oa(MG2), "x-league-admin": KL });
+  ok(lclm.status === 409 && lclm.error === "club-event" && (await lget(cl.code, { "x-league-admin": KL })).role === "admin", "club league: claim refused; the staff credential still organizes it");
+  await pj(`/api/org/${LAKE}/setrole`, { accountId: MG2.accountId, newRole: "proshop" }, oa(OWN));
+  ok((await lget(cl.code, { ...oa(MG2), "x-league-admin": KL })).role !== "admin", "club league: demoted manager's credential stops working at once (rotated)");
+  const KL2 = (await pj(`/api/org/${LAKE}/league/${cl.code}/console`, {}, oa(OWN))).adminSecret;
+  ok(KL2 && KL2 !== KL && (await lget(cl.code, { "x-league-admin": KL2 })).role === "admin", "club league: the owner reopens it with the new credential");
+  // private league created by a staff member: accounts-governed; the club has no lane
+  const pl = await pj("/api/league/create", { name: "Owner's Friday", creatorName: "Olive", owner: { kind: "facility", facilityId: LAKE } }, oa(OWN));
+  const pls = await lget(pl.code, oa(OWN));
+  ok(pls.commishMode === "accounts" && (await pj(`/api/org/${LAKE}/league/${pl.code}/console`, {}, oa(OWN))).error === "private-event", "private league: accounts-governed; the club console refuses it");
+}
+
 console.log(`\nCOMMISH multiple commissioners: ${pass} passed, ${fail} failed`);
 await mf.dispose();
 process.exit(fail ? 1 : 0);
