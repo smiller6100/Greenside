@@ -218,7 +218,7 @@ body { font-family: var(--font-sans); }
 .row.lead .pos svg { color: var(--brass); }
 .who { flex: 1; min-width: 0; }
 .nm { font-size: 17px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-.nm em, .pn em, .hs-nm em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; background: var(--brass); color: #fff; padding: 2px 6px; border-radius: 5px; }
+.nm em, .pn em, .hs-nm em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; background: var(--brass); color: #14241a; /* P7 a11y: dark ink on brass (white measured 1.8-3.3:1; now 5.0-9.0:1 in all appearances) */ padding: 2px 6px; border-radius: 5px; }
 .mt { font-size: 12.5px; color: var(--mut); margin-top: 2px; font-weight: 500; }
 .val { font-size: 28px; font-weight: 700; letter-spacing: -.02em; display: flex; align-items: baseline; gap: 4px; }
 .val .unit { font-size: 11px; font-weight: 600; color: var(--mut); letter-spacing: .02em; }
