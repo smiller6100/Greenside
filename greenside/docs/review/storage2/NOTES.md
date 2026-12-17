@@ -1,6 +1,6 @@
 # STORE2: rollback-safe round storage (journal off by default, base-bound replay, legacy ledger, verifiable drain)
 
-Status: **committed in worktree SHA_PLACEHOLDER; not merged/deployed.** No new Durable Object classes, no migrations,
+Status: **committed in worktree 7c9ad76 (this status line in the follow-up commit); not merged/deployed.** No new Durable Object classes, no migrations,
 no new services, no UI change (so no screenshots). It uses plain storage keys in the existing GolfRound and
 CourseCatalog objects.
 
