@@ -80,4 +80,4 @@ which would kill other agents' processes. It does exit non-zero on failure.
 - During the full run the proxy logged blocked connections to the production workers.dev host. The registered suites mock WebSocket and fetch
   (the useRound consumer test was rerun alone, with no such connections), so the connections most likely came from other agents' Playwright runs on this machine. This was not proven.
 
-Status: committed in worktree (see commit SHA in report); not merged/deployed.
+Status: committed in worktree 95f318d; not merged/deployed.
