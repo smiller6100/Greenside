@@ -161,7 +161,10 @@ ok(await refresh(annPhone) === false && annPhone.ls.getItem("gs:cuprec") === raw
 
 // ---------------- deleted match: withdrawn from every device ----------------
 ok((await recsOn(annPhone)).some((r) => r.cup.matchId === MX), "before deletion: the Singles Two match is in Ann's History");
-for (const [slot, h] of [[ANN, 0], [FAY, 0], [ANN, 1], [FAY, 1]]) score(MX, slot, h, null);
+// CUP3 integration — a rewrite of an already-scored cell must carry the match revision the client saw (`basis`);
+// a basis-less rewrite is refused "upgrade-required" since CUP3. The commissioner's clears send the fresh revision.
+const revOfM = async (mid) => (await state(C)).matches.find((m) => m.id === mid)?.rev || 0;
+for (const [slot, h] of [[ANN, 0], [FAY, 0], [ANN, 1], [FAY, 1]]) score(MX, slot, h, null, { basis: await revOfM(MX) });
 await sleep(250); A({ type: "matchRemove", id: MX }); await sleep(250);
 st = await state(C);
 ok(!st.matches.some((m) => m.id === MX), "setup: the commissioner cleared and removed the match");
@@ -175,7 +178,7 @@ A({ type: "cupFinalize", reason: "Weekend over" }); await sleep(250);
 await refresh(annPhone); await refresh(annTab);
 const finPhone = (await recsOn(annPhone)).find((r) => r.cup.matchId === MF);
 ok(finPhone.lifecycle === "finalized" && finPhone.rev !== oldPhone.rev, "finalizing changes the record → a new revision (lifecycle finalized)");
-score(MF, ANN, 0, PARS[0] + 1, { reason: "signed card: bogey on 1" }); await sleep(300);
+score(MF, ANN, 0, PARS[0] + 1, { reason: "signed card: bogey on 1", basis: await revOfM(MF) }); await sleep(300);   // CUP3 — basis
 ok(await refresh(annPhone) === true && await refresh(annTab) === true, "the correction refreshes both devices");
 for (const dev of [annPhone, annTab]) {
   const list = (await recsOn(dev)).filter((r) => r.cup.matchId === MF);

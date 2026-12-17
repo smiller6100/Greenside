@@ -255,8 +255,11 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   st = await cupState(C); const M = st.matches[0].id;
   let k = 0; const oid = () => `cup:sv2:${++k}:${Math.random().toString(36).slice(2, 8)}`;
   const ack = (s, id, from) => s.waitFor((m) => m.type === "ack" && m.reqId === id, 2000, from);
-  const score = async (who, o) => { const opId = oid(); const from = who.s.msgs.length; who.s.send({ type: "score", ptoken: who.tok, matchId: M, scorer: "dev", seq: 1, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
-  const stat = async (who, o) => { const opId = oid(); const from = who.s.msgs.length; who.s.send({ type: "stat", ptoken: who.tok, matchId: M, scorer: "dev", seq: 1, key: "putts", ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
+  // CUP3 integration — every current client sends `basis` (the match revision it is looking at); a basis-less rewrite of
+  // an already-scored cell is refused "upgrade-required" since CUP3. The helpers send the fresh match revision.
+  const revOf = async () => (await cupState(C)).matches.find((x) => x.id === M)?.rev || 0;
+  const score = async (who, o) => { const opId = oid(); const basis = await revOf(); const from = who.s.msgs.length; who.s.send({ type: "score", ptoken: who.tok, matchId: M, scorer: "dev", seq: 1, basis, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
+  const stat = async (who, o) => { const opId = oid(); const basis = await revOf(); const from = who.s.msgs.length; who.s.send({ type: "stat", ptoken: who.tok, matchId: M, scorer: "dev", seq: 1, key: "putts", basis, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
   const cc = async (h) => { const m = (await cupState(C)).matches.find((x) => x.id === M); return { s: m.scores.gst_a?.[h] ?? null, p: m.stats?.gst_a?.[h]?.putts ?? null }; };
   // the same matrix for a player, live
   let a = await score(PA, { slot: "gst_a", hole: 2, value: 5 }); let b = await stat(PA, { playerId: "gst_a", hole: 2, value: 3 });
