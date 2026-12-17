@@ -127,6 +127,10 @@ export async function paceShareInfo(orgId: string): Promise<{ ok: boolean; open?
 // F2 — share (or stop sharing) a round's pace with a club. `token` is the round's host token or the Cup's
 // commissioner token; it is verified at the round's / Cup's own server object, never trusted here.
 export async function sharePace(kind: "round" | "cup", code: string, orgId: string, token: string, on: boolean): Promise<{ ok: boolean; error?: string; message?: string; club?: string | null; status?: number }> {
-  try { const r = await fetch(`/api/${kind}/${encodeURIComponent(code)}/pace-share`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId, token, on }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  // [INTEL-NAV] a signed-in sharer also proves their account and (when this device holds it) their player key, so the
+  // club can count the group once when the same golfers are also in a Cup match / outing it already sees.
+  let extra: any = {}, hdr: any = {};
+  try { if (kind === "round") { const pid = localStorage.getItem(`gs:me:${code}`) || ""; const sk = pid ? localStorage.getItem(`gs:sk:${code}:${pid}`) || "" : ""; if (pid && sk) extra = { pid, sk }; } hdr = authHeaders(); } catch { /* */ }
+  try { const r = await fetch(`/api/${kind}/${encodeURIComponent(code)}/pace-share`, { method: "POST", headers: { "content-type": "application/json", ...(on ? hdr : {}) }, body: JSON.stringify({ orgId, token, on, ...(on ? extra : {}) }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
   catch { return { ok: false, error: "Couldn't reach the server." }; }
 }

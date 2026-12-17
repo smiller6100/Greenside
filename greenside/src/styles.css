@@ -5114,3 +5114,42 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .st-hcp-v { color: var(--ink); }
 .st-hcp-l span { color: var(--mut); }
 /* STATS-CI end */
+/* INTEL-NAV — unified course intelligence strip (Live Course) + the outing builder embedded in Course Management */
+.inav-sum { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:12px 14px; margin:0 0 14px; display:grid; gap:9px; }
+.inav-sum-k { display:flex; gap:22px; flex-wrap:wrap; align-items:baseline; }
+.inav-kpi { display:flex; align-items:baseline; gap:6px; min-width:0; }
+.inav-kpi b { font-family:var(--font-display); font-weight:600; font-size:26px; line-height:1; color:var(--pine); }
+.inav-kpi span { font-size:12.5px; color:var(--mut); font-weight:600; }
+.inav-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--mut); }
+.inav-row > svg { flex-shrink:0; margin-right:2px; }
+.inav-chip, .inav-ev { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; color:var(--ink); background:transparent; border:1px solid var(--line); white-space:nowrap; }
+.inav-chip b, .inav-ev b { font-weight:800; }
+.inav-ev-measured { border-style:solid; border-color:var(--under); }
+.inav-ev-reported { border-style:solid; }
+.inav-ev-score-entry { border-style:dotted; }
+.inav-ev-estimate { border-style:dashed; }
+.inav-note { margin:0; font-size:12.5px; line-height:1.45; color:var(--mut); }
+.inav-builder { max-width:560px; }
+.inav-back { margin-bottom:10px; min-height:44px; }
+.cm .gs.inav-embed { min-height:0; display:block; background:transparent; color:var(--ink); }
+.cm .gs.inav-embed .panel { padding:4px 0 24px; }
+.cm .gs.inav-embed .inav-embed-bar { display:flex; justify-content:flex-end; }
+.cm .gs.inav-embed .inav-embed-bar .backbtn { min-width:44px; min-height:44px; }
+@media (max-width:420px) { .inav-sum-k { gap:14px; } .inav-kpi b { font-size:22px; } }
+:root[data-appearance="daylight"] .cm .gs.inav-embed .field > span { color:var(--pine); } /* gold labels fail 4.5:1 on the light CM panel (same fix as .wsb-create) */
+:root { --drawer-sep-color: #b0d0bd; } /* drawer + Course Management section labels: 4.97:1 on the drawer green (was 3.73) — one token, so golf/CM drawer parity holds */
+/* INTEL-NAV x PREMIUM_AUDIT — shared drawer + Course Management fixes (the drawer tokens are shared, so golf/CM parity holds) */
+.drawer-head .xbtn { min-width:44px; min-height:44px; align-items:center; justify-content:center; margin:-12px -10px -12px 0; opacity:.85; border-radius:var(--drawer-radius); } /* #25: was an 18 px target */
+.drawer-nav button.locked { color: color-mix(in srgb, var(--drawer-ink) 78%, transparent); } /* #25: locked rows 3.38:1 -> >= 4.5:1 */
+.gs2home .seg { background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,.22)), var(--cream); } /* #8: same look, but opaque, so the landscape art never shows through the Handicaps control */
+.cm-empty .s { color: var(--mut); } /* #29/#4: was #8a9a90 (3.34:1) */
+.cm-brand .bm, .cm-whoami .rl { color: var(--drawer-sep-color); } /* 4.13:1 -> 4.97:1 on the drawer green */
+.cm-nav .pl { color: #f0cd6a; }
+:root[data-appearance="daylight"] .cm-tag.role { color:#7a5600; } /* #29: "Owner" was 2.51:1 in Daylight */
+.cm-hamb { min-width:44px; min-height:44px; align-items:center; justify-content:center; }
+.cm-top .cm-btn.ghost, .cm-botnav button { min-height:44px; }
+.cm-panel h3 .r { min-height:44px; padding:0 4px; margin-top:-14px; margin-bottom:-14px; }
+/* #9 (P0): at landscape heights the side nav scrolled inside itself and its clipped rows sat under the pinned
+   "Back to GS2 Golf"; on short viewports the whole side scrolls as one column instead (no nested scroll). */
+@media (min-width:721px) and (max-height:620px) { .cm-side .cm-nav { flex:none; overflow:visible; } .cm-side .cm-side-foot { margin-top:14px; } }
+/* INTEL-NAV end */

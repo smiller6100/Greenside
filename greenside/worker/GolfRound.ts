@@ -1342,7 +1342,8 @@ export class GolfRound implements DurableObject {
       // [F2 pace-attach] the round's own consent record travels with it, so the Worker verifies the org link
       // against THIS object (not only the org's copy) on every read.
       const wd = (await this.ctx.storage.get<any>("paceWd")) || null;
-      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, epoch: wd ? Number(wd.epoch) || 0 : 0 });
+      const idents = await intelIdents(this.ctx.storage); // [INTEL-NAV] de-dup identity (Worker-internal; never sent to a client)
+      return Response.json({ ok: true, groups, attach: (await this.ctx.storage.get<any>("paceAttach")) || null, epoch: wd ? Number(wd.epoch) || 0 : 0, idents });
     }
 
     // ---- [F2 pace-attach] BEGIN — everyday-round consent to share pace with a club (worker-internal only) ----
@@ -1357,12 +1358,17 @@ export class GolfRound implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const st = await this.ctx.storage.get<any>("state");
       if (!st || st.retired) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: H });
-      if (st.outing) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
+      // [INTEL-NAV] a PRIVATE outing (no organizing club, not a tournament) is eligible like any other format: its
+      // organizer (host token) consents for it. Club-owned outings and tournaments are already the club's own events.
+      // [INTEL-NAV x COURSE-COMP] a golfer-organized (private) tournament is eligible too; `organizer` is set only by the
+      // Worker after it verified the signed-in organizer's one-way key (the client never builds this body).
+      const privTour = !!st.tournament && !st.orgId && !st.tourParent && !(st.owner && st.owner.kind === "facility");
+      if (st.outing && (st.orgId || st.tourParent || (st.tournament && !privTour))) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
       const tok = await this.ctx.storage.get<string>("adminToken");
       const given = String(b?.token || "");
       let d = tok && given.length === tok.length ? 0 : 1;
       for (let i = 0; i < given.length && tok && i < tok.length; i++) d |= given.charCodeAt(i) ^ tok.charCodeAt(i);
-      if (!tok || d !== 0) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
+      if (!(privTour && b?.organizer === true) && (!tok || d !== 0)) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
       if (b?.on === false) {
         // [WS-CID consent] durable withdrawal: tombstone epoch + attachment removal atomically, then the purge.
         const ep = await this.paceWithdraw();
@@ -1375,7 +1381,16 @@ export class GolfRound implements DurableObject {
       let prev = await this.ctx.storage.get<any>("paceAttach");
       // Moving the share to another club withdraws it from the first one (new epoch, stamps purged).
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
-      const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      const att: any = { orgId, src: prev && prev.orgId === orgId ? prev.src : (privTour ? "tournament" : st.outing ? "outing" : "everyday"), ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      // [INTEL-NAV] the sharer's verified account (the Worker passes `acct` only after the account secret verified) and,
+      // when proven with that player's key, their scoring pid: the identity that lets the club count a group once.
+      const sAcct = String(b?.acct || ""), sPid = String(b?.pid || "");
+      if (sAcct && /^[A-Za-z0-9_-]{1,40}$/.test(sAcct)) {
+        att.acct = sAcct;
+        const sk = sPid ? await this.ctx.storage.get<string>("sk:" + sPid) : null;
+        if (sk && String(b?.sk || "") === sk && (st.players || []).some((p: any) => p?.id === sPid)) att.pid = sPid;
+        else if (prev && prev.orgId === orgId && prev.acct === sAcct && prev.pid) att.pid = prev.pid;
+      } else if (prev && prev.orgId === orgId) { if (prev.acct) att.acct = prev.acct; if (prev.pid) att.pid = prev.pid; }
       await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
       return Response.json({ ok: true, attached: true, attach: att, epoch: await this.paceEpoch() }, { headers: H }); // LGCID: consent period for the club link
     }
@@ -2762,4 +2777,26 @@ export class GolfRound implements DurableObject {
     if (who.coord) return true;
     return groupOf(state, who.pid) === group;
   }
+}
+
+// [INTEL-NAV] pid -> accountId for de-duplicating overlapping projections (Worker-internal, via /progress only):
+// claimed outing slots (registration), tournament entries, and the verified sharer of a shared round. Best effort.
+async function intelIdents(storage: DurableObjectStorage): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  try {
+    const st: any = await storage.get("state");
+    if (!st || !Array.isArray(st.players)) return out;
+    const att: any = await storage.get("paceAttach");
+    if (att?.acct && att?.pid) out[String(att.pid)] = String(att.acct);
+    const tour: any = await storage.get("tour");
+    for (const e of Object.values<any>(tour?.entries || {})) if (e?.pid && e?.accountId) out[String(e.pid)] = String(e.accountId);
+    if (st.outing && st.players.some((p: any) => p?.gid)) {
+      try {
+        const store = new RegStore(storage as any); store.init();
+        for (const p of st.players) if (p?.gid && !out[p.id]) { const o = store.ownershipOf(String(p.gid)); if (o && o.state === "claimed" && o.accountId) out[String(p.id)] = String(o.accountId); }
+      } catch { /* no registration store */ }
+    }
+    if (!att?.pid && att?.acct) { const gs = new Set(st.players.map((p: any) => (p.group != null && p.group !== "" ? String(p.group) : "-"))); if (gs.size === 1 && st.players.length) out[String(st.players[0].id)] = String(att.acct); } // one group: it is the sharer's
+  } catch { /* */ }
+  return out;
 }

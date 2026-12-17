@@ -90,7 +90,7 @@ await pg.screenshot({ path: join(SHOTS, "03_mybag_screen_mobile.png") }).catch((
 
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
 await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
-await pg.locator(".drawer-nav button").first().click(); await pg.waitForTimeout(800); // first item = account/profile
+await pg.locator(".drawer-nav button", { hasText: "Settings" }).first().click(); await pg.waitForTimeout(800); // [INTEL-NAV] the account row became "Settings" (last item), no longer the first item
 ok(/#\/profile/.test(pg.url()), `the username/account opens the profile route, a DIFFERENT destination (${pg.url().split("#")[1] || ""})`);
 ok((await pg.locator(".mybag.scr").count()) === 0, "the account screen is not the My Bag screen (destinations are distinct)");
 // Account is for managing the account — it must NOT carry redundant My Bag / History / Stats nav cards

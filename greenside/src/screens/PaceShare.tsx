@@ -42,9 +42,9 @@ export default function PaceShare() {
       if (it.kind === "cup") return it;
       try {
         const st: any = await (await fetch(`/api/round/${it.code}`, { cache: "no-store" })).json();
-        if (!st || st.outing || st.retired) return null;
+        if (!st || st.retired || (st.outing && (st.orgId || st.tournament || st.tourParent))) return null; // [INTEL-NAV] private outings are eligible; club events are already the club's
         if (Date.now() - (Number(st.createdAt) || 0) > 36 * 3600 * 1000) return null;
-        return { ...it, title: st.name || st.courseName || it.title, sub: `${st.courseName ? st.courseName + " · " : ""}${(st.players || []).length} golfer${(st.players || []).length === 1 ? "" : "s"}` };
+        return { ...it, title: st.name || st.courseName || it.title, sub: `${st.outing ? "Private outing · " : ""}${st.courseName ? st.courseName + " · " : ""}${(st.players || []).length} golfer${(st.players || []).length === 1 ? "" : "s"}` };
       } catch { return null; }
     })).then((xs) => setItems(xs.filter(Boolean) as Item[]));
   }, [orgId]);

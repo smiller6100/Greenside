@@ -273,6 +273,8 @@ run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
+run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
+run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

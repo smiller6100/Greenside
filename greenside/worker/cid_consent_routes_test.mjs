@@ -12,6 +12,9 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/cid_consent_routes_test.mjs
 import mfpkg from "miniflare";
+import { createHash } from "node:crypto";
+// [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
+const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -54,7 +57,7 @@ const ORGNS = await mf.getDurableObjectNamespace("ORG"), ostub = ORGNS.get(ORGNS
 const GR = await mf.getDurableObjectNamespace("GOLF_ROUND"), CE = await mf.getDurableObjectNamespace("CUP_EVENT");
 const progress = async (code) => J(await GR.get(GR.idFromName(code)).fetch("https://do/progress"));
 const audit = async () => (await J(await ostub.fetch("https://do/ranger-audit", { headers: { "x-actor": A.id } }))).audit || [];
-const clubHas = (b, code) => ["ranger", "seen", "tv"].some((k) => Object.keys(b[k] || {}).some((x) => x.startsWith(code + ":")));
+const clubHas = (b, code) => ["ranger", "seen", "tv"].some((k) => Object.keys(b[k] || {}).some((x) => x.startsWith(code + ":") || x.startsWith(AL(org, code) + ":")));
 
 // Everyday round with two groups (two prog: keys), shared with the club.
 const rr = await J(await post("/api/round", null, { name: "Weekend", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8, group: "1" }, { id: "pT", name: "Tia Tan", hcp: 9, group: "2" }] }));
@@ -82,7 +85,7 @@ ok(!r.ok, `failure injected: the round's purge crashed after deleting one of two
 host.ws.send(JSON.stringify({ type: "score", playerId: "pS", hole: 2, strokes: 4 }));
 await sleep(150);
 b = await board();
-ok(!b.rounds.some((x) => x.code === RC), "after the crash the round is already off the board (its consent record is gone)");
+ok(!b.rounds.some((x) => x.code === AL(org, RC)), "after the crash the round is already off the board (its consent record is gone)");
 let pr = await progress(RC);
 ok(pr.ok && Object.keys(pr.groups).length === 0 && !pr.attach && pr.epoch >= 1, `the next read completed the interrupted purge (no stamps, epoch ${pr.epoch})`);
 // Club side was never reached by the crashed request: the board read self-heals it (background withdrawal)
@@ -97,7 +100,7 @@ ok(r.ok && Object.keys((await progress(RC)).groups).length === 0, "and a second 
 
 // ======== 2. Interrupted purge at the CLUB, then retry / next read ========
 b = await seed();
-const tvNo = b.tv[`${RC}:1`];
+const tvNo = b.tv[`${AL(org, RC)}:1`];
 ok(tvNo > 0 && clubHas(b, RC), `re-shared: tracking number ${tvNo}, mark and sighting present`);
 let cr = await ostub.fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json", "x-test-crash-after": "2" }, body: JSON.stringify({ code: RC }) }).catch((e) => ({ status: 500 }));
 ok(cr.status !== 200, "failure injected: the club purge crashed after two of four steps (marks, sightings done; audit, tracking numbers not)");
@@ -106,7 +109,7 @@ let rs = await J(await post(`/api/org/${org}/ranger`, P, { code: RC, group: "1",
 ok(!rs.ok && (rs.s === 404 || rs.s === 410), `a sighting during the interrupted withdrawal is refused (${rs.s} ${rs.error})`);
 rs = await J(await post(`/api/org/${org}/ranger`, P, { code: RC, group: "1", action: "contacted" }));
 ok(!rs.ok, "a contact mark is refused too");
-let ta = await J(await ostub.fetch("https://do/tv-assign", { method: "POST", body: JSON.stringify({ keys: [{ k: `${RC}:1`, act: Date.now() }, { k: `${RC}:2`, act: Date.now() }] }) }));
+let ta = await J(await ostub.fetch("https://do/tv-assign", { method: "POST", body: JSON.stringify({ keys: [{ k: `${AL(org, RC)}:1`, act: Date.now() }, { k: `${AL(org, RC)}:2`, act: Date.now() }] }) }));
 ok(ta.ok && !Object.keys(ta.map).some((k) => k.startsWith(RC)), "a stale tracking-number assignment for the withdrawn round is dropped");
 // Next board read completes the purge
 b = await board();
@@ -122,7 +125,7 @@ b = await seed();
 cr = await ostub.fetch("https://do/pace-links", { method: "POST", headers: { "content-type": "application/json", "x-actor": P.id, "x-test-crash-after": "1" }, body: JSON.stringify({ code: RC }) }).catch(() => ({ status: 500 }));
 ok(cr.status !== 200, "failure injected: staff removal crashed mid-purge (round not yet detached)");
 r = await J(await post(`/api/org/${org}/pace-links`, P, { code: RC }));
-ok(r.ok && r.removed?.code === RC, "staff retry: the link is already gone but the retry still completes and reports the removal");
+ok(r.ok && r.removed?.code === AL(org, RC), "staff retry: the link is already gone but the retry still completes and reports the removal");
 pr = await progress(RC);
 ok(!pr.attach && Object.keys(pr.groups).length === 0, "staff retry detached the round and its stamps");
 
@@ -142,7 +145,7 @@ for (let round = 0; round < 3; round++) {
   await sleep(250);
   b = await board();
   pr = await progress(RC);
-  ok(!b.rounds.some((x) => x.code === RC) && !clubHas(b, RC), `burst ${round + 1}: after the dust settles the club holds no mark, sighting or tracking number for the withdrawn round`);
+  ok(!b.rounds.some((x) => x.code === AL(org, RC)) && !clubHas(b, RC), `burst ${round + 1}: after the dust settles the club holds no mark, sighting or tracking number for the withdrawn round`);
   ok(!pr.attach && Object.keys(pr.groups).length === 0, `burst ${round + 1}: the round holds no stamps (scores racing the withdrawal were purged or refused)`);
   ok(!JSON.stringify(await audit()).includes(RC), `burst ${round + 1}: no audit row names the round`);
   // after the withdrawal
@@ -235,19 +238,19 @@ ok((await cprog()).progress[m1]?.h?.["2"]?.s > 0, "a fresh Cup score in the new 
 // ======== 5. In-flight data requests: a withdrawal lands while a board / TV / report read is building ========
 await seed();
 b = await board();
-ok(b.rounds.some((x) => x.code === RC), "control: the shared round is on the board");
+ok(b.rounds.some((x) => x.code === AL(org, RC)), "control: the shared round is on the board");
 b = await board({ "x-test-midflight-withdraw": RC });
-ok(b.ok && !b.rounds.some((x) => x.code === RC), "board: a withdrawal that lands mid-read is honoured in the same response");
-ok(!Object.keys(b.tv || {}).some((k) => k.startsWith(RC + ":")), "board: no tracking number assigned for it in that response");
+ok(b.ok && !b.rounds.some((x) => x.code === AL(org, RC)), "board: a withdrawal that lands mid-read is honoured in the same response");
+ok(!Object.keys(b.tv || {}).some((k) => k.startsWith(AL(org, RC) + ":")), "board: no tracking number assigned for it in that response");
 await seed();
 const tvC = await J(await get(`/api/org/${org}/tv`, null, { "x-tv-key": TVK }));
 const tvM = await J(await get(`/api/org/${org}/tv`, null, { "x-tv-key": TVK, "x-test-midflight-withdraw": RC }));
 ok(tvC.rows.length > tvM.rows.length, `public TV: the group withdrawn mid-read is left out (${tvC.rows.length} -> ${tvM.rows.length})`);
 await seed();
 let rp = await J(await get(`/api/org/${org}/reports?days=7`, V));
-ok(rp.report.events.some((e) => e.code === RC), "control: the shared round is in reports");
+ok(rp.report.events.some((e) => e.code === AL(org, RC)), "control: the shared round is in reports");
 rp = await J(await get(`/api/org/${org}/reports?days=7`, V, { "x-test-midflight-withdraw": RC }));
-ok(rp.ok && !rp.report.events.some((e) => e.code === RC), "reports: a withdrawal mid-read is honoured in the same response");
+ok(rp.ok && !rp.report.events.some((e) => e.code === AL(org, RC)), "reports: a withdrawal mid-read is honoured in the same response");
 ok(!/measured playing|measured waiting/i.test(JSON.stringify(rp)), "reports never call score timing measured");
 // seam is TEST_MODE-only
 const prodMf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k" }, durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
