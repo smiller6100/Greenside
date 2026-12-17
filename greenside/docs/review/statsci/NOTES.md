@@ -284,3 +284,17 @@ Long tasks: one of 61 ms (History at 390, first render). Nothing is over 300 ms.
     host-based noise filter missed it). `premium_checks.isConsoleNoise` now treats a MapLibre "Failed to fetch" as
     noise.
   - After both fixes: **1775 passed, 0 failed.**
+- **`ux/cupstats_app_test` had the same O5-04 problem.** It recorded Ann's stats through the commissioner token during
+  play. On dev it went 133/18: the sheet, the You panel and Stats were all empty of stats. Ann's stats now go in with her
+  own seat credential. No assertion changed. Result: **151/0**.
+- **Verification on `statsci-fix` `1ed2c05`** (dev `e265780` plus these fixes):
+
+  | Suite | Result |
+  |---|---|
+  | `bash run_all_tests.sh` with `RUNNER_LOG` → `full_suite_run.txt` (header: commit `1ed2c05`, clean tree) | **5864 passed, 0 failed, 136 suites, RESULT: PASS, exit 0** |
+  | stats_fairway | 57/0 |
+  | cupstats_app | 151/0 |
+  | cupstats2_app | 59/0 |
+  | a11y | 111/0, 0 material |
+  | premium_audit `--gate` | 1775/0 |
+  | `statsci_fairway_test` | 50/0 |
