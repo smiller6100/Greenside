@@ -6,7 +6,7 @@
 //   * targetDistances / recommendationDistance: the one dragged-target model.
 //   * cardFromCatalog: the Hole 8 tee-set fix (explicit tee, default tee preferred, longest otherwise).
 // Run: node worker/hole_adapter_test.mjs
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { unlinkSync } from "node:fs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const cwd = process.cwd();

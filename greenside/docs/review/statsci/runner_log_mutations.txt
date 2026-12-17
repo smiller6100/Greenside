@@ -1,0 +1,7 @@
+# STATS-CI: each mutation breaks one RUNNER_LOG guarantee in run_all_tests.sh; the self-test (scenario F) must go red.
+MUTATION: _rc=$? instead of ${PIPESTATUS[0]} -> runner self-test: 208 passed, 0 failed  (EQUIVALENT mutant: the runner sets -o pipefail, so $? already carries the runner's nonzero status; not a gap)
+MUTATION: header without SHA -> runner self-test: 205 passed, 3 failed
+MUTATION: log wrapper always exits 0 -> runner self-test: 204 passed, 4 failed
+MUTATION: log omits the exit code line -> runner self-test: 205 passed, 3 failed
+MUTATION: tee truncates the header -> runner self-test: 202 passed, 6 failed
+# Not mutated here: dropping `RUNNER_LOG=` from the child re-exec makes the runner re-exec itself without end (it was tried once and had to be killed); the self-test's 'exactly one run in the log' check covers the visible symptom.
