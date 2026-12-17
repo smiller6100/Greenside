@@ -54,8 +54,8 @@ The everyday hole view is the standard every other format must match.
 - [ ] **M11:** Ranger list "Seen here"; tags and legend clear; Reports never call estimates "measured".
 - [ ] **M12:** Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee". This also resolves the open Legends hole 8 item.
 
-## 6. Review package 7 — OWNER-5 (only after a deploy you authorize; 15 min, two phones)
-These items are in dev `cf73318`, not in production `0866fa9`. Use Journey O (O1–O12) in `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
+## 6. Review package 7 — OWNER-5 (DEPLOYED `921e9b8`; 15 min, two phones)
+These items are live in production `921e9b8`. Use Journey O (O1–O12) in `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
 - [ ] **O1** Cup banner: no overlap, including landscape and Larger Text.
 - [ ] **O2** Every hole: tee at bottom, green at top, full height.
 - [ ] **O3 / O4** Co-commissioners: add, remove (instant), last one protected, no stat edits during play.

@@ -4,8 +4,9 @@ Also answers the owner's premium directive: *"With the QA/QI I also want it to e
 This needs the feeling of a premium app. Not just something that works. If there are unneeded redundancies let's note
 them and put them for review. If a page is slow to render put it for review. Front to back EVERYTHING."*
 
-**Nothing in this package is deployed.** Production is unchanged. A deploy needs the owner's own explicit words; this
-memo and the ChatGPT directive are not authorization.
+**DEPLOYED 2026-12-17** on the owner's words "Deploy and I'll send to chat for review": production `921e9b8` = dev
+`d9a13b8` (tree identical), Actions run 50160853690 success (full-suite gate, build, deploy). `STORE_JOURNAL` unset.
+Rollback target `0866fa9`.
 
 ## 1. Exact SHAs (memo §12)
 | | SHA | Notes |
