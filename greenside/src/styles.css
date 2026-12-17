@@ -5371,4 +5371,10 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .d8-playtoo { width: auto; margin: 12px 14px 0; display: inline-flex; align-items: center; gap: 8px; }
 /* Statuses (#23): the public pill carries its icon and label with one gap */
 .t5-pub-st { gap: 6px; }
+.d8-private { display: flex; align-items: center; gap: 8px; margin: 10px 2px 4px; font-size: 13px; color: var(--mut); }
+.d8-private svg { color: var(--pine); flex: none; }
+/* CM Overview summaries are buttons that open their detail view (same look as the Competitions summary) */
+.d8-stat { font: inherit; text-align: left; color: inherit; cursor: pointer; width: 100%; }
+.d8-stat:hover { border-color: rgba(127,160,140,.45); }
+.d8-stat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 /* DESK8 end */

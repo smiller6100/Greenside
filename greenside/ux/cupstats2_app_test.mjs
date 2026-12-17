@@ -146,7 +146,9 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
   await sCard.locator(".hist-open").click(); await pg.waitForTimeout(400);
   const sc = ((await pg.locator(".cuprec-card").textContent()) || "").replace(/\s+/g, " ");
   ok(/14 of 18 holes played/.test(sc) && /ended early/.test(sc), `${w} ${mode}: singles review: 14 of 18 holes played, ended early (${sc})`);
-  await pg.locator('button[aria-label="Back to history"]').click(); await pg.waitForTimeout(300);
+  // [DESK8] >= 1024 px the review opens BESIDE the list (History list | review); its "Close" button replaces the phone's
+  // full-screen "Back to history" — same step (return to the list), different layout.
+  await pg.locator('button[aria-label="Back to history"], .hist-aside-h button').first().click(); await pg.waitForTimeout(300);
   await fCard.locator(".hist-open").click(); await pg.waitForTimeout(400);
   const ns = ((await pg.locator('[data-testid="cuprec-noscore"]').textContent().catch(() => "")) || "").replace(/\s+/g, " ");
   ok(/Holes 3, 7: picked up or conceded/.test(ns) && /not counted in Stats/.test(ns), `${w} ${mode}: four-ball review lists holes 3 and 7 as picked up or conceded (${ns})`);

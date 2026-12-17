@@ -284,6 +284,17 @@ try {
     ok(await O.pg.locator(".od-head").count() === 1 && await O.pg.locator(".regcard").count() === 0, "one outing management dashboard: the CM detail, not the old cockpit");
     await shot(O.pg, "outing_created_detail_390_signature");
     await O.ctx.close();
+    // a golfer WITHOUT a club: the old link opens a private outing, private by default (no organizer picker, no club)
+    const SOLO = await acct("Sol Golfer");
+    const P = await ctxFor(SOLO, { w: 390, h: 844 });
+    await P.pg.goto(`${base}/#/outing`); await P.pg.waitForSelector(".d8-private", { timeout: 12000 }).catch(() => {});
+    ok(await P.pg.locator(".d8-private").count() === 1 && await P.pg.locator(".inav-embed .field span", { hasText: "Organizer" }).count() === 0, "no club: a private outing by default, said in one line (no \"Just me\" picker)");
+    await P.pg.waitForSelector(".d8-cta").catch(() => {});
+    await P.pg.locator(".inav-embed .searchbox input").fill("Lake"); await P.pg.waitForSelector(".hit"); await P.pg.locator(".hit").first().click(); await P.pg.waitForSelector(".picked");
+    await P.pg.locator(".d8-cta").click(); await P.pg.waitForSelector(".regcard", { timeout: 12000 }).catch(() => {});
+    ok(await P.pg.locator(".regcard").count() === 1, "no club: the private outing is created and its sign-up card opens (no club event created)");
+    await shot(P.pg, "outing_private_390_signature");
+    await P.ctx.close();
   }
 
   // ================================================================ 4. statuses: one public status everywhere
