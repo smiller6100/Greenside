@@ -22,6 +22,7 @@ import { seriesShowFlag } from "./tourT6.ts"; // T6
 import type { Tour, TourEngine, TourRound, TourEntry } from "./tournament.ts";
 import { seriesShowFlag } from "./tourT6.ts"; // T6
 import { adminT4, viewT4, applyLocks, seatDraw } from "./tourMatch.ts"; // WS-T5 — manual pairing, match play, teams, sharing
+import { calcOf } from "../src/lib/whs.ts"; // TOUR7
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -152,7 +153,7 @@ export async function adminT3(gr: any, eng: TourEngine, t: Tour, b: any, action:
     if (!res.ok) return J({ ok: false, error: res.error === "capacity" ? "full" : res.error }, 409);
     e.wait = false;
     if (e.accountId) eng.store.claimSlot(e.gid, e.accountId, "invite", false, Date.now());
-    if (t.frozen && !t.frozen.players[e.pid]) { const h = playingHandicap(e.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp); t.frozen.players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
+    if (t.frozen && !t.frozen.players[e.pid]) { const h = playingHandicap(e.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp, calcOf((t.frozen as any).calc)); t.frozen.players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
     await eng.addPlayer(t, e);
     if (!isPreStart(t.status)) await eng.placeUngrouped(t);
     eng.audit(actor, "promoted", { pid: e.pid, name: e.name, manual: true, override: res.overridden, ...(raised != null ? { capacity: raised } : {}), ...(reason ? { reason } : {}) });
@@ -186,7 +187,7 @@ export async function adminT3(gr: any, eng: TourEngine, t: Tour, b: any, action:
       const g = eng.store.getGolfer(ne.gid);
       if (g) eng.store.promoteRegistration(g.regId, { actor, override: true });
       ne.wait = false; await eng.addPlayer(t, ne);
-      if (t.frozen && !t.frozen.players[ne.pid]) { const h = playingHandicap(ne.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp); t.frozen.players[ne.pid] = { hcpIndex: ne.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
+      if (t.frozen && !t.frozen.players[ne.pid]) { const h = playingHandicap(ne.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp, calcOf((t.frozen as any).calc)); t.frozen.players[ne.pid] = { hcpIndex: ne.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
     }
     ne.createdAt = e.createdAt; // keeps the outgoing golfer's place in entry order
     if (group != null) await eng.gr.mutateState((s: any) => { const p = (s.players || []).find((x: any) => x.id === ne.pid); if (p) p.group = group; });

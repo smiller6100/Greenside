@@ -10,6 +10,7 @@
 import { computeMatch, type HcpMethod } from "./cup";
 import { matchStatus, type MatchStatus } from "./matchStatus";
 import { rng } from "./tourFormats";
+import { HCP_CALC, roundWHS } from "./whs"; // TOUR7
 
 type CourseLike = { pars: (number | null)[] | null; si: (number | null)[] | null; holeNums: number[] };
 
@@ -26,6 +27,41 @@ export function pairMatchFromCards(o: { course: CourseLike; a: string[]; b: stri
   const side = (ps: string[]) => ps.map((id) => ({ id, hcp: Math.round((o.courseHcp[id] ?? 0) * pct) }));
   return matchStatus(computeMatch({ format: "fourball", method: o.method || "low", sideA: side(o.a), sideB: side(o.b), gross, course: { pars, sis } }));
 }
+
+// ---------------------------------------------------------------- TOUR7: one match entry point, versioned
+// kind: singles (one golfer a side), fourball (better ball of two), foursomes (one ball a side: alternate shot, the side's
+// score recorded on either partner's card — the lowest recorded score counts, like the scramble team ball).
+// calc: the event's locked handicap calculation (src/lib/whs.ts). HCP_LEGACY keeps the pre-TOUR7 arithmetic exactly
+// (each adjusted handicap rounded before differencing; legacy events never change); HCP_CALC:
+//   singles    PH = round(CHu x allowance) each; the higher receives the difference
+//   fourball   adjusted = CHu x allowance (unrounded); strokes = round(adjusted - lowest adjusted), once
+//   foursomes  side = allowance x (CHu_a + CHu_b) (unrounded); the higher side receives round(difference), once
+export type MatchKind = "singles" | "fourball" | "foursomes";
+export function matchFromSides(o: { course: CourseLike; a: string[]; b: string[]; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance?: number; method?: HcpMethod; kind?: MatchKind; calc?: string }): MatchStatus {
+  const kind: MatchKind = o.kind || (o.a.length > 1 || o.b.length > 1 ? "fourball" : "singles");
+  const method = o.method || "low";
+  if (o.calc !== HCP_CALC && kind !== "foursomes") return pairMatchFromCards(o);
+  const nums = o.course.holeNums;
+  const pars = nums.map((_, i) => Number(o.course.pars?.[i]) || 4);
+  const sis = nums.map((_, i) => Number(o.course.si?.[i]) || i + 1);
+  const cardOf = (pid: string) => nums.map((n) => { const v = Number(o.scores[pid]?.[n]); return Number.isFinite(v) && v >= 1 ? v : null; });
+  const ch = (pid: string) => Number(o.courseHcp[pid] ?? 0) || 0;
+  if (kind === "foursomes") {
+    const pct = (o.allowance ?? 50) / 100;
+    const teamCard = (ps: string[]) => { const cards = ps.map(cardOf); return nums.map((_, h) => { const v = cards.map((c) => c[h]).filter((x) => x != null) as number[]; return v.length ? Math.min(...v) : null; }); };
+    const side = (ps: string[]) => (o.calc === HCP_CALC ? pct * ps.reduce((t, p) => t + ch(p), 0) : Math.round(pct * ps.reduce((t, p) => t + ch(p), 0)));
+    const hA = side(o.a), hB = side(o.b);
+    const full = method === "full";
+    return matchStatus(computeMatch({ format: "singles", method, sideA: [{ id: "A", hcp: full ? roundWHS(hA) : hA }], sideB: [{ id: "B", hcp: full ? roundWHS(hB) : hB }], gross: { A: teamCard(o.a), B: teamCard(o.b) }, course: { pars, sis } }));
+  }
+  const pct = (o.allowance ?? (kind === "fourball" ? 90 : 100)) / 100;
+  const gross: Record<string, (number | null)[]> = {};
+  for (const pid of [...o.a, ...o.b]) gross[pid] = cardOf(pid);
+  const hcpOf = (pid: string) => (kind === "singles" || method === "full" ? roundWHS(ch(pid) * pct) : ch(pid) * pct);
+  const side = (ps: string[]) => ps.map((id) => ({ id, hcp: hcpOf(id) }));
+  return matchStatus(computeMatch({ format: kind === "singles" ? "singles" : "fourball", method, sideA: side(o.a), sideB: side(o.b), gross, course: { pars, sis } }));
+}
+export const isPairsKind = (k: any) => k === "fourball" || k === "foursomes";
 
 // ---------------------------------------------------------------- forming pairs
 export type PairMode = "entry" | "balanced" | "random" | "manual";
@@ -78,8 +114,8 @@ export function matchHeadline(st: MatchStatus, mySide: "A" | "B", decided?: { wo
   return { value: `${st.margin} ${up ? "UP" : "DOWN"}`, detail: st.dormie ? `Dormie · thru ${st.thru}` : `thru ${st.thru}`, tone: up ? "up" : "down" };
 }
 // The live status from the round's own cards (singles or four-ball). `sides` are the golfers of each side.
-export function liveMatch(o: { course: CourseLike; sides: { A: string[]; B: string[] }; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance: number; method: HcpMethod }): MatchStatus {
-  return pairMatchFromCards({ course: o.course, a: o.sides.A, b: o.sides.B, scores: o.scores, courseHcp: o.courseHcp, allowance: o.allowance, method: o.method });
+export function liveMatch(o: { course: CourseLike; sides: { A: string[]; B: string[] }; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance: number; method: HcpMethod; kind?: MatchKind; calc?: string }): MatchStatus {
+  return matchFromSides({ course: o.course, a: o.sides.A, b: o.sides.B, scores: o.scores, courseHcp: o.courseHcp, allowance: o.allowance, method: o.method, kind: o.kind, calc: o.calc }); // TOUR7
 }
 
 // ---------------------------------------------------------------- multi-round team events

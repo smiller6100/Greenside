@@ -24,7 +24,7 @@ export function goTourBack() {
 function nextStep(v: TourView): string | null {
   if (v.status === "draft") return "Draft — publish to open entries";
   if (v.status === "registration" || v.status === "published") {
-    if (v.match?.rule.kind === "fourball" && !Object.keys(v.match.pairs || {}).length) return "Next: form the pairs";
+    if ((v.match?.rule.kind === "fourball" || v.match?.rule.kind === "foursomes") && !Object.keys(v.match.pairs || {}).length) return "Next: form the pairs";
     if (v.match && (!v.match.seeded || v.match.stale)) return "Next: seed the bracket";
     if (!v.match && !v.groups.length && v.counts.entered) return "Next: draw the groups";
     return v.counts.entered ? "Ready to start" : "Open for entries";
@@ -60,7 +60,7 @@ export default function OrgTournaments({ orgId, events, canEvents, isTest }: { o
         {canEvents && <a className="cm-btn ghost sm" href={`#/tournaments/new/${orgId}`} onClick={markFromCourseMgmt} style={{ textDecoration: "none" }}><Plus size={15} /> New tournament</a>}</div>
       {!list.length ? <p className="cm-help" style={{ marginTop: 0 }}>No tournaments yet. Stroke play, match play knockouts and team events run here with live boards, official results and a public spectator link.</p> : list.map((e) => {
         const v = views[e.code];
-        const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
+        const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : v.cfg.match.kind === "foursomes" ? "Foursomes knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
         return (
           <a key={e.code} className="cm-roster od-row t5-orgtour-row" href={`#/t/${e.code}`} onClick={markFromCourseMgmt}>
             <span className="av"><Trophy size={15} /></span>

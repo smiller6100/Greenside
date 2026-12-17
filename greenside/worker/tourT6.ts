@@ -26,7 +26,7 @@ const X = (t: Tour) => t as Tour & { pairs?: Record<string, string[]> | null; pa
 export const CONCEDE_UNDO_MS = 10 * 60 * 1000;   // a golfer may withdraw their own concession for ten minutes
 
 // ---------------------------------------------------------------- bracket sides (singles: a golfer; four-ball: a pair)
-export function sidesOf(t: Tour): Record<string, string[]> | null { return t.cfg.match?.kind === "fourball" ? (X(t).pairs || {}) : null; }
+export function sidesOf(t: Tour): Record<string, string[]> | null { return (t.cfg.match?.kind === "fourball" || t.cfg.match?.kind === "foursomes") ? /* TOUR7: foursomes */ (X(t).pairs || {}) : null; }
 export function sidePids(t: Tour, side: string): string[] { const s = sidesOf(t); return s ? (s[side] || []) : [side]; }
 export function sideOfPid(t: Tour, id: string): string {
   const s = sidesOf(t); if (!s || s[id]) return id;
@@ -42,7 +42,7 @@ export function sideName(t: Tour, side: string, nm: (pid: string) => string = (p
 export async function adminT6(_gr: any, eng: TourEngine, t: Tour, b: any, action: string, finish: (t: Tour, extra?: any) => Promise<Response>): Promise<Response | null> {
   const x = X(t); const actor = String(b.actorId);
   if (action === "pairTeams") {
-    if (t.cfg.match?.kind !== "fourball") return J({ ok: false, error: "not-fourball" }, 409);
+    if (t.cfg.match?.kind !== "fourball" && t.cfg.match?.kind !== "foursomes") return J({ ok: false, error: "not-fourball" }, 409); // TOUR7: foursomes pairs too
     if (!isPreStart(t.status)) return J({ ok: false, error: "already-started" }, 409);
     const field = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
     const mode: PairMode = (["entry", "balanced", "random", "manual"].includes(b.mode) ? b.mode : "balanced") as PairMode;
@@ -116,10 +116,10 @@ export async function handleT6X(eng: TourEngine, seg: string, b: any, h: XH): Pr
     // Worker-internal (the public round route asks before serving a tournament round's state).
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-a-tournament" }, 404);
     const n = Math.max(1, Math.min(t.rounds.length, Number(b.round) || 1));
-    if (b.staff === true) return J({ ok: true, full: true });
+    if (b.staff === true) return J({ ok: true, full: true, staff: true });
     const mode = shareMode(t);
-    if (mode === "full") return J({ ok: true, full: true });
     const me = await h.resolveMe(t);
+    if (mode === "full") return J({ ok: true, full: true, me: me?.pid || null }); // TOUR7: the caller still narrows statistics
     const st: any = await eng.storage.get("state");
     const r = t.rounds[n - 1];
     const gm: Record<string, string | null> = {};
@@ -127,7 +127,7 @@ export async function handleT6X(eng: TourEngine, seg: string, b: any, h: XH): Pr
     const circle = circleOf(t, me?.pid || null, gm, n);
     const names: Record<string, string> = {};
     for (const e of Object.values(t.entries)) names[e.pid] = circle.has(e.pid) ? e.name : maskedName(t, e.pid, mode);
-    return J({ ok: true, full: false, names });
+    return J({ ok: true, full: false, names, me: me?.pid || null });   // TOUR7: `me` narrows statistics to the group
   }
   return null;
 }

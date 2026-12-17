@@ -48,7 +48,11 @@ export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPi
     <section className="tn-board t5-bracket" aria-label="Bracket">
       <div className={"tn-board-state " + (isOfficial(v.status) ? "official" : "prov")}>
         {b.champion ? <><Trophy size={16} /><span><b>Champion: {nm(b.champion)}</b>{isOfficial(v.status) ? " · official" : " · awaiting the committee"}</span></>
-          : <><Swords size={16} /><span><b>Match play knockout</b> · {m.rule.method === "gross" ? "gross" : `net, ${m.rule.allowance}% of the handicap difference`}. Holes are won on each golfer's own card.</span></>}
+          : <><Swords size={16} />{/* TOUR7: the explainer names the pairs formats' own rule */}{m.rule.kind === "foursomes"
+            ? <span><b>Foursomes knockout</b> · {m.rule.method === "gross" ? "gross" : `net, ${m.rule.allowance}% of each pair's combined handicap`}. One ball per pair: partners alternate shots.</span>
+            : m.rule.kind === "fourball"
+            ? <span><b>Better-ball knockout</b> · {m.rule.method === "gross" ? "gross" : `net, ${m.rule.allowance}% handicaps, strokes off the lowest`}. Each pair's better score wins the hole.</span>
+            : <span><b>Match play knockout</b> · {m.rule.method === "gross" ? "gross" : `net, ${m.rule.allowance}% of the handicap difference`}. Holes are won on each golfer's own card.</span>}</>}
       </div>
       <div className="t5-round-pick"><Seg small label="Bracket round" value={String(round)} onChange={(r) => setRound(Number(r))} options={b.names.map((n, i) => ({ id: String(i + 1), label: n.replace("Quarter-finals", "Quarters").replace("Semi-finals", "Semis") }))} /></div>
       <div className="t5-bracket-cols" style={{ ["--t5-rounds" as any]: b.rounds }}>
@@ -90,7 +94,7 @@ function ConcedeControl({ v, reload }: { v: TourView; reload: () => Promise<void
   return (<>
     <button className="tn-link subtle t6-concede-btn" onClick={() => { setAsk(true); setErr(""); }}><Flag size={13} /> Concede the match</button>
     {ask && <TnSheet title="Concede your match?" onClose={() => setAsk(false)}>
-      <p className="tn-sheet-intro">{me.opponent || "Your opponent"} goes through{v.match?.rule.kind === "fourball" ? " — this concedes for your partner too" : ""}. It's recorded in the event history. You can withdraw it for 10 minutes; after that only the committee can change it.</p>
+      <p className="tn-sheet-intro">{me.opponent || "Your opponent"} goes through{(v.match?.rule.kind === "fourball" || v.match?.rule.kind === "foursomes") ? " — this concedes for your partner too" : ""}. It's recorded in the event history. You can withdraw it for 10 minutes; after that only the committee can change it.</p>
       {err && <p className="tn-err" role="alert">{err}</p>}
       <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={() => setAsk(false)}>Keep playing</button><button className="tn-btn danger" disabled={busy} onClick={() => go({ confirm: true })}>{busy ? "Saving…" : "Concede"}</button></div>
     </TnSheet>}
@@ -150,7 +154,7 @@ function DecideSheet({ v, c, nm, act, onClose }: { v: TourView; c: BracketCellVi
 // Organizer: seed the bracket before the start (mode, manual order), re-seed when the field changed.
 export function BracketSetup({ v, act, busy }: { v: TourView; act: Act; busy: string | null }) {
   const m = v.match!;
-  const fourball = m.rule.kind === "fourball"; // T6 — better-ball pairs: the bracket seeds pairs
+  const fourball = m.rule.kind === "fourball" || m.rule.kind === "foursomes"; // T6 (TOUR7: foursomes pairs too) — better-ball pairs: the bracket seeds pairs
   const pairsOk = !fourball || (Object.keys(m.pairs || {}).length > 1 && Object.values(m.pairs || {}).flat().length === v.field.filter((f) => f.status === "active").length);
   if (fourball && !pairsOk) return <PairsSetup v={v} act={act} busy={busy} />;
   return <>{fourball && <PairsSetup v={v} act={act} busy={busy} compact />}<SeedCard v={v} act={act} busy={busy} /></>;
@@ -159,7 +163,8 @@ function SeedCard({ v, act, busy }: { v: TourView; act: Act; busy: string | null
   const m = v.match!;
   const [mode, setMode] = useState<SeedMode>((m.mode as SeedMode) || m.rule.seeding);
   const golfers = v.field.filter((f) => f.status === "active");
-  const field = m.rule.kind === "fourball" ? Object.keys(m.pairs || {}).map((id) => ({ pid: id })) : golfers;
+  const fourball = m.rule.kind === "fourball" || m.rule.kind === "foursomes"; // TOUR7: pairs formats
+  const field = fourball ? Object.keys(m.pairs || {}).map((id) => ({ pid: id })) : golfers;
   const [order, setOrder] = useState<string[]>(() => (m.seeds.length ? m.seeds : field.map((f) => f.pid)));
   const name = (p: string) => m.names[p] || v.field.find((f) => f.pid === p)?.name || "";
   const ordered = [...order.filter((p) => field.some((f) => f.pid === p)), ...field.map((f) => f.pid).filter((p) => !order.includes(p))];
@@ -167,7 +172,7 @@ function SeedCard({ v, act, busy }: { v: TourView; act: Act; busy: string | null
   const size = 2 ** Math.ceil(Math.log2(Math.max(2, field.length)));
   return (
     <section className="tn-card t5-seed-card" aria-label="Bracket seeding">
-      <div className="tn-card-head"><h3>Bracket <small>{field.length} {m.rule.kind === "fourball" ? "pairs" : "golfers"} · {size}-draw{size > field.length ? ` · ${size - field.length} bye${size - field.length > 1 ? "s" : ""}` : ""}</small></h3></div>
+      <div className="tn-card-head"><h3>Bracket <small>{field.length} {fourball ? "pairs" : "golfers"} · {size}-draw{size > field.length ? ` · ${size - field.length} bye${size - field.length > 1 ? "s" : ""}` : ""}</small></h3></div>
       {m.stale && <p className="tn-banner warn" role="status"><AlertTriangle size={16} /><span>The field changed since the bracket was seeded. Seed it again before starting.</span></p>}
       <div className="tn-draw-row">
         <select aria-label="Seeding" value={mode} onChange={(e) => setMode(e.target.value as SeedMode)}>{(Object.keys(SEED_LABEL) as SeedMode[]).map((x) => <option key={x} value={x}>{SEED_LABEL[x]}</option>)}</select>
