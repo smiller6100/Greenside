@@ -5021,3 +5021,14 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 /* PA-17 — standalone text actions on Account / sign-in (Sign out, Link with a code, Not now) were 19-20 px tall. */
 .linkbtn.pa-tap { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
 /* PREMIUM end */
+/* TOUR7b — tournament event: tab strip fits 320 px and 1.3x text (PREMIUM_AUDIT #6); compact live entry card */
+.tn-tabs { container-type: inline-size; }
+.tn-tabs button { min-width: 0; flex: 1 1 0; }
+@container (max-width: 330px) {
+  .tn-tabs button { flex-direction: column; gap: 2px; font-size: 12.5px; padding: 4px 2px; min-height: 48px; }
+}
+.tn-me-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 8px 0 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.tn-me-sum .tn-me-pos { font-size: 17px; font-weight: 800; }
+.tn-me-sum .tn-me-pos small { font-size: 13px; font-weight: 700; color: var(--mut); }
+.tn-link.tn-me-more { min-height: 44px; margin-top: 2px; margin-right: 14px; }
+/* TOUR7b end */

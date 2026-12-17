@@ -36,7 +36,7 @@ Severity scale:
 | 3 | **Account > Privacy & data: the device-round names were invisible** (`#1d2b22` on forest, 1.03:1). The golfer cannot see which rounds they are adding to their account. | `profile_privacy` | PREMIUM | **FIXED** PA-03 |
 | 4 | **Join an outing: "Find" was pushed off-screen.** The page scrolled sideways at 320, 390 and 1.3× text, because the input kept its intrinsic width. | `outing_join` (automated h-overflow) | unowned (Outings join) | **FIXED** PA-07 |
 | 5 | **Unknown Ryder Cup code spins forever.** `#/cup/ZZZZZZ` shows "Loading the Cup…" indefinitely. There is no not-found state and no way back. | `err_cup` | OWNER5-HOLE | open |
-| 6 | **Tournament event tabs overflow the page at 320 and 1.3× text.** The "Leaderboard / Tee times / Manage" strip pushes "Manage" off-screen and the page scrolls sideways (automated h-overflow). | `tour_event` | TOUR7 | open |
+| 6 | **Tournament event tabs overflow the page at 320 and 1.3× text.** The "Leaderboard / Tee times / Manage" strip pushes "Manage" off-screen and the page scrolls sideways (automated h-overflow). | `tour_event` | TOUR7 | fixed (TOUR7b; removed from KNOWN_P0) |
 | 7 | **Round leaderboard: the leader card's sub-line is unreadable.** "Hcp 18 · Thru 6" is ivory at 60% on the lime leader card (1.17:1). The "You" pill measures 1.8:1. | `round_board`, `round_resume`, `offline_round` | OWNER5-HOLE | open |
 | 8 | **The Home setup background illustration (flag) draws over the Handicaps "Off" segment.** | `home_in`, `landing` | INTEL-NAV | open |
 | 9 | **Course Management at landscape 844×390: the "Staff" tab and "Back to GS2 Golf" overlap.** Two buttons share 208×24 px (automated interactive overlap). | `org_staff` land | COURSE-COMP | open |

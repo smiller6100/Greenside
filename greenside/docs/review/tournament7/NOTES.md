@@ -1,7 +1,56 @@
 # TOUR7 — tournament live-round privacy (P0), WHS allowances, foursomes, integrity journeys
 
-Status: committed in worktree d322a16; not merged/deployed.
+Status: TOUR7 d322a16 (merged into dev as part of a9846b4). TOUR7b follow-up: see the TOUR7b section; committed in worktree (branch tour7b) TOUR7B_SHA; not merged/deployed.
 Tournaments remain test-environment gated. No new Durable Object classes, no migrations, no new storage keys renamed.
+
+## TOUR7b — premium-bar follow-up (on dev a9846b4)
+1. **P0 PREMIUM_AUDIT #6 fixed: event tabs overflow at 320 and 1.3x text.** The strip is a size container; tabs
+   shrink (`min-width: 0`), and when the strip is narrower than 330 px they stack the icon over a 12.5 px label (48 px
+   tall). Verified: `premium_audit --only=tour_event` (all 10 combos incl. 320 and 390 x1.3) 50/0, and new
+   `tour7_shots` checks "tab strip fits" at 320, 375, landscape, large text, 390 x1.3 and 320 as organizer (three
+   tabs). The `tour_event` entry is removed from `KNOWN_P0` in `ux/premium_audit.mjs`, so the gate now protects it.
+2. **Visitors get no chat button** on a tournament round (the server never sends them chat). Golfers in the field
+   and the round admin keep it. `Round.tsx`, one labelled line.
+3. **Unstarted golfers sort last.** `computeStandings` (shared leaderboard, everyday and tournament rounds) lists
+   golfers on Thru 0 after everyone who has started; before, a 0 to par before the first hole sat above +1.
+4. **Compact "You're in" card while the golfer can play**: one summary line (position when there is one, group,
+   starting hole, round, handicap), the match line, the Resume/Start button, then "Details" (44 px, `aria-expanded`)
+   revealing the fact tiles, partners, name consent and Withdraw (the team line stays visible). Pre-start, waitlist, official and
+   withdrawn states are unchanged (full card). At 390 the bracket now starts above the fold (asserted).
+5. **Event page performance** (profiled with the Chrome CPU profiler at 4x CPU, the audit's mobile profile):
+   - The page makes one API call (13–29 ms). The tournament screens' own render is small; the largest single
+     JS function on first render was `fmtWhen` (44 ms self at 4x), which built a new Intl formatter on every call:
+     now one cached formatter each (same text). The remaining cost of that function is the one-time Intl
+     initialisation.
+   - The organizer tools (`TourManage` + `TourSetup` with the pairing/share/bracket-setup sheets) are now a lazy
+     chunk: golfers, code holders and every other page no longer download or parse them. Main bundle
+     1,255,822 -> 1,181,792 bytes (-74 KB); JS loaded on a golfer's event page 1226 -> 1154 kB. Staff prefetch the
+     chunk when the event identifies them as staff (offline caveat below).
+   - Numbers, same machine, 7 runs each, median time to content at 4x CPU (golfer bracket / entrant home /
+     organizer Manage): run A before 392 / 380 / 472 ms, after 417 / 477 / 578 ms; run B (order reversed) after
+     462 / 481 / 610 ms, before 481 / 530 / 642 ms. The machine's load average was ~8 throughout, so the
+     differences are within noise in both directions; I do not claim a measured time saving. `premium_audit`
+     timing for `tour_event` (organizer, 3 pairs): before 581 / 457 / 364 ms, after 568 / 560 / 426 ms; long tasks
+     before 3/2/1 (max 144/82/72 ms), after 1/1/1 (max 111/100/59 ms).
+   - The earlier 590–820 ms figure (TOUR7 NOTES) included a fixed 400 ms settle inside my harness's measured
+     span; `tour7_shots` now stops the clock at first meaningful content (cold load, unthrottled): event page
+     262–357 ms, bracket 216–316 ms, round 126–264 ms.
+   - What remains is app-wide: parsing/compiling the 1.18 MB main bundle ("(program)" time dominates the profile).
+     Further route-level code splitting is outside the tournament screens.
+6. "Join the outing" sheet for code holders on a tournament round: left for OWNER5-HOLE as instructed.
+
+TOUR7b tests: full suite 5534 passed / 0 failed, 132 suites. (The first full run had one failure in
+`b1_scoring_sync_test` "the score is in broadcast state", an everyday round whose ack raced the broadcast frame; it
+passed 5/5 alone and in the full re-run. TOUR7b changed no worker code.) Gates: tournament_test 186/0,
+tournament_t5 120/0, tournament_t6 169/0, tournament_t3_shots 43/0, p0_tour_shots 39/0, tour7_shots 152/0,
+coursecomp_app 174/0, `premium_audit --gate` 1775/0 (with #6 no longer in KNOWN_P0); `premium_audit
+--only=tour_event` (full matrix incl. 1.3x) 50/0.
+
+Corrected test: `ux/tournament_t5_test.mjs` set the name consent straight from the live entry card; on a live
+event it now sits behind "Details", so the test opens it first (one labelled line).
+
+Limitations: a staff member who has never opened an event while online has no cached Manage chunk offline (the
+service worker caches assets at runtime); golfers' paths are unaffected.
 
 ## What changed (by brief item)
 

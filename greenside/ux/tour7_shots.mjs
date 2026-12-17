@@ -130,13 +130,16 @@ const AP = ["signature", "daylight", "battery"];
 const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
 
 const TIMES = [];
+// TOUR7b: timings stop at the first meaningful content (no fixed settle inside the measured span; the earlier
+// numbers included evPage's 400 ms settle).
+const evOpen = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); };
 const timed = async (label, fn) => { const t0 = Date.now(); await fn(); const ms = Date.now() - t0; TIMES.push([label, ms]); return ms; };
 try {
   for (const ap of AP) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     // 1. organizer: setup sheet with Foursomes selected
     { const P = await ctxFor(OWN, w, ap); const pg = P.pg;
-      await timed(`event manage (${sfx})`, async () => { await evPage(pg, FS0); await tab(pg, "Manage"); await pg.waitForSelector(".tn-hero, .tn-manage, .panel"); });
+      await timed(`event manage (${sfx})`, async () => { await evOpen(pg, FS0); await tab(pg, "Manage"); await pg.getByRole("button", { name: /Edit details/ }).first().waitFor(); }); await settle(pg, 300);
       await pg.getByRole("button", { name: /Edit details/ }).first().click();
       const seg = pg.getByText("Handicaps and seeding").first(); await seg.waitFor(); await seg.scrollIntoViewIfNeeded(); await settle(pg, 300);
       const body = await pg.locator("body").innerText();
@@ -147,12 +150,16 @@ try {
       ok(P.errs.length === 0, `setup ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     // 2. golfer: foursomes bracket on the Leaderboard
     { const P = await ctxFor(G[0], w, ap); const pg = P.pg;
-      await timed(`bracket (${sfx})`, async () => { await evPage(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".t5-bracket"); });
+      await timed(`bracket (${sfx})`, async () => { await evOpen(pg, FS); await pg.waitForSelector(".t5-bracket"); });
       await settle(pg, 300);
       const t = await pg.locator(".t5-bracket").innerText();
       ok(/Reed \/ Cole/.test(t) && / \/ /.test(t), `bracket rows are foursomes pairs (${sfx})`);
       ok(/Foursomes knockout/.test(t) && /combined handicap/.test(t) && !/each golfer's own card/.test(t), `bracket explainer states the foursomes rule (${sfx})`);
       await checkSurface(pg, ".t5-bracket", `bracket ${sfx}`);
+      // TOUR7b: the live entry card is compact (details one tap away) and the bracket starts above the fold
+      ok(await pg.locator(".tn-me-more").count() === 1 && await pg.locator(".t5-consent").count() === 0, `entry card compact: Details disclosure, consent behind it (${sfx})`);
+      const by = (await pg.locator(".t5-bracket").boundingBox())?.y ?? 9999;
+      if (w === 390) ok(by < 844, `bracket starts above the fold at 390 (y=${Math.round(by)}) (${sfx})`);
       await shot(pg, `t7_bracket_foursomes_${sfx}`);
       ok(P.errs.length === 0, `bracket ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     // 3. spectator: pairs bracket shows side names (was "—")
@@ -172,30 +179,39 @@ try {
   for (const ap of ["signature", "daylight"]) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     { const P = await ctxFor(G[0], w, ap); const pg = P.pg;
-      await timed(`event home entrant (${sfx})`, async () => { await evPage(pg, SP); });
+      await timed(`event home entrant (${sfx})`, async () => { await evOpen(pg, SP); await pg.waitForSelector(".tn-me"); }); await settle(pg, 400);
       await pg.getByRole("button", { name: /Resume round|Start round|Open my scorecard/ }).first().click();
       await timed(`round entrant (${sfx})`, async () => { await pg.waitForURL(/#\/r\//, { timeout: 9000 }).catch(() => {}); await pg.waitForSelector(".glmap-tot, .sc, .scorecard, main", { timeout: 12000 }); });
       await settle(pg, 800);
       await shot(pg, `t7_round_entrant_${sfx}`, false);
+      ok(await pg.locator(".chatbtn").count() === 1, `entrant: group chat button (${sfx})`);
       ok(P.errs.length === 0, `entrant round ${sfx}: no errors ${P.errs.join(" | ")}`); await P.ctx.close(); }
     { const X = await acct("Una Code"); const P = await ctxFor(X, w, ap); const pg = P.pg;
       await timed(`round visitor (${sfx})`, async () => { await pg.goto(`${base}/#/r/${rc}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector("main, #root > *", { timeout: 12000 }); });
       await settle(pg, 1200);
       const t = await pg.locator("#root").innerText();
       ok(!t.includes("Ben Cole") && !t.includes("Ava Reed"), `visitor on the round code sees no full names (${sfx})`);
-      const watch = pg.getByRole("button", { name: /Just watching/ }); if (await watch.count()) { await watch.first().click(); await settle(pg, 600); }
+      const watch = pg.getByRole("button", { name: /Just watching/ });
+      ok(await pg.locator(".chatbtn").count() === 0, `visitor: no chat button (${sfx})`); if (await watch.count()) { await watch.first().click(); await settle(pg, 600); }
       const t2 = await pg.locator("#root").innerText();
       ok(!t2.includes("Ben Cole") && !t2.includes("Ava Reed") && /A\.R\.|B\.C\./.test(t2), `visitor view: initials only (${sfx})`);
+      const order = await pg.locator(".board .row .nm").allInnerTexts();
+      const iStarted = order.findIndex((x) => /A\.R\.|B\.C\./.test(x)), iNot = order.findIndex((x) => /C\.D\.|D\.P\./.test(x));
+      ok(iStarted >= 0 && iNot > iStarted, `leaderboard: golfers who have started list above those on Thru 0 (${order.join(", ")}) (${sfx})`);
       await shot(pg, `t7_round_visitor_${sfx}`, false);
       await P.ctx.close(); }
   }
   // 5. narrow phones, landscape and large text (bracket + setup sheet): no horizontal scroll, contrast holds
-  for (const [lbl, w, h, big] of [["320", 320, 640, false], ["375", 375, 667, false], ["landscape", 844, 390, false], ["390_largetext", 390, 844, true]]) {
+  for (const [lbl, w, h, big, zoom] of [["320", 320, 640, false, 1], ["375", 375, 667, false, 1], ["landscape", 844, 390, false, 1], ["390_largetext", 390, 844, true, 1], ["390_zoom130", 390, 844, false, 1.3], ["320_organizer", 320, 640, false, 1]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: true });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather/, (x) => x.abort());
-    await ctx.addInitScript(([a, big]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "signature"); } if (big) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "125%"; }); }, [{ id: G[0].id, secret: G[0].secret, name: G[0].name, username: "u" + G[0].id.slice(0, 6) }, big]);
+    await ctx.addInitScript(([a, big]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "signature"); } if (big) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "125%"; }); }, (() => { const A = lbl.includes("organizer") || zoom !== 1 ? OWN : G[0]; return [{ id: A.id, secret: A.secret, name: A.name, username: "u" + A.id.slice(0, 6) }, big]; })());
+    if (zoom !== 1) await ctx.addInitScript((z) => { const f = () => { document.documentElement.style.zoom = String(z); }; if (document.documentElement) f(); document.addEventListener("DOMContentLoaded", f); }, zoom);
     const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
     await evPage(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".t5-bracket"); await settle(pg, 300);
+    // TOUR7b (PREMIUM_AUDIT #6): every tab fits inside the strip
+    const tabsFit = await pg.evaluate(() => { const strip = document.querySelector(".tn-tabs"); if (!strip) return false; const r = strip.getBoundingClientRect(); return [...strip.querySelectorAll("button")].every((b) => { const q = b.getBoundingClientRect(); return q.left >= r.left - 1 && q.right <= r.right + 1 && b.scrollWidth <= b.clientWidth + 1; }) && document.documentElement.scrollWidth <= window.innerWidth + 1; });
+    ok(tabsFit, `tab strip fits (${lbl})`);
     await checkSurface(pg, "#root", `bracket ${lbl}`);
     await shot(pg, `t7_bracket_foursomes_${lbl}`, false);
     ok(errs.length === 0, `bracket ${lbl}: no errors ${errs.join(" | ")}`); await ctx.close();
