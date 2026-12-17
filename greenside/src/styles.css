@@ -4896,3 +4896,54 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
 .cupl-corr .cup-opsbar { margin: 8px 0; }
 /* CUP3 end */
+/* COURSE-COMP — Course Management competitions (Tournaments / Leagues / Ryder Cup) as one console */
+.cc-switch { display:flex; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:13px; padding:4px; margin-bottom:14px; overflow-x:auto; scrollbar-width:none; }
+.cc-switch::-webkit-scrollbar { display:none; }
+.cc-switch button { flex:1 1 0; min-width:max-content; min-height:44px; border:0; background:transparent; font:inherit; font-size:13px; font-weight:650; color:var(--mut); padding:8px 12px; border-radius:10px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; }
+.cc-switch button.on { background:var(--pine); color:var(--cream); }
+.cc-switch button em { font-style:normal; font-size:11px; font-weight:800; min-width:19px; padding:1px 6px; border-radius:99px; background:transparent; box-shadow:inset 0 0 0 1px currentColor; color:inherit; }
+.cc-switch button:focus-visible, .cc-row:focus-visible, .cc-stat:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+.cc-panel { padding:16px 16px 10px; }
+.cc-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; min-height:36px; }
+.cc-head h3 { margin:0 !important; font-family:var(--font-display); font-size:16px !important; font-weight:600 !important; color:var(--ink); }
+.cc-head .cm-btn { min-height:40px; }
+.cc-lede { font-size:12.5px; line-height:1.45; color:var(--mut); margin:0 0 12px; max-width:62ch; }
+.cc-scope { display:flex; align-items:flex-start; gap:8px; font-size:12px; line-height:1.45; color:var(--mut); margin:2px 2px 16px; max-width:70ch; }
+.cc-scope svg { flex:none; margin-top:2px; color:var(--pine); }
+.cc-row { width:100%; min-height:60px; text-align:left; font:inherit; color:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
+.cc-row:not(.ro):hover { background:rgba(127,160,140,.08); border-color:rgba(127,160,140,.4); }
+.cc-row.ro { cursor:default; }
+.cc-row-main { display:flex; flex-direction:column; gap:2px; flex:1 1 auto; min-width:0; }
+.cc-row-main .nm, .cc-row-main .sub { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cc-row-main .nm { font-size:14px !important; }
+.cc-row-main .sub { font-size:12px !important; color:var(--mut) !important; }
+.cc-row-main .cc-next { color:var(--pine) !important; font-weight:600; }
+.cc-chev { opacity:.55; flex:none; }
+.cc-chip { flex:none; font-size:11.5px; font-weight:800; letter-spacing:.02em; padding:3px 9px; border-radius:99px; border:1px solid currentColor; white-space:nowrap; }
+.cc-chip.live { color:var(--pz-ok); } .cc-chip.ready { color:var(--pz-warn); } .cc-chip.setup, .cc-chip.off { color:var(--pz-neutral); } .cc-chip.final { color:var(--ink); }
+.cc-teams { display:inline-flex; align-items:center; gap:6px; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.cc-teams i { width:9px; height:9px; border-radius:3px; flex:none; display:inline-block; }
+.cc-create { border:1px solid var(--line); border-radius:12px; padding:13px; margin:0 0 12px; background:var(--cream); }
+.cc-create .cm-field { display:block; margin-bottom:6px; }
+.cc-lab { display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--ink); }
+.cc-create .cm-input { min-height:44px; color:var(--ink); }
+.cc-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.cc-acts .cm-btn { min-height:44px; }
+.cc-err { display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; color:var(--pz-bad); margin:6px 0 10px; }
+.cc-empty { padding:20px 12px 18px; } .cc-empty p { color:var(--ink); } .cc-empty .s { color:var(--mut) !important; }
+.cc-skel div { height:60px; border-radius:11px; margin-bottom:8px; background:linear-gradient(90deg, var(--line), rgba(127,127,127,.06), var(--line)); background-size:200% 100%; animation:ccsk 1.2s ease-in-out infinite; }
+@keyframes ccsk { 0% { background-position:100% 0; } 100% { background-position:-100% 0; } }
+.cc-navct { margin-left:auto; font-size:11px; font-weight:800; min-width:20px; text-align:center; padding:1px 7px; border-radius:99px; background:rgba(255,255,255,.12); color:inherit; }
+.cc-stat { font:inherit; text-align:left; color:inherit; cursor:pointer; width:100%; }
+.cc-stat:hover { border-color:rgba(127,160,140,.45); }
+.cm-content .t5-orgtour .cm-roster { min-height:60px; }
+.cc-own-chip { background:transparent; border-color:currentColor; color:var(--mut); font-size:12px; }
+.cc-priv-card .tn-empty { margin:4px 0 0; text-align:left; }
+@media (max-width: 719px) {
+  .cc-switch button { font-size:12.5px; padding:8px 9px; gap:5px; }
+  .cc-head { flex-wrap:wrap; }
+  .cc-row .cc-chip { font-size:11px; padding:2px 7px; }
+}
+@media (max-width: 360px) { .cc-switch button svg { display:none; } }
+@media (min-width: 720px) { .cc-head h3 { white-space:nowrap; } .cc-head .cm-btn { flex:0 0 auto; width:auto; padding-left:16px; padding-right:16px; } }
+/* COURSE-COMP end */
