@@ -4823,3 +4823,24 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-txt em { font-style: normal; font-size: 12.5px; color: var(--mut); }
 .cupops-other { margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
 /* P0-CUP end */
+/* T6 — tournament T6: live match line in the totals card, concessions, pairs, team rounds, spectator series */
+.glmap-tot .gmt-match { display:flex; flex-direction:column; align-items:center; gap:0; width:100%; padding-bottom:3px; grid-column:1 / -1; }
+.glmap-tot .gmt-match > b { font-size:17px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; line-height:1.1; white-space:nowrap; }
+.glmap-tot .gmt-match > small { font-size:10px; font-weight:600; color:rgba(255,255,255,0.78); white-space:nowrap; }
+.glmap-tot .gmt-match.t6-up > b, .glmap-tot .gmt-match.t6-won > b { color:#8ee6a8; }
+.glmap-tot .gmt-match.t6-down > b, .glmap-tot .gmt-match.t6-lost > b { color:#ff9e8a; }
+.glmap-tot .gmt-match + .gmt-row { border-top:1px solid rgba(255,255,255,0.14); padding-top:3px; }
+.t6-concede { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 2px; padding:8px 10px; border-radius:10px; background:var(--tn-warn-bg, color-mix(in srgb, #d98a1c 14%, transparent)); font-size:13px; }
+.t6-concede > span { flex:1 1 180px; }
+.t6-concede-btn { display:inline-flex; align-items:center; gap:4px; margin-top:6px; }
+.t6-selfc { margin:0 0 12px; }
+.t6-pairlist { list-style:none; margin:8px 0; padding:0; display:grid; gap:6px; }
+.t6-pairlist li { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.t6-pairg { min-height:44px; padding:6px 12px; border-radius:10px; border:1px solid var(--line, rgba(127,127,127,0.35)); background:transparent; color:inherit; font:inherit; font-size:14px; cursor:pointer; }
+.t6-pairg.on { border-color:var(--accent, #2f8f5b); box-shadow:inset 0 0 0 2px var(--accent, #2f8f5b); }
+.t6-pairs-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.t6-snap { margin:4px 0 8px; }
+.t6-series { margin-top:14px; }
+.t6-series h3 { display:flex; align-items:center; gap:6px; font-size:15px; margin:0 0 6px; }
+.t6-back { display:inline-flex; align-items:center; gap:4px; }
+/* T6 end */

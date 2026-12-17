@@ -144,6 +144,9 @@ try {
   await pg.getByRole("button", { name: "Publish and open registration" }).click();
   await pg.waitForURL(/#\/t\/[A-Z0-9]+/);
   CODE = pg.url().split("#/t/")[1];
+  // T6: events now default to the consent name policy (golfers see initials unless a golfer opts in).
+  // This gate asserts full names on the golfer views, so the organizer chooses "Full names" here.
+  ok((await api(`/api/org/${ORG}/tournament/${CODE}/share`, SAM, { action: "settings", names: "full" })).s === 200, "organizer chooses full names for the event page");
   await pg.waitForSelector(".tn-hero .cx-title");
   ok((await pg.locator(".tn-hero .cx-title").innerText()) === "Riverside Club Championship", "published event opens with its identity");
   ok((await pg.locator(".tn-chip").first().innerText()).includes("Registration open"), "status chip: Registration open");

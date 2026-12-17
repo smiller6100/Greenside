@@ -6,16 +6,21 @@
 // rest of the tournament record (it is called from adminAction / view), so serialization with scoring is unchanged.
 //
 // The rules themselves live in src/lib/tourFormats.ts (pure, shared with the screens).
+import { seriesShowFlag } from "./tourT6.ts"; // T6
 import {
   boardHoles, flightFor, playingHandicap, applyCut, computeAggregateBoard, isPreStart, isOfficial, playoffTies,
   type BoardHole, type CutRule, type AggBoard,
 } from "../src/lib/tournament.ts";
+import { seriesShowFlag } from "./tourT6.ts"; // T6
 import {
   planStarts, pairingBuckets, drawGroupsFrom, countedHoles, eligibilityProblem, eligibilityText, waveCapacity, computeTourSkins, startSummary,
   type PairingMode,
 } from "../src/lib/tourFormats.ts";
+import { seriesShowFlag } from "./tourT6.ts"; // T6
 import { sha256Hex } from "./registration.ts";
+import { seriesShowFlag } from "./tourT6.ts"; // T6
 import type { Tour, TourEngine, TourRound, TourEntry } from "./tournament.ts";
+import { seriesShowFlag } from "./tourT6.ts"; // T6
 import { adminT4, viewT4, applyLocks, seatDraw } from "./tourMatch.ts"; // WS-T5 — manual pairing, match play, teams, sharing
 
 const H = { "cache-control": "no-store" } as const;
@@ -268,7 +273,7 @@ export async function seriesRowsOf(t: Tour): Promise<any> {
     const sk = (e as any).seriesKey as string | undefined;
     const key = e.accountId ? "a:" + (await sha256Hex("series:" + e.accountId)).slice(0, 20) : sk ? "g:" + (await sha256Hex("series-g:" + sk)).slice(0, 20) : "p:" + t.code + ":" + e.pid;
     const inPlay = e.status === "active" && !(e.cut && e.cut.made === false);
-    out.push({ key, name: e.name, pos: inPlay ? r.pos : null, flight: r.flight ?? null, fpos: inPlay ? (r.fpos ?? null) : null });
+    out.push({ key, name: e.name, pos: inPlay ? r.pos : null, flight: r.flight ?? null, fpos: inPlay ? (r.fpos ?? null) : null, show: seriesShowFlag(t, r.pid) /* T6: name shown to non-staff */ });
   }
   return { ok: true, official: true, series: t.cfg.series, name: t.cfg.name, at: t.cfg.startsAt || t.createdAt, rows: out };
 }

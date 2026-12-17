@@ -27,6 +27,7 @@ import type { HoleFormatAdapter } from "../components/hole/types";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitRoundToLeague } from "../lib/leagues";
+import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -386,6 +387,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;
+  const tourMatchHead = useTourMatchHead(code, state, me); // T6
   // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
   // next after the last card hole wraps to the first, and the round ends on the hole before the start.
   const tourStartIdx = useMemo(() => {
@@ -1452,6 +1454,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 label: "Stroke play",
                 ballMode: "individual",
                 players: glPlayers,
+                totalsHead: tourMatchHead || undefined, // T6 — "2 UP · thru 7" for a tournament match
                 canScore: scoreHere,
                 selectableScoreTarget: false,
                 onAdjust: (id, d) => adjust(id, d),

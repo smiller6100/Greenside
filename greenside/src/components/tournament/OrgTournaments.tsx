@@ -7,6 +7,33 @@ import { Trophy, Plus, Tv, Eye, ChevronRight } from "lucide-react";
 import { getTournament, fmtWhen, type TourView } from "../../lib/tournamentApi";
 import { StatusChip } from "./TourPrimitives";
 
+// T6 — the journey from Course management: opening or creating a tournament here remembers where the organizer came
+// from, so Back on the tournament screens returns to Course management > Outings (not the Tournaments hub).
+const FROM = "gs:tour:from";
+export function markFromCourseMgmt() { try { sessionStorage.setItem(FROM, "#/org"); } catch { /* */ } }
+export function tourBackTarget(): { hash: string; label: string } {
+  try { if (sessionStorage.getItem(FROM)) return { hash: "#/org", label: "Course management" }; } catch { /* */ }
+  return { hash: "#/tournaments", label: "Tournaments" };
+}
+export function goTourBack() {
+  const b = tourBackTarget();
+  try { if (b.hash === "#/org") { sessionStorage.removeItem(FROM); sessionStorage.setItem("gs:cm:return", "outings"); } } catch { /* */ }
+  location.hash = b.hash;
+}
+// What the organizer does next, in a few words (the row's second line).
+function nextStep(v: TourView): string | null {
+  if (v.status === "draft") return "Draft — publish to open entries";
+  if (v.status === "registration" || v.status === "published") {
+    if (v.match?.rule.kind === "fourball" && !Object.keys(v.match.pairs || {}).length) return "Next: form the pairs";
+    if (v.match && (!v.match.seeded || v.match.stale)) return "Next: seed the bracket";
+    if (!v.match && !v.groups.length && v.counts.entered) return "Next: draw the groups";
+    return v.counts.entered ? "Ready to start" : "Open for entries";
+  }
+  if (v.status === "in_progress" || v.status === "resumed") return v.rounds.length > 1 ? `Live · round ${v.cur} of ${v.rounds.length}` : "Live";
+  if (v.status === "suspended") return "Suspended";
+  if (v.status === "finalized" || v.status === "corrected") return "Official";
+  return null;
+}
 // The Course management screen re-creates its sections on every poll; a short cache keeps the rows steady.
 const CACHE = new Map<string, { at: number; v: TourView | null }>();
 
@@ -30,16 +57,17 @@ export default function OrgTournaments({ orgId, events, canEvents, isTest }: { o
   return (
     <div className="cm-panel t5-orgtour">
       <div className="t5-orgtour-h"><h3><Trophy size={15} /> Tournaments</h3>
-        {canEvents && <a className="cm-btn ghost sm" href={`#/tournaments/new/${orgId}`} style={{ textDecoration: "none" }}><Plus size={15} /> New tournament</a>}</div>
+        {canEvents && <a className="cm-btn ghost sm" href={`#/tournaments/new/${orgId}`} onClick={markFromCourseMgmt} style={{ textDecoration: "none" }}><Plus size={15} /> New tournament</a>}</div>
       {!list.length ? <p className="cm-help" style={{ marginTop: 0 }}>No tournaments yet. Stroke play, match play knockouts and team events run here with live boards, official results and a public spectator link.</p> : list.map((e) => {
         const v = views[e.code];
-        const fmt = v?.cfg.match ? "Match play" : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
+        const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
         return (
-          <a key={e.code} className="cm-roster od-row t5-orgtour-row" href={`#/t/${e.code}`}>
+          <a key={e.code} className="cm-roster od-row t5-orgtour-row" href={`#/t/${e.code}`} onClick={markFromCourseMgmt}>
             <span className="av"><Trophy size={15} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="nm">{v?.cfg.name || e.name || e.code}</div>
               <div className="sub">{[v?.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : null, v ? fmt : null, v ? `${v.counts.entered} golfers` : null, e.env === "test" ? "test" : null].filter(Boolean).join(" · ")}</div>
+              {v && nextStep(v) && <div className="sub t6-next">{nextStep(v)}</div>}{/* T6 */}
             </div>
             {v && <span className="t5-orgtour-flags">{v.share?.spectator ? <Eye size={14} aria-label="Spectator link on" /> : null}{v.share?.display ? <Tv size={14} aria-label="On the clubhouse display" /> : null}<StatusChip status={v.status} /></span>}
             <ChevronRight size={16} style={{ opacity: 0.45, flexShrink: 0 }} />

@@ -3,7 +3,7 @@
 // status, positions, display names (per the organizer's privacy setting and golfer consent), to-par and thru.
 // No codes, ids, handicaps, groups or cards ever reach it.
 import { useEffect, useState } from "react";
-import { Trophy, Radio, ShieldCheck, Check } from "lucide-react";
+import { Trophy, Radio, ShieldCheck, Check, Medal } from "lucide-react";
 import { Seg } from "./TourPrimitives";
 
 export interface PublicPayload {
@@ -11,6 +11,8 @@ export interface PublicPayload {
   round: { n: number; of: number; status: string | null };
   boards?: { competition: "gross" | "net"; flight: string | null; rows: { pos: string; name: string; toPar: string; thru: string }[] }[];
   team?: { label: string; boards: { competition: "gross" | "net"; rows: { pos: string; name: string; toPar: string; thru: string }[] }[] };
+  series?: string | null;                                                                         // T6
+  seriesBoard?: { name: string; events: number; upcoming: number; rows: { pos: string; name: string; points: number; events: number }[] } | null;
   bracket?: { names: string[]; champion: string | null; matches: { a: string | null; b: string | null; winner: "a" | "b" | null; leader: "a" | "b" | null; bye: boolean; label: string }[][] } | null;
 }
 
@@ -40,7 +42,22 @@ export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boo
           </div>
         </>
       )}
+      {!tv && d.seriesBoard && d.seriesBoard.rows.length > 0 && <SeriesTable s={d.seriesBoard} />}{/* T6 */}
       <p className="t5-pub-foot">{d.official ? "Official results." : "Live, provisional scores."} Updated {new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+    </section>
+  );
+}
+
+// T6 — the order of merit this event belongs to (official events so far), names masked by each golfer's setting.
+function SeriesTable({ s }: { s: NonNullable<PublicPayload["seriesBoard"]> }) {
+  return (
+    <section className="t6-series" aria-label={`${s.name} standings`}>
+      <h3><Medal size={16} /> {s.name}</h3>
+      <p className="t5-pub-sub">{s.events} official event{s.events === 1 ? "" : "s"}{s.upcoming ? ` · ${s.upcoming} to come` : ""}</p>
+      <div className="t5-pub-lb" role="table" aria-label="Series standings">
+        <div className="t5-pub-row th" role="row"><span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">Points</span><span role="columnheader">Events</span></div>
+        {s.rows.map((r, i) => <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{r.pos || "–"}</span><span role="cell" className="n">{r.name}</span><span role="cell" className="s">{r.points}</span><span role="cell" className="t">{r.events}</span></div>)}
+      </div>
     </section>
   );
 }

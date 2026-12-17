@@ -46,7 +46,8 @@ function initialBearing(a: LL, b: LL): number {
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
+  totalsHead?: { label: string; value: string; detail?: string; tone?: string };
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
   track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
@@ -610,6 +611,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           ring that the screen edge could clip). Team colours ride on a small swatch. */}
       {players && players.length > 0 && !capture && (
         <div className={`glmap-tot ${selectable ? "pick" : ""}`} ref={rightRef} role={selectable && canScoreAny ? "group" : undefined} aria-label={selectable && canScoreAny ? "Choose whose score to enter" : "Totals"}>
+          {totalsHead && <div className={`gmt-match t6-${totalsHead.tone || "even"}`} role="status" aria-label={`${totalsHead.label}: ${totalsHead.value}${totalsHead.detail ? `, ${totalsHead.detail}` : ""}`}><span className="gmt-hdr">{totalsHead.label}</span><b>{totalsHead.value}</b>{totalsHead.detail && <small>{totalsHead.detail}</small>}</div>}{/* T6 */}
           {players.length === 1 && !selectable
             ? <><span className="gmt-hdr">Total</span><b className={players[0].toParTxt ? players[0].toParCls : "even"}>{players[0].toParTxt || "E"}</b></>
             : players.map((p) => {

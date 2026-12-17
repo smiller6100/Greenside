@@ -249,7 +249,10 @@ r = await J(await post(`/api/org/${org}/tournament`, MGR, { cfg: { name: "Better
 const TB = r.code;
 const admT = async (b) => J(await post(`/api/org/${org}/tournament/${TB}/admin`, MGR, b));
 v = await viewOf(TB);
-ok(v.cfg.team?.kind === "fourball" && v.cfg.team.allowance[0] === 85 && v.cfg.rounds === 1, "better ball: 85% recommended, one round");
+// T6 — corrected: team events may now run over several rounds (the old assertion required the one-round cap the
+// T6 brief lifts). This section plays a one-round event, so the round count is set back to one.
+ok(v.cfg.team?.kind === "fourball" && v.cfg.team.allowance[0] === 85 && v.cfg.rounds === 2, "better ball: 85% recommended; a team event keeps its two rounds (T6)");
+await admT({ action: "config", patch: { rounds: 1 } });
 await admT({ action: "publish" });
 const pt = {};
 for (let i = 0; i < 8; i++) pt[i] = (await J(await post(`/api/tournament/${TB}/register`, G[i], { name: names[i], hcpIndex: 10 + i }))).pid;
@@ -377,7 +380,8 @@ for (const [k, code] of evs.entries()) {
   r = await J(await post(`/api/org/${org}/tournament/${code}/admin`, MGR, { action: "finalize" }));
   ok(r.ok, `series event ${k + 1} official`);
 }
-const ser = await J(await get(`/api/tournament/${evs[1]}/series`, G[0]));
+// T6 — read as staff: series names are now masked for non-staff (initials unless the golfer's event allows them)
+const ser = await J(await get(`/api/tournament/${evs[1]}/series`, MGR));
 const guestRow = ser.rows.find((x) => x.name === "Gil Guest");
 ok(ser.ok && guestRow && guestRow.events === 2 && guestRow.key.startsWith("g:"), "the proven guest accumulates across both events (one series row)");
 ok(ser.flights?.length === 2 && ser.flights.map((f) => f.name).sort().join() === "A,B", "flight standings for A and B");

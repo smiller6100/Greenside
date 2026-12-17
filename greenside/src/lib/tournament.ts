@@ -80,7 +80,7 @@ export interface TourConfig {
   teeInterval: number;              // minutes between groups
   flights: FlightBand[];            // T1 — empty = one field
   tieBreak: TieBreak;               // T1 — card-off (last 9/6/3/1) or shared ties
-  rounds: number;                   // T2 — 1..4 rounds (a single-round event is a parent with one child round)
+  rounds: number;                   // T2 — 1..4 rounds (T6: up to 5 for a match play knockout) (a single-round event is a parent with one child round)
   laterRounds: RoundPlan[];         // T2 — rounds 2..N (length rounds - 1)
   cut: CutRule | null;              // T2 — optional cut after round N
   checkin: CheckinMode;             // off: not used · warn: shown, never blocks · require: no scores until checked in
@@ -157,8 +157,8 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   if (!Array.isArray(c.laterRounds)) c.laterRounds = [];
   if (c.cut === undefined) c.cut = null;
   if (!c.checkin) c.checkin = "warn";
-  if ("rounds" in p) c.rounds = Math.round(clampN(p.rounds, 1, 4, 1));
-  if ("laterRounds" in p && Array.isArray(p.laterRounds)) c.laterRounds = p.laterRounds.slice(0, 3).map((r: any) => ({ startsAt: ts(r?.startsAt), course: r?.course ? cleanTourCourse(r.course) : null }));
+  if ("rounds" in p) c.rounds = Math.round(clampN(p.rounds, 1, ("match" in p ? p.match : c.match) ? 5 : 4, 1)); // T6: a 32-side knockout has 5 bracket rounds
+  if ("laterRounds" in p && Array.isArray(p.laterRounds)) c.laterRounds = p.laterRounds.slice(0, 4).map((r: any) => ({ startsAt: ts(r?.startsAt), course: r?.course ? cleanTourCourse(r.course) : null }));
   // keep exactly rounds-1 later rounds (a new round defaults to the next day, same tee time, same course)
   const later: RoundPlan[] = [];
   for (let i = 0; i < c.rounds - 1; i++) {
@@ -177,7 +177,8 @@ export function cleanConfig(patch: any, base: TourConfig = DEFAULT_CONFIG): Tour
   if (c.team === undefined) c.team = null;
   if (c.match && c.team) { if ("team" in p && p.team) c.match = null; else c.team = null; }
   if (c.match) { c.cut = null; c.allowance = 100; }
-  if (c.team && c.rounds > 1) { c.rounds = 1; c.laterRounds = []; c.cut = null; } // team events are one round
+  if (c.team) c.cut = null; // T6 — team events may run over several rounds (teams stay together); no cut on team standings
+  if (!c.match && c.rounds > 4) { c.rounds = 4; c.laterRounds = c.laterRounds.slice(0, 3); }
   if (c.cut && c.cut.perFlight && !c.flights.length) c.cut = { ...c.cut, perFlight: false };
   return c;
 }

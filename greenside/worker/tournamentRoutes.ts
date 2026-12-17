@@ -16,6 +16,7 @@ import { can } from "./org";
 import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
 import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator link, clubhouse display, consent
+import { maskSeries, ownSeriesKey } from "./tourT6Routes"; // T6
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -135,7 +136,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     }
     return J(r, r.ok ? 200 : 400);
   }
-  if (op === "series" && request.method === "GET") return J(await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")));
+  if (op === "series" && request.method === "GET") { const sd = await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")); return J(staff ? sd : maskSeries(sd, await ownSeriesKey(viewer?.id))); } // T6 — names by each golfer's setting
   if (op && request.method === "POST") {
     if ((await rateLimited(env, [{ key: "tour:code:" + code, windowMs: 900000, max: 3000 }], { required: true })).limited) return J({ ok: false, error: "rate-limited" }, 429);
     const b = await request.json<any>().catch(() => ({}));

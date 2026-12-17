@@ -2,18 +2,20 @@
 // committee's result sheet (concession, extra holes, committee ruling). Every match state comes from the server,
 // which decides each hole from the golfers' tournament cards through the shared cup.ts / matchStatus.ts engines.
 // Mobile shows one bracket round at a time (round picker); wide screens show every round side by side.
-import { useState } from "react";
-import { Check, Trophy, Swords, Gavel, ChevronUp, ChevronDown, Shuffle, AlertTriangle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Trophy, Swords, Gavel, ChevronUp, ChevronDown, Shuffle, AlertTriangle, Flag, Undo2, Users } from "lucide-react";
 import type { TourView, BracketCellView } from "../../lib/tournamentApi";
-import { errText } from "../../lib/tournamentApi";
-import { isPreStart, isOfficial } from "../../lib/tournament";
+import { errText, tourConcede } from "../../lib/tournamentApi";
+import { isPreStart, isOfficial, isLive } from "../../lib/tournament";
+import { PAIR_LABEL, type PairMode } from "../../lib/tourT6";
 import { SEED_LABEL, type SeedMode } from "../../lib/tourMatch";
 import { Seg, TnSheet } from "./TourPrimitives";
 
 type Act = (b: Record<string, unknown>, k?: string) => Promise<string | null>;
 
-export default function Bracket({ v, myPid, act }: { v: TourView; myPid: string | null; act?: Act }) {
+export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPid: string | null; act?: Act }) {
   const m = v.match; const b = m?.bracket;
+  const myPid = m?.mySide || myGolfer; // T6 — four-ball: the bracket's sides are pairs
   const curRound = Math.min(v.cur, b?.rounds || 1);
   const [round, setRound] = useState<number>(curRound);
   const [open, setOpen] = useState<BracketCellView | null>(null);
@@ -31,7 +33,7 @@ export default function Bracket({ v, myPid, act }: { v: TourView; myPid: string 
         {c.winner && c.winner === p ? <Check size={14} aria-label="Through" /> : null}
       </div>
     );
-    const foot = c.needs ? "x" : c.label || (c.a && c.b ? (c.round <= v.cur && !isPreStart(v.status) ? "Not started" : "") : "");
+    const foot = c.needs ? "x" : c.decision?.byGolfer ? "Conceded by the golfer" /* T6 */ : c.label || (c.a && c.b ? (c.round <= v.cur && !isPreStart(v.status) ? "Not started" : "") : "");
     return (
       <div className={"t5-bm" + (c.bye ? " bye" : "") + (c.needs ? " needs" : "")} aria-label={`${b.names[c.round - 1]} match ${c.slot}`}>
         {side(c.a, "a")}{side(c.b, "b")}
@@ -63,9 +65,40 @@ export default function Bracket({ v, myPid, act }: { v: TourView; myPid: string 
 }
 
 // The golfer's own match, for the My entry card.
-export function MyMatch({ v }: { v: TourView }) {
+export function MyMatch({ v, reload }: { v: TourView; reload?: () => Promise<void> }) {
   const me = v.match?.me; if (!me) return null;
-  const myPid = v.me?.pid || null;
+  return <>{MyMatchLine({ v })}{reload && <ConcedeControl v={v} reload={reload} />}</>;
+}
+// T6 — a golfer concedes their own match (their pair's in four-ball) from the phone: an explicit confirmation, a
+// short window to withdraw it, and the committee can always override. Hidden when the committee turned it off.
+function ConcedeControl({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
+  const me = v.match?.me; const live = me?.live;
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [, tick] = useState(0);
+  const mine = live?.concede && live.concede.pid === v.me?.pid ? live.concede : null;
+  const open = !!mine && mine.undoUntil > Date.now();
+  useEffect(() => { if (!open) return; const id = setInterval(() => tick((x) => x + 1), 15000); return () => clearInterval(id); }, [open]);
+  const curStatus = v.rounds?.[v.cur - 1]?.status;
+  const playing = isLive(v.status) && (curStatus === "live" || curStatus === "suspended") && live && live.round === v.cur;
+  if (!me || !live || !playing || v.match?.rule.selfConcede === false) return null;
+  const go = async (body: Record<string, unknown>) => { setBusy(true); setErr(""); const r = await tourConcede(v.code, { matchId: me.matchId, ...body }); setBusy(false); if (!r.ok) setErr(errText(r.error)); else { setAsk(false); await reload(); } };
+  if (open) return (<div className="t6-concede"><span>You conceded this match. You can withdraw it until {new Date(mine!.undoUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</span>
+    <button className="tn-btn ghost sm" disabled={busy} onClick={() => go({ undo: true })}><Undo2 size={14} /> Withdraw concession</button>{err && <p className="tn-err" role="alert">{err}</p>}</div>);
+  if (live.decided || me.won != null) return null;
+  return (<>
+    <button className="tn-link subtle t6-concede-btn" onClick={() => { setAsk(true); setErr(""); }}><Flag size={13} /> Concede the match</button>
+    {ask && <TnSheet title="Concede your match?" onClose={() => setAsk(false)}>
+      <p className="tn-sheet-intro">{me.opponent || "Your opponent"} goes through{v.match?.rule.kind === "fourball" ? " — this concedes for your partner too" : ""}. It's recorded in the event history. You can withdraw it for 10 minutes; after that only the committee can change it.</p>
+      {err && <p className="tn-err" role="alert">{err}</p>}
+      <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={() => setAsk(false)}>Keep playing</button><button className="tn-btn danger" disabled={busy} onClick={() => go({ confirm: true })}>{busy ? "Saving…" : "Concede"}</button></div>
+    </TnSheet>}
+  </>);
+}
+function MyMatchLine({ v }: { v: TourView }) {
+  const me = v.match!.me!;
+  const myPid = v.match?.mySide || v.me?.pid || null;
   if (me.progress === "Champion" || me.progress === "Runner-up" || me.progress.startsWith("Out")) return <p className={"t5-mymatch " + (me.progress === "Champion" ? "won" : "out")}><Trophy size={15} /> <b>{me.progress}</b></p>;
   if (me.bye) return <p className="t5-mymatch"><Swords size={15} /> <span><b>{me.round}: bye</b> — you go straight through to the next round.</span></p>;
   if (me.won != null) {
@@ -96,7 +129,7 @@ function DecideSheet({ v, c, nm, act, onClose }: { v: TourView; c: BracketCellVi
   const opts = [...(c.needs ? [{ id: "extra-holes" as const, label: "Extra holes" }] : []), { id: "concession" as const, label: "Concession" }, { id: "committee" as const, label: "Ruling" }];
   return (
     <TnSheet title={`${nm(c.a)} v ${nm(c.b)}`} onClose={onClose}>
-      <p className="tn-sheet-intro">{c.needs ? "Halved over the card. Record the sudden-death result, or a concession." : c.label ? `On the card: ${c.label}.` : "Not decided on the card yet."} Recorded in the event history.</p>
+      <p className="tn-sheet-intro">{c.decision?.byGolfer ? "Conceded by the golfer from their phone. Change or clear it if the committee rules otherwise." : c.needs ? "Halved over the card. Record the sudden-death result, or a concession." : c.label ? `On the card: ${c.label}.` : "Not decided on the card yet."} Recorded in the event history.</p>
       {!clearing && <><Seg label="Result" value={how} onChange={(h) => { setHow(h); setErr(""); }} options={opts} />
       <div className="tn-field"><span>{how === "concession" ? "Who conceded" : "Winner"}</span>
         <Seg label={how === "concession" ? "Who conceded" : "Winner"} value={who} onChange={setWho} options={[{ id: c.a!, label: nm(c.a) }, { id: c.b!, label: nm(c.b) }]} />
@@ -117,16 +150,24 @@ function DecideSheet({ v, c, nm, act, onClose }: { v: TourView; c: BracketCellVi
 // Organizer: seed the bracket before the start (mode, manual order), re-seed when the field changed.
 export function BracketSetup({ v, act, busy }: { v: TourView; act: Act; busy: string | null }) {
   const m = v.match!;
+  const fourball = m.rule.kind === "fourball"; // T6 — better-ball pairs: the bracket seeds pairs
+  const pairsOk = !fourball || (Object.keys(m.pairs || {}).length > 1 && Object.values(m.pairs || {}).flat().length === v.field.filter((f) => f.status === "active").length);
+  if (fourball && !pairsOk) return <PairsSetup v={v} act={act} busy={busy} />;
+  return <>{fourball && <PairsSetup v={v} act={act} busy={busy} compact />}<SeedCard v={v} act={act} busy={busy} /></>;
+}
+function SeedCard({ v, act, busy }: { v: TourView; act: Act; busy: string | null }) {
+  const m = v.match!;
   const [mode, setMode] = useState<SeedMode>((m.mode as SeedMode) || m.rule.seeding);
-  const field = v.field.filter((f) => f.status === "active");
+  const golfers = v.field.filter((f) => f.status === "active");
+  const field = m.rule.kind === "fourball" ? Object.keys(m.pairs || {}).map((id) => ({ pid: id })) : golfers;
   const [order, setOrder] = useState<string[]>(() => (m.seeds.length ? m.seeds : field.map((f) => f.pid)));
-  const name = (p: string) => v.field.find((f) => f.pid === p)?.name || m.names[p] || "";
+  const name = (p: string) => m.names[p] || v.field.find((f) => f.pid === p)?.name || "";
   const ordered = [...order.filter((p) => field.some((f) => f.pid === p)), ...field.map((f) => f.pid).filter((p) => !order.includes(p))];
   const mv = (i: number, d: -1 | 1) => { const a = [...ordered]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; setOrder(a); setMode("manual"); };
   const size = 2 ** Math.ceil(Math.log2(Math.max(2, field.length)));
   return (
     <section className="tn-card t5-seed-card" aria-label="Bracket seeding">
-      <div className="tn-card-head"><h3>Bracket <small>{field.length} golfers · {size}-draw{size > field.length ? ` · ${size - field.length} bye${size - field.length > 1 ? "s" : ""}` : ""}</small></h3></div>
+      <div className="tn-card-head"><h3>Bracket <small>{field.length} {m.rule.kind === "fourball" ? "pairs" : "golfers"} · {size}-draw{size > field.length ? ` · ${size - field.length} bye${size - field.length > 1 ? "s" : ""}` : ""}</small></h3></div>
       {m.stale && <p className="tn-banner warn" role="status"><AlertTriangle size={16} /><span>The field changed since the bracket was seeded. Seed it again before starting.</span></p>}
       <div className="tn-draw-row">
         <select aria-label="Seeding" value={mode} onChange={(e) => setMode(e.target.value as SeedMode)}>{(Object.keys(SEED_LABEL) as SeedMode[]).map((x) => <option key={x} value={x}>{SEED_LABEL[x]}</option>)}</select>
@@ -140,6 +181,39 @@ export function BracketSetup({ v, act, busy }: { v: TourView; act: Act; busy: st
         </ol>
       )}
       <p className="tn-muted small">Top seeds meet as late as possible; byes go to the top seeds. Seeding sets the rounds ({Math.ceil(Math.log2(Math.max(2, field.length)))} for this field) and the first-round tee times.</p>
+    </section>
+  );
+}
+
+// T6 — four-ball knockout: form the pairs (balanced low-with-high, entry order, random, or set by tapping two golfers
+// to swap them between pairs), then seed the pairs. Pairs are re-formed whenever the field changes.
+function PairsSetup({ v, act, busy, compact }: { v: TourView; act: Act; busy: string | null; compact?: boolean }) {
+  const m = v.match!;
+  const field = v.field.filter((f) => f.status === "active");
+  const name = (p: string) => field.find((f) => f.pid === p)?.name || "";
+  const cur = Object.values(m.pairs || {});
+  const [mode, setMode] = useState<PairMode>((m.pairMode as PairMode) || "balanced");
+  const [draft, setDraft] = useState<string[][] | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [open, setOpen] = useState(!compact);
+  const shown = draft || cur;
+  const tap = (p: string) => {
+    if (!pick) { setPick(p); return; }
+    if (pick === p) { setPick(null); return; }
+    const d = shown.map((x) => x.map((q) => (q === pick ? p : q === p ? pick : q)));
+    setDraft(d); setPick(null); setMode("manual");
+  };
+  if (compact && !open) return <p className="tn-muted small t6-pairs-line"><Users size={14} /> {cur.length} pairs ({PAIR_LABEL[(m.pairMode as PairMode) || "balanced"]?.toLowerCase()}). <button className="tn-link" onClick={() => setOpen(true)}>Change pairs</button></p>;
+  return (
+    <section className="tn-card t6-pairs" aria-label="Pairs">
+      <div className="tn-card-head"><h3>Pairs <small>{field.length} golfers{field.length % 2 ? " · one without a partner" : ` · ${field.length / 2} pairs`}</small></h3></div>
+      <div className="tn-draw-row">
+        <select aria-label="Pairing" value={mode} onChange={(e) => { setMode(e.target.value as PairMode); setDraft(null); }}>{(Object.keys(PAIR_LABEL) as PairMode[]).filter((x) => x !== "manual" || shown.length).map((x) => <option key={x} value={x}>{PAIR_LABEL[x]}</option>)}</select>
+        <button className="tn-btn primary sm" disabled={!!busy || field.length < 4} onClick={async () => { const e = await act({ action: "pairTeams", mode, ...(mode === "manual" ? { pairs: shown } : {}) }, "pairTeams"); if (!e) { setDraft(null); if (compact) setOpen(false); } }}><Users size={15} /> {busy === "pairTeams" ? "Saving…" : draft ? "Save pairs" : cur.length ? "Pair again" : "Form pairs"}</button>
+      </div>
+      {shown.length > 0 && <ol className="t6-pairlist" aria-label="Pairs">{shown.map((p, i) => (
+        <li key={i}><span className="t5-seed">{i + 1}</span>{p.map((q) => <button key={q} className={"t6-pairg" + (pick === q ? " on" : "")} aria-pressed={pick === q} onClick={() => tap(q)}>{name(q)}</button>)}</li>))}</ol>}
+      <p className="tn-muted small">{shown.length ? "Tap two golfers to swap them between pairs. " : ""}Each pair plays its own two balls; the better net score wins the hole. WHS recommends 90% of each course handicap, strokes off the lowest of the four.</p>
     </section>
   );
 }

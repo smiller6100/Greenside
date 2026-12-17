@@ -13,6 +13,7 @@ import type { Env } from "./GolfRound";
 import { can } from "./org";
 import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
+import { spectatorSeries } from "./tourT6Routes"; // T6
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -25,7 +26,7 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
   const mShare = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/tournament\/([A-Za-z0-9]{3,12})\/share$/);
   const mWatch = path.match(/^\/api\/tournament\/watch\/([A-Za-z0-9_-]+)$/);
   const mTv = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/tv-tour$/);
-  const mX = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})\/x\/(consent|series-link)$/);
+  const mX = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})\/x\/(consent|series-link|concede)$/); // T6: concede
   if (!mShare && !mWatch && !mTv && !mX) return null;
   if (!env.ORG || !(env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga")) return J({ ok: false, error: "not-enabled" }, 503);
   const publicEnvAllowed = (e: string) => e === "test" || env.COURSE_MGMT === "ga";
@@ -80,7 +81,9 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
     if (!st || !st.tournament || st.retired || String(st.orgId || "") !== orgId || !publicEnvAllowed(String(st.env || "prod"))) return deny();
     const r = await tour(p.code, "x/spectate", { hash });
     if (!r.ok) return deny();
-    return J(await r.json());
+    const pay: any = await r.json();
+    if (pay.series) pay.seriesBoard = await spectatorSeries(env, p.code, orgId, String(st.env || "prod")).catch(() => null); // T6
+    return J(pay);
   }
 
   // ---- clubhouse display: the club's live tournaments the organizer put on the display
@@ -125,6 +128,7 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
     const b = await request.json<any>().catch(() => ({}));
     const body: any = { accountId: viewer?.id || "", guestPid: String(request.headers.get("x-tour-guest-pid") || "").slice(0, 40), guestToken: String(request.headers.get("x-tour-guest") || "").slice(0, 128) };
     if (op === "consent") body.on = b.on === true;
+    if (op === "concede") { body.matchId = String(b.matchId || "").slice(0, 8); body.undo = b.undo === true; body.confirm = b.confirm === true; } // T6
     if (op === "series-link") { const proof = String(b.proof || ""); if (!/^[0-9a-f]{64}$/.test(proof)) return J({ ok: false, error: "missing" }, 400); body.proofHash = await sha256Hex("series-pass:" + proof); }
     const r = await tour(code, "x/" + op, body);
     return J(await r.json(), r.status);
