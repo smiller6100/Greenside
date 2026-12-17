@@ -27,8 +27,8 @@ export async function cupHistoryExport(storage: DurableObjectStorage, body: any,
   }
   if (!rosterId) return new Response(JSON.stringify({ ok: false, error: "not-a-player" }), { status: 403, headers });
   if (!(state.roster || []).some((p: any) => p.id === rosterId)) return new Response(JSON.stringify({ ok: false, error: "not-on-roster" }), { status: 404, headers });
-  // Export revision: the server clock at export. Server state only moves forward (scores, audited corrections),
-  // so the latest export of a match is always the authoritative one for that identity.
-  const rev = Date.now();
-  return new Response(JSON.stringify({ ok: true, me: rosterId, code: state.code, finalized: !!state.finalizedAt, records: cupRecordsFor(state, rosterId, rev) }), { status: 200, headers });
+  // CUPSTATS2: each record carries a CONTENT-DERIVED revision (cupRecords.contentRev: the match's monotonic write
+  // counter + a hash of the record), so an unchanged match exports byte-identical records and a correction always
+  // exports the same id with a higher revision.
+  return new Response(JSON.stringify({ ok: true, me: rosterId, code: state.code, finalized: !!state.finalizedAt, records: cupRecordsFor(state, rosterId) }), { status: 200, headers });
 }

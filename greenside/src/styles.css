@@ -4823,3 +4823,6 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-txt em { font-style: normal; font-size: 12.5px; color: var(--mut); }
 .cupops-other { margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
 /* P0-CUP end */
+/* CUPSTATS2 */
+.cupfin-lbl .cupfin-note { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--mut); }
+/* CUPSTATS2 end */

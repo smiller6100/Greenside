@@ -27,11 +27,14 @@ export default function CupRecordDetail({ snap }: { snap: any }) {
         </div>
         <div className="cuprec-line"><Trophy size={14} aria-hidden="true" /> {cup.formatLabel}{withP} v {vs}</div>
         <div className="cuprec-line"><Users size={14} aria-hidden="true" /> {cup.holesPlayed} of {cup.holesTotal} holes played{cup.closedOut ? " — the match ended early" : ""}{cup.phase === "final" && cup.points ? ` · ${cup.points === 0.5 ? "½" : cup.points} pt for ${cup.team}` : ""}</div>
+        {cup.ownBall && cup.noScore && cup.noScore.length > 0 && (
+          <div className="cuprec-line" data-testid="cuprec-noscore"><Info size={14} aria-hidden="true" /> {cup.noScore.length === 1 ? "Hole" : "Holes"} {cup.noScore.join(", ")}: picked up or conceded — no score of yours, not counted in Stats</div>
+        )}
         <p className="cuprec-note"><Info size={13} aria-hidden="true" /> {cup.ownBall
           ? "Your own ball: these holes count toward your Stats. Match play isn't used for your handicap estimate."
           : `${cup.formatLabel} is a shared team ball, so it's in your History as participation only — no individual stats or handicap.`}</p>
       </div>
-      {cup.ownBall && <RoundSnapshot snap={snap} board={false} />}
+      {cup.ownBall && <RoundSnapshot snap={snap} board={false} partialNote={cup.phase === "final" ? <>Totals cover only the holes you scored{cup.noScore?.length ? " — no score on holes picked up or conceded" : ""}. The match is final.</> : undefined} />}
     </>
   );
 }
