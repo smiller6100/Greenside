@@ -1,6 +1,6 @@
 # INTEL8: unified course intelligence correctness and privacy (Package 8, memo §5)
 
-Status: committed in worktree (see the final commit for the SHA); not merged/deployed.
+Status: committed in worktree bdcc298; not merged/deployed. (Code tip f59dcdf; full suite run there; this SHA adds evidence only.)
 
 ## Reviewer finding, reproduced
 
