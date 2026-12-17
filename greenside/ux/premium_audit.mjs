@@ -24,8 +24,9 @@ import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { gzipSync } from "node:zlib";
-import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
-import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+// STATS-CI: resolve the pinned packages (CI: npm ci); the sandbox's /opt/npm-tools copies are the fallback.
+const pw = (await import("playwright").catch(() => import("/opt/npm-tools/node_modules/playwright/index.js"))).default; const { chromium } = pw;
+const wsm = await import("ws").catch(() => import("/opt/npm-tools/node_modules/ws/index.js")); const WebSocketServer = wsm.WebSocketServer || wsm.default.WebSocketServer;
 import { inPageAudit, severityOf, isConsoleNoise, groupFindings, offScale, FONT_SCALE, RADIUS_SCALE, P0_KINDS } from "./premium_checks.mjs";
 
 const GATE = process.argv.includes("--gate");

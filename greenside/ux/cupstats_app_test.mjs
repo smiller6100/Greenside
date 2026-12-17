@@ -80,7 +80,10 @@ const MI = st.matches.find((m) => m.sideA[0] === IDA && m.sessionId === sid("Sat
 const MO = st.matches.find((m) => m.sessionId === sid("Foursomes")).id;
 let rq = 0;
 const score = (matchId, slot, hole, value) => A({ type: "score", matchId, slot, hole, value, reqId: "s" + rq++ });
-const stat = (matchId, playerId, hole, key, value) => A({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++ });
+// [COMMISH O5-04] a commissioner may not record a golfer's stats during play: Ann's own stats go in with her own seat
+// credential (the path the app uses). Every stat in this test is Ann's. (STATS-CI fix; no assertion changed.)
+const SEAT = { [ANN]: annTok };
+const stat = (matchId, playerId, hole, key, value) => admin.send({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++, ptoken: SEAT[playerId] });
 
 // Commissioner setup screens BEFORE anything is played (pairings, live status "Not started").
 const browser = await chromium.launch();

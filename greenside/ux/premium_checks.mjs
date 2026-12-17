@@ -59,6 +59,9 @@ export function isConsoleNoise(text, url, expect4xx) {
   const t = String(text || ""); const u = String(url || "");
   if (/net::ERR_(FAILED|ABORTED|BLOCKED_BY_CLIENT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED)/.test(t)) return true;
   if (/fonts\.(googleapis|gstatic)|openstreetmap|overpass|arcgis|basemaps|tile\.|nominatim|\/api\/weather|\/api\/holemap/.test(u + " " + t)) return true;
+  // STATS-CI: the audit aborts the satellite tile host on purpose; MapLibre reports each aborted tile as
+  // "TypeError: Failed to fetch" with only its own bundle in the stack (no tile URL), so it is noise, not an app error.
+  if (/TypeError: Failed to fetch/.test(t) && /maplibre-gl/.test(u + " " + t)) return true;
   if (/Failed to load resource: the server responded with a status of 4\d\d/.test(t)) return !!expect4xx;
   return false;
 }
