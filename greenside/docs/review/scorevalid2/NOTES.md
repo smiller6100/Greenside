@@ -1,6 +1,6 @@
 # SV2 — Putts/strokes correction workflow, every format and both directions
 
-Status: **committed in worktree (SHA in the commit that adds this file; see the final report); not merged/deployed.**
+Status: **committed in worktree 217223a; not merged/deployed.**
 Base `aff8c17`. No push, no deploy, no new DO class, no migration, no worker change: the server rules from WS-SV
 (`docs/review/scorevalid/`) are unchanged and are now verified across the whole correction matrix.
 
