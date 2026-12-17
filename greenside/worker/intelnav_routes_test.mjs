@@ -217,6 +217,69 @@ ok(r.ok && !b.rounds.some((x) => x.code === AL(org, PV)) && !JSON.stringify(r).i
 const pr = await J(await GR.get(GR.idFromName(PV)).fetch("https://do/progress"));
 ok(!pr.attach && Object.keys(pr.groups || {}).length === 0, "removal detached the private outing and deleted its stamps");
 
+// ================= x COURSE-COMP: club-owned vs private competitions feed intelligence exactly once =================
+{
+  const b0 = await board();
+  const cupG0 = b0.intel.groups.filter((g) => g.src === "cup").length, tourG0 = b0.intel.groups.filter((g) => g.src === "tournament").length;
+  // a CLUB Ryder Cup (COURSE-COMP owner marker = this club): no share needed, the club's own event
+  const cc2 = await J(await post(`/api/org/${org}/cup`, M, { cfg: { name: "Club Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course } } }));
+  ok(cc2.ok && cc2.code && cc2.adminToken, "manager creates a club-owned Ryder Cup (COURSE-COMP route)");
+  const ccs = await sock(`/api/cup/${cc2.code}/connect`); await sleep(120);
+  ccs.ws.send(JSON.stringify({ type: "rosterAdd", token: cc2.adminToken, reqId: "r1", players: [{ name: "Gus Green", team: "A" }, { name: "Gil Gray", team: "B" }] })); await sleep(200);
+  const ros = ccs.last()?.roster || [];
+  ccs.ws.send(JSON.stringify({ type: "sessionAdd", token: cc2.adminToken, name: "Singles", format: "singles" })); await sleep(150);
+  const s2 = ccs.last()?.sessions?.[0]?.id;
+  ccs.ws.send(JSON.stringify({ type: "matchAdd", token: cc2.adminToken, sessionId: s2, sideA: [ros[0]?.id], sideB: [ros[1]?.id] })); await sleep(150);
+  const m2 = ccs.last()?.matches?.[0]?.id;
+  ccs.ws.send(JSON.stringify({ type: "score", token: cc2.adminToken, matchId: m2, slot: ros[0]?.id, hole: 0, value: 4, reqId: "x1" }));
+  ccs.ws.send(JSON.stringify({ type: "score", token: cc2.adminToken, matchId: m2, slot: ros[1]?.id, hole: 0, value: 4, reqId: "x2" }));
+  await sleep(250);
+  ok(ros.length === 2 && s2 && m2, `club Cup roster, session and match (${ros.length}, ${s2}, ${m2})`);
+  let bx = await board();
+  const clubRows = bx.rounds.filter((x) => x.code === cc2.code);
+  ok(clubRows.length === 1 && clubRows[0].src === "cup" && clubRows[0].paceOnly, `the club Cup feeds the board once, without a share, pace-only (${clubRows.length})`);
+  ok(bx.intel.groups.filter((g) => g.src === "cup").length === cupG0 + 1, "intel: one more Ryder Cup group, no more");
+  ok(!/Gus Green|Gil Gray/.test(JSON.stringify(bx)), "club Cup on the board: same privacy rules as a shared Cup (no golfer names)");
+  // the commissioner (staff) ALSO shares it: two projections of one object -> counted once, the owned one kept
+  r = await J(await post(`/api/cup/${cc2.code}/pace-share`, null, { orgId: org, token: cc2.adminToken }));
+  ok(r.ok, "the club Cup is also shared through the commissioner route");
+  bx = await board();
+  ok(bx.rounds.filter((x) => x.code === cc2.code || x.code === AL(org, cc2.code)).length === 1 && bx.intel.groups.filter((g) => g.src === "cup").length === cupG0 + 1, "owned + shared projections of the club Cup count once");
+  ok(bx.intel.dedup.objects >= 1, `object de-dup reached through the routes (${JSON.stringify(bx.intel.dedup)})`);
+  ok(!bx.rounds.some((x) => x.code === AL(org, cc2.code)), "the club's own code is never aliased (its console needs it)");
+  // facility routes go through the same staff scrub: the list carries the club's own code, never a golfer-shared one
+  const cl = await J(await get(`/api/org/${org}/competitions`, M));
+  ok(cl.ok && cl.competitions.some((c) => c.code === cc2.code) && !JSON.stringify(cl).includes(CUPC) && !JSON.stringify(cl).includes(EVC), "competitions list: club code kept, no golfer-shared code");
+  // a PRIVATE (golfer-organized) tournament: only its organizer can share it; then it counts once, pace-only, aliased
+  const G1 = await acct("Org Golfer"), G2 = await acct("Reg One"), G3 = await acct("Reg Two");
+  const pt = await J(await post("/api/tournaments/private", G1, { cfg: { name: "Buddies Open", startsAt: Date.now() + 3600000, checkin: "off", course: { id: "mb", name: "Meadowbrook", where: "WI", lat: 43.2, lng: -89.1, teeName: "Blue", layout: "9", holeNums: course.map((h) => h.num), pars: PARS, si: course.map((h) => h.si), yards: PARS.map(() => 360) } }, lat: 43.2, lng: -89.1 }));
+  ok(pt.ok && pt.owner?.kind === "golfer", "a golfer creates a private tournament at the club's course");
+  await post(`/api/tournament/${pt.code}/organize`, G1, { action: "publish" });
+  for (const g of [G2, G3]) await post(`/api/tournament/${pt.code}/register`, g, { name: g === G2 ? "Rex Reed" : "Ria Rowe", hcpIndex: 9 });
+  await post(`/api/tournament/${pt.code}/organize`, G1, { action: "drawGroups", order: "registration" });
+  await post(`/api/tournament/${pt.code}/organize`, G1, { action: "start" });
+  bx = await board();
+  ok(!bx.rounds.some((x) => x.code === pt.code || x.code === AL(org, pt.code)), "an unshared private tournament gives the club nothing");
+  r = await J(await post(`/api/round/${pt.code}/pace-share`, G2, { orgId: org, organize: true }));
+  ok(!r.ok && r.s === 403, `a registrant (not the organizer) cannot share it (${r.s} ${r.error})`);
+  r = await J(await post(`/api/round/${pt.code}/pace-share`, M, { orgId: org, organize: true }));
+  ok(!r.ok && r.s === 403, `club staff cannot share a private tournament (${r.s} ${r.error})`);
+  r = await J(await post(`/api/round/${pt.code}/pace-share`, G1, { orgId: org, organize: true }));
+  ok(r.ok && r.shared, `the organizer shares the private tournament (${r.s} ${r.error || ""})`);
+  const pts = await sock(`/api/round/${pt.code}/connect`); const nP = Date.now();
+  pts.ws.send(JSON.stringify({ type: "__test_prog", groups: { "1": { h: { "1": { s: nP - 600000, c: nP - 300000 } }, first: nP - 600000, upd: nP - 300000 } } }));
+  await pts.waitFor((m2) => m2.type === "__test_prog_ok");
+  bx = await board();
+  const ptRows = bx.rounds.filter((x) => x.code === AL(org, pt.code));
+  ok(ptRows.length === 1 && ptRows[0].src === "tournament" && ptRows[0].paceOnly && /^Private tournament/.test(ptRows[0].name), `the private tournament feeds the club once, pace-only, under its alias (${JSON.stringify(ptRows.map((x) => [x.src, x.name]))})`);
+  ok(bx.intel.groups.filter((g) => g.src === "tournament").length >= tourG0 + 1, "intel: the private tournament's group is in the tournament format");
+  ok(!JSON.stringify(bx).includes(pt.code) && !/Rex Reed|Ria Rowe|Buddies Open/.test(JSON.stringify(bx)), "no code, registrant names or event name reach staff");
+  r = await J(await post(`/api/round/${pt.code}/pace-share`, G1, { orgId: org, organize: true, on: false }));
+  bx = await board();
+  ok(r.ok && !bx.rounds.some((x) => x.code === AL(org, pt.code)), "the organizer withdraws it: gone at once");
+  try { ccs.ws.close(); pts.ws.close(); } catch { /* */ }
+}
+
 try { os.ws.close(); ps.ws.close(); t1.ws.close(); t2.ws.close(); cws.ws.close(); es.ws.close(); } catch { /* */ }
 await mf.dispose();
 console.log(`INTEL-NAV routes: ${pass} passed, ${fail} failed`);

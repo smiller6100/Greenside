@@ -139,7 +139,9 @@ for (const mode of ["signature", "daylight", "battery"]) {
   ok(JSON.stringify(seps) === JSON.stringify(["Play", "My golf"]), `[${mode}] two groups: Play, My golf (${seps})`);
   const hs = await pg.$$eval(".drawer-nav button", (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().height)));
   ok(hs.every((h) => h >= 44), `[${mode}] every menu row is a 44 px tap target (${Math.min(...hs)})`);
-  const cr = await pg.evaluate(CONTRAST, [".drawer-nav button", ".drawer-sep"]);
+  const xb = await pg.locator(".drawer-head .xbtn").boundingBox();
+  ok(!!xb && xb.width >= 44 && xb.height >= 44, `[${mode}] the drawer close button is a 44 px target (${xb ? Math.round(xb.width) + "x" + Math.round(xb.height) : "none"}; PREMIUM_AUDIT #25)`);
+  const cr = await pg.evaluate(CONTRAST, [".drawer-nav button", ".drawer-sep", ".drawer-ver"]);
   const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 8 && !bad.length, `[${mode}] menu text contrast >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   await pg.screenshot({ path: join(SHOTS, `mobile_390_${mode}_golfer_menu.png`) });
@@ -159,6 +161,8 @@ for (const mode of ["signature", "daylight", "battery"]) {
   const labels = await menuLabels(pg);
   ok(JSON.stringify(labels) === JSON.stringify(GOLFER_MENU), `signed out (320 px): the same eight items (${labels.join(" | ")})`);
   ok(await pg.locator(".drawer-nav button.locked").count() === 3, "signed out: Ryder Cup, Leagues and Stats show a lock");
+  { const cr = await pg.evaluate(CONTRAST, [".drawer-nav button.locked"]); const bad = cr.filter((x) => x.r < 4.5);
+    ok(cr.length === 3 && !bad.length, `signed out: locked rows read at >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))}; PREMIUM_AUDIT #25)`); }
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), "320 px: no horizontal overflow with the menu open");
   await ctx.close();
 }
@@ -284,6 +288,41 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["signature",
   await pg.screenshot({ path: join(SHOTS, "mobile_390_daylight_builder.png") });
   await pg.reload({ waitUntil: "load" }); await pg.waitForSelector(".inav-builder", { timeout: 15000 });
   ok(await pg.locator(".inav-builder").count() === 1, "builder deep link survives a refresh");
+  await ctx.close();
+}
+
+// ===== PREMIUM_AUDIT fixes in the files this slice owns =====
+{ // #9 (P0): Course Management at landscape 844x390: no side-nav row under "Back to GS2 Golf"
+  const ctx = await ctxFor(owner, 844, 390); const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/org/staff`, { waitUntil: "load" }); await pg.waitForSelector(".cm-side .cm-backgolf", { timeout: 15000 }); await sleep(900);
+  const ov = await pg.evaluate(() => { const bg = document.querySelector(".cm-side .cm-backgolf").getBoundingClientRect();
+    return [...document.querySelectorAll(".cm-side .cm-nav button")].filter((b) => { const r = b.getBoundingClientRect(); return r.left < bg.right && bg.left < r.right && r.top < bg.bottom - 0.5 && bg.top < r.bottom - 0.5; }).map((b) => b.textContent.trim()); });
+  ok(ov.length === 0, `landscape 844x390: no Course Management nav row overlaps "Back to GS2 Golf" (${ov.join(", ") || "none"})`);
+  await pg.locator(".cm-side").evaluate((e) => { e.scrollTop = e.scrollHeight; }); await sleep(200);
+  const hit = await pg.evaluate(() => { const b = document.querySelector(".cm-side .cm-backgolf"); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); });
+  ok(hit, "landscape: scrolled to the end, \"Back to GS2 Golf\" is the element under its own centre");
+  const cr = await pg.evaluate(CONTRAST, [".cm-brand .bm", ".cm-whoami .rl", ".cm-navlbl"]); const bad = cr.filter((x) => x.r < 4.5);
+  ok(cr.length >= 3 && !bad.length, `CM side labels >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
+  await pg.screenshot({ path: join(SHOTS, "landscape_844x390_signature_cm_staff.png") });
+  await ctx.close();
+}
+for (const mode of ["signature", "daylight"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once
+  const ctx = await ctxFor(owner, 390, 844, mode); const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/org/overview`, { waitUntil: "load" }); await pg.waitForSelector(".cm-hero", { timeout: 15000 }); await sleep(900);
+  ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator(".cm-qacard", { hasText: "View Live Course" }).count() === 1, `[${mode}] Overview: Live Course / Invite staff offered once (cards), not again in the header`);
+  const cr = await pg.evaluate(CONTRAST, [".cm-tag.role", ".cm-empty .s", ".cm-stat .h"]); const bad = cr.filter((x) => x.r < 4.5);
+  ok(cr.length >= 2 && !bad.length, `[${mode}] Overview role tag / helper text >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
+  const tiny = await pg.$$eval(".cm-hamb, .cm-top .cm-btn.ghost, .cm-botnav button, .cm-panel h3 .r", (bs) => bs.filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44).map((b) => (b.textContent || b.className).trim().slice(0, 20) + " " + Math.round(b.getBoundingClientRect().height)));
+  ok(tiny.length === 0, `[${mode}] Course Management header / tab / panel actions are 44 px targets (${tiny.join(", ") || "all"})`);
+  if (mode === "daylight") await pg.screenshot({ path: join(SHOTS, "mobile_390_daylight_cm_overview.png") });
+  await ctx.close();
+}
+{ // #8: the Home landscape art never shows through the Handicaps control
+  const ctx = await ctxFor(golfer, 390, 844); const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForSelector(".gs2home .seg.sub", { timeout: 10000 }); await sleep(500);
+  const bgImg = await pg.locator(".gs2home .seg.sub").last().evaluate((e) => getComputedStyle(e).backgroundImage);
+  ok(/linear-gradient/.test(bgImg), "Home: the Handicaps segmented control paints an opaque background over the landscape art");
+  await pg.screenshot({ path: join(SHOTS, "mobile_390_signature_home_handicaps.png") });
   await ctx.close();
 }
 

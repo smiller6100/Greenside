@@ -1,58 +1,58 @@
 {
   "home_signature": {
-    "ms": 279,
+    "ms": 117,
     "longTasks": 0
   },
   "home_daylight": {
-    "ms": 294,
+    "ms": 100,
     "longTasks": 0
   },
   "home_battery": {
-    "ms": 363,
+    "ms": 99,
     "longTasks": 0
   },
   "legacy_clubhouse_to_live": {
-    "ms": 425,
+    "ms": 292,
     "longTasks": 0
   },
   "legacy_outing_to_builder": {
-    "ms": 121,
+    "ms": 48,
     "longTasks": 0
   },
   "tv_display_link": {
-    "ms": 108,
+    "ms": 102,
     "longTasks": 0
   },
   "live_1280_signature": {
-    "ms": 257,
+    "ms": 223,
     "longTasks": 0
   },
   "clubhouse_signature": {
-    "ms": 41,
+    "ms": 44,
     "longTasks": 0
   },
   "live_1280_daylight": {
-    "ms": 230,
+    "ms": 193,
     "longTasks": 0
   },
   "clubhouse_daylight": {
-    "ms": 23,
+    "ms": 35,
     "longTasks": 0
   },
   "live_1280_battery": {
-    "ms": 358,
+    "ms": 188,
     "longTasks": 0
   },
   "clubhouse_battery": {
-    "ms": 41,
+    "ms": 31,
     "longTasks": 0
   },
   "live_390_signature": {
-    "ms": 569,
+    "ms": 239,
     "longTasks": 0
   },
   "live_390_daylight": {
-    "ms": 411,
+    "ms": 201,
     "longTasks": 0
   }
 }

@@ -21,7 +21,7 @@ export function useCmDeepLink(setSection: (s: CmDeep) => void): [boolean, () => 
     const sync = () => {
       const h = cur();
       setBuilder(isCmBuilder(h));
-      const s = cmSectionOf(h);
+      const s = isCmBuilder(h) ? "outings" : cmSectionOf(h); // the builder lives under Events > Outings
       if (s) setSection(s);
     };
     sync();

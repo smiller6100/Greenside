@@ -8,6 +8,7 @@ import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } fro
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 import { RoundStore } from "./roundStore.ts"; // STORE
+import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -74,7 +75,8 @@ export class GolfRound implements DurableObject {
 
   constructor(ctx: DurableObjectState, env: Env) {
     const test = (env as any)?.TEST_MODE === "1";   // STORE
-    this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: (env as any)?.STORE_JOURNAL !== "off", bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
+    // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
+    this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
     this.ctx = this.rstore.wrapCtx(ctx);   // STORE
     this.env = env;
     // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
@@ -98,6 +100,7 @@ export class GolfRound implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
+    if (url.hostname === "do" && url.pathname.endsWith("/__store-release") && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(b?.action === "fold" ? await this.rstore.drainFold() : { ok: true, status: await this.rstore.layoutStatus() }); } // STORE2 — worker-internal (admin drain)
 
     // Create / initialise the round (called once by the Worker on create).
     if (url.pathname.endsWith("/init") && request.method === "POST") {
@@ -1354,12 +1357,15 @@ export class GolfRound implements DurableObject {
       if (!st || st.retired) return Response.json({ ok: false, error: "not-found" }, { status: 404, headers: H });
       // [INTEL-NAV] a PRIVATE outing (no organizing club, not a tournament) is eligible like any other format: its
       // organizer (host token) consents for it. Club-owned outings and tournaments are already the club's own events.
-      if (st.outing && (st.orgId || st.tournament || st.tourParent)) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
+      // [INTEL-NAV x COURSE-COMP] a golfer-organized (private) tournament is eligible too; `organizer` is set only by the
+      // Worker after it verified the signed-in organizer's one-way key (the client never builds this body).
+      const privTour = !!st.tournament && !st.orgId && !st.tourParent && !(st.owner && st.owner.kind === "facility");
+      if (st.outing && (st.orgId || st.tourParent || (st.tournament && !privTour))) return Response.json({ ok: false, error: "managed-event" }, { status: 409, headers: H });
       const tok = await this.ctx.storage.get<string>("adminToken");
       const given = String(b?.token || "");
       let d = tok && given.length === tok.length ? 0 : 1;
       for (let i = 0; i < given.length && tok && i < tok.length; i++) d |= given.charCodeAt(i) ^ tok.charCodeAt(i);
-      if (!tok || d !== 0) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
+      if (!(privTour && b?.organizer === true) && (!tok || d !== 0)) return Response.json({ ok: false, error: "host-only" }, { status: 403, headers: H });
       if (b?.on === false) {
         // [WS-CID consent] durable withdrawal: tombstone epoch + attachment removal atomically, then the purge.
         const ep = await this.paceWithdraw();
@@ -1372,7 +1378,7 @@ export class GolfRound implements DurableObject {
       let prev = await this.ctx.storage.get<any>("paceAttach");
       // Moving the share to another club withdraws it from the first one (new epoch, stamps purged).
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
-      const att: any = { orgId, src: prev && prev.orgId === orgId ? prev.src : (st.outing ? "outing" : "everyday"), ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
+      const att: any = { orgId, src: prev && prev.orgId === orgId ? prev.src : (privTour ? "tournament" : st.outing ? "outing" : "everyday"), ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
       // [INTEL-NAV] the sharer's verified account (the Worker passes `acct` only after the account secret verified) and,
       // when proven with that player's key, their scoring pid: the identity that lets the club count a group once.
       const sAcct = String(b?.acct || ""), sPid = String(b?.pid || "");

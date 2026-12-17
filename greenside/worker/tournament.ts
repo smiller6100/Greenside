@@ -28,6 +28,7 @@
 
 import { RegStore, sha256Hex } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
+import { ownerOf, golferOrganizer, organizerKey } from "./facilityAuth.ts"; // COURSE-COMP
 import {
   type TourStatus, type TourConfig, type TourAction, type EntryStatus, type Board, type TourCourse, type RoundStatus,
   type AggBoard, type AggRoundInput, type Playoff, type HcpSource,
@@ -1160,6 +1161,10 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
 
   // Live staff authorization at THIS boundary. Runs BEFORE the write lock (it awaits another object).
   const requireStaff = async (action: OrgAction): Promise<Response | null> => {
+    // COURSE-COMP — a golfer-organized (private) tournament: its organizer is the creating account, never a club's
+    // staff (whatever course it is played on). The same engine runs it; only this gate differs.
+    const own = ownerOf("tournament", state);
+    if (own.kind === "golfer") return golferOrganizer(own, await organizerKey(String(b?.actorId || ""))) ? null : J({ ok: false, error: "not-organizer" }, 403);
     if (!selfOrgId || String(b?.orgId || "") !== selfOrgId) return J({ ok: false, error: "ownership" }, 403);
     const actorId = String(b?.actorId || ""); if (!actorId) return J({ ok: false, error: "no-actor" }, 401);
     if (!gr.env.ORG) return J({ ok: false, error: "org-unavailable" }, 503);

@@ -184,6 +184,134 @@ Neither b7 nor b9 is in run_all_tests.sh. Both were run by hand.
 - **Contrast:** all menu and summary text is at least 4.5:1.
 - **Icons:** no emojis; lucide icons only.
 
+## Integration with dev tip 38c9d2f (COURSE-COMP + STORE2)
+
+INTEL-NAV (eae331e) was merged with `origin/claude/cool-gates-flb7v7` at 38c9d2f. Before resolving, I read docs/review/coursecomp/NOTES.md.
+
+### Conflicts, and how each was resolved
+
+**worker/index.ts**
+- Kept both import sets.
+- In the org action route, both sides' logic runs:
+  - COURSE-COMP: the `priorRole` capture and the credential rotation on revoke/demote.
+  - INTEL-NAV: the ranger alias handling.
+
+**src/screens/CourseMgmt.tsx**
+- Kept COURSE-COMP's version: the `go()` that remembers the last competition section, the counts, and `lastComp`.
+- Added INTEL-NAV's `closeBuilder()` to `go()`, and the "New outing" title while the builder is open.
+
+**src/styles.css**
+- Both delimited blocks are kept, COURSE-COMP first, then INTEL-NAV.
+
+### One Course Management console
+
+COURSE-COMP's groups stay as they are: **Events** (Outings, Tournaments, Leagues, Ryder Cup), **On the course** (Live Course, Clubhouse, Reports) and **Club** (Staff, Settings). The INTEL-NAV dashboards sit in those groups:
+- The outing builder (`#/org/new-outing`) is under Events > Outings. The nav and the mobile bottom bar both highlight Outings while it is open.
+- The unified intel summary is in On the course > Live Course.
+- The clubhouse display is in On the course > Clubhouse.
+
+Deep links:
+- `#/org/<section>` now also covers `tournaments`, `leagues` and `cups`.
+- The legacy redirects (`#/clubhouse`, `#/clubhouse/tv`, `#/outing`) and COURSE-COMP's routes (`#/cup-club/<org>`, the console returns) all still work.
+
+### Counting once (summary vs overview vs competitions)
+
+| Count | Source | Definition |
+|---|---|---|
+| Overview "Groups out" | `intel.counts.groups` (same number as the Live Course summary) | Every format, counted once. Falls back to the local board count before the first poll. |
+| Overview "Outings" (was "Events") | Outings only | Previously it counted every indexed event, so club tournaments, leagues and Cups were also counted in COURSE-COMP's "Competitions" stat. Now Outings + Competitions partition the club's events. |
+| Overview "Competitions" (COURSE-COMP) | Unchanged | Club tournaments + leagues + Cups. |
+| Live Course summary (INTEL-NAV) | `intel.counts` | Groups / golfers / events on the course now, by format. |
+
+COURSE-COMP's `worker/facilitySummary.ts` is a per-Cup status line (phase, points) for the Ryder Cup list. It does not count groups on the course, so nothing overlaps with the intel summary.
+
+Remaining for review: the Live Course map and group list follow the selected course facility, while the summary strip and the Overview "Groups out" count the whole club. On a multi-course club the two can differ by design.
+
+### Club-owned vs private competitions feed intelligence exactly once
+
+**Club-owned Ryder Cup** (new).
+- A Cup whose COURSE-COMP owner marker names this club, in the same env, is the club's own event, like a club outing. It feeds the board without a separate share.
+- It uses the same Cup projection and the same privacy rules as a shared Cup: pace-only, "Match N", no names, scores or GPS.
+- Its `_ref` equals the shared projection's. If a commissioner also attaches it, the two projections are counted once and the owned one is kept.
+- This makes object-level de-dup reachable through the routes; it was not before (see M2 earlier).
+
+**Club tournaments.** Unchanged: they were already owned events.
+
+**Club leagues** feed exactly like private leagues: through a golfer's consented share of the league round (src `league`). The League engine does not learn a round's code until a card is filed, so there is no live projection to read on its own.
+
+**Private (golfer-organized) tournaments** (new).
+- They were previously refused by the share route.
+- Their organizer has no host token on the device, so the signed-in organizer now consents with `organize: true`. The Worker checks the one-way organizer key, the same check as COURSE-COMP's `/organize`. The `organizer` flag is built only by the Worker; the DO's `/pace-attach` is not reachable from a public path.
+- A registrant, club staff or another golfer is refused.
+- Once shared it is pace-only, aliased and labelled "Private tournament · date". Withdrawal works as for every other format.
+
+**Private Cups and private outings.** Unchanged: commissioner or organizer consent.
+
+**Consent recheck** never drops a club-owned Cup, because it needs no share.
+
+### Alias scrub now covers the facility routes
+
+- The `/api/org/:org/(league|cup|competitions)` responses go through the same staff scrub as board, get, reports, pace-links and ranger.
+- A code in the club's **own** event index is never aliased, even if it is also shared. The club holds it and its console needs it. This applies to the club Cup's console, the competitions list and the board alike.
+- Golfer-shared codes leave as the alias everywhere.
+
+### PREMIUM_AUDIT findings fixed here
+
+| Finding | Fix |
+|---|---|
+| **#9 (P0)**: CM Staff row overlapped "Back to GS2 Golf" at landscape 844x390 | On viewports up to 620 px tall, the side nav no longer scrolls inside itself. The whole side column scrolls, with the foot after the last row. Gate: no nav row intersects "Back to GS2 Golf" at 844x390, and the button is the element under its own centre. |
+| **#8**: Home landscape art drew over the Handicaps "Off" control | `.gs2home .seg` paints the same 22% shade over an opaque base, so it looks identical and the art stays behind it. Screenshot: mobile_390_signature_home_handicaps.png. |
+| **#25**: drawer close was 18 px; drawer section labels and version line were 3.73:1; locked rows were 3.38:1 | The close button is 44x44. Labels and version line are 4.97:1 via the shared token. Locked rows are at least 4.5:1. All three are gated. |
+| **#29 / CM contrast** | `.cm-empty .s` (#8a9a90, 3.34:1) now uses `--mut`. The Daylight role tag "Owner" was 2.51:1 and is fixed. The CM side labels (`.bm`, `.rl`) went from 4.13:1 to 4.97:1. The "Planned" chip colour is raised. All gated except "Planned", which no longer appears in the nav. |
+| **Tap targets** | `.cm-hamb` (26 px), the CM top-bar ghost button (31 px), the bottom-nav tabs (39 px) and the panel link "Open Live Course →" (12 px) are now 44 px. Gated. |
+| **Redundancy #2**: Overview repeated "Invite staff" / "View Live Course" three times | The header buttons are removed, so the action cards are the one place. The Live activity panel keeps its contextual "Open Live Course →" link, so Live Course is offered twice; this is left for review. |
+| **Redundancy #3**: three staff destinations in the drawer | Already resolved by this slice. The golfer menu has no Outing dashboard and no Clubhouse board. Club members see one "Course management" entry plus "Course data admin", which is a separate platform data tool. |
+
+### Tests after the merge (final build)
+
+| Run | Result |
+|---|---|
+| Full suite `bash run_all_tests.sh` | **5462 passed, 0 failed, 130 suites green** |
+| intelnav_routes (now includes the club Cup, private tournament and facility-scrub checks) | 86/0 |
+| intelnav_unit | 42/0 |
+| intelnav_app (now includes the premium-fix checks) | 77/0 |
+| coursecomp_app | 174/0 |
+| p5_pace | 105/0 |
+| gs2_drawer_parity | 150/0 |
+| gs2_drawer_overlay | 72/0 |
+| b6_players | 30/0 |
+| b7_history_nav | 20/0 |
+| b9_account_friends | 26/0 |
+| rshared2_invite | 72/0 |
+| cup_hub | 101/0 |
+| p4_leagues | 179/0 |
+| tournament_t5 | 120/0 |
+| tournament_t6 | 169/0 |
+
+**Flaky suite.** One earlier full run had 1 failure in `b1_dclosure`, a WebSocket revision test with about 50 timed waits. It passed in 3 of 3 isolated reruns and in the clean full run above. This slice changes no revision or replay code.
+
+**Failure injection (new checks):**
+- Disabling the club-Cup projection fails 3 route checks.
+- Breaking the shared `_ref` between the owned and shared Cup projections fails 2.
+
+**Render timings after the merge** (ms):
+
+| Page | Time |
+|---|---|
+| Live Course at 390 | 201–239 |
+| Live Course at 1280 | 188–223 |
+| Legacy `#/clubhouse` to Live | 292 |
+| Home | 99–117 |
+
+Nothing exceeded 300 ms in this run.
+
+**New screenshots:**
+- landscape_844x390_signature_cm_staff.png
+- mobile_390_daylight_cm_overview.png
+- mobile_390_signature_home_handicaps.png
+
+PREMIUM_AUDIT #24 (the desktop golfer shell), #27 (Resume on Home) and #39 (unused `FullLogo`) are tagged INTEL-NAV but were not in this request. They are left open.
+
 ## Limitations
 
 - **Identity coverage.** An everyday round carries identity only for its verified sharer (account plus seat key). An everyday round that unsigned guests share with no Cup overlap is never folded. That is correct, but it means de-dup relies on signed-in identity.

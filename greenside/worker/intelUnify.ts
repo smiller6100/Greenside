@@ -18,9 +18,12 @@ export async function paceAlias(orgId: string, code: string): Promise<string> {
   return "S" + (await sha256Hex(`pace-alias:${orgId}:${String(code || "").toUpperCase()}`)).slice(0, 10).toUpperCase();
 }
 /** code -> alias for every shared link of the club. */
-export async function aliasMap(orgId: string, links: { code?: string }[] | null | undefined): Promise<Map<string, string>> {
+export async function aliasMap(orgId: string, links: { code?: string }[] | null | undefined, ownEvents?: { code?: string }[] | null): Promise<Map<string, string>> {
+  // [x COURSE-COMP] a code in the club's OWN event index (club outing / tournament / league / Ryder Cup) is the club's
+  // to hold (its console needs it), so it is never aliased, even if a commissioner also shared it.
+  const own = new Set((ownEvents || []).map((e) => String(e?.code || "").toUpperCase()).filter(Boolean));
   const m = new Map<string, string>();
-  for (const l of links || []) { const c = String(l?.code || "").toUpperCase(); if (c && !m.has(c)) m.set(c, await paceAlias(orgId, c)); }
+  for (const l of links || []) { const c = String(l?.code || "").toUpperCase(); if (c && !own.has(c) && !m.has(c)) m.set(c, await paceAlias(orgId, c)); }
   return m;
 }
 /** Inbound: an alias (or, for callers that already hold it, the real code) -> the real shared code. */

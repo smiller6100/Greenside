@@ -2,6 +2,7 @@
 import { mergeHole } from "./holeMerge";
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
+import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -168,6 +169,7 @@ export class CourseCatalog implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const sql = this.ctx.storage.sql;
+    { const r = await catalogStoreReg(this.ctx.storage, url, request); if (r) return r; } // STORE2 — release registry
 
     // Save a hole map for a course (by rounded coord key). Replaces any existing map there.
     if (url.pathname.endsWith("/savemap") && request.method === "POST") {

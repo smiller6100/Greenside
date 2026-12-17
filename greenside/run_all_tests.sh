@@ -114,6 +114,8 @@ bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
 bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
+bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
+bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -235,12 +237,14 @@ run "T6 tournaments (worker)" "node" worker/t6_tournament_test.mjs
 run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 run "TOUR4 tournament integrity 2" "node" worker/tour4_integrity_test.mjs
+run "COURSE-COMP club vs private competitions" "node" worker/coursecomp_test.mjs
 # WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
 run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
 run "STORE layer (pure, crash points)" "node" worker/store_unit_test.mjs
 run "STORE real DO restarts + old-format round trip" "node" worker/store_round_test.mjs
+run "STORE2 rollback (real old build vs new)" "node" worker/store_rollback_test.mjs
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs

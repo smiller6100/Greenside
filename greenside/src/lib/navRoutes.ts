@@ -32,7 +32,7 @@ export function legacyRedirect(hash: string): string | null {
   return null;
 }
 
-export const CM_DEEP = ["overview", "outings", "live", "clubhouse", "reports", "staff", "settings"] as const;
+export const CM_DEEP = ["overview", "outings", "tournaments", "leagues", "cups", "live", "clubhouse", "reports", "staff", "settings"] as const; // + COURSE-COMP sections
 export type CmDeep = (typeof CM_DEEP)[number];
 /** Course Management section deep link: #/org/<section> (never the outing-detail route #/org/outing/<org>/<code>). */
 export function cmSectionOf(hash: string): CmDeep | null {

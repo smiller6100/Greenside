@@ -199,7 +199,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
       {mt && pre && can && <BracketSetup v={v} act={act} busy={busy} />}
       {mt && can && !official && v.status !== "cancelled" && <label className="t5-consent t6-selfc"><input type="checkbox" checked={mt.rule.selfConcede !== false} disabled={!!busy} onChange={(e) => act({ action: "selfConcede", on: e.target.checked }, "selfConcede")} /><span>Golfers can concede their own match from their phone <small>Recorded in the history; they can withdraw it for 10 minutes. You can override any result from the bracket.</small></span></label>}{/* T6 */}
       {!mt && can && !official && v.status !== "cancelled" && v.groups.length > 0 && <PairingBoard v={v} act={act} busy={busy} startText={(l) => { const m = String(l).match(/^(\d+)([A-D])?$/); return m ? `Hole ${m[1]}${m[2] ? ` (${m[2]})` : ""}` : ""; }} />}
-      {v.canManage && <ShareCard v={v} reload={reload} />}
+      {v.canManage && !!v.orgId && <ShareCard v={v} reload={reload} />}{/* COURSE-COMP: spectator link + clubhouse display are club features */}
 
       {!official && v.status !== "cancelled" && <section className="tn-card tn-share">
         <div><h3>Invite golfers</h3><p>Code <b className="tn-code">{v.code}</b> — golfers open GS2, choose Tournaments and enter it, or use the link.</p></div>
@@ -219,7 +219,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
 
       {can && !official && v.status !== "cancelled" && (
         <div className="tn-foot-acts">
-          <button className="tn-link" onClick={() => setSheet({ kind: "duplicate" })}><Repeat size={15} /> Duplicate for another date</button>
+          {!!v.orgId && <button className="tn-link" onClick={() => setSheet({ kind: "duplicate" })}><Repeat size={15} /> Duplicate for another date</button>}{/* COURSE-COMP: club series only */}
           <button className="tn-link danger" onClick={() => setSheet({ kind: "cancel" })}><CircleSlash size={15} /> Cancel this tournament</button>
         </div>
       )}

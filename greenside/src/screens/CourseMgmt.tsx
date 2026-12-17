@@ -4,7 +4,7 @@ import { NavDrawer } from "../components/NavDrawer";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
-  AlertTriangle, Tv, Timer,
+  AlertTriangle, Tv, Timer, Medal, Swords,
 } from "lucide-react";
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
@@ -22,6 +22,8 @@ import {
 import { fieldGroupRows, resolveFacilities } from "../lib/paceField";
 import PaceTvBoard from "../components/PaceTvBoard";
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
+import { ClubLeagues, ClubCups, CompSwitch, ScopeNote, useClubComps, compCounts, type CompSection } from "../components/facility/ClubCompetitions"; // COURSE-COMP
+import { privateToursAvailable, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import PaceReports from "../components/PaceReports";
 import { ProvTag, ProvLegend } from "../components/PaceProv";
 import { useCmDeepLink, CmOutingBuilder, CmIntelSummary } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
@@ -41,21 +43,27 @@ const DROP_MS = 120000;   // after this long with no successful poll, sensitive 
 const ROLES: OrgRole[] = ["admin", "manager", "proshop", "viewer"];
 const roleLabel: Record<OrgRole, string> = { owner: "Owner", admin: "Administrator", manager: "Event manager", proshop: "Pro-shop", viewer: "Viewer" };
 
-type Section = "overview" | "outings" | "leagues" | "live" | "clubhouse" | "reports" | "staff" | "settings";
-const NAV: { id: Section; label: string; icon: any; planned?: boolean; admin?: boolean }[] = [
+// COURSE-COMP — Tournaments, Leagues and Ryder Cup are dedicated sections (club-run competitions on the shared engines).
+type Section = "overview" | "outings" | "tournaments" | "leagues" | "cups" | "live" | "clubhouse" | "reports" | "staff" | "settings";
+const COMP_SECTIONS: Section[] = ["tournaments", "leagues", "cups"];
+const NAV: { id: Section; label: string; icon: any; planned?: boolean; admin?: boolean; group?: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
-  { id: "outings", label: "Outings", icon: Flag },
-  { id: "leagues", label: "Leagues", icon: Trophy, planned: true },
-  { id: "live", label: "Live Course", icon: Activity },
+  { id: "outings", label: "Outings", icon: Flag, group: "Events" },
+  { id: "tournaments", label: "Tournaments", icon: Medal },
+  { id: "leagues", label: "Leagues", icon: Trophy },
+  { id: "cups", label: "Ryder Cup", icon: Swords },
+  { id: "live", label: "Live Course", icon: Activity, group: "On the course" },
   { id: "clubhouse", label: "Clubhouse", icon: Building2 },
   { id: "reports", label: "Reports", icon: BarChart3 },
-  { id: "staff", label: "Staff", icon: Users, admin: true },
+  { id: "staff", label: "Staff", icon: Users, admin: true, group: "Club" },
   { id: "settings", label: "Settings", icon: SettingsIcon, admin: true },
 ];
 const titleOf: Record<Section, [string, string]> = {
   overview: ["Overview", "Your club at a glance"],
-  outings: ["Outings", "Create and manage events"],
-  leagues: ["Leagues", "Season-long play"],
+  outings: ["Outings", "Live-scored club events"],
+  tournaments: ["Tournaments", "Club tournaments: entries, groups, live boards, official results"],
+  leagues: ["Leagues", "Club leagues: seasons, weekly events and standings"],
+  cups: ["Ryder Cup", "Club team match play: teams, sessions, pairings and the Cup score"],
   live: ["Live Course", "Live GPS, groups & pace across the course"],
   clubhouse: ["Clubhouse", "Pace-of-play board for the clubhouse TV"],
   reports: ["Reports", "Pace of play history, bottlenecks and ranger impact"],
@@ -143,7 +151,11 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
 
 export default function CourseMgmt() {
   const acct = getAccount();
-  const [section, setSection] = useState<Section>(() => { try { if (sessionStorage.getItem("gs:cm:return") === "outings") { sessionStorage.removeItem("gs:cm:return"); return "outings"; } } catch { /* */ } return "overview"; }); // T6 — back from a tournament lands on Outings
+  // T6 / COURSE-COMP — back from a tournament, league or Ryder Cup lands on the section the organizer left.
+  const [section, setSection] = useState<Section>(() => { try { const r = sessionStorage.getItem("gs:cm:return"); if (r && ["outings", "tournaments", "leagues", "cups"].includes(r)) { sessionStorage.removeItem("gs:cm:return"); return r as Section; } } catch { /* */ } return "overview"; });
+  const [compsTick] = useState(0);
+  const [toursOpen, setToursOpen] = useState(false); // COURSE-COMP — tournaments open beyond the test club (GA)
+  useEffect(() => { clearCourseMgmtOrigin(); privateToursAvailable().then(setToursOpen); }, []);
   const [drawer, setDrawer] = useState(false);
   const [builder, closeBuilder] = useCmDeepLink((s) => setSection(s)); // [INTEL-NAV] #/org/<section>, #/org/new-outing
   const [intel, setIntel] = useState<any>(null);                          // [INTEL-NAV] unified board summary
@@ -325,6 +337,7 @@ export default function CourseMgmt() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selCourse, rounds]);
 
+  const comps = useClubComps(orgId, compsTick); // COURSE-COMP — the club's leagues + Ryder Cups (status lines)
   if (!acct) {
     return (
       <div className="gs"><div className="frame home">
@@ -425,7 +438,11 @@ export default function CourseMgmt() {
   const markAge = (m?: RangerMark | null) => m ? fmtAge(Date.now() - m.at) : "";
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
 
-  const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); closeBuilder(); }; // [INTEL-NAV] closeBuilder
+  const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); if (COMP_SECTIONS.includes(s)) { try { sessionStorage.setItem("gs:cm:comp", s); } catch { /* */ } } closeBuilder(); }; // [INTEL-NAV] closeBuilder
+  const lastComp: Section = (() => { try { const v = sessionStorage.getItem("gs:cm:comp"); return v && COMP_SECTIONS.includes(v as Section) ? v as Section : "tournaments"; } catch { return "tournaments"; } })();
+  // COURSE-COMP — counts for the competition switch, the nav and the overview.
+  const counts = compCounts(comps.list, (view?.events || []).filter((e) => e.type === "tournament").length);
+  const compTotal = (counts.tournaments || 0) + (counts.leagues || 0) + (counts.cups || 0);
   const [t, sub] = detail ? ["Outing", "Event detail & management"] : builder ? ["New outing", "A live-scored event owned by this club"] : titleOf[section]; // [INTEL-NAV]
 
   // ---------- section renderers ----------
@@ -456,20 +473,19 @@ export default function CourseMgmt() {
             <div className="crest"><Flag size={24} /></div>
             <div><h2>{view?.org.name || orgId}</h2>
               <div className="cm-tags"><span className="cm-tag role">{role ? roleLabel[role] : ""}</span>{isTest && <span className="cm-tag env">Sandbox (test)</span>}</div></div>
-            <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {canStaff && <button className="cm-btn ghost sm" onClick={() => go("staff")}>Invite staff</button>}
-              <button className="cm-btn ghost sm" onClick={() => go("live")}>View Live Course</button></div>
+            {/* [INTEL-NAV] PREMIUM_AUDIT redundancy #2: "Invite staff" / "View Live Course" header buttons removed; the action cards below are the one place */}
           </div>
           <div className="cm-qa">
             {canEvents && <button className="cm-qacard feature" onClick={() => go("outings")}><div className="ic"><Plus size={20} /></div><div className="t" style={{ color: "#fff" }}>Create an outing</div><div className="d">Set up a live-scored event.</div></button>}
+            {canEvents && <button className="cm-qacard" onClick={() => go("tournaments")}><div className="ic"><Medal size={19} /></div><div className="t">Run a competition</div><div className="d">Tournaments, leagues &amp; Ryder Cups.</div></button>}{/* COURSE-COMP */}
             <button className="cm-qacard accent" onClick={() => go("live")}><div className="ic"><MapPin size={19} /></div><div className="t">View Live Course</div><div className="d">Golfers' live GPS, groups &amp; pace.</div></button>
             {canStaff && <button className="cm-qacard" onClick={() => go("staff")}><div className="ic"><Users size={19} /></div><div className="t">Invite staff</div><div className="d">Add pro-shop &amp; managers.</div></button>}
           </div>
           <div className="cm-stats">
-            <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{groupsOut}</div><div className="h">On the course now</div></div>
+            <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{intel?.counts ? intel.counts.groups : groupsOut}</div><div className="h">{intel?.counts ? "On the course now · every format, counted once" : "On the course now"}</div></div>{/* [INTEL-NAV] same number as Live Course */}
             <div className="cm-stat"><div className="lab">Live on GPS</div><div className="num">{liveOnGps}</div><div className="h">{sharingGroups} of {board.groups.length || 0} groups sharing</div></div>
-            <div className="cm-stat"><div className="lab">Events</div><div className="num">{(view?.events || []).length}</div><div className="h">In this club</div></div>
-            <div className="cm-stat planned"><div className="lab">Active leagues</div><div className="num">—</div><div className="h">Season play (planned)</div></div>
+            <div className="cm-stat"><div className="lab">Outings</div><div className="num">{(view?.events || []).filter((e) => e.type === "outing").length}</div><div className="h">In this club</div></div>{/* [INTEL-NAV] outings only: competitions are counted in their own stat, never twice */}
+            <button className="cm-stat cc-stat" onClick={() => go("tournaments")}><div className="lab">Competitions</div><div className="num">{compTotal}</div><div className="h">{compTotal ? `${counts.tournaments || 0} tournaments · ${counts.leagues || 0} leagues · ${counts.cups || 0} Cups` : "Tournaments, leagues, Ryder Cups"}</div></button>{/* COURSE-COMP */}
           </div>
           <div className="cm-grid2">
             <div className="cm-panel"><h3><Activity size={15} className="ph-ic" style={{ color: "var(--brass)" }} /> Live activity <button className="r" onClick={() => go("live")}>Open Live Course →</button></h3>
@@ -505,13 +521,7 @@ export default function CourseMgmt() {
             return <div className="cm-roster od-row" key={e.code} role="button" tabIndex={0} onClick={() => openOutingDetail(e.code)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openOutingDetail(e.code); } }}><span className="av"><Flag size={15} /></span><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={(ev) => { ev.stopPropagation(); openOutingLive(e.code); }}>Live Course</button><ChevronLeft size={16} style={{ transform: "rotate(180deg)", opacity: 0.4, flexShrink: 0 }} /></div>;
           })}
       </div>
-      <OrgTournaments orgId={orgRef.current || orgId} events={view?.events || []} canEvents={canEvents} isTest={isTest} />{/* WS-T5 */}
     </>
-  );
-
-  const Planned = ({ icon: Ic, title, lines }: any) => (
-    <div className="cm-planned"><div className="pic"><Ic size={28} /></div><h2>{title}</h2><div className="tg">Planned — later phase</div>
-      <p>{lines}</p></div>
   );
 
   const gpsNoteText = (n: string) => ({ stale: "Not used: last fix is too old", inaccurate: "Not used: fix accuracy worse than 50 m", "behind-scores": "Not used: behind the scorecard (looking back)", "far-ahead": "Not used: too far ahead of the scorecard", "not-in-layout": "Not used: hole not in this layout", "not-on-route": "Not used: hole not on this group's route", future: "Not used: fix time is in the future", "no-time": "Not used: fix has no time", "no-hole": "No hole reported" } as Record<string, string>)[n] || "Not used";
@@ -819,7 +829,8 @@ export default function CourseMgmt() {
         <div style={{ minWidth: 0 }}><div className="bn">{view?.org.name || "Course management"}</div><div className="bm">Course Mgmt</div></div></div>
       <div className="cm-nav">
         {NAV.map((n) => (n.admin && !canStaff && orgId) ? null : (
-          <button key={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.planned && <span className="pl">Planned</span>}</button>
+          <div key={n.id} style={{ display: "contents" }}>{n.group && <div className="cm-navlbl">{n.group}</div>}
+          <button className={section === n.id ? "on" : ""} onClick={() => go(n.id)}><n.icon size={18} /><span>{n.label}</span>{n.planned && <span className="pl">Planned</span>}{COMP_SECTIONS.includes(n.id) && counts[n.id as CompSection] ? <span className="cc-navct">{counts[n.id as CompSection]}</span> : null}</button></div>
         ))}
       </div>
       <div className="cm-side-foot">
@@ -849,7 +860,14 @@ export default function CourseMgmt() {
             {detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
-            {section === "leagues" && <Planned icon={Trophy} title="Leagues" lines="Season-long play with recurring events, standings, flights and substitutes. The shell already holds it; this is a preview of what's coming." />}
+            {/* COURSE-COMP — the three competition sections share one switch, one boundary note and one row/create pattern */}
+            {COMP_SECTIONS.includes(section) && (noOrg ? <Empty icon={Medal} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <>
+              <CompSwitch cur={section as CompSection} go={(x) => go(x)} counts={counts} />
+              {section === "tournaments" && <OrgTournaments orgId={orgRef.current || orgId} events={view?.events || []} canEvents={canEvents} isTest={isTest} open={toursOpen} />}
+              {section === "leagues" && <ClubLeagues orgId={orgId} canEvents={canEvents} />}
+              {section === "cups" && <ClubCups orgId={orgId} canEvents={canEvents} />}
+              <ScopeNote />
+            </>)}
             {section === "live" && (noOrg ? <Empty icon={Activity} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Live />)}
             {section === "clubhouse" && (noOrg ? <Empty icon={Building2} title="Select or create a club first." sub2="Head to Overview." /> : <PaceBoard />)}
             {section === "reports" && (noOrg ? <Empty icon={BarChart3} title="Select or create a club first." sub2="Head to Overview." /> : <PaceReports orgId={orgId} />)}
@@ -860,9 +878,10 @@ export default function CourseMgmt() {
           <nav className="cm-botnav">
             <button className={section === "overview" ? "on" : ""} onClick={() => go("overview")}><LayoutGrid size={19} />Overview</button>
             <button className={section === "outings" ? "on" : ""} onClick={() => go("outings")}><Flag size={19} />Outings</button>
+            <button className={COMP_SECTIONS.includes(section) ? "on" : ""} onClick={() => go(COMP_SECTIONS.includes(section) ? section : lastComp)}><Medal size={19} />Compete</button>{/* COURSE-COMP */}
             <button className={section === "live" ? "on" : ""} onClick={() => go("live")}><Activity size={19} />Live</button>
-            <button className={section === "staff" ? "on" : ""} onClick={() => go("staff")}><Users size={19} />Staff</button>
-            <button className={section === "settings" ? "on" : ""} onClick={() => go("settings")}><SettingsIcon size={19} />Settings</button>
+            {canStaff || noOrg ? <button className={section === "staff" ? "on" : ""} onClick={() => go("staff")}><Users size={19} />Staff</button>
+              : <button className={section === "reports" ? "on" : ""} onClick={() => go("reports")}><BarChart3 size={19} />Reports</button>}
           </nav>
         </div>
       </div>

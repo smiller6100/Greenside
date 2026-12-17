@@ -1,5 +1,9 @@
 # STORE — bounded-write storage for GolfRound
 
+> **STORE2 (later):** the journal is now OFF by default (`STORE_JOURNAL="on"` enables it), replay is bound to the
+> checkpoint it applies to, the legacy `appliedOps` ledger is kept, and downgrade has a verified drain. The "Kill
+> switch" paragraph and the rollback limitation below are superseded; see `docs/review/storage2/NOTES.md`.
+
 Status: **committed in worktree 227e7d0 (on aff8c17; this status line in the follow-up commit); not merged/deployed.** No new Durable Object classes, no
 migrations, no new services, no UI change (so no screenshots). Plain storage keys in the existing GolfRound object.
 
