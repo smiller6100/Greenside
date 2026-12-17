@@ -26,7 +26,8 @@ import { useHoleGps } from "../components/hole/useHoleGps";
 import type { HoleFormatAdapter } from "../components/hole/types";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
-import { getLeagues, submitRoundToLeague } from "../lib/leagues";
+import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
+import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -79,6 +80,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
   const [leagueMsg, setLeagueMsg] = useState("");
+  const [leagueReady, setLeagueReady] = useState<any>(null); const [leagueAck, setLeagueAck] = useState(""); // LGCID
   // Sponsor logos (outing, admin-managed). Kept in a separate store, not the live round state.
   const [sponsors, setSponsors] = useState<any>({ banner: null, holes: {} });
   const [sponsorsOpen, setSponsorsOpen] = useState(false);
@@ -165,7 +167,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
-  const submitLeague = async (leagueCode: string) => {
+  const submitLeague = async (leagueCode: string, ack = false) => {
     if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
     // Integrity 3: the league files the round's AUTHORITATIVE card, so never submit while this phone still holds
     // scores the round hasn't accepted (the card would be filed without them) or unresolved conflicts/rejections.
@@ -173,8 +175,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
     if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
-    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack }); // the server reads this round's own scores
     setLeagueMsg(res.message);
+    if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
     if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
   const [grp, setGrp] = useState<string | null>(null);
@@ -1221,7 +1224,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
 
             {getLeagues().length > 0 && totalThru > 0 && (
-              <button className="leaguesubmit" onClick={() => setLeagueSheet(true)}><Trophy size={15} /> Submit to league</button>
+              <button className="leaguesubmit" onClick={() => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = getLeagues()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); }}><Trophy size={15} /> Submit to league</button>
             )}
 
             {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
@@ -1657,7 +1660,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}
+            <LeagueReadiness r={leagueReady} compact />{/* LGCID */}
             {leagueMsg && <p className="hint" style={{ textAlign: "center" }}>{leagueMsg}</p>}
+            {leagueAck && <button className="lgr-ack" onClick={() => submitLeague(leagueAck, true)}>File anyway: a phone hasn't checked in (noted in the week's history)</button>}
             <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>Cancel</button>
           </div></div>
         )}

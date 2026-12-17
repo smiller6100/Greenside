@@ -21,7 +21,7 @@ import { validateCard, geometryVsCard } from "../src/lib/courseQA";
 import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
-import { idMapKey, validCourseId, validLayout, courseMapIdent, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID
+import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 
@@ -195,6 +195,8 @@ async function holeMapPersist(env: any, lat: number, lng: number, wantHoles: num
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// LGCID — great-circle distance (m), for checking an admin-picked earlier map is at this course.
+function haversineMeters(la1: number, ln1: number, la2: number, ln2: number): number { const R = 6371000, t = Math.PI / 180, dLa = (la2 - la1) * t, dLn = (ln2 - ln1) * t; const a = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * t) * Math.cos(la2 * t) * Math.sin(dLn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); }
 
 // WS-G — the saved-map key for a course: "lat,lng|scope" when the course name is known, else the legacy
 // "lat,lng". `q` is the catalog /getmap query (scoped key + legacy fallback/migration), `body` the matching
@@ -1604,6 +1606,9 @@ export default {
       // WS-CID — course QA: explicitly assign an earlier name-keyed / coordinate-keyed saved map to this catalog course
       // (used when the automatic copy refused it as ambiguous, e.g. two catalog rows of the same name at one facility).
       // Copy only: the earlier row is never changed, and an existing id-keyed map is never overwritten.
+      // LGCID: explicit identity confirmation. The admin picks the earlier map (sourceKey, one of the candidates near the
+      // course) and the target layout, and must send the exact sentence "This map is <Course> (<layout>)" plus who they
+      // are; a verified (or any) existing id map is never overwritten; every attempt is audited in the catalog.
       if (path === "/api/admin/courses/claimmap" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(String(b.id || ""))}`)).json().catch(() => ({ found: false }));
@@ -1611,10 +1616,39 @@ export default {
         if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
         const layout = b.layout ? String(b.layout) : null;
         if (layout && !validLayout(layout)) return Response.json({ ok: false, error: "bad-layout" });
+        const lay = courseLayouts(rec.holes).find((x) => x.layout === layout);
+        if (!lay) return Response.json({ ok: false, error: "bad-layout", message: "That layout isn't one of this course's." });
         const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, { cid: rec.id, layout });
-        const source = b.source === "name" ? scopedMapKey(Number(rec.lat), Number(rec.lng), String(b.name || rec.name)) : mk.legacy;
-        const r: any = await (await catalog(env).fetch("https://do/claimmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, source }) })).json();
+        let source = b.source === "name" ? scopedMapKey(Number(rec.lat), Number(rec.lng), String(b.name || rec.name)) : mk.legacy;
+        if (b.sourceKey) {
+          source = String(b.sourceKey).slice(0, 160);
+          const [la, ln] = source.split("|")[0].split(",").map(Number);
+          if (source.startsWith("cid:") || !Number.isFinite(la) || !Number.isFinite(ln) || haversineMeters(Number(rec.lat), Number(rec.lng), la, ln) > 1500)
+            return Response.json({ ok: false, error: "bad-source", message: "Pick one of the earlier maps listed for this course." });
+        }
+        const by = String(b.by || "").trim().slice(0, 60);
+        const doClaim = async (extra: any) => (await catalog(env).fetch("https://do/claimmap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: mk.key, source, by: by || "admin", ...extra }) })).json() as Promise<any>;
+        // Refuse over an existing id map before asking for confirmation (audited).
+        const pre = await doClaim({ check: true });
+        if (!pre.ok) return Response.json({ ...pre, message: pre.error === "verified-exists" ? `${rec.name} (${lay.label}) already has a verified map (v${pre.existing?.version || 1}). A verified map is never replaced; nothing was copied.` : `${rec.name} (${lay.label}) already has its own map (v${pre.existing?.version || 1}); an assignment never overwrites it. Nothing was copied.` });
+        const expected = claimConfirmText(String(rec.name || ""), lay.label);
+        if (String(b.confirm || "").trim() !== expected) return Response.json({ ok: false, error: "confirm-required", expected, message: `Type "${expected}" to confirm which course and layout this map belongs to.` }, { status: 400 });
+        if (by.length < 2) return Response.json({ ok: false, error: "by-required", message: "Say who is assigning this map (kept in the course's map history)." }, { status: 400 });
+        const r: any = await doClaim({ confirm: expected, note: b.note ? String(b.note).slice(0, 120) : "" });
         return Response.json(r);
+      }
+      // LGCID — course QA: earlier maps near this course that could be assigned to one of its layouts, with provenance and
+      // why the automatic copy refused each; the layout's current id map (if any) and the assignment history.
+      if (path === "/api/admin/courses/mapcandidates" && request.method === "GET") {
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(url.searchParams.get("id") || "")}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: false, error: "no-location" });
+        const layouts = courseLayouts(rec.holes);
+        const layout = url.searchParams.get("layout") || null;
+        const lay = layouts.find((x) => x.layout === layout); if (!lay) return Response.json({ ok: false, error: "bad-layout" });
+        const key = idMapKey({ cid: rec.id, layout });
+        const r: any = await (await catalog(env).fetch("https://do/mapcandidates", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: layout ? 18 : (rec.holes || []).length }) })).json();
+        return Response.json({ ...r, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, holes: (rec.holes || []).length }, layouts, layout, layoutLabel: lay.label, confirmText: claimConfirmText(String(rec.name || ""), lay.label) });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
         const body = await request.text();
@@ -2867,7 +2901,7 @@ export default {
         : await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on, env: String(info.env || "prod") }) });
       const d: any = await att.json().catch(() => ({}));
       if (!d.ok) return Response.json({ ok: false, error: d.error || "refused" }, { status: att.status === 200 ? 400 : att.status });
-      if (on) { const r: any = await (await orgStub(orgId).fetch("https://do/pace-link-add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: kind, code }) })).json().catch(() => ({})); if (!r.ok) return Response.json({ ok: false, error: r.error || "refused" }, { status: 403 }); }
+      if (on) { const r: any = await (await orgStub(orgId).fetch("https://do/pace-link-add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: kind, code, epoch: Number.isFinite(Number(d.epoch)) ? Number(d.epoch) : null }) })).json().catch(() => ({})); if (!r.ok) return Response.json({ ok: false, error: r.error || "refused" }, { status: 403 }); }
       else await orgStub(orgId).fetch("https://do/pace-link-remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }).catch(() => null);
       return Response.json({ ok: true, shared: on, club: info.club || null }, { headers: { "cache-control": "no-store" } });
     }
@@ -3091,7 +3125,7 @@ export default {
       await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64) }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness)$/);
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
@@ -3100,7 +3134,7 @@ export default {
       // by GolfRound's internal /league-verify — the per-player key minted for that player, the round's host token, or
       // (managed outings) the caller's VERIFIED account owning that player's slot. Only booleans come back, plus the
       // round's unresolved authoritative score conflicts (E). Never trusts a client-supplied proof.
-      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[]; devicePending: any[] }> => {
+      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[]; devicePending: any[]; devices?: any[] }> => {
         try {
           const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ pid: pid || "", sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80), acct: acctId || "", dev: String(b.dev || "").slice(0, 80) }) });
@@ -3108,7 +3142,8 @@ export default {
           const v: any = await r.json();
           const proof = !pid ? null : v?.player ? { playerId: pid, method: "player-key" } : v?.account ? { playerId: pid, method: "account", accountId: acctId } : v?.host ? { playerId: pid, method: "round-host" } : null;
           // WS-LG: other phones' unsynced-score reports travel with the authoritative card (never from the client).
-          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [], devicePending: Array.isArray(v?.devicePending) ? v.devicePending.slice(0, 200) : [] };
+          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [], devicePending: Array.isArray(v?.devicePending) ? v.devicePending.slice(0, 200) : [],
+            devices: Array.isArray(v?.devices) ? v.devices.slice(0, 64) : [] }; // LGCID: every expected phone's status
         } catch { return { ok: false, proof: null, conflicts: [], devicePending: [] }; }
       };
       const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -3154,6 +3189,18 @@ export default {
       if (action === "admin" && request.method === "POST") {
         return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
       }
+      // LGCID — readiness preview (files nothing): the round's authoritative card + every expected phone's sync status.
+      if (action === "readiness" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const roundCode = String(b.roundCode || "").toUpperCase();
+        if (!/^[A-Z0-9]{3,12}$/.test(roundCode)) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 400 });
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/state");
+        const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
+        if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        const v = await verifyRound(roundCode, null, b, null);
+        if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
+        return pass(await stub.fetch("https://do/readiness", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending, devices: v.devices || [] } }) }));
+      }
       if (action === "submit" && request.method === "POST") {
         // Results are computed from the round's AUTHORITATIVE state (its GolfRound DO) — never from client totals.
         const b = await request.json<any>().catch(() => ({}));
@@ -3171,7 +3218,7 @@ export default {
         if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
         const proof = v.proof;
         const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
-          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending, devices: v.devices || [] }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
             reason: b.reason ? String(b.reason).slice(0, 200) : null, ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
         // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league

@@ -5,7 +5,7 @@ import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
-import { applySyncReport, readDevicePending } from "./roundSync.ts"; // WS-LG
+import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 
 export interface Env {
@@ -1363,7 +1363,7 @@ export class GolfRound implements DurableObject {
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
       await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
-      return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
+      return Response.json({ ok: true, attached: true, attach: att, epoch: await this.paceEpoch() }, { headers: H }); // LGCID: consent period for the club link
     }
     // [WS-F pace-attach] the club removed this round from its board (staff; reached only from the Worker's
     // org-authorized pace-links route): drop the attachment and every stamp, only when attached to THAT club.
@@ -1412,7 +1412,10 @@ export class GolfRound implements DurableObject {
       // WS-LG — other phones' reports of scores that haven't reached the round (worker/roundSync.ts); the submitting
       // phone (b.dev) is excluded because the app checks its own outbox before submitting.
       const devicePending = await readDevicePending(this.ctx.storage, String(b?.dev || "").slice(0, 80));
-      return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending }, { headers: { "cache-control": "no-store" } });
+      // LGCID — every expected device (joined or scored) with its status: clean / pending / unknown (never "clean" by
+      // default). Labels only ("Ben Ross's phone"); device ids never leave this DO.
+      const devices = deviceStatuses(((await this.ctx.storage.get<DevSync>("devSync")) || {}) as DevSync, st, String(b?.dev || "").slice(0, 80));
+      return Response.json({ ok: true, inRound, player, host, account, conflicts, devicePending, devices }, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname.endsWith("/getsponsors")) {
       const s = await this.ctx.storage.get("sponsors");
@@ -1508,7 +1511,10 @@ export class GolfRound implements DurableObject {
       }
       // Store the verified sk (skv) so each later mutating message can re-check it against live storage
       // (F2): a rotated/revoked credential no longer matches, so the socket loses scoring + GPS at once.
-      try { ws.serializeAttachment({ pid, coord, verified, skv: verified ? sk : "" }); } catch { /* */ }
+      // LGCID — keep the socket's device binding (first device id it presented) and register a joining device.
+      const prevDev = this.devOf(ws), newDev = cleanDevId(data.dev), dev = prevDev || newDev;
+      try { ws.serializeAttachment({ pid, coord, verified, skv: verified ? sk : "", ...(dev ? { dev } : {}) }); } catch { /* */ }
+      if (dev && (!prevDev || !newDev || prevDev === newDev) && (pid || coord)) await this.ctx.storage.put("devSync", noteJoin(((await this.ctx.storage.get<DevSync>("devSync")) || {}) as DevSync, dev, { pid, coord }));
       // D03 — positive authenticated-ready signal AFTER identify is processed. The client gates outbox replay
       // on THIS (not on the pre-auth initial state broadcast), so ops never replay before identity is set.
       // 2D — echo the client's request nonce (rid) so the client can correlate THIS response to the exact
@@ -1540,10 +1546,23 @@ export class GolfRound implements DurableObject {
     // (worker/roundSync.ts). Only ever blocks league filing; accepted from an identified player or the host.
     if (data.type === "syncReport") {
       const who = this.ident(ws);
-      if (!who.pid && !who.coord) return;
+      // LGCID — a socket is bound to the first device id it presents; a report naming another device is ignored.
+      // Accepted from an identified player / the host, or from a device that has had a score accepted in this round.
+      const dev = cleanDevId(data.dev), bound = this.devOf(ws);
+      if (!dev || (bound && bound !== dev)) return;
+      const known = ((await this.ctx.storage.get<DevSync>("devSync")) || {}) as DevSync;
+      if (!who.pid && !who.coord && !(known[dev]?.opAt)) return;
+      if (!bound) { try { ws.serializeAttachment({ ...(ws.deserializeAttachment() as any || {}), dev }); } catch { /* */ } }
       const st = await this.ctx.storage.get<any>("state");
       const ids = Array.isArray(st?.players) ? st.players.map((p: any) => String(p?.id || "")) : [];
-      await applySyncReport(this.ctx.storage, data.dev, data.pend, ids);
+      await applySyncReport(this.ctx.storage, dev, data.pend, ids, Date.now(), { pid: who.pid, coord: who.coord });
+      return;
+    }
+    // LGCID test seam (TEST_MODE only): age a device's records so "stale" can be exercised without waiting 10 minutes.
+    if (data.type === "__test_age_dev" && (this.env as any).TEST_MODE === "1") {
+      const all = ((await this.ctx.storage.get<DevSync>("devSync")) || {}) as DevSync; const e = all[String(data.dev || "")]; const by = Number(data.ms) || 0;
+      if (e) { if (e.at) e.at -= by; if (e.seen) e.seen -= by; if (e.opAt) e.opAt -= by; if (e.joined) e.joined -= by; await this.ctx.storage.put("devSync", all); }
+      try { ws.send(JSON.stringify({ type: "__test_aged" })); } catch { /* */ }
       return;
     }
 
@@ -2193,6 +2212,8 @@ export class GolfRound implements DurableObject {
     return changed;
   }
 
+  // LGCID — the device id this socket is bound to ("" until it presents one).
+  devOf(ws: WebSocket): string { try { const a: any = ws.deserializeAttachment(); return a && typeof a === "object" ? cleanDevId(a.dev) : ""; } catch { return ""; } }
   // A connection's declared identity, read from its hibernation-safe attachment (sync; no storage read).
   ident(ws: WebSocket): { pid: string; coord: boolean; verified: boolean; skv: string } {
     try { const a: any = ws.deserializeAttachment(); if (a && typeof a === "object") return { pid: String(a.pid || ""), coord: !!a.coord, verified: !!a.verified, skv: String(a.skv || "") }; } catch { /* */ }
@@ -2210,7 +2231,7 @@ export class GolfRound implements DurableObject {
       const cur = await this.ctx.storage.get<string>("sk:" + a.pid);
       if (!cur || a.skv === "" || cur !== a.skv) {
         a.verified = false; a.skv = "";
-        try { ws.serializeAttachment({ pid: a.pid, coord: a.coord, verified: false, skv: "" }); } catch { /* */ }
+        try { const d = this.devOf(ws); ws.serializeAttachment({ pid: a.pid, coord: a.coord, verified: false, skv: "", ...(d ? { dev: d } : {}) }); } catch { /* */ } // LGCID keeps the device binding
       }
     }
     return a;
@@ -2363,6 +2384,7 @@ export class GolfRound implements DurableObject {
       if (this.retiredNow) return;
       this.pruneApplied(applied);
       const writes: Record<string, any> = { state: st, appliedOps: applied, [shardKey]: shard };
+      if (cleanDevId(clientScorer)) writes.devSync = noteScore(((await this.ctx.storage.get<DevSync>("devSync")) || {}) as DevSync, clientScorer, kind === "teamScore" ? "" : playerId); // LGCID — this device scored
       if (sconf && sconf[cellKey2]) { delete sconf[cellKey2]; writes.sconf = sconf; } // a newer authoritative write resolves it
       await this.ctx.storage.put(writes);
       try { ws.send(JSON.stringify({ type: "opAck", opId, applied: true, cellKey: cellKey2, rev })); } catch { /* */ }

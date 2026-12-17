@@ -6,11 +6,12 @@ import { useHandicap } from "../lib/handicap";
 import { fmtIndex } from "../lib/golf";
 import { useMediaQuery } from "../lib/useScrollLock";
 import {
-  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, submitMessage, type MyLeague, type FileOverride,
+  getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
+import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 
@@ -452,7 +453,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, onEdit, onAd
 const AUDIT_LABEL: Record<string, string> = {
   "event.create": "Week created", "event.save": "Week edited", "result.record": "Card recorded", "result.correct": "Card corrected", "result.propose": "Card awaiting confirmation",
   "result.confirm": "Card confirmed", "result.reject": "Card rejected", "result.remove": "Card removed", "result.replace": "Card replaced", "result.replace.apply": "Replacement recorded",
-  "eligibility.override": "Filed despite eligibility", "readiness.override": "Filed a card that wasn't ready", "sub.set": "Substitute set", "sub.clear": "Substitute removed", "event.relock": "Re-locked from roster",
+  "eligibility.override": "Filed despite eligibility", "readiness.override": "Filed a card that wasn't ready", "readiness.unverified": "Filed while a phone hadn't checked in", "sub.set": "Substitute set", "sub.clear": "Substitute removed", "event.relock": "Re-locked from roster",
   "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set",
 };
 
@@ -762,7 +763,15 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
   const [canOverride, setCanOverride] = useState<FileOverride[] | null>(null);
   const [used, setUsed] = useState<FileOverride[]>([]);
   const ev = events.find((e) => e.id === eventId);
-  const ovLabel = (o: FileOverride) => (o === "date" ? "played on another date" : o === "tee" ? "different tees" : o === "incomplete" ? "unfinished card" : "scores still on another phone");
+  const ovLabel = (o: FileOverride) => (o === "date" ? "played on another date" : o === "tee" ? "different tees" : o === "incomplete" ? "unfinished card" : o === "unverified" ? "a phone hasn't checked in" : "scores still on another phone");
+  // LGCID — readiness preview of the round as soon as a code is entered (files nothing), refreshed after each attempt.
+  const [ready, setReady] = useState<any>(null);
+  useEffect(() => {
+    setReady(null);
+    const c = code.trim(); if (c.length < 4) return;
+    let alive = true; const t = setTimeout(() => { fetchReadiness(l, c).then((r) => { if (alive) setReady(r); }); }, 350);
+    return () => { alive = false; clearTimeout(t); };
+  }, [code, l]);
   const file = async (add?: FileOverride[]) => {
     if (!ev) return;
     setBusy(true); setErr(""); setMsg("");
@@ -772,8 +781,9 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
     const r = await adminFileRound(l, code, ev.id, ev.rev ?? 0, ovr.length ? ovr : undefined, reason || undefined);
     setBusy(false);
     setUsed(ovr);
+    if (r?.readiness) setReady(r.readiness); // LGCID
     if (r?.ok) { setMsg(submitMessage(r)); setCanOverride(r.canOverride?.length ? r.canOverride : null); if (!r.canOverride?.length) { setCode(""); setUsed([]); } onFiled(); return; }
-    setErr(r?.message || r?.error || "Couldn't file that round.");
+    setErr(refusalMessage(r) || r?.error || "Couldn't file that round.");
     setCanOverride(r?.error === "date_mismatch" ? ["date"] : r?.error === "wrong_tee" ? ["tee"] : r?.error === "card_not_ready" && r.canOverride?.length ? r.canOverride : null);
     if (r?.error === "stale") onFiled();
   };
@@ -785,6 +795,7 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
         <label className="lgx-f"><span>League week</span>
           <select className="lgx-in" value={eventId} onChange={(e) => { setEventId(e.target.value); setCanOverride(null); setUsed([]); }}>{events.map((e) => <option key={e.id} value={e.id}>{e.name ? `${e.name} · ` : ""}{fmtDay(e.date)}</option>)}</select>
         </label>
+        <LeagueReadiness r={ready} compact={!!err} />
         {err && <p className="err" role="alert">{err}</p>}
         {msg && <p className="lgx-note" role="status">{msg}</p>}
         {canOverride && <button className="lgx-link" disabled={busy} onClick={() => file(canOverride)}>File anyway — {canOverride.map(ovLabel).join(", ")} (kept in the week's history)</button>}

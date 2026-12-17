@@ -51,7 +51,7 @@ const RANGER_AUDIT_CAP = 500;
 // F2 — rounds shared with this club for pace by their host (everyday / league rounds) or a Cup's commissioner.
 // Kept apart from `events` (which is the org's OWNED event index used by reset/retire flows): a shared round is
 // never owned by the club. Each read re-verifies the round's own consent record. Bounded; oldest drop first.
-type PaceLink = { type: "round" | "cup"; code: string; at: number };
+type PaceLink = { type: "round" | "cup"; code: string; at: number; epoch?: number }; // LGCID: epoch = the round/Cup consent period
 const PACE_LINK_CAP = 300;
 // Constant-time string compare (display-key hash check): no early exit on the first differing character.
 function sameHash(a: string, b: string): boolean {
@@ -214,9 +214,16 @@ export class Organization implements DurableObject {
       // the tombstone together with adding the link (one atomic write).
       const tombs = (await this.ctx.storage.get<WdMap>("paceWd")) || {};
       if (tombs[code]?.pending) await withdrawCode(this.ctx.storage, code, { force: true });
+      // LGCID — the link records the round's consent period (its withdrawal epoch). A share in a NEW period while the
+      // club still links an earlier one means a withdrawal never reached the club (e.g. the round's purge was
+      // interrupted and the host re-shared before anything read the board): purge the earlier period's marks,
+      // sightings and tracking numbers first, so the new period starts empty. Same period: an idempotent re-share.
+      const ep = Number.isFinite(Number(b?.epoch)) && b?.epoch !== null ? Number(b.epoch) : null;
+      const prevLink = ((await this.ctx.storage.get<PaceLink[]>("paceLinks")) || []).find((l) => l.code === code);
+      if (prevLink && ep !== null && (Number(prevLink.epoch) || 0) !== ep) await withdrawCode(this.ctx.storage, code, { force: true });
       const t2 = (await this.ctx.storage.get<WdMap>("paceWd")) || {}; delete t2[code];
       const links = ((await this.ctx.storage.get<PaceLink[]>("paceLinks")) || []).filter((l) => l.code !== code);
-      links.push({ type, code, at: Date.now() });
+      links.push({ type, code, at: Date.now(), ...(ep !== null ? { epoch: ep } : {}) });
       await this.ctx.storage.put({ paceLinks: links.slice(-PACE_LINK_CAP), paceWd: t2 } as any);
       return Response.json({ ok: true });
     }

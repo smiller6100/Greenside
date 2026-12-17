@@ -273,7 +273,7 @@ export class CupEvent implements DurableObject {
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
       await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
-      return Response.json({ ok: true, attached: true });
+      return Response.json({ ok: true, attached: true, epoch: await this.paceEpoch() }); // LGCID: consent period for the club link
     }
     // [WS-CID consent] TEST_MODE-only seams: crash the next purge after N deletions; replay a stale stamp at an old epoch.
     if (url.hostname === "do" && url.pathname.endsWith("/__test_purge_crash") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {

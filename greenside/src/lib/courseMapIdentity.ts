@@ -115,3 +115,15 @@ export function mapFitsIdent(map: any, id: MapIdent | null, scope: string | null
   if (scope && map.scope && map.scope !== scope) return false;
   return true;
 }
+
+// LGCID — admin map assignment (course QA "Assign an earlier map"). The layouts a catalog course can be mapped as:
+// its own numbering, plus every ordered pair of its named nines (27/36-hole facilities).
+export function courseLayouts(holes: { nine?: unknown }[] | null | undefined): { layout: string | null; label: string }[] {
+  const names: string[] = [];
+  for (const h of holes || []) { const raw = String(h?.nine ?? "").trim(); if (raw && !names.some((n) => normNine(n) === normNine(raw))) names.push(raw); }
+  const out: { layout: string | null; label: string }[] = [{ layout: null, label: "whole course" }];
+  if (names.length >= 2) for (const a of names) for (const b of names) if (a !== b) out.push({ layout: `n:${normNine(a)}+${normNine(b)}`, label: `${a} + ${b} nines` });
+  return out;
+}
+/** The exact sentence an admin types (or selects) to confirm the identity of an assigned map. */
+export const claimConfirmText = (courseName: string, layoutLabel: string) => `This map is ${courseName} (${layoutLabel})`;
