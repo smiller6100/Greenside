@@ -1,6 +1,6 @@
 # INTEL8: unified course intelligence correctness and privacy (Package 8, memo §5)
 
-Status: STATUS_LINE
+Status: committed in worktree (see the final commit for the SHA); not merged/deployed.
 
 ## Reviewer finding, reproduced
 
@@ -122,15 +122,18 @@ No facility-authorization code was touched.
 
 | Suite | Result |
 |---|---|
-| worker/intel8_test.mjs (new, registered; bundle `worker/_intel8_entry.ts`) | 53 passed, 0 failed |
+| worker/intel8_test.mjs (new, registered; bundle `worker/_intel8_entry.ts`) | 55 passed, 0 failed |
 | worker/intel8_routes_test.mjs (new, registered; full worker) | 23 passed, 0 failed (board with a 10-round tournament: ~20–27 ms) |
 | ux/intel8_app_test.mjs (new running-app gate, INTEL8_PORT) | 51 passed, 0 failed |
 | worker/intelnav_unit_test.mjs | 42 passed, 0 failed |
 | worker/intelnav_routes_test.mjs | 89 passed, 0 failed (was 67; +uncertain-then-proven through the routes) |
 | worker/p5_intel2_routes / p5_intel3_routes / cid_consent_routes / lgcid_consent_routes | 52/0 · 50/0 · 70/0 · 28/0 |
-| ux/intelnav_app_test.mjs | INTELNAV_APP |
+| worker/p5_intel_test.mjs (F unit) | 117 passed, 0 failed (caught a real defect in the first start-hole rule: a lone hole-3 stamp of a group that scored 1–3 was read as a 3rd-tee start; fixed by requiring the scored holes to run from the inferred tee) |
+| ux/intelnav_app_test.mjs | 77 passed, 0 failed |
 | ux/p5_pace_test.mjs | 105 passed, 0 failed |
-| Full suite `bash run_all_tests.sh` | FULL_SUITE |
+| Full suite `bash run_all_tests.sh` (at f59dcdf) | **6081 passed, 0 failed, 142 suites green** (baseline 5997/0 over 140 suites + the 2 new INTEL8 suites; RESULT: PASS, 810 s) |
+| `node ux/premium_audit.mjs --gate` (PA_PORT=18994) | 1775 passed, 0 failed (P0 0 · P1 19 · P2 76 grouped findings, unchanged categories) |
+| `node a2f_a11y.mjs` | 111 passed, 0 failed, 0 material violations |
 
 **What intel8_test covers:**
 - the reviewer's case (old rule folds, new rule keeps both and marks them uncertain);
@@ -208,12 +211,12 @@ Screenshots are in this folder: `*_live_summary_uncertain.png`, `*_live_uncertai
 
 | Live Course view | ms |
 |---|---|
-| 390 signature / daylight / battery | 379 / 339 / 304 |
-| 1280 signature / daylight / battery | 358 / 362 / 655 |
-| 320 | 436 |
-| proven 390 signature / daylight | 548 / 377 |
+| 390 signature / daylight / battery | 509 / 319 / 329 |
+| 1280 signature / daylight / battery | 356 / 392 / 262 |
+| 320 | 509 |
+| proven 390 signature / daylight | 586 / 469 |
 
-All are over ~300 ms. Most of the time is the CM bundle plus the first board poll, as INTEL-NAV measured (201–569 ms). The board route itself took 20–27 ms in the worker test with a 10-round tournament.
+Every view except 1280 battery (262 ms) is over ~300 ms; an earlier run had 1280 battery at 655 ms, so the spread between runs is large. Most of the time is the CM bundle plus the first board poll, as INTEL-NAV measured (201–569 ms). The board route itself took 20–27 ms in the worker test with a 10-round tournament.
 
 ## Limitations
 
