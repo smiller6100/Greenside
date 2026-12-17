@@ -1,6 +1,6 @@
 # CUP3 — Ryder Cup op recovery: review corrections (review notes)
 
-Status: **committed in worktree SHA_PLACEHOLDER; not merged/deployed.** No push, no deploy, no new DO class, no migration
+Status: **committed in worktree c461856 (code + evidence; this status line in the follow-up commit); not merged/deployed.** No push, no deploy, no new DO class, no migration
 (new plain localStorage keys and one new server refusal reason only; no key renamed).
 
 Builds on P0-CUP (`docs/review/cupops2/NOTES.md`): atomic replacement, explicit outcomes and identity-bound transport
