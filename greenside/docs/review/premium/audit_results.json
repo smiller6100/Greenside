@@ -1,0 +1,5842 @@
+{
+ "mode": "full",
+ "at": "2026-12-17T15:06:07.046Z",
+ "seed": {
+  "org": true,
+  "outing": "Y344",
+  "regLink": "b19ZUFBaUFo2MzZHWko.WFou_f4iBZHcBUglMpyCMXEvYChmMTLvW7aJUTiycxE",
+  "regPub": true,
+  "tv": true,
+  "live": "9524",
+  "done": "98BR",
+  "cup": "9SSH",
+  "league": "GEWYZ",
+  "tour": "C87F",
+  "watch": true
+ },
+ "combos": [
+  "390-signature",
+  "390-daylight",
+  "390-battery",
+  "390-signature-x1.3",
+  "320-signature",
+  "430-signature",
+  "land-signature",
+  "768-signature",
+  "1280-signature",
+  "1280-daylight"
+ ],
+ "states": 710,
+ "findings": [
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "land-signature",
+   "kind": "overlap-interactive",
+   "sig": "button|button.cm-backgolf",
+   "sev": "P0",
+   "detail": {
+    "a": "button \"Staff\"",
+    "b": "button.cm-backgolf \"Back to GS2 Golf\"",
+    "w": 208,
+    "h": 24,
+    "sig": "button|button.cm-backgolf"
+   },
+   "combos": [
+    "land-signature"
+   ],
+   "count": 1
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "390-signature-x1.3",
+   "kind": "h-overflow",
+   "sig": "button right=439",
+   "sev": "P0",
+   "detail": {
+    "scrollWidth": 439,
+    "width": 390,
+    "culprits": [
+     "button right=439"
+    ]
+   },
+   "combos": [
+    "390-signature-x1.3"
+   ],
+   "count": 1
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "320-signature",
+   "kind": "h-overflow",
+   "sig": "button right=338",
+   "sev": "P0",
+   "detail": {
+    "scrollWidth": 338,
+    "width": 320,
+    "culprits": [
+     "button right=338"
+    ]
+   },
+   "combos": [
+    "320-signature"
+   ],
+   "count": 1
+  },
+  {
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.badge",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.badge",
+    "text": "owner",
+    "ratio": 1.8,
+    "px": 10,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "cup_home_in",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-daylight",
+   "kind": "low-contrast",
+   "sig": "div.cup-sub",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.cup-sub",
+    "text": "My cups",
+    "ratio": 2.9,
+    "px": 11,
+    "color": "rgb(184, 134, 11)"
+   },
+   "combos": [
+    "390-daylight",
+    "1280-daylight"
+   ],
+   "count": 2
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.backbtn.chatbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.backbtn.chatbtn",
+    "label": "Group chat",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.backbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.backbtn",
+    "label": "share",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.cx-mdetail",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.cx-mdetail",
+    "text": "Not started",
+    "ratio": 4.39,
+    "px": 11.5,
+    "color": "rgb(195, 216, 203)"
+   },
+   "combos": [
+    "390-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature"
+   ],
+   "count": 4
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.backbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.backbtn",
+    "label": "Setup",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 20
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.backbtn.chatbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.backbtn.chatbtn",
+    "label": "Group chat",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.cx-live.is-live",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.cx-live.is-live",
+    "text": "Your match · live",
+    "ratio": 4.27,
+    "px": 11,
+    "color": "rgb(244, 242, 232)"
+   },
+   "combos": [
+    "390-signature",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature"
+   ],
+   "count": 7
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.cuph-next-sub",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.cuph-next-sub",
+    "text": "thru 6",
+    "ratio": 4.45,
+    "px": 13.5,
+    "color": "rgb(195, 216, 203)"
+   },
+   "combos": [
+    "390-signature",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature"
+   ],
+   "count": 7
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "430-signature",
+   "kind": "low-contrast",
+   "sig": "span.cx-mdetail",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.cx-mdetail",
+    "text": "Not started",
+    "ratio": 4.39,
+    "px": 11.5,
+    "color": "rgb(195, 216, 203)"
+   },
+   "combos": [
+    "430-signature",
+    "1280-signature",
+    "768-signature"
+   ],
+   "count": 3
+  },
+  {
+   "route": "menu_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.xbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.xbtn",
+    "label": "",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "menu_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.drawer-sep",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.drawer-sep",
+    "text": "My golf",
+    "ratio": 3.73,
+    "px": 10.5,
+    "color": "rgb(143, 183, 161)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 25
+  },
+  {
+   "route": "menu_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.drawer-ver",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.drawer-ver",
+    "text": "GS2 · Green Side Strokes",
+    "ratio": 3.73,
+    "px": 12,
+    "color": "rgb(143, 183, 161)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "menu_out",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.xbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.xbtn",
+    "label": "",
+    "w": 18,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "menu_out",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.drawer-sep",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.drawer-sep",
+    "text": "My golf",
+    "ratio": 3.73,
+    "px": 10.5,
+    "color": "rgb(143, 183, 161)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 25
+  },
+  {
+   "route": "menu_out",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "button.locked",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.locked",
+    "text": "My stats",
+    "ratio": 3.38,
+    "px": 15,
+    "color": "color(srgb 0.917647 0.952941 0.92549 / 0.55)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 61
+  },
+  {
+   "route": "menu_out",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.drawer-ver",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.drawer-ver",
+    "text": "GS2 · Green Side Strokes",
+    "ratio": 3.73,
+    "px": 12,
+    "color": "rgb(143, 183, 161)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.mt",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.mt",
+    "text": "Hcp 18 · Thru 6",
+    "ratio": 1.17,
+    "px": 12.5,
+    "color": "rgba(246, 240, 226, 0.6)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.8,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.r",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.r",
+    "label": "Open Live Course →",
+    "w": 113,
+    "h": 12,
+    "min": 12
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 7
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "p.s",
+   "sev": "P1",
+   "detail": {
+    "sig": "p.s",
+    "text": "When a group shares loca",
+    "ratio": 3.34,
+    "px": 11.5,
+    "color": "rgb(138, 154, 144)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 6
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-daylight",
+   "kind": "low-contrast",
+   "sig": "span.cm-tag.role",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.cm-tag.role",
+    "text": "Owner",
+    "ratio": 2.51,
+    "px": 11,
+    "color": "rgb(184, 134, 11)"
+   },
+   "combos": [
+    "390-daylight",
+    "1280-daylight"
+   ],
+   "count": 2
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "land-signature",
+   "kind": "low-contrast",
+   "sig": "div.bm",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.bm",
+    "text": "Course Mgmt",
+    "ratio": 4.13,
+    "px": 9.5,
+    "color": "rgb(158, 191, 171)"
+   },
+   "combos": [
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 4
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "land-signature",
+   "kind": "low-contrast",
+   "sig": "div.rl",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.rl",
+    "text": "Owner",
+    "ratio": 4.13,
+    "px": 10,
+    "color": "rgb(158, 191, 171)"
+   },
+   "combos": [
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 4
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "1280-daylight",
+   "kind": "low-contrast",
+   "sig": "span.pl",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.pl",
+    "text": "Planned",
+    "ratio": 3.77,
+    "px": 8.5,
+    "color": "rgb(217, 168, 31)"
+   },
+   "combos": [
+    "1280-daylight"
+   ],
+   "count": 1
+  },
+  {
+   "route": "outing_signup",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "combo": "390-daylight",
+   "kind": "low-contrast",
+   "sig": "div.ps-badge",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.ps-badge",
+    "text": "REGISTRATION",
+    "ratio": 3.01,
+    "px": 10.5,
+    "color": "rgb(184, 134, 11)"
+   },
+   "combos": [
+    "390-daylight",
+    "1280-daylight"
+   ],
+   "count": 2
+  },
+  {
+   "route": "profile_privacy",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.linkbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.linkbtn",
+    "label": "Friends",
+    "w": 43,
+    "h": 17,
+    "min": 17
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.mt",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.mt",
+    "text": "Hcp 18 · Thru 6",
+    "ratio": 1.17,
+    "px": 12.5,
+    "color": "rgba(246, 240, 226, 0.6)"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.8,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.8,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.tpar.over",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.tpar.over",
+    "text": "+2",
+    "ratio": 3.87,
+    "px": 12.5,
+    "color": "rgb(255, 122, 102)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 26
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.holemap-empty",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.holemap-empty",
+    "text": "Finding Pinecrest Golf C",
+    "ratio": 4.48,
+    "px": 12,
+    "color": "rgb(244, 242, 232)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "Par",
+    "ratio": 4.4,
+    "px": 13,
+    "color": "rgb(167, 195, 179)"
+   },
+   "combos": [
+    "390-signature",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature"
+   ],
+   "count": 13
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "i",
+   "sev": "P1",
+   "detail": {
+    "sig": "i",
+    "text": "•",
+    "ratio": 3.6,
+    "px": 13,
+    "color": "rgb(244, 206, 70)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.se-lbl",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.se-lbl",
+    "text": "Strokes",
+    "ratio": 4.4,
+    "px": 12,
+    "color": "rgb(167, 195, 179)"
+   },
+   "combos": [
+    "390-signature",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature"
+   ],
+   "count": 20
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.se-opt",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.se-opt",
+    "text": "optional",
+    "ratio": 4.4,
+    "px": 12,
+    "color": "rgb(167, 195, 179)"
+   },
+   "combos": [
+    "390-signature",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature"
+   ],
+   "count": 13
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-daylight",
+   "kind": "low-contrast",
+   "sig": "span.se-op.ok",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.se-op.ok",
+    "text": "Saved",
+    "ratio": 4.19,
+    "px": 12,
+    "color": "color(srgb 0.360392 0.533529 0.148824)"
+   },
+   "combos": [
+    "390-daylight",
+    "1280-daylight"
+   ],
+   "count": 2
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.78,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.mt",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.mt",
+    "text": "Hcp 11 · Thru F",
+    "ratio": 1.17,
+    "px": 12.5,
+    "color": "rgba(246, 240, 226, 0.6)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 2.03,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "span.tpar.over",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.tpar.over",
+    "text": "+2",
+    "ratio": 3.87,
+    "px": 12.5,
+    "color": "rgb(255, 122, 102)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 25
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.holemap-empty",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.holemap-empty",
+    "text": "Finding Pinecrest Golf C",
+    "ratio": 4.48,
+    "px": 12,
+    "color": "rgb(244, 242, 232)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.mt",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.mt",
+    "text": "Hcp 18 · Thru 6",
+    "ratio": 1.17,
+    "px": 12.5,
+    "color": "rgba(246, 240, 226, 0.6)"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.8,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature-x1.3",
+   "kind": "low-contrast",
+   "sig": "span.rd-qr-cap",
+   "sev": "P1",
+   "detail": {
+    "sig": "span.rd-qr-cap",
+    "text": "Playing partners scan th",
+    "ratio": 2.91,
+    "px": 12,
+    "color": "rgb(167, 195, 179)"
+   },
+   "combos": [
+    "390-signature-x1.3"
+   ],
+   "count": 1
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature-x1.3",
+   "kind": "low-contrast",
+   "sig": "p",
+   "sev": "P1",
+   "detail": {
+    "sig": "p",
+    "text": "Leaving keeps this round",
+    "ratio": 3.85,
+    "px": 13.5,
+    "color": "rgb(167, 195, 179)"
+   },
+   "combos": [
+    "390-signature-x1.3"
+   ],
+   "count": 1
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature-x1.3",
+   "kind": "low-contrast",
+   "sig": "button.primary",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.primary",
+    "text": "Leave — keep it",
+    "ratio": 3.58,
+    "px": 17,
+    "color": "rgb(16, 40, 27)"
+   },
+   "combos": [
+    "390-signature-x1.3"
+   ],
+   "count": 1
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature-x1.3",
+   "kind": "low-contrast",
+   "sig": "button.dangerbtn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.dangerbtn",
+    "text": "End round",
+    "ratio": 3.98,
+    "px": 15,
+    "color": "rgb(255, 176, 163)"
+   },
+   "combos": [
+    "390-signature-x1.3"
+   ],
+   "count": 1
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "div.mt",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.mt",
+    "text": "Hcp 18 · Thru 6",
+    "ratio": 1.17,
+    "px": 12.5,
+    "color": "rgba(246, 240, 226, 0.6)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "390-signature-x1.3",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "low-contrast",
+   "sig": "em",
+   "sev": "P1",
+   "detail": {
+    "sig": "em",
+    "text": "You",
+    "ratio": 1.8,
+    "px": 9.5,
+    "color": "rgb(255, 255, 255)"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "390-signature-x1.3",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "stats_empty",
+   "group": "Empty states",
+   "owner": "STATS-CI",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.st-seed-btn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.st-seed-btn",
+    "label": "Enter your index",
+    "w": 104,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.st-seed-btn",
+   "sev": "P1",
+   "detail": {
+    "sig": "button.st-seed-btn",
+    "label": "Enter your index",
+    "w": 104,
+    "h": 18,
+    "min": 18
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "land-signature",
+    "1280-daylight",
+    "1280-signature"
+   ],
+   "count": 10
+  },
+  {
+   "route": "bag_in",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "yds",
+    "w": 44,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "bag_in",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.mybag-starter",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.mybag-starter",
+    "label": "Add a standard set",
+    "w": 150,
+    "h": 33,
+    "min": 33
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "bag_out",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "yds",
+    "w": 44,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "land-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "bag_out",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.mybag-starter",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.mybag-starter",
+    "label": "Add a standard set",
+    "w": 150,
+    "h": 33,
+    "min": 33
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "land-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.is-on",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.is-on",
+    "label": "Matches",
+    "w": 175,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Teams",
+    "w": 175,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.is-on",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.is-on",
+    "label": "Matches",
+    "w": 115,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Teams",
+    "w": 115,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 16
+  },
+  {
+   "route": "friends_in",
+   "group": "Friends",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.pf-friend-x",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.pf-friend-x",
+    "label": "remove Alex Kim",
+    "w": 27,
+    "h": 30,
+    "min": 27
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "history_detail",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Sam Rivera"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature"
+   ],
+   "count": 13
+  },
+  {
+   "route": "history_detail",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "label": "Sam Rivera (you) — show full nam",
+    "w": 70,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-daylight",
+    "1280-signature"
+   ],
+   "count": 25
+  },
+  {
+   "route": "history_detail_cup",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Sam Rivera"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 56
+  },
+  {
+   "route": "history_detail_cup",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "label": "Sam Rivera (you) — show full nam",
+    "w": 70,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 66
+  },
+  {
+   "route": "history_empty",
+   "group": "Empty states",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-import",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-import",
+    "label": "Add a past round — scan a scorec",
+    "w": 354,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "history_empty",
+   "group": "Empty states",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-chip",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-chip",
+    "label": "All",
+    "w": 45,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "history_in",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "nested-action",
+   "sig": "button.hist-hide in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-hide \"Hide from my history\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-hide in button.hist-open"
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 47
+  },
+  {
+   "route": "history_in",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-import",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-import",
+    "label": "Add a past round — scan a scorec",
+    "w": 354,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "history_in",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-chip",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-chip",
+    "label": "All7",
+    "w": 69,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "history_out",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-import",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-import",
+    "label": "Add a past round — scan a scorec",
+    "w": 354,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "history_out",
+   "group": "History",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-chip",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-chip",
+    "label": "All",
+    "w": 45,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "home_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "home_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "home_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.invitebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.invitebtn",
+    "label": "Start & invite others by QR / co",
+    "w": 354,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "home_new",
+   "group": "Empty states",
+   "owner": "INTEL-NAV",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "home_new",
+   "group": "Empty states",
+   "owner": "INTEL-NAV",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "home_new",
+   "group": "Empty states",
+   "owner": "INTEL-NAV",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.invitebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.invitebtn",
+    "label": "Start & invite others by QR / co",
+    "w": 354,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "import_in",
+   "group": "Import",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "18",
+    "w": 52,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "import_out",
+   "group": "Import",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "18",
+    "w": 52,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-daylight",
+    "390-signature",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "1280-daylight",
+    "768-signature"
+   ],
+   "count": 18
+  },
+  {
+   "route": "landing",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.invitebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.invitebtn",
+    "label": "Start & invite others by QR / co",
+    "w": 354,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "landing_join",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing_join",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing_quick",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing_quick",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "landing_quick",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.addp",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.addp",
+    "label": "Try location again",
+    "w": 163,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "league_detail",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.lgx-iconbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.lgx-iconbtn",
+    "label": "Share league code",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "league_detail",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.seg-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.seg-btn",
+    "label": "Standings",
+    "w": 113,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 25
+  },
+  {
+   "route": "offline_history",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "nested-action",
+   "sig": "button.hist-hide in button.hist-open",
+   "sev": "P2",
+   "detail": {
+    "a": "button.hist-hide \"Hide from my history\"",
+    "b": "button.hist-open",
+    "sig": "button.hist-hide in button.hist-open"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 50
+  },
+  {
+   "route": "offline_history",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-import",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-import",
+    "label": "Add a past round — scan a scorec",
+    "w": 354,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "offline_history",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.hist-chip",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.hist-chip",
+    "label": "All6",
+    "w": 69,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "offline_home",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-daylight",
+    "390-battery",
+    "390-signature",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "offline_home",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-daylight",
+    "390-battery",
+    "390-signature",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "offline_home",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.invitebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.invitebtn",
+    "label": "Start & invite others by QR / co",
+    "w": 354,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-daylight",
+    "390-battery",
+    "390-signature",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.cm-hamb",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.cm-hamb",
+    "label": "",
+    "w": 26,
+    "h": 26,
+    "min": 26
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature"
+   ],
+   "count": 6
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.cm-btn.ghost",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.cm-btn.ghost",
+    "label": "GS2 Golf",
+    "w": 98,
+    "h": 31,
+    "min": 31
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 36
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Overview",
+    "w": 76,
+    "h": 39,
+    "min": 39
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature"
+   ],
+   "count": 25
+  },
+  {
+   "route": "outing_dash",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "−",
+    "w": 37,
+    "h": 42,
+    "min": 37
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "outing_signup",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Just me",
+    "w": 150,
+    "h": 37,
+    "min": 37
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "profile_handicap",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.primary.pf-codebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.primary.pf-codebtn",
+    "label": "Enter your index",
+    "w": 171,
+    "h": 24,
+    "min": 24
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "390-signature-x1.3",
+    "land-signature",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "profile_prefs",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Yards",
+    "w": 170,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "land-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "profile_privacy",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.primary",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.primary",
+    "label": "Add 4 selected",
+    "w": 163,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "profile_security",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.addp",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.addp",
+    "label": "Get a link code",
+    "w": 143,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 16
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.statstoggle",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.statstoggle",
+    "label": "Tracking fairways & putts",
+    "w": 176,
+    "h": 31,
+    "min": 31
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.sp-clear",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.sp-clear",
+    "label": "Sam Rivera: clear score",
+    "w": 36,
+    "h": 42,
+    "min": 36
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 21
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.sp-q",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.sp-q",
+    "label": "set score 2",
+    "w": 32,
+    "h": 30,
+    "min": 30
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 126
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.fwb",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.fwb",
+    "label": "fairway hit",
+    "w": 30,
+    "h": 30,
+    "min": 30
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 38
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.pbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.pbtn",
+    "label": "putts minus",
+    "w": 28,
+    "h": 28,
+    "min": 28
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 38
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Sam Rivera"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 55
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.statstoggle",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.statstoggle",
+    "label": "Tracking fairways & putts",
+    "w": 176,
+    "h": 31,
+    "min": 31
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.sp-clear",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.sp-clear",
+    "label": "Sam Rivera: clear score",
+    "w": 36,
+    "h": 42,
+    "min": 36
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "430-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 20
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.sp-q",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.sp-q",
+    "label": "set score 2",
+    "w": 32,
+    "h": 30,
+    "min": 30
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 120
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.fwb",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.fwb",
+    "label": "fairway hit",
+    "w": 30,
+    "h": 30,
+    "min": 30
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 36
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.pbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.pbtn",
+    "label": "putts minus",
+    "w": 28,
+    "h": 28,
+    "min": 28
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "390-signature-x1.3",
+    "430-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 36
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-battery",
+    "390-signature",
+    "390-daylight",
+    "430-signature",
+    "320-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.codepill.sheetcode",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.codepill.sheetcode",
+    "label": "Code 9524",
+    "w": 112,
+    "h": 31,
+    "min": 31
+   },
+   "combos": [
+    "390-signature",
+    "390-battery",
+    "390-daylight",
+    "390-signature-x1.3",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 10
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.leaguesubmit",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.leaguesubmit",
+    "label": "Submit to league",
+    "w": 160,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "truncated",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "text": "Sam Rivera"
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "390-signature-x1.3",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 55
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gearbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn",
+    "label": "Share scorecard",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.gearbtn.chatbtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gearbtn.chatbtn",
+    "label": "Group chat",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.scard-nm",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-nm",
+    "label": "Sam Rivera (you) — show full nam",
+    "w": 70,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 88
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button.scard-tap",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.scard-tap",
+    "label": "Edit Hole 1, Sam Rivera, 5, 1 ha",
+    "w": 29,
+    "h": 34,
+    "min": 29
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "390-signature-x1.3",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 666
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "combo": "390-battery",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Home",
+    "w": 122,
+    "h": 43,
+    "min": 43
+   },
+   "combos": [
+    "390-battery",
+    "390-daylight",
+    "390-signature",
+    "430-signature",
+    "land-signature",
+    "320-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 27
+  },
+  {
+   "route": "setup_course",
+   "group": "Everyday round",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-btn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-btn",
+    "label": "Menu",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "setup_course",
+   "group": "Everyday round",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.gs-topbar-acct",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.gs-topbar-acct",
+    "label": "Account",
+    "w": 40,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "land-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  },
+  {
+   "route": "setup_course",
+   "group": "Everyday round",
+   "owner": "INTEL-NAV",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.invitebtn",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.invitebtn",
+    "label": "Start & invite others by QR / co",
+    "w": 354,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "1280-signature",
+    "768-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "signin",
+   "group": "Landing & sign-in",
+   "owner": "PREMIUM",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Sign in",
+    "w": 170,
+    "h": 40,
+    "min": 40
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "320-signature",
+    "390-battery",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 18
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.tn-link.subtle",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.tn-link.subtle",
+    "label": "Withdraw",
+    "w": 65,
+    "h": 36,
+    "min": 36
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 8
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "Leaderboard",
+    "w": 120,
+    "h": 42,
+    "min": 42
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 24
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "430-signature",
+   "kind": "tap-target",
+   "sig": "button.tn-btn.ghost",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.tn-btn.ghost",
+    "label": "Add golfer",
+    "w": 118,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "430-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 7
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "768-signature",
+   "kind": "tap-target",
+   "sig": "select",
+   "sev": "P2",
+   "detail": {
+    "sig": "select",
+    "label": "Pairings",
+    "w": 127,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 3
+  },
+  {
+   "route": "tour_list",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "390-signature",
+   "kind": "truncated",
+   "sig": "b",
+   "sev": "P2",
+   "detail": {
+    "sig": "b",
+    "text": "Club Championship"
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "390-signature-x1.3",
+    "320-signature"
+   ],
+   "count": 5
+  },
+  {
+   "route": "tour_list",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "combo": "390-signature",
+   "kind": "tap-target",
+   "sig": "button.tn-btn.primary",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.tn-btn.primary",
+    "label": "New tournament",
+    "w": 322,
+    "h": 38,
+    "min": 38
+   },
+   "combos": [
+    "390-signature",
+    "390-daylight",
+    "390-battery",
+    "320-signature",
+    "430-signature",
+    "land-signature",
+    "768-signature",
+    "1280-signature",
+    "1280-daylight"
+   ],
+   "count": 9
+  }
+ ],
+ "timing": [
+  {
+   "route": "landing",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "readyMs": 350,
+   "fcp": 124,
+   "dcl": 147,
+   "longTasks": 1,
+   "longestTask": 67,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "landing_quick",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "readyMs": 612,
+   "fcp": 140,
+   "dcl": 167,
+   "longTasks": 1,
+   "longestTask": 117,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "landing_join",
+   "group": "Landing & sign-in",
+   "owner": "INTEL-NAV",
+   "readyMs": 471,
+   "fcp": 144,
+   "dcl": 155,
+   "longTasks": 1,
+   "longestTask": 73,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "menu_out",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "readyMs": 518,
+   "fcp": 104,
+   "dcl": 128,
+   "longTasks": 1,
+   "longestTask": 75,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "signin",
+   "group": "Landing & sign-in",
+   "owner": "PREMIUM",
+   "readyMs": 389,
+   "fcp": 168,
+   "dcl": 200,
+   "longTasks": 1,
+   "longestTask": 75,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "history_out",
+   "group": "History",
+   "owner": "PREMIUM",
+   "readyMs": 186,
+   "fcp": 68,
+   "dcl": 84,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "stats_out",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "readyMs": 337,
+   "fcp": 184,
+   "dcl": 223,
+   "longTasks": 1,
+   "longestTask": 68,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "bag_out",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "readyMs": 191,
+   "fcp": 76,
+   "dcl": 91,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "friends_out",
+   "group": "Friends",
+   "owner": "PREMIUM",
+   "readyMs": 200,
+   "fcp": 108,
+   "dcl": 121,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "import_out",
+   "group": "Import",
+   "owner": "PREMIUM",
+   "readyMs": 303,
+   "fcp": 144,
+   "dcl": 168,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "leagues_out",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "readyMs": 330,
+   "fcp": 96,
+   "dcl": 171,
+   "longTasks": 0,
+   "longestTask": 53,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "cup_home_out",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 209,
+   "fcp": 76,
+   "dcl": 99,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "tour_out",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "readyMs": 259,
+   "fcp": 128,
+   "dcl": 156,
+   "longTasks": 1,
+   "longestTask": 75,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "org_out",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "readyMs": 256,
+   "fcp": 112,
+   "dcl": 133,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "clubhouse_out",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "readyMs": 201,
+   "fcp": 116,
+   "dcl": 126,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "home_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "readyMs": 301,
+   "fcp": 96,
+   "dcl": 119,
+   "longTasks": 0,
+   "longestTask": 57,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 14,
+   "settled": true
+  },
+  {
+   "route": "menu_in",
+   "group": "Home & menu",
+   "owner": "INTEL-NAV",
+   "readyMs": 717,
+   "fcp": 152,
+   "dcl": 164,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 9,
+   "settled": true
+  },
+  {
+   "route": "setup_course",
+   "group": "Everyday round",
+   "owner": "INTEL-NAV",
+   "readyMs": 470,
+   "fcp": 108,
+   "dcl": 126,
+   "longTasks": 1,
+   "longestTask": 62,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 16,
+   "settled": true
+  },
+  {
+   "route": "round_resume",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 361,
+   "fcp": 104,
+   "dcl": 112,
+   "longTasks": 1,
+   "longestTask": 73,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 31,
+   "settled": true
+  },
+  {
+   "route": "round_hole",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 557,
+   "fcp": 100,
+   "dcl": 141,
+   "longTasks": 3,
+   "longestTask": 91,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 32,
+   "settled": true
+  },
+  {
+   "route": "round_dock_par",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 786,
+   "fcp": 124,
+   "dcl": 154,
+   "longTasks": 1,
+   "longestTask": 96,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 23,
+   "settled": true
+  },
+  {
+   "route": "round_board",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 768,
+   "fcp": 184,
+   "dcl": 199,
+   "longTasks": 3,
+   "longestTask": 124,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 28,
+   "settled": true
+  },
+  {
+   "route": "round_scorecard",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 1202,
+   "fcp": 144,
+   "dcl": 177,
+   "longTasks": 3,
+   "longestTask": 191,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 36,
+   "settled": true
+  },
+  {
+   "route": "round_editor",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 1308,
+   "fcp": 208,
+   "dcl": 192,
+   "longTasks": 5,
+   "longestTask": 123,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 41,
+   "settled": true
+  },
+  {
+   "route": "round_leave",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 868,
+   "fcp": 140,
+   "dcl": 179,
+   "longTasks": 3,
+   "longestTask": 116,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 30,
+   "settled": true
+  },
+  {
+   "route": "round_finished",
+   "group": "Everyday round",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 616,
+   "fcp": 196,
+   "dcl": 242,
+   "longTasks": 3,
+   "longestTask": 87,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 57,
+   "settled": true
+  },
+  {
+   "route": "history_in",
+   "group": "History",
+   "owner": "PREMIUM",
+   "readyMs": 653,
+   "fcp": 160,
+   "dcl": 247,
+   "longTasks": 2,
+   "longestTask": 175,
+   "cls": 0.101,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 56,
+   "settled": true
+  },
+  {
+   "route": "history_detail_cup",
+   "group": "History",
+   "owner": "PREMIUM",
+   "readyMs": 1056,
+   "fcp": 248,
+   "dcl": 324,
+   "longTasks": 3,
+   "longestTask": 221,
+   "cls": 0.101,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 30,
+   "settled": true
+  },
+  {
+   "route": "history_detail",
+   "group": "History",
+   "owner": "PREMIUM",
+   "readyMs": 744,
+   "fcp": 212,
+   "dcl": 260,
+   "longTasks": 3,
+   "longestTask": 107,
+   "cls": 0.101,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 24,
+   "settled": true
+  },
+  {
+   "route": "stats_in",
+   "group": "Stats",
+   "owner": "STATS-CI",
+   "readyMs": 568,
+   "fcp": 164,
+   "dcl": 197,
+   "longTasks": 2,
+   "longestTask": 133,
+   "cls": 0.001,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 32,
+   "settled": true
+  },
+  {
+   "route": "bag_in",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "readyMs": 342,
+   "fcp": 136,
+   "dcl": 168,
+   "longTasks": 1,
+   "longestTask": 55,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "profile_in",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 518,
+   "fcp": 172,
+   "dcl": 282,
+   "longTasks": 2,
+   "longestTask": 88,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 55,
+   "settled": true
+  },
+  {
+   "route": "profile_personal",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 666,
+   "fcp": 184,
+   "dcl": 239,
+   "longTasks": 1,
+   "longestTask": 78,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 29,
+   "settled": true
+  },
+  {
+   "route": "profile_handicap",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 594,
+   "fcp": 156,
+   "dcl": 186,
+   "longTasks": 2,
+   "longestTask": 64,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 41,
+   "settled": true
+  },
+  {
+   "route": "profile_prefs",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 765,
+   "fcp": 160,
+   "dcl": 194,
+   "longTasks": 2,
+   "longestTask": 97,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 61,
+   "settled": true
+  },
+  {
+   "route": "profile_security",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 601,
+   "fcp": 164,
+   "dcl": 158,
+   "longTasks": 1,
+   "longestTask": 81,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 54,
+   "settled": true
+  },
+  {
+   "route": "profile_privacy",
+   "group": "Profile & settings",
+   "owner": "PREMIUM",
+   "readyMs": 884,
+   "fcp": 216,
+   "dcl": 305,
+   "longTasks": 2,
+   "longestTask": 156,
+   "cls": 0.042,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 41,
+   "settled": true
+  },
+  {
+   "route": "friends_in",
+   "group": "Friends",
+   "owner": "PREMIUM",
+   "readyMs": 483,
+   "fcp": 236,
+   "dcl": 280,
+   "longTasks": 1,
+   "longestTask": 86,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 12,
+   "settled": true
+  },
+  {
+   "route": "import_in",
+   "group": "Import",
+   "owner": "PREMIUM",
+   "readyMs": 315,
+   "fcp": 120,
+   "dcl": 156,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": true
+  },
+  {
+   "route": "cup_home_in",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 367,
+   "fcp": 176,
+   "dcl": 215,
+   "longTasks": 0,
+   "longestTask": 50,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 19,
+   "settled": true
+  },
+  {
+   "route": "cup_live",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 527,
+   "fcp": 248,
+   "dcl": 228,
+   "longTasks": 2,
+   "longestTask": 122,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 21,
+   "settled": true
+  },
+  {
+   "route": "cup_invite_bad",
+   "group": "Ryder Cup",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 347,
+   "fcp": 120,
+   "dcl": 148,
+   "longTasks": 1,
+   "longestTask": 74,
+   "cls": 0.046,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 29,
+   "settled": true
+  },
+  {
+   "route": "leagues_in",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "readyMs": 406,
+   "fcp": 196,
+   "dcl": 237,
+   "longTasks": 0,
+   "longestTask": 56,
+   "cls": 0.01,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 32,
+   "settled": true
+  },
+  {
+   "route": "league_detail",
+   "group": "Leagues",
+   "owner": "COMMISH",
+   "readyMs": 502,
+   "fcp": 180,
+   "dcl": 245,
+   "longTasks": 1,
+   "longestTask": 77,
+   "cls": 0.087,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 35,
+   "settled": true
+  },
+  {
+   "route": "tour_list",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "readyMs": 286,
+   "fcp": 160,
+   "dcl": 190,
+   "longTasks": 1,
+   "longestTask": 77,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 33,
+   "settled": true
+  },
+  {
+   "route": "tour_event",
+   "group": "Tournaments",
+   "owner": "TOUR7",
+   "readyMs": 650,
+   "fcp": 160,
+   "dcl": 222,
+   "longTasks": 3,
+   "longestTask": 128,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 31,
+   "settled": true
+  },
+  {
+   "route": "tour_watch",
+   "group": "TourWatch",
+   "owner": "PREMIUM",
+   "readyMs": 557,
+   "fcp": 184,
+   "dcl": 226,
+   "longTasks": 2,
+   "longestTask": 135,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 35,
+   "settled": true
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "readyMs": 442,
+   "fcp": 160,
+   "dcl": 215,
+   "longTasks": 2,
+   "longestTask": 85,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 4,
+   "slowestApiMs": 14,
+   "settled": true
+  },
+  {
+   "route": "outing_dash",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "readyMs": 596,
+   "fcp": 184,
+   "dcl": 243,
+   "longTasks": 1,
+   "longestTask": 132,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 18,
+   "settled": true
+  },
+  {
+   "route": "clubhouse_in",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "readyMs": 530,
+   "fcp": 256,
+   "dcl": 311,
+   "longTasks": 2,
+   "longestTask": 81,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 20,
+   "settled": true
+  },
+  {
+   "route": "clubtv",
+   "group": "Clubhouse",
+   "owner": "SPECT",
+   "readyMs": 535,
+   "fcp": 240,
+   "dcl": 273,
+   "longTasks": 1,
+   "longestTask": 73,
+   "cls": 0.011,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 41,
+   "settled": true
+  },
+  {
+   "route": "pace_share",
+   "group": "PaceShare",
+   "owner": "PREMIUM",
+   "readyMs": 447,
+   "fcp": 160,
+   "dcl": 205,
+   "longTasks": 1,
+   "longestTask": 69,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 33,
+   "settled": true
+  },
+  {
+   "route": "outing_join",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "readyMs": 421,
+   "fcp": 220,
+   "dcl": 294,
+   "longTasks": 1,
+   "longestTask": 85,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 29,
+   "settled": true
+  },
+  {
+   "route": "outing_signup",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "readyMs": 401,
+   "fcp": 140,
+   "dcl": 167,
+   "longTasks": 0,
+   "longestTask": 50,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 21,
+   "settled": true
+  },
+  {
+   "route": "outing_gci",
+   "group": "Outings",
+   "owner": "COURSE-COMP",
+   "readyMs": 491,
+   "fcp": 200,
+   "dcl": 256,
+   "longTasks": 1,
+   "longestTask": 78,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 30,
+   "settled": true
+  },
+  {
+   "route": "history_empty",
+   "group": "Empty states",
+   "owner": "PREMIUM",
+   "readyMs": 456,
+   "fcp": 120,
+   "dcl": 183,
+   "longTasks": 1,
+   "longestTask": 69,
+   "cls": 0.016,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 18,
+   "settled": true
+  },
+  {
+   "route": "stats_empty",
+   "group": "Empty states",
+   "owner": "STATS-CI",
+   "readyMs": 615,
+   "fcp": 240,
+   "dcl": 291,
+   "longTasks": 1,
+   "longestTask": 72,
+   "cls": 0.006,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 28,
+   "settled": true
+  },
+  {
+   "route": "friends_empty",
+   "group": "Empty states",
+   "owner": "PREMIUM",
+   "readyMs": 381,
+   "fcp": 176,
+   "dcl": 191,
+   "longTasks": 1,
+   "longestTask": 114,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 16,
+   "settled": true
+  },
+  {
+   "route": "leagues_empty",
+   "group": "Empty states",
+   "owner": "COMMISH",
+   "readyMs": 240,
+   "fcp": 100,
+   "dcl": 123,
+   "longTasks": 0,
+   "longestTask": 69,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 24,
+   "settled": true
+  },
+  {
+   "route": "home_new",
+   "group": "Empty states",
+   "owner": "INTEL-NAV",
+   "readyMs": 612,
+   "fcp": 216,
+   "dcl": 282,
+   "longTasks": 3,
+   "longestTask": 69,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 31,
+   "settled": true
+  },
+  {
+   "route": "err_round",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 573,
+   "fcp": 156,
+   "dcl": 249,
+   "longTasks": 1,
+   "longestTask": 99,
+   "cls": 0.001,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 37,
+   "settled": true
+  },
+  {
+   "route": "err_cup",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": null,
+   "fcp": 208,
+   "dcl": 238,
+   "longTasks": 1,
+   "longestTask": 62,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 0,
+   "slowestApiMs": 0,
+   "settled": false
+  },
+  {
+   "route": "err_tour",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 455,
+   "fcp": 184,
+   "dcl": 266,
+   "longTasks": 2,
+   "longestTask": 84,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 26,
+   "settled": true
+  },
+  {
+   "route": "err_watch",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 397,
+   "fcp": 192,
+   "dcl": 228,
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 43,
+   "settled": true
+  },
+  {
+   "route": "err_tv",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 546,
+   "fcp": 248,
+   "dcl": 269,
+   "longTasks": 2,
+   "longestTask": 81,
+   "cls": 0.001,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 69,
+   "settled": true
+  },
+  {
+   "route": "err_join",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 336,
+   "fcp": 144,
+   "dcl": 173,
+   "longTasks": 2,
+   "longestTask": 73,
+   "cls": 0.001,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 34,
+   "settled": true
+  },
+  {
+   "route": "err_signup",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 574,
+   "fcp": 296,
+   "dcl": 326,
+   "longTasks": 2,
+   "longestTask": 75,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 42,
+   "settled": true
+  },
+  {
+   "route": "err_league",
+   "group": "Error states",
+   "owner": "PREMIUM",
+   "readyMs": 625,
+   "fcp": 272,
+   "dcl": 326,
+   "longTasks": 1,
+   "longestTask": 92,
+   "cls": 0.01,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 2,
+   "slowestApiMs": 51,
+   "settled": true
+  },
+  {
+   "route": "offline_home",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "readyMs": 1532,
+   "fcp": 188,
+   "dcl": 235,
+   "longTasks": 2,
+   "longestTask": 102,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 1,
+   "slowestApiMs": 29,
+   "settled": true
+  },
+  {
+   "route": "offline_history",
+   "group": "Offline",
+   "owner": "PREMIUM",
+   "readyMs": 1269,
+   "fcp": 112,
+   "dcl": 123,
+   "longTasks": 2,
+   "longestTask": 82,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 3,
+   "slowestApiMs": 15,
+   "settled": true
+  },
+  {
+   "route": "offline_round",
+   "group": "Offline",
+   "owner": "OWNER5-HOLE",
+   "readyMs": 1568,
+   "fcp": 240,
+   "dcl": 256,
+   "longTasks": 1,
+   "longestTask": 103,
+   "cls": 0,
+   "jsKB": 1209,
+   "cssKB": 369,
+   "apiCalls": 4,
+   "slowestApiMs": 29,
+   "settled": true
+  }
+ ],
+ "bundle": {
+  "chunks": [
+   {
+    "file": "index-C-No0TDw.js",
+    "kB": 1208,
+    "gzipKB": 360
+   },
+   {
+    "file": "maplibre-gl-DNUBxtJF.js",
+    "kB": 783,
+    "gzipKB": 212
+   },
+   {
+    "file": "index-8J9Fu7tx.css",
+    "kB": 369,
+    "gzipKB": 64
+   },
+   {
+    "file": "maplibre-gl-CuCRB34y.css",
+    "kB": 64,
+    "gzipKB": 9
+   },
+   {
+    "file": "HoleMapGL-DKKrf8Dj.js",
+    "kB": 25,
+    "gzipKB": 9
+   },
+   {
+    "file": "CourseMapGL-D7aLTF-a.js",
+    "kB": 4,
+    "gzipKB": 2
+   }
+  ],
+  "routeSplit": false,
+  "largestModules": [
+   {
+    "module": "npm:maplibre-gl/dist/maplibre-gl.js",
+    "kB": 777
+   },
+   {
+    "module": "npm:react-dom/cjs/react-dom.production.min.js",
+    "kB": 127
+   },
+   {
+    "module": "src/screens/Round.tsx",
+    "kB": 76
+   },
+   {
+    "module": "src/screens/Cup.tsx",
+    "kB": 68
+   },
+   {
+    "module": "src/screens/Leagues.tsx",
+    "kB": 58
+   },
+   {
+    "module": "src/screens/CourseMgmt.tsx",
+    "kB": 54
+   },
+   {
+    "module": "src/screens/Home.tsx",
+    "kB": 48
+   },
+   {
+    "module": "src/components/tournament/TourManage.tsx",
+    "kB": 42
+   },
+   {
+    "module": "src/screens/ScoringAssignment.tsx",
+    "kB": 27
+   },
+   {
+    "module": "src/screens/Tournament.tsx",
+    "kB": 26
+   },
+   {
+    "module": "src/screens/RegistrationManager.tsx",
+    "kB": 23
+   },
+   {
+    "module": "src/components/HoleMapGL.tsx",
+    "kB": 21
+   },
+   {
+    "module": "src/components/tournament/TourSetup.tsx",
+    "kB": 21
+   },
+   {
+    "module": "src/components/CoursePicker.tsx",
+    "kB": 21
+   },
+   {
+    "module": "src/screens/ImportRound.tsx",
+    "kB": 18
+   },
+   {
+    "module": "src/screens/Stats.tsx",
+    "kB": 18
+   },
+   {
+    "module": "src/screens/Profile.tsx",
+    "kB": 17
+   },
+   {
+    "module": "src/screens/PublicSignup.tsx",
+    "kB": 17
+   },
+   {
+    "module": "src/components/MyBag.tsx",
+    "kB": 17
+   },
+   {
+    "module": "npm:qrcode.react/lib/esm/index.js",
+    "kB": 16
+   },
+   {
+    "module": "src/components/PaceReports.tsx",
+    "kB": 16
+   },
+   {
+    "module": "src/lib/account.ts",
+    "kB": 15
+   },
+   {
+    "module": "src/components/tournament/Bracket.tsx",
+    "kB": 14
+   },
+   {
+    "module": "src/screens/OutingDetailView.tsx",
+    "kB": 14
+   },
+   {
+    "module": "src/lib/useRound.ts",
+    "kB": 13
+   }
+  ],
+  "entryJs": [
+   "assets/index-C-No0TDw.js"
+  ],
+  "byPackage": [
+   {
+    "pkg": "npm:maplibre-gl",
+    "kB": 777
+   },
+   {
+    "pkg": "npm:react-dom",
+    "kB": 127
+   },
+   {
+    "pkg": "src/components/tournament",
+    "kB": 119
+   },
+   {
+    "pkg": "src/screens/Round.tsx",
+    "kB": 76
+   },
+   {
+    "pkg": "src/screens/Cup.tsx",
+    "kB": 68
+   },
+   {
+    "pkg": "src/screens/Leagues.tsx",
+    "kB": 58
+   },
+   {
+    "pkg": "src/screens/CourseMgmt.tsx",
+    "kB": 54
+   },
+   {
+    "pkg": "src/components/cup",
+    "kB": 51
+   },
+   {
+    "pkg": "src/screens/Home.tsx",
+    "kB": 48
+   },
+   {
+    "pkg": "src/screens/ScoringAssignment.tsx",
+    "kB": 27
+   },
+   {
+    "pkg": "src/screens/Tournament.tsx",
+    "kB": 26
+   },
+   {
+    "pkg": "npm:lucide-react",
+    "kB": 26
+   },
+   {
+    "pkg": "src/screens/RegistrationManager.tsx",
+    "kB": 23
+   },
+   {
+    "pkg": "src/components/hole",
+    "kB": 22
+   },
+   {
+    "pkg": "src/components/HoleMapGL.tsx",
+    "kB": 21
+   }
+  ]
+ },
+ "pwa": {
+  "manifestLink": false,
+  "appleTouchIcon": false,
+  "themeColor": true,
+  "swFile": true,
+  "appleCapable": false,
+  "updatePromptInApp": false
+ },
+ "tokens": {
+  "fontSizes": 33,
+  "fontWeights": [
+   400,
+   500,
+   600,
+   700,
+   800,
+   900
+  ],
+  "radii": 16,
+  "offFonts": [
+   {
+    "px": 19,
+    "n": 6,
+    "routes": [
+     "menu_out",
+     "menu_in",
+     "cup_live",
+     "cup_invite_bad",
+     "league_detail",
+     "pace_share"
+    ]
+   },
+   {
+    "px": 23,
+    "n": 1,
+    "routes": [
+     "org_staff"
+    ]
+   },
+   {
+    "px": 25,
+    "n": 8,
+    "routes": [
+     "round_hole",
+     "round_dock_par"
+    ]
+   },
+   {
+    "px": 26,
+    "n": 4,
+    "routes": [
+     "tour_event",
+     "outing_join",
+     "err_round",
+     "err_join"
+    ]
+   },
+   {
+    "px": 27,
+    "n": 2,
+    "routes": [
+     "round_hole",
+     "round_dock_par"
+    ]
+   },
+   {
+    "px": 30,
+    "n": 7,
+    "routes": [
+     "org_staff",
+     "clubtv"
+    ]
+   },
+   {
+    "px": 34,
+    "n": 2,
+    "routes": [
+     "round_editor"
+    ]
+   },
+   {
+    "px": 54,
+    "n": 4,
+    "routes": [
+     "cup_live",
+     "cup_invite_bad"
+    ]
+   },
+   {
+    "px": 25.5,
+    "n": 1,
+    "routes": [
+     "clubtv"
+    ]
+   }
+  ],
+  "offRadii": [
+   {
+    "px": 5,
+    "n": 7,
+    "routes": [
+     "round_resume",
+     "round_hole",
+     "round_dock_par",
+     "round_board",
+     "round_leave",
+     "round_finished"
+    ]
+   },
+   {
+    "px": 9,
+    "n": 60,
+    "routes": [
+     "landing",
+     "landing_quick",
+     "landing_join",
+     "menu_out",
+     "signin",
+     "home_in"
+    ]
+   },
+   {
+    "px": 13,
+    "n": 60,
+    "routes": [
+     "landing",
+     "landing_quick",
+     "landing_join",
+     "menu_out",
+     "signin",
+     "home_in"
+    ]
+   },
+   {
+    "px": 15,
+    "n": 51,
+    "routes": [
+     "landing_join",
+     "signin",
+     "friends_out",
+     "cup_home_out",
+     "org_out",
+     "clubhouse_out"
+    ]
+   }
+  ],
+  "fontHist": {
+   "10": 44,
+   "11": 95,
+   "12": 276,
+   "13": 111,
+   "14": 305,
+   "15": 201,
+   "16": 41,
+   "17": 61,
+   "18": 5,
+   "19": 6,
+   "20": 55,
+   "22": 7,
+   "23": 1,
+   "24": 10,
+   "25": 8,
+   "26": 4,
+   "27": 2,
+   "28": 18,
+   "30": 7,
+   "32": 1,
+   "34": 2,
+   "40": 1,
+   "54": 4,
+   "12.5": 227,
+   "14.5": 24,
+   "10.5": 194,
+   "13.5": 94,
+   "16.5": 8,
+   "9.5": 16,
+   "11.5": 31,
+   "15.5": 21,
+   "22.5": 2,
+   "25.5": 1
+  },
+  "radiusHist": {
+   "4": 29,
+   "5": 7,
+   "6": 2,
+   "8": 13,
+   "9": 60,
+   "10": 22,
+   "11": 73,
+   "12": 123,
+   "13": 60,
+   "14": 53,
+   "15": 51,
+   "16": 9,
+   "18": 3,
+   "20": 4,
+   "22": 2,
+   "999": 69
+  }
+ }
+}

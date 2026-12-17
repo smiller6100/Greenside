@@ -48,3 +48,4 @@ tourcore_bundle.mjs
 tourengine_bundle.mjs
 # WS-H: every generated bundle (never committed)
 *_bundle.mjs
+ux/premium_shots/
