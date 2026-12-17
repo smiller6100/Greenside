@@ -20,6 +20,7 @@ export interface HolePlayer {
   toParTxt: string;         // running to-par ("E", "+2", "" when nothing scored)
   toParCls: string;         // under | over | even
   color?: string;           // team colour swatch (match play); omitted for stroke play
+  putts?: number | null;    // SV2 — this ball's recorded putts on THIS hole (the dock never sends strokes below them)
 }
 
 export interface HoleStatTrack {
@@ -28,6 +29,7 @@ export interface HoleStatTrack {
   fir?: boolean | null; onFir: (v: boolean | null) => void;
   fairway?: FairwayVal; onFairway?: (v: FairwayVal) => void;   // OWNER-3: hit / missed left / missed right
   putts?: number | null; onPutts: (v: number | null) => void;
+  puttsLocked?: string | null;   // SV2 — why this device can't change the recorded putts (golfer/organizer recorded them)
 }
 
 export interface HoleFormatAdapter {

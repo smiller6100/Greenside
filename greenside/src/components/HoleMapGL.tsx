@@ -7,6 +7,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
 import { useFocusReturn } from "./hole/useHoleViewport";
+import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
 
 // WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
 // unmounts) for the same group on the same hole. Keyed by the score entities + hole; in memory only, never stored.
@@ -44,12 +45,12 @@ function initialBearing(a: LL, b: LL): number {
   return (Math.atan2(y, x) * toD + 360) % 360;
 }
 
-type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string };
+type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
 export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending }: {
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
-  track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
+  track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
@@ -68,7 +69,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // active entity's pops.
   pops?: Record<string, number>;
   // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
-  trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void } | undefined;
+  trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null } | undefined;
   distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
   teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
   // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
@@ -514,6 +515,17 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // The map instance persists across holes now, so transient on-map UI must be reset on hole change
   // (previously the remount did this for free): close the gear menu and the club popover.
   useEffect(() => { setMenuOpen(false); setRecOpen(false); }, [nav?.num]);
+  // SV2 — the putts/strokes rule on the dock (OWNER-4: the dock never opens the editor). A change the rule would
+  // refuse is not sent: the putts + stops at the strokes, a score below the recorded putts is not recorded, and
+  // the reason shows inline in the dock caption. The full fix lives in the editor, from a Scorecard cell.
+  const [dockNote, setDockNote] = useState<string | null>(null);
+  useEffect(() => { setDockNote(null); }, [nav?.num, activeP?.id]);
+  useEffect(() => { if (!dockNote) return; const t = setTimeout(() => setDockNote(null), 6000); return () => clearTimeout(t); }, [dockNote]);
+  const dockPutts: number | null = activeP ? (activeP.putts !== undefined ? activeP.putts ?? null : dockTrack?.putts ?? null) : null;
+  const canFixPutts = !!dockTrack?.on && !dockTrack?.puttsLocked;
+  const strokesOk = (target: number | null) => { const m = strokesBlock(target, dockPutts, canFixPutts); setDockNote(m); return !m; };
+  const pCap = puttsCap(activeP?.val);
+  const puttsCapped = dockTrack?.putts != null && activeP?.val != null && (dockTrack.putts as number) >= pCap;
   const aRel = activeP && activeP.val != null && par != null ? activeP.val - par : null;
   const aRelCls = aRel == null ? "" : aRel < 0 ? "under" : aRel > 0 ? "over" : "even";
   const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
@@ -641,11 +653,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
                 ? <span className="gdk-lbl gdk-who">{activeP.color && <i className="gmt-sw" style={{ background: activeP.color }} aria-hidden="true" />}{activeP.isMe ? "You" : activeP.name.split(" ")[0]}</span>
                 : <span className="gdk-lbl">Score</span>}
               <div className="gdk-score">
-                <button onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
+                <button onClick={() => { if (activeP.val != null && !strokesOk(activeP.val - 1)) return; onAdjust?.(activeP.id, -1); }} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
                 {/* OWNER-4 — the number never opens the editor. Empty: one tap RECORDS the shown par suggestion. Scored:
                     it is a plain readout (− / + change it; the full editor lives on the Scorecard cells). */}
                 {activeP.val == null
-                  ? <button className="gdk-num" aria-label={par != null ? `record par ${par}` : "no score"} disabled={par == null} onClick={() => onScorePar?.(activeP.id)}><b className="ghost">{par ?? "–"}</b></button>
+                  ? <button className="gdk-num" aria-label={par != null ? `record par ${par}` : "no score"} disabled={par == null} onClick={() => { if (!strokesOk(par)) return; onScorePar?.(activeP.id); }}><b className="ghost">{par ?? "–"}</b></button>
                   : <span className="gdk-num" role="status" aria-label={`score ${activeP.val}${aRelTxt ? ` (${aRelTxt})` : ""}`}><b>{activeP.val}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</span>}
                 <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
               </div>
@@ -662,9 +674,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             {dockTrack?.on && (
               <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
                 <div className="gdk-putts">
-                  <button onClick={() => { if (dockTrack.putts == null) return; const n = (dockTrack.putts as number) - 1; dockTrack.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
+                  <button onClick={() => { if (dockTrack.putts == null) return; if (dockTrack.puttsLocked) { setDockNote(dockTrack.puttsLocked); return; } setDockNote(null); const n = (dockTrack.putts as number) - 1; dockTrack.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
                   <span className="gdk-pn">{dockTrack.putts ?? "–"}</span>
-                  <button onClick={() => dockTrack.onPutts(Math.min(10, (dockTrack.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
+                  <button className={puttsCapped ? "sv2-capped" : ""} aria-disabled={puttsCapped || undefined} onClick={() => { const t = Math.min(pCap, (dockTrack.putts ?? 0) + 1); const m = puttsCapped ? puttsBlock((dockTrack.putts ?? 0) + 1, activeP.val) : dockTrack.putts != null && dockTrack.puttsLocked ? dockTrack.puttsLocked : null; if (m) { setDockNote(m); return; } setDockNote(null); dockTrack.onPutts(t); }} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
                 </div>
               </div>
             )}
@@ -677,6 +689,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             const askP = switchAsk ? players?.find((p) => p.id === switchAsk) : null;
             const txt = askP ? `Saving ${who ? `${who}'s` : "your"} score · tap ${askP.isMe ? "You" : askP.name.split(" ")[0]} again to switch`
               : [strokes, act].filter(Boolean).join(" · ");
+            if (dockNote && !askP) return <div className="gdk-cap sv2-dock-note" role="alert">{dockNote}</div>;   // SV2 — inline refusal
             return txt ? <div className={`gdk-cap${askP ? " ask" : ""}`} aria-live="polite">{txt}</div> : null;
           })()}
         </div>

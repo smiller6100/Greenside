@@ -19,6 +19,7 @@ import ScoreEditor, { type OpState, type EditorIssue } from "../components/Score
 import { useCupOps, cupRejectText, cupCellKey } from "../lib/cupOps";
 import { statIssueOf } from "../lib/statValidity";                          // WS-SV
 import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";  // WS-SV
+import { strokesBlock } from "../lib/dockGuard";                               // SV2
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
 import type { OutboxEntry } from "../lib/outbox";
 import { fairwayOf, firWire, fairwayLabel, type FairwayVal } from "../lib/fairway";
@@ -1355,7 +1356,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
   const rank = (p: { id: string; isMe: boolean }) => p.isMe ? 0 : (teamBall ? p.id : sideOf(p.id)) === (mySide || "A") ? 1 : 2;
   const glPlayers = (teamBall
     ? (["A", "B"] as const).map((side) => { const s = slotToPar(side); return { id: side, name: shortTeam(state.teams[side].name), isMe: mySide === side, val: curVal(side), toParTxt: s.txt, toParCls: s.cls, color: state.teams[side].color }; })
-    : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), toParTxt: s.txt, toParCls: s.cls, color: state.teams[sideOf(id)].color }; })
+    : [...mt.sideA, ...mt.sideB].map((id: string) => { const s = slotToPar(id); return { id, name: rosterById[id]?.name || "—", isMe: id === meId, val: curVal(id), putts: (statCell(id, h).putts ?? null) as number | null /* SV2 */, toParTxt: s.txt, toParCls: s.cls, color: state.teams[sideOf(id)].color }; })
   ).sort((a, b) => rank(a) - rank(b));
 
   // No-map fallback: one row per ball; tapping the number opens the SAME editor.
@@ -1365,7 +1366,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
       <div className="mv-row" key={slot}>
         <span className="mv-name">{color && <span className="hx-ms-sw" style={{ background: color }} />}{label}</span>
         <div className="mv-step">
-          <button disabled={!canEdit} onClick={() => adjust(slot, -1)} aria-label={`${label} score down`}><Minus size={17} /></button>
+          <button disabled={!canEdit} onClick={() => { const m = v != null && !teamBall ? strokesBlock(v - 1, statCell(slot, h).putts ?? null, false) : null; if (m) { setSaveErr(m); return; } adjust(slot, -1); }} aria-label={`${label} score down`}><Minus size={17} /></button>
           <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => openEditor(slot, h, "hole")} aria-label={`${label} — open score editor`}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
           <button disabled={!canEdit} onClick={() => adjust(slot, 1)} aria-label={`${label} score up`}><Plus size={17} /></button>
         </div>
@@ -1383,7 +1384,8 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
     const c = statCell(pid, hh);
     return { on: true, strokes: pops[pid] || 0, fir: c.fir ?? null, onFir: (v: boolean | null) => sendStatAt(pid, hh, "fir", v),
       fairway: fairwayOf(c), onFairway: (v: FairwayVal) => sendStatAt(pid, hh, "fir", firWire(v)),
-      putts: c.putts ?? null, onPutts: (v: number | null) => sendStatAt(pid, hh, "putts", v) };
+      putts: c.putts ?? null, onPutts: (v: number | null) => sendStatAt(pid, hh, "putts", v),
+      puttsLocked: statLockReason({ recorded: c.putts != null, isSelf: pid === meId, isAdmin, by: (mt.statBy as any)?.[pid]?.[hh]?.putts, myTag: meId, golferName: rosterById[pid]?.name }) };   // SV2
   };
 
   const statusView = cupMatchStatus(result, mySide, state.teams);

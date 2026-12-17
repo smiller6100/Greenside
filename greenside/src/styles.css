@@ -4823,3 +4823,12 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-txt em { font-style: normal; font-size: 12.5px; color: var(--mut); }
 .cupops-other { margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
 /* P0-CUP end */
+/* SV2 — putts/strokes rule on the quick hole-view controls (dock + no-map steppers), the editor's putts cap note and
+   the committee correction's putts fix. The dock is always dark (map overlay), so its note is light on dark. */
+.gdk-cap.sv2-dock-note { font-size: 12px; font-weight: 700; line-height: 1.3; color: #ffe08a; letter-spacing: 0; padding: 2px 4px 0; }
+.gdk-putts button.sv2-capped, .pbtn.sv2-capped, .se-step.sv2-capped { opacity: .45; }
+.sv2-step-note { margin: 6px 0 0; font-size: 13px; font-weight: 700; line-height: 1.35; color: color-mix(in srgb, var(--over) 70%, var(--ink)); }
+.se-note.sv2-cap-note { color: color-mix(in srgb, var(--over) 70%, var(--ink)); font-weight: 700; }
+.tn-gate.sv2-tn-fix { border-color: var(--over); }
+.sv2-tn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* SV2 end */
