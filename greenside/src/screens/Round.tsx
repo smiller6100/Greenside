@@ -30,6 +30,8 @@ import { dispDist, dispUnit } from "../lib/prefs";
 import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
+import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
+import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -431,8 +433,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
       const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
       if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
+      // OWNER5B (PREMIUM #10) — a golfer reopening a round they have scored on resumes on the Scorecard tab, on their
+      // next unscored hole in play order (last hole once all are scored). Spectators and fresh rounds keep the default.
+      const ri = me ? resumeHoleIdx(st.course, st.scores?.[me], tourStartIdx) : null;
+      if (ri != null) { setHoleIdx(ri); setScView("hole"); setTab("score"); }
     }
   }, [state]);
+  // OWNER5B (TOUR7) — "I'm playing in this event" from the tournament sheet on THIS round's code: once the entrant
+  // flow has stored the identity, open my card on my next hole (same landing as a resume / a shotgun first visit).
+  const resumeAfterClaim = useRef(false);
+  useEffect(() => {
+    if (!resumeAfterClaim.current || !state || !me) return;
+    resumeAfterClaim.current = false;
+    const ri = resumeHoleIdx((state as any).course, (state as any).scores?.[me], tourStartIdx);
+    setHoleIdx(ri ?? tourStartIdx); setScView("hole"); setTab("score");
+  }, [me, tourStartIdx, state]);
 
   useEffect(() => {
     if (enabledFormats.length && view !== "teams" && !enabledFormats.includes(view)) setView(enabledFormats[0]);
@@ -1345,7 +1360,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             ) : (
             <>
             <div className="statline">
-              <button className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}>{trackStats ? "Tracking fairways & putts" : "Track fairways & putts"}</button>
+              {/* OWNER5B (PREMIUM #38) — a real switch: the control reads as one, its state is the switch, the label never changes */}
+              <button type="button" role="switch" aria-checked={!!trackStats} className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}><span className="st-sw" aria-hidden="true"><i /></span>Track fairways &amp; putts</button>
             </div>
             <div className="cards">
               {state.players.filter((p) => !state.outing || (p.group || "1") === effGrp).map((p) => {
@@ -1364,7 +1380,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {fmtToPar(toPar)}
                         </span>
                       )}</div>
-                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? "scratch here" : "gross")}</span></div></div>
+                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span></div></div>
                     <ScorePad
                       cellId={`${code}:${p.id}:${hole.num}:score`}
                       label={p.name}
@@ -1588,7 +1604,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><ClipboardList size={17} /><span>Scorecard</span></button>
         </nav>
 
-        {!claimed && (
+        {!claimed && (state as any).tournament && (
+          <TourJoinSheet code={code} state={state} onWatch={() => claim(null)} onEntered={() => { // OWNER5B (TOUR7)
+            const pid = localStorage.getItem(`gs:me:${code}`);
+            if (pid && localStorage.getItem(`gs:claimed:${code}`) === "1") { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } resumeAfterClaim.current = true; setMe(pid); setClaimed(true); }
+          }} />
+        )}
+        {!claimed && !(state as any).tournament && (
           <div className="modal"><div className="sheet">
             {state.outing ? (
               <>

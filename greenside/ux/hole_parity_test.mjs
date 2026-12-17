@@ -183,6 +183,13 @@ ok(!!LCODE && ljn.ok && !!LSEASON && LEV?.date === TODAY_UTC && !!LRC, `setup: r
 const browser = await chromium.launch();
 // The map's "Loading hole…" cover blocks taps until the camera is framed; wait it out (slow, shared CI machines).
 const framed = (pg) => pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
+// OWNER5B (PREMIUM #10) — corrected assumption: reopening a round lands on the golfer's next unscored hole (the
+// league round here is pre-scored except hole 8), so navigation starts from the hole actually shown, both ways.
+async function goHoleFrom(pg, hole) {
+  const cur = Number((await pg.locator(".gm-hn b").innerText().catch(() => "1")).trim()) || 1;
+  for (let i = cur; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+  for (let i = cur; i > hole; i--) { await pg.click(".gm-navbtn[aria-label='previous hole']").catch(() => {}); await pg.waitForTimeout(50); }
+}
 async function open(kind, { width = 390, height = 844, appearance = "signature", format = "singles", spectator = false, gpsAt = TEE8, noMap = false, hole = 8, tab = "hole", entry = "", dropAcks = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
@@ -225,7 +232,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
     await pg.waitForTimeout(900);
     await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
     await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
-    for (let i = 1; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+    await goHoleFrom(pg, hole); // OWNER5B — a reopened round now resumes on the golfer's next hole, not Hole 1
   } else if (kind !== "cup") {
     await pg.goto(`${base}/#/r/${rcode}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(900);
@@ -233,7 +240,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
     if (tab === "card") { await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(500); }
     else {
       await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
-      for (let i = 1; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+      await goHoleFrom(pg, hole); // OWNER5B — read the landing hole (resume) instead of assuming Hole 1
     }
   } else {
     const C = CUPS[format].C;

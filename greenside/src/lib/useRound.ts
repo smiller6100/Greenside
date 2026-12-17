@@ -240,10 +240,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   useEffect(() => {
     loadSk(me);
     const s = wsRef.current;
-    if (s && s.readyState === 1) {
-      try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "", sk: skRef.current || "", dev: devRef.current })); } catch { /* */ }
-      try { if (adminToken && me && !skRef.current) s.send(JSON.stringify({ type: "claim", id: me, token: adminToken })); } catch { /* */ }
-    }
+    // OWNER5B — re-identify through identify(): it binds the request (rid + new identity) so the server's
+    // `identified` ack is ACCEPTED and the socket becomes ready for the new identity. The bare send had no rid, so
+    // the ack was ignored and every score made right after a mid-session claim ("Join this round", or the
+    // tournament "I'm playing in this event") sat pending until the next reconnect.
+    if (s && s.readyState === 1) { readyRef.current = null; identify(s); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, adminToken]);
 
