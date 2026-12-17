@@ -93,7 +93,7 @@ export interface Tour {
   playoffs: Playoff[];
   officialLog: { version: number; at: number; by: string; kind: string; reason?: string | null }[];
   shortRule: string[];
-  corrIds?: Record<string, { version: number; at: number }>;   // P0-TOUR: committed correction ids (idempotent replay)
+  corrIds?: Record<string, { version: number; at: number; discarded?: boolean }>;   // P0-TOUR: committed correction ids (idempotent replay); TOUR4: discarded ids
 }
 
 const H = { "cache-control": "no-store" } as const;
@@ -140,6 +140,26 @@ export async function crashPoint(gr: any, at: string): Promise<void> {
   if ((gr.env as any).TEST_MODE !== "1") return;
   const v = await gr.ctx.storage.get("__tourCrashAt");
   if (v === at) { await gr.ctx.storage.delete("__tourCrashAt"); throw new InjectedCrash(at); }
+  if (v === at + "!evict") { await gr.ctx.storage.delete("__tourCrashAt"); await evictPoint(gr); }   // TOUR4
+}
+// TOUR4 — eviction (TEST_MODE only): `__tourCrashAt` = "<point>!evict" resets the WHOLE object at that point
+// (ctx.abort(): every in-memory field, cache and lock is dropped; the next request or alarm constructs a fresh
+// instance from storage), after flushing what was durable up to the point, as a real isolate eviction would.
+export async function evictPoint(gr: any): Promise<never> {
+  const st: any = gr.ctx.storage;
+  if (typeof st.sync === "function") await st.sync();
+  (gr.ctx as any).abort("injected-evict");
+  throw new InjectedCrash("evict");
+}
+// TOUR4 — a cross-object call (parent -> child fan-out / card reads / corrections; child -> parent verification)
+// never waits forever while holding a write lock: past TOUR_CALL_MS it counts as unreachable (the request may still
+// land later; every receiver is idempotent and monotonic, so a late arrival is harmless). TEST_MODE may shorten it.
+export const TOUR_CALL_MS = 8000;
+export function tourCallMs(env: any): number { const v = Number(env?.TOUR_CALL_MS); return env?.TEST_MODE === "1" && Number.isFinite(v) && v > 0 && v < TOUR_CALL_MS ? v : TOUR_CALL_MS; }
+export async function timed<T>(p: Promise<T>, ms: number): Promise<T> {
+  let to: any;
+  try { return await Promise.race([p, new Promise<never>((_, rej) => { to = setTimeout(() => rej(new Error("tour-call-timeout")), ms); })]); }
+  finally { clearTimeout(to); }
 }
 async function testFlag(gr: any, k: string): Promise<any> {
   if ((gr.env as any).TEST_MODE !== "1") return null;
@@ -148,6 +168,9 @@ async function testFlag(gr: any, k: string): Promise<any> {
 
 type GR = any; // the GolfRound instance
 export class RoundUnreachable extends Error { n: number; constructor(n: number) { super("round-unreachable"); this.n = n; } }
+// TOUR4 — a new official version may not be published while another correction is unfinished: its card may already
+// hold the corrected value, so the new version would contain a change that has no version and no audit row yet.
+export class CorrectionPending extends Error { cid: string; constructor(cid: string) { super("correction-pending"); this.cid = cid; } }
 
 function auditInit(sql: SqlStorage) {
   sql.exec(`CREATE TABLE IF NOT EXISTS tour_audit (
@@ -233,6 +256,7 @@ export class TourEngine {
   gr: GR; storage: DurableObjectStorage; sql: SqlStorage; store: RegStore;
   pending: { at: number; actor: string | null; action: string; detail: string }[] = [];
   projs = new Map<number, ProjRecord | null>(); dirty = new Set<number>(); staged = new Set<number>();
+  finishing = new Set<string>();   // TOUR4: unfinished corrections this action is itself rolling forward
   constructor(gr: GR) {
     this.gr = gr; this.storage = gr.ctx.storage; this.sql = (this.storage as any).sql;
     this.store = new RegStore(this.storage); this.store.init(); auditInit(this.sql);
@@ -408,10 +432,13 @@ export class TourEngine {
   childStub(r: TourRound) { return this.gr.env.GOLF_ROUND.get(this.gr.env.GOLF_ROUND.idFromName(r.code)); }
   async childCall(r: TourRound, seg: string, body: any): Promise<any> {
     try {
-      const res = await this.childStub(r).fetch("https://do/tour/child/" + seg, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const d: any = await res.json().catch(() => ({}));
-      return res.ok ? d : { ...d, ok: false, error: d.error || "child-" + res.status };   // WS-SV — keep structured detail
-    } catch { return { ok: false, error: "child-unreachable" }; }
+      // TOUR4 — bounded: a hung child is unreachable after tourCallMs (the caller holds the parent's write lock).
+      return await timed((async () => {
+        const res = await this.childStub(r).fetch("https://do/tour/child/" + seg, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const d: any = await res.json().catch(() => ({}));
+        return res.ok ? d : { ...d, ok: false, error: d.error || "child-" + res.status };   // WS-SV — keep structured detail
+      })(), tourCallMs(this.gr.env));
+    } catch (e: any) { return { ok: false, error: String(e?.message) === "tour-call-timeout" ? "child-timeout" : "child-unreachable" }; }
   }
   // What a child's gate + Round screen need. `status` may override the round's status (closing before the
   // parent commits the change).
@@ -569,6 +596,7 @@ export class TourEngine {
   }
 
   async officialize(t: Tour, actor: string, kind: string, reason?: string) {
+    { const open = (await pendingCorrections(this.gr, t)).filter((x) => !this.finishing.has(x.cid)); if (open.length) throw new CorrectionPending(open[0].cid); }   // TOUR4
     const state = await this.storage.get<any>("state");
     const version = (t.official?.version || 0) + 1;
     const rule = t.shortRule.length ? t.shortRule.join(" ") : null;
@@ -791,6 +819,7 @@ async function commitChildProjection(gr: GR, rec: any): Promise<any | null> {
     mirrorProjection(s, rec.p, rec.seq);
     const crash = await testOnce(storage, gr.env, "__tourCrashApply");
     if (crash === "beforePut") return { crashed: true };
+    if (crash === "evictBeforePut") await evictPoint(gr);   // TOUR4 — the child object is evicted mid-apply
     // TEST_MODE: reproduce the interruption the earlier two-step apply allowed (projection durable, state not).
     if (crash === "legacyPartial") { await storage.put("tourChild", rec); return { crashed: true }; }
     await storage.put({ tourChild: rec, state: s });
@@ -845,8 +874,11 @@ export async function refreshChildFromParent(gr: GR): Promise<any | null> {
   const asked = Date.now();
   let d: any;
   try {
-    const res = await gr.env.GOLF_ROUND.get(gr.env.GOLF_ROUND.idFromName(String(st.tourParent))).fetch("https://do/tour/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: Number(st.tourRound) || 0, child: String(st.code || "") }) });
-    d = await res.json();
+    // TOUR4 — bounded: the caller holds this child's write lock; a hung parent counts as unreachable.
+    d = await timed((async () => {
+      const res = await gr.env.GOLF_ROUND.get(gr.env.GOLF_ROUND.idFromName(String(st.tourParent))).fetch("https://do/tour/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ n: Number(st.tourRound) || 0, child: String(st.code || "") }) });
+      return res.json();
+    })(), tourCallMs(gr.env));
   } catch { return null; }
   // TEST_MODE: the verification answer is delayed in transit (arrives this many ms after it was asked).
   const delay = Number(await testOnce(storage, gr.env, "__tourGateDelay")) || 0;
@@ -885,9 +917,46 @@ export async function retryTourDeliveries(gr: GR): Promise<number | null> {
       if (!d.ok) { any = true; maxTries = Math.max(maxTries, pr!.tries || 0); }
     }
     await eng.persistProjs();
-    if (!any) return null;
-    return Math.min(60000, retryBase(gr.env) * 2 ** Math.min(5, Math.max(0, maxTries - 1)));
+    // TOUR4 — unfinished corrections, with no organizer present. Finished here ONLY when the card already holds the
+    // corrected value (marker present): the card and the official result disagree, and the organizer's request
+    // (who, what, reason) is fully recorded, so publishing it exactly once is the only consistent outcome. An
+    // intent whose card was never written is NOT finished here: nothing is inconsistent, the organizer saw the
+    // action fail, and publishing a new official version on the system's initiative is a committee decision —
+    // it stays pending (Finish now / Discard). A round that cannot be read is retried (bounded, like deliveries).
+    const corrNext = await finishCorrectionsByAlarm(gr, eng, t);
+    if (!any) return corrNext;
+    const next = Math.min(60000, retryBase(gr.env) * 2 ** Math.min(5, Math.max(0, maxTries - 1)));
+    return corrNext == null ? next : Math.min(next, corrNext);
   });
+}
+async function finishCorrectionsByAlarm(gr: GR, eng: TourEngine, t: Tour): Promise<number | null> {
+  if (!isOfficial(t.status)) return null;
+  const corr = await pendingCorrections(gr, t);
+  if (!corr.length) return null;
+  let retry = 0;
+  for (const it of corr) eng.finishing.add(it.cid);
+  for (const it of corr) {
+    const tries = Number((it as any).alarmTries) || 0;
+    if (tries >= MAX_RETRIES) continue;
+    const m = await cardMarker(gr, eng, t, it);
+    if (m.ok && (!m.mark || m.mark.discarded)) continue;   // nothing written: the organizer decides
+    let done = false;
+    if (m.ok) {
+      try { done = !(await rollForwardCorrection(gr, eng, t, it, "system")); }
+      catch (e) { if (!(e instanceof RoundUnreachable || e instanceof CorrectionPending)) throw e; }
+    }
+    if (!done) {
+      // Nothing of this attempt is kept: the record is re-read by the next run.
+      eng.pending.length = 0;
+      await gr.ctx.storage.put(corrKey(it.cid), { ...it, alarmTries: tries + 1 });
+      retry = Math.max(retry, tries + 1);
+      break;
+    }
+    await eng.save(t);
+    await gr.ctx.storage.delete(corrKey(it.cid));
+    await eng.syncState(t);
+  }
+  return retry ? Math.min(60000, retryBase(gr.env) * 2 ** Math.min(5, retry - 1)) : null;
 }
 
 // ---------------------------------------------------------------- P0-TOUR: recoverable commissioner corrections
@@ -913,6 +982,7 @@ async function correctCardLocked(gr: GR, pid: string, hole: number, strokes: num
   if (mk) {
     const m: any = await storage.get(mk);
     if (m) {
+      if (m.discarded) return { ok: false, error: "correction-discarded" };   // TOUR4 — a late request for a discarded id writes nothing
       if (m.pid !== pid || m.hole !== hole || (m.to ?? null) !== strokes || m.putts !== putts) return { ok: false, error: "correction-id-reused" };
       return { ok: true, prev: m.prev ?? null, prevPutts: m.prevPutts ?? null, dup: true };
     }
@@ -927,6 +997,23 @@ async function correctCardLocked(gr: GR, pid: string, hole: number, strokes: num
   if (!s1) return { ok: false, error: "write-failed" };
   gr.broadcast({ type: "state", state: s1 });
   return { ok: true, prev, prevPutts };
+}
+// TOUR4 — Discard: under the write lock of the object holding the card, either find the card already written (the
+// correction can only be finished) or leave a tombstone marker, so a request for this id that is still in flight
+// (timed out, delayed) can never write the card afterwards.
+async function discardCardLocked(gr: GR, cid: string): Promise<{ ok: boolean; error?: string }> {
+  const mk = `tourCorrCard:${cid}`;
+  const m: any = await gr.ctx.storage.get(mk);
+  if (m && !m.discarded) return { ok: false, error: "correction-written" };
+  if (!m) await gr.ctx.storage.put(mk, { discarded: true, at: Date.now() });
+  return { ok: true };
+}
+// TOUR4 — was this correction's card written? { ok:false } = the round could not be read (unknown).
+async function cardMarker(gr: GR, eng: TourEngine, t: Tour, it: CorrIntent): Promise<{ ok: boolean; mark?: any }> {
+  if (it.round === 1) return { ok: true, mark: (await gr.ctx.storage.get(`tourCorrCard:${it.cid}`)) ?? null };
+  const x = t.rounds[it.round - 1]; if (!x) return { ok: false };
+  const d = await eng.childCall(x, "corrmark", { cid: it.cid });
+  return d.ok ? { ok: true, mark: d.mark ?? null } : { ok: false };
 }
 async function pendingCorrections(gr: GR, t: Tour): Promise<CorrIntent[]> {
   const done = (t as any).corrIds || {};
@@ -946,12 +1033,12 @@ async function rollForwardCorrection(gr: GR, eng: TourEngine, t: Tour, it: CorrI
   if (x.n === 1) {
     const c = await correctCardLocked(gr, it.pid, it.hole, it.to, it.cid, it.putts);
     if (!c.ok && c.error === "strokes-below-putts") return svRefuse(c);
-    if (!c.ok) return J({ ok: false, error: c.error || "write-failed" }, c.error === "correction-id-reused" ? 409 : 503);
+    if (!c.ok) return J({ ok: false, error: c.error || "write-failed" }, c.error === "correction-id-reused" || c.error === "correction-discarded" ? 409 : 503);
     prev = c.prev ?? null; prevPutts = c.prevPutts ?? null;
   } else {
     const d = await eng.childCall(x, "correct", { pid: it.pid, hole: it.hole, strokes: it.to, cid: it.cid, ...(it.putts !== undefined ? { putts: it.putts } : {}) });
     if (!d.ok && d.error === "strokes-below-putts") return svRefuse(d);
-    if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable", round: x.n }, d.error === "correction-id-reused" ? 409 : 503);
+    if (!d.ok) return J({ ok: false, error: d.error || "round-unreachable", round: x.n }, d.error === "correction-id-reused" || d.error === "correction-discarded" ? 409 : 503);
     prev = d.prev ?? null; prevPutts = d.prevPutts ?? null;
   }
   await crashPoint(gr, "corr-afterCard");
@@ -968,7 +1055,24 @@ async function rollForwardCorrection(gr: GR, eng: TourEngine, t: Tour, it: CorrI
 // ---------------------------------------------------------------- CHILD round object (/tour/child/*)
 // Reached only from the parent tournament's object (the Worker never routes here). The child keeps that round's
 // authoritative cards + the projection its gate reads.
+// TOUR4 — TEST_MODE fault on the next child request for `seg` (consumed on use): "throw" (the caller's fetch rejects,
+// nothing done), "before" (refused, nothing done), "after" (done, the answer is lost), "hang" (done, the answer
+// arrives `ms` late), "delay" (the REQUEST arrives `ms` late, then is done: an old message landing after newer ones).
+// `n` repeats it for the next n requests to that segment.
 async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
+  const f: any = (gr.env as any).TEST_MODE === "1" ? await gr.ctx.storage.get("__tourChildFault") : null;
+  if (!f || f.seg !== seg) return handleChildInner(gr, seg, b);
+  if (Number(f.n) > 1) await gr.ctx.storage.put("__tourChildFault", { ...f, n: Number(f.n) - 1 }); else await gr.ctx.storage.delete("__tourChildFault");
+  const wait = () => new Promise((r) => setTimeout(r, Number(f.ms) || 0));
+  if (f.mode === "throw") throw new Error("injected-child-throw");
+  if (f.mode === "before") return J({ ok: false, error: "injected" }, 503);
+  if (f.mode === "delay") await wait();
+  const res = await handleChildInner(gr, seg, b);
+  if (f.mode === "after") return J({ ok: false, error: "injected-after" }, 503);
+  if (f.mode === "hang") await wait();
+  return res;
+}
+async function handleChildInner(gr: GR, seg: string, b: any): Promise<Response> {
   const storage: DurableObjectStorage = gr.ctx.storage;
   if (seg === "scores") {
     if ((gr.env as any).TEST_MODE === "1" && (await storage.get("__tourFailScores"))) return J({ ok: false, error: "injected" }, 503);
@@ -998,6 +1102,8 @@ async function handleChild(gr: GR, seg: string, b: any): Promise<Response> {
     if (!sk) { sk = crypto.randomUUID().replace(/-/g, ""); await storage.put("sk:" + pid, sk); }
     return J({ ok: true, sk });
   }
+  if (seg === "corrmark") return J({ ok: true, mark: (await storage.get(`tourCorrCard:${cleanCid(b.cid)}`)) ?? null });   // TOUR4
+  if (seg === "corrdiscard") return gr.withWriteLock(async () => { const out = await discardCardLocked(gr, cleanCid(b.cid)); return J(out, out.ok ? 200 : 409); });   // TOUR4
   if (seg === "correct") {
     const pid = String(b.pid || ""), hole = Number(b.hole), strokes = b.strokes == null ? null : Number(b.strokes);
     const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);   // WS-SV — optional
@@ -1022,6 +1128,8 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     if (!t0 || n < 2) return J({ ok: false, error: "not-a-tournament" }, 404);
     const t = normalize(t0); const r = t.rounds[n - 1];
     if (!r || String(b.child || "") !== r.code) return J({ ok: false, error: "not-a-child" }, 403);
+    // TOUR4 — TEST_MODE: the parent is unavailable for verification ("throw") or answers `ms` late ({ hang }).
+    if ((gr.env as any).TEST_MODE === "1") { const gf: any = await testFlag(gr, "__tourGateFault"); if (gf === "throw") throw new Error("injected-parent-throw"); if (gf?.hang) await new Promise((x) => setTimeout(x, Number(gf.hang))); }
     const pr = await gr.ctx.storage.get<ProjRecord>(projKey(n));
     if (pr) return J({ ok: true, seq: pr.seq, p: pr.p, reopen: pr.reopen, issuedAt: Date.now() });
     if (r.status === "scheduled") return J({ ok: false, error: "not-started" }, 409);
@@ -1034,6 +1142,10 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
     const out: any = {};
     for (const k of (Array.isArray(b.get) ? b.get : [])) out[k] = (await gr.ctx.storage.get(String(k))) ?? null;
     if (b.alarm) out.alarm = await gr.ctx.storage.getAlarm();
+    if (b.list) out.list = Object.fromEntries(await gr.ctx.storage.list({ prefix: String(b.list) }));   // TOUR4
+    if (b.audit) out.audit = ((() => { try { return (gr.ctx.storage as any).sql.exec("SELECT action, detail FROM tour_audit ORDER BY id").toArray(); } catch { return []; } })() as any[]).map((x) => ({ action: String(x.action), detail: (() => { try { return JSON.parse(String(x.detail)); } catch { return null; } })() }));   // TOUR4: every row (the view keeps 200)
+    out.inst = (gr as any).__tour4Inst || ((gr as any).__tour4Inst = crypto.randomUUID());   // TOUR4: changes only when the instance is replaced
+    if (b.evict) await evictPoint(gr);   // TOUR4 — drop this instance (memory, caches, locks); storage is all that survives
     return J({ ok: true, ...out });
   }
   if (!state) return J({ ok: false, error: "not-found" }, 404);
@@ -1203,6 +1315,7 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
         // Nothing was committed: the record is only written by save(), which an unreachable read precedes.
         if (e instanceof RoundUnreachable) { eng.pending.length = 0; return J({ ok: false, error: "round-unreachable", round: e.n }, 503); }
         if (e instanceof InjectedCrash) { eng.pending.length = 0; return J({ ok: false, error: "injected-crash", at: e.at }, 500); }
+        if (e instanceof CorrectionPending) { eng.pending.length = 0; return J({ ok: false, error: "correction-pending", correctionId: e.cid }, 409); }   // TOUR4
         throw e;
       }
     });
@@ -1233,6 +1346,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
   if (action === "sync") {
     // P0-TOUR — "Retry now" also finishes any correction an interruption left half-done (same id, so exactly once).
     const corr = await pendingCorrections(gr, t);
+    for (const it of corr) eng.finishing.add(it.cid);   // TOUR4
     for (const it of corr) { const refused = await rollForwardCorrection(gr, eng, t, it, actor); if (refused) return refused; }
     const res = await finish(t); const d: any = await res.json();
     if (res.ok) for (const it of corr) await gr.ctx.storage.delete(corrKey(it.cid));
@@ -1464,6 +1578,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     // P0-TOUR — idempotent: the organizer's device sends the same correctionId on every retry of one correction.
     const cid = cleanCid(b.correctionId) || rid("cor_");
     const prior = (t as any).corrIds?.[cid];
+    if (prior?.discarded) return J({ ok: false, error: "correction-discarded", correctionId: cid }, 409);   // TOUR4
     if (prior) return J({ ok: true, replay: true, status: t.status, rev: t.rev, version: prior.version, correctionId: cid });
     if (!official) return J({ ok: false, error: "not-final" }, 409);
     if (!reason) return needReason();
@@ -1476,6 +1591,8 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     // WS-SV — the committee may correct putts in the same audited correction (undefined = keep, null = clear).
     const putts = b.putts === undefined ? undefined : b.putts === null ? null : Number(b.putts);
     if (putts != null && !(Number.isInteger(putts) && putts >= 0 && putts <= 10)) return J({ ok: false, error: "bad-putts" }, 400);
+    // TOUR4 — one unfinished correction at a time: finish or discard it first (see CorrectionPending).
+    { const other = (await pendingCorrections(gr, t)).find((x) => x.cid !== cid); if (other) return J({ ok: false, error: "correction-pending", correctionId: other.cid }, 409); }
     let it = await gr.ctx.storage.get<CorrIntent>(corrKey(cid));
     if (it && (it.pid !== e.pid || it.round !== x.n || it.hole !== hole || (it.to ?? null) !== strokes || it.putts !== putts)) return J({ ok: false, error: "correction-id-reused" }, 409);
     if (!it) {
@@ -1486,11 +1603,31 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       if (multi(t)) await eng.allScores(t); // refuse up front (nothing recorded) when a round can't be read
       it = { cid, pid: e.pid, round: x.n, hole, to: strokes, ...(putts !== undefined ? { putts } : {}), reason, actor, at: Date.now() };
       await gr.ctx.storage.put(corrKey(cid), it);
+      await scheduleTourRetry(gr, retryBase(gr.env));   // TOUR4 — the alarm finishes it if the card gets written and we stop
       await crashPoint(gr, "corr-afterIntent");
     }
+    eng.finishing.add(cid);   // TOUR4
     const refused = await rollForwardCorrection(gr, eng, t, it, actor);
     if (refused) return refused;
     const res = await done({ version: t.official!.version, correctionId: cid });
+    if (res.ok) await gr.ctx.storage.delete(corrKey(cid));
+    return res;
+  }
+
+  if (action === "discardCorrection") {
+    // TOUR4 — an unfinished correction whose card was never written is dropped (audited). Once the card holds the
+    // corrected value it can only be finished (or undone by a further correction).
+    const cid = cleanCid(b.correctionId); if (!cid) return J({ ok: false, error: "bad-request" }, 400);
+    const ids: Record<string, any> = (t as any).corrIds || ((t as any).corrIds = {});
+    if (ids[cid]?.discarded) return J({ ok: true, replay: true, discarded: true, correctionId: cid });
+    if (ids[cid]) return J({ ok: false, error: "correction-committed", version: ids[cid].version }, 409);
+    const it = await gr.ctx.storage.get<CorrIntent>(corrKey(cid)); if (!it) return J({ ok: false, error: "no-correction" }, 404);
+    const x = t.rounds[it.round - 1]; if (!x) return J({ ok: false, error: "bad-round" }, 400);
+    const d = x.n === 1 ? await discardCardLocked(gr, cid) : await eng.childCall(x, "corrdiscard", { cid });
+    if (!d.ok) return d.error === "correction-written" ? J({ ok: false, error: "correction-written", correctionId: cid }, 409) : J({ ok: false, error: "round-unreachable", round: x.n }, 503);
+    ids[cid] = { version: 0, at: Date.now(), discarded: true };
+    eng.audit(actor, "correction-discarded", { correctionId: cid, pid: it.pid, name: t.entries[it.pid]?.name || "", round: it.round, hole: it.hole, to: it.to, requestedBy: it.actor, reason: it.reason, ...(reason ? { why: reason } : {}) });
+    const res = await done({ discarded: true, correctionId: cid });
     if (res.ok) await gr.ctx.storage.delete(corrKey(cid));
     return res;
   }

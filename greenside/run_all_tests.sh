@@ -162,6 +162,7 @@ run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs   
 run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
 run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
+run "TOUR4 tournament integrity 2" "node" worker/tour4_integrity_test.mjs
 # WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs

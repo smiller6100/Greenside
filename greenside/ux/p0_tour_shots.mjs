@@ -145,6 +145,50 @@ for (const [ap, w, h] of runs) {
 const v = await api(`/api/tournament/${CODE}`, SAM);
 const corr = (v.audit || []).filter((x) => x.action === "correction");
 ok(corr.length === 1 && corr[0].detail.from === PARS[3] && corr[0].detail.to === 3, "history: one correction audited with the original before-value");
+
+// TOUR4 — one unfinished correction at a time, and Discard for one whose card was never written (audited, nothing
+// changed). Evidence in docs/review/integrity5/.
+{
+  const EV5 = join(ROOT, "docs", "review", "integrity5"); if (SHOT) mkdirSync(EV5, { recursive: true });
+  const s5 = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(EV5, name + ".png"), fullPage: false }); };
+  const sy = await adm({ action: "sync" });
+  ok(sy.ok && (sy.corrected || []).includes("cor_shots_0002"), "TOUR4: the earlier pending correction finished (Finish now)");
+  const v0 = (await api(`/api/tournament/${CODE}`, SAM)).official.version;
+  await setFlag("__tourCrashAt", "corr-afterIntent");
+  const d = await adm({ action: "correct", correctionId: "cor_shots_0003", pid: pids[2], round: 2, hole: 6, strokes: 5, reason: "Scorer error" });
+  ok(d.s === 500, "TOUR4: a correction interrupted before its card write");
+  const blk = await adm({ action: "status", pid: pids[2], status: "dq", reason: "Wrong card" });
+  ok(blk.s === 409 && blk.error === "correction-pending", "TOUR4: another official change is refused while it is unfinished");
+  for (const [ap, w, h] of [["daylight", 390, 844], ["signature", 1280, 900], ["signature", 390, 844]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
+    await ctx.addInitScript(([a, apx]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); } }, [{ id: SAM.accountId, secret: SAM.secret, name: SAM.name, username: SAM.username }, ap]);
+    const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
+    await pg.goto(`${base}/#/t/${CODE}`, { waitUntil: "domcontentloaded" });
+    await pg.getByRole("tab", { name: "Manage" }).click();
+    await pg.waitForSelector(".tn-gate.pending");
+    const row = pg.locator(".tn-gate.pending");
+    ok(/Correction not finished/.test(await row.innerText()) && await row.getByRole("button", { name: /Finish now/ }).isVisible() && await row.getByRole("button", { name: /Discard/ }).isVisible(), `TOUR4 ${ap} ${w}: pending correction offers Finish now and Discard`);
+    const c1 = await pg.evaluate(CONTRAST, ".tn-step-card");
+    ok(c1.bad.length === 0, `TOUR4 ${ap} ${w}: step card text >= 4.5:1 (${c1.n} checked) ${c1.bad.join(" | ")}`);
+    ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `TOUR4 ${ap} ${w}: no sideways scroll`);
+    await pg.locator(".tn-step-card").scrollIntoViewIfNeeded();
+    await s5(pg, `discard_pending_${w}_${ap}`);
+    if (ap === "signature" && w === 390) {
+      await row.getByRole("button", { name: /Discard/ }).click();
+      await pg.waitForSelector(".tn-gate.pending", { state: "detached" });
+      await pg.getByRole("button", { name: /Event history/ }).click();
+      const hist = await pg.locator(".tn-manage").innerText();
+      ok(/Unfinished correction discarded/.test(hist) && /nothing was changed/.test(hist), "TOUR4: Discard removed the row and the history records it");
+      await pg.locator(".tn-step-card").scrollIntoViewIfNeeded();
+      await s5(pg, "discard_done_390_signature");
+    }
+    ok(errs.length === 0, `TOUR4 ${ap} ${w}: no page errors ${errs.join(" | ")}`);
+    await ctx.close();
+  }
+  const v5 = await api(`/api/tournament/${CODE}`, SAM);
+  ok(v5.official.version === v0 && (v5.audit || []).filter((x) => x.action === "correction-discarded").length === 1 && !(v5.pendingCorrections || []).length, "TOUR4: discard published nothing (same version), one audit row, nothing pending");
+}
 await browser.close(); server.close(); await mf.dispose();
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
