@@ -22,6 +22,8 @@ import Bracket, { MyMatch } from "../components/tournament/Bracket";
 import TeamBoard from "../components/tournament/TeamBoard";
 import { tourConsent, linkSeriesPass } from "../lib/tournamentApi";
 import { goTourBack, tourBackTarget } from "../components/tournament/OrgTournaments"; // T6 — Back returns to Course management when opened from there
+import { useSpectLive } from "../lib/useSpectLive"; // SPECT — live board socket
+import { LiveDot } from "../components/tournament/LiveDot"; // SPECT
 
 function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string } {
   const h = location.hash;
@@ -142,9 +144,9 @@ function EventScreen({ code }: { code: string }) {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<Tab | null>(null);
   const seq = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh?: boolean) => {
     const my = ++seq.current;
-    const d = await getTournament(code);
+    const d = await getTournament(code, { fresh: !!fresh }); // SPECT: repeat reads are conditional (304)
     if (my !== seq.current) return;
     if (!d.ok) { setErr(errText((d as any).error)); return; }
     const tv = d as TourView;
@@ -154,12 +156,17 @@ function EventScreen({ code }: { code: string }) {
     rememberTournament({ code, name: tv.cfg.name, startsAt: tv.cfg.startsAt, status: tv.status });
   }, [code]);
   useEffect(() => { load(); }, [load]);
-  // Live refresh while play is on (light polling; the scores themselves stream to golfers in the Round screen).
-  useEffect(() => {
-    if (!v || !(isLive(v.status) || v.status === "registration")) return;
-    const id = setInterval(() => { if (document.visibilityState === "visible") load(); }, isLive(v.status) ? 15000 : 45000);
-    return () => clearInterval(id);
-  }, [v?.status, load]);
+  // SPECT — live refresh while play is on or registration is open: one socket pushes the board when it changes
+  // (paused while the page is hidden; nothing at all for finished or not-yet-open events). Without a ticket (an older
+  // server) it falls back to the previous light polling, now conditional (304 when unchanged).
+  const ticket = useRef<{ t: string; exp: number } | null>(null); ticket.current = v?.live || ticket.current;
+  const liveOn = !!v && (isLive(v.status) || v.status === "registration");
+  const live = useSpectLive<TourView>({
+    path: liveOn && v?.live ? `/api/tournament/${encodeURIComponent(v.code)}/live` : null,
+    protocols: () => (ticket.current && ticket.current.exp > Date.now() + 5000 ? ["gs2-spect.1", "t." + ticket.current.t] : null),
+    onData: (d) => { if (d && (d as any).ok) { seq.current++; setV((prev) => ({ ...d, live: prev?.live })); } },
+    refresh: () => load(true), pollMs: !liveOn ? 0 : v && isLive(v.status) ? 15000 : 45000, stop: !liveOn,
+  });
   const defaultTab: Tab = v && (isLive(v.status) || isOfficial(v.status)) ? "board" : v && v.canManage && isPreStart(v.status) ? "manage" : "groups";
   const cur = tab || defaultTab;
   const myPid = v?.me?.pid || null;
@@ -178,7 +185,7 @@ function EventScreen({ code }: { code: string }) {
       <div className="panel tn-event">
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader
-            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length} rounds</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}</span>}
+            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} />{isLive(v.status) && <LiveDot status={live.status} />}{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length} rounds</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}</span>}
             title={v.cfg.name}
             meta={<span className="tn-hero-meta">
               <span><Clock size={14} /> {v.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : "Date to be set"}{v.multi && v.rounds[v.rounds.length - 1]?.startsAt ? ` – ${fmtWhen(v.rounds[v.rounds.length - 1].startsAt, { time: false })}` : ""}</span>

@@ -4896,3 +4896,14 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
 .cupl-corr .cup-opsbar { margin: 8px 0; }
 /* CUP3 end */
+/* SPECT — live board connection state (src/components/tournament/LiveDot.tsx) */
+.spect-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; min-height: 24px; border-radius: 99px; font-size: 12.5px; font-weight: 700; letter-spacing: .01em; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); white-space: nowrap; text-transform: none; }
+.spect-dot { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 45%, transparent); flex: none; }
+.spect-s-live .spect-dot { background: var(--primary); box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); animation: spect-pulse 2.4s ease-out infinite; }
+.spect-s-reconnecting .spect-dot, .spect-s-connecting .spect-dot { background: var(--gold); }
+.spect-s-paused .spect-dot { background: transparent; border: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); width: 6px; height: 6px; }
+@keyframes spect-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .spect-s-live .spect-dot { animation: none; } }
+.t5-watch-brand .spect-live { margin-left: auto; }
+.tn-hero-top .spect-live { margin-left: 2px; }
+/* SPECT end */

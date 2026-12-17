@@ -25,6 +25,7 @@ import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, cl
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
+import { meterEnv, meterRoute } from "./doMeter"; // SPECT — bench meter (TEST_MODE + DO_METER only)
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -962,6 +963,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    if ((env as any).TEST_MODE === "1" && (env as any).DO_METER === "1") { const mr = meterRoute(path, request.method); if (mr) return mr; env = meterEnv(env); } // SPECT — bench DO-request meter (TEST_MODE only)
 
     // Version check: open /api/version in a browser to confirm which build is live.
     if (path === "/api/version") return Response.json({ version: BUILD });

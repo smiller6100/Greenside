@@ -43,6 +43,7 @@ export interface TeamView { rule: { kind: "fourball" | "aggregate" | "scramble";
 
 export interface TourView {
   ok: boolean; error?: string; code: string; env: string; status: TourStatus; rev: number; cfg: TourConfig; regOpen: boolean;
+  live?: { t: string; exp: number };   // SPECT — ticket for the live board socket
   frozen: { at: number; method: "whs" | "index"; allowance: number; maxHcp: number; format: TourConfig["format"]; tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"]; course: TourConfig["course"] } | null;
   suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; startedAt: number | null;
   counts: { entered: number; waitlist: number; checkedIn: number };
@@ -91,10 +92,19 @@ export function rememberTournament(t: KnownTour) {
   try { const list = knownTournaments().filter((x) => x.code !== t.code); list.unshift(t); localStorage.setItem("gs:tournaments", JSON.stringify(list.slice(0, 30))); } catch { /* */ }
 }
 
-export async function getTournament(code: string): Promise<TourView | { ok: false; error: string; status?: number }> {
+// SPECT — repeat reads send If-None-Match: an unchanged view costs a 304 and no body. `fresh` skips it (a new live
+// ticket is wanted).
+const viewTags = new Map<string, { etag: string; data: any }>();
+export async function getTournament(code: string, opts?: { fresh?: boolean }): Promise<TourView | { ok: false; error: string; status?: number }> {
   try {
-    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: { ...authHeaders(), ...guestHeaders(code) }, cache: "no-store" });
+    const h: Record<string, string> = { ...authHeaders(), ...guestHeaders(code) };
+    const key = `${code}|${h["x-account-id"] || ""}|${h["x-tour-guest-pid"] || ""}`;
+    const prev = opts?.fresh ? undefined : viewTags.get(key);
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: prev ? { ...h, "if-none-match": prev.etag } : h, cache: "no-store" });
+    if (r.status === 304 && prev) return prev.data;
     const d: any = await r.json().catch(() => ({}));
+    const tag = r.headers.get("etag");
+    if (d.ok && tag) { viewTags.set(key, { etag: tag, data: d }); if (viewTags.size > 20) viewTags.delete(viewTags.keys().next().value as string); }
     return d.ok ? d : { ok: false, error: d.error || "not-found", status: r.status };
   } catch { return { ok: false, error: "offline" }; }
 }
