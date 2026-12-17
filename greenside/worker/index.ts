@@ -29,6 +29,7 @@ import { ownerOf, golferOrganizer, organizerKey, normOwner } from "./facilityAut
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
 import { projectionDedup, intelSummary, type IntelRound } from "../src/lib/intelDedup"; // [INTEL-NAV]
 import { aliasMap, unalias, unaliasKey, scrubCodes, stripPrivate, sharedProgress, identTokens, cupIdentTokens } from "./intelUnify"; // [INTEL-NAV]
+import { meterEnv, meterRoute } from "./doMeter"; // SPECT — bench meter (TEST_MODE + DO_METER only)
 import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
@@ -969,6 +970,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    if ((env as any).TEST_MODE === "1" && (env as any).DO_METER === "1") { const mr = meterRoute(path, request.method); if (mr) return mr; env = meterEnv(env); } // SPECT — bench DO-request meter (TEST_MODE only)
 
     // Version check: open /api/version in a browser to confirm which build is live.
     if (path === "/api/version") return Response.json({ version: BUILD });

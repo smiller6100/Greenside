@@ -135,6 +135,9 @@ bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
 bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
 bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
 bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
+bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
+bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
+bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -275,6 +278,8 @@ run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_t
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
+run "SPECT spectator delta core (pure)" "node" worker/spect_unit_test.mjs
+run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

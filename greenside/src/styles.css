@@ -5164,3 +5164,28 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .tn-me-sum .tn-me-pos small { font-size: 13px; font-weight: 700; color: var(--mut); }
 .tn-link.tn-me-more { min-height: 44px; margin-top: 2px; margin-right: 14px; }
 /* TOUR7b end */
+/* SPECT — live board connection state (src/components/tournament/LiveDot.tsx) */
+.spect-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; min-height: 24px; border-radius: 99px; font-size: 12.5px; font-weight: 700; letter-spacing: .01em; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); white-space: nowrap; text-transform: none; }
+.spect-dot { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 45%, transparent); flex: none; }
+.spect-s-live .spect-dot { background: var(--primary); box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); animation: spect-pulse 2.4s ease-out infinite; }
+.spect-s-reconnecting .spect-dot, .spect-s-connecting .spect-dot { background: var(--gold); }
+.spect-s-paused .spect-dot { background: transparent; border: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); width: 6px; height: 6px; }
+@keyframes spect-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .spect-s-live .spect-dot { animation: none; } }
+.t5-watch-brand .spect-live { margin-left: auto; }
+.tn-hero-top .spect-live { margin-left: 2px; }
+/* inline: folded into the status chip / Live pill (one live indicator per page); the dot takes the chip's ink */
+.spect-live.spect-in { padding: 0; min-height: 0; margin-left: 3px; gap: 5px; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.spect-in .spect-dot { width: 7px; height: 7px; background: currentColor; opacity: .55; }
+.spect-in.spect-s-live .spect-dot { opacity: 1; animation: spect-pulse-in 2.4s ease-out infinite; }
+.spect-in.spect-s-reconnecting .spect-dot, .spect-in.spect-s-connecting .spect-dot { background: currentColor; opacity: .35; }
+.spect-in.spect-s-paused .spect-dot { background: transparent; border: 2px solid currentColor; width: 5px; height: 5px; opacity: .8; }
+@keyframes spect-pulse-in { 0% { box-shadow: 0 0 0 0 currentColor; } 70% { box-shadow: 0 0 0 5px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .spect-in.spect-s-live .spect-dot { animation: none; } }
+/* golfer names on the event leaderboard: narrow phones wrap a long name onto two lines instead of cutting it short */
+@media (max-width: 420px) {
+  .tn-lb-row { grid-template-columns: 26px minmax(0, 1fr) 48px 30px 46px; gap: 5px; padding: 6px 8px; }
+  .tn-lb-th span { white-space: nowrap; }
+  .tn-who .tn-nm { white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+}
+/* SPECT end */

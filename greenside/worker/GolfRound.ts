@@ -8,6 +8,7 @@ import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } fro
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 import { RoundStore } from "./roundStore.ts"; // STORE
+import { SpectHub, spectCtx } from "./spectHub.ts"; // SPECT — spectator board sockets
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
@@ -74,12 +75,15 @@ export class GolfRound implements DurableObject {
 
   // STORE — bounded-write storage layer (journaled `state`, per-op ledger keys); `this.ctx.storage` is its facade.
   rstore!: RoundStore;
+  // SPECT — spectator board sockets (tag "spect"), created on first use; invisible to every round broadcast.
+  _spect: SpectHub | null = null;
+  get spect(): SpectHub { return this._spect || (this._spect = new SpectHub(this)); }
 
   constructor(ctx: DurableObjectState, env: Env) {
     const test = (env as any)?.TEST_MODE === "1";   // STORE
     // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
     this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
-    this.ctx = this.rstore.wrapCtx(ctx);   // STORE
+    this.ctx = spectCtx(this.rstore.wrapCtx(ctx));   // STORE; SPECT: untagged getWebSockets() excludes spectator sockets
     this.env = env;
     // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
     // with no request concurrency), so the scoring write path reads them SYNCHRONOUSLY and adds no storage
@@ -157,8 +161,11 @@ export class GolfRound implements DurableObject {
     if (url.pathname.includes("/tour/")) {
       const seg = url.pathname.slice(url.pathname.indexOf("/tour/") + 6);
       const { handleTour } = await import("./tournament.ts"); // loaded only for tournament requests
-      return handleTour(this, seg, request);
+      const tr = await handleTour(this, seg, request);
+      if (!/^(view|series-rows|history|gate|__test|x\/spectate|x\/display|child\/)/.test(seg)) this.spect.changed(seg === "admin"); // SPECT — record changes reach spectators (share changes at once)
+      return tr;
     }
+    if (url.pathname.startsWith("/spect/")) return this.spect.fetch(request); // SPECT — spectator sockets (Worker-internal)
 
     // ---- A.2 registration (worker-internal). These paths are reached ONLY via the Worker's
     // account/org-authenticated or rate-limited public endpoints. The public round forward
@@ -518,6 +525,7 @@ export class GolfRound implements DurableObject {
           try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ }
           try { ws.close(1000, "retired"); } catch { /* */ }
         }
+        this.spect.endAll("ended"); // SPECT
         const c = store.counts();
         const skLeft = (await this.ctx.storage.list({ prefix: "sk:" })).size;
         const posLeft = (await this.ctx.storage.list({ prefix: "pos:" })).size;
@@ -1477,6 +1485,7 @@ export class GolfRound implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (this.spect.owns(ws)) return this.spect.onMessage(ws, message); // SPECT — spectator sockets never reach the round handlers
     if (typeof message !== "string") return;
     let data: any;
     try { data = JSON.parse(message); } catch { return; }
@@ -2116,7 +2125,7 @@ export class GolfRound implements DurableObject {
   }
 
   broadcast(obj: any) {
-    if (obj && obj.type === "state" && obj.state) { this.delta.state(obj.state); return; } // WS-DELTA
+    if (obj && obj.type === "state" && obj.state) { this.delta.state(obj.state); this.spect.changed(false, obj.state); return; } // WS-DELTA; SPECT
     const msg = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(msg); } catch { /* dropped socket */ }

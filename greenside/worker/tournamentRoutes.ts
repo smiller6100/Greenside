@@ -17,6 +17,7 @@ import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
 import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator link, clubhouse display, consent
 import { maskSeries, ownSeriesKey } from "./tourT6Routes"; // T6
+import { spectFront, mintTicket } from "./spectRoutes"; // SPECT — spectator sockets, ETag/304, public caches
 import { ownerOf, golferOrganizer, organizerKey, publicOwner } from "./facilityAuth.ts"; // COURSE-COMP
 
 type Deps = {
@@ -52,6 +53,9 @@ export async function syncTournamentHistory(env: Env, code: string, onlyAccount?
 
 export async function handleTournamentApi(request: Request, env: Env, ctx: ExecutionContext, path: string, deps: Deps): Promise<Response | null> {
   if (!path.startsWith("/api/org/") && !path.startsWith("/api/tournament/")) return null;
+  return spectFront(request, env, ctx, path, deps, () => tournamentApiCore(request, env, ctx, path, deps)); // SPECT
+}
+async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionContext, path: string, deps: Deps): Promise<Response | null> {
   { const sr = await handleTourShareApi(request, env, path, deps.accountAuth); if (sr) return sr; } // WS-T5
   const enabled = () => !!env.ORG && (env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga");
   const publicEnvAllowed = (e: string) => e === "test" || env.COURSE_MGMT === "ga";
@@ -135,6 +139,7 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
     if (r.ok) {
       r.role = role; r.canManage = (!!role && can(role as any, "manageEvents")) || organizer; r.canBoard = (!!role && can(role as any, "runBoard")) || organizer; r.orgId = st.orgId || null;
       r.owner = publicOwner(tOwner); r.organizer = organizer; // COURSE-COMP
+      { const lt = await mintTicket(env, { c: code, p: r.me?.pid || null, s: staff || organizer ? 1 : 0, r: role, o: organizer ? 1 : 0 }, Date.now(), (env as any).TEST_MODE === "1" ? Number(request.headers.get("x-test-ticket-ms")) || 0 : 0).catch(() => null); if (lt) r.live = lt; } // SPECT — ticket for the live board socket
       // An entrant who opens an official result re-syncs their own history record (covers a missed fan-out).
       if (viewer && r.me && (r.status === "finalized" || r.status === "corrected")) ctx.waitUntil(syncTournamentHistory(env, code, viewer.id).catch(() => 0));
     }
