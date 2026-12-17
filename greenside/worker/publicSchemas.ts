@@ -195,8 +195,13 @@ export const EVENT_PUBLIC: Sch = o({
     rule: MATCH_RULE, seeds: a(v), names: m(v), pairs: m(a(v)),
     bracket: o({ ...vs("rounds", "champion"), names: a(v), matches: a(a(CELL)) }),
     me: o({ ...vs("opp", "progress", "matchId", "opponent", "bye", "label", "leader", "round", "won"),
-      live: o({ ...vs("round", "roundCode", "mySide", "count", "calc"), sides: o({ A: a(v), B: a(v) }), ch: m(v),
-        decided: o(vs("won", "label")), concede: o(vs("pid", "undoUntil")) }) }),
+      live: o({ ...vs("round", "roundCode", "mySide", "count", "calc", "calcV" /* WHS8: exact calc version (harmless) */), sides: o({ A: a(v), B: a(v) }), ch: m(v),
+        decided: o(vs("won", "label")), concede: o(vs("pid", "undoUntil")),
+        // WHS8 — foursomes team ball, the viewer's OWN pair only (me.live exists only for an entrant in that match; the
+        // Worker narrows both to the viewer's side): unresolved conflicts with their two cards, and the committee's
+        // resolutions as value + the card values they bind to (never who resolved it, when, or the reason).
+        conflicts: a(o({ hole: v, cards: a(o(vs("pid", "name", "v"))) })),
+        fsRes: m(m(o({ v, cards: m(v) }), /^\d{1,2}$/), /^[A-Za-z0-9_\-]{1,60}\+[A-Za-z0-9_\-]{1,60}$/) }) }),
   }),
   team: o({
     ...vs("label", "ruleText", "allowanceText", "multi", "fixed", "mine"),

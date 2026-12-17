@@ -146,6 +146,16 @@ const gi = (pf, pid) => pf.indexOf(pid);
   c0 = v.match.bracket.matches[0][0];
   ok(!c0.conflicts, "B12 the conflict is resolved");
   const au = v.audit.find((x) => x.action === "teamball-resolved");
+  // WHS8 x PRIV8 — the pair's live line carries only its own resolution (value + bound cards), never who/when/why;
+  // the opponents and a code holder carry none (worker/publicSchemas.ts EVENT_PUBLIC)
+  { const pv2 = await viewOf(FS, G[gi(pf, a1)]); const fr = pv2.match.me.live?.fsRes || {};
+    const keys = Object.keys(fr); const hole = keys.length ? fr[keys[0]]["2"] : null;
+    ok(keys.length === 1 && keys[0] === [a0, a1].sort().join("+") && hole && hole.v === PARS[1] && Object.keys(hole).sort().join() === "cards,v", `B12a the pair gets its own resolution only, value + cards (${JSON.stringify(fr)})`);
+    ok(!pv2._raw.includes("Confirmed with both partners") && !pv2._raw.includes(MGR.id), "B12b no resolution reason or organizer account id in the pair's view");
+    const ov2 = await viewOf(FS, G[gi(pf, b0)]);
+    ok(!Object.keys(ov2.match.me.live?.fsRes || {}).length && !ov2._raw.includes("Confirmed with both partners"), "B12c the opponents get no resolution data");
+    const vv2 = await viewOf(FS, VIS);
+    ok(!vv2._raw.includes("fsRes") && !vv2._raw.includes('"conflicts"'), "B12d a code holder gets none"); }
   ok(au && JSON.stringify(au).includes("Confirmed with both partners") && JSON.stringify(au).includes(names[gi(pf, a1)]), "B13 the resolution is audited with the actor's reason and both cards");
   // a later edit to the partner's card re-opens it (the resolution was for those card values only)
   await playCard(FS, G[gi(pf, a1)], a1, (h) => (h === 2 ? PARS[1] + 2 : null));
