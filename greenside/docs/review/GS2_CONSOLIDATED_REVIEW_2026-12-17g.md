@@ -11,8 +11,8 @@ Rollback target `0866fa9`.
 ## 1. Exact SHAs (memo §12)
 | | SHA | Notes |
 |---|---|---|
-| **Production** (`stage-a-live-course`) | `0866fa9` | = dev `ec5c581` (review package 5). Unchanged since package 6. |
-| Rollback target for production | `0c42f26` | unchanged |
+| **Production** (`stage-a-live-course`) | `921e9b8` | = dev `d9a13b8` (this package; tree identical); deploy run 50160853690 success |
+| Rollback target for production | `0866fa9` (then `0c42f26`) | security-aware rollback notes in §11 |
 | Package 6 tip (start of this package) | `801dc3d` | baseline suite 5164 passed / 0 failed, 126 suites |
 | **Development code tip (this package)** | `cf73318` (code = `887f3e4`; one gate file differs) | `claude/cool-gates-flb7v7`; a docs-only commit follows on top |
 | Non-deploy CI on the code tip | run 50143934058 on `887f3e4`: **success** | `.github/workflows/regression.yml` (new) |
@@ -142,7 +142,7 @@ failed 2 checks that asserted the old hole-18 landing; it was updated in `cf7331
 
 ## 3. OWNER-5 requirements, one by one (memo §2)
 Seven states: Des · Imp · FV · IV · IR · Dep · PA. `IV ◐` = verified end to end on the real worker under miniflare
-and in the running app (Playwright), not yet on the owner's device. Nothing here is deployed, so Dep and PA are `—`.
+and in the running app (Playwright), not yet on the owner's device. Deployed in `921e9b8` (Dep ✓); PA is `—` until the owner's on-device acceptance.
 The full rows are in `docs/GS2_PROGRESS_REGISTER.md` ("OWNER-5 requirements").
 
 | ID | Requirement | Status | Evidence |
@@ -296,19 +296,26 @@ Cross-cutting: the app ships as one main chunk of about 1.18 MB (≈352–360 KB
 - Mapping: Legends hole 8 tee boxes still need admin confirmation on the real map; real scorecard photos outstanding;
   stored hole maps keep their old orientation until refreshed.
 
-## 11. Safe release and rollback plan (only on the owner's explicit "deploy")
+## 11. Release (done: `921e9b8`) and rollback plan
 1. Promote dev (docs tip) to `stage-a-live-course` with a `--no-ff` merge; verify the tree equals dev; the deploy
    workflow runs the full suite first.
 2. **Leave `STORE_JOURNAL` unset.** The build then writes the exact pre-STORE layout. After deploy, `GET
    /api/admin/store-status` must read `{"mode":"legacy","registered":0,"safeToRollback":true}`.
 3. Smoke: everyday round, Cup, league, tournament (test club), Course Management Events, spectator link, golfer menu.
-4. **Rollback:** a forward fix is preferred. If needed, roll back to `0866fa9` — safe while the journal has never been
-   enabled. New keys (commissioner lists, owner markers, spectator tickets) are ignored by the old build.
+4. **Rollback:** a forward fix is preferred. Rolling back to `0866fa9` is storage-safe while the journal has never been
+   enabled (new keys are ignored by the old build), **but it re-opens security fixes**: tournament live-socket privacy
+   (TOUR7), commissioner and facility authorization (COMMISH, COURSE-COMP), the per-club staff alias (INTEL-NAV) and
+   spectator revocation (SPECT). Roll back only for an outage the forward fix cannot address quickly.
+   - Deployed configuration (reconciled as far as the repo allows): `wrangler.jsonc` declares no `vars`
+     (`keep_vars: true`; runtime vars are managed in the Cloudflare dashboard) and no workflow sets `STORE_JOURNAL`
+     or `CUP_HISTORY`. Neither was ever set by this project, but dashboard values cannot be read from this
+     environment, and `store-status` needs `ADMIN_KEY`. **Owner verification step:** open
+     `/api/admin/store-status` with the admin key and confirm `"mode":"legacy","safeToRollback":true`.
 5. **Enabling the journal later** is a separate owner decision: set `STORE_JOURNAL="on"`; to turn it off, remove the
    variable, run `store-drain` until `remaining` is 0, confirm `safeToRollback: true`, only then roll back code.
 
 ## 12. Decisions needed from the owner
-1. Deploy this package for on-device testing? (explicit words needed)
+1. ~~Deploy this package~~ — done: owner authorized "Deploy and I'll send to chat for review"; production `921e9b8`.
 2. WHS: confirm the singles/four-ball rounding split, and 100% vs 95% default for individual stroke play.
 3. Round naming (#11): keep, rename the tab ("Play"/"Score"), or rename the segment ("Hole | Scorecard")?
 4. Which redundancies in §8.1 to remove (recommendation: 1, 2, 3, 4, 5, 9, 10, 11, 13, 20 now).
