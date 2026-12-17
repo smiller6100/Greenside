@@ -280,7 +280,7 @@ try {
   await pg.waitForSelector(".frame", { timeout: 9000 });
   await pg.waitForTimeout(800);
   const board = (await pg.locator("body").innerText()).replace(/\s+/g, " ");
-  ok(/Lakeside Member Cup/.test(board) && /Team USA/i.test(board) && /Team Europe/i.test(board) && /tied 1.1/i.test(board), "Cup board: the Cup with both teams " + board.slice(0, 140));
+  ok(/Lakeside Member Cup/.test(board) && /Team USA/i.test(board) && /Team Europe/i.test(board) && (/tied 1.1/i.test(board) || (/The Cup is tied/i.test(board) && /\b1\s+TIED\s+[^0-9]*\b1\b/i.test(board))), "Cup board: the Cup with both teams " /* P8: CLEAN8 shows the result once ("The Cup is tied" + big numbers) */ + board.slice(0, 140));
   const cfin = await get(`/api/cup/${CCODE}`);
   ok(cfin.matches.every((m) => Object.keys(m.scores || {}).length === 2), "Cup: every match scored through the commissioner socket");
   await shot(pg, "cup_board_390_signature");

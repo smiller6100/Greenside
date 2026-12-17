@@ -5463,3 +5463,10 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .t5-mymatch.whs8-mine { align-items: flex-start; background: color-mix(in srgb, var(--gold) 12%, transparent); border-radius: 10px; padding: 8px 10px; }
 .t5-mymatch.whs8-mine svg { color: var(--gold); flex: none; margin-top: 2px; }
 /* WHS8 end */
+
+/* P8-INTEG — public board header: the status pill wraps under the title on narrow phones instead of overflowing
+   (premium gate: tour_watch 320 h-overflow on span.t5-pub-st.st-upcoming after DESK8's longer status labels) */
+.t5-pub-h { flex-wrap: wrap; row-gap: 8px; }
+.t5-pub-h > div { min-width: 0; flex: 1 1 200px; }
+.t5-pub-h > .t5-pub-st { max-width: 100%; }
+/* P8-INTEG end */

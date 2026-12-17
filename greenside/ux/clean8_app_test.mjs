@@ -316,8 +316,10 @@ for (const combo of COMBOS) { await guard(async () => {
   ok(await pg.locator(".pf-build").count() === 0, `${tag(combo)} account subpage: no build line`);
   await pg.locator('button[aria-label="Back"]').click(); await pg.waitForTimeout(200);
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(600);
-  await pg.locator('button[aria-label="Menu"]').click(); await pg.waitForTimeout(400);
-  ok(await pg.locator(".drawer-nav").isVisible(), `${tag(combo)} drawer opens`);
+  // P8 (DESK8): at >=1024 px the golfer menu is a persistent rail (same GolferNavItems), so there is no hamburger to open.
+  const menuBtn = pg.locator('button[aria-label="Menu"]');
+  if (await menuBtn.isVisible().catch(() => false)) { await menuBtn.click(); await pg.waitForTimeout(400); }
+  ok(await pg.locator(".drawer-nav").first().isVisible(), `${tag(combo)} drawer opens (or desktop rail shown)`);
   ok(await pg.locator(".drawer-ver").count() === 0 && !/v\d{2,}/.test(await txt(pg, ".drawer-nav")), `${tag(combo)} drawer: no version line`);
   ok(await pg.locator(".dn-n").count() === 0 && /^History$/.test((await txt(pg, '[data-nav="history"]')).trim()), `${tag(combo)} drawer: History has no count badge`);
   await shot(pg, `drawer_${tag(combo)}`, false);
