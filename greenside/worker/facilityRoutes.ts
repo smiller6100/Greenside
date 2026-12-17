@@ -22,8 +22,9 @@
 import type { Env } from "./GolfRound";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
-import { facilityOwner, facilityMember, facilityStaffDecision, golferOwner, golferOrganizer, organizerKey, ownerOf, normOwner, type CompOwner } from "./facilityAuth.ts";
+import { facilityOwner, facilityStaffDecision, golferOwner, golferOrganizer, organizerKey, ownerOf, normOwner, type CompOwner } from "./facilityAuth.ts";
 import { ADMIN_FIELDS, pickFields, syncTournamentHistory } from "./tournamentRoutes";
+import { liveMember } from "./facsec8"; // FACSEC8
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -46,26 +47,17 @@ async function readOwner(env: Env, kind: "league" | "cup", code: string): Promis
   } catch { return null; }
 }
 
-// Rotate the organizer credential of every facility-owned League and Ryder Cup of a club. Called when a staff member
-// is revoked or loses manageEvents, so a credential issued to them earlier stops working. Remaining staff re-open
-// the console (which re-authorizes and returns the new credential). Private events are never touched.
-export async function rotateFacilityKeys(env: Env, orgId: string, actorId: string): Promise<number> {
-  if (!(env as any).ORG) return 0;
-  let n = 0;
+// FACSEC8 — Package 7's rotateFacilityKeys (best-effort rotation of a SHARED organizer credential on staff revoke/demote)
+// is gone: staff never hold a shared credential. The console issues a per-staff grant that the event DO re-verifies
+// against the Organization DO on every use, and losing management bumps the member's generation atomically with the
+// membership change (worker/facsec8.ts, Organization.ts). Per-event clean-up is a durable, retried intent.
+async function staffGrant(env: Env, kind: "league" | "cup", code: string, acct: string, role: string, gen: number, op: string): Promise<{ token: string; audit: any[] } | null> {
   try {
-    const v: any = await (await (env as any).ORG.get((env as any).ORG.idFromName(orgId)).fetch("https://do/get", { headers: { "x-actor": actorId } })).json();
-    for (const e of (v?.events || []) as any[]) {
-      if (e.type !== "league" && e.type !== "cup") continue;
-      const code = String(e.code || "").toUpperCase();
-      const o = await readOwner(env, e.type, code);
-      if (!o || o.owner.kind !== "facility" || o.owner.facilityId !== orgId) continue;
-      const ns: any = e.type === "league" ? (env as any).LEAGUE : (env as any).CUP_EVENT;
-      const body = e.type === "league" ? { adminSecret: rnd(16) } : { adminToken: rnd(20) };
-      const r = await ns.get(ns.idFromName(code)).fetch("https://do/__owner-rotate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      if (r.ok) n++;
-    }
-  } catch { /* best effort; the next revoke/role change retries */ }
-  return n;
+    const ns: any = kind === "league" ? (env as any).LEAGUE : (env as any).CUP_EVENT;
+    const r = await ns.get(ns.idFromName(code)).fetch("https://do/__staff-grant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acct, role, gen, op }) });
+    const d: any = await r.json().catch(() => null);
+    return r.ok && d?.ok && d.token ? { token: String(d.token), audit: Array.isArray(d.audit) ? d.audit : [] } : null;
+  } catch { return null; }
 }
 
 export async function handleFacilityCompApi(request: Request, env: Env, ctx: ExecutionContext, path: string, deps: Deps): Promise<Response | null> {
@@ -105,8 +97,10 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     if (mCreate && request.method === "POST") {
       const kind = mCreate[1] as "league" | "cup";
       if ((await rateLimited(env, [{ key: `fac-create:${orgId}`, windowMs: 3600000, max: 60 }])).limited) return J({ ok: false, error: "rate-limited" }, 429);
-      const meta = await facilityMember(env, orgId, a.id);
-      if (!meta || !meta.role) return J({ ok: false, error: "not-a-member" }, 403);
+      const live = await liveMember(env, orgId, a.id); // FACSEC8: fail closed when the role can't be established
+      if (!live.ok) return J({ ok: false, error: "auth-unavailable" }, 503);
+      const meta = { role: live.role, env: live.env };
+      if (!meta.role) return J({ ok: false, error: "not-a-member" }, 403);
       if (!can(meta.role, "manageEvents")) return J({ ok: false, error: "forbidden" }, 403);
       const b = await request.json<any>().catch(() => ({}));
       const owner = facilityOwner(orgId);
@@ -125,7 +119,10 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       }
       const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: kind, code, name }) })).json().catch(() => ({}));
       if (!ea.ok) return J({ ok: false, error: ea.error || "index-failed" }, 409);
-      return J({ ok: true, code, name, env: meta.env, ...(kind === "league" ? { adminSecret: secret } : { adminToken: secret }) });
+      // FACSEC8: the creator gets THEIR OWN staff grant (same field names, so a pre-FACSEC8 SPA keeps working); the
+      // event's shared secret above is never disclosed.
+      const g = await staffGrant(env, kind, code, a.id, String(meta.role), live.gen, "event.create");
+      return J({ ok: true, code, name, env: meta.env, staff: true, ...(g ? (kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) : {}) });
     }
 
     // ---- organizer console (re-authorized on every call) ----
@@ -135,14 +132,18 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if ((await rateLimited(env, [{ key: `fac-console:${a.id}`, windowMs: 600000, max: 300 }])).limited) return J({ ok: false, error: "rate-limited" }, 429);
       const o = await readOwner(env, kind, code);
       if (!o) return J({ ok: false, error: "not-found" }, 404);
-      const member = await facilityMember(env, orgId, a.id);
-      const d = facilityStaffDecision(o.owner, orgId, o.env, member, "manageEvents");
+      if (o.owner.kind !== "facility") return J({ ok: false, error: "private-event" }, 403);
+      const live = await liveMember(env, orgId, a.id); // FACSEC8: fail closed
+      if (!live.ok) return J({ ok: false, error: "auth-unavailable" }, 503);
+      const d = facilityStaffDecision(o.owner, orgId, o.env, { role: live.role, env: live.env }, "manageEvents");
       if (!d.ok) return J({ ok: false, error: d.error }, d.status);
       // The club's own index must list it (written only by the create route above).
       const v: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       if (!((v.events || []) as any[]).some((e) => e.type === kind && String(e.code).toUpperCase() === code)) return J({ ok: false, error: "not-in-index" }, 403);
-      if (!o.secret) return J({ ok: false, error: "unavailable" }, 503);
-      return J({ ok: true, type: kind, code, name: o.name, env: o.env, ...(kind === "league" ? { adminSecret: o.secret } : { adminToken: o.secret }) });
+      // FACSEC8: a per-staff, account-bound grant (re-verified on every use), never the event's shared credential.
+      const g = await staffGrant(env, kind, code, a.id, String(live.role), live.gen, "console.open");
+      if (!g) return J({ ok: false, error: "unavailable" }, 503);
+      return J({ ok: true, type: kind, code, name: o.name, env: o.env, staff: true, staffAudit: g.audit, ...(kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) });
     }
     return J({ ok: false, error: "bad-request" }, 400);
   }

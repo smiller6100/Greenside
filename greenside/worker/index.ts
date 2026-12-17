@@ -24,7 +24,7 @@ import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCo
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
-import { handleFacilityCompApi, rotateFacilityKeys } from "./facilityRoutes"; // COURSE-COMP
+import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
 import { ownerOf, golferOrganizer, organizerKey, normOwner } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
 import { projectionDedup, intelSummary, type IntelRound } from "../src/lib/intelDedup"; // [INTEL-NAV]
@@ -3238,12 +3238,17 @@ export default {
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
       const r = await orgFwd(orgId, "/" + action, a.id, b);
-      // COURSE-COMP — a staff member revoked, or demoted below event management, loses any club League / Ryder Cup
-      // organizer credential issued to them earlier: rotate them (remaining staff re-open the console).
+      // FACSEC8 — a staff member revoked, or demoted below event management: the Org DO has already bumped their
+      // generation in the same write as the membership change, so every club-event grant they held is refused from
+      // this instant (each use re-verifies). The per-event clean-up (drop grants, close their open Cup sockets) is a
+      // durable intent; run it once now and report its HONEST status ("complete" only when every event acknowledged).
       if (can(priorRole, "manageEvents") && (action === "revoke" || (action === "setrole" && !can(b?.newRole, "manageEvents")))) {
-        const txt = await r.text(); let okd = false; try { okd = !!JSON.parse(txt).ok; } catch { /* */ }
-        if (okd) await rotateFacilityKeys(env, orgId, a.id);
-        return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
+        const txt = await r.text(); let d: any = null; try { d = JSON.parse(txt); } catch { /* */ }
+        if (!d || !d.ok) return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
+        let st: any = null;
+        try { st = await (await orgStub(orgId).fetch("https://do/staff-rev-run", { method: "POST" })).json(); } catch { /* the alarm retries */ }
+        const revocation = st && st.ok ? { adminAccess: "revoked", cleanup: st.status, pending: st.pending || [] } : { adminAccess: "revoked", cleanup: "pending", pending: [], retry: "automatic" };
+        return Response.json({ ...d, revocation }, { status: r.status });
       }
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }

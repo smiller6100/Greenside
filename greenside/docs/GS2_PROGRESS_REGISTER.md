@@ -243,6 +243,7 @@ miniflare + running app, not yet on the owner's device. Details: `docs/review/GS
 | O5-09 | Staff create and run their own Ryder Cups | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | coursecomp_app |
 | O5-10 | Same engines for course-managed and private events | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | facilityRoutes.ts → existing engines |
 | O5-11 | Server-authorized facility ownership and staff roles; private ownership preserved | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | organizerAuthorized; club events refuse legacy claim (409) |
+| FACSEC8 | Facility staff authority (memo 8 §2, P0; replaces O5-11's shared-credential rotation that the review found insufficient): per-staff account-bound grants re-verified at the Org DO on every use, fail closed, atomic generation-bump revocation, durable alarm-retried clean-up with honest status, revoked sockets closed, actor audit, P7 shared secrets retired | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/facsec8_test (failure injection) + coursecomp/commish corrected; ux/coursecomp_app_test §8; docs/review/facsec8/ (not deployed) |
 | O5-12 | Course intelligence from every format, any organizer | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | worker/intelUnify.ts; ux/intelnav_app 77/0 |
 | O5-13 | Administration separate from intelligence participation | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | staff see pace/progress, not private rosters |
 | O5-14 | Consent, privacy, provenance consistent; per-club alias instead of round codes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | intelnav routes suites |

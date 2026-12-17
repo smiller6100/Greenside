@@ -294,6 +294,7 @@ run "CLEAN8 data source + §11 invariants" "node" worker/clean8_test.mjs
 run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_test.mjs
 run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
+run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

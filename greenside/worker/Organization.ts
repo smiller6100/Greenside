@@ -6,6 +6,7 @@ import {
 } from "./org";
 import { normPaceSettings, assignTracking, type TvRegistry } from "../src/lib/pace";
 import { pruneTombs, consentedKeys, withdrawnSince, type WdMap } from "../src/lib/paceConsent"; // WS-CID consent
+import { losesManagement, runIntent, intentStatus, revBackoff, staffRef, type RevIntent } from "./facsec8"; // FACSEC8
 
 // One Durable Object per organization (addressed by idFromName(orgId)). It is the AUTHORITATIVE
 // source for membership and permissions (ChatGPT §5): every mutating call names the acting account in
@@ -133,6 +134,61 @@ export class Organization implements DurableObject {
   private actor(request: Request): string { return request.headers.get("x-actor") || ""; }
   private bad(msg = "bad") { return Response.json({ ok: false, error: msg }); }
 
+  // ---- FACSEC8 — staff revocation: generation bump + durable per-event clean-up intent ----
+  _failMeta = 0; _revHold = false; _revLock: Promise<any> = Promise.resolve();
+  // Storage writes that go in the SAME put as the membership change (so they commit or fail together).
+  private async staffRevWrites(acct: string, prior: OrgRole | null | undefined, next: OrgRole | null): Promise<Record<string, unknown>> {
+    if (!losesManagement(prior, next)) return {};
+    const genMap = (await this.ctx.storage.get<Record<string, number>>("staffGen")) || {};
+    const gen = (genMap[acct] || 0) + 1; genMap[acct] = gen;
+    const events = ((await this.ctx.storage.get<EventRef[]>("events")) || []).filter((e) => e.type === "league" || e.type === "cup");
+    const intent: RevIntent = { acct, ref: await staffRef(acct), gen, at: Date.now(), tries: 0, next: Date.now(),
+      items: events.map((e) => ({ type: e.type as "league" | "cup", code: String(e.code).toUpperCase(), done: false, tries: 0 })) };
+    return { staffGen: genMap, [`staffRev:${acct}:${gen}`]: intent };
+  }
+  private async staffRevIntents(): Promise<RevIntent[]> { return [...(await this.ctx.storage.list<RevIntent>({ prefix: "staffRev:" })).values()]; }
+  private async staffRevArm(): Promise<void> {
+    if (!(await this.staffRevIntents()).length) return;
+    const cur = await this.ctx.storage.getAlarm();
+    const at = Date.now() + revBackoff(0, this.env?.TEST_MODE === "1");
+    if (cur == null || cur > at) await this.ctx.storage.setAlarm(at);
+  }
+  // Deliver every outstanding item (serialized: the inline run and the alarm never interleave). Idempotent per item.
+  staffRevRun(): Promise<ReturnType<typeof intentStatus>> {
+    const run = this._revLock.then(async () => {
+      const meta = await this.meta(); const orgId = meta?.orgId || "";
+      const test = this.env?.TEST_MODE === "1";
+      for (const [key, intent] of await this.ctx.storage.list<RevIntent>({ prefix: "staffRev:" })) {
+        if (this._revHold) break; // TEST seam: simulate the clean-up never running (instance lost before delivery)
+        await runIntent(intent, async (it) => {
+          const ns = it.type === "league" ? this.env?.LEAGUE : this.env?.CUP_EVENT;
+          if (!ns) return false;
+          const call = ns.get(ns.idFromName(it.code)).fetch("https://do/__staff-revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acct: intent.acct, gen: intent.gen, facilityId: orgId }) });
+          const r: any = await Promise.race([call, new Promise((res) => setTimeout(() => res(null), 5000))]); // a hung child is "no ack", retried
+          if (!r) return false;
+          if (r.status === 404) return true; // the event no longer exists: nothing left to clean up there
+          const d: any = await r.json().catch(() => null);
+          return r.ok && !!d && d.ok === true;
+        });
+        intent.next = Date.now() + revBackoff(intent.tries, test);
+        if (intent.items.every((x) => x.done)) {
+          const log = (await this.ctx.storage.get<any[]>("staffRevLog")) || [];
+          log.push({ ref: intent.ref, gen: intent.gen, at: intent.at, doneAt: Date.now(), events: intent.items.length });
+          await this.ctx.storage.put({ staffRevLog: log.slice(-50) } as any); await this.ctx.storage.delete(key);
+        } else await this.ctx.storage.put(key, intent);
+      }
+      const left = await this.staffRevIntents();
+      // Retries stop arming after 30 passes per intent (backoff is already at its 1 h cap long before that); the intent
+      // stays reported as "pending" and any later revoke/setrole run retries it. Admin access is revoked regardless.
+      const live = left.filter((i) => i.tries < 30);
+      if (live.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...live.map((i) => i.next || Date.now() + 1000))));
+      return intentStatus(left);
+    });
+    this._revLock = run.catch(() => {});
+    return run;
+  }
+  async alarm(): Promise<void> { await this.staffRevRun(); } // FACSEC8: retries survive restarts (alarm is durable)
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -187,8 +243,16 @@ export class Organization implements DurableObject {
     // the org's env (to stamp child resources) in one call. Authoritative; no cache.
     if (path.endsWith("/meta")) {
       const id = url.searchParams.get("accountId") || "";
-      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null });
+      if (this.env?.TEST_MODE === "1" && this._failMeta > 0) { this._failMeta--; return Response.json({ ok: false, error: "test-unavailable" }, { status: 500 }); } // FACSEC8 seam
+      const gen = ((await this.ctx.storage.get<Record<string, number>>("staffGen")) || {})[id] || 0; // FACSEC8 revocation generation
+      return Response.json({ ok: true, env: meta.env, name: meta.name, plan: meta.plan, role: members[id] || null, gen });
     }
+    // FACSEC8 — Worker-internal (never in the public /api/org/:id/<action> allow-list): run the durable staff-revocation
+    // clean-up now and report its honest status; TEST_MODE seams for failure injection.
+    if (path.endsWith("/staff-rev-run") && request.method === "POST") return Response.json({ ok: true, ...(await this.staffRevRun()) });
+    if (path.endsWith("/staff-rev-status")) return Response.json({ ok: true, ...intentStatus(await this.staffRevIntents()) });
+    if (path.endsWith("/__test_fail_meta") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._failMeta = Number(b.n) || 0; return Response.json({ ok: true }); }
+    if (path.endsWith("/__test_rev_hold") && request.method === "POST" && this.env?.TEST_MODE === "1") { const b = await request.json<any>().catch(() => ({})); this._revHold = !!b.on; return Response.json({ ok: true }); }
 
     // Read the dashboard view — any member may view.
     if (path.endsWith("/get")) {
@@ -207,7 +271,7 @@ export class Organization implements DurableObject {
       const paceLinks = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       const paceOpen = !!(await this.ctx.storage.get<boolean>("paceOpen"));
       const paceWdEpoch = (await this.ctx.storage.get<number>("paceWdEpoch")) || 0; // WS-CID — in-flight re-check baseline
-      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch });
+      return Response.json({ ok: true, org: meta, members, events, role, pace, ranger, rangerSeen, tvDisplay: tvk ? { enabled: true, at: tvk.at } : { enabled: false }, paceLinks, paceOpen, paceWdEpoch, staffRev: intentStatus(await this.staffRevIntents()) }); // FACSEC8
     }
 
     // F2 — public share info for the golfer "share pace with this club" screen (worker-internal; the Worker
@@ -510,7 +574,8 @@ export class Organization implements DurableObject {
       if (targetRole === "owner" && actorRole !== "owner") return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       if (wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
       delete members[target];
-      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, targetRole, null)) } as any); // FACSEC8: one atomic batch
+      await this.staffRevArm();
       return Response.json({ ok: true });
     }
 
@@ -524,7 +589,8 @@ export class Organization implements DurableObject {
       // Demoting an owner must not drop the last one.
       if (currentRole === "owner" && newRole !== "owner" && wouldRemoveLastOwner(this.asList(members), target)) return this.bad("last-owner");
       members[target] = newRole;
-      await this.ctx.storage.put("members", members);
+      await this.ctx.storage.put({ members, ...(await this.staffRevWrites(target, currentRole, newRole)) } as any); // FACSEC8: one atomic batch
+      await this.staffRevArm();
       return Response.json({ ok: true });
     }
 

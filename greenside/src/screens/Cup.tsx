@@ -370,6 +370,7 @@ function CupBoard({ code }: { code: string }) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false); // [CLEAN8] non-commissioner share sheet
   const [denied, setDenied] = useState<string>("");
+  const [staffNote, setStaffNote] = useState<string>(""); // FACSEC8
   useEffect(() => {
     if (!invite) { setInviteState("none"); return; }
     let alive = true; setInviteState("checking");
@@ -421,6 +422,9 @@ function CupBoard({ code }: { code: string }) {
         setConn("online");
         // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
         reclaim(ws);
+        // FACSEC8 — a club Cup organizer's socket is bound to their verified staff account at once (so a revocation closes it
+        // and the screen drops organizer controls even before they act); a stale credential is told to reopen.
+        if (token.current && (token.current.startsWith("fsg_") || stateRef.current?.clubRun)) { try { ws.send(JSON.stringify({ type: "staffHello", token: token.current })); } catch { /* */ } }
         // A1 — replay this device's durably queued score/stat ops (in order) once it can prove who it is.
         setTimeout(() => opsRef.current?.replay(), 0);
       };
@@ -436,6 +440,10 @@ function CupBoard({ code }: { code: string }) {
           else if (d.type === "seatsChanged") { if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
           else if (d.type === "claimdenied") { if (!ptoken.current && d.reason !== "finalized") setIdDenied(true); }
           else if (d.type === "invite" && d.token) setAdminInvite(d.token);
+          else if (d.type === "denied" && (d.reason === "staff-reauth" || d.reason === "revoked" || d.reason === "auth-unavailable")) { // FACSEC8: club Cup staff access
+            if (d.reason !== "auth-unavailable") { token.current = ""; try { localStorage.removeItem("gs:cup:" + code + ":token"); } catch { /* */ } setTokGen((n) => n + 1); }
+            setStaffNote(d.error || "Reopen this Cup from Course Management.");
+          }
           else if (d.type === "denied") { if (d.action === "seatRotate" || d.action === "seatList") setSeatErr(d.error || ""); else setDenied(d.error || "Only the commissioner can do that."); }
           else if (d.type === "joindenied") {
             setInviteState("invalid"); setInviteErr(d.error || "Joining this Cup is by invitation only.");
@@ -614,6 +622,7 @@ function CupBoard({ code }: { code: string }) {
           </div>
         </div>
       )}
+      {staffNote && <div className="cup-saveerr" role="alert">{staffNote}<div style={{ display: "flex", gap: 18, justifyContent: "center", marginTop: 6 }}><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => { setStaffNote(""); location.hash = "#/org"; }}>Open Course Management</button><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => setStaffNote("")} aria-label="Dismiss">Dismiss</button></div></div>}{/* FACSEC8 */}
       {idDenied && !isAdmin && <div className="cup-saveerr" role="alert">This device isn't linked to your seat yet. {myId.startsWith("acct_") ? "Sign in to your GS2 account on this device." : "Ask the commissioner for a recovery link."}</div>}
 
       {!mePlayer && !isAdmin && inviteState === "invalid" && (

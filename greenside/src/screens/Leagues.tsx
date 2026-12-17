@@ -95,6 +95,8 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
   );
 }
 
+// FACSEC8 — server answers that mean "your Course Management access to this club league must be re-established".
+const FACSEC8_ERRS = new Set(["staff-reauth", "revoked", "auth-unavailable"]);
 export default function Leagues() {
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
   const [sel, setSel] = useState<MyLeague | null>(() => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? getLeagues().find((l) => l.code === m[1]) || null : null; });
@@ -201,7 +203,7 @@ type Tab = "standings" | "schedule" | "roster";
 
 function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; onLeave: () => void }) {
   const [data, setData] = useState<any>(null);
-  const [loadErr, setLoadErr] = useState<"" | "offline" | "denied">("");
+  const [loadErr, setLoadErr] = useState<string>(""); // FACSEC8: + "staff:<reason>"
   const [tab, setTab] = useState<Tab>("standings");
   const [seasonId, setSeasonId] = useState<string>("");
   const [eventId, setEventId] = useState<string | null>(null);
@@ -209,10 +211,12 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const [copied, setCopied] = useState(false);
   const wide = useMediaQuery("(min-width: 900px)");
   const [me, setMe] = useState(l);
+  const [staffMsg, setStaffMsg] = useState(""); // FACSEC8
 
   const load = async (cred = me) => {
     const d = await leagueState(cred);
     if (d === null) { setLoadErr("offline"); return; }
+    if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
@@ -236,6 +240,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const r = await leagueAdmin(me, op, body);
     if (r && r.ok) { setData(r); return ""; }
     if (r?.code === "stale") load(); // G: someone else changed this week — show the current state
+    if (r && FACSEC8_ERRS.has(r.error)) { if (r.error !== "auth-unavailable") load(); return r.message || "Reopen this league from Course Management."; } // FACSEC8
     return r?.error === "forbidden" ? "Only the league admin can change this." : (r?.error || "Something went wrong");
   };
   const actFull = async (op: string, body: Record<string, any>): Promise<any> => { const r = await leagueAdmin(me, op, body); if (r?.ok) setData(r); return r; };
@@ -266,6 +271,15 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         <div className="panel">
           {loadErr === "" && <p className="lgx-empty">Loading league…</p>}
           {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
+          {loadErr.startsWith("staff:") && ( /* FACSEC8 — a club league's staff access needs re-checking: say so, offer the way back */
+            <div className="lgx-card" role="alert">
+              <p className="lgx-empty">{staffMsg || "Reopen this league from Course Management."}</p>
+              {loadErr === "staff:auth-unavailable"
+                ? <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button>
+                : <button className="lgx-btn primary-ish" onClick={() => { location.hash = "#/org"; }}>Open Course Management</button>}
+              <button className="lgx-link" onClick={onLeave}>Remove this league from my list</button>
+            </div>
+          )}
           {loadErr === "denied" && (
             <div className="lgx-card">
               <p className="lgx-empty">This device isn't linked to your membership in <b>{l.name}</b> yet.</p>

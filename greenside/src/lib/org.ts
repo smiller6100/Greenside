@@ -18,6 +18,7 @@ export type OrgView = {
   tvDisplay?: { enabled: boolean; at?: number };         // F-D — public clubhouse display link state (never the key)
   paceLinks?: { type: "round" | "cup"; code: string; at: number }[]; // F2 — rounds shared with the club for pace
   paceOpen?: boolean;                                    // F2 — whether the club accepts shared rounds
+  staffRev?: { status: "complete" | "pending"; pending: { type: string; code: string; tries: number }[] }; // FACSEC8 — staff revocation clean-up
 };
 
 // Platform-owner only (server-enforced): provision/open the permanent GSS Test Golf Club sandbox.
