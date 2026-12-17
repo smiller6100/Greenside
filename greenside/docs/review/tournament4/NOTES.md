@@ -1,6 +1,6 @@
 # T6 — tournaments: privacy, golfer concessions, pairs knockouts, multi-round teams, live match header, series, Course management
 
-Status: committed in worktree SHA_PLACEHOLDER; not merged/deployed. Base: origin/claude/cool-gates-flb7v7 (aff8c17).
+Status: committed in worktree 0c54d92 (content commit; this status line amended in the follow-up commit); not merged/deployed. Base: origin/claude/cool-gates-flb7v7 (aff8c17).
 Tournaments stay test-environment gated. No new Durable Object classes, no Wrangler migrations (plain keys in the
 existing "tour" record only), no new services or costs. No emojis: lucide icons only.
 
