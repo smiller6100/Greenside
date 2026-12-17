@@ -37,7 +37,7 @@ async function hmacKey(env: Env): Promise<CryptoKey | null> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("gs2-spect-ticket:" + src), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   keyCache = { src, key }; return key;
 }
-export type Ticket = { c: string; p: string | null; s: 0 | 1; r: string | null; x: number };
+export type Ticket = { c: string; p: string | null; s: 0 | 1; r: string | null; x: number; o?: 0 | 1 };   // o: COURSE-COMP private organizer
 export const TICKET_MS = { staff: 10 * 60000, other: 30 * 60000 };
 export async function mintTicket(env: Env, t: Omit<Ticket, "x">, now = Date.now(), ttlMs?: number): Promise<{ t: string; exp: number } | null> {
   const key = await hmacKey(env); if (!key) return null;
@@ -53,7 +53,7 @@ export async function verifyTicket(env: Env, tok: string, now = Date.now()): Pro
     if (!(await crypto.subtle.verify("HMAC", key, unb64u(m[2]), new TextEncoder().encode(m[1])))) return null;
     const t = JSON.parse(new TextDecoder().decode(unb64u(m[1])));
     if (!t || typeof t.c !== "string" || !(Number(t.x) > now)) return null;
-    return { c: t.c, p: t.p || null, s: t.s ? 1 : 0, r: t.r || null, x: Number(t.x) };
+    return { c: t.c, p: t.p || null, s: t.s ? 1 : 0, r: t.r || null, x: Number(t.x), o: t.o ? 1 : 0 };
   } catch { return null; }
 }
 
@@ -151,7 +151,7 @@ export async function spectFront(request: Request, env: Env, ctx: ExecutionConte
       const tok = (prot.find((p) => p.startsWith("t.")) || "").slice(2);
       const t = tok ? await verifyTicket(env, tok) : null;
       if (!t || t.c !== mLive[1].toUpperCase()) return J({ ok: false, error: "reauth" }, 401);
-      return fwd(t.c, { "x-spect-kind": "event", "x-spect-pid": t.p || "", "x-spect-staff": t.s ? "1" : "0", "x-spect-role": t.r || "", "x-spect-exp": String(t.x) });
+      return fwd(t.c, { "x-spect-kind": "event", "x-spect-pid": t.p || "", "x-spect-staff": t.s ? "1" : "0", "x-spect-role": t.r || "", "x-spect-exp": String(t.x), "x-spect-org-ok": t.o ? "1" : "0" });
     }
     const orgId = mWatchLive![1];
     const key = (prot.find((p) => p.startsWith("k.")) || "").slice(2);

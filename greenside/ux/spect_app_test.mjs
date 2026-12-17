@@ -158,6 +158,8 @@ ok(await noHScroll(W.pg), "S1.5 no horizontal overflow at 390");
 const cr = await contrast(W.pg, ".spect-live");
 ok(cr != null && cr >= 4.5, `S1.6 live chip text contrast ≥ 4.5:1 (${cr?.toFixed(2)})`);
 ok(W.errs.length === 0, "S1.7 no page errors: " + W.errs.join(" | "));
+const watchInd = await W.pg.evaluate(() => ({ brand: document.querySelectorAll(".t5-watch-brand .spect-live").length, pill: document.querySelectorAll(".t5-pub-st .spect-live").length, all: document.querySelectorAll(".spect-live").length }));
+ok(watchInd.brand === 0 && watchInd.pill === 1 && watchInd.all === 1, `S1.7b one live indicator on the watch page: the board's Live pill carries the connection state (${JSON.stringify(watchInd)})`);
 await shot(W.pg, "spect_watch_live_390_signature");
 const TV = await ctxFor(1280, 720, "signature");
 t0 = Date.now(); await TV.pg.goto(`${base}/#/watch/${org}/${key}`); await TV.pg.waitForSelector(".t5-pub"); const tvRender = Date.now() - t0;
@@ -226,6 +228,10 @@ ok(evChanged, "S4.2 the event board changes when a score is entered, without a r
 const evReads = reads(since4, new RegExp(`/api/tournament/${CODE}$`));
 ok(evReads === 0, `S4.3 no polling of the event view while live (${evReads})`);
 ok(await noHScroll(E.pg), "S4.4 no horizontal overflow");
+const evInd = await E.pg.evaluate(() => ({ chips: document.querySelectorAll(".tn-event .spect-live").length, inStatus: document.querySelectorAll(".tn-hero-top .tn-chip-live .spect-live").length, band: document.querySelector(".tn-board-state")?.textContent || "", badges: document.querySelectorAll(".tn-board-state .lv, .tn-board-state [class*=live-status], .tn-board-state [class*=lstatus]").length }));
+ok(evInd.chips === 1 && evInd.inStatus === 1 && !/\bLive\b/i.test(evInd.band) && /provisional/.test(evInd.band), `S4.4b one live indicator on the event page: the status chip carries the connection state; the board band says provisional, not live (${JSON.stringify(evInd)})`);
+const regCard = await E.pg.evaluate(() => [...document.querySelectorAll(".tn-me h3")].some((h) => /Registration/.test(h.textContent || "")));
+ok(!regCard, "S4.4c a visitor during play gets no closed-registration card");
 await shot(E.pg, "spect_event_live_390_signature", false);
 const E2 = await ctxFor(1280, 900, "daylight"); await E2.pg.goto(`${base}/#/t/${CODE}`); await E2.pg.waitForSelector(".tn-event"); await sleep(800); await shot(E2.pg, "spect_event_live_1280_daylight", false); await E2.ctx.close();
 ok(E.errs.length === 0, "S4.5 no page errors: " + E.errs.join(" | "));
@@ -239,6 +245,7 @@ for (const [w, ap, page, big] of [[320, "battery", "event", false], [320, "signa
   const tag = `${page} ${w} ${ap}${big ? " larger text" : ""}`;
   ok(await chipInView(Z.pg), `S4.6 live chip whole and on screen (${tag})`);
   ok(await noHScroll(Z.pg), `S4.7 no horizontal overflow (${tag})`);
+  if (page === "event") { const cut = await Z.pg.evaluate(() => [...document.querySelectorAll(".tn-lb .tn-nm")].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent)); ok(cut.length === 0, `S4.7b golfer names shown in full, wrapping if needed (${tag}) [${cut.join(", ")}]`); }
   const c3 = await contrast(Z.pg, ".spect-live"); ok(c3 != null && c3 >= 4.5, `S4.8 live chip contrast (${tag}: ${c3?.toFixed(2)})`);
   await shot(Z.pg, `spect_${page}_live_${w}_${ap}${big ? "_largetext" : ""}`, false);
   ok(Z.errs.length === 0, `S4.9 no page errors (${tag}) ${Z.errs.join(" | ")}`);

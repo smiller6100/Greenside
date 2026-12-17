@@ -24,6 +24,8 @@ import {
   type CourseSnapshot,
 } from "./competition";
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
+import { normOwner, ownerOf } from "./facilityAuth.ts"; // COURSE-COMP
+import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -219,6 +221,7 @@ export class CupEvent implements DurableObject {
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
         if (cfg.adminToken) await this.ctx.storage.put("adminToken", cfg.adminToken);
+        await this.ctx.storage.put({ owner: normOwner(cfg.owner), cupEnv: cfg.env === "test" ? "test" : "prod" }); // COURSE-COMP: set by the Worker only
         const state: CupState = {
           code: cfg.code,
           name: String(cfg.name || "Ryder Cup").slice(0, 60),
@@ -250,6 +253,25 @@ export class CupEvent implements DurableObject {
         }
         await this.ctx.storage.put("state", state);
       }
+      return Response.json({ ok: true });
+    }
+
+    // COURSE-COMP — Worker-internal (hostname "do"; a forwarded public request never matches): owner marker + env +
+    // a status summary for Course Management, the commissioner credential for AUTHORIZED facility staff, and its
+    // rotation when a staff member loses access. A private Cup's credential is never returned or rotated here.
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
+      const st: any = await this.ctx.storage.get("state");
+      if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      const n = normalize(st); const board = cupBoardSummary(n);
+      return Response.json({ ok: true, owner, env: (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", name: n.name, code: n.code,
+        adminToken: owner.kind === "facility" ? String((await this.ctx.storage.get("adminToken")) || "") : "", summary: board });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const t = String(b?.adminToken || ""); if (t.length < 12) return Response.json({ ok: false, error: "bad" }, { status: 400 });
+      if (ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
+      await this.ctx.storage.put("adminToken", t);
       return Response.json({ ok: true });
     }
 

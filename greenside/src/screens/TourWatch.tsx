@@ -10,7 +10,6 @@ import { EyeOff } from "lucide-react";
 import PublicBoard, { type PublicPayload } from "../components/tournament/PublicBoard";
 import { fetchWatch } from "../lib/tournamentApi";
 import { useSpectLive } from "../lib/useSpectLive";
-import { LiveDot } from "../components/tournament/LiveDot";
 
 const GONE = "This leaderboard link is no longer active. Ask the organizer for a new one.";
 export default function TourWatch() {
@@ -38,8 +37,8 @@ export default function TourWatch() {
   });
   return (
     <div className="gs"><div className="frame home t5-watch">
-      <header className="t5-watch-brand"><span className="t5-brand">GS2</span><span>Live leaderboard</span>{d && !finished && <LiveDot status={live.status} />}</header>
-      {d ? <PublicBoard d={d} /> : <div className="tn-card t5-watch-msg">{err ? <><EyeOff size={22} /><p>{err}</p></> : <p>Loading…</p>}</div>}
+      <header className="t5-watch-brand"><span className="t5-brand">GS2</span><span>Live leaderboard</span></header>
+      {d ? <PublicBoard d={d} conn={finished ? undefined : live.status} /> : <div className="tn-card t5-watch-msg">{err ? <><EyeOff size={22} /><p>{err}</p></> : <p>Loading…</p>}</div>}
       {d && err && <p className="tn-muted small" role="status">{err}</p>}
     </div></div>
   );

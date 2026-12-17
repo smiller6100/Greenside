@@ -4,7 +4,7 @@
 // hook depends on — getBag() is account-scoped, and a bag edit is reflected by a re-read — plus a structural
 // check that the hook wires both the refocus and the cross-tab (storage) listeners. (No React renderer is
 // available here, so the hook's render output itself is covered by on-device acceptance.)
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { unlinkSync, readFileSync } from "node:fs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };

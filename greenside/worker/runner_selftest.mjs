@@ -150,5 +150,29 @@ for (const [label, file, reason] of BAD) {
   cleanup(d);
 }
 
+// F. STATS-CI — RUNNER_LOG=<path>: the exact run log (commit SHA, per-suite counts, totals, exit code) is written,
+// and the runner's exit status passes through the tee unchanged (green -> 0; failing / timed-out suite -> 1).
+{
+  for (const [label, suites, want] of [
+    ['green', [GOOD_SUITE], 0],
+    ['failing', [GOOD_SUITE, 'run "failing suite" "node" worker/failing.mjs'], 1],
+    ...(HAS_TIMEOUT ? [['hang', [GOOD_SUITE, 'run "hang suite" "node" worker/hang.mjs'], 1]] : []),
+  ]) {
+    const d = sandbox(['bundle src/ok.ts ok_bundle.mjs'], suites);
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'fixture'], { cwd: d });
+    const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: d, encoding: 'utf8' }).stdout.trim();
+    const logf = path.join(d, 'logs', 'run.txt');
+    const r = runIn(d, { RUNNER_LOG: logf, RUN_TIMEOUT: '3', GITHUB_SHA: '' });
+    const log = fs.existsSync(logf) ? fs.readFileSync(logf, 'utf8') : '';
+    ok(r.code === want, `F[${label}]: exit status ${want} passes through the log tee (got ${r.code})` + show(r));
+    ok(sha.length === 40 && log.includes(`# commit: ${sha}`), `F[${label}]: log header names the exact commit SHA`);
+    ok(/^ {2}OK {3}good suite +good: 3 passed, 0 failed/m.test(log), `F[${label}]: log has the per-suite line with its counts`);
+    ok(/== TOTAL: \d+ passed, \d+ failed across suites/.test(log) && new RegExp(`# runner exit code: ${want} `).test(log), `F[${label}]: log has TOTAL and the runner exit code`);
+    ok(want === 0 ? /== RESULT: PASS ==/.test(log) : (/== RESULT: FAIL ==/.test(log) && /^ {2}FAIL /m.test(log)), `F[${label}]: log carries the verdict`);
+    ok((log.match(/^# run_all_tests\.sh log/gm) || []).length === 1, `F[${label}]: exactly one run in the log (no nested re-exec)`);
+    cleanup(d);
+  }
+}
+
 console.log(`runner self-test: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

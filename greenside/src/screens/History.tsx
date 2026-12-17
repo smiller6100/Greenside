@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { ChevronLeft, Flag, Users, Trophy, ChevronRight, EyeOff, Play, Share2, Plus, MapPin } from "lucide-react";
 import { getAccount, syncDown } from "../lib/account";
-import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, type RoundRecord } from "../lib/history";
+import { historyForDisplay, sourceOf, isIndividualEligible, isFinalized, hasUsablePar, fmtPlayedDate, playedAtOf, revisionOf, type RoundRecord } from "../lib/history";
 import RoundSnapshot from "../components/RoundSnapshot";
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
 import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
@@ -96,7 +96,14 @@ export default function History() {
   // WS-CUPSTATS — the golfer's Ryder Cup matches (seat or account), merged through the same record pipeline.
   useEffect(() => { refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}); }, []);
 
-  const all = useMemo(() => historyForDisplay(withCupRecords(loadRounds()), "prod"), [rev]);
+  // PREMIUM (PA-13) — the list showed PLAY dates but was ordered by sync revision, so a round synced later read
+  // out of date order ("Dec 16" above "Dec 17"). Unfinished rounds stay on top (the natural next action is to
+  // resume them); everything else is newest play date first. Ties fall back to the revision order.
+  const all = useMemo(() => {
+    const base = historyForDisplay(withCupRecords(loadRounds()), "prod");
+    const key = (r: RoundRecord) => playedAtOf(r) ?? revisionOf(r);
+    return base.map((r, i) => ({ r, i })).sort((a, b) => (Number(isFinalized(a.r)) - Number(isFinalized(b.r))) || (key(b.r) - key(a.r)) || (a.i - b.i)).map((x) => x.r);
+  }, [rev]);
   const rounds = useMemo(() => (filter === "all" ? all : all.filter((r) => sourceOf(r) === filter)), [all, filter]);
   // B5 — lifetime history pagination: render a page at a time so a golfer with hundreds of rounds (a full
   // playing history is retained, never truncated) doesn't render them all at once. Reset on filter change.
@@ -142,10 +149,12 @@ export default function History() {
       <div className="gs"><div className="frame home">
         <header className="dash-head">
           <button className="backbtn" onClick={closeDetail} aria-label="Back to history"><ChevronLeft size={20} /></button>
-          <h2 className="rd-title" tabIndex={-1}>{detail.name || detail.courseName || "Round"}</h2><span />
+          <h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><span />
         </header>
         <div className="panel">
-          <p className="hint left">{detail.courseName || "Course"}{fmtPlayedDate(detail, "long") ? ` · ${fmtPlayedDate(detail, "long")}` : ""}{finished ? "" : " · in progress"}</p>
+          {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
+              no longer replaces the course); the course is not repeated when it already is the title. */}
+          <p className="hint left">{[rowTitle(detail) !== detail.courseName ? (detail.courseName || null) : null, fmtPlayedDate(detail, "long") || null, finished ? null : "in progress"].filter(Boolean).join(" · ")}</p>
           {isCupRecord(detail) ? <CupRecordDetail snap={detail} /> : <RoundSnapshot snap={detail} />}
           <div className="hist-detail-acts">
             {/* P3 — later catalog association for a round imported without a course (scores keep their hole numbers). */}

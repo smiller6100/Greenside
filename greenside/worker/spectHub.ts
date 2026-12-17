@@ -33,7 +33,7 @@ const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
 export type SpectAtt = {
   k: "watch" | "event"; c: string;          // kind, class key
   h?: string;                                // watch: key hash
-  p?: string | null; s?: 0 | 1; r?: string | null; x?: number;   // event: my pid, staff, org role, ticket expiry
+  p?: string | null; s?: 0 | 1; r?: string | null; x?: number; o?: 0 | 1;   // event: my pid, staff, org role, ticket expiry, private organizer (COURSE-COMP)
   v?: number; hh?: string; u?: number;       // last version / content hash / change time sent to this socket
   n?: number; w?: number;                    // inbound message budget: count in window, window start
 };
@@ -136,8 +136,9 @@ export class SpectHub {
     } else if (kind === "event") {
       const p = request.headers.get("x-spect-pid") || null, s: 0 | 1 = request.headers.get("x-spect-staff") === "1" ? 1 : 0;
       const r = request.headers.get("x-spect-role") || null, x = Number(request.headers.get("x-spect-exp")) || 0;
+      const o: 0 | 1 = request.headers.get("x-spect-org-ok") === "1" ? 1 : 0;
       if (p && !t.entries?.[p]) return J({ ok: false, error: "forbidden" }, 403);
-      a = { k: "event", p, s, r, x, c: `e:${s ? "s" : "-"}:${r || "-"}:${p || "-"}` };
+      a = { k: "event", p, s, r, x, o, c: `e:${s ? "s" : "-"}:${o ? "o" : "-"}:${r || "-"}:${p || "-"}` };
     } else return J({ ok: false, error: "bad-kind" }, 400);
     const deny = this.authFor(a, t, Date.now());
     if (deny) return J({ ok: false, error: deny[0] }, 403);
@@ -193,7 +194,8 @@ export class SpectHub {
     } else {
       const me = a.p ? L.t.entries?.[a.p] || null : null;
       d = await L.eng.view(L.t, { me, staff: !!a.s });
-      if (d && d.ok) { d.role = a.r || null; d.canManage = !!a.r && can(a.r as any, "manageEvents"); d.canBoard = !!a.r && can(a.r as any, "runBoard"); d.orgId = L.t.orgId || null; }
+      // Exactly the fields tournamentRoutes adds to the HTTP view (incl. COURSE-COMP owner / private organizer).
+      if (d && d.ok) { const { ownerOf, publicOwner } = await import("./facilityAuth.ts"); d.role = a.r || null; d.canManage = (!!a.r && can(a.r as any, "manageEvents")) || !!a.o; d.canBoard = (!!a.r && can(a.r as any, "runBoard")) || !!a.o; d.orgId = L.state.orgId || null; d.owner = publicOwner(ownerOf("tournament", L.state)); d.organizer = !!a.o; }
     }
     this.stats.projections++; this.stats.projMs += Date.now() - t0;
     return d;

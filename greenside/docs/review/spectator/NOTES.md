@@ -35,8 +35,16 @@ version gap and asks for one resync (at most every 3 s).
   receive golfer frames, and their inbound messages are routed to the hub before any round handler runs.
 - **Projection by class, not by socket**: `watch` (the existing `publicPayload` used by the spectator link, which
   honours each golfer's name setting) and `event:<pid>:<staff>:<role>` (the existing `eng.view(t, {me, staff})` that
-  the HTTP event page returns). TOUR7's projection was not present on this base, so the existing projections are
-  reused unchanged; a socket gets exactly what the same reader got over HTTP.
+  the HTTP event page returns, plus exactly the fields the route adds: role, Manage flags, COURSE-COMP owner and
+  private-organizer flag). A socket gets exactly what the same reader gets over HTTP; there is no second projection.
+- **Privacy source of truth after the TOUR7 merge.** TOUR7's `tourLive.ts` projects the ROUND state (round socket,
+  GET /api/round) per audience. Spectator sockets never carry round state: they carry the tournament event view
+  (`eng.view`, whose name policy is T6 `redactView` + `shareOf`) or the link payload (`publicPayload`), the same
+  functions TOUR7's own spectator assertions (J1/J2) and the HTTP routes use, and they pass through no other
+  projection. A spectator socket is identified before any frame (ticket or link key checked by the Worker at the
+  upgrade), mirroring TOUR7's "nothing before identify". Section P of `spect_test` asserts TOUR7's visitor
+  exclusions on the raw spectator wire: no registration or account ids, no statistics (putts just recorded), no chat,
+  names per the organizer setting and per-golfer consent, and setting/consent changes re-project OPEN sockets.
 - **Versioned updates**: any tournament state change marks the hub dirty; flushes are leading/trailing coalesced to
   `SPECT_GAP_MS` (2 s), immediate for organiser actions. Nothing is sent when the projection hash is unchanged.
   **Adaptive gap**: a fan-out that took d ms waits at least 4d before the next (capped at 10 s), and the send loop
@@ -76,9 +84,14 @@ version gap and asks for one resync (at most every 3 s).
   offline/online events; three failures before ever opening → falls back to HTTP polling (with ETag) and retries
   the socket every 60 s. `reauth` → refresh the view (new ticket) then reconnect; `revoked`/`ended`/`off` → stop.
 - `ClubTv.tsx` no longer polls while the page is hidden. The display stays HTTP (ETag + key check per read).
-- A small status chip ("Live updates", "Reconnecting", "Paused", "Auto-refresh") with `role=status`,
-  `aria-live=polite`; styles in one `/* SPECT */` block. Contrast ≥ 4.5:1 in all three appearances (measured, see
-  tests).
+- **One live indicator per page.** The connection state is folded into the existing status chip on the event page
+  ("In progress" + a pulsing dot; "· Reconnecting" / "Paused" words only when something is off) and into the board's
+  "Live" pill on the spectator link (`StatusChip`/`PublicBoard` take an optional `conn`). The board band now reads
+  "Unofficial — provisional until the committee finalizes" without its own LIVE badge (kept only for Suspended).
+  The state is also screen-reader text (`role=status`, `aria-live=polite`). Styles in one `/* SPECT */` block;
+  contrast ≥ 4.5:1 in all three appearances (measured).
+- A visitor during play no longer gets the closed "Registration" card; narrow phones (≤ 420 px) wrap long golfer
+  names onto two lines instead of truncating them (tighter numeric columns).
 
 ## Benchmark (worker/spect_bench.mjs; 144 golfers / 36 groups, same field as the delta bench)
 Phases: sustained (864 scores in 37 s), burst (1,718 ops), paced (10 single changes 2.5 s apart), idle 20 s, then
@@ -169,7 +182,7 @@ timer. Both are a small share of 13,000 GB-s/day (Free) or 400,000 GB-s/month (P
 ## Tests and failure injection
 - `worker/spect_unit_test.mjs` (pure, 31): diff/apply round trips incl. a keyed-array fuzz; tracker gaps and resync
   throttle; backoff bounds; ticket sign/verify/tamper/expiry; isolate limiter; spectCtx hides tagged sockets.
-- `worker/spect_test.mjs` (miniflare + workerd, 59): A versioned updates (ticket per viewer class; first frame a
+- `worker/spect_test.mjs` (miniflare + workerd, 78; sections P and Q are described under the merge): A versioned updates (ticket per viewer class; first frame a
   snapshot equal to the same reader's HTTP view, anonymous, staff and entrant; idle board sends nothing; deltas from
   the held version, small, converging on the server projection; five quick scores in ≤ 5 frames); B privacy
   (spectator sockets never receive round state/delta/chat/position frames; no scoring credential in a projection;
@@ -182,7 +195,8 @@ timer. Both are a small share of 13,000 GB-s/day (Free) or 400,000 GB-s/month (P
   G legacy readers (ETag + 304; tag changes after a score; an anonymous reader sees an organiser penalty on the very
   next read and gets the anonymous projection; a signed-in reader gets their own view; link 304; wrong key refused;
   revoked link refused at once). DO-request counts come from the meter.
-- `ux/spect_app_test.mjs` (running app, Playwright, 61): watch board live at 390 and 1280, updates without reload,
+- `ux/spect_app_test.mjs` (running app, Playwright, 67; also one live indicator per page, no visitor registration
+  card during play, names not truncated at 320/375): watch board live at 390 and 1280, updates without reload,
   no polling while live; hidden page pauses (socket closed, no requests) and catches up when shown; server-side drop
   and offline/online → "Reconnecting" then fresh data; event page live; revoke → "no longer active" and no data;
   finalised event → no socket and no requests; 320/375/390 and 1.25x zoom in all three appearances (chip whole, no
@@ -196,9 +210,27 @@ link 304 from the cache, and a revoked link refused "within the cache TTL"). The
 were defects (stale organiser and consent changes, 5 s revocation lag), so the cache was removed and G4/G7/G9 now
 require the change and the 403 on the very next read. No pre-existing assertion was changed.
 
-Gates (final build): tournament_test 186/0, tournament_t6 169/0, tournament_t5 120/0, cup_hub 101/0, p5_pace 105/0,
-cupstats_app 137/0, spect_app 61/0. Full suite `bash run_all_tests.sh`: **5256 passed, 0 failed, 128 suites** (baseline
-5164 / 126; +31 unit, +59 DO, +2 suites).
+Gates (merged build, all 0 failed): tournament_test 186, tournament_t5 120, tournament_t6 169, tour7_shots 119,
+coursecomp_app 174, cup_hub 101, p5_pace 105, cupstats_app 151, spect_app 67, premium audit `--gate` 1775,
+a2f_a11y 111 (0 material violations). Full suite `bash run_all_tests.sh`: **5713 passed, 0 failed, 135 suites**.
+Worker suites: `spect_unit_test` 31, `spect_test` 78 (adds P: TOUR7 parity on raw frames, Q: COURSE-COMP private
+tournament). A14's expected projection gained COURSE-COMP's `owner`/`organizer` fields (the route adds them to every
+view since the merge); the socket must match it.
+
+## Merge with dev (COURSE-COMP, STORE2, TOUR7, PREMIUM, STATS-CI)
+- Merged `claude/cool-gates-flb7v7` at 1541aaa. Conflicts were additive (imports, the GolfRound constructor now
+  STORE2's options + the SPECT ctx wrapper, the event-view route now COURSE-COMP's fields + the SPECT ticket, CSS
+  blocks, runner lines).
+- COURSE-COMP: the ticket carries `o` (private organizer, from the hashed organizer key the route already checks), so
+  the organizer's socket shows Manage and a visitor's never does; section Q covers it (no organizer account id on
+  the visitor wire).
+- 40-spectator bench re-run on the merged build (host less loaded than before, so latencies are lower across the
+  board): ack sustained p50/p95/p99 8/13/22 ms, burst 459/689/743 ms, paced 19/26 ms; freshness sustained
+  1.01 s / 1.90 s, paced 7 ms / 733 ms; 0 DO requests during play and idle; 40 reconnects 80 DO requests (p50 737 ms);
+  wake 4; paced wire 21 KB per viewer. Join cost rose from 4.6 to 5.9 DO requests per viewer because the first HTTP
+  view is no longer served from the removed anonymous cache. Legacy polling clients: 465/308/520/261 DO requests
+  (sustained/burst/paced/idle), same as the base build. The tables above keep the pre-merge runs; JSON in `bench/`
+  holds the merged 40-viewer runs.
 
 ## Limitations
 - Real hibernation and cold starts cannot be exercised in miniflare; the wake is simulated by discarding the hub.
@@ -214,15 +246,13 @@ cupstats_app 137/0, spect_app 61/0. Full suite `bash run_all_tests.sh`: **5256 p
 - Each socket connect spends one RateLimit DO request (abuse protection was kept over saving it).
 
 ## For review
-(a) Redundancies seen:
-- Event page while live shows four "live" signals: the "In progress" chip, the new "Live updates" chip, the
-  "Live · provisional" banner and its "LIVE" badge. The watch page shows the board's "Live" pill and "Live updates".
-  Suggest folding the connection state into the existing "In progress"/"Live" pill (a dot) in a follow-up.
-- The "Registration" card ("Play is under way — ask the committee…") still shows to visitors during play, above the
-  leaderboard.
-- The event-page golfer name column truncates at 320/375 ("Ava Lin…") while TO PAR and NET both show.
+(a) Redundancies: the four live signals on the event page and the two on the spectator link are now one each;
+the visitor "Registration" card during play is gone; names no longer truncate at 320/375 (all fixed in the merge
+commit, asserted in `spect_app_test` S1.7b, S4.4b, S4.4c, S4.7b). Still seen: the event page's tabs and the
+"You're in" card are TOUR7's follow-up and were left alone.
 (b) Render times (DOMContentLoaded to first board, measured in the app test, loaded host): watch 390 156–392 ms,
-watch 1280 174–249 ms, event 390 227–516 ms. The event page exceeds ~300 ms on some runs.
+watch 1280 141–249 ms, event 390 162–516 ms (162–197 ms after the merge on a quieter host). The event page
+exceeded ~300 ms on some loaded runs.
 
 ## Screenshots
 390x844: `spect_watch_live_390_{signature,daylight,battery}.png`, `spect_watch_paused_390_signature.png`,

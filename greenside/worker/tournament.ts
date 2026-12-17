@@ -28,6 +28,9 @@
 
 import { RegStore, sha256Hex } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
+import { ownerOf, golferOrganizer, organizerKey } from "./facilityAuth.ts"; // COURSE-COMP
+import { privOfTour } from "./tourLive.ts"; // TOUR7
+import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // TOUR7 — versioned handicap calculation
 import {
   type TourStatus, type TourConfig, type TourAction, type EntryStatus, type Board, type TourCourse, type RoundStatus,
   type AggBoard, type AggRoundInput, type Playoff, type HcpSource,
@@ -61,7 +64,8 @@ export interface Frozen {
   course: TourConfig["course"]; format: TourConfig["format"]; allowance: number; maxHcp: number;
   tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"];
   method: "whs" | "index";
-  players: Record<string, { hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null }>;
+  calc?: string;   // TOUR7 — the handicap calculation version these values were locked under (absent: legacy)
+  players: Record<string, { hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null; chu?: number }>;
   rounds?: number; cut?: TourConfig["cut"]; laterCourses?: (TourCourse | null)[];
 }
 export interface Official { version: number; at: number; by: string; reason?: string; boards: Board[]; agg?: AggBoard[] | null; rule?: string | null }
@@ -280,6 +284,7 @@ export class TourEngine {
     const w = this.storage.put({ tour: t, ...this.takeDirty() });
     if (intents && (alarm == null || alarm > at)) this.storage.setAlarm(at);
     await w;
+    await (this.gr as any).tour7?.changed?.().catch?.(() => {}); // TOUR7 — round-1 sockets follow name/consent/circle changes
   }
   takeDirty(): Record<string, ProjRecord> {
     const out: Record<string, ProjRecord> = {};
@@ -378,7 +383,7 @@ export class TourEngine {
     }
     if (o.guestToken) await this.store.setGuest(r.golferId, o.guestToken, Date.now());
     t.entries[e.pid] = e;
-    if (t.frozen) { const h = playingHandicap(e.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp); t.frozen.players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
+    if (t.frozen) { const h = playingHandicap(e.hcpIndex, t.frozen.course, t.frozen.allowance, t.frozen.maxHcp, calcOf(t.frozen.calc)); t.frozen.players[e.pid] = { hcpIndex: e.hcpIndex, ...h, flight: flightFor(t.frozen.flights, h.playingHcp) }; }
     if (!e.wait) await this.addPlayer(t, e);
     this.audit(o.actor, t.frozen ? "late-entry" : "registered", { pid: e.pid, name, kind: o.kind, wait: e.wait, hcpIndex: e.hcpIndex, hcpSource: e.hcpSource });
     return { ok: true, entry: e, replay: false };
@@ -424,7 +429,7 @@ export class TourEngine {
     const method = courseHandicapWHS(0, c.course).method === "index" ? "index" : "whs";
     t.frozen = {
       at: Date.now(), by: actor, course: c.course ? JSON.parse(JSON.stringify(c.course)) : null, format: c.format, allowance: c.allowance, maxHcp: c.maxHcp,
-      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method, players,
+      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method, players, calc: HCP_CALC, // TOUR7
       rounds: c.rounds, cut: c.cut ? { ...c.cut } : null, laterCourses: c.laterRounds.map((r) => (r.course ? JSON.parse(JSON.stringify(r.course)) : null)),
     };
   }
@@ -456,7 +461,8 @@ export class TourEngine {
     }
     return { parent: t.code, n: r.n, rounds: t.rounds.length, name: t.cfg.name, status: status || r.status, tourStatus: t.status,
       holes: roundHoleNums(r, t), course: toStateCourse(r.course), courseName: r.course?.name || "", teeName: r.course?.teeName || null,
-      format: t.frozen?.format || t.cfg.format, checkin: t.cfg.checkin, entries, players, owners, teeTimes: r.teeTimes || {}, groupStarts: (r as any).starts || {} };
+      format: t.frozen?.format || t.cfg.format, checkin: t.cfg.checkin, entries, players, owners, teeTimes: r.teeTimes || {}, groupStarts: (r as any).starts || {},
+      priv: privOfTour(t) };   // TOUR7 — the later round's sockets apply the same name policy (worker/tourLive.ts)
   }
   // Stage a new version of round r's projection (intent). Not durable until save()/persistProjs().
   async stage(t: Tour, r: TourRound, status?: RoundStatus, reopen = false): Promise<ProjRecord> {
@@ -843,6 +849,7 @@ export async function applyChildProjectionLocked(gr: GR, seq: number, p: any, re
     const out = await commitChildProjection(gr, rec);
     if (!out) return { ok: false, error: "not-a-child" };
     if (out.crashed) return { ok: false, error: "injected-crash" };
+    await (gr as any).tour7?.changed?.().catch?.(() => {}); // TOUR7 — a new name policy reaches this round's sockets
     gr.broadcast({ type: "state", state: out.state });
     return { ok: true, seq: v, scores: out.state?.scores || {} };
   };
@@ -1160,6 +1167,10 @@ export async function handleTour(gr: GR, seg: string, request: Request): Promise
 
   // Live staff authorization at THIS boundary. Runs BEFORE the write lock (it awaits another object).
   const requireStaff = async (action: OrgAction): Promise<Response | null> => {
+    // COURSE-COMP — a golfer-organized (private) tournament: its organizer is the creating account, never a club's
+    // staff (whatever course it is played on). The same engine runs it; only this gate differs.
+    const own = ownerOf("tournament", state);
+    if (own.kind === "golfer") return golferOrganizer(own, await organizerKey(String(b?.actorId || ""))) ? null : J({ ok: false, error: "not-organizer" }, 403);
     if (!selfOrgId || String(b?.orgId || "") !== selfOrgId) return J({ ok: false, error: "ownership" }, 403);
     const actorId = String(b?.actorId || ""); if (!actorId) return J({ ok: false, error: "no-actor" }, 401);
     if (!gr.env.ORG) return J({ ok: false, error: "org-unavailable" }, 503);
@@ -1505,7 +1516,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
     nx.course = course ? JSON.parse(JSON.stringify(course)) : null;
     applyRoundStarts(t, nx, ng, first);
     nx.hcp = {};
-    for (const e of eligible) { const idx = t.frozen?.players[e.pid]?.hcpIndex ?? e.hcpIndex; nx.hcp[e.pid] = playingHandicap(idx, nx.course, t.frozen!.allowance, t.frozen!.maxHcp); }
+    for (const e of eligible) { const idx = t.frozen?.players[e.pid]?.hcpIndex ?? e.hcpIndex; nx.hcp[e.pid] = playingHandicap(idx, nx.course, t.frozen!.allowance, t.frozen!.maxHcp, calcOf(t.frozen!.calc)); } // TOUR7: the event's locked calculation version
     // Create (idempotently) the child round object; refuse a code already used by something else.
     const stub = eng.childStub(nx);
     const existing: any = await stub.fetch("https://do/").then((x: Response) => (x.ok ? x.json() : null)).catch(() => null);
@@ -1699,12 +1710,12 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       if (!reason) return needReason();
       const from = t.frozen!.players[e.pid];
       if (r.n === 1) {
-        const h = playingHandicap(idx, t.frozen!.course, t.frozen!.allowance, t.frozen!.maxHcp);
+        const h = playingHandicap(idx, t.frozen!.course, t.frozen!.allowance, t.frozen!.maxHcp, calcOf(t.frozen!.calc));
         t.frozen!.players[e.pid] = { hcpIndex: idx, ...h, flight: from?.flight ?? flightFor(t.frozen!.flights, h.playingHcp) };
       } else {
         // later round: the round's own playing handicap changes; the flight (set at the start) does not.
         if (t.frozen!.players[e.pid]) t.frozen!.players[e.pid].hcpIndex = idx;
-        if (r.hcp) r.hcp[e.pid] = playingHandicap(idx, r.course, t.frozen!.allowance, t.frozen!.maxHcp);
+        if (r.hcp) r.hcp[e.pid] = playingHandicap(idx, r.course, t.frozen!.allowance, t.frozen!.maxHcp, calcOf(t.frozen!.calc));
       }
       eng.audit(actor, "handicap-adjusted", { pid: e.pid, name: e.name, from, to: idx, round: r.n, reason });
     } else eng.audit(actor, "handicap", { pid: e.pid, name: e.name, from: e.hcpIndex, to: idx });

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { Trophy, Radio, ShieldCheck, Check, Medal } from "lucide-react";
 import { Seg } from "./TourPrimitives";
+import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
 
 export interface PublicPayload {
   name: string; status: string; official: boolean; updated: number; course: string; format: "stroke" | "match" | "team";
@@ -16,7 +17,7 @@ export interface PublicPayload {
   bracket?: { names: string[]; champion: string | null; matches: { a: string | null; b: string | null; winner: "a" | "b" | null; leader: "a" | "b" | null; bye: boolean; label: string }[][] } | null;
 }
 
-export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boolean; max?: number }) {
+export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv?: boolean; max?: number; conn?: LiveStatus }) { // SPECT: conn = live socket state, shown inside the Live pill
   const boards = d.format === "team" ? (d.team?.boards || []).map((b) => ({ ...b, flight: null as string | null })) : (d.boards || []);
   const keys = boards.map((b, i) => ({ id: String(i), label: `${b.competition === "net" ? "Net" : "Gross"}${b.flight ? ` · ${b.flight}` : ""}` }));
   const [k, setK] = useState("0");
@@ -28,7 +29,7 @@ export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boo
     <section className={"t5-pub" + (tv ? " tv" : "")} aria-label={`${d.name} leaderboard`}>
       <header className="t5-pub-h">
         <div><h2>{d.name}</h2><p>{[d.course, d.round.of > 1 ? `Round ${d.round.n} of ${d.round.of}` : null, d.format === "match" ? "Match play" : d.format === "team" ? d.team?.label : null].filter(Boolean).join(" · ")}</p></div>
-        <span className={"t5-pub-st" + (d.official ? " off" : live ? " live" : "")}>{d.official ? <><ShieldCheck size={15} /> Official</> : live ? <><Radio size={15} /> {d.status === "suspended" ? "Suspended" : "Live"}</> : "Not started"}</span>
+        <span className={"t5-pub-st" + (d.official ? " off" : live ? " live" : "")}>{d.official ? <><ShieldCheck size={15} /> Official</> : live ? <><Radio size={15} /> {d.status === "suspended" ? "Suspended" : "Live"}{conn && <LiveDot status={conn} inline />}</> : "Not started"}</span>
       </header>
       {d.format === "match" ? <PublicBracket d={d} tv={tv} /> : !b ? <p className="tn-empty">No scores yet.</p> : (
         <>

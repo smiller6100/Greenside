@@ -29,7 +29,7 @@ export function useTourMatchHead(code: string, state: any, me: string | null | u
   if (!ctx || !state?.course) return null;
   const holes: { num: number; par: number; si: number }[] = state.course;
   const used = ctx.live.count ? holes.slice(0, ctx.live.count) : holes;
-  const st = liveMatch({ course: { holeNums: used.map((h) => h.num), pars: used.map((h) => h.par), si: used.map((h) => h.si) }, sides: ctx.live.sides, scores: state.scores || {}, courseHcp: ctx.live.ch, allowance: ctx.rule.allowance, method: ctx.rule.method });
+  const st = liveMatch({ course: { holeNums: used.map((h) => h.num), pars: used.map((h) => h.par), si: used.map((h) => h.si) }, sides: ctx.live.sides, scores: state.scores || {}, courseHcp: ctx.live.ch, allowance: ctx.rule.allowance, method: ctx.rule.method, kind: ctx.rule.kind, calc: (ctx.live as any).calc }); // TOUR7: versioned, foursomes
   const h = matchHeadline(st, ctx.live.mySide, ctx.live.decided && (ctx.live.decided.label === "Conceded" || /Committee|Won at/.test(ctx.live.decided.label)) ? ctx.live.decided : null);
-  return { label: ctx.rule.kind === "fourball" ? "Pairs match" : "Match", value: h.value, detail: h.detail, tone: h.tone };
+  return { label: ctx.rule.kind === "fourball" || ctx.rule.kind === "foursomes" ? "Pairs match" : "Match", value: h.value, detail: h.detail, tone: h.tone };
 }

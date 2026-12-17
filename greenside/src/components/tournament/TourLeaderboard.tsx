@@ -26,7 +26,7 @@ function BoardState({ v }: { v: TourView }) {
     <div className={"tn-board-state " + (official ? "official" : "prov")}>
       {official
         ? <><ShieldCheck size={16} /><span><b>Official results</b>{official.version > 1 ? ` · corrected (v${official.version})` : ""} · {fmtWhen(official.at)}{official.rule ? <><br /><small className="tn-rule">{official.rule}</small></> : null}</span></>
-        : <><Activity size={16} /><span><b>{v.multi && r ? `Round ${r.n} of ${v.rounds.length} · ` : ""}Live · provisional</b> — becomes official when the committee finalizes</span>{r && (r.status === "live" || r.status === "suspended") ? <LiveStatus phase="live" label={r.status === "suspended" ? "Suspended" : "Live"} /> : null}</>}
+        : <><Activity size={16} /><span><b>{v.multi && r ? `Round ${r.n} of ${v.rounds.length} · ` : ""}Unofficial</b> — provisional until the committee finalizes</span>{r && r.status === "suspended" ? <LiveStatus phase="live" label="Suspended" /> : null}</>}{/* SPECT — the hero chip carries "live"; this band says what the numbers are */}
     </div>
   );
 }

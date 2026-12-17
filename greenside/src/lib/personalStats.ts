@@ -12,15 +12,22 @@
 //     unknown — fir=false with no fwMiss). A missing fir is NOT RECORDED and never enters a denominator.
 //   - `unrecorded` counts par 4/5 holes that were SCORED but have no fairway result, so the screen can say
 //     how much is missing instead of silently treating it as a miss.
+//   - STATS-CI — ONE denominator for every fairway percentage: `opps` (scored par 4/5 holes with a valid recorded
+//     result). Hit + missed left + missed right + missed (side unknown) = opps, so the four percentages add to 100.
+//     The most-common-miss line uses its own, stated denominator: misses WITH a recorded side (left + right), and is
+//     shown only from MISS_SIDE_MIN of them.
 import { fairwayOf } from "./fairway";
 import { validHoleStat } from "./statValidity";
 import { sourceOf, playedAtOf, type RoundRecord, type Source } from "./history";
 
-export type FairwayTally = { hit: number; left: number; right: number; miss: number; opps: number; unrecorded: number; par3: number };
-export const emptyFairway = (): FairwayTally => ({ hit: 0, left: 0, right: 0, miss: 0, opps: 0, unrecorded: 0, par3: 0 });
+// STATS-CI — `invalid` counts par 4/5 fairway entries that cannot be trusted and are left out of every figure:
+// a result on a hole with no recorded score (nothing to attach the tee shot to), an unrecognised stored value, or a
+// hole whose statistics are unresolved (putts > strokes, lib/statValidity). It is reported, never silently dropped.
+export type FairwayTally = { hit: number; left: number; right: number; miss: number; opps: number; unrecorded: number; par3: number; invalid: number };
+export const emptyFairway = (): FairwayTally => ({ hit: 0, left: 0, right: 0, miss: 0, opps: 0, unrecorded: 0, par3: 0, invalid: 0 });
 export const addFairway = (a: FairwayTally, b: FairwayTally): FairwayTally => ({
   hit: a.hit + b.hit, left: a.left + b.left, right: a.right + b.right, miss: a.miss + b.miss,
-  opps: a.opps + b.opps, unrecorded: a.unrecorded + b.unrecorded, par3: a.par3 + b.par3,
+  opps: a.opps + b.opps, unrecorded: a.unrecorded + b.unrecorded, par3: a.par3 + b.par3, invalid: (a.invalid || 0) + (b.invalid || 0),
 });
 
 // One round's fairway tally for its participant. `course` = [{num, par}], scores/stats keyed by hole num.
@@ -31,11 +38,14 @@ export function fairwayTally(course: any[], scores: Record<string, any>, stats: 
     const scored = scores && scores[h.num] != null && scores[h.num] !== "";
     if (par === 3) { if (scored) t.par3++; continue; }
     if (!(par >= 4)) continue;                       // unknown par: not a fairway opportunity
+    const raw = stats ? stats[h.num] : null;
+    const entered = !!raw && raw.fir !== undefined && raw.fir !== null;   // something was stored as a fairway result
     // WS-SV — an unresolved hole (putts > strokes) has no trustworthy fairway result either: not counted.
-    const vs = validHoleStat(scores ? scores[h.num] : null, stats ? stats[h.num] : null);
-    if (vs.excluded) continue;
+    const vs = validHoleStat(scores ? scores[h.num] : null, raw);
+    if (vs.excluded) { if (entered) t.invalid++; continue; }
     const v = fairwayOf(vs.cell);
-    if (v === null) { if (scored) t.unrecorded++; continue; }
+    if (v === null) { if (entered) t.invalid++; else if (scored) t.unrecorded++; continue; }   // STATS-CI: unknown value = invalid
+    if (!scored) { t.invalid++; continue; }                                // STATS-CI: a result on an unscored hole
     t.opps++;
     if (v === "hit") t.hit++; else if (v === "left") t.left++; else if (v === "right") t.right++; else t.miss++;
   }
@@ -104,3 +114,40 @@ export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: string[] 
 }
 
 export const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 100) : null);
+
+// ---- STATS-CI: the fairway summary the Stats screen renders (pure, unit-tested) -------------------------
+export const SMALL_SAMPLE = 20;     // fewer fairway results than this: percentages carry a small-sample note
+export const MISS_SIDE_MIN = 5;     // misses with a recorded side needed before a "most common miss" is named
+export type FairwayKey = "left" | "hit" | "right" | "miss";
+export type MissTendency =
+  | { kind: "side"; side: "left" | "right"; n: number; of: number; pct: number; unknown: number }
+  | { kind: "even"; each: number; unknown: number }
+  | { kind: "need"; have: number; need: number }
+  | { kind: "none" };
+export type FairwaySummary = {
+  opps: number; hitPct: number | null;
+  rows: { k: FairwayKey; label: string; n: number; pct: number | null }[];   // spatial order: left, hit, right; then side unknown
+  misses: number; sideKnown: number; tendency: MissTendency; small: boolean;
+  excluded: { unrecorded: number; invalid: number; par3: number };
+};
+export function fairwaySummary(fw: FairwayTally): FairwaySummary {
+  const misses = fw.left + fw.right + fw.miss, sideKnown = fw.left + fw.right;
+  let tendency: MissTendency = { kind: "none" };
+  if (misses > 0) {
+    if (sideKnown < MISS_SIDE_MIN) tendency = { kind: "need", have: sideKnown, need: MISS_SIDE_MIN };
+    else if (fw.left === fw.right) tendency = { kind: "even", each: fw.left, unknown: fw.miss };
+    else { const side = fw.left > fw.right ? "left" : "right"; const n = Math.max(fw.left, fw.right);
+      tendency = { kind: "side", side, n, of: sideKnown, pct: pct(n, sideKnown) as number, unknown: fw.miss }; }
+  }
+  return {
+    opps: fw.opps, hitPct: pct(fw.hit, fw.opps),
+    rows: [
+      { k: "left", label: "Missed left", n: fw.left, pct: pct(fw.left, fw.opps) },
+      { k: "hit", label: "Hit", n: fw.hit, pct: pct(fw.hit, fw.opps) },
+      { k: "right", label: "Missed right", n: fw.right, pct: pct(fw.right, fw.opps) },
+      { k: "miss", label: "Missed, side unknown", n: fw.miss, pct: pct(fw.miss, fw.opps) },
+    ],
+    misses, sideKnown, tendency, small: fw.opps > 0 && fw.opps < SMALL_SAMPLE,
+    excluded: { unrecorded: fw.unrecorded, invalid: fw.invalid || 0, par3: fw.par3 },
+  };
+}

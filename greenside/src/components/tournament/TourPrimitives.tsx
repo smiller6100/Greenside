@@ -4,15 +4,17 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X, Radio, PauseCircle, CheckCircle2, CircleSlash, FileEdit, CalendarClock, ClipboardList } from "lucide-react";
 import { STATUS_LABEL, type TourStatus } from "../../lib/tournament";
+import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
 
 const STATUS_ICON: Record<TourStatus, ReactNode> = {
   draft: <FileEdit size={13} />, published: <CalendarClock size={13} />, registration: <ClipboardList size={13} />,
   in_progress: <Radio size={13} />, resumed: <Radio size={13} />, suspended: <PauseCircle size={13} />,
   cancelled: <CircleSlash size={13} />, finalized: <CheckCircle2 size={13} />, corrected: <CheckCircle2 size={13} />,
 };
-export function StatusChip({ status }: { status: TourStatus }) {
+// SPECT — `conn`: the live board's connection state, folded into the same chip (one live indicator).
+export function StatusChip({ status, conn }: { status: TourStatus; conn?: LiveStatus }) {
   const tone = status === "in_progress" || status === "resumed" ? "live" : status === "suspended" ? "warn" : status === "finalized" || status === "corrected" ? "final" : status === "cancelled" ? "off" : "pre";
-  return <span className={"tn-chip tn-chip-" + tone}>{STATUS_ICON[status]}{STATUS_LABEL[status]}</span>;
+  return <span className={"tn-chip tn-chip-" + tone}>{STATUS_ICON[status]}{STATUS_LABEL[status]}{conn && <LiveDot status={conn} inline />}</span>;
 }
 
 // Segmented single choice (radiogroup), keyboard accessible.

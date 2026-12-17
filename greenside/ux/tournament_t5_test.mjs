@@ -206,7 +206,7 @@ try {
     ok(S.errs.length === 0, "bracket pages: no errors " + S.errs.join(" | "));
     // 1d. Course management lists the club's tournaments
     await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" });
-    await pg.getByRole("button", { name: "Outings" }).first().click();
+    await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings
     await pg.waitForSelector(".t5-orgtour");
     await pg.waitForFunction(() => document.querySelectorAll(".t5-orgtour-row").length >= 4, null, { timeout: 9000 }).catch(() => {});
     ok(await pg.locator(".t5-orgtour-row").count() >= 4, "Course management lists the club's tournaments");
@@ -309,7 +309,7 @@ try {
     await shot(pg, `t5_bracket_organizer_${sfx}`);
     await pg.locator(".t5-bm").filter({ has: pg.getByRole("button", { name: /Record result|Change/ }) }).first().getByRole("button").click().catch(() => {});
     if (await pg.locator(".tn-sheet").count()) { await settle(pg, 300); await shot(pg, `t5_decide_sheet_${sfx}`, false); await pg.keyboard.press("Escape"); }
-    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.getByRole("button", { name: "Outings" }).first().click(); await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500);
+    await pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await pg.locator("button:visible", { hasText: /^\s*(Tournaments|Compete)/ }).first().click(); // COURSE-COMP: Tournaments is its own CM section (O5), no longer under Outings await pg.waitForSelector(".t5-orgtour-flags"); await settle(pg, 500);
     await pg.locator(".t5-orgtour").scrollIntoViewIfNeeded();
     await checkSurface(pg, ".t5-orgtour", `course management tournaments ${sfx}`);
     await pg.locator(".t5-orgtour").screenshot({ path: join(EVID, `t5_coursemgmt_${sfx}.png`) });

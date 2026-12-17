@@ -122,9 +122,9 @@ const dl = A.frames.filter((f) => f.t === "d");
 ok(dl.length >= 1 && dl[0].f === v0 && dl[0].v === v0 + 1, "A12 a delta from the held version to the next");
 ok(A.raw.filter((s) => s.startsWith("{\"t\":\"d\"")).every((s) => s.length < 20000), "A13 delta frames are small");
 await sleep(600);
-// (the anonymous HTTP cache may hold a view up to 5 s old: read the signed-out projection from the object instead)
+// the signed-out projection straight from the object, plus the fields the route adds (role, COURSE-COMP owner)
 const anonDirect = await (await NS.get(NS.idFromName(CODE)).fetch("https://do/tour/view", { method: "POST", body: JSON.stringify({ accountId: "", staff: false }) })).json();
-anonDirect.role = null; anonDirect.canManage = false; anonDirect.canBoard = false; anonDirect.orgId = org;
+anonDirect.role = null; anonDirect.canManage = false; anonDirect.canBoard = false; anonDirect.orgId = org; anonDirect.owner = { kind: "facility", facilityId: org }; anonDirect.organizer = false;
 ok(jsonEqual(A.data, anonDirect), "A14 after deltas the spectator's board equals the server's projection");
 const leadNow = await J(await get(`/api/tournament/${CODE}`, leads[1]));
 ok(await L.wait((c) => jsonEqual(c.data, strip(leadNow)), 1500), "A15 the entrant's board equals their HTTP view after the change");
@@ -258,6 +258,61 @@ ok(wrong.status === 403, "G8 a wrong key is refused");
 await post(`/api/org/${org}/tournament/${CODE}/share`, OWN, { action: "revoke" });
 const w3 = await get(`/api/tournament/watch/${org}`, null, { "x-watch-key": k3 });
 ok(w3.status === 403, `G9 a revoked link stops working for legacy pollers at once (${w3.status})`);
+
+// ================================================================ P
+// TOUR7 parity: spectator frames carry no more than TOUR7's visitor projection (worker/tourLive.ts) allows —
+// no registration ids, no statistics, no chat, names per the organizer's setting and each golfer's consent — and
+// those settings re-project OPEN sockets. Asserted on the raw wire text of the event socket and the link socket.
+console.log("P privacy parity with TOUR7 (raw frames)");
+const pv = await J(await get(`/api/tournament/${CODE}`, null));
+const PA = await spect(`/api/tournament/${CODE}/live`, ["gs2-spect.1", "t." + pv.live.t]);
+const k4 = (await J(await post(`/api/org/${org}/tournament/${CODE}/share`, OWN, { action: "create" }))).key;
+const PW = await spect(`/api/tournament/watch/${org}/live`, ["gs2-spect.1", "k." + k4]);
+ok(PA.status === 101 && PW.status === 101 && (await PA.wait((c) => !!c.data)) && (await PW.wait((c) => !!c.data)), "P1 event and link spectator sockets open with a snapshot");
+const statOp = { opId: "op_" + rnd(), kind: "stat", key: "putts", player: pids[0], hole: 1, value: 2, scorer: "dev", seq: 1, basis: 0 };
+scorer.send(JSON.stringify({ type: "op", op: statOp })); for (let i = 0; i < 300 && !scorerInbox.has(statOp.opId); i++) await sleep(5);
+scorer.send(JSON.stringify({ type: "chat", text: "parity chat line" }));
+await score(pids[0], 9, 4); await sleep(900);
+const wire = () => PA.raw.join("\n") + "\n" + PW.raw.join("\n");
+const FULL = ["Lead Golfer 1", "Lead Golfer 2", "Player 1-1", "Player 2-3"];
+const fullOn = (txt) => FULL.filter((n) => txt.includes(n));
+ok(!/"gid"\s*:/.test(wire()) && !leads.some((a) => wire().includes(a.id)), "P2 no registration ids or account ids on the spectator wire");
+ok(!wire().includes('"putts"') && !wire().includes('"statBy"') && !/"stats"\s*:\s*\{\s*"/.test(wire()), "P3 no statistics on the spectator wire (putts were just recorded)");
+ok(!wire().includes("parity chat line") && !wire().includes('"chat"'), "P4 no chat on the spectator wire");
+ok(fullOn(wire()).length === 0, `P5 consent default: no full names on either socket [${fullOn(wire())}]`);
+const pa1 = PA.raw.length, pw1 = PW.raw.length;
+ok((await J(await post(`/api/tournament/${CODE}/x/consent`, leads[0], { on: true }))).ok, "P6 a golfer consents to show their name");
+ok((await PA.wait((c) => c.raw.slice(pa1).join("").includes("Lead Golfer 1"), 4000)) && (await PW.wait((c) => c.raw.slice(pw1).join("").includes("Lead Golfer 1"), 4000)), "P7 the open sockets receive that golfer's full name");
+ok(!fullOn(PA.raw.slice(pa1).join("") + PW.raw.slice(pw1).join("")).some((n) => n !== "Lead Golfer 1"), "P8 ...and nobody else's");
+await post(`/api/tournament/${CODE}/x/consent`, leads[0], { on: false }); await sleep(900);
+ok(!JSON.stringify(PA.data).includes("Lead Golfer 1") && !JSON.stringify(PW.data).includes("Lead Golfer 1"), "P9 consent withdrawn: the open boards drop the name again");
+const pa2 = PA.raw.length;
+ok((await J(await post(`/api/org/${org}/tournament/${CODE}/share`, OWN, { action: "settings", names: "full" }))).ok !== false, "P10 organizer chooses full names");
+ok(await PA.wait((c) => FULL.every((n) => JSON.stringify(c.data).includes(n)), 4000) && await PW.wait((c) => FULL.every((n) => JSON.stringify(c.data).includes(n)), 4000), "P11 open sockets show everyone's name");
+ok(!PA.raw.slice(pa2).join("").includes('"putts"') && !PA.raw.slice(pa2).join("").includes('"gid"'), "P12 ...still no statistics or registration ids");
+await post(`/api/org/${org}/tournament/${CODE}/share`, OWN, { action: "settings", names: "consent" }); await sleep(900);
+ok(fullOn(JSON.stringify(PA.data) + JSON.stringify(PW.data)).length === 0, "P13 back to consent: the open boards are masked again");
+for (const c of [PA, PW]) try { c.ws?.close(); } catch { /* */ }
+
+// ================================================================ Q
+// COURSE-COMP private tournament: the organizer is a golfer (hashed key, no club). The organizer's socket gets the
+// organizer view (Manage, owner golfer, no club); anyone else's socket gets the public one, with no account id.
+console.log("Q COURSE-COMP private tournament");
+const PG = await acct("Private Organizer");
+const pt = await J(await post("/api/tournaments/private", PG, { cfg: { name: "Buddies Spect", startsAt: Date.now() + 86400000, course: COURSE, checkin: "off" } }));
+ok(pt.ok && pt.code, `Q1 a golfer creates a private tournament (${pt.error || "ok"})`);
+const org1 = await J(await post(`/api/tournament/${pt.code}/organize`, PG, { action: "publish" }));
+const ptv = await J(await get(`/api/tournament/${pt.code}`, PG)), ptA = await J(await get(`/api/tournament/${pt.code}`, null));
+ok(org1.ok && ptv.live && ptA.live && ptv.organizer === true, "Q2 published; organizer and visitor views carry tickets");
+const QO = await spect(`/api/tournament/${pt.code}/live`, ["gs2-spect.1", "t." + ptv.live.t]);
+const QV = await spect(`/api/tournament/${pt.code}/live`, ["gs2-spect.1", "t." + ptA.live.t]);
+ok((await QO.wait((c) => !!c.data)) && (await QV.wait((c) => !!c.data)), "Q3 both sockets open with a snapshot");
+ok(QO.data?.organizer === true && QO.data?.canManage === true && QO.data?.owner?.kind === "golfer" && QO.data?.orgId === null, "Q4 organizer socket: Manage, golfer owner, no club (same as the HTTP view)");
+ok(QV.data?.organizer === false && !QV.data?.canManage && !QV.raw.join("").includes(PG.id), "Q5 visitor socket: no Manage and no organizer account id on the wire");
+const qv0 = QV.raw.length;
+await J(await post(`/api/tournament/${pt.code}/register`, leads[1], { name: "Lead Golfer 2", hcpIndex: 11 }));
+ok(await QV.wait((c) => c.raw.length > qv0, 4000), "Q6 an entry to the private event reaches the open visitor board");
+for (const c of [QO, QV]) try { c.ws?.close(); } catch { /* */ }
 
 for (const c of [A, S, L, P, F]) try { c.ws?.close(); } catch { /* */ }
 try { scorer.close(); } catch { /* */ }

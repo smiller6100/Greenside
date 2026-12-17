@@ -155,7 +155,10 @@ await sleep(900);
   ok(/Won 4&3/.test(sTxt) && /15 of 18 holes — closed out early/.test(sTxt) && /Holes you scored/.test(sTxt) && /26/.test(sTxt) && /40% \(2\/5\)/.test(sTxt), `sheet: Won 4&3, 15 of 18 holes closed out early, 15 holes / 26 putts / fairways 40% (2/5) (${sTxt})`);
   await pg.waitForTimeout(400);
   ok(/Stats and History/.test((await sheet.textContent()) || ""), "sheet: says it goes into personal Stats and History (feature on)");
-  await contrast(pg, [".mcomp-h", ".mcomp-sub", ".mcomp-stats span", ".mcomp-note"], "match complete signature 390");
+  // STATS-CI — the sheet names the fairway miss sides under the fairway figure (own ball, scored holes only).
+  ok(((await pg.locator('[data-testid="mcomp-fw-line"]').textContent().catch(() => "")) || "").trim() === "Missed left 1 · right 1 · side unknown 1", "STATS-CI sheet: fairway miss sides — left 1 · right 1 · side unknown 1");
+  if (process.env.STATSCI_SHOTS) await sheet.screenshot({ path: `${process.env.STATSCI_SHOTS}/cup_match_complete_390_signature.png` }).catch(() => {});
+  await contrast(pg, [".mcomp-h", ".mcomp-sub", ".mcomp-stats span", ".mcomp-note", ".mcomp-fw"], "match complete signature 390");
   await shot(pg, "match_complete_390_signature");
   await pg.locator(".mcomp-acts .ghostbtn").click(); await pg.waitForTimeout(400);
   ok(await sheet.count() === 0 && await pg.locator('[role="tab"][aria-selected="true"]', { hasText: "Scorecard" }).count() === 1, "sheet: 'Match scorecard' closes it and opens the scorecard tab");
@@ -167,6 +170,19 @@ await sleep(900);
   await pg.locator(".cuph-sc", { hasText: "Foursomes" }).click().catch(() => {}); await pg.waitForTimeout(250);
   await pg.locator(`[data-testid="cupmatch-${MO}"]`).first().click({ timeout: 5000 }).catch(() => {}); await pg.waitForTimeout(800);
   ok(await pg.locator('[data-testid="match-complete"]').count() === 0, "an already-final match (foursomes) opens straight to the match — no sheet over it");
+  await ctx.close();
+}
+// ===== STATS-CI: the Cup hub "You" panel shows fairway miss direction (own-ball matches only) =====
+for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [1280, 860, "daylight"]]) {
+  const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
+  await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
+  await pg.locator(".cupcel-x").click().catch(() => {}); await pg.locator(".mcomp-x").click().catch(() => {}); await pg.waitForTimeout(200);
+  await pg.locator(".cuph-tabs button", { hasText: "You" }).click().catch(() => {}); await pg.waitForTimeout(300);
+  const fl = ((await pg.locator('[data-testid="cup-fw-line"]').textContent().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+  ok(/^Fairways 2 of 5 \(40%\) · Missed left 1 · right 1 · side unknown 1 · own ball, par 4s & 5s$/.test(fl), `STATS-CI ${w} ${mode}: You panel fairway line with miss sides (foursomes' team ball not counted) (${fl})`);
+  await contrast(pg, [".cuph-fw", ".cuph-fw span"], `STATS-CI You panel ${mode} ${w}`);
+  ok(await noHScroll(pg), `STATS-CI ${w} ${mode}: You panel — no horizontal overflow`);
+  if (process.env.STATSCI_SHOTS) await pg.screenshot({ path: `${process.env.STATSCI_SHOTS}/cup_you_${w}_${mode}.png`, fullPage: w === 390 }).catch(() => {});
   await ctx.close();
 }
 st = await cupState(C);
@@ -222,7 +238,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
   const c = async (k) => Number(((await pg.locator(`.st-fw-row.fwr-${k} .st-fw-c`).first().textContent().catch(() => "")) || "NaN").trim());
   ok(await c("hit") === 2 && await c("left") === 1 && await c("right") === 1 && await c("miss") === 1, `${w} ${mode}: Off the tee — hit 2 / left 1 / right 1 / side unknown 1 (singles only)`);
   const n = ((await pg.locator(".st-fw-n").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
-  ok(/n=5 par 4\/5 holes/.test(n) && /1 round/.test(n), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n})`);
+  ok(/Based on 5 tee shots on par 4s and 5s/.test(n) && /1 round/.test(n), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n})`);
   const tiles = ((await pg.locator(".st-tiles").textContent()) || "").replace(/\s+/g, " ");
   ok(/^1\s*rounds/.test(tiles.trim()) && /31\s*putts \/ round/.test(tiles), `${w} ${mode}: tiles — 1 round, 31 putts / round (26 putts over 15 holes) (${tiles})`);
   const opts = await pg.locator("select option").allTextContents();

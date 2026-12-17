@@ -13,6 +13,7 @@ import { can } from "./org";
 import { sha256Hex } from "./registration";
 import { seriesStandingsFor } from "./tourSeries";
 import { initialsOf } from "../src/lib/tourT6.ts";
+import { projectState } from "./tourLive.ts"; // TOUR7
 
 type Auth = (env: Env, request: Request) => Promise<{ id: string } | null>;
 const NS = { "cache-control": "no-store" } as const;
@@ -34,9 +35,14 @@ export async function tourRoundGet(request: Request, env: Env, code: string, acc
   const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(parent)).fetch("https://do/tour/x/round-names", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   const d: any = r && r.ok ? await r.json().catch(() => null) : null;
   // fail closed: if the policy can't be read, nobody gets full names from this read
+  if (d && d.ok && d.staff) return Response.json(st, { headers: NS });
   const names: Record<string, string> | null = d && d.ok ? (d.full ? null : d.names || {}) : {};
-  if (names) for (const p of st.players || []) p.name = names[p.id] ?? initialsOf(p.name);
-  return Response.json(st, { headers: NS });
+  // TOUR7 — the same projection as the round socket (worker/tourLive.ts): statistics for the entrant's own group
+  // only, no chat for visitors, no registration ids.
+  const me = d && d.ok && typeof d.me === "string" ? d.me : null;
+  const myG = me ? (st.players || []).find((p: any) => p.id === me)?.group : null;
+  const mates = new Set<string>(me ? (st.players || []).filter((p: any) => p.id === me || (myG != null && String(p.group ?? "") === String(myG))).map((p: any) => String(p.id)) : []);
+  return Response.json(projectState(st, { name: (pid, full) => (names ? names[pid] ?? initialsOf(full) : full), stat: (pid) => mates.has(pid), chat: !!me }), { headers: NS });
 }
 
 // ---- series standings privacy

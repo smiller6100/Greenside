@@ -1,0 +1,131 @@
+name: Regression (no deploy)
+
+# STATS-CI — full regression on every push to a claude/** review branch, and on demand.
+# This workflow NEVER deploys: it has no Cloudflare secret, no wrangler step, and read-only repository permissions.
+# The only deploy path remains deploy.yml on stage-a-live-course (owner-authorized pushes only).
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+    inputs:
+      runner_selftest:
+        description: "Also run the CI self-test job (proves a timeout and a failing suite turn the runner red on this runner)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+
+      # Every tool the suites use is pinned in package.json + package-lock.json (tsx, esbuild, qrcode, jsqr, pngjs,
+      # playwright, axe-core, miniflare via wrangler), so `npm ci` is the whole toolchain: nothing is fetched by npx.
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      - name: Check for unresolved merge markers
+        run: bash scripts/check_merge_markers.sh
+
+      # Full suite. RUNNER_LOG writes the exact log (commit SHA, every suite with its counts, totals, exit code).
+      # The step's status is the runner's own exit status (tee does not mask it).
+      - name: Full regression suite (run_all_tests.sh)
+        run: bash run_all_tests.sh
+        timeout-minutes: 50
+        env:
+          RUN_TIMEOUT: "900"
+          RUNNER_LOG: ${{ github.workspace }}/greenside/ci-logs/full_suite_run.txt
+
+      - name: Install Chromium for the accessibility audit
+        if: ${{ !cancelled() }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Build SPA + worker bundle (for the a11y audit only; nothing is deployed)
+        if: ${{ !cancelled() }}
+        run: |
+          npx vite build
+          npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
+
+      - name: Accessibility audit (axe, three appearances)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          node a2f_a11y.mjs 2>&1 | tee ci-logs/a11y_run.txt
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-logs-${{ github.sha }}
+          path: greenside/ci-logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Dispatch-only: proves on the real Actions runner that a suite which hangs past RUN_TIMEOUT, and a suite that
+  # exits non-zero, each make run_all_tests.sh exit 1 (and that the log still records them). Runs the runner's
+  # sandboxed self-test, then a deliberately failing sandbox run whose non-zero exit is the expected outcome.
+  runner-selftest:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.runner_selftest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: greenside
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: greenside/package-lock.json
+      - run: npm ci
+      - name: Runner self-test (timeouts, crashes, failing suites, merge markers, RUNNER_LOG)
+        run: node worker/runner_selftest.mjs
+      - name: Expected-red sandbox run (hang + failing suite must give exit 1)
+        run: |
+          set -u
+          SB=$(mktemp -d)
+          cp run_all_tests.sh "$SB/"; mkdir -p "$SB/scripts" "$SB/worker"; cp scripts/check_merge_markers.sh "$SB/scripts/"
+          ln -s "$PWD/node_modules" "$SB/node_modules"
+          echo "console.log('good: 1 passed, 0 failed');" > "$SB/worker/good.mjs"
+          echo "console.log('hang: 1 passed, 0 failed'); setInterval(() => {}, 1000);" > "$SB/worker/hang.mjs"
+          echo "console.log('bad: 1 passed, 1 failed'); process.exit(1);" > "$SB/worker/bad.mjs"
+          python3 - "$SB/run_all_tests.sh" <<'PY'
+          import re, sys
+          p = sys.argv[1]; s = open(p).read()
+          s = re.sub(r"# RUNNER:BUNDLES-BEGIN.*?# RUNNER:BUNDLES-END", "# RUNNER:BUNDLES-BEGIN\n# RUNNER:BUNDLES-END", s, flags=re.S)
+          s = re.sub(r"# RUNNER:SUITES-BEGIN.*?# RUNNER:SUITES-END",
+                     '# RUNNER:SUITES-BEGIN\nrun "good" "node" worker/good.mjs\nrun "hang" "node" worker/hang.mjs\nrun "bad" "node" worker/bad.mjs\n# RUNNER:SUITES-END', s, flags=re.S)
+          open(p, "w").write(s)
+          PY
+          (cd "$SB" && git init -q && git add -A)
+          set +e
+          (cd "$SB" && RUN_TIMEOUT=5 RUNNER_LOG="$SB/log.txt" bash run_all_tests.sh); rc=$?
+          set -e
+          cat "$SB/log.txt"
+          test "$rc" -eq 1 || { echo "expected exit 1, got $rc"; exit 1; }
+          grep -q "FAIL hang .*TIMEOUT after 5s" "$SB/log.txt"
+          grep -q "FAIL bad .*1 failed" "$SB/log.txt"
+          grep -q "# runner exit code: 1" "$SB/log.txt"
+          echo "CI self-check: timeout and failing suite both turned the runner red (exit $rc)"

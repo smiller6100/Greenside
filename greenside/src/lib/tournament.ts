@@ -11,6 +11,7 @@ import { strokesOn, fmtToPar } from "./golf";
 import { cleanT3, DEFAULT_START, DEFAULT_ELIGIBILITY, type StartPlan, type Eligibility, type SkinsRule } from "./tourFormats";
 import { cleanMatch, type MatchRule } from "./tourMatch"; // WS-T5 — match play knockout format
 import { cleanTeam, type TeamRule } from "./tourTeams";   // WS-T5 — team stroke-play formats
+import { courseHandicapU, playingFrom, roundWHS, HCP_CALC, type HcpCalc } from "./whs"; // TOUR7 — versioned Playing Handicap
 
 // ---------------------------------------------------------------- lifecycle
 export type TourStatus =
@@ -232,10 +233,21 @@ export function courseHandicapWHS(index: number | null, course: TourCourse | nul
 // Playing handicap = course handicap x allowance %, capped at maxHcp. Plus handicaps stay negative (floor -15).
 // Over nine holes the 18-hole figure is applied against the nine's stroke indexes (about half the strokes) — the
 // same allocation every other GS2 format uses.
-export function playingHandicap(index: number | null, course: TourCourse | null, allowance: number, maxHcp: number): { courseHcp: number; playingHcp: number } {
-  const ch = courseHandicapWHS(index, course).ch;
-  const ph = Math.max(-15, Math.min(maxHcp, Math.round(ch * (allowance / 100))));
-  return { courseHcp: ch, playingHcp: ph === 0 ? 0 : ph }; // never -0
+// TOUR7 — versioned (src/lib/whs.ts). HCP_CALC: the allowance applies to the UNROUNDED Course Handicap and the
+// Playing Handicap is rounded once (Rule 6.2a); `chu` (unrounded, for the holes of the tee: a nine's own value on a
+// nine-hole tee) is returned for match play, which differences unrounded values. On a nine-hole tee the stored
+// figures stay 18-hole equivalents (2 x the nine's value) so strokesOn gives exactly the nine's strokes.
+// HCP_LEGACY (events locked before TOUR7): the old rounded-first arithmetic, unchanged.
+export function playingHandicap(index: number | null, course: TourCourse | null, allowance: number, maxHcp: number, calc: HcpCalc = HCP_CALC): { courseHcp: number; playingHcp: number; chu?: number } {
+  if (calc !== HCP_CALC) {
+    const ch = courseHandicapWHS(index, course).ch;
+    const ph = Math.max(-15, Math.min(maxHcp, Math.round(ch * (allowance / 100))));
+    return { courseHcp: ch, playingHcp: ph === 0 ? 0 : ph }; // never -0
+  }
+  const { chu, method } = courseHandicapU(index, course);
+  const k = method === "whs9" ? 2 : 1;
+  const ph = Math.max(-15, Math.min(maxHcp, k * playingFrom(chu, allowance)));
+  return { courseHcp: k * roundWHS(chu), playingHcp: ph === 0 ? 0 : ph, chu: Math.round(chu * 1e4) / 1e4 };
 }
 // "+2" for a plus handicap, "12" otherwise.
 export const fmtHcp = (n: number | null | undefined) => (n == null ? "—" : n < 0 ? `+${-n}` : String(n));
