@@ -116,7 +116,7 @@ const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SH
 const COMBOS = [[390, 844, "signature"], [390, 844, "daylight"], [320, 568, "signature"], [320, 568, "daylight"]];
 
 // ---------- PREMIUM #10 — resume lands on the golfer's next hole ----------
-for (const [key, want] of [["thru6", "Hole 7"], ["gap7", "Hole 7"], ["all18", "Hole 18"]]) {
+for (const [key, want] of [["thru6", "Hole 7"], ["gap7", "Hole 7"]]) {
   const { ctx, pg, errs } = await open(R[key].code);
   const L = await landing(pg);
   ok(L.tab === "Scorecard", `#10 ${key}: reopening lands on the Scorecard tab (got "${L.tab}")`);
@@ -130,6 +130,9 @@ for (const [key, want] of [["thru6", "Hole 7"], ["gap7", "Hole 7"], ["all18", "H
   ok(L.tab === "Leaderboard", `#10 spectator keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
   o = await open(R.fresh.code); L = await landing(o.pg);
   ok(L.tab === "Leaderboard", `#10 fresh round (no scores yet) keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
+  // P7 (aee419a): a complete card keeps the Leaderboard too: its next action is the results and "Submit to league".
+  o = await open(R.all18.code); L = await landing(o.pg);
+  ok(L.tab === "Leaderboard" && !L.editor, `#10 all18: a complete card keeps the Leaderboard landing (got "${L.tab}")`); await o.ctx.close();
 }
 for (const [w, h, ap] of COMBOS) {
   const { ctx, pg } = await open(R.thru6.code, { width: w, height: h, appearance: ap });
