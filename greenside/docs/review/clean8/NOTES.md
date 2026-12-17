@@ -1,6 +1,6 @@
 # CLEAN8 (Package 8, memo §8 + §11): golfer-side redundancy cleanup
 
-**Status: committed in worktree (SHA in the commit that carries this file; see the final report); not merged/deployed.**
+**Status: committed in worktree `cb4a131` (this status line in the follow-up commit); not merged/deployed.**
 Base: `origin/claude/cool-gates-flb7v7` @ `75da8c4`.
 - No new DO classes, no migrations, no renamed keys, no paid services, no emojis.
 - `CUP_HISTORY` and `STORE_JOURNAL` stay off.
