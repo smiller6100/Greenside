@@ -40,11 +40,11 @@ silently skipped failed esbuild compilations (`>/dev/null 2>&1 && echo ok`), and
 
 ## Evidence
 - The full suite under the new runner reported `4634 passed, 0 failed across suites (117 suites green, 0 suites with issues) in 540s`,
-  then `RESULT: PASS`, exit 0. That is 4453/116 at baseline plus the 181-assertion self-test. Log: `full_suite_run.log`.
+  then `RESULT: PASS`, exit 0. That is 4453/116 at baseline plus the 181-assertion self-test. Log: `full_suite_run.txt`.
   Wall clock was **9 min 0 s** on this shared container, against 8 min 51 s for the old runner on the same base. Slowest suites:
   T3 large field 144 (101 s), stage_a2e e2e (33 s), P4 league integrity (25 s), T5 formats (24 s).
 - Self-test alone: `runner self-test: 181 passed, 0 failed`, in about 8-10 s.
-- Mutation check (`selftest_mutations.log`). Each mutation breaks one guarantee in a copy of the runner, and the self-test must then go red:
+- Mutation check (`selftest_mutations.txt`). Each mutation breaks one guarantee in a copy of the runner, and the self-test must then go red:
   ignore exit code (6 failed), bundle failure not fatal (6), final exit always 0 (9), accept missing summary (3),
   accept zero assertions (4), guard not fatal (1), no stale-bundle deletion (2). Removing only the pre-build delete is masked by the
   delete-on-failure path, so either delete alone keeps stale bundles out.
