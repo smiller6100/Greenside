@@ -8,9 +8,14 @@
 //     generation, and a replayed scoring op from the earlier period, never recreate withdrawn observations
 // Run (from greenside/, after building worker_bundle.mjs): node worker/lgcid_consent_routes_test.mjs
 import mfpkg from "miniflare";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 // [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
-const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+// [INTEL8] staff aliases are HMAC(club key, code); the club key lives in that club's Org DO (worker-internal), so the
+// test reads it there once (loadAL) — it cannot be computed from the code and club id any more.
+const ALK = {};
+const AL = (o, c) => { if (!ALK[o]) throw new Error("alias key not loaded for " + o); return "S" + createHmac("sha256", Buffer.from(ALK[o], "hex")).update(`pace-alias:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase(); };
+const AL_LEGACY = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+const loadAL = async (o) => { const NS = await mf.getDurableObjectNamespace("ORG"); ALK[o] = (await (await NS.get(NS.idFromName(o)).fetch("https://do/alias-key", { method: "POST" })).json()).key; };
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -44,6 +49,7 @@ async function sock(path, ident, add) {
 console.log("LGCID consent withdrawal (re-consent, concurrency, stale devices)");
 const A = await acct("Owner");
 const org = (await J(await post("/api/org/create", A, { name: "Lakeside" }))).orgId;
+await loadAL(org); // [INTEL8]
 const P = await member(org, A, "proshop");
 await post(`/api/org/${org}/pace-settings`, A, { acceptShared: true });
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];

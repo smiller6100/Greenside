@@ -108,7 +108,7 @@ const groupRound = (code, src, g, pids, extra = {}) => round({
   const later = { ...evd, createdAt: NOW + 5 * 60 * MIN, startsAt: null, progress: { "\u2014": progOf(4, NOW + 5 * 60 * MIN) } };
   d = projectionDedup(resolveFacilities([later, cupR]));
   ok(d.rounds.length === 2 && d.info.groups === 0, "same golfers, same course, hours apart: two rounds, not folded");
-  ok(OVERLAP_SLACK_MS === 30 * MIN, "overlap slack is 30 minutes");
+  ok(OVERLAP_SLACK_MS === 10 * MIN, "overlap slack is 10 minutes ([INTEL8]: the INTEL-NAV 30-minute slack let successive groups associate)");
   // (e) partial overlap below half of the smaller group: kept apart, but the shared golfer is counted once.
   const four1 = { ...groupRound("FOURA", "outing", "1", ["w", "x", "y", "z"]), _ids: { w: "a:W", x: "a:X", y: "a:Y", z: "a:Z" } };
   const four2 = { ...groupRound("FOURB", "league", "\u2014", ["q", "r", "s", "t"], { _auth: 1, paceOnly: true }), _ids: { q: "a:W", r: "a:R", s: "a:S", t: "a:T" } };

@@ -79,6 +79,7 @@ export function CmIntelSummary({ intel }: { intel: any }) {
   const bySrc = SRC_ORDER.filter((s) => c.bySource?.[s]?.groups > 0);
   const ev = EV_ORDER.filter((k) => (intel.evidence?.[k] || 0) > 0);
   const folded = Number(intel.dedup?.groups) || 0;
+  const unsure: any[] = Array.isArray(intel.dedup?.possible) ? intel.dedup.possible : []; // [INTEL8]
   return (
     <section className="inav-sum" aria-label="On the course now">
       <div className="inav-sum-k">
@@ -99,6 +100,13 @@ export function CmIntelSummary({ intel }: { intel: any }) {
         </div>
       )}
       {folded > 0 && <p className="inav-note" role="note">{folded === 1 ? "1 group is" : `${folded} groups are`} also scored in another format (for example a Ryder Cup match kept as an everyday round) — counted once.</p>}
+      {/* [INTEL8] unproven associations are shown, never silently merged or silently doubled */}
+      {unsure.length > 0 && (
+        <div className="inav-note inav-unsure" role="note" data-intel8="uncertain">
+          <p>{unsure.length === 1 ? "1 possible duplicate" : `${unsure.length} possible duplicates`}: groups that share a golfer and are out at the same time, but could not be confirmed as one group. Both are shown and counted.</p>
+          <ul>{unsure.slice(0, 4).map((u: any, i: number) => <li key={i}>{SOURCE_LABEL[u.a as PaceSource] || u.a} and {SOURCE_LABEL[u.b as PaceSource] || u.b} <span>· unconfirmed</span></li>)}</ul>
+        </div>
+      )}
     </section>
   );
 }
