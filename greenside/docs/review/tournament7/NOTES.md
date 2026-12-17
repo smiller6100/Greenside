@@ -1,6 +1,6 @@
 # TOUR7 — tournament live-round privacy (P0), WHS allowances, foursomes, integrity journeys
 
-Status: committed in worktree (SHA in the commit that follows this file's first commit; see the end); not merged/deployed.
+Status: committed in worktree d322a16; not merged/deployed.
 Tournaments remain test-environment gated. No new Durable Object classes, no migrations, no new storage keys renamed.
 
 ## What changed (by brief item)
