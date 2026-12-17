@@ -7,7 +7,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
-const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8894, DO = (c) => ({ className: c, useSQLite: true });
+const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.B9_PORT || 8894), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "ux", "b9_shots"); try { mkdirSync(SHOTS, { recursive: true }); } catch {}
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
@@ -79,11 +79,15 @@ await pg.locator(".pf-coderow button", { hasText: /^Remove$/ }).first().click().
 ok(await pg.getByText(/no starting index set/i).first().isVisible().catch(() => false), "confirming Remove clears the starting index back to none");
 await pg.locator(".dash-head .backbtn").first().click(); await pg.waitForTimeout(300);
 
-// ---- Friends is its OWN main-menu destination ----
+// ---- Friends is its OWN destination ----
+// [INTEL-NAV] corrected: the owner's golfer menu is now exactly Everyday golf / Ryder Cup / Tournaments / Leagues /
+// History / Stats / My Bag / Settings, so Friends moved into Settings (the account screen). It still opens its own
+// #/friends route; the old assertion required a Friends row in the main menu, which the new menu spec forbids.
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(800);
 await pg.locator(".gs-topbar-btn").first().click(); await pg.waitForTimeout(300);
-ok(await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().isVisible().catch(() => false), "the main menu has a dedicated Friends destination");
-await pg.locator(".drawer-nav button", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
+await pg.locator(".drawer-nav button", { hasText: "Settings" }).first().click(); await pg.waitForTimeout(700);
+ok(await pg.locator(".pf-link", { hasText: "Friends" }).first().isVisible().catch(() => false), "Settings has a dedicated Friends destination");
+await pg.locator(".pf-link", { hasText: "Friends" }).first().click(); await pg.waitForTimeout(700);
 ok(/#\/friends/.test(pg.url()), `Friends opens its own route (${pg.url().split("#")[1] || ""})`);
 ok(await pg.getByText("Add a friend").first().isVisible().catch(() => false), "the Friends page lets you add a friend");
 ok(await pg.getByText("Your friend code").first().isVisible().catch(() => false), "the Friends page shows your friend code");

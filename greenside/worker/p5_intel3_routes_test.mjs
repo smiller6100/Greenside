@@ -8,6 +8,9 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/p5_intel3_routes_test.mjs
 import mfpkg from "miniflare";
+import { createHash } from "node:crypto";
+// [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
+const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -97,8 +100,8 @@ await sleep(200);
 ok((await J(await post(`/api/org/${org}/ranger`, P, { code: RC, group: "—", action: "contacted" }))).ok, "ranger contacts the shared group");
 ok((await J(await post(`/api/org/${org}/ranger`, P, { code: RC, group: "—", action: "seen", hole: 2 }))).ok, "ranger records a sighting of the shared group");
 b = await board();
-const tvNo = b.tv[`${RC}:—`];
-ok(tvNo >= 101 && b.ranger[`${RC}:—`] && b.seen[`${RC}:—`], `shared group has a tracking number (${tvNo}), a contact mark and a sighting`);
+const tvNo = b.tv[`${AL(org, RC)}:—`];
+ok(tvNo >= 101 && b.ranger[`${AL(org, RC)}:—`] && b.seen[`${AL(org, RC)}:—`], `shared group has a tracking number (${tvNo}), a contact mark and a sighting`);
 const TVK = (await J(await post(`/api/org/${org}/tv-key`, P, {}))).key;
 const tvBefore = await J(await get(`/api/org/${org}/tv`, null, { "x-tv-key": TVK }));
 ok(tvBefore.rows.some((x) => x.no === tvNo), "the shared group is on the public TV before withdrawal");
@@ -106,13 +109,13 @@ r = await J(await post(`/api/round/${RC}/pace-share`, null, { orgId: org, token:
 ok(r.ok && r.shared === false, "host withdraws consent");
 // immediately: board, TV and reports no longer read it
 b = await board();
-ok(!b.rounds.some((x) => x.code === RC), "withdrawal: the round is off the staff board at once");
-ok(!Object.keys(b.ranger || {}).some((k) => k.startsWith(RC + ":")) && !Object.keys(b.seen || {}).some((k) => k.startsWith(RC + ":")), "withdrawal: the club's contact mark and sighting for that round are deleted");
-ok(!Object.keys(b.tv || {}).some((k) => k.startsWith(RC + ":")), "withdrawal: no tracking-number entry links to the round any more");
+ok(!b.rounds.some((x) => x.code === AL(org, RC)), "withdrawal: the round is off the staff board at once");
+ok(!Object.keys(b.ranger || {}).some((k) => k.startsWith(AL(org, RC) + ":")) && !Object.keys(b.seen || {}).some((k) => k.startsWith(AL(org, RC) + ":")), "withdrawal: the club's contact mark and sighting for that round are deleted");
+ok(!Object.keys(b.tv || {}).some((k) => k.startsWith(AL(org, RC) + ":")), "withdrawal: no tracking-number entry links to the round any more");
 const tvAfter = await J(await get(`/api/org/${org}/tv`, null, { "x-tv-key": TVK }));
 ok(tvAfter.ok && !tvAfter.rows.some((x) => x.no === tvNo), "withdrawal: the group is off the public TV at once");
 rp = await J(await get(`/api/org/${org}/reports?days=7`, V));
-ok(!rp.report.events.some((e) => e.code === RC), "withdrawal: the round is out of reports");
+ok(!rp.report.events.some((e) => e.code === AL(org, RC)), "withdrawal: the round is out of reports");
 const ORGNS = await mf.getDurableObjectNamespace("ORG");
 const ostub = ORGNS.get(ORGNS.idFromName(org));
 const audit = (await J(await ostub.fetch("https://do/ranger-audit", { headers: { "x-actor": A.id } }))).audit || [];
@@ -136,7 +139,7 @@ host.ws.send(JSON.stringify({ type: "score", playerId: "pS", hole: 2, strokes: 4
 await sleep(200);
 ok(Object.keys((await J(await GR.get(GR.idFromName(RC)).fetch("https://do/progress"))).groups).length === 1, "new stamps recorded after re-sharing");
 r = await J(await post(`/api/org/${org}/pace-links`, P, { code: RC }));
-ok(r.ok && r.removed?.code === RC, "pro-shop removes the shared round");
+ok(r.ok && r.removed?.code === AL(org, RC), "pro-shop removes the shared round");
 const prog2 = await J(await GR.get(GR.idFromName(RC)).fetch("https://do/progress"));
 ok(Object.keys(prog2.groups).length === 0 && !prog2.attach, "staff removal ends recording: the round's attachment and stamps for this club are deleted");
 host.ws.send(JSON.stringify({ type: "score", playerId: "pS", hole: 3, strokes: 4 }));

@@ -11,11 +11,13 @@ type PickedCourse = { name: string; where: string; lat: number | null; lng: numb
 // Password-gated organizer cockpit. The coordinator creates and runs the outing here — they never
 // play. Attendees join their own foursome by QR/code (built below). v1 pace is a thru-vs-elapsed
 // estimate; live GPS comes later.
-export default function OutingDash() {
+// [INTEL-NAV] `embedded`: rendered inside Course Management for one club (no golfer-app frame or header, owner fixed
+// to that club, no "open by code"). The standalone route is gone from the golfer menu; #/outing redirects there.
+export default function OutingDash({ embedded }: { embedded?: { orgId: string; onBack: () => void } } = {}) {
   const acct = getAccount();
   const [mode, setMode] = useState<"new" | "watch">("new");
   const [myOrgs, setMyOrgs] = useState<any[]>([]);
-  const [orgId, setOrgId] = useState(""); // "" = independent / one-off outing (no organization)
+  const [orgId, setOrgId] = useState(embedded?.orgId || ""); // "" = independent / one-off outing (no organization)
 
   // Watch / load existing
   const [code, setCode] = useState("");
@@ -38,7 +40,7 @@ export default function OutingDash() {
   const [cMsg, setCMsg] = useState("");
   const [copied, setCopied] = useState("");
 
-  const goHome = () => { location.hash = ""; };
+  const goHome = () => { if (embedded) embedded.onBack(); else location.hash = ""; };
 
   const load = async (c: string) => {
     const cc = c.trim().toUpperCase();
@@ -147,21 +149,26 @@ export default function OutingDash() {
   const registered = state?.players?.length || 0;
   const anyScores = standings.some((s: any) => s.thru > 0);
 
-  return (
+  const refreshBtn = state ? <button className="backbtn" onClick={() => codeRef.current && load(codeRef.current)} aria-label="refresh"><RotateCcw size={17} /></button> : null;
+  const wrap = (panel: any) => embedded
+    ? <div className="gs inav-embed">{refreshBtn && <div className="inav-embed-bar">{refreshBtn}</div>}{panel}</div>
+    : (
     <div className="gs"><div className="frame home">
       <header className="dash-head">
         <button className="backbtn" aria-label="Back" onClick={goHome}><ChevronLeft size={20} /></button>
         <h2>Outing dashboard</h2>
-        {state ? <button className="backbtn" onClick={() => codeRef.current && load(codeRef.current)} aria-label="refresh"><RotateCcw size={17} /></button> : <span />}
+        {refreshBtn || <span />}
       </header>
-
+      {panel}
+    </div></div>);
+  return wrap(
       <div className="panel">
         {!state && (
           <>
-            <div className="seg" style={{ marginBottom: 18 }}>
+            {!embedded && <div className="seg" style={{ marginBottom: 18 }}>
               <button className={`seg-btn ${mode === "new" ? "on" : ""}`} onClick={() => setMode("new")}>New outing</button>
               <button className={`seg-btn ${mode === "watch" ? "on" : ""}`} onClick={() => setMode("watch")}>Open by code</button>
-            </div>
+            </div>}
 
             {mode === "watch" && (
               <div className="dash-load">
@@ -177,13 +184,13 @@ export default function OutingDash() {
                   <input className="dash-pw" style={{ margin: 0 }} value={cTitle} onChange={(e) => setCTitle(e.target.value)} placeholder="e.g. Riverside Charity Scramble" />
                 </div>
 
-                <div className="field"><span>Organizer</span>
+                {!embedded && <div className="field"><span>Organizer</span>
                   <select className="dash-pw" style={{ margin: 0 }} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
                     <option value="">Just me (one-off outing)</option>
                     {myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}
                   </select>
                   <p className="hint" style={{ margin: "6px 0 0" }}>{orgId ? "This outing is owned by the organization and appears on its board." : "A one-off outing you run yourself — no organization needed."}</p>
-                </div>
+                </div>}
 
                 <div className="field"><span>Course</span>
                   {!cCourse ? (
@@ -233,7 +240,7 @@ export default function OutingDash() {
             <div className="dash-meta">
               <div className="dm-title">{state.name || codeRef.current}</div>
               <div className="dm-sub">{[state.courseName, dateLabel].filter(Boolean).join(" · ")}{updated ? ` · updated ${new Date(updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</div>
-              <button className="linkbtn" style={{ marginTop: 6 }} onClick={() => { setState(null); codeRef.current = ""; setMode("new"); }}>← New / open another</button>
+              <button className="linkbtn" style={{ marginTop: 6 }} onClick={() => { setState(null); codeRef.current = ""; setMode("new"); }}>{embedded ? "Create another outing" : "← New / open another"}</button>
             </div>
 
             <div className="field"><span>Registration</span>
@@ -302,6 +309,5 @@ export default function OutingDash() {
           </>
         )}
       </div>
-    </div></div>
   );
 }

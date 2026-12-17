@@ -244,6 +244,8 @@ run "STORE real DO restarts + old-format round trip" "node" worker/store_round_t
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
+run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

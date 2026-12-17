@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette } from "lucide-react";
+import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
@@ -220,6 +220,7 @@ export default function Profile() {
             <div className="acct-list">
               <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friends</span><ChevronRight size={16} /></button>{/* [INTEL-NAV] moved from the main menu */}
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>

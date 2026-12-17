@@ -24,6 +24,7 @@ import PaceTvBoard from "../components/PaceTvBoard";
 import OrgTournaments from "../components/tournament/OrgTournaments"; // WS-T5 — the club's tournaments for staff
 import PaceReports from "../components/PaceReports";
 import { ProvTag, ProvLegend } from "../components/PaceProv";
+import { useCmDeepLink, CmOutingBuilder, CmIntelSummary } from "../components/intelnav/CmDashboards"; // [INTEL-NAV] facility dashboards
 
 // Deep link for an outing detail page: #/org/outing/<orgId>/<code> — identifies both org and outing,
 // so a refresh or a shared link reopens exactly this outing (re-authorized server-side on every load).
@@ -144,6 +145,8 @@ export default function CourseMgmt() {
   const acct = getAccount();
   const [section, setSection] = useState<Section>(() => { try { if (sessionStorage.getItem("gs:cm:return") === "outings") { sessionStorage.removeItem("gs:cm:return"); return "outings"; } } catch { /* */ } return "overview"; }); // T6 — back from a tournament lands on Outings
   const [drawer, setDrawer] = useState(false);
+  const [builder, closeBuilder] = useCmDeepLink((s) => setSection(s)); // [INTEL-NAV] #/org/<section>, #/org/new-outing
+  const [intel, setIntel] = useState<any>(null);                          // [INTEL-NAV] unified board summary
   // At >=720px the nav is a persistent sidebar; below, it's the shared NavDrawer overlay. Reacting to this
   // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).
   const isDesktop = useMediaQuery("(min-width: 720px)");
@@ -231,7 +234,7 @@ export default function CourseMgmt() {
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
-    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({}); setSeenMap({});
+    setRounds([]); setGreens([]); setHolesGeo([]); setHolePos({}); setCourse(null); setRanger({}); setSeenMap({}); setIntel(null); // [INTEL-NAV]
     setSel(null); setFocus(null); greensFor.current = ""; lastOkRef.current = 0;
   };
   const openOrg = async (id: string) => {
@@ -261,7 +264,7 @@ export default function CourseMgmt() {
       if (!r.ok) { setConnErr("network"); return; }
       const d: any = await r.json(); if (!fresh()) return;
       appliedSeqRef.current = seq;
-      setRounds(d.rounds || []); setUpdated(Date.now());
+      setRounds(d.rounds || []); setUpdated(Date.now()); setIntel(d.intel || null); // [INTEL-NAV]
       setPaceCfg(normPaceSettings(d.pace)); setRanger(d.ranger || {}); setSeenMap(d.seen || {}); setTvMap(d.tv || {}); setTvDisplay(d.tvDisplay || { enabled: false }); setPaceLinks(d.paceLinks || []); lastOkRef.current = Date.now(); setConnErr("");
       // Geometry is loaded per SELECTED course by the effect below — not from the first round — so one
       // course's layout is never used for another.
@@ -422,8 +425,8 @@ export default function CourseMgmt() {
   const markAge = (m?: RangerMark | null) => m ? fmtAge(Date.now() - m.at) : "";
   const byWho = (m?: RangerMark | null) => !m ? "" : m.by === acct.id ? "you" : (view?.members?.[m.by] ? roleLabel[view.members[m.by]].toLowerCase() : "staff");
 
-  const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); };
-  const [t, sub] = detail ? ["Outing", "Event detail & management"] : titleOf[section];
+  const go = (s: Section) => { setSection(s); setDrawer(false); setMsg(""); closeBuilder(); }; // [INTEL-NAV] closeBuilder
+  const [t, sub] = detail ? ["Outing", "Event detail & management"] : builder ? ["New outing", "A live-scored event owned by this club"] : titleOf[section]; // [INTEL-NAV]
 
   // ---------- section renderers ----------
   const Empty = ({ icon: Ic, title, sub2 }: any) => (
@@ -491,7 +494,7 @@ export default function CourseMgmt() {
     <>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
         <div className="cm-help" style={{ marginTop: 0 }}>Events owned by this club</div>
-        {canEvents && <a className="cm-btn primary sm" href="#/outing" style={{ marginLeft: "auto", textDecoration: "none" }}><Plus size={15} /> Create outing</a>}
+        {canEvents && <a className="cm-btn primary sm" href="#/org/new-outing" style={{ marginLeft: "auto", textDecoration: "none" }}><Plus size={15} /> Create outing</a>}{/* [INTEL-NAV] builder inside Course Management */}
       </div>
       <div className="cm-panel"><h3>Outings</h3>
         {(view?.events || []).filter((e) => e.type === "outing").length === 0
@@ -591,6 +594,7 @@ export default function CourseMgmt() {
         {connErr && <span className="cm-chip off" style={{ color: connErr === "denied" ? "var(--over)" : "var(--brass)" }}>{connErr === "denied" ? "Access revoked — cleared" : "Disconnected — not updating"}</span>}
         <button className="cm-btn ghost sm" style={{ marginLeft: connErr ? 0 : "auto" }} onClick={poll}><RotateCcw size={14} /> Refresh</button>
       </div>
+      <CmIntelSummary intel={intel} />{/* [INTEL-NAV] every format, counted once */}
       <div className="cm-lctabs">
         <button className={lcTab === "map" ? "on" : ""} onClick={() => setLcTab("map")}><MapPin size={14} /> Course map</button>
         <button className={lcTab === "pace" ? "on" : ""} onClick={() => setLcTab("pace")}><Users size={14} /> Groups &amp; pace</button>
@@ -842,7 +846,7 @@ export default function CourseMgmt() {
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
-            {detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : <>
+            {detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {section === "leagues" && <Planned icon={Trophy} title="Leagues" lines="Season-long play with recurring events, standings, flights and substitutes. The shell already holds it; this is a preview of what's coming." />}

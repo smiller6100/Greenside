@@ -8,6 +8,9 @@
 //     generation, and a replayed scoring op from the earlier period, never recreate withdrawn observations
 // Run (from greenside/, after building worker_bundle.mjs): node worker/lgcid_consent_routes_test.mjs
 import mfpkg from "miniflare";
+import { createHash } from "node:crypto";
+// [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
+const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -48,7 +51,7 @@ const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
 const board = async (h = {}) => J(await get(`/api/org/${org}/board`, A, h));
 const GR = await mf.getDurableObjectNamespace("GOLF_ROUND");
 const progress = async (code) => J(await GR.get(GR.idFromName(code)).fetch("https://do/progress"));
-const clubHas = (b, code) => ["ranger", "seen", "tv"].some((k) => Object.keys(b[k] || {}).some((x) => x.startsWith(code + ":")));
+const clubHas = (b, code) => ["ranger", "seen", "tv"].some((k) => Object.keys(b[k] || {}).some((x) => x.startsWith(code + ":") || x.startsWith(AL(org, code) + ":")));
 const share = (code, tok, on = true) => J(post(`/api/round/${code}/pace-share`, null, { orgId: org, token: tok, ...(on ? {} : { on: false }) }));
 
 const rr = await J(await post("/api/round", null, { name: "Weekend", courseName: "Lakeside", lat: 44.1, lng: -88.2, course, players: [{ id: "pS", name: "Sam Smith", hcp: 8, group: "1" }, { id: "pT", name: "Tia Tan", hcp: 9, group: "2" }] }));
@@ -65,7 +68,7 @@ host.ws.send(JSON.stringify({ type: "score", playerId: "pT", hole: 1, strokes: 4
 await post(`/api/org/${org}/ranger`, P, { code: RC, group: "1", action: "contacted" });
 await post(`/api/org/${org}/ranger`, P, { code: RC, group: "1", action: "seen", hole: 2 });
 let b = await board();
-const oldNo = b.tv?.[`${RC}:1`];
+const oldNo = b.tv?.[`${AL(org, RC)}:1`];
 ok(Object.keys((await progress(RC)).groups).length === 2 && clubHas(b, RC) && oldNo > 0, `seeded: two stamped groups, a mark, a sighting, tracking number ${oldNo}`);
 const E0 = (await progress(RC)).epoch || 0;
 host.ws.send(JSON.stringify({ type: "__test_purge_crash", after: 1 })); await host.waitFor((m) => m.type === "__test_ok");
@@ -78,8 +81,8 @@ ok(r.ok && pr.attach && pr.epoch === E0 + 1, `re-sharing after the crash complet
 ok(!pr.groups["1"]?.h?.["1"] && !pr.groups["2"]?.h?.["1"], "the new consent period holds none of the earlier period's stamps");
 await sleep(150);
 b = await board();
-ok(!(b.seen && Object.entries(b.seen).some(([k]) => k.startsWith(RC + ":"))) && !(b.ranger && Object.keys(b.ranger).some((k) => k.startsWith(RC + ":"))), `the club holds none of the earlier period's marks or sightings (${JSON.stringify({ r: b.ranger, s: b.seen })})`);
-ok(!Object.entries(b.tv || {}).some(([k, v]) => k.startsWith(RC + ":") && v === oldNo), "the withdrawn tracking number is not reused for the new period");
+ok(!(b.seen && Object.entries(b.seen).some(([k]) => k.startsWith(AL(org, RC) + ":"))) && !(b.ranger && Object.keys(b.ranger).some((k) => k.startsWith(AL(org, RC) + ":"))), `the club holds none of the earlier period's marks or sightings (${JSON.stringify({ r: b.ranger, s: b.seen })})`);
+ok(!Object.entries(b.tv || {}).some(([k, v]) => k.startsWith(AL(org, RC) + ":") && v === oldNo), "the withdrawn tracking number is not reused for the new period");
 const s2 = scoreOp("pS", 3, 4); await waitAck(s2); await sleep(120);
 ok((await progress(RC)).groups["1"]?.h?.["3"]?.s > 0, "a score in the new period is stamped");
 let rs = await J(await post(`/api/org/${org}/ranger`, P, { code: RC, group: "1", action: "seen", hole: 3 }));
@@ -89,7 +92,7 @@ ok(rs.ok, `a sighting in the new consent period is accepted (${rs.s})`);
 // a) five withdrawals at once
 const offs = await Promise.all([0, 1, 2, 3, 4].map(() => share(RC, HOST, false)));
 pr = await progress(RC); b = await board();
-ok(offs.every((x) => x.ok) && !pr.attach && !pr.pending && Object.keys(pr.groups).length === 0 && !clubHas(b, RC) && !b.rounds.some((x) => x.code === RC), `five parallel withdrawals: all succeed, nothing left at the round or the club (${offs.map((x) => x.s).join(",")})`);
+ok(offs.every((x) => x.ok) && !pr.attach && !pr.pending && Object.keys(pr.groups).length === 0 && !clubHas(b, RC) && !b.rounds.some((x) => x.code === AL(org, RC)), `five parallel withdrawals: all succeed, nothing left at the round or the club (${offs.map((x) => x.s).join(",")})`);
 // b) withdraw / re-share / withdraw / re-share racing, with scores and sightings in the middle
 for (let k = 0; k < 3; k++) {
   const ops = [share(RC, HOST, true), share(RC, HOST, false), share(RC, HOST, true), share(RC, HOST, false)];
@@ -97,7 +100,7 @@ for (let k = 0; k < 3; k++) {
   await Promise.all(ops.map((p) => Promise.resolve(p).catch(() => null)));
   await sleep(250);
   pr = await progress(RC); b = await board(); await sleep(150); b = await board();
-  const linked = b.rounds.some((x) => x.code === RC);
+  const linked = b.rounds.some((x) => x.code === AL(org, RC));
   ok(!pr.pending, `race ${k + 1}: no purge left pending`);
   ok(!!pr.attach === linked, `race ${k + 1}: the round's attachment and the club's link agree (attached=${!!pr.attach}, on board=${linked})`);
   if (!pr.attach) ok(Object.keys(pr.groups).length === 0 && !clubHas(b, RC), `race ${k + 1}: withdrawn -> no stamps, marks, sightings or numbers`);

@@ -404,7 +404,9 @@ export class Organization implements DurableObject {
       const events = (await this.ctx.storage.get<EventRef[]>("events")) || [];
       const links = (await this.ctx.storage.get<PaceLink[]>("paceLinks")) || [];
       // F2 — any round on this club's pace board: owned outings / tournaments, or rounds shared with the club.
-      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      // [INTEL-NAV] a multi-round tournament's later rounds (`<code>R<n>`) are the club's own event too.
+      const tourChildOf = (c: string) => { const m = c.match(/^([A-Z0-9]{3,12})R([2-8])$/); return m && events.some((e) => e.code === m[1] && e.type === "tournament"); };
+      if (!events.some((e) => e.code === code && PACE_TYPES.has(e.type)) && !links.some((l) => l.code === code) && !tourChildOf(code)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       // WS-CID consent — a withdrawn round (tombstoned) can never receive a new contact mark or sighting.
       if (((await this.ctx.storage.get<WdMap>("paceWd")) || {})[code]) return Response.json({ ok: false, error: "withdrawn" }, { status: 410 });
       const now = Date.now();
