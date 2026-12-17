@@ -406,7 +406,9 @@ export default function MyBag({ embedded }: { embedded?: boolean }) {
   };
   const editPos = form?.kind === "edit" ? ids.indexOf(form.club.id) + 1 : undefined;
 
-  return (
+  // PREMIUM (PA-10) — opened from the menu, My Bag sits in the shared app frame like every other screen.
+  const shell = (body: JSX.Element) => (embedded ? body : <div className="gs"><div className="frame home">{body}</div></div>);
+  return shell(
     <div className={`mybag ${embedded ? "emb" : "scr"}`}>
       {!embedded && (
         <header className="dash-head">

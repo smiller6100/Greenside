@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Timer, Check } from "lucide-react";
+import { ChevronLeft, Timer, Check, TimerOff } from "lucide-react";
 import { paceShareInfo, sharePace } from "../lib/org";
 
 // F2 — golfer / commissioner side of "share pace with this club" (#/pace-share/<orgId>, the link a club shows
@@ -62,7 +62,10 @@ export default function PaceShare() {
       <header className="dash-head"><button className="backbtn" aria-label="Back" onClick={() => { location.hash = ""; }}><ChevronLeft size={20} /></button><h2>Share pace</h2><span /></header>
       <div className="panel">
         {!info ? <p className="hint">Loading…</p> : !info.ok || !info.open ? (
-          <p className="hint" role="alert">This club isn't accepting shared rounds right now.</p>
+          // PREMIUM (PA-11) — a closed link is a real state with a next action, not one stray line of text.
+          <div className="pa-state" role="alert"><TimerOff size={30} aria-hidden="true" /><h3>Pace sharing is off</h3>
+            <p>This club isn't accepting shared rounds right now. Your round is unaffected: keep scoring as usual.</p>
+            <button className="primary" onClick={() => { location.hash = ""; }}>Back to GS2</button></div>
         ) : (
           <>
             <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}><Timer size={20} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />

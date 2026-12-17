@@ -203,7 +203,7 @@ void others; void g2; void ack2;
   ok(ack && ack.applied === true, "WS-SV: golfer records 3 putts on hole 4 (4 strokes)");
   ack = await submit(c1, opScore(P1pid, 4, 2, { seq: 2, basis: 1 }));
   ok(ack && ack.applied === false && ack.error === "strokes-below-putts" && ack.detail?.strokes === 2 && ack.detail?.putts === 3, `WS-SV: lowering strokes below putts is refused with both values (${JSON.stringify(ack)})`);
-  const rs = await J(await get(`/api/round/${CODE}`));
+  const rs = await J(await get(`/api/round/${CODE}`, MGR));   // TOUR7: read as staff — a code holder no longer receives other golfers' statistics
   ok(rs.scores[P1pid][4] === 4 && rs.stats[P1pid][4].putts === 3, "WS-SV: tournament card unchanged (4 strokes, 3 putts)");
 }
 
@@ -272,7 +272,7 @@ ok(r.s === 409 && r.error === "strokes-below-putts" && r.strokes === 2 && r.putt
 ok((await J(await get(`/api/round/${CODE}`))).scores[P1pid][4] === 4, "WS-SV: the refused correction wrote nothing");
 r = await J(await admin(MGR, { action: "correct", pid: P1pid, hole: 4, strokes: 2, putts: 2, reason: "Card check hole 4" }));
 ok(r.ok && r.status === "corrected", `WS-SV: correcting strokes AND putts together is accepted (${JSON.stringify(r).slice(0,200)})`);
-{ const rs = await J(await get(`/api/round/${CODE}`)); ok(rs.scores[P1pid][4] === 2 && rs.stats[P1pid][4].putts === 2, "WS-SV: corrected card 2 strokes / 2 putts"); }
+{ const rs = await J(await get(`/api/round/${CODE}`, MGR)) /* TOUR7: statistics are staff/group-only */; ok(rs.scores[P1pid][4] === 2 && rs.stats[P1pid][4].putts === 2, "WS-SV: corrected card 2 strokes / 2 putts"); }
 { const v2 = await view(MGR); const cc = v2.audit.find((a) => a.action === "correction" && a.detail && a.detail.puttsTo !== undefined); ok(cc && cc.detail.puttsFrom === 3 && cc.detail.puttsTo === 2 && cc.detail.from === 4 && cc.detail.to === 2, "WS-SV: audit records the putts correction (3 -> 2) with the strokes"); }
 r = await J(await admin(MGR, { action: "correct", pid: P1pid, hole: 4, strokes: 4, putts: 11, reason: "x y z" }));
 ok(r.s === 400 && r.error === "bad-putts", "WS-SV: invalid putts in a correction refused");

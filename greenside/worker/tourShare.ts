@@ -18,7 +18,7 @@ import { thruLabel } from "../src/lib/tourFormats.ts";
 import { isOfficial } from "../src/lib/tournament.ts";
 import { fmtToPar } from "../src/lib/golf.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
-import { redactView, handleT6X } from "./tourT6.ts"; // T6 — event-page privacy, golfer concessions
+import { redactView, handleT6X, sideName } from "./tourT6.ts"; // T6 — event-page privacy, golfer concessions
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -75,7 +75,8 @@ export function viewShare(t: Tour, view: any, o: { staff: boolean; groupOf?: Rec
 // ---------------------------------------------------------------- the minimal public payload
 export async function publicPayload(eng: TourEngine, t: Tour, mode: NamesMode): Promise<any> {
   const v: any = await eng.view(t, { staff: false });
-  const nm = (pid: string | null | undefined) => (pid ? displayName(t, pid, mode) : null);
+  // TOUR7 — a pairs bracket (four-ball / foursomes) names each side by its golfers' display names (was "—")
+  const nm = (pid: string | null | undefined) => (pid ? (t.entries[pid] ? displayName(t, pid, mode) : sideName(t, pid, (p) => displayName(t, p, mode))) : null);
   const cur = v.rounds?.[v.cur - 1];
   const out: any = { ok: true, name: t.cfg.name, status: t.status, official: isOfficial(t.status), updated: Date.now(),
     round: { n: v.cur, of: v.rounds?.length || 1, status: cur?.status || null }, course: (t.frozen?.course || t.cfg.course)?.name || "",

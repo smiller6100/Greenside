@@ -27,7 +27,7 @@ export interface BracketCellView { id: string; round: number; slot: number; a: s
 // T6 — the live match a golfer is playing (Round screen totals card) and their own concession window
 export interface LiveMatchView { round: number; roundCode: string | null; sides: { A: string[]; B: string[] }; mySide: "A" | "B"; ch: Record<string, number>; count: number | null; decided: { won: boolean; label: string } | null; concede: { pid: string; undoUntil: number } | null }
 export interface MatchView {
-  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball"; selfConcede?: boolean };
+  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball" | "foursomes"; selfConcede?: boolean };
   mySide?: string;                                   // T6 — four-ball: my pair's bracket side
   pairs?: Record<string, string[]>; pairMode?: string | null;   // T6 — four-ball pairs (side id -> golfers)
   seeded: boolean; stale: boolean; mode: string | null; seeds: string[]; names: Record<string, string>;
@@ -69,6 +69,7 @@ export interface TourView {
   me: TourEntryView | null;
   privacy?: { names: NamesMode; you: "entrant" | "visitor" };   // T6 — present when names were masked for this viewer
   role?: string | null; canManage?: boolean; canBoard?: boolean; orgId?: string | null;
+  owner?: { kind: "golfer" | "facility"; facilityId?: string }; organizer?: boolean; // COURSE-COMP — who runs it; true for a private event's organizer
   roster?: TourEntryView[]; audit?: { id: number; at: number; actor: string | null; action: string; detail: any }[];
   unsettled?: { pid: string; name: string; missing: number[] }[];
 }
@@ -98,8 +99,10 @@ export async function getTournament(code: string): Promise<TourView | { ok: fals
     return d.ok ? d : { ok: false, error: d.error || "not-found", status: r.status };
   } catch { return { ok: false, error: "offline" }; }
 }
+// COURSE-COMP — orgId "private" creates a golfer-organized tournament (no club; the course is only where it's played).
+export const PRIVATE_ORG = "private";
 export async function createTournament(orgId: string, cfg: Partial<TourConfig>): Promise<{ ok: boolean; code?: string; error?: string }> {
-  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json(); }
+  try { return await (await fetch(orgId === PRIVATE_ORG ? "/api/tournaments/private" : `/api/org/${encodeURIComponent(orgId)}/tournament`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json(); }
   catch { return { ok: false, error: "offline" }; }
 }
 // T3 — run an event again: a copy of THIS club's event (course, rules, rounds) on a new date. Server-checked.
@@ -116,7 +119,7 @@ export async function getSeries(code: string): Promise<SeriesView | { ok: false;
   catch { return { ok: false, error: "offline" }; }
 }
 export async function tourAdmin(orgId: string, code: string, body: Record<string, unknown>): Promise<any> {
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  try { const r = await fetch(!orgId || orgId === PRIVATE_ORG ? `/api/tournament/${encodeURIComponent(code)}/organize` /* COURSE-COMP: private organizer */ : `/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
   catch { return { ok: false, error: "offline" }; }
 }
 export async function registerTournament(code: string, name: string, hcpIndex: number | null, hcpSource: "gs2" | "self" = "self"): Promise<any> {
@@ -189,6 +192,7 @@ export async function fetchTvTour(orgId: string, key: string | null): Promise<{ 
 }
 
 export const ERR_TEXT: Record<string, string> = {
+  "not-organizer": "Only the organizer can do that.", "not-private": "This event is run by its club.", // COURSE-COMP
   offline: "You're offline. Try again when you have signal.", "not-found": "We couldn't find that tournament.",
   "registration-closed": "Registration has closed.", full: "The field is full.", "identity-required": "Sign in or register as a guest.",
   "account-required": "This tournament needs a GS2 account to register.", "bad-name": "Enter your name (at least 2 letters).",

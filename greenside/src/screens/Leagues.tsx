@@ -8,6 +8,7 @@ import { useMediaQuery } from "../lib/useScrollLock";
 import {
   getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
+import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
@@ -82,7 +83,8 @@ export default function Leagues() {
     window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on);
   }, []);
   const open = (l: MyLeague) => { setSel(l); if (location.hash !== `#/leagues/${l.code}`) location.hash = `#/leagues/${l.code}`; };
-  const close = () => { setSel(null); setLeagues(getLeagues()); location.hash = "#/leagues"; };
+  useEffect(() => { if (!sel) clearCourseMgmtOrigin(); }, [sel]); // COURSE-COMP: the Leagues list is its own journey
+  const close = () => { setSel(null); setLeagues(getLeagues()); if (backToCourseMgmt()) return; location.hash = "#/leagues"; }; // COURSE-COMP: opened from Course management -> back there
   const doCreate = async () => { if (!newName.trim()) return; setBusy(true); setMsg(""); const l = await createLeague(newName.trim(), myName(), myIndex); setBusy(false); if (l) { setLeagues(getLeagues()); setNewName(""); open(l); } else setMsg("Couldn't create the league. Check your connection and try again."); };
   const doJoin = async () => {
     const c = joinCode.trim().toUpperCase(); if (c.length < 4) return; setBusy(true); setMsg("");

@@ -24,7 +24,9 @@ import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCo
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
+import { handleFacilityCompApi, rotateFacilityKeys } from "./facilityRoutes"; // COURSE-COMP
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
+import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -1525,6 +1527,7 @@ export default {
         return Response.json({ ok, configured: !!env.ADMIN_KEY });
       }
       if (!ok) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
       // Reset a user's password (the interim recovery path until self-serve email reset is wired up).
       if (path === "/api/admin/account-reset" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1771,7 +1774,7 @@ export default {
     if (path === "/api/round" && request.method === "POST") {
       const cfg = await request.json<any>();
       // Public/independent path: never org-owned and never test — those only come via org routes.
-      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod" });
+      const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
       return Response.json({ code, adminToken });
     }
 
@@ -2217,6 +2220,7 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     // ---- Tournaments (T0/T1) — additive, self-contained routes (worker/tournamentRoutes.ts) ----
+    { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound }); if (fr) return fr; } // COURSE-COMP — club leagues/Cups, private tournaments
     { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound }); if (tr) return tr; }
 
     // ================= A.2b — public (no-login) registration + self-management =================
@@ -3118,7 +3122,15 @@ export default {
       }
       // branding | revoke | setrole | transfer-initiate | transfer-apply | event-add | reset | ranger | pace-settings
       // (P5 ranger/pace-settings: the Org DO enforces runBoard / manageEvents for the live actor role.)
+      const priorRole = (action === "revoke" || action === "setrole") ? await orgStub(orgId).fetch(`https://do/member?accountId=${encodeURIComponent(String(b?.accountId || ""))}`).then((x) => x.json()).then((x: any) => x?.role || null).catch(() => null) : null; // COURSE-COMP
       const r = await orgFwd(orgId, "/" + action, a.id, b);
+      // COURSE-COMP — a staff member revoked, or demoted below event management, loses any club League / Ryder Cup
+      // organizer credential issued to them earlier: rotate them (remaining staff re-open the console).
+      if (can(priorRole, "manageEvents") && (action === "revoke" || (action === "setrole" && !can(b?.newRole, "manageEvents")))) {
+        const txt = await r.text(); let okd = false; try { okd = !!JSON.parse(txt).ok; } catch { /* */ }
+        if (okd) await rotateFacilityKeys(env, orgId, a.id);
+        return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
+      }
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
 
@@ -3390,7 +3402,7 @@ export default {
       const code = genCode();
       const adminToken = genCode(20);
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code));
-      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken }) });
+      await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, owner: null, env: "prod" }) }); // COURSE-COMP: a public Cup is always golfer-organized
       return Response.json({ code, adminToken });
     }
     // Roster security (workstream B): an ACCOUNT golfer binds/joins their Cup seat only through this

@@ -47,7 +47,10 @@ async function connect(code) {
   const op = (o) => raw({ opId: rid(), scorer: "dev", seq: ++n, basis: o.basis ?? 0, ...o });
   return { ws, inbox, send, waitFor, identify, op, raw, close: () => { try { ws.close(); } catch {} } };
 }
-const state = (code) => get(`/api/round/${code}`);
+// TOUR7: tournament round reads go through the privacy projection; a code holder no longer receives other
+// golfers' statistics (putts), so the tournament section reads the card as the organizer (staff, unprojected).
+let READ_HDR = {};
+const state = (code) => get(`/api/round/${code}`, READ_HDR);
 const revOf = (s, key) => s?.cellMeta?.[key]?.rev ?? 0;
 const keyOf = (o) => o.kind === "stat" ? `stat:${o.key}:${o.player}:${o.hole}` : `score:${o.player}:${o.hole}`;
 const fresh = async (c, code, o) => { const s = await state(code); return c.op({ ...o, basis: revOf(s, keyOf(o)) }); };
@@ -185,6 +188,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const cr = await post(`/api/org/${org}/tournament`, { cfg: { name: "SV2 Open", startsAt, course: COURSE, format: "gross", rounds: 2, laterRounds: [{ startsAt: startsAt + 86400000, course: COURSE }], checkin: "off", groupSize: 2 } }, auth(OWN));
   const CODE = cr.code, CODE2 = CODE + "R2";
   const adm = (b) => post(`/api/org/${org}/tournament/${CODE}/admin`, b, auth(OWN));
+  READ_HDR = auth(OWN); // TOUR7: staff read (see state())
   await adm({ action: "publish" });
   const P1 = (await post(`/api/tournament/${CODE}/register`, { name: "Ava Reed", hcpIndex: 8 }, auth(G1))).pid;
   const P2 = (await post(`/api/tournament/${CODE}/register`, { name: "Ben Cole", hcpIndex: 12 }, auth(G2))).pid;
@@ -235,6 +239,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const cc = (view.audit || []).filter((x) => x.action === "correction");
   ok(cc.some((x) => x.detail?.round === 2 && x.detail?.puttsFrom === 2 && x.detail?.puttsTo === 0) && cc.some((x) => x.detail?.puttsFrom === 4 && x.detail?.puttsTo === null), "T: the audit records each putts change (round 2: 2 -> 0; round 1: 4 -> cleared)");
   ok(!(view.pendingCorrections || []).length, "T: no refused correction is left as 'not finished'");
+  READ_HDR = {};
 }
 
 // ===== C: Cup finalized correction =====

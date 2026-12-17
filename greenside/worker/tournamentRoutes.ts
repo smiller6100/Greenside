@@ -17,6 +17,7 @@ import { rateLimited } from "./ratelimit";
 import { duplicateSource, seriesStandingsFor } from "./tourSeries";
 import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator link, clubhouse display, consent
 import { maskSeries, ownSeriesKey } from "./tourT6Routes"; // T6
+import { ownerOf, golferOrganizer, organizerKey, publicOwner } from "./facilityAuth.ts"; // COURSE-COMP
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -24,8 +25,9 @@ type Deps = {
 };
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
-const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate", /* WS-T5 */ "with", "matchId", "winner", "how", "seeds", "names", "display", /* P0-TOUR */ "correctionId"] as const; // mode/gate: TEST_MODE failure injection only
+export const ADMIN_FIELDS = ["action", "patch", "pid", "status", "reason", "strokes", "putts" /* WS-SV */, "hole", "penaltyId", "name", "hcpIndex", "on", "order", "group", "at", "opId", "ncIncomplete", "openRegistration", "round", "holes", "competition", "flight", "order", "method", "detail", "shorten", "n", "override", "seed", "pos", "mode", "gate", /* WS-T5 */ "with", "matchId", "winner", "how", "seeds", "names", "display", /* P0-TOUR */ "correctionId"] as const; // mode/gate: TEST_MODE failure injection only
 const pick = (src: any, allow: readonly string[]) => { const o: any = {}; if (src && typeof src === "object") for (const k of allow) if (k in src) o[k] = src[k]; return o; };
+export const pickFields = pick; // COURSE-COMP — the private organizer route forwards the same whitelist
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
 
 // Write each account-owned golfer's OFFICIAL record into their own personal history (one record per round —
@@ -124,13 +126,15 @@ export async function handleTournamentApi(request: Request, env: Env, ctx: Execu
   let role: string | null = null;
   if (viewer && st.orgId) { try { const m: any = await (await orgStub(String(st.orgId)).fetch(`https://do/meta?accountId=${encodeURIComponent(viewer.id)}`)).json(); if (m.ok && m.env === String(st.env || "prod")) role = m.role || null; } catch { role = null; } }
   const staff = !!role && can(role as any, "view");
-  if (!publicEnvAllowed(String(st.env || "prod")) && !staff) return J({ ok: false, error: "not-found" }, 404);
+  const tOwner = ownerOf("tournament", st), organizer = golferOrganizer(tOwner, await organizerKey(viewer?.id)); // COURSE-COMP — private organizer
+  if (!publicEnvAllowed(String(st.env || "prod")) && !staff) return J({ ok: false, error: "not-found" }, 404); // COURSE-COMP: a private tournament follows the public gate exactly
   const guest = { guestPid: String(request.headers.get("x-tour-guest-pid") || "").slice(0, 40), guestToken: String(request.headers.get("x-tour-guest") || "").slice(0, 128) };
 
   if (!op && request.method === "GET") {
-    const r: any = await (await tour(code, "view", { accountId: viewer?.id || "", ...guest, staff })).json();
+    const r: any = await (await tour(code, "view", { accountId: viewer?.id || "", ...guest, staff: staff || organizer })).json();
     if (r.ok) {
-      r.role = role; r.canManage = !!role && can(role as any, "manageEvents"); r.canBoard = !!role && can(role as any, "runBoard"); r.orgId = st.orgId || null;
+      r.role = role; r.canManage = (!!role && can(role as any, "manageEvents")) || organizer; r.canBoard = (!!role && can(role as any, "runBoard")) || organizer; r.orgId = st.orgId || null;
+      r.owner = publicOwner(tOwner); r.organizer = organizer; // COURSE-COMP
       // An entrant who opens an official result re-syncs their own history record (covers a missed fan-out).
       if (viewer && r.me && (r.status === "finalized" || r.status === "corrected")) ctx.waitUntil(syncTournamentHistory(env, code, viewer.id).catch(() => 0));
     }
