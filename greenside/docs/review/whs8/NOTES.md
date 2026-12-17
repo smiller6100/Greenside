@@ -5,6 +5,27 @@ Base: origin/claude/cool-gates-flb7v7 75da8c4 (code cf73318). Tournaments stay t
 Object classes, no migrations, no storage keys renamed (new plain keys inside the existing "tour" record: `fsRes`,
 `frozen.calcRev`). No production deploy, no flag change.
 
+## WHS8 x PRIV8 integration (after dev 4ffcb05)
+PRIV8 rebuilds every non-staff event view from `worker/publicSchemas.ts EVENT_PUBLIC`, so WHS8's new fields were
+dropped for entrants (whs8_formats B4/C2 failed on dev). Added, for the right audience only:
+- `match.me.live.calcV` (the exact calc version; harmless, `calc` was already public).
+- `match.me.live.conflicts` (hole + the two partners' values): `me.live` exists only for an entrant in that match and
+  the Worker fills it with the viewer's OWN side's conflicts only.
+- `match.me.live.fsRes`: the Worker now sends only the viewer's own pair's resolutions, as value + the card values they
+  bind to (`ownFsRes` in worker/tourMatch.ts); the schema has no slot for who resolved it, when, or the reason.
+  Consequence: an older-or-current SPA's live header treats the OPPONENT's committee-resolved hole as unscored until the
+  next event view (the bracket and officialization are server-side and exact). Accepted to keep conflict data with the pair.
+- Bracket-cell `conflicts` stay staff-only (not in `CELL`); `TEAM_ROW` unchanged (no WHS8 field); the delta path is
+  unaffected (EVENT_PUBLIC applies to the event spectator socket snapshots and deltas alike).
+- New checks in whs8_formats (B12a–d): the pair's view carries only its own resolution (keys `v`, `cards`), no reason and
+  no organizer account id; the opponents get an empty `fsRes`; a code holder gets no `fsRes`/`conflicts` at all.
+The tour7_whs failures reported on dev did not reproduce on the merged tree (45/0 after rebuilding `tour7_bundle.mjs`);
+they match a stale bundle from before WHS8.
+Results on the merged tree with these edits: whs8_formats 36/0, whs8_fixtures 57/0, tour7_whs 45/0, tour7_formats 37/0,
+priv8_test 93/0, t0 126/0, t5 formats 113/0, t6 96/0; gates whs8_shots 261/0, tour7_shots 152/0, tournament_t6 169/0,
+spect_app 67/0; full suite 6385 passed, 0 failed, 148 suites (run_all_tests.sh). Regenerated screenshots reverted.
+Integration status: committed in worktree (see the commit after bc28cdd); not merged/deployed.
+
 ## Source check
 The official Appendix C page (`www.usga.org/handicapping/roh/Content/rules/Appendix C Handicap Allowances.htm`) was
 requested once from this environment and **refused by the network proxy (CONNECT 403, host not allowed)**. The

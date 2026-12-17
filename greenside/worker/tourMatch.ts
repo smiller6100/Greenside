@@ -279,6 +279,13 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
   return null;
 }
 
+// WHS8 — the pair's own foursomes resolutions for the live match line: only their side, value + bound card values
+// (no actor, time or reason; worker/publicSchemas.ts EVENT_PUBLIC match.me.live.fsRes).
+function ownFsRes(round: any, mine: string[]): Record<string, Record<string, { v: number; cards: Record<string, number | null> }>> {
+  const k = pairKey(mine); const r = round?.[k]; if (!r) return {};
+  return { [k]: Object.fromEntries(Object.entries<any>(r).map(([h, x]) => [h, { v: x.v, cards: x.cards }])) };
+}
+
 // ---------------------------------------------------------------- view additions
 export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<number, any>; groupOf: Record<string, string | null>; staff: boolean }) {
   const x = T(t);
@@ -310,7 +317,7 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
         for (const p of [...A, ...B]) ch[p] = courseHcpOf(t, cur.round, p);
         const rr = t.rounds[cur.round - 1];
         view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: wireCalc(eventCalc(t.frozen as any)), calcV: eventCalc(t.frozen as any), // TOUR7 (WHS8: wire-compatible calc + exact version)
-          ...(t.cfg.match?.kind === "foursomes" ? { fsRes: Object.fromEntries([A, B].map((ps) => [pairKey(ps), (x as any).fsRes?.[String(cur.round)]?.[pairKey(ps)]]).filter(([, v]) => v)), conflicts: (cur.conflicts || []).filter((k) => (k.side === "A" ? cur.a : cur.b) === me).map((k) => ({ hole: k.hole, cards: Object.entries(k.cards).map(([pid, v]) => ({ pid, name: name(pid), v })) })) } : {}), // WHS8 — the pair sees its own conflicts
+          ...(t.cfg.match?.kind === "foursomes" ? { fsRes: ownFsRes((x as any).fsRes?.[String(cur.round)], cur.a === me ? A : B), conflicts: (cur.conflicts || []).filter((k) => (k.side === "A" ? cur.a : cur.b) === me).map((k) => ({ hole: k.hole, cards: Object.entries(k.cards).map(([pid, v]) => ({ pid, name: name(pid), v })) })) } : {}), // WHS8 — the pair sees its own conflicts
           decided: cur.winner ? { won: cur.winner === me, label: cur.label } : null, concede: cur.decision?.self ? { pid: cur.decision.self.pid, undoUntil: cur.decision.self.undoUntil } : null };
       }
     }
