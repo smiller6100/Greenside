@@ -1,6 +1,6 @@
 # SPECT — spectator boards without polling
 
-Status: **committed in worktree SHA_PLACEHOLDER; not merged/deployed.** No new Durable Object classes, no migrations, no
+Status: **committed in worktree 58f38cd (this status line in the follow-up commit); not merged/deployed.** No new Durable Object classes, no migrations, no
 new services or paid infrastructure. Spectator sockets live on the existing tournament `GolfRound` object (WebSocket
 Hibernation API). No storage keys, identifiers or the `gss-` SW cache were renamed.
 
