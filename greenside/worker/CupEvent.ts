@@ -24,6 +24,10 @@ import {
   type CourseSnapshot,
 } from "./competition";
 import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
+import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
+import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
+import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
+import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -60,6 +64,9 @@ type CupState = {
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
   // A1 — `key` is present for a STATISTIC correction ("putts" | "fir"); absent for a score.
   audit?: { ts: number; matchId: string; slot: string; hole: number; from: any; to: any; reason: string; key?: "putts" | "fir" }[];
+  // [COMMISH] account commissioners (public: cid/acct/name/role) + the permission-change audit. Credentials never here.
+  commissioners?: import("./commissioners").Commissioner[];
+  roleAudit?: import("./commissioners").RoleAuditEntry[];
 };
 
 // WS-B: every server-minted id comes from the CSPRNG (ids are public and prove nothing, but they must not be
@@ -79,7 +86,7 @@ type OpLedger = Record<string, { ck: string; a: string; ts: number }>;
 // (basis >= r) or is the SAME author's strictly newer edit (seq > q); otherwise it is STALE: a stale op whose value
 // equals the stored one is acknowledged (`same`), any other is refused "superseded" with the stored value, so a
 // late/out-of-order/replayed-after-eviction op can never overwrite a newer accepted write. Ops without `basis`
-// (older clients) keep the previous last-write-wins behaviour, and still advance the revision.
+// (older clients) are accepted only as the FIRST write to a cell (CUP3: any later one is refused "upgrade-required").
 type CellRev = Record<string, { r: number; a: string; q: number }>;
 const OPS_MAX = 2500;
 function pruneOps(l: OpLedger) {
@@ -218,7 +225,13 @@ export class CupEvent implements DurableObject {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
-        if (cfg.adminToken) await this.ctx.storage.put("adminToken", cfg.adminToken);
+        // [COMMISH] a signed-in creator (verified by the Worker) is the Cup's lead commissioner from the start: the
+        // returned credential is THEIR account's commissioner credential, never a shared admin secret.
+        // A club Cup (facility owner marker, Worker-set) is never seeded with a commissioner account: its staff run it.
+        const cm = cfg.commish && typeof cfg.commish.acct === "string" && normOwner(cfg.owner).kind !== "facility" ? seedLead(cfg.commish.acct, String(cfg.commish.name || ""), Date.now(), "create") : null;
+        if (cm && cm.ok && cfg.adminToken) await this.ctx.storage.put("commishTok", { [cfg.commish.acct]: cfg.adminToken });
+        else if (cfg.adminToken) await this.ctx.storage.put("adminToken", cfg.adminToken);
+        await this.ctx.storage.put({ owner: normOwner(cfg.owner), cupEnv: cfg.env === "test" ? "test" : "prod" }); // COURSE-COMP: set by the Worker only
         const state: CupState = {
           code: cfg.code,
           name: String(cfg.name || "Ryder Cup").slice(0, 60),
@@ -240,6 +253,8 @@ export class CupEvent implements DurableObject {
           draft: { first: "A", turn: null, started: false },
           sessions: [],
           matches: [],
+          ...(cm && cm.ok ? { commissioners: cm.list, roleAudit: [cm.audit] } : {}), // [COMMISH]
+          ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
         if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
@@ -253,6 +268,25 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true });
     }
 
+    // COURSE-COMP — Worker-internal (hostname "do"; a forwarded public request never matches): owner marker + env +
+    // a status summary for Course Management, the commissioner credential for AUTHORIZED facility staff, and its
+    // rotation when a staff member loses access. A private Cup's credential is never returned or rotated here.
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner") && request.method === "POST") {
+      const st: any = await this.ctx.storage.get("state");
+      if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+      const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      const n = normalize(st); const board = cupBoardSummary(n);
+      return Response.json({ ok: true, owner, env: (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", name: n.name, code: n.code,
+        adminToken: owner.kind === "facility" ? String((await this.ctx.storage.get("adminToken")) || "") : "", summary: board });
+    }
+    if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const t = String(b?.adminToken || ""); if (t.length < 12) return Response.json({ ok: false, error: "bad" }, { status: 400 });
+      if (ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
+      await this.ctx.storage.put("adminToken", t);
+      return Response.json({ ok: true });
+    }
+
     // ---- [F2 cup-pace] BEGIN — progression recording only (worker-internal: hostname "do") ----
     // The commissioner (admin token) attaches this Cup to ONE club so its matches feed that club's pace
     // board and reports. While attached, the server receipt time of each match's first score on a hole (s)
@@ -261,7 +295,7 @@ export class CupEvent implements DurableObject {
     if (url.hostname === "do" && url.pathname.endsWith("/pace-attach") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      if (!isCommissioner(await this.ctx.storage.get("adminToken"), b?.token)) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
+      if (!(await this.commishAuth(normalize(await this.ctx.storage.get<any>("state")), b?.token))) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
       if (b?.on === false) {
         const ep = await this.paceWithdraw(); // [WS-CID consent] durable epoch + idempotent purge
         return Response.json({ ok: true, attached: false, epoch: ep });
@@ -273,7 +307,7 @@ export class CupEvent implements DurableObject {
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
       await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
-      return Response.json({ ok: true, attached: true });
+      return Response.json({ ok: true, attached: true, epoch: await this.paceEpoch() }); // LGCID: consent period for the club link
     }
     // [WS-CID consent] TEST_MODE-only seams: crash the next purge after N deletions; replay a stale stamp at an old epoch.
     if (url.hostname === "do" && url.pathname.endsWith("/__test_purge_crash") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
@@ -353,7 +387,7 @@ export class CupEvent implements DurableObject {
         if (action !== "join") return Response.json({ ok: false, error: "not-on-roster", message: "You're not on this Cup's roster yet. Ask the commissioner for an invite." }, { status: 404 });
         // A new account seat needs the Cup invite — or the commissioner's own admin token (the signed-in
         // commissioner adding themselves to play).
-        const commish = isCommissioner(await this.ctx.storage.get("adminToken"), b.token);
+        const commish = !!(await this.commishAuth(state, b.token)); // [COMMISH]
         if (!commish) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!b.invite) return Response.json({ ok: false, error: INVITE_ONLY_MSG }, { status: 403 });
@@ -382,11 +416,36 @@ export class CupEvent implements DurableObject {
       return Response.json({ ok: true, id, token: tokens[id], joined: !existing });
     }
 
+    // [COMMISH] commissioner management — reached ONLY from the Worker after it verified the account (internal host).
+    if (url.hostname === "do" && url.pathname.endsWith("/commish") && request.method === "POST") return cupCommishAction(this, await request.json<any>().catch(() => ({})));
+    if (url.hostname === "do" && url.pathname.endsWith("/commish-recover") && request.method === "POST") return cupCommishRecover(this, await request.json<any>().catch(() => ({})));
+
     if (request.method === "GET") {
       const state = await this.ctx.storage.get("state");
       return state ? Response.json(normalize(state)) : new Response("Not found", { status: 404 });
     }
     return new Response("Bad request", { status: 400 });
+  }
+
+  // [COMMISH] Who holds commissioner rights for this message/request? Once accounts govern, ONLY a live per-account
+  // credential (commishTok, removed the moment that account loses the role) counts; the legacy shared admin token
+  // counts only while no commissioner account exists yet. Re-read from storage on EVERY message, so a revocation
+  // applies to already-open sockets and queued requests immediately.
+  //
+  // [COMMISH x COURSE-COMP] A CLUB Cup (facility owner marker, written only by the Worker's facility route) is also run
+  // by the club's staff through the facility credential (storage "adminToken"), which the console hands only to a live
+  // manageEvents role and rotates the moment one loses it. That lane is independent of the commissioner list, so no
+  // claim or appointment can retire it, and it never exists for a private (golfer-owned) Cup.
+  async commishAuth(state: any, token: unknown): Promise<{ acct: string; facility?: true } | null> {
+    if (!token || !state) return null;
+    const facility = ownerOf("cup", { owner: await this.ctx.storage.get("owner") }).kind === "facility";
+    const adminToken = await this.ctx.storage.get("adminToken");
+    let acct: string | null = null;
+    if (accountsGovern(state)) acct = tokenOwner(state, await this.ctx.storage.get<Record<string, string>>("commishTok"), token);
+    else if (!facility && isCommissioner(adminToken, token)) return { acct: "" };
+    if (acct) return { acct };
+    const staff = facility && isCommissioner(adminToken, token);
+    return organizerAuthorized(false, staff ? { ok: true } : null) ? { acct: "", facility: true } : null;
   }
 
   async save(state: CupState) { await this.ctx.storage.put("state", state); this.broadcast({ type: "state", state }); }
@@ -454,9 +513,9 @@ export class CupEvent implements DurableObject {
     // Identity. Commissioner holds the admin token. Each player is bound a private token on join
     // (kept out of broadcast state); `actorId` is the roster id proven by that token — NOT a
     // client-supplied id. Ownership checks derive from this, so a public roster id grants nothing.
-    const adminToken = await this.ctx.storage.get("adminToken");
     // Fail closed: a missing admin token must not make every sender a commissioner.
-    const isAdmin = isCommissioner(adminToken, data.token);
+    // [COMMISH] account-bound commissioner credential (or the legacy token before migration) — see commishAuth.
+    const isAdmin = !!(await this.commishAuth(state, data.token));
     const tokens = (await this.ctx.storage.get<Record<string, string>>("playerTokens")) || {};
     const actorId = resolveActor(tokens, data.ptoken);
     const captainOf = (side: Side) => !!actorId && state.captains[side] === actorId;
@@ -974,7 +1033,11 @@ export class CupEvent implements DurableObject {
           // the commissioner) recorded.
           const group = state.statEntryMode === "group";
           const own = !!actorId && actorId === playerId;
-          if (!isAdmin && !own) {
+          // [COMMISH] O5-04: organizing the event is not authority over a golfer's statistics. Commissioner rights cover
+          // another golfer's stat ONLY as an audited correction of a finalized Cup; during play a commissioner is held
+          // to the same rule as any golfer (own stats; group mode: a participant's unrecorded/own entries).
+          const statAdmin = isAdmin && !!state.finalizedAt;
+          if (!statAdmin && !own) {
             if (!group || !participant) return nack(authFail());
             const cur = mt.stats?.[playerId]?.[hole] as any;
             const has = data.key === "fir" ? cur?.fir != null : cur?.putts != null;
@@ -1008,6 +1071,11 @@ export class CupEvent implements DurableObject {
         const cmeta = rshard[ck] || { r: 0, a: "", q: -1 };
         const hasBasis = Number.isInteger(data.basis) && data.basis >= 0 && data.basis <= 1e9;
         const seqN = Number.isInteger(data.seq) && data.seq >= 0 && data.seq <= 1e7 ? (data.seq as number) : null;
+        // CUP3 — protocol upgrade: once a cell has a protected revision (a crev entry), a write WITHOUT `basis` (an
+        // older client) can't prove it saw that revision, so it is refused "upgrade-required" (nothing written; the
+        // client keeps its op and the updated app replays it WITH a basis through the gate below). A first write to
+        // a cell (no crev yet) from an older client is still accepted.
+        if (!hasBasis && rshard[ck]) return nack("upgrade-required", { rev: rshard[ck].r });
         const stale = hasBasis && !(data.basis >= cmeta.r || (author === cmeta.a && seqN != null && seqN > cmeta.q));
         const bumpRev = (writes: Record<string, unknown>) => {
           mt.rev = (mt.rev || 0) + 1;
@@ -1102,7 +1170,7 @@ export class CupEvent implements DurableObject {
         if (!mt.statBy) mt.statBy = {};
         if (!mt.statBy[playerId]) mt.statBy[playerId] = {};
         const byCell = { ...(mt.statBy[playerId][hole] || {}) };
-        if (cleared) delete byCell[k]; else byCell[k] = isAdmin ? "commissioner" : actorId;
+        if (cleared) delete byCell[k]; else byCell[k] = isAdmin && !(actorId && actorId === playerId) && state.finalizedAt ? "commissioner" : actorId; // [COMMISH]
         if (Object.keys(byCell).length) mt.statBy[playerId][hole] = byCell; else delete mt.statBy[playerId][hole];
         // Audit: every statistic change after finalize (reason required above), and any commissioner change
         // to a statistic someone else recorded.

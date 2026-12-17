@@ -10,9 +10,12 @@
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const QR = require("/tmp/qrtools/node_modules/qrcode");
-const jsQR = require("/tmp/qrtools/node_modules/jsqr/dist/jsQR.js");
-const { PNG } = require("/tmp/qrtools/node_modules/pngjs/lib/png.js");
+// STATS-CI: qrcode/jsqr/pngjs are pinned devDependencies (CI installs them with npm ci); the legacy /tmp/qrtools copy is
+// only a fallback for sandboxes whose node_modules predates the pin.
+const req2 = (pkg, legacy) => { try { return require(pkg); } catch { return require("/tmp/qrtools/node_modules/" + legacy); } };
+const QR = req2("qrcode", "qrcode");
+const jsQR = req2("jsqr/dist/jsQR.js", "jsqr/dist/jsQR.js");
+const { PNG } = req2("pngjs/lib/png.js", "pngjs/lib/png.js");
 
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const DO = (c) => ({ className: c, useSQLite: true });

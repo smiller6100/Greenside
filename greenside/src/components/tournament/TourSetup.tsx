@@ -8,7 +8,7 @@ import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { DEFAULT_CONFIG, publishProblems, cleanConfig, cutText, type TourConfig, type FlightBand, type CutRule } from "../../lib/tournament";
 import { Seg } from "./TourPrimitives";
 import { TEMPLATES, applyTemplate, startSummary, START_LABEL, type StartType } from "../../lib/tourFormats";
-import { SEED_LABEL, DEFAULT_MATCH, MAX_BRACKET, type SeedMode } from "../../lib/tourMatch";          // WS-T5
+import { SEED_LABEL, DEFAULT_MATCH, MAX_BRACKET, recommendedMatchAllowance, type SeedMode } from "../../lib/tourMatch";          // WS-T5
 import { TEAM_LABEL, TEAM_RULE_TEXT, recommendedAllowance, cleanTeam, type TeamKind } from "../../lib/tourTeams"; // WS-T5
 
 const toLocal = (ms: number | null) => { if (!ms) return ""; const d = new Date(ms); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -85,9 +85,11 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
         </div>
         {c.match ? (
           <div className="tn-field"><span>Handicaps and seeding</span>
-            <Seg label="Match handicaps" value={c.match.method === "gross" ? "gross" : "net"} onChange={(m) => !locked && set({ match: { ...c.match!, method: m === "gross" ? "gross" : "low" } })} options={[{ id: "net", label: "Net", hint: `${c.match.allowance}% of the difference` }, { id: "gross", label: "Gross" }]} />
+            {/* T6 — singles or better-ball pairs (four-ball match play); each starts at its WHS recommended allowance */}
+            <Seg label="Match format" value={c.match.kind === "fourball" || c.match.kind === "foursomes" ? c.match.kind : "singles"} onChange={(k) => !locked && set({ match: { ...c.match!, kind: k, allowance: recommendedMatchAllowance(k) } })} options={[{ id: "singles", label: "Singles" }, { id: "fourball", label: "Better ball" }, { id: "foursomes", label: "Foursomes", hint: "alternate shot" }]} /> {/* TOUR7: foursomes */}
+            <Seg label="Match handicaps" value={c.match.method === "gross" ? "gross" : "net"} onChange={(m) => !locked && set({ match: { ...c.match!, method: m === "gross" ? "gross" : "low" } })} options={[{ id: "net", label: "Net", hint: c.match.kind === "foursomes" ? `${c.match.allowance}% of combined` : `${c.match.allowance}% of the difference` }, { id: "gross", label: "Gross" }]} />
             <select aria-label="Seeding" disabled={locked} value={c.match.seeding} onChange={(e) => set({ match: { ...c.match!, seeding: e.target.value as SeedMode } })}>{(Object.keys(SEED_LABEL) as SeedMode[]).map((m) => <option key={m} value={m}>{SEED_LABEL[m]}</option>)}</select>
-            <small className="tn-help">Singles knockout, up to {MAX_BRACKET} golfers. Each bracket round is a tournament round; byes go to the top seeds. Matches are decided hole by hole from each golfer's card; a halved match goes to extra holes.</small>
+            <small className="tn-help">{c.match.kind === "fourball" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: each pair's better net score wins the hole. You form the pairs before seeding.` : c.match.kind === "foursomes" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: partners play one ball by alternate shots; either partner records the pair's score. Strokes: ${c.match.allowance}% of each pair's combined course handicap, the difference to the higher pair. You form the pairs before seeding.` : `Singles knockout, up to ${MAX_BRACKET} golfers.`} Each bracket round is a tournament round; byes go to the top seeds. Matches are decided hole by hole from the golfers' cards; a halved match goes to extra holes. {c.match.allowance === recommendedMatchAllowance(c.match.kind) ? `${c.match.allowance}% is the WHS recommendation.` : `WHS recommends ${recommendedMatchAllowance(c.match.kind)}%.`}</small>
           </div>
         ) : c.team ? (
           <div className="tn-field"><span>Team format</span>
@@ -100,12 +102,12 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
               ))}
               {c.team.allowance.join() !== recommendedAllowance(c.team.kind, c.team.size).join() && <button type="button" className="tn-link" onClick={() => set({ team: { ...c.team!, allowance: recommendedAllowance(c.team!.kind, c.team!.size) } })}>Use recommended</button>}
             </div>
-            <small className="tn-help">{TEAM_RULE_TEXT[c.team.kind]} Teams are formed from the pairings ({c.team.size} per team). Recommended allowances follow the World Handicap System.</small>
+            <small className="tn-help">{TEAM_RULE_TEXT[c.team.kind]} Teams are formed from the pairings ({c.team.size} per team). {c.team.kind === "aggregate" && c.team.size === 2 ? "Two-person aggregate is not a WHS Appendix C format: 95% is a GS2 default the committee may change." : "Recommended allowances follow WHS Appendix C."}</small>
           </div>
         ) : null}
         <div className="tn-field"><span>Scoring</span>
           <Seg label="Scoring" value={c.format} onChange={(f) => !locked && set({ format: f })} options={[{ id: "net", label: "Net" }, { id: "gross", label: "Gross" }, { id: "both", label: "Gross + Net", hint: "two boards" }]} />
-          <small className="tn-help">{c.format === "gross" ? "Lowest total strokes wins." : c.format === "both" ? "One scorecard, two leaderboards — gross and net." : `Net stroke play at ${c.allowance}% of course handicap.`} {c.match ? "The stroke boards are kept as a record; the bracket decides the event." : c.team ? "Team boards lead; individual boards are kept too." : "Individual stroke play; card-off breaks ties."}</small>
+          <small className="tn-help">{c.format === "gross" ? "Lowest total strokes wins." : c.format === "both" ? "One scorecard, two leaderboards — gross and net." : `Net stroke play at ${c.allowance}% of course handicap${c.allowance !== 95 && !c.team && !c.match ? " (WHS recommends 95% for individual stroke play)" : ""}.`} {c.match ? "The stroke boards are kept as a record; the bracket decides the event." : c.team ? "Team boards lead; individual boards are kept too." : "Individual stroke play; card-off breaks ties."}</small>
         </div>
       </div>
 
@@ -117,7 +119,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           <fieldset className="tn-group" disabled={locked}><legend><CalendarDays size={15} /> Rounds and cut</legend>
             <div className="tn-field"><span>Rounds</span>
               <Seg small label="Rounds" value={String(c.rounds) as any} onChange={(n) => setC((x) => cleanConfig({ rounds: Number(n) }, x))} options={["1", "2", "3", "4"].map((n) => ({ id: n as any, label: n === "1" ? "One round" : `${n} rounds` }))} />
-              <small className="tn-help">{c.rounds > 1 ? "Standings add up every round. Each round can be on its own day, course and tee." : "A one-day event."}</small>
+              <small className="tn-help">{c.rounds > 1 ? `Standings add up every round. Each round can be on its own day, course and tee.${c.team ? " Teams are fixed after round 1 and play together; each round closes with an official team result." : ""}` : "A one-day event."}</small>
             </div>
             {c.rounds > 1 && (
               <div className="tn-later">
@@ -133,10 +135,12 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
                     </div>
                   </div>
                 ))}
+                {!c.team && /* T6 — no cut on team standings */ (
                 <div className="tn-field"><span>Cut</span>
                   <Seg small label="Cut" value={c.cut ? "on" : "off"} onChange={(o) => set({ cut: o === "on" ? { after: 1, mode: "top", value: 10, competition: c.format === "gross" ? "gross" : "net" } : null })} options={[{ id: "off", label: "No cut" }, { id: "on", label: "Cut" }]} />
                   {c.cut && <CutFields cut={c.cut} rounds={c.rounds} format={c.format} flights={c.flights.length > 0} onChange={(cut) => set({ cut })} />}
                 </div>
+                )}
               </div>
             )}
           </fieldset>

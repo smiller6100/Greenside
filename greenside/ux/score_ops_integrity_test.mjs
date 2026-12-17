@@ -295,7 +295,10 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await cellBtn(pg, 15).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} button[aria-label='set score 3']`).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(200);
-  A({ type: "stat", reqId: "ws-sv-cm", matchId: MID, playerId: ME, hole: 14, key: "putts", value: 4 }); await sleep(300);   // the commissioner records 4 putts meanwhile
+  // [COMMISH O5-04] a commissioner may not record a golfer's stats during play, so the 4 putts arrive from Sam's other
+  // device (his own seat credential) meanwhile. P7 test-setup fix; no assertion changed.
+  const samSeat = await (await mf.dispatchFetch(`${base}/api/cup/${C}/account`, { method: "POST", headers: { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret, "content-type": "application/json" }, body: JSON.stringify({ action: "claim" }) })).json();
+  adm.send({ type: "stat", reqId: "ws-sv-cm", matchId: MID, playerId: ME, hole: 14, key: "putts", value: 4, ptoken: samSeat.token }); await sleep(300);
   await goOnline(ctx); await pg.waitForTimeout(4500);
   ok(await cupScore(15) == null && (await cupStat(15)).putts === 4, "4b (WS-SV): the replayed 3 strokes were refused (4 putts recorded) — nothing impossible stored");
   await cellBtn(pg, 15).click(); await pg.waitForTimeout(500);

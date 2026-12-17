@@ -98,15 +98,21 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
   // headline (Nassau points, a spectator's "USA 2 UP") is set a size smaller so "thru N · M left" always fits.
   const compactDetail = view.detail.replace(/^All square · /, "").replace(/ to play$/, " left").replace(/^Match complete$/, "Final");
   const longHl = view.headline.length > 6;
+  // OWNER5-HOLE — team names ride in the Cup pill only when both are short ("USA", "Europe"); long names made the pill
+  // wider than the space beside the status and it ran over the headline. The swatches still say which team is which.
+  const pillNames = shortTeamName(teams.A.name).length <= 8 && shortTeamName(teams.B.name).length <= 8;
   return (
     <section className={`hx-mstat compact t-${view.tone}${longHl ? " long" : ""}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
       <div className="hx-ms-main">
         {onBack && <button className="hx-ms-back backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={22} /></button>}
-        <button className="hx-ms-head hx-ms-tap" aria-expanded={open} aria-label={`${view.headline}, ${view.detail}. ${open ? "Hide" : "Show"} match details`} onClick={() => setOpen((o) => !o)}>
+        <button className="hx-ms-head hx-ms-tap" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{/* STATS-CI a11y: the name is the visible text plus a hidden action hint */}
           <span className="hx-ms-l1" role="status" aria-live="polite">
             <b className="hx-ms-hl">{view.headline}</b>
-            <span className="hx-ms-dt">{compactDetail}</span>
-            <span className="hx-ms-segtap" aria-hidden="true">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+            {/* OWNER5-HOLE — the detail and its disclosure chevron wrap together (never a lone chevron line) */}
+            <span className="hx-ms-dtg">
+              <span className="hx-ms-dt">{compactDetail}</span>
+              <span className="hx-ms-segtap" aria-hidden="true">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+            </span>
           </span>
           <span className="hx-ms-sides">
             {(["A", "B"] as const).map((s, i) => (
@@ -117,14 +123,15 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
               </span>
             ))}
           </span>
+          <span className="sr-only">{`. ${open ? "Hide" : "Show"} match details`}</span>
         </button>
         {standings && (
           <div className="hx-ms-cup" aria-label={`Cup score: ${teams.A.name} ${pts(standings.A)}, ${teams.B.name} ${pts(standings.B)}`}>
             <span className="hx-ms-cuplbl">Cup</span>
             <span className="hx-ms-cupsc">
-              <span className="hx-ms-sw" style={{ background: teams.A.color }} /><span className="hx-ms-cupnm">{shortTeamName(teams.A.name)}</span><b>{pts(standings.A)}</b>
+              <span className="hx-ms-sw" style={{ background: teams.A.color }} />{pillNames && <span className="hx-ms-cupnm">{shortTeamName(teams.A.name)}</span>}<b>{pts(standings.A)}</b>
               <span className="hx-ms-dash">–</span>
-              <b>{pts(standings.B)}</b><span className="hx-ms-cupnm">{shortTeamName(teams.B.name)}</span><span className="hx-ms-sw" style={{ background: teams.B.color }} />
+              <b>{pts(standings.B)}</b>{pillNames && <span className="hx-ms-cupnm">{shortTeamName(teams.B.name)}</span>}<span className="hx-ms-sw" style={{ background: teams.B.color }} />
             </span>
           </div>
         )}

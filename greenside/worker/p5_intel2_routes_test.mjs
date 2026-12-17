@@ -8,6 +8,9 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/p5_intel2_routes_test.mjs
 import mfpkg from "miniflare";
+import { createHash } from "node:crypto";
+// [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
+const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -62,7 +65,7 @@ ok(r.s === 403 && r.error === "host-only", "a non-host (wrong host token) cannot
 r = await J(await share({}));
 ok(r.ok && r.shared && r.club === "Riverside", "host shares the round with the club");
 let b = await board();
-let rnd = b.rounds.find((x) => x.code === RC);
+let rnd = b.rounds.find((x) => x.code === AL(org, RC));
 ok(rnd && rnd.src === "everyday" && rnd.paceOnly, "shared round is on the staff board, labelled Everyday group");
 const bj = JSON.stringify(rnd);
 ok(!/Sam|Smith|Tia|Toms|Saturday|pS|pT|"lat":43\.07\d|hcp/.test(bj.replace(/"courseName":"[^"]*"/, "")) && Object.keys(rnd.positions).length === 0, "ADVERSARIAL: board carries no golfer names, ids, round name, handicaps or positions for a shared round");
@@ -70,7 +73,7 @@ ok(Object.keys(rnd.progress || {}).length === 0, "nothing recorded before the ho
 host.ws.send(JSON.stringify({ type: "score", playerId: "pS", hole: 2, strokes: 4 }));
 host.ws.send(JSON.stringify({ type: "score", playerId: "pT", hole: 2, strokes: 5 }));
 await sleep(250);
-rnd = (await board()).rounds.find((x) => x.code === RC);
+rnd = (await board()).rounds.find((x) => x.code === AL(org, RC));
 const pg = rnd.progress?.["—"];
 ok(pg?.h?.["2"]?.s > 0 && pg.h["2"].c >= pg.h["2"].s, `score submissions recorded for the ungrouped everyday group (${JSON.stringify(pg)})`);
 ok(rnd.state.scores.g1["2"] === 0 && rnd.state.scores.g2["2"] === 0, "pace-only view keeps which holes were scored, never the scores");
@@ -79,7 +82,7 @@ host.ws.send(JSON.stringify({ type: "shareStart", id: "pS", op: "s1" }));
 const sack = await host.waitFor((m) => m.type === "shareAck");
 host.ws.send(JSON.stringify({ type: "pos", id: "pS", lat: 43.071, lng: -89.401, acc: 5, hole: 3, gen: sack?.gen, age: 1000 }));
 await sleep(250);
-rnd = (await board()).rounds.find((x) => x.code === RC);
+rnd = (await board()).rounds.find((x) => x.code === AL(org, RC));
 ok(!rnd.progress["—"].h["3"] && Object.keys(rnd.positions).length === 0, "a shared round's GPS stays with the group: no GPS stamps, no coordinates on the club board");
 // TV
 const tv = await J(await get(`/api/org/${org}/tv`, V));
@@ -98,20 +101,20 @@ ok(rp.ok && rp.sources.join() === "outing" && !rp.report.events.some((e) => e.sr
 r = await J(await share({ on: false }));
 ok(r.ok && r.shared === false, "host stops sharing");
 b = await board();
-ok(!b.rounds.some((x) => x.code === RC) && !(b.paceLinks || []).some((l) => l.code === RC), "withdrawn round disappears from the board and the club's list");
+ok(!b.rounds.some((x) => x.code === AL(org, RC)) && !(b.paceLinks || []).some((l) => l.code === AL(org, RC)), "withdrawn round disappears from the board and the club's list");
 r = await J(await share({}));
-rnd = (await board()).rounds.find((x) => x.code === RC);
+rnd = (await board()).rounds.find((x) => x.code === AL(org, RC));
 ok(rnd && Object.keys(rnd.progress || {}).length === 0, "withdrawal deleted every recorded stamp (re-sharing starts empty)");
 // staff removal: round consent stays, club no longer reads it
 ok((await J(await post(`/api/org/${org}/pace-links`, V, { code: RC }))).s === 403, "viewer cannot remove a shared round");
-ok((await J(await post(`/api/org/${org}/pace-links`, P, { code: RC }))).ok && !(await board()).rounds.some((x) => x.code === RC), "pro-shop removes a shared round from the board");
+ok((await J(await post(`/api/org/${org}/pace-links`, P, { code: RC }))).ok && !(await board()).rounds.some((x) => x.code === AL(org, RC)), "pro-shop removes a shared round from the board");
 // org ownership: a link only counts while the ROUND's own consent names this club
 const X = await acct("Other");
 const org2 = (await J(await post("/api/org/create", X, { name: "Hilltop" }))).orgId;
 await post(`/api/org/${org2}/pace-settings`, X, { acceptShared: true });
 ok((await J(await share({}))).ok && (await J(await post(`/api/round/${RC}/pace-share`, null, { orgId: org2, token: HOST }))).ok, "host moves the share to another club");
-ok(!(await board()).rounds.some((x) => x.code === RC), "the first club's stale link no longer reads the round (consent re-verified per read)");
-ok((await J(await get(`/api/org/${org2}/board`, X))).rounds.some((x) => x.code === RC), "the round now feeds only the club it names");
+ok(!(await board()).rounds.some((x) => x.code === AL(org, RC)), "the first club's stale link no longer reads the round (consent re-verified per read)");
+ok((await J(await get(`/api/org/${org2}/board`, X))).rounds.some((x) => x.code === AL(org2, RC)), "the round now feeds only the club it names");
 
 // ---------------- league round: labelled League after a verified league submission ----------------
 const lc = await J(await post("/api/league/create", null, { name: "Thursday" }));
@@ -124,7 +127,7 @@ await post(`/api/league/${lc.code}/admin`, null, { op: "event.save", event: { se
 const lr = await J(await post("/api/round", null, { name: "League night", courseName: "Riverside", lat: 43.07, lng: -89.4, course, players: [{ id: "q1", name: "Lee One", hcp: 5 }] }));
 const LJ = await J(await post(`/api/league/${lc.code}/join`, null, { name: "Lee One", hcp: 5 }));
 ok((await J(await post(`/api/round/${lr.code}/pace-share`, null, { orgId: org, token: lr.adminToken }))).ok, "league golfer shares the round with the club");
-let lrnd = (await board()).rounds.find((x) => x.code === lr.code);
+let lrnd = (await board()).rounds.find((x) => x.code === AL(org, lr.code));
 ok(lrnd?.src === "everyday", "before the league accepts it, the round is an everyday group");
 // WS-LG: the league now files only a finished card (every hole on the round's authoritative card), so Lee plays all
 // nine first. Before this the test filed a card with no scores at all, which the league accepted as "incomplete".
@@ -134,7 +137,7 @@ ok(lrnd?.src === "everyday", "before the league accepts it, the round is an ever
   try { lws.close(); } catch { /* */ } }
 const sub = await J(await post(`/api/league/${lc.code}/submit`, null, { roundCode: lr.code, localDate: today, asPlayerId: "q1", roundToken: lr.adminToken }, { "x-league-token": LJ.memberToken }));
 await sleep(200);
-lrnd = (await board()).rounds.find((x) => x.code === lr.code);
+lrnd = (await board()).rounds.find((x) => x.code === AL(org, lr.code));
 ok(sub.s === 200 && lrnd?.src === "league" && /League round/.test(lrnd.name), `after a verified league submission the round is labelled League (${sub.s} ${lrnd?.src})`);
 
 // ---------------- Ryder Cup shared by its commissioner ----------------
@@ -161,12 +164,12 @@ cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: mid, slot: "a1
 cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: mid, slot: "b1", hole: 0, value: 5, reqId: "r2" }));
 await sleep(250);
 b = await board();
-const crnd = b.rounds.find((x) => x.code === CUPC);
+const crnd = b.rounds.find((x) => x.code === AL(org, CUPC));
 ok(crnd && crnd.src === "cup" && crnd.progress?.[mid]?.h?.["1"]?.c > 0, `Cup match progression recorded and on the board (${JSON.stringify(crnd?.progress)})`);
 ok(!/Ann|Bob|"a1"|"b1"/.test(JSON.stringify(crnd)), "ADVERSARIAL: Cup board view carries no player names or roster ids");
-ok(b.tv[`${CUPC}:${mid}`] >= 101, "Cup match gets a tracking number");
+ok(b.tv[`${AL(org, CUPC)}:${mid}`] >= 101, "Cup match gets a tracking number");
 ok((await mf.dispatchFetch(`${base}/api/cup/${CUPC}/pace-progress`)).status !== 200 || !(await (await mf.dispatchFetch(`${base}/api/cup/${CUPC}/pace-progress`)).text()).includes("cprog"), "Cup progression is not reachable through the public Cup route");
-ok((await J(await post(`/api/cup/${CUPC}/pace-share`, null, { orgId: org, token: CTOK, on: false }))).ok && !(await board()).rounds.some((x) => x.code === CUPC), "commissioner stops sharing: the Cup leaves the board");
+ok((await J(await post(`/api/cup/${CUPC}/pace-share`, null, { orgId: org, token: CTOK, on: false }))).ok && !(await board()).rounds.some((x) => x.code === AL(org, CUPC)), "commissioner stops sharing: the Cup leaves the board");
 
 // ---------------- tournaments feed the board with their own label ----------------
 const MG = await member(org, A, "manager");

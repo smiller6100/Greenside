@@ -8,6 +8,7 @@ import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
 import type { OutboxEntry } from "../lib/outbox";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
 import { fixActionsFor, integrityWhy, statLockReason } from "../lib/statFix";    // WS-SV
+import { puttsCap, strokesBlock } from "../lib/dockGuard";    // SV2
 
 // A1 — plain-language labels for an outbox op shown in the editor's issue list and the review bar.
 const opWhat = (e: OutboxEntry) => e.kind === "stat" ? (e.key === "putts" ? "Putts" : "Fairway") : e.kind === "teamScore" ? "Team score" : "Strokes";
@@ -26,7 +27,11 @@ import { useHoleGps } from "../components/hole/useHoleGps";
 import type { HoleFormatAdapter } from "../components/hole/types";
 import Scorecard, { ScorecardStats } from "../components/Scorecard";
 import { dispDist, dispUnit } from "../lib/prefs";
-import { getLeagues, submitRoundToLeague } from "../lib/leagues";
+import { getLeagues, submitRoundToLeague, fetchReadiness } from "../lib/leagues";
+import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
+import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
+import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
+import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -66,6 +71,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // re-keys on a score change), leaving the remembered node detached and focus on <body>. Fall back to the SAME
   // cell by its stable data-cell key, so keyboard/screen-reader users always land back where they were.
   const closeEditCell = () => { setEditCell(null); const el = editOpenerRef.current; editOpenerRef.current = null; const key = el?.getAttribute?.("data-cell"); setTimeout(() => { try { const target = el && document.contains(el) ? el : key ? document.querySelector<HTMLElement>(`.scard-tap[data-cell="${key}"]`) : null; target?.focus(); } catch { /* */ } }, 0); };
+  const [svNote, setSvNote] = useState<{ pid: string; hole: number; text: string } | null>(null);   // SV2 — no-map stepper refusal, inline
   const [trackStats, setTrackStats] = useState(() => { try { return localStorage.getItem("gs:trackStats") !== "0"; } catch { return true; } });
   const toggleStats = () => setTrackStats((v) => { const n = !v; try { localStorage.setItem("gs:trackStats", n ? "1" : "0"); } catch { /* */ } return n; });
   // Shot tracking lives in the shared hole experience (useHoleShots); the storage key stays identity-scoped
@@ -79,6 +85,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const lastCloudPush = useRef(0);
   const [leagueSheet, setLeagueSheet] = useState(false);
   const [leagueMsg, setLeagueMsg] = useState("");
+  const [leagueReady, setLeagueReady] = useState<any>(null); const [leagueAck, setLeagueAck] = useState(""); // LGCID
   // Sponsor logos (outing, admin-managed). Kept in a separate store, not the live round state.
   const [sponsors, setSponsors] = useState<any>({ banner: null, holes: {} });
   const [sponsorsOpen, setSponsorsOpen] = useState(false);
@@ -165,7 +172,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   };
   const addHoleSponsor = () => { if (!spName && !spImg) return; saveSponsors({ ...sponsors, holes: { ...sponsors.holes, [spHole]: { name: spName, img: spImg } } }); setSpName(""); setSpImg(""); };
   const removeHoleSponsor = (h: number) => { const holes = { ...sponsors.holes }; delete holes[h]; saveSponsors({ ...sponsors, holes }); };
-  const submitLeague = async (leagueCode: string) => {
+  const submitLeague = async (leagueCode: string, ack = false) => {
     if (!computeStandings(state, "net").some((s: any) => s.thru > 0)) { setLeagueMsg("No scores to submit yet."); return; }
     // Integrity 3: the league files the round's AUTHORITATIVE card, so never submit while this phone still holds
     // scores the round hasn't accepted (the card would be filed without them) or unresolved conflicts/rejections.
@@ -173,8 +180,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
     if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
-    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now()); // the server reads this round's own scores
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack }); // the server reads this round's own scores
     setLeagueMsg(res.message);
+    if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
     if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
   const [grp, setGrp] = useState<string | null>(null);
@@ -386,6 +394,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;
+  const tourMatchHead = useTourMatchHead(code, state, me); // T6
   // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
   // next after the last card hole wraps to the first, and the round ends on the hole before the start.
   const tourStartIdx = useMemo(() => {
@@ -424,8 +433,21 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
       const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
       if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
+      // OWNER5B (PREMIUM #10) — a golfer reopening a round they have scored on resumes on the Scorecard tab, on their
+      // next unscored hole in play order. Spectators, fresh rounds and complete cards (P7) keep the default (Leaderboard).
+      const ri = me ? resumeHoleIdx(st.course, st.scores?.[me], tourStartIdx) : null;
+      if (ri != null) { setHoleIdx(ri); setScView("hole"); setTab("score"); }
     }
   }, [state]);
+  // OWNER5B (TOUR7) — "I'm playing in this event" from the tournament sheet on THIS round's code: once the entrant
+  // flow has stored the identity, open my card on my next hole (same landing as a resume / a shotgun first visit).
+  const resumeAfterClaim = useRef(false);
+  useEffect(() => {
+    if (!resumeAfterClaim.current || !state || !me) return;
+    resumeAfterClaim.current = false;
+    const ri = resumeHoleIdx((state as any).course, (state as any).scores?.[me], tourStartIdx);
+    setHoleIdx(ri ?? tourStartIdx); setScView("hole"); setTab("score");
+  }, [me, tourStartIdx, state]);
 
   useEffect(() => {
     if (enabledFormats.length && view !== "teams" && !enabledFormats.includes(view)) setView(enabledFormats[0]);
@@ -897,9 +919,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <div className="mark"><LogoMark size={22} /><span>GS2</span></div>
           <div className="topbar-right">
             <button className="gearbtn" onClick={shareRound} aria-label="Share scorecard"><Share2 size={18} /></button>
-            <button className="gearbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat">
+            {/* TOUR7b: a tournament round sends chat only to its golfers, so a visitor gets no chat button */}
+            {!((state as any).tournament && !isAdmin && !(me && state.players.some((p) => p.id === me))) && <button className="gearbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat">
               <MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}
-            </button>
+            </button>}
             {(!state.outing || isAdmin) && <button className="gearbtn" onClick={openEdit} aria-label="Edit round"><Settings size={18} /></button>}
             {(() => {
               // Package B B-1 — subtle, honest sync state: conflict/failure > saved-on-device (offline) >
@@ -1221,7 +1244,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             </div>
 
             {getLeagues().length > 0 && totalThru > 0 && (
-              <button className="leaguesubmit" onClick={() => setLeagueSheet(true)}><Trophy size={15} /> Submit to league</button>
+              <button className="leaguesubmit" onClick={() => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = getLeagues()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); }}><Trophy size={15} /> Submit to league</button>
             )}
 
             {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
@@ -1337,7 +1360,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             ) : (
             <>
             <div className="statline">
-              <button className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}>{trackStats ? "Tracking fairways & putts" : "Track fairways & putts"}</button>
+              {/* OWNER5B (PREMIUM #38) — a real switch: the control reads as one, its state is the switch, the label never changes */}
+              <button type="button" role="switch" aria-checked={!!trackStats} className={`statstoggle ${trackStats ? "on" : ""}`} onClick={toggleStats}><span className="st-sw" aria-hidden="true"><i /></span>Track fairways &amp; putts</button>
             </div>
             <div className="cards">
               {state.players.filter((p) => !state.outing || (p.group || "1") === effGrp).map((p) => {
@@ -1356,7 +1380,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {fmtToPar(toPar)}
                         </span>
                       )}</div>
-                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? "scratch here" : "gross")}</span></div></div>
+                      <div className="dots">{Array.from({ length: rec }).map((_, k) => <i key={k} />)}<span className="ph">{rec ? `${rec} stroke${rec > 1 ? "s" : ""}` : (useHcp ? (p.hcp ? "no stroke here" : "scratch") : "gross") /* OWNER5B (PREMIUM #38) — "scratch" only for a 0 handicap */}</span></div></div>
                     <ScorePad
                       cellId={`${code}:${p.id}:${hole.num}:score`}
                       label={p.name}
@@ -1366,12 +1390,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                       status={cellStatus("score", p.id, hole.num, val != null)}
                       rev={cellBasis("score", p.id, hole.num)}
                       ackRev={cellAckedRev("score", p.id, hole.num)}
-                      onAdjust={(d) => adjust(p.id, d)}
-                      onSet={(v) => sendScore(p.id, hole.num, v)}
+                      onAdjust={(d) => { const t = Math.max(1, (val ?? hole.par) + d); const m = strokesBlock(t, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); adjust(p.id, d); }}
+                      onSet={(v) => { const m = strokesBlock(v, (state as any).stats?.[p.id]?.[hole.num]?.putts ?? null, p.id === me && trackStats); if (m) { setSvNote({ pid: p.id, hole: hole.num, text: m }); return; } setSvNote(null); sendScore(p.id, hole.num, v); }}
                       onClear={() => sendClear(p.id, hole.num)}
                       onUndo={(v, exp) => v == null ? sendUndo("clear", p.id, hole.num, null, exp) : sendUndo("score", p.id, hole.num, v, exp)}
                       scoreTone={scoreTone}
                     />
+                    {svNote && svNote.pid === p.id && svNote.hole === hole.num && <p className="sv2-step-note" role="alert">{svNote.text}</p>}
                     {trackStats && (() => {
                       const stc = (state.stats?.[p.id] || {})[hole.num] || {};
                       const firV = stc.fir as boolean | undefined;
@@ -1390,7 +1415,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                             <span className="stat-lbl">Putts</span>
                             <button className="pbtn" onClick={() => { if (puttsV == null) return; const n = puttsV - 1; sendStat(p.id, hole.num, "putts", n < 0 ? null : n); }} aria-label="putts minus"><Minus size={13} strokeWidth={2.6} /></button>
                             <span className="pnum">{puttsV ?? "–"}</span>
-                            <button className="pbtn" onClick={() => sendStat(p.id, hole.num, "putts", Math.min(10, (puttsV ?? 0) + 1))} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
+                            <button className={`pbtn${val != null && (puttsV ?? 0) >= puttsCap(val) ? " sv2-capped" : ""}`} aria-disabled={(val != null && (puttsV ?? 0) >= puttsCap(val)) || undefined} title={val != null && (puttsV ?? 0) >= puttsCap(val) ? "Putts can't be more than strokes" : undefined} onClick={() => { if (val != null && (puttsV ?? 0) >= puttsCap(val)) return; sendStat(p.id, hole.num, "putts", Math.min(puttsCap(val), (puttsV ?? 0) + 1)); }} aria-label="putts plus"><Plus size={13} strokeWidth={2.6} /></button>
                           </div>
                           {gir != null && <span className={`girb ${gir ? "on" : ""}`}>GIR</span>}
                         </div>
@@ -1439,7 +1464,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   const sc = state.scores[p.id] || {};
                   const ppPlayed = course.filter((h) => sc[h.num] != null);
                   const toPar = ppPlayed.reduce((s, h) => s + (sc[h.num] - h.par), 0);
-                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
+                  return { id: p.id, name: p.name, isMe: p.id === me, val: sc[hole.num] ?? null, putts: ((state as any).stats?.[p.id]?.[hole.num]?.putts ?? null) as number | null /* SV2 */, toParTxt: ppPlayed.length > 0 ? fmtToPar(toPar) : "", toParCls: toParClass(toPar) };
                 })
                 .sort((a, b) => (a.isMe ? -1 : 0) - (b.isMe ? -1 : 0));
               const myHcp = state.players.find((p: any) => p.id === me)?.hcp ?? 0;
@@ -1452,6 +1477,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 label: "Stroke play",
                 ballMode: "individual",
                 players: glPlayers,
+                totalsHead: tourMatchHead || undefined, // T6 — "2 UP · thru 7" for a tournament match
                 canScore: scoreHere,
                 selectableScoreTarget: false,
                 onAdjust: (id, d) => adjust(id, d),
@@ -1578,7 +1604,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><ClipboardList size={17} /><span>Scorecard</span></button>
         </nav>
 
-        {!claimed && (
+        {!claimed && (state as any).tournament && (
+          <TourJoinSheet code={code} state={state} onWatch={() => claim(null)} onEntered={() => { // OWNER5B (TOUR7)
+            const pid = localStorage.getItem(`gs:me:${code}`);
+            if (pid && localStorage.getItem(`gs:claimed:${code}`) === "1") { try { sessionStorage.removeItem(`gs:openScore:${code}`); } catch { /* */ } resumeAfterClaim.current = true; setMe(pid); setClaimed(true); }
+          }} />
+        )}
+        {!claimed && !(state as any).tournament && (
           <div className="modal"><div className="sheet">
             {state.outing ? (
               <>
@@ -1657,7 +1689,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}
+            <LeagueReadiness r={leagueReady} compact />{/* LGCID */}
             {leagueMsg && <p className="hint" style={{ textAlign: "center" }}>{leagueMsg}</p>}
+            {leagueAck && <button className="lgr-ack" onClick={() => submitLeague(leagueAck, true)}>File anyway: a phone hasn't checked in (noted in the week's history)</button>}
             <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>Cancel</button>
           </div></div>
         )}

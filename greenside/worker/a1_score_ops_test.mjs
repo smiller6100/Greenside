@@ -55,8 +55,13 @@ A({ type: "matchAdd", sessionId: S2, sideA: ["gst_p1", "gst_p3"], sideB: ["gst_p
 st = await cupState(C);
 const M = st.matches.find((m) => m.format === "singles").id, MF = st.matches.find((m) => m.format === "foursomes").id;
 const ack = (s, id, from) => s.waitFor((m) => m.type === "ack" && m.reqId === id, 1500, from);
-const score = async (who, o) => { const opId = o.opId || oid("s"); const from = who.s.msgs.length; who.s.send({ type: "score", ptoken: who.tok, matchId: M, scorer: "dev1", seq: 1, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
-const stat = async (who, o) => { const opId = o.opId || oid("t"); const from = who.s.msgs.length; who.s.send({ type: "stat", ptoken: who.tok, matchId: M, scorer: "dev1", seq: 1, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
+// CUP3 — CORRECTED: these helpers used to send ops WITHOUT `basis` (an older client's wire) and relied on
+// last-write-wins for repeat writes to a cell. Since CUP3 a basis-less write to a cell that already has a protected
+// revision is refused "upgrade-required" (an older client can't prove it saw the newer write). Every current client
+// sends `basis` (the match revision it is looking at), so the helpers now do the same: the fresh match revision.
+const revOf = async (mid) => (await cupState(C)).matches.find((m) => m.id === mid)?.rev || 0;
+const score = async (who, o) => { const opId = o.opId || oid("s"); const basis = o.basis ?? await revOf(o.matchId || M); const from = who.s.msgs.length; who.s.send({ type: "score", ptoken: who.tok, matchId: M, scorer: "dev1", seq: 1, basis, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
+const stat = async (who, o) => { const opId = o.opId || oid("t"); const basis = o.basis ?? await revOf(o.matchId || M); const from = who.s.msgs.length; who.s.send({ type: "stat", ptoken: who.tok, matchId: M, scorer: "dev1", seq: 1, basis, ...o, opId, reqId: opId }); return ack(who.s, opId, from); };
 
 // ---- 1. idempotent replay ----
 {
@@ -82,7 +87,8 @@ const stat = async (who, o) => { const opId = o.opId || oid("t"); const from = w
   const mis = await score(P1, { slot: "gst_p1", hole: 2, value: 3, opId: old });
   ok(mis?.ok === false && mis.reason === "opid-mismatch", "2: an opId reused for a different cell is refused (opid-mismatch)");
   // rapid consecutive changes coalesce: last write wins
-  for (const v of [3, 4, 5, 6, 5]) P1.s.send({ type: "score", ptoken: P1.tok, matchId: M, slot: "gst_p1", hole: 3, value: v, opId: oid("r"), reqId: "x" + v });
+  // CUP3 — one device's in-order ops carry its basis + per-cell seq (as the outbox sends them).
+  { const b0 = await revOf(M); let q = 0; for (const v of [3, 4, 5, 6, 5]) P1.s.send({ type: "score", ptoken: P1.tok, matchId: M, slot: "gst_p1", hole: 3, value: v, opId: oid("r"), reqId: "x" + v, scorer: "dev-rapid", seq: ++q, basis: b0 }); }
   await sleep(500); st = await cupState(C);
   ok(st.matches.find((m) => m.id === M).scores.gst_p1[3] === 5, "2: five rapid changes in order -> last write (5) wins");
 }
@@ -112,9 +118,13 @@ const stat = async (who, o) => { const opId = o.opId || oid("t"); const from = w
   ok(o3?.ok === false && o3.reason === "not-authorized", "3: a non-participant is refused in any mode");
   outsider.close();
   const adm = await stat({ s: admin, tok: undefined }, { token: ADM, playerId: "gst_p1", hole: 4, key: "putts", value: 3 });
-  ok(adm?.ok === true, "3: the commissioner may correct a stat");
+  // [COMMISH] CORRECTED (O5-04): this asserted that the commissioner may overwrite a golfer's putts DURING PLAY (no
+  // reason, no audit). That was the defect: organizing an event is not authority over a golfer's statistics. During
+  // play the commissioner is refused (the golfer's own 2 putts stay); after finalize, an audited correction with a
+  // reason is still allowed (section 7 below).
+  ok(adm?.ok === false && adm.reason === "not-authorized", "3: the commissioner may NOT overwrite a golfer's stat during play");
   st = await cupState(C); const c4 = st.matches.find((m) => m.id === M).stats.gst_p1[4];
-  ok(c4.putts === 3 && c4.fir === false && c4.fwMiss === "L", `3: authoritative stat cell after the sequence (${JSON.stringify(c4)})`);
+  ok(c4.putts === 2 && c4.fir === false && c4.fwMiss === "L", `3: authoritative stat cell after the sequence (${JSON.stringify(c4)})`);
   A({ type: "meta", statEntryMode: "personal" }); await sleep(100);
 }
 // ---- 4. putts <= strokes ----

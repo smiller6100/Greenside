@@ -22,7 +22,20 @@
 //     Scorecard; back on Home, reconnecting sends it from there (Cup not open) and the indicator clears
 //   I multiple tabs (shared IndexedDB): both tabs' offline edits of one cell replay; the later edit wins, no
 //     false "superseded"
-// Screenshots (390x844 + 1280, signature + daylight) -> docs/review/cupops2/.
+// CUP3 additions (second Cup, C2):
+//   J account switch: the Cup screen immediately rebinds (seat, credentials, permissions); the previous account's
+//     durable AND live-only (in-memory) pending ops never display for the new account; a live-only op awaiting its
+//     ack is never shown as saved; switching back restores the same credential and sends them
+//   K stale UI callbacks: Keep mine / Use saved clicked with a closure captured before an account switch -> outcome
+//     identity-mismatch; the op is untouched (still Sam's, still refused) and nothing is sent
+//   L a refusal that can't be written to storage stays listed for the session, is not resent, and lands in storage
+//     once storage recovers
+//   M protocol upgrade: a simulated OLDER client (no basis): first-time write works; its delayed op can't overwrite
+//     the newer protected score (upgrade-required, "Update the app" notice, op kept); after the reload the updated
+//     client replays it WITH a basis -> superseded with both values -> Keep mine
+//   N commissioner "Correct a result" goes through the durable queue (offline: kept + honest status; online: sent
+//     with the commissioner context + basis, applied and audited)
+// Screenshots (390x844 + 1280, signature + daylight) -> docs/review/cupops3/.
 // Run (after `npx vite build` + the worker bundle): CR_PORT=8963 node ux/cupops_recovery_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
@@ -34,14 +47,14 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) { PASS++; } else { FAIL++;
 const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _t0) / 1000).toFixed(1) + "s]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CR_PORT || 8963), DO = (c) => ({ className: c, useSQLite: true });
-const SHOTS = join(ROOT, "docs/review/cupops2"); mkdirSync(SHOTS, { recursive: true });
+const SHOTS = join(ROOT, "docs/review/cupops3");   // CUP3 (was cupops2) mkdirSync(SHOTS, { recursive: true });
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 
 // ---- failure-injecting, frame-logging proxy ----
-const INJ = { blockWs: false, frames: [] };
+const INJ = { blockWs: false, frames: [], swallow: false };   // CUP3 swallow: score/stat frames are logged but never reach the server (no ack)
 const clients = new Set();
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 const server = createServer(async (req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); if (u.pathname.startsWith("/api")) { const c = []; for await (const x of req) c.push(x); const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) }); res.statusCode = r.status; r.headers.forEach((v, k) => { if (k !== "content-encoding" && k !== "content-length") res.setHeader(k, v); }); res.end(Buffer.from(await r.arrayBuffer())); return; } let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
@@ -51,7 +64,7 @@ server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, async (client) => {
     clients.add(client); client.on("close", () => clients.delete(client));
     const early = []; let mws = null;
-    const onC = (d) => { const s = typeof d === "string" ? d : d.toString(); try { INJ.frames.push({ t: Date.now(), m: JSON.parse(s) }); } catch {} if (mws) { try { mws.send(s); } catch {} } else early.push(s); };
+    const onC = (d) => { const s = typeof d === "string" ? d : d.toString(); let m = null; try { m = JSON.parse(s); INJ.frames.push({ t: Date.now(), m }); } catch {} if (INJ.swallow && m && (m.type === "score" || m.type === "stat")) return; if (mws) { try { mws.send(s); } catch {} } else early.push(s); };
     client.on("message", onC);
     try {
       const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept();
@@ -114,6 +127,9 @@ const INIT = ([acc, noIdb]) => {
   window.__quota = false;
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...a) { if (window.__quota) throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); return put.apply(this, a); };
+  // CUP3 — simulated OLDER client: while sessionStorage.__legacy is "1", score/stat frames go out WITHOUT basis.
+  const osend = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (d) { if (sessionStorage.getItem("__legacy") === "1" && typeof d === "string") { try { const m = JSON.parse(d); if ((m.type === "score" || m.type === "stat") && "basis" in m) { delete m.basis; d = JSON.stringify(m); } } catch {} } return osend.call(this, d); };
   if (noIdb) { try { Object.defineProperty(IDBFactory.prototype, "open", { configurable: true, value: function () { throw new DOMException("IndexedDB unavailable", "InvalidStateError"); } }); } catch {} }
   window.__outboxDump = () => new Promise((res) => { setTimeout(() => res([]), 4000); try { const r = indexedDB.open("gss-outbox", 1); r.onsuccess = () => { const db = r.result; try { const q = db.transaction("kv", "readonly").objectStore("kv").getAll(); q.onsuccess = () => { db.close(); res(q.result.filter((v) => v && v.opId)); }; q.onerror = () => res([]); } catch { res([]); } }; r.onerror = () => res([]); } catch { res([]); } });
 };
@@ -127,11 +143,11 @@ async function newCtx(acc = SAMACC, { noIdb = false, w = 390, h = 844 } = {}) {
   return ctx;
 }
 async function newPage(ctx) { const pg = await ctx.newPage(); pg.setDefaultTimeout(6000); pg.errs = []; pg.on("pageerror", (e) => pg.errs.push(String(e).slice(0, 160))); return pg; }
-async function gotoCard(pg, reload = false) {
-  await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+async function gotoCard(pg, reload = false, code = C) {
+  await pg.goto(`${base}/#/cup/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 });
   if (reload) await pg.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
   await pg.waitForSelector(".cuph", { timeout: 10000 }).catch(() => {});
-  await pg.waitForFunction((c) => !!localStorage.getItem("gs:cup:" + c + ":ptoken"), C, { timeout: 8000 }).catch(() => {});
+  await pg.waitForFunction((c) => !!localStorage.getItem("gs:cup:" + c + ":ptoken"), code, { timeout: 8000 }).catch(() => {});
   await pg.waitForTimeout(400);
   await pg.click(".cuph-next").catch(() => {});
   await pg.waitForSelector(".hx-seg", { timeout: 8000 }).catch(() => {});
@@ -166,8 +182,9 @@ const opsbar = (pg) => pg.locator(".cup-opsbar").innerText().catch(() => "");
 
 console.log("P0-CUP Cup operation recovery (running app, real backend, failure injection)");
 
+const ONLY = (process.env.CR_ONLY || "").split(",").filter(Boolean); const run = (k) => !ONLY.length || ONLY.includes(k);   // debug aid: CR_ONLY=J,K
 // ===== A. account switch during an unfinished IndexedDB transaction =====
-{
+if (run("A")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   const t0 = Date.now();
@@ -200,7 +217,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== B. storage unavailable =====
-{
+if (run("B")) {
   const ctx = await newCtx(SAMACC, { noIdb: true }); const pg = await newPage(ctx);
   await gotoCard(pg);
   await enter(pg, 15, 4); await waitOutcome(pg, "submit", 1);
@@ -219,7 +236,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== C. quota failure =====
-{
+if (run("C")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   const before = (await pg.evaluate(() => window.__outboxDump())).length;
@@ -239,7 +256,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== D + E. superseded; failed retry (storage AND send failing); refresh =====
-{
+if (run("D")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   await goOffline(ctx, pg);
@@ -251,9 +268,11 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
   await goOnline(ctx); await pg.waitForTimeout(4000);
   ok(await cupScore(9) === 3, "D: the stale offline op did NOT overwrite the newer accepted value (3)");
   const bar = await opsbar(pg);
-  ok(/Changed on another device/.test(bar) && /tried 5/.test(bar), `D: the refusal is listed as superseded with what was tried ("${bar.replace(/\s+/g, " ").slice(0, 120)}")`);
+  // CUP3 — CORRECTED copy: superseded now shows BOTH values with Keep mine / Use saved (was "tried 5 · Changed on
+  // another device ... Try again / Discard").
+  ok(/You entered 5 · Saved on another phone: 3/.test(bar) && /Keep mine/.test(bar) && /Use saved/.test(bar), `D: the refusal shows both values with Keep mine / Use saved ("${bar.replace(/\s+/g, " ").slice(0, 140)}")`);
   ok(/\battn\b/.test(await cellTd(pg, 9).getAttribute("class") || ""), "D: the card cell needs attention");
-  await shot(pg, "superseded_390");
+  await shot(pg, "superseded_choice_390");
   const cs = await contrast(pg, ".cup-opsbar .conflictbar-h, .cup-opsbar .conflict-vals, .cup-opsbar .conflict-what, .cup-opsbar button");
   ok(cs.worst >= 4.5, `D: refusal text contrast >= 4.5:1 (${cs.worst.toFixed(2)} ${cs.which})`);
   // E1: retry with storage AND send failing
@@ -261,14 +280,14 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
   const nr = (await outcomes(pg)).filter((x) => x.kind === "retry").length;
   await pg.locator(".cup-opsbar .cf-keep").first().click(); await waitOutcome(pg, "retry", nr + 1);
   ok(await lastOutcome(pg, "retry") === "failed-send", `E: retry with storage + send failing -> 'failed-send' (${await lastOutcome(pg, "retry")})`);
-  ok(/tried 5/.test(await opsbar(pg)), "E: the ORIGINAL refusal is still listed");
+  ok(/You entered 5/.test(await opsbar(pg)), "E: the ORIGINAL refusal is still listed");
   const d1 = await pg.evaluate(() => window.__outboxDump());
   ok(d1.some((e) => e.hole === 8 && e.rejected === "superseded" && e.value === 5), "E: ... and still in IndexedDB");
   ok(!d1.some((e) => e.hole === 8 && !e.rejected), "E: no half-made replacement was stored");
   // refresh (storage healthy again after reload; still offline)
   await pg.evaluate(() => { window.__quota = false; });
   await goOnline(ctx); await gotoCard(pg, true); await pg.waitForTimeout(1500);
-  ok(/tried 5/.test(await opsbar(pg)), "E: after a refresh the original refusal is still there");
+  ok(/You entered 5/.test(await opsbar(pg)), "E: after a refresh the original refusal is still there");
   // E2: retry with storage failing but the socket up -> acked; original resolved
   await pg.evaluate(() => { window.__quota = true; });
   await pg.locator(".cup-opsbar .cf-keep").first().click(); await waitOutcome(pg, "retry", 1, 10000);
@@ -282,7 +301,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== F. revoked seat: credential rotated while the op was queued =====
-{
+if (run("F")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   await goOffline(ctx, pg);
@@ -301,7 +320,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== G. credential changed before the op was sent: held, never sent on its own =====
-{
+if (run("G")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   await goOffline(ctx, pg);
@@ -322,7 +341,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== H. app-level indicator + send from anywhere =====
-{
+if (run("H")) {
   const ctx = await newCtx(); const pg = await newPage(ctx);
   await gotoCard(pg);
   await goOffline(ctx, pg);
@@ -365,7 +384,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
   await shot(pg, "home_indicator_attn_390");
   await pg.locator(".cupops-row").first().click(); await pg.waitForTimeout(2500);
   ok(/#\/cup\//.test(await pg.evaluate(() => location.hash)), "H: tap opens the Cup");
-  ok(/\battn\b/.test(await cellTd(pg, 13).getAttribute("class").catch(() => "") || "") && /tried 5/.test(await opsbar(pg)), "H: ... straight on that match's Scorecard, with the refusal and Try again / Discard");
+  ok(/\battn\b/.test(await cellTd(pg, 13).getAttribute("class").catch(() => "") || "") && /You entered 5/.test(await opsbar(pg)), "H: ... straight on that match's Scorecard, with the refusal and Keep mine / Use saved");
   await pg.locator(".cup-opsbar .cf-use").first().click(); await pg.waitForTimeout(800);
   ok(await pg.locator(".cup-opsbar").count() === 0, "H: Discard (keep theirs) resolves it");
   // desktop screenshot of the indicator
@@ -381,7 +400,7 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
 }
 
 // ===== I. multiple tabs (shared IndexedDB + device tag) =====
-{
+if (run("I")) {
   const ctx = await newCtx(); const p1 = await newPage(ctx);
   await gotoCard(p1);
   const p2 = await newPage(ctx); await gotoCard(p2);
@@ -397,6 +416,208 @@ console.log("P0-CUP Cup operation recovery (running app, real backend, failure i
   ok(p1.errs.length === 0 && p2.errs.length === 0, "I: no page errors");
   await ctx.close(); log("I done");
 }
+
+// ===================== CUP3 — second Cup for the review corrections =====================
+const cup2 = await post("/api/cup/create", { name: "Upgrade Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Upgrade GC", where: "", holes: card } });
+const C2 = cup2.code, ADM2 = cup2.adminToken;
+const adm2 = await cupSock(C2); const A2 = (o) => adm2.send({ ...o, token: ADM2 });
+A2({ type: "rosterAdd", reqId: "seed2", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }] });
+await sleep(300);
+let c2st = await get(`/api/cup/${C2}`);
+const BO2 = c2st.roster.find((p) => p.name.startsWith("Bo")).id;
+A2({ type: "sessionAdd", name: "Sunday Singles", format: "singles" }); await sleep(150);
+c2st = await get(`/api/cup/${C2}`);
+A2({ type: "matchAdd", sessionId: c2st.sessions[0].id, sideA: [ME], sideB: [BO2] }); await sleep(150);
+c2st = await get(`/api/cup/${C2}`); const MID2 = c2st.matches[0].id;
+A2({ type: "score", matchId: MID2, slot: ME, hole: 0, value: 4, basis: 0 }); await sleep(200);
+const score2 = async (h) => (await get(`/api/cup/${C2}`)).matches[0].scores[ME]?.[h - 1] ?? null;
+const rev2 = async () => (await get(`/api/cup/${C2}`)).matches[0].rev || 0;
+const frames2 = (h, since = 0) => INJ.frames.filter((f) => f.t >= since && f.m.type === "score" && f.m.matchId === MID2 && f.m.hole === h - 1);
+const commish2 = async (h, v) => { const r = await rev2(); const oc = "cup:c2other:" + h + ":" + Date.now(); A2({ type: "score", matchId: MID2, slot: ME, hole: h - 1, value: v, opId: oc, reqId: oc, scorer: "commish-tablet", seq: Date.now() % 1e6, basis: r }); await sleep(300); };
+const switchTo = (pg, acc) => pg.evaluate((a) => { localStorage.setItem("gs:account", JSON.stringify(a)); dispatchEvent(new Event("gs-account")); }, acc);
+const lsGet = (pg, k) => pg.evaluate((k) => localStorage.getItem(k), k);
+const cellTxt = (pg, h) => pg.evaluate((h) => { const t = [...document.querySelectorAll("table tr")].find((r) => /Sam/.test(r.querySelector("th,td")?.textContent || "")); if (!t) return null; const tds = [...t.querySelectorAll("td")]; return tds.map((x) => x.textContent.trim() + "|" + x.className).join(";;"); }, h);
+async function shot2(pg, name) { await shot(pg, name + "_390"); await pg.setViewportSize({ width: 1280, height: 860 }); await pg.waitForTimeout(400); await shot(pg, name + "_1280"); await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(300); }
+log("seeded cup 2", C2);
+
+// ===== J. account switch: immediate rebind; previous account's durable + live-only pending ops never shown =====
+if (run("J")) {
+  const ctx = await newCtx(); const pg = await newPage(ctx);
+  await gotoCard(pg, false, C2);
+  const samTok = await lsGet(pg, `gs:cup:${C2}:ptoken`);
+  ok(!!samTok, "J: Sam holds his seat credential for the Cup");
+  const t0 = Date.now();
+  INJ.swallow = true;                                         // sent but never acknowledged
+  await enter(pg, 2, 6);
+  ok(await lastOutcome(pg, "submit") === "sent", `J: a durable op awaiting its ack ('${await lastOutcome(pg, "submit")}')`);
+  await pg.evaluate(() => { window.__quota = true; });
+  await enter(pg, 3, 7); await waitOutcome(pg, "submit", 2);
+  ok(await lastOutcome(pg, "submit") === "failed-storage", `J: a live-only (not stored) op awaiting its ack ('${await lastOutcome(pg, "submit")}')`);
+  await pg.evaluate(() => { window.__quota = false; });
+  // CUP3 item 6 — the live-only op awaiting its ack is shown pending, never as saved
+  const c3 = (await cellTd(pg, 3).getAttribute("class")) || "", v3 = await cellTd(pg, 3).innerText();
+  ok(/\bpend\b/.test(c3) && !/\b7\b/.test(v3), `J: the live-only change awaiting its ack is shown pending, its value never presented as saved (${c3} / ${v3})`);
+  await cellBtn(pg, 3).click(); await pg.waitForTimeout(300);
+  const chip = await pg.locator(`${ED}`).innerText().catch(() => "");
+  ok(!/\bSaved\b/.test(chip.replace(/Saved on this device/g, "")), `J: the editor never calls it saved ("${chip.replace(/\s+/g, " ").slice(0, 90)}")`);
+  await pg.locator(`${ED} .cell-done`).click().catch(() => {}); await pg.waitForTimeout(200);
+  ok(/\bpend\b/.test(await cellTd(pg, 2).getAttribute("class") || ""), "J: the durable op awaiting its ack is pending");
+  // --- account switch to Alex while both are unacknowledged ---
+  await switchTo(pg, ALEXACC); await pg.waitForTimeout(1500);
+  ok(await lsGet(pg, `gs:cup:${C2}:ptoken`) !== samTok, "J: Sam's seat credential is no longer the active credential for the Cup");
+  ok(JSON.parse(await lsGet(pg, `gs:cupseat:${SAM.accountId}:${C2}`) || "{}").ptoken === samTok, "J: ... it is kept for Sam (per-account stash), not deleted");
+  await pg.locator(".hx-seg .seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(400);   // the match view remounted for Alex
+  const note = await pg.locator(".mv-cardnote").first().innerText().catch(() => "");
+  ok(/Watching live/.test(note), `J: the screen rebinds at once: Alex isn't in this match, so it is read-only ("${note}")`);
+  ok(await pg.locator("button.scard-tap").count() === 0 && await pg.locator(ED).count() === 0, "J: no score editor or editable cell for Alex");
+  const row = (await cellTxt(pg)) || "";
+  ok(!/\bpend\b/.test(row) && !/(^|;)6\|/.test(row) && !/(^|;)7\|/.test(row), "J: Sam's pending values (durable 6, live-only 7) are NOT displayed to Alex");
+  ok(await pg.locator(".cup-opsbar").count() === 0 && await pg.locator(".cup-saving").count() === 0, "J: no 'Saving…' or refusal list of Sam's ops for Alex");
+  await shot2(pg, "account_switch_rebind");
+  ok(frames2(2, t0).length === 1 && frames2(3, t0).length === 1, "J: nothing re-sent under Alex (wire log)");
+  // --- Sam comes back: same credential restored, both ops shown again and delivered ---
+  INJ.swallow = false;
+  await switchTo(pg, SAMACC); await pg.waitForTimeout(3000);
+  ok(await lsGet(pg, `gs:cup:${C2}:ptoken`) === samTok, "J: switching back restores Sam's SAME seat credential");
+  ok(await score2(2) === 6, `J: Sam's durable op is delivered once he's back (${await score2(2)})`);
+  ok(await score2(3) === 7, `J: ... and his live-only op (kept for the session) too (${await score2(3)})`);
+  ok(frames2(2, t0).every((f) => f.m.ptoken === samTok), "J: every frame of Sam's op carried Sam's credential");
+  ok(pg.errs.length === 0, `J: no page errors (${pg.errs.join("|")})`);
+  await ctx.close(); log("J done");
+}
+
+// ===== K. stale UI callbacks after an account switch =====
+if (run("K")) {
+  const ctx = await newCtx(); const pg = await newPage(ctx);
+  await gotoCard(pg, false, C2);
+  await goOffline(ctx, pg); await enter(pg, 4, 5);
+  await commish2(4, 3);
+  await goOnline(ctx); await pg.waitForTimeout(4000);
+  ok(/You entered 5 · Saved on another phone: 3/.test(await opsbar(pg)), "K: superseded refusal listed with both values");
+  const t0 = Date.now();
+  const nr = (await outcomes(pg)).length;
+  // Alex signs in and, before the screen re-renders, the old buttons (closures captured for Sam) are activated
+  await pg.evaluate((a) => { localStorage.setItem("gs:account", JSON.stringify(a)); document.querySelector(".cup-opsbar .cf-keep").click(); document.querySelector(".cup-opsbar .cf-use").click(); }, ALEXACC);
+  await pg.waitForTimeout(1500);
+  const oc = (await outcomes(pg)).slice(nr);
+  ok(oc.some((o) => o.kind === "retry" && o.outcome === "identity-mismatch"), `K: stale Keep mine -> identity-mismatch (${JSON.stringify(oc)})`);
+  ok(oc.some((o) => o.kind === "discard" && o.outcome === "identity-mismatch"), "K: stale Use saved -> identity-mismatch");
+  const d = (await pg.evaluate(() => window.__outboxDump())).filter((e) => e.code === "cup:" + C2 && e.hole === 3);
+  ok(d.length === 1 && d[0].rejected === "superseded" && d[0].ctx.acct === SAM.accountId, "K: the op is untouched: still Sam's, still refused (not moved to Alex, not discarded)");
+  ok(frames2(4, t0).length === 0 && await score2(4) === 3, "K: nothing was sent");
+  await switchTo(pg, SAMACC); await pg.waitForTimeout(1500);
+  ok(/You entered 5 · Saved on another phone: 3/.test(await opsbar(pg)), "K: back as Sam, the choice is offered again");
+  await shot2(pg, "superseded_choice");
+  const cs = await contrast(pg, ".cup-opsbar .conflictbar-h, .cup-opsbar .conflict-vals, .cup-opsbar .conflict-what, .cup-opsbar button");
+  ok(cs.worst >= 4.5, `K: choice text contrast >= 4.5:1 (${cs.worst.toFixed(2)} ${cs.which})`);
+  await pg.locator(".cup-opsbar .cf-keep").first().click(); await pg.waitForTimeout(2000);
+  ok(await score2(4) === 5, "K: Keep mine (by Sam) saves 5");
+  ok(pg.errs.length === 0, `K: no page errors (${pg.errs.join("|")})`);
+  await ctx.close(); log("K done");
+}
+
+// ===== L. a refusal that can't be stored stays visible for the session and is retried to storage =====
+if (run("L")) {
+  const ctx = await newCtx(); const pg = await newPage(ctx);
+  await gotoCard(pg, false, C2);
+  await goOffline(ctx, pg); await enter(pg, 5, 5);
+  await commish2(5, 4);
+  await pg.evaluate(() => { window.__quota = true; });
+  const t0 = Date.now();
+  await goOnline(ctx); await pg.waitForTimeout(4000);
+  const bar = await opsbar(pg);
+  ok(/You entered 5 · Saved on another phone: 4/.test(bar), `L: the refusal is listed although storage refused to record it ("${bar.replace(/\s+/g, " ").slice(0, 100)}")`);
+  const d1 = (await pg.evaluate(() => window.__outboxDump())).filter((e) => e.code === "cup:" + C2 && e.hole === 4);
+  ok(d1.length === 1 && !d1[0].rejected && !d1[0].acked, "L: (storage still holds it as un-sent: the refusal is only in memory)");
+  await pg.waitForTimeout(3000);
+  ok(frames2(5, t0).length === 1, `L: the refused op is NOT resent while its refusal is only in memory (${frames2(5, t0).length})`);
+  await pg.evaluate(() => { window.__quota = false; }); await pg.waitForTimeout(5500);
+  const d2 = (await pg.evaluate(() => window.__outboxDump())).filter((e) => e.code === "cup:" + C2 && e.hole === 4);
+  ok(d2.length === 1 && d2[0].rejected === "superseded" && d2[0].serverValue === 4, "L: once storage recovers the refusal is written (rejected superseded, stored value 4)");
+  await pg.locator(".cup-opsbar .cf-use").first().click(); await pg.waitForTimeout(800);
+  ok(await pg.locator(".cup-opsbar").count() === 0 && !(await pg.evaluate(() => window.__outboxDump())).some((e) => e.code === "cup:" + C2 && e.hole === 4), "L: Use saved resolves it");
+  ok(pg.errs.length === 0, `L: no page errors (${pg.errs.join("|")})`);
+  await ctx.close(); log("L done");
+}
+
+// ===== M. protocol upgrade: a simulated OLDER client (no basis) =====
+if (run("M")) {
+  const ctx = await newCtx(); const pg = await newPage(ctx);
+  await gotoCard(pg, false, C2);
+  await pg.evaluate(() => sessionStorage.setItem("__legacy", "1"));
+  const t0 = Date.now();
+  await enter(pg, 6, 5); await pg.waitForTimeout(1500);
+  ok(frames2(6, t0).length >= 1 && frames2(6, t0).every((f) => !("basis" in f.m)), "M: the simulated old client sends no basis (wire log)");
+  ok(await score2(6) === 5, "M: an old client's first-time write still works (5)");
+  await goOffline(ctx, pg); await enter(pg, 6, 6);           // queued by the old client
+  await commish2(6, 4);                                       // a newer protected score from another device
+  await goOnline(ctx); await pg.waitForTimeout(4000);
+  ok(await score2(6) === 4, `M: the old client's delayed op did NOT overwrite the newer protected score (${await score2(6)})`);
+  const up = await pg.locator(".cup-upgrade").first().innerText().catch(() => "");
+  ok(/Update the app to send these scores/.test(up) && /Reload to update/.test(up), `M: the app shows the update requirement ("${up.replace(/\s+/g, " ")}")`);
+  const d1 = (await pg.evaluate(() => window.__outboxDump())).filter((e) => e.code === "cup:" + C2 && e.hole === 5 && e.value === 6);
+  ok(d1.length === 1 && d1[0].rejected === "upgrade-required", "M: the queued score is kept on the device (refused upgrade-required)");
+  await pg.waitForTimeout(2500);
+  ok(frames2(6, t0).filter((f) => f.m.value === 6).length === 1, "M: not resent in a loop by the same (old) page");
+  await shot2(pg, "upgrade_required");
+  const cu = await contrast(pg, ".cup-upgrade b, .cup-upgrade em, .cup-upgrade button");
+  ok(cu.worst >= 4.5, `M: notice contrast >= 4.5:1 (${cu.worst.toFixed(2)} ${cu.which})`);
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+  const cud = await contrast(pg, ".cup-upgrade b, .cup-upgrade em, .cup-upgrade button");
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  ok(cud.worst >= 4.5, `M: notice contrast >= 4.5:1 in daylight (${cud.worst.toFixed(2)})`);
+  // Home indicator explains it too
+  await pg.evaluate(() => { location.hash = ""; }); await pg.waitForTimeout(1500);
+  ok(/need the app update/.test(await pg.locator(".cupops-ind").innerText().catch(() => "")), "M: Home lists it as needing the app update");
+  await shot(pg, "upgrade_required_home_390");
+  // the update: the new client (basis on the wire) loads; the queued score is replayed WITH a basis
+  await pg.evaluate(() => sessionStorage.removeItem("__legacy"));
+  const t1 = Date.now();
+  await gotoCard(pg, true, C2); await pg.waitForTimeout(3500);
+  const rf = frames2(6, t1).filter((f) => f.m.value === 6);
+  ok(rf.length >= 1 && rf.every((f) => typeof f.m.basis === "number"), "M: after the reload the queued score is replayed with a basis");
+  ok(await score2(6) === 4, "M: ... through the revision gate: still no silent overwrite");
+  ok(/You entered 6 · Saved on another phone: 4/.test(await opsbar(pg)), "M: the golfer chooses: both values shown");
+  await pg.locator(".cup-opsbar .cf-keep").first().click(); await pg.waitForTimeout(2000);
+  ok(await score2(6) === 6, "M: Keep mine sends 6 with a fresh basis");
+  ok(pg.errs.length === 0, `M: no page errors (${pg.errs.join("|")})`);
+  await ctx.close(); log("M done");
+}
+
+// ===== N. commissioner "Correct a result" goes through the durable queue =====
+if (run("N")) {
+  const ctx = await newCtx(ALEXACC); const pg = await newPage(ctx);   // Alex: the commissioner (token), not a player
+  await ctx.addInitScript(([c, t]) => { if (!localStorage.getItem("gs:cup:" + c + ":token")) localStorage.setItem("gs:cup:" + c + ":token", t); }, [C2, ADM2]);
+  await pg.goto(`${base}/#/cup/${C2}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(2500);
+  await pg.locator('button[aria-label="Setup"]').click(); await pg.waitForTimeout(400);
+  if (!(await pg.locator(".cupl-final").count())) { await pg.locator(".cuc-head", { hasText: "Finalize the Cup" }).click(); await pg.waitForTimeout(300); }
+  const fill = async (v, why) => {
+    if (!(await pg.locator(".cupl-corr select").count())) { await pg.locator(".cupl-corr .linkbtn", { hasText: "Correct a result" }).click(); await pg.waitForTimeout(200); }
+    const opt = await pg.locator(".cupl-corr select").first().locator("option").nth(1).getAttribute("value");
+    await pg.locator(".cupl-corr select").first().selectOption(opt); await pg.waitForTimeout(100);
+    await pg.locator(".cupl-corr-row select").first().selectOption(ME);
+    await pg.locator(".cupl-corr-row select").nth(1).selectOption("0");
+    await pg.locator(".cupl-corr-row input").fill(String(v));
+    await pg.locator('.cupl-corr input[placeholder^="Reason"]').fill(why);
+    await pg.locator(".cupl-corr .primary").click();
+  };
+  await goOffline(ctx, pg);
+  const t0 = Date.now();
+  await fill(3, "Card check offline"); await pg.waitForTimeout(800);
+  ok(await lastOutcome(pg, "submit") === "durable", `N: an offline correction is kept in the durable queue ('${await lastOutcome(pg, "submit")}')`);
+  ok(/Saved on this device/.test(await pg.locator(".cupl-corr-st").innerText().catch(() => "")), "N: ... with an honest status");
+  const d = (await pg.evaluate(() => window.__outboxDump())).filter((e) => e.code === "cup:" + C2 && e.hole === 0 && e.value === 3);
+  ok(d.length === 1 && d[0].extra?.reason === "Card check offline" && d[0].ctx?.adm, "N: queued with its reason and the commissioner identity context (token fingerprint)");
+  await goOnline(ctx); await pg.waitForTimeout(4000);
+  const st2 = await get(`/api/cup/${C2}`);
+  ok(st2.matches[0].scores[ME][0] === 3 && (st2.audit || []).some((a) => a.reason === "Card check offline" && a.to === 3), `N: delivered on reconnect, applied and audited (${st2.matches[0].scores[ME][0]} ${JSON.stringify(st2.audit)} ${JSON.stringify(await outcomes(pg))} ${JSON.stringify((await pg.evaluate(() => window.__outboxDump())).filter((e) => e.hole === 0))})`);
+  const f = INJ.frames.filter((x) => x.t >= t0 && x.m.type === "score" && x.m.matchId === MID2 && x.m.hole === 0);
+  ok(f.length >= 1 && f.every((x) => x.m.token === ADM2 && typeof x.m.basis === "number" && x.m.reason === "Card check offline"), "N: sent with the commissioner credential, a basis and the reason");
+  ok(/Saved and recorded/.test(await pg.locator(".cupl-corr-st").innerText().catch(() => "")), "N: status turns to saved after the ack");
+  ok(pg.errs.length === 0, `N: no page errors (${pg.errs.join("|")})`);
+  await ctx.close(); log("N done");
+}
+adm2.ws.close();
 
 adm.ws.close();
 await browser.close(); server.close(); await mf.dispose();

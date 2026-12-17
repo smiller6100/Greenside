@@ -14,13 +14,19 @@
 // credential fingerprints, Cup) at enqueue time and is re-verified immediately before every transmission and after
 // every async storage step; submit/retry return an explicit outcome; retry replaces a refusal atomically; every op
 // carries `basis` (the match revision seen) for the server's durable per-cell revision gate.
+// CUP3 — (1) everything displayed (durable AND in-memory echoes, live-only sends and their refusals) is filtered by
+// the identity held NOW, so a previous account's ops never show as this golfer's; (2) retry/discard re-read the op
+// from storage and re-validate it belongs to the current identity (a stale UI callback can't move an op to another
+// account); (5) a refusal whose storage write fails stays visible for the session and is retried to storage;
+// (6) a live-only (non-durable) change awaiting its ack is never shown as saved; (8) "upgrade-required" refusals
+// (sent without a basis by an older app) are replayed with a basis by the updated app.
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as outbox from "./outbox";
 import { applyFirWire, validFirWire } from "./fairway";
 import * as core from "./cupOpsCore";
 
 export type CupOpKind = "score" | "clear" | "stat";
-export type CupCellState = "empty" | "confirmed" | "pending" | "rejected";
+export type CupCellState = "empty" | "confirmed" | "pending" | "rejected" | "unsaved";   // CUP3 unsaved: sent live, not stored here, no ack yet
 export interface CupOpInput { kind: CupOpKind; matchId: string; slot: string; hole: number; key?: "putts" | "fir"; value: any; expectedCourseId?: string | null; reason?: string }
 
 function deviceId(): string {
@@ -51,17 +57,21 @@ export function cupRejectText(reason?: string): string {
     case "format-na": return "Team ball — no individual stats.";
     case "par3-fir-na": return "No fairway on a par 3.";
     // P0-CUP
-    case "superseded": return "Changed on another device since. Try again keeps yours; Discard keeps theirs.";
+    case "superseded": return "Changed on another device since. Keep mine sends yours; Use saved keeps theirs.";
     case "seat-retired": return "This seat was removed from the Cup. Ask the commissioner.";
     case "credential-revoked": return "This device's seat link was replaced. Sign in again or open the new link, then try again.";
     case "no-match": return "This match no longer exists.";
     case "held-credential-changed": return "Made before this device's seat link changed. Try again sends it as you now.";
     case "held-account-seat": return "Made for a seat that belongs to another account. Sign in as that golfer to send it.";
+    // CUP3
+    case "upgrade-required": return "Update the app to send these scores. They're kept on this device.";
     default: return "The Cup didn't accept this change.";
   }
 }
 
-type Echo = { value: any; opId: string; kind: CupOpKind };
+type Echo = { value: any; opId: string; kind: CupOpKind; who: string };   // CUP3 who: the identity (account|seat) it was made under
+const whoOf = (id: { acct: string; seat: string }) => id.acct + "|" + id.seat;
+const whoOfEntry = (e: outbox.OutboxEntry) => { const c: any = e.ctx; return c ? c.acct + "|" + c.seat : String(e.authId || "").replace(":", "|"); };
 const opKindOf = (k: CupOpKind): outbox.OutboxEntry["kind"] => (k === "stat" ? "stat" : k === "clear" ? "clear" : "score");
 
 // rawSend: sends the object VERBATIM on the Cup socket (credentials are added by the core transport, read and
@@ -82,6 +92,10 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
   const [volRejected, setVolRejected] = useState<outbox.OutboxEntry[]>([]);
   const ackWaiters = useRef(new Map<string, (d: any) => void>());
   const hidden = useRef(new Set<string>());   // originals resolved by an acked non-durable retry while storage is down
+  // CUP3 — the latest rendered lists (for the ack snapshot and the storage-down fallback of ownedOp)
+  const pendRef = useRef<outbox.OutboxEntry[]>([]);
+  const listRef = useRef<outbox.OutboxEntry[]>([]);
+  const volRejRef = useRef<outbox.OutboxEntry[]>([]);
   // Immediate local echo (cellKey -> latest intended value + its opId), so rapid taps accumulate from the last
   // intended value even before the outbox commit resolves. Rebuilt from the outbox after a reload.
   const [optimistic, setOptimistic] = useState<Record<string, Echo>>({});
@@ -94,9 +108,10 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
   const refresh = useCallback(async () => {
     const id = core.cupIdentity(code), key = core.ctxKey(id);
     try {
-      const all = await outbox.entriesFor(ocode);
+      let all = await outbox.entriesFor(ocode);
+      if (await core.requeueUpgrades(all)) all = await outbox.entriesFor(ocode);   // CUP3 — updated app: replay with a basis
       if (core.ctxKey(core.cupIdentity(code)) !== key) return undefined;   // identity changed during the read
-      const mine = all.filter((e) => core.isMine(e, id) && !hidden.current.has(e.opId));
+      const mine = all.map(core.effective).filter((e): e is outbox.OutboxEntry => !!e && core.isMine(e, id) && !hidden.current.has(e.opId));
       const p: outbox.OutboxEntry[] = [], h: (outbox.OutboxEntry & { hold: core.HoldReason })[] = [], r: outbox.OutboxEntry[] = [];
       for (const e of mine) {
         if (e.rejected != null) { r.push(e); continue; }
@@ -120,9 +135,13 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
       // send. A held op is skipped (it waits for its own identity), never sent as someone else.
       for (const e of list) {
         if (!readyRef.current()) break;
+        if (core.isUnsettled(e.opId)) continue;           // CUP3 — settled in memory (refused/acked), not resent
         if (core.holdReason(e, core.cupIdentity(code))) continue;
         if (!core.transmit(e, sendRef.current)) break;   // socket went away: the rest stay queued
       }
+      // CUP3 — live-only changes still awaiting their ack (the socket dropped) are re-sent for this session, under
+      // their own identity only (the server ledger makes a duplicate harmless).
+      for (const e of volatile.current.values()) { if (!readyRef.current()) break; core.transmit(e, sendRef.current); }
     } catch { /* */ } finally { replaying.current = false; }
     refresh();
   }, [ocode, code, refresh]);
@@ -133,11 +152,13 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
   const identKey = core.ctxKey(core.cupIdentity(code)) + "|" + meId;
   useEffect(() => {
     let alive = true;
+    setStorageError(false);   // CUP3 — a storage warning about the previous identity's change isn't this golfer's
     (async () => {
       const p = await refresh(); if (!alive || !p) return;
       const n: Record<string, Echo> = {};
-      for (const e of p) n[outbox.cellKeyFor(e.kind === "clear" ? "score" : e.kind, e.player, e.hole, e.key, e.group)] = { value: e.kind === "clear" ? null : e.value, opId: e.opId, kind: e.kind as CupOpKind };
-      for (const [id, e] of volatile.current) n[outbox.cellKeyFor(e.kind === "clear" ? "score" : e.kind, e.player, e.hole, e.key, e.group)] = { value: e.kind === "clear" ? null : e.value, opId: id, kind: e.kind as CupOpKind };
+      for (const e of p) n[outbox.cellKeyFor(e.kind === "clear" ? "score" : e.kind, e.player, e.hole, e.key, e.group)] = { value: e.kind === "clear" ? null : e.value, opId: e.opId, kind: e.kind as CupOpKind, who: whoOfEntry(e) };
+      const idNow = core.cupIdentity(code);   // CUP3 — only THIS identity's live-only echoes
+      for (const [id, e] of volatile.current) if (core.isMine(e, idNow)) n[outbox.cellKeyFor(e.kind === "clear" ? "score" : e.kind, e.player, e.hole, e.key, e.group)] = { value: e.kind === "clear" ? null : e.value, opId: id, kind: e.kind as CupOpKind, who: whoOfEntry(e) };
       setOptimistic(n);
       void replay();
     })();
@@ -163,7 +184,7 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
     volatile.current.set(nd.opId, nd);
     return nd;
   };
-  const announce = (kind: "submit" | "retry", outcome: core.CupOpOutcome) => {
+  const announce = (kind: "submit" | "retry" | "discard", outcome: core.CupOpOutcome) => {
     try { window.dispatchEvent(new CustomEvent("gs-cupop", { detail: { kind, outcome } })); } catch { /* */ }
     return outcome;
   };
@@ -179,7 +200,8 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
     const ck = cupCellKey(op.kind, op.matchId, op.slot, op.hole, op.key);
     const value = op.kind === "clear" ? null : op.value;
     const tick = ++tickRef.current;
-    setOptimistic((o) => ({ ...o, [ck]: { value, opId: "local:" + tick, kind: op.kind } }));
+    const who = whoOf(id0);
+    setOptimistic((o) => ({ ...o, [ck]: { value, opId: "local:" + tick, kind: op.kind, who } }));
     const args = argsFor(op, id0);
     let e: outbox.OutboxEntry;
     try {
@@ -188,7 +210,7 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
       // Not durable on this device — never presented as saved. Send live if possible; otherwise drop the echo.
       setStorageError(true);
       const nd = sendVolatile(args, tick);
-      setOptimistic((o) => { if (o[ck]?.opId !== "local:" + tick) return o; const n = { ...o }; if (nd) n[ck] = { value, opId: nd.opId, kind: op.kind }; else delete n[ck]; return n; });
+      setOptimistic((o) => { if (o[ck]?.opId !== "local:" + tick) return o; const n = { ...o }; if (nd) n[ck] = { value, opId: nd.opId, kind: op.kind, who }; else delete n[ck]; return n; });
       return nd ? "failed-storage" : "failed-send";
     }
     setStorageError(false);
@@ -202,7 +224,7 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
       refresh();
       return "held";
     }
-    setOptimistic((o) => (o[ck]?.opId === "local:" + tick ? { ...o, [ck]: { value, opId: e.opId, kind: op.kind } } : o));
+    setOptimistic((o) => (o[ck]?.opId === "local:" + tick ? { ...o, [ck]: { value, opId: e.opId, kind: op.kind, who } } : o));
     let out: core.CupOpOutcome = "durable";
     if (!hold && readyRef.current() && core.transmit(e, sendRef.current)) out = "sent";
     refresh();
@@ -218,7 +240,9 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
       volatile.current.delete(id);
       if (!d.ok) setVolRejected((l) => [...l, { ...vol, acked: true, rejected: String(d.reason || "rejected"), serverValue: d.cur }]);
     } else {
-      try { await core.settleAck(d); } catch { /* */ }
+      // CUP3 — pass the op's snapshot so a refusal that can't be stored stays visible (and is retried to storage).
+      const snap = pendRef.current.find((x) => x.opId === id) || (await outbox.getOp(id).catch(() => null)) || undefined;
+      try { await core.settleAck(d, snap); } catch { /* */ }
     }
     const w = ackWaiters.current.get(id); if (w) { ackWaiters.current.delete(id); w(d); }
     // The echo for this exact op is no longer needed: on success the broadcast state carries the value; on a
@@ -228,19 +252,39 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
     return true;
   }, [ocode, refresh]);
 
-  const discard = useCallback(async (e: outbox.OutboxEntry) => {
-    if (e.opId.includes(":nd:")) { setVolRejected((l) => l.filter((x) => x.opId !== e.opId)); return; }
-    await outbox.discardRejected(e.opId); core.notifyCupOps(); refresh();
+  // CUP3 — the op as STORED (or, while storage can't be read, as held in memory), re-validated against the identity
+  // held NOW (read after the storage await). A stale callback captured under another account gets null.
+  const ownedOp = async (e: outbox.OutboxEntry): Promise<{ e: outbox.OutboxEntry; id: core.CupIdentity } | null> => {
+    let stored: outbox.OutboxEntry | null | undefined;
+    if (e.opId.includes(":nd:")) stored = volRejRef.current.find((x) => x.opId === e.opId);
+    else {
+      try { stored = await outbox.getOp(e.opId); if (stored) stored = core.effective(stored); }
+      catch { stored = core.unsettledEntry(e.opId) || listRef.current.find((x) => x.opId === e.opId); }
+    }
+    const id = core.cupIdentity(code);
+    if (!stored || stored.code !== ocode || !core.isMine(stored, id)) return null;
+    return { e: stored, id };
+  };
+  const discard = useCallback(async (e: outbox.OutboxEntry): Promise<boolean> => {
+    const own = await latest.current.ownedOp(e);
+    if (!own) { announce("discard", "identity-mismatch"); return false; }
+    if (e.opId.includes(":nd:")) { setVolRejected((l) => l.filter((x) => x.opId !== e.opId)); return true; }
+    hidden.current.add(e.opId);
+    await core.forgetOp(e.opId); refresh();
+    return true;
   }, [refresh]);
 
   // Retry a refused (or held) op as a NEW op under the identity held NOW (an explicit action by this golfer).
   // The original is removed only in the SAME transaction that makes the replacement durable, or — when storage is
   // unavailable — only after the live replacement is authoritatively acknowledged. Otherwise it is kept.
   const retry = useCallback(async (e: outbox.OutboxEntry, patch?: { reason?: string; expectedCourseId?: string | null }): Promise<core.CupOpOutcome> => announce("retry", await latest.current.retryInner(e, patch)), []);
-  const retryInner = async (e: outbox.OutboxEntry, patch?: { reason?: string; expectedCourseId?: string | null }): Promise<core.CupOpOutcome> => {
-    const x: any = { ...(e.extra || {}), ...(patch || {}) };
+  const retryInner = async (e0: outbox.OutboxEntry, patch?: { reason?: string; expectedCourseId?: string | null }): Promise<core.CupOpOutcome> => {
+    // CUP3 — never trust the caller's copy: re-read the original and re-validate it is the current golfer's.
+    const own = await ownedOp(e0);
+    if (!own) return "identity-mismatch";
+    const e = own.e, id0 = own.id;
+    const x: any = { ...(e.extra || {}), ...(patch || {}) }; delete x.unsaved;
     const op: CupOpInput = { kind: (e.kind === "clear" ? "clear" : e.kind) as CupOpKind, matchId: String(e.group), slot: e.player, hole: e.hole, key: e.key as any, value: e.value, expectedCourseId: x.expectedCourseId, reason: x.reason };
-    const id0 = core.cupIdentity(code);
     const args = argsFor(op, id0);
     const ck = cupCellKey(op.kind, op.matchId, op.slot, op.hole, op.key);
     const tick = ++tickRef.current;
@@ -251,15 +295,16 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
     let ne: outbox.OutboxEntry;
     try {
       ne = await outbox.replaceOp(e.opId, args);
+      if (core.isUnsettled(e.opId)) await core.forgetOp(e.opId);   // CUP3 — the in-memory refusal is resolved too
     } catch {
       setStorageError(true);
       const nd = sendVolatile(args, tick);
       if (!nd) { refresh(); return "failed-send"; }                // original refusal kept, untouched
-      setOptimistic((o) => ({ ...o, [ck]: { value: args.value, opId: nd.opId, kind: op.kind } }));
+      setOptimistic((o) => ({ ...o, [ck]: { value: args.value, opId: nd.opId, kind: op.kind, who: whoOf(id0) } }));
       const d = await waitAck(nd.opId);
       if (d && d.ok) {
         hidden.current.add(e.opId);                                  // authoritatively saved: the original is resolved
-        try { await outbox.discardRejected(e.opId); } catch { /* storage still down: hidden for this session */ }
+        await core.forgetOp(e.opId);                                 // CUP3 — a deletion intent is kept if storage is still down
         refresh(); return "acked";
       }
       refresh();
@@ -272,34 +317,54 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
     core.notifyCupOps();
     const nowId = core.cupIdentity(code);
     if (core.ctxKey(nowId) !== core.ctxKey(id0) || core.holdReason(ne, nowId) === "other-identity") { refresh(); return "held"; }
-    setOptimistic((o) => ({ ...o, [ck]: { value: op.kind === "clear" ? null : op.value, opId: ne.opId, kind: op.kind } }));
+    setOptimistic((o) => ({ ...o, [ck]: { value: op.kind === "clear" ? null : op.value, opId: ne.opId, kind: op.kind, who: whoOf(id0) } }));
     const out: core.CupOpOutcome = !core.holdReason(ne, nowId) && readyRef.current() && core.transmit(ne, sendRef.current) ? "sent" : "durable";
     refresh();
     return out;
   };
 
-  const latest = useRef({ submitInner, retryInner }); latest.current = { submitInner, retryInner };
+  const latest = useRef({ submitInner, retryInner, ownedOp }); latest.current = { submitInner, retryInner, ownedOp };
 
   // Display helpers -------------------------------------------------------------------------------------------
+  // CUP3 — everything shown is filtered by the identity held NOW (read at render): durable lists, in-memory echoes,
+  // live-only sends and their refusals, and refusals that are only in memory (storage failed).
+  const idNow = core.cupIdentity(code), whoNow = whoOf(idNow);
+  const mineNow = (e: outbox.OutboxEntry) => core.isMine(e, idNow) && !hidden.current.has(e.opId);
+  const optNow = (ck: string): Echo | undefined => { const o = optRef.current[ck]; return o && o.who === whoNow ? o : undefined; };
   const scoreAt = (matchId: string, slot: string, hole: number, server: number | null): number | null => {
-    const o = optRef.current[cupCellKey("score", matchId, slot, hole)];
+    const o = optNow(cupCellKey("score", matchId, slot, hole));
     return o ? o.value : server;
   };
   const statCellAt = (matchId: string, pid: string, hole: number, server: any): any => {
     const c = { ...(server || {}) };
-    const f = optRef.current[cupCellKey("stat", matchId, pid, hole, "fir")];
+    const f = optNow(cupCellKey("stat", matchId, pid, hole, "fir"));
     if (f) applyFirWire(c, validFirWire(f.value) ? f.value : null);
-    const p = optRef.current[cupCellKey("stat", matchId, pid, hole, "putts")];
+    const p = optNow(cupCellKey("stat", matchId, pid, hole, "putts"));
     if (p) { if (p.value == null) delete c.putts; else c.putts = p.value; }
     return c;
   };
-  const allRejections = [...rejections, ...volRejected];
+  const volNow = [...volatile.current.values()].filter(mineNow);
+  const pendNow = pendingList.filter((e) => mineNow(e) && !core.isUnsettled(e.opId));
+  const seen = new Set<string>();
+  const allRejections = [...rejections, ...volRejected, ...core.unsettledRejections(ocode)].filter((e) => mineNow(e) && !seen.has(e.opId) && !!seen.add(e.opId));
+  const heldNow = held.filter(mineNow);
+  pendRef.current = [...pendNow, ...volNow];
+  listRef.current = [...pendNow, ...allRejections, ...heldNow];
+  volRejRef.current = volRejected;
   const cellState = (kind: CupOpKind, matchId: string, slot: string, hole: number, key: string | undefined, hasValue: boolean): CupCellState => {
     const ck = cupCellKey(kind, matchId, slot, hole, key);
     const m = (e: outbox.OutboxEntry) => outbox.cellKeyFor(e.kind, e.player, e.hole, e.key, e.group) === ck;
-    if (allRejections.some(m) || held.some(m)) return "rejected";
-    if (pendingList.some(m) || Object.keys(optimistic).some((k) => k === ck && optimistic[k].opId.startsWith("local:"))) return "pending";
+    if (allRejections.some(m) || heldNow.some(m)) return "rejected";
+    const o = optNow(ck);
+    // CUP3 — a live-only change awaiting its ack is "unsaved" (never "confirmed"); any echo not yet acknowledged
+    // (stored or just made) is pending.
+    if (o && o.opId.includes(":nd:")) return "unsaved";
+    if (pendNow.some(m) || o) return "pending";
     return hasValue ? "confirmed" : "empty";
   };
-  return { submit, onAck, replay, refresh, discard, retry, pendingList, rejections: [...allRejections, ...held.map((h) => ({ ...h, rejected: "held-" + h.hold }))], held, storageError, durable: outbox.durable(), scoreAt, statCellAt, cellState, optimistic };
+  const optimisticNow: Record<string, Echo> = {};
+  for (const k of Object.keys(optimistic)) if (optimistic[k].who === whoNow) optimisticNow[k] = optimistic[k];
+  return { submit, onAck, replay, refresh, discard, retry, pendingList: [...pendNow, ...volNow], volatileList: volNow,
+    rejections: [...allRejections, ...heldNow.map((h) => ({ ...h, rejected: "held-" + h.hold }))], held: heldNow, storageError,
+    durable: outbox.durable() && volNow.length === 0, scoreAt, statCellAt, cellState, optimistic: optimisticNow };
 }

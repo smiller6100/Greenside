@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette } from "lucide-react";
+import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRight, Flag, SlidersHorizontal, ShieldCheck as ShieldIcon, Database, Palette, Users } from "lucide-react";
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
@@ -198,7 +198,7 @@ export default function Profile() {
                 </div>
               </div>
             ) : (
-              <button className="linkbtn" onClick={() => setShowLink(true)}><Link2 size={14} /> Link with a code instead</button>
+              <button className="linkbtn pa-tap" onClick={() => setShowLink(true)}><Link2 size={14} /> Link with a code instead</button>
             )}
 
             {/* Appearance is a device setting — available to guests without an account (P1 #6). */}
@@ -220,12 +220,13 @@ export default function Profile() {
             <div className="acct-list">
               <button className="pf-link" onClick={() => setSection("personal")}><User size={18} /><span>Personal information</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("handicap")}><Flag size={18} /><span>Handicap</span><ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => { location.hash = "#/friends"; }}><Users size={18} /><span>Friends</span><ChevronRight size={16} /></button>{/* [INTEL-NAV] moved from the main menu */}
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{migCount > 0 && <em className="pf-link-badge">{migCount}</em>}<ChevronRight size={16} /></button>
             </div>
-            <button className="linkbtn" style={{ marginTop: 14 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
+            <button className="linkbtn pa-tap" style={{ marginTop: 14 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
           </>
         ) : (
           <>
@@ -299,7 +300,7 @@ export default function Profile() {
                   : <button className="addp" onClick={doLink}><Link2 size={15} /> Get a link code</button>}
                 {acc.username && <p className="hint" style={{ margin: "6px 0 0" }}>Or just sign in there with <b>@{acc.username}</b> and your password.</p>}
               </div>
-              <button className="linkbtn" style={{ marginTop: 8 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
+              <button className="linkbtn pa-tap" style={{ marginTop: 8 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
             </>)}
 
             {section === "data" && (<>
@@ -307,7 +308,7 @@ export default function Profile() {
                 ? <div className="field"><span>Device rounds</span>
                     <p className="hint" style={{ margin: "0 0 8px" }}>Rounds played on this device before signing in — choose which to add to your account.</p>
                     <ul className="pf-mig-list">{migCands.map((r) => (<li key={r.code}><label className="pf-mig-row"><input type="checkbox" checked={!!migSel[r.code]} onChange={(e) => setMigSel((s) => ({ ...s, [r.code]: e.target.checked }))} /><span className="pf-mig-name">{r.courseName || r.name || "Round"}</span><span className="pf-mig-date">{fmtPlayedDate(r, "short")}</span></label></li>))}</ul>
-                    <div className="pf-mig-acts"><button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount} selected</button><button className="linkbtn" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button></div>
+                    <div className="pf-mig-acts"><button className="primary" disabled={busy || selCount === 0} onClick={doMigrate}>Add {selCount} selected</button><button className="linkbtn pa-tap" onClick={() => { setMigCands([]); setMigSel({}); }}>Not now</button></div>
                     {migMsg && <p className="hint" style={{ margin: "6px 0 0" }}>{migMsg}</p>}
                   </div>
                 : <div className="field"><span>Device rounds</span><div className="pf-signedin"><Check size={16} /> No unassociated device rounds.</div></div>}

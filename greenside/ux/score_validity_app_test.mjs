@@ -74,7 +74,8 @@ async function sock(code) {
   const identify = async (pid, extra = {}) => { const from = inbox.length; send({ type: "identify", pid, rid: 1, ...extra }); return waitFor((m) => m.type === "identified", 2000, from); };
   return { ws, inbox, waitFor, send, op, identify, close: () => { try { ws.close(); } catch {} } };
 }
-const rstate = async (code) => get(`/api/round/${code}`);
+// P7: TOUR7 projects GET /api/round for tournament rounds (statistics are staff/group-only); pass the organizer's headers there.
+const rstate = async (code, h) => { const r = await get(`/api/round/${code}`, h); return r.state || r; };
 const cellRev = (s, k) => s?.cellMeta?.[k]?.rev ?? 0;
 
 const browser = await chromium.launch();
@@ -216,7 +217,10 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
   const ses = await c.waitFor((m) => m.type === "session" && m.pid === "a1", 2000, from); await c.identify("a1", { sk: ses?.sk });
   for (let h = 1; h <= 18; h++) await c.op({ kind: "score", player: "a1", hole: h, value: 4 });
-  from = c.inbox.length; c.send({ type: "__test_legacy_cell", pid: "a1", hole: 6, strokes: 3, putts: 4 }); await c.waitFor((m) => m.type === "__test_legacy_ok", 2000, from); c.close();
+  from = c.inbox.length; c.send({ type: "__test_legacy_cell", pid: "a1", hole: 6, strokes: 3, putts: 4 }); await c.waitFor((m) => m.type === "__test_legacy_ok", 2000, from);
+  // LGCID integration — this scripted "phone" scored the round, so it is an expected device; like the real app it checks
+  // in with its (empty) outbox before leaving, otherwise filing is rightly held as "a phone hasn't checked in".
+  c.send({ type: "syncReport", dev: "dev-x", pend: {} }); await sleep(300); c.close();
   const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "a1", [`gs:claimed:${code}`]: "1", [`gs:sk:${code}:a1`]: ses?.sk || "", "gs:leagues": JSON.stringify([{ code: lc.code, name: "Tuesday League", memberId: ann.memberId, memberToken: ann.memberToken }]) } });
   await openCard(pg, code);
   ok(/sv-fix/.test(await cellTd(pg, 6).getAttribute("class") || ""), "L: the league card shows the hole to fix");
@@ -265,11 +269,11 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   await pg.locator(`${ED} .se-pq button[aria-label='2 putts']`).click(); await pg.waitForTimeout(800);
   await pg.locator(`${ED} button[aria-label='set score 2']`).click().catch(() => {}); await pg.waitForTimeout(300);
   await pg.locator(`${ED} .sp-step`).first().click(); await pg.waitForTimeout(500);   // 2 -> 1 (below 2 putts)
-  let s = await rstate(CODE);
+  let s = await rstate(CODE, auth(OWN));
   ok(await pg.locator(`${ED} .se-fix.sv-staged`).isVisible().catch(() => false) && s.scores[pid][1] === 2 && s.stats[pid][1].putts === 2, `T: 1 stroke below 2 putts is staged on the tournament card (storage ${s.scores?.[pid]?.[1]} / ${s.stats?.[pid]?.[1]?.putts})`);
   await shot(pg, "tournament_staged_fix");
   await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 1" }).click(); await pg.waitForTimeout(1500);
-  s = await rstate(CODE);
+  s = await rstate(CODE, auth(OWN));
   ok(s.scores[pid][1] === 1 && s.stats[pid][1].putts === 1, "T: 'Set putts to 1' sends the putts, then the strokes: 1 / 1");
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(200);
   // server refusal while queued
@@ -281,11 +285,11 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const a = await other.op({ kind: "stat", key: "putts", player: pid, hole: 2, value: 4 });
   other.close();
   await goOnline(ctx); await pg.waitForTimeout(5000);
-  s = await rstate(CODE);
+  s = await rstate(CODE, auth(OWN));
   ok(a?.applied === true && s.scores[pid][2] == null && s.stats[pid][2].putts === 4, "T: the queued 3 strokes were refused (4 putts arrived first)");
   await cellBtn(pg, 2).click(); await pg.waitForTimeout(500);
   await pg.locator(`${ED} .se-issue button`, { hasText: "Set putts to 3" }).click(); await pg.waitForTimeout(1500);
-  s = await rstate(CODE);
+  s = await rstate(CODE, auth(OWN));
   ok(s.scores[pid][2] === 3 && s.stats[pid][2].putts === 3, "T: the fix action resolves it on the official card (3 / 3)");
   ok(errs.length === 0, `T: no page errors (${errs.join("|")})`);
   await ctx.close(); log("T done");

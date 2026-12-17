@@ -3,18 +3,21 @@
 // status, positions, display names (per the organizer's privacy setting and golfer consent), to-par and thru.
 // No codes, ids, handicaps, groups or cards ever reach it.
 import { useEffect, useState } from "react";
-import { Trophy, Radio, ShieldCheck, Check } from "lucide-react";
+import { Trophy, Radio, ShieldCheck, Check, Medal } from "lucide-react";
 import { Seg } from "./TourPrimitives";
+import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
 
 export interface PublicPayload {
   name: string; status: string; official: boolean; updated: number; course: string; format: "stroke" | "match" | "team";
   round: { n: number; of: number; status: string | null };
   boards?: { competition: "gross" | "net"; flight: string | null; rows: { pos: string; name: string; toPar: string; thru: string }[] }[];
   team?: { label: string; boards: { competition: "gross" | "net"; rows: { pos: string; name: string; toPar: string; thru: string }[] }[] };
+  series?: string | null;                                                                         // T6
+  seriesBoard?: { name: string; events: number; upcoming: number; rows: { pos: string; name: string; points: number; events: number }[] } | null;
   bracket?: { names: string[]; champion: string | null; matches: { a: string | null; b: string | null; winner: "a" | "b" | null; leader: "a" | "b" | null; bye: boolean; label: string }[][] } | null;
 }
 
-export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boolean; max?: number }) {
+export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv?: boolean; max?: number; conn?: LiveStatus }) { // SPECT: conn = live socket state, shown inside the Live pill
   const boards = d.format === "team" ? (d.team?.boards || []).map((b) => ({ ...b, flight: null as string | null })) : (d.boards || []);
   const keys = boards.map((b, i) => ({ id: String(i), label: `${b.competition === "net" ? "Net" : "Gross"}${b.flight ? ` · ${b.flight}` : ""}` }));
   const [k, setK] = useState("0");
@@ -26,7 +29,7 @@ export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boo
     <section className={"t5-pub" + (tv ? " tv" : "")} aria-label={`${d.name} leaderboard`}>
       <header className="t5-pub-h">
         <div><h2>{d.name}</h2><p>{[d.course, d.round.of > 1 ? `Round ${d.round.n} of ${d.round.of}` : null, d.format === "match" ? "Match play" : d.format === "team" ? d.team?.label : null].filter(Boolean).join(" · ")}</p></div>
-        <span className={"t5-pub-st" + (d.official ? " off" : live ? " live" : "")}>{d.official ? <><ShieldCheck size={15} /> Official</> : live ? <><Radio size={15} /> {d.status === "suspended" ? "Suspended" : "Live"}</> : "Not started"}</span>
+        <span className={"t5-pub-st" + (d.official ? " off" : live ? " live" : "")}>{d.official ? <><ShieldCheck size={15} /> Official</> : live ? <><Radio size={15} /> {d.status === "suspended" ? "Suspended" : "Live"}{conn && <LiveDot status={conn} inline />}</> : "Not started"}</span>
       </header>
       {d.format === "match" ? <PublicBracket d={d} tv={tv} /> : !b ? <p className="tn-empty">No scores yet.</p> : (
         <>
@@ -40,7 +43,22 @@ export default function PublicBoard({ d, tv, max }: { d: PublicPayload; tv?: boo
           </div>
         </>
       )}
+      {!tv && d.seriesBoard && d.seriesBoard.rows.length > 0 && <SeriesTable s={d.seriesBoard} />}{/* T6 */}
       <p className="t5-pub-foot">{d.official ? "Official results." : "Live, provisional scores."} Updated {new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+    </section>
+  );
+}
+
+// T6 — the order of merit this event belongs to (official events so far), names masked by each golfer's setting.
+function SeriesTable({ s }: { s: NonNullable<PublicPayload["seriesBoard"]> }) {
+  return (
+    <section className="t6-series" aria-label={`${s.name} standings`}>
+      <h3><Medal size={16} /> {s.name}</h3>
+      <p className="t5-pub-sub">{s.events} official event{s.events === 1 ? "" : "s"}{s.upcoming ? ` · ${s.upcoming} to come` : ""}</p>
+      <div className="t5-pub-lb" role="table" aria-label="Series standings">
+        <div className="t5-pub-row th" role="row"><span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">Points</span><span role="columnheader">Events</span></div>
+        {s.rows.map((r, i) => <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{r.pos || "–"}</span><span role="cell" className="n">{r.name}</span><span role="cell" className="s">{r.points}</span><span role="cell" className="t">{r.events}</span></div>)}
+      </div>
     </section>
   );
 }

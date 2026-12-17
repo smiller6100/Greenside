@@ -159,7 +159,14 @@ async function run() {
   ok((await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY)).error === "score_conflict", "a new conflict blocks the correction re-submission too");
   const curRev = vNow && 1; void curRev;
   dev2.send({ type: "op", op: { opId: "keep-2", kind: "score", playerId: "a1", hole: 9, value: 7, scorer: "dev2", seq: 2, basis: 1 } }); await waitOp("keep-2");
-  ok((await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY)).ok, "'Keep mine' (a winning edit on the cell) resolves it");
+  // LGCID (assertion corrected): dev2 just had a score ACCEPTED and has never reported its outbox, so its sync status is
+  // unknown; the old assertion filed the card as if a phone that never checked in were synced. The conflict itself is
+  // resolved (the refusal is now device_unknown, not score_conflict); once dev2 checks in empty, the card files.
+  const unk = await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY);
+  ok(unk.status === 409 && unk.error === "card_not_ready" && unk.golfers?.[0]?.reason === "device_unknown" && unk.canOverride?.join() === "unverified", `'Keep mine' resolves the conflict; the phone that scored but never checked in is now 'unknown' (${unk.error}/${unk.golfers?.[0]?.reason})`);
+  dev2.send({ type: "syncReport", dev: "dev2", pend: {} });
+  let kept = null; for (let i = 0; i < 200; i++) { kept = await post(`/api/league/${L2.code}/submit`, { roundCode: CR.code, eventId: ev2.id }, AMY); if (kept.ok) break; await sleep(15); }
+  ok(kept?.ok, "'Keep mine' (a winning edit on the cell) resolves it, and the card files once that phone checks in with nothing unsent");
   try { dev2.ws.close(); } catch {}
 
   // ================= 3. eligibility on every path, finalized, revisions, concurrency =================

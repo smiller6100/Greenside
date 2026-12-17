@@ -9,7 +9,7 @@ import { strokesOn } from "../../lib/golf";
 import { fmtRelPar, fmtThru, fmtHcp, type Board, type BoardRow, type AggBoard, type AggRow } from "../../lib/tournament";
 import { fmtToPar } from "../../lib/golf";
 import type { TourView } from "../../lib/tournamentApi";
-import { fmtWhen } from "../../lib/tournamentApi";
+import { fmtWhen, roundHeaders } from "../../lib/tournamentApi";
 import { Seg } from "./TourPrimitives";
 import { thruLabel } from "../../lib/tourFormats";
 
@@ -26,7 +26,7 @@ function BoardState({ v }: { v: TourView }) {
     <div className={"tn-board-state " + (official ? "official" : "prov")}>
       {official
         ? <><ShieldCheck size={16} /><span><b>Official results</b>{official.version > 1 ? ` · corrected (v${official.version})` : ""} · {fmtWhen(official.at)}{official.rule ? <><br /><small className="tn-rule">{official.rule}</small></> : null}</span></>
-        : <><Activity size={16} /><span><b>{v.multi && r ? `Round ${r.n} of ${v.rounds.length} · ` : ""}Live · provisional</b> — becomes official when the committee finalizes</span>{r && (r.status === "live" || r.status === "suspended") ? <LiveStatus phase="live" label={r.status === "suspended" ? "Suspended" : "Live"} /> : null}</>}
+        : <><Activity size={16} /><span><b>{v.multi && r ? `Round ${r.n} of ${v.rounds.length} · ` : ""}Unofficial</b> — provisional until the committee finalizes</span>{r && r.status === "suspended" ? <LiveStatus phase="live" label="Suspended" /> : null}</>}{/* SPECT — the hero chip carries "live"; this band says what the numbers are */}
     </div>
   );
 }
@@ -42,7 +42,7 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
   const board = boards.find((b) => b.competition === comp && b.flight === flight) || boards[0];
   const [open, setOpen] = useState<string | null>(null);
   const [round, setRound] = useState<any>(null);
-  const loadRound = async () => { if (round) return; try { setRound(await (await fetch(`/api/round/${v.code}`, { cache: "no-store" })).json()); } catch { /* */ } };
+  const loadRound = async () => { if (round) return; try { setRound(await (await fetch(`/api/round/${v.code}`, { cache: "no-store", headers: roundHeaders(v.code) /* T6 */ })).json()); } catch { /* */ } };
   const course = v.frozen?.course || v.cfg.course;
   const totalLabel = comp === "gross" ? "Gross" : "Net";
   const any = board && board.rows.some((r) => r.thru > 0);

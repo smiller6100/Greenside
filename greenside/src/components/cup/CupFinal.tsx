@@ -9,13 +9,16 @@ import { useEffect, useRef, useState } from "react";
 import { Trophy, Medal, ChevronRight, History as HistoryIcon, X, ClipboardList } from "lucide-react";
 import { sessionSummaries, rosterIndex, namesOf, courseForSession, isTeamBall, type CupStanding } from "../../lib/cupState";
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
-import { holeStats, pctLabel } from "../../lib/golfStats";
+import { holeStats, pctLabel, missSideLine } from "../../lib/golfStats";
 import { loadCupRecords, refreshCupRecords, cupHistoryEnabled } from "../../lib/cupHistory";
 import type { MatchResult } from "../../lib/cup";
 import { markColor } from "../competition";
+import { decidingHoleIndex } from "../../lib/cupRecords";
 
 export type PlayerLine = { id: string; name: string; team: "A" | "B"; W: number; L: number; H: number; pts: number; played: number };
-// Per-golfer record: a final match credits its points to every golfer on that side (the Ryder Cup convention).
+// Per-golfer record. CUPSTATS2: points are credited PER MATCH — a match's points for a side are shared between the
+// golfers on that side (a four-ball win is ½ each), so the list always adds up to the board and a pair never shows
+// twice the point it won. W–L–H counts each match a golfer played.
 export function playerRecords(state: any, resOf: Map<string, MatchResult>): PlayerLine[] {
   const byId = rosterIndex(state); const lines = new Map<string, PlayerLine>();
   for (const mt of state.matches || []) {
@@ -23,7 +26,8 @@ export function playerRecords(state: any, resOf: Map<string, MatchResult>): Play
     for (const side of ["A", "B"] as const) for (const id of side === "A" ? mt.sideA : mt.sideB) {
       const p = byId[id]; if (!p) continue;
       const l = lines.get(id) || { id, name: p.name, team: side, W: 0, L: 0, H: 0, pts: 0, played: 0 };
-      l.played++; l.pts += r.points[side] || 0;
+      const n = (side === "A" ? mt.sideA : mt.sideB).length || 1;
+      l.played++; l.pts += (r.points[side] || 0) / n;
       if (ms.outcome === "halved") l.H++; else if (ms.outcome === side) l.W++; else l.L++;
       lines.set(id, l);
     }
@@ -57,7 +61,7 @@ export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string
       )}
       {top.length > 0 && (
         <div className="cupfin-top">
-          <span className="cupfin-lbl"><Medal size={13} aria-hidden="true" /> Top points</span>
+          <span className="cupfin-lbl"><Medal size={13} aria-hidden="true" /> Top points<em className="cupfin-note"> · partners share a pairs match's point</em></span>
           {top.map((l) => (
             <div key={l.id} className={`cupfin-p ${l.id === meId ? "is-me" : ""}`}>
               <i style={{ background: markColor(state.teams[l.team].color) }} aria-hidden="true" />
@@ -98,8 +102,14 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
   const opp = namesOf(side === "A" ? mt.sideB : mt.sideA, byId).join(" & ");
   const course = courseForSession(state, mt.sessionId);
   const own = !isTeamBall(mt.format);
-  const t = own ? holeStats(course.holes, mt.scores?.[meId] || [], (mt.stats && mt.stats[meId]) || {}) : null;
-  const myHoles = own ? (mt.scores?.[meId] || []).filter((v: any) => v != null).length : 0;
+  // CUPSTATS2: only holes up to the one that decided the match (scores entered after a close-out don't count).
+  const cut = decidingHoleIndex(state, mt, byId, result);
+  const upTo = (arr: any[]) => (arr || []).map((v: any, i: number) => (cut == null || i <= cut ? v : null));
+  const myScores = upTo(mt.scores?.[meId] || []);
+  const myStats: Record<number, any> = Object.fromEntries(Object.entries((mt.stats && mt.stats[meId]) || {}).filter(([i]) => myScores[Number(i)] != null)); // no score: no stats
+  const t = own ? holeStats(course.holes, myScores, myStats) : null;
+  const myHoles = own ? myScores.filter((v: any) => v != null).length : 0;
+  const decidedHoles = cut == null ? result.holesPlayed : result.holeResults.slice(0, cut + 1).filter((x) => x != null).length;
   const close = () => setOpen(false);
   return (
     <div className="modal mcomp-modal" onClick={close} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
@@ -107,7 +117,7 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
         <button className="mcomp-x" onClick={close} aria-label="Close"><X size={18} /></button>
         <span className="mcomp-eyebrow"><i style={{ background: markColor(state.teams[side].color) }} aria-hidden="true" />{state.teams[side].name} · {formatInfo(mt.format).label}</span>
         <h3 className={`mcomp-h is-${view.tone}`}>{view.text}</h3>
-        <p className="mcomp-sub">v {opp} · {result.holesPlayed} of {result.holesTotal} holes{ms.closedOut ? " — closed out early" : ""}</p>
+        <p className="mcomp-sub">v {opp} · {decidedHoles} of {result.holesTotal} holes{ms.closedOut ? " — closed out early" : ""}</p>
         {own && t && (t.puttsN > 0 || t.fwAtt > 0 || myHoles > 0) && (
           <div className="mcomp-stats">
             <div><b>{myHoles}</b><span>Holes you scored</span></div>
@@ -115,6 +125,7 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
             <div><b>{pctLabel(t.fwHit, t.fwAtt)}</b><span>Fairways</span></div>
           </div>
         )}
+        {own && t && missSideLine(t) && <p className="mcomp-fw" data-testid="mcomp-fw-line">{missSideLine(t)}</p>/* STATS-CI */}
         {inHist && <p className="mcomp-note">{own ? "Your own-ball holes go into your personal Stats and History. Match play isn't used for your handicap." : "Team ball — this match is in your History as participation; no individual stats."}</p>}
         <div className="mcomp-acts">
           <button className="primary mcomp-primary" onClick={() => { close(); onBack(); }}><Trophy size={16} aria-hidden="true" /> Back to the Cup</button>

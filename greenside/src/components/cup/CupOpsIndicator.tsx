@@ -7,7 +7,7 @@
 // CupOpsFlusher: mounted once at app level; sends queued Cup ops from anywhere in the app whenever the identity
 // that made them is the identity held now (the open Cup screen sends its own).
 import { useEffect, useState } from "react";
-import { CloudUpload, AlertTriangle, ChevronRight } from "lucide-react";
+import { CloudUpload, AlertTriangle, ChevronRight, RefreshCw } from "lucide-react";
 import { cupOpsOverview, flushAllCups, onCupOps, type CupOpsRow } from "../../lib/cupOpsCore";
 
 export function useCupOpsOverview(): { rows: CupOpsRow[]; other: number } {
@@ -31,7 +31,7 @@ export function CupOpsIndicator({ exceptCode }: { exceptCode?: string }) {
   const { rows, other } = useCupOpsOverview();
   const list = rows.filter((r) => r.code !== exceptCode);
   if (!list.length && !other) return null;
-  const attn = list.some((r) => r.rejected || r.held);
+  const attn = list.some((r) => r.rejected || r.held || r.upgrade);
   return (
     <section className={`cupops-ind ${attn ? "attn" : ""}`} aria-label="Ryder Cup changes not saved yet" role={attn ? "alert" : "status"}>
       <div className="cupops-h">{attn ? <AlertTriangle size={15} aria-hidden /> : <CloudUpload size={15} aria-hidden />}<span>Ryder Cup changes not saved yet</span></div>
@@ -40,6 +40,7 @@ export function CupOpsIndicator({ exceptCode }: { exceptCode?: string }) {
           r.pending ? `${plural(r.pending, "change")} waiting to send` : "",
           r.rejected ? `${plural(r.rejected, "change")} not accepted` : "",
           r.held ? `${plural(r.held, "change")} held (seat link changed)` : "",
+          r.upgrade ? `${plural(r.upgrade, "change")} need the app update — reload to send` : "",   // CUP3
         ].filter(Boolean).join(" · ");
         return (
           <button key={r.code + "|" + r.matchId} className="cupops-row" onClick={() => { location.hash = `#/cup/${r.code}${r.matchId ? "?match=" + encodeURIComponent(r.matchId) : ""}`; }}
@@ -49,6 +50,7 @@ export function CupOpsIndicator({ exceptCode }: { exceptCode?: string }) {
           </button>
         );
       })}
+      {list.some((r) => r.upgrade) && <button className="cupops-row cupops-reload" onClick={() => { try { location.reload(); } catch { /* */ } }}><span className="cupops-txt"><b>Update the app to send these scores</b><em>Reload to update — your scores are kept on this device.</em></span><RefreshCw size={16} aria-hidden /></button>}{/* CUP3 */}
       {other > 0 && <p className="cupops-other">{plural(other, "change")} made under another sign-in on this device. They're kept and sent only when that golfer signs in here again.</p>}
     </section>
   );

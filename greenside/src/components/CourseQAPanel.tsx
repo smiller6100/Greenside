@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, RefreshCw, ShieldCheck } from "lucide-react";
+import MapClaimPanel from "./MapClaimPanel"; // LGCID
 
 // P3 — course QA (course-management tooling, admin only; never shown in the golfer's playing UI). Reads the
 // STORED catalog record + the SAVED hole map through /api/admin/courses/qa and shows: provenance / verified
@@ -50,6 +51,7 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
         <span>Source: {d.course.provenance || "unrecorded"} · v{d.course.version} · {d.course.verified ? <b className="cqa-ok"><ShieldCheck size={12} /> verified (write-protected)</b> : "unverified"}</span>
         <span>Map: {d.map.source}{d.map.holes ? ` · ${d.map.holes} holes` : ""}{d.map.courses != null ? ` · ${d.map.courses} course boundar${d.map.courses === 1 ? "y" : "ies"}` : ""}</span>
       </div>
+      {d.course.lat != null && <MapClaimPanel id={id} adminKey={adminKey} onAssigned={() => load()} />}
       <div className="cqa-h">Card checks {d.card.ok ? <span className="cqa-ok"><Check size={12} /> no errors</span> : <span className="cqa-err"><AlertTriangle size={12} /> errors</span>}</div>
       {d.card.issues.length === 0 && <div className="cqa-row cqa-info">Par {d.card.parTotal ?? "?"} · {d.card.composition} holes · all structural checks pass.</div>}
       {d.card.issues.map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}</div>)}

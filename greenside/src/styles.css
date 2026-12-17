@@ -218,7 +218,7 @@ body { font-family: var(--font-sans); }
 .row.lead .pos svg { color: var(--brass); }
 .who { flex: 1; min-width: 0; }
 .nm { font-size: 17px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-.nm em, .pn em, .hs-nm em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; background: var(--brass); color: #fff; padding: 2px 6px; border-radius: 5px; }
+.nm em, .pn em, .hs-nm em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .1em; background: var(--brass); color: #14241a; /* P7 a11y: dark ink on brass (white measured 1.8-3.3:1; now 5.0-9.0:1 in all appearances) */ padding: 2px 6px; border-radius: 5px; }
 .mt { font-size: 12.5px; color: var(--mut); margin-top: 2px; font-weight: 500; }
 .val { font-size: 28px; font-weight: 700; letter-spacing: -.02em; display: flex; align-items: baseline; gap: 4px; }
 .val .unit { font-size: 11px; font-weight: 600; color: var(--mut); letter-spacing: .02em; }
@@ -4823,3 +4823,467 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-txt em { font-style: normal; font-size: 12.5px; color: var(--mut); }
 .cupops-other { margin: 0; padding: 8px 2px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); }
 /* P0-CUP end */
+/* CUPSTATS2 */
+.cupfin-lbl .cupfin-note { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--mut); }
+/* CUPSTATS2 end */
+/* LGCID — league readiness line (confirmed / unsynced / unknown, plus incomplete / conflict) */
+.lgr { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); border-left-width: 4px; background: color-mix(in srgb, var(--card) 35%, transparent); color: var(--ink); }
+.lgr-ic { flex: none; display: inline-flex; margin-top: 1px; }
+.lgr-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lgr-t { font-size: 14px; font-weight: 800; }
+.lgr-s { font-size: 13px; line-height: 1.4; color: var(--ink); }
+.lgr-ph { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--mut); }
+.lgr-list { margin: 2px 0 0; padding-left: 16px; font-size: 12.5px; line-height: 1.4; color: var(--ink); }
+.lgr-confirmed { border-left-color: var(--under); } .lgr-confirmed .lgr-ic { color: var(--under); }
+.lgr-unknown { border-left-color: var(--even); } .lgr-unknown .lgr-ic { color: var(--even); }
+.lgr-unsynced, .lgr-incomplete, .lgr-conflict { border-left-color: var(--over); } .lgr-unsynced .lgr-ic, .lgr-incomplete .lgr-ic, .lgr-conflict .lgr-ic { color: var(--over); }
+.lgr-ack { display: block; width: 100%; min-height: 44px; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 8px 12px; }
+.mcp-open { align-self: flex-start; display: inline-flex; gap: 5px; align-items: center; margin-top: 4px; }
+.mcp { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.mcp-f { display: flex; flex-direction: column; gap: 3px; color: var(--mut); }
+.mcp select, .mcp-confirm input { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; padding: 0 8px; }
+.mcp-exist { display: flex; gap: 5px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; border-left: 3px solid var(--even); color: var(--ink); }
+.mcp-exist.v { border-left-color: var(--under); }
+.mcp-exist svg { flex: none; margin-top: 2px; }
+.mcp-list { display: flex; flex-direction: column; gap: 6px; }
+.mcp-c { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.mcp-c.on { border-color: var(--pine); }
+.mcp-c input { margin-top: 3px; min-width: 18px; min-height: 18px; }
+.mcp-cb { display: flex; flex-direction: column; gap: 1px; color: var(--ink); }
+.mcp-cb span { color: var(--mut); }
+.mcp-cb .mcp-why { color: var(--ink); }
+.mcp-confirm { display: flex; flex-direction: column; gap: 5px; }
+/* LGCID end */
+/* SV2 — putts/strokes rule on the quick hole-view controls (dock + no-map steppers), the editor's putts cap note and
+   the committee correction's putts fix. The dock is always dark (map overlay), so its note is light on dark. */
+.gdk-cap.sv2-dock-note { font-size: 12px; font-weight: 700; line-height: 1.3; color: #ffe08a; letter-spacing: 0; padding: 2px 4px 0; }
+.gdk-putts button.sv2-capped, .pbtn.sv2-capped, .se-step.sv2-capped { opacity: .45; }
+.sv2-step-note { margin: 6px 0 0; font-size: 13px; font-weight: 700; line-height: 1.35; color: color-mix(in srgb, var(--over) 70%, var(--ink)); }
+.se-note.sv2-cap-note { color: color-mix(in srgb, var(--over) 70%, var(--ink)); font-weight: 700; }
+.tn-gate.sv2-tn-fix { border-color: var(--over); }
+.sv2-tn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* SV2 end */
+/* T6 — tournament T6: live match line in the totals card, concessions, pairs, team rounds, spectator series */
+.glmap-tot .gmt-match { display:flex; flex-direction:column; align-items:center; gap:0; width:100%; padding-bottom:3px; grid-column:1 / -1; }
+.glmap-tot .gmt-match > b { font-size:17px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; line-height:1.1; white-space:nowrap; }
+.glmap-tot .gmt-match > small { font-size:10px; font-weight:600; color:rgba(255,255,255,0.78); white-space:nowrap; }
+.glmap-tot .gmt-match.t6-up > b, .glmap-tot .gmt-match.t6-won > b { color:#8ee6a8; }
+.glmap-tot .gmt-match.t6-down > b, .glmap-tot .gmt-match.t6-lost > b { color:#ff9e8a; }
+.glmap-tot .gmt-match + .gmt-row { border-top:1px solid rgba(255,255,255,0.14); padding-top:3px; }
+.t6-concede { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 2px; padding:8px 10px; border-radius:10px; background:var(--tn-warn-bg, color-mix(in srgb, #d98a1c 14%, transparent)); font-size:13px; }
+.t6-concede > span { flex:1 1 180px; }
+.t6-concede-btn { display:inline-flex; align-items:center; gap:4px; margin-top:6px; }
+.t6-selfc { margin:0 0 12px; }
+.t6-pairlist { list-style:none; margin:8px 0; padding:0; display:grid; gap:6px; }
+.t6-pairlist li { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.t6-pairg { min-height:44px; padding:6px 12px; border-radius:10px; border:1px solid var(--line, rgba(127,127,127,0.35)); background:transparent; color:inherit; font:inherit; font-size:14px; cursor:pointer; }
+.t6-pairg.on { border-color:var(--accent, #2f8f5b); box-shadow:inset 0 0 0 2px var(--accent, #2f8f5b); }
+.t6-pairs-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.t6-snap { margin:4px 0 8px; }
+.t6-series { margin-top:14px; }
+.t6-series h3 { display:flex; align-items:center; gap:6px; font-size:15px; margin:0 0 6px; }
+.t6-back { display:inline-flex; align-items:center; gap:4px; }
+/* T6 end */
+
+/* CUP3 — Ryder Cup op recovery corrections: "Update the app" notice, superseded both-values row */
+.cup-upgrade { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; padding: 10px 12px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--over) 40%, var(--line)); background: color-mix(in srgb, var(--over) 10%, var(--card)); color: var(--ink); }
+.cup-upgrade > span { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cup-upgrade b { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.cup-upgrade em { font-style: normal; font-size: 12.5px; color: var(--ink); }
+.cup-upgrade .cup-upgrade-go { background-color: var(--primary); display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; width: auto; flex: none; font-size: 13px; }
+.frame.cupx > .cup-upgrade, .frame.home > .cup-upgrade { margin-left: 22px; margin-right: 22px; }
+.cup-super .conflict-vals b { font-size: 14px; }
+.cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
+.cupl-corr .cup-opsbar { margin: 8px 0; }
+/* CUP3 end */
+
+/* COMMISH — multiple commissioners (Cup setup, Cup hub badges, league roster) */
+.cmx { display: flex; flex-direction: column; gap: 10px; }
+.cmx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.cmx-row + .cmx-row { border-top: 1px solid var(--line); }
+.cmx-row.is-me { background: rgba(196,243,75,.06); }
+.cmx-main { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 6px 4px 12px; }
+.cmx-av { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(127,127,127,.14); color: var(--pine); }
+.cmx-av.lead { color: var(--gold-text); background: rgba(227,189,86,.16); }
+.cmx-nm { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.cmx-nm b { font-size: 15px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx-nm em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .05em; }
+.cmx-role { flex: none; font-size: 12px; font-weight: 700; color: var(--ink); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.cmx-role.lead { color: var(--ink); border-color: var(--gold-text); background: rgba(227,189,86,.12); }
+.cmx-more { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); border-radius: 10px; cursor: pointer; }
+.cmx-more .flip { transform: rotate(180deg); }
+.cmx-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 52px; }
+.cmx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cmx-btn.wide { width: 100%; }
+.cmx-btn.danger { color: var(--over-text); }
+.cmx-btn:disabled { opacity: .6; cursor: default; }
+.cmx-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--mut); }
+.cmx-acts .cmx-note { flex-basis: 100%; }
+.cmx-err { font-size: 13px; font-weight: 600; color: var(--over-text); background: rgba(255,122,102,.10); border: 1px solid rgba(255,122,102,.35); border-radius: 10px; padding: 8px 10px; }
+.cmx-add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 12px; border: 1px dashed var(--line); background: transparent; color: var(--pine); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.cmx-addbox { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: rgba(127,127,127,.05); }
+.cmx-addhead { display: flex; align-items: center; justify-content: space-between; }
+.cmx-addhead b { font-size: 15px; color: var(--ink); }
+.cmx-x { width: 44px; height: 44px; margin: -8px -8px -8px 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.cmx-lbl { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin-top: 2px; }
+.cmx-cands { display: flex; flex-direction: column; gap: 6px; }
+.cmx-cand { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left; }
+.cmx-cand span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx-cta { flex: none; font-size: 13px; font-weight: 800; color: var(--pine); }
+.cmx-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--pine); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cmx-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); }
+.cmx-confirm span { flex-basis: 100%; }
+.cmx-hist ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cmx-hist li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink); }
+.cmx-hist time { flex: none; color: var(--mut); }
+.cmx-badge { color: var(--gold-text); margin-left: 5px; vertical-align: -1px; flex: none; }
+.cmx-runby { display: flex; align-items: center; gap: 6px; }
+.cmx-nmrow { display: inline-flex; align-items: center; gap: 0; }
+.cmx-accept-acts { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.cmx-accept-acts .primary { flex: 1; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.cmx-card .cmx-list { background: transparent; }
+.cmx-club { display: flex; gap: 10px; align-items: flex-start; }
+.cmx-club .cmx-note { margin: 2px 0 0; }
+/* COMMISH end */
+/* COURSE-COMP — Course Management competitions (Tournaments / Leagues / Ryder Cup) as one console */
+.cc-switch { display:flex; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:13px; padding:4px; margin-bottom:14px; overflow-x:auto; scrollbar-width:none; }
+.cc-switch::-webkit-scrollbar { display:none; }
+.cc-switch button { flex:1 1 0; min-width:max-content; min-height:44px; border:0; background:transparent; font:inherit; font-size:13px; font-weight:650; color:var(--mut); padding:8px 12px; border-radius:10px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; }
+.cc-switch button.on { background:var(--pine); color:var(--cream); }
+.cc-switch button em { font-style:normal; font-size:11px; font-weight:800; min-width:19px; padding:1px 6px; border-radius:99px; background:transparent; box-shadow:inset 0 0 0 1px currentColor; color:inherit; }
+.cc-switch button:focus-visible, .cc-row:focus-visible, .cc-stat:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+.cc-panel { padding:16px 16px 10px; }
+.cc-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; min-height:36px; }
+.cc-head h3 { margin:0 !important; font-family:var(--font-display); font-size:16px !important; font-weight:600 !important; color:var(--ink); }
+.cc-head .cm-btn { min-height:40px; }
+.cc-lede { font-size:12.5px; line-height:1.45; color:var(--mut); margin:0 0 12px; max-width:62ch; }
+.cc-scope { display:flex; align-items:flex-start; gap:8px; font-size:12px; line-height:1.45; color:var(--mut); margin:2px 2px 16px; max-width:70ch; }
+.cc-scope svg { flex:none; margin-top:2px; color:var(--pine); }
+.cc-row { width:100%; min-height:60px; text-align:left; font:inherit; color:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
+.cc-row:not(.ro):hover { background:rgba(127,160,140,.08); border-color:rgba(127,160,140,.4); }
+.cc-row.ro { cursor:default; }
+.cc-row-main { display:flex; flex-direction:column; gap:2px; flex:1 1 auto; min-width:0; }
+.cc-row-main .nm, .cc-row-main .sub { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cc-row-main .nm { font-size:14px !important; }
+.cc-row-main .sub { font-size:12px !important; color:var(--mut) !important; }
+.cc-row-main .cc-next { color:var(--pine) !important; font-weight:600; }
+.cc-chev { opacity:.55; flex:none; }
+.cc-chip { flex:none; font-size:11.5px; font-weight:800; letter-spacing:.02em; padding:3px 9px; border-radius:99px; border:1px solid currentColor; white-space:nowrap; }
+.cc-chip.live { color:var(--pz-ok); } .cc-chip.ready { color:var(--pz-warn); } .cc-chip.setup, .cc-chip.off { color:var(--pz-neutral); } .cc-chip.final { color:var(--ink); }
+.cc-teams { display:inline-flex; align-items:center; gap:6px; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.cc-teams i { width:9px; height:9px; border-radius:3px; flex:none; display:inline-block; }
+.cc-create { border:1px solid var(--line); border-radius:12px; padding:13px; margin:0 0 12px; background:var(--cream); }
+.cc-create .cm-field { display:block; margin-bottom:6px; }
+.cc-lab { display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:var(--ink); }
+.cc-create .cm-input { min-height:44px; color:var(--ink); }
+.cc-acts { display:flex; justify-content:flex-end; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.cc-acts .cm-btn { min-height:44px; }
+.cc-err { display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; color:var(--pz-bad); margin:6px 0 10px; }
+.cc-empty { padding:20px 12px 18px; } .cc-empty p { color:var(--ink); } .cc-empty .s { color:var(--mut) !important; }
+.cc-skel div { height:60px; border-radius:11px; margin-bottom:8px; background:linear-gradient(90deg, var(--line), rgba(127,127,127,.06), var(--line)); background-size:200% 100%; animation:ccsk 1.2s ease-in-out infinite; }
+@keyframes ccsk { 0% { background-position:100% 0; } 100% { background-position:-100% 0; } }
+.cc-navct { margin-left:auto; font-size:11px; font-weight:800; min-width:20px; text-align:center; padding:1px 7px; border-radius:99px; background:rgba(255,255,255,.12); color:inherit; }
+.cc-stat { font:inherit; text-align:left; color:inherit; cursor:pointer; width:100%; }
+.cc-stat:hover { border-color:rgba(127,160,140,.45); }
+.cm-content .t5-orgtour .cm-roster { min-height:60px; }
+.cc-own-chip { background:transparent; border-color:currentColor; color:var(--mut); font-size:12px; }
+.cc-priv-card .tn-empty { margin:4px 0 0; text-align:left; }
+@media (max-width: 719px) {
+  .cc-switch button { font-size:12.5px; padding:8px 9px; gap:5px; }
+  .cc-head { flex-wrap:wrap; }
+  .cc-row .cc-chip { font-size:11px; padding:2px 7px; }
+}
+@media (max-width: 360px) { .cc-switch button svg { display:none; } }
+@media (min-width: 720px) { .cc-head h3 { white-space:nowrap; } .cc-head .cm-btn { flex:0 0 auto; width:auto; padding-left:16px; padding-right:16px; } }
+/* COURSE-COMP end */
+
+/* PREMIUM — Package 7 front-to-back premium audit: global polish + the unowned screens (History detail,
+   Profile/sign-in, Import, Join, PaceShare, TourWatch, My Bag standalone, error/empty states). Token-only;
+   every rule here fixes a measured defect in docs/review/premium/PREMIUM_AUDIT.md (ids in comments). */
+/* PA-01 — History round detail: the "me" leaderboard row was a hard-coded light green (#eef6ee) under
+   ivory Signature text (1.02:1, the golfer's own name and score invisible). */
+.rd-brow.me { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
+.rd-rank { color: var(--mut); }
+.rd-score em { color: var(--mut); }
+:root[data-appearance="daylight"] .rd-brow.me { background: color-mix(in srgb, var(--primary) 22%, #ffffff); box-shadow: inset 3px 0 0 var(--pine); }
+/* PA-02 — Import "Add a past round": option titles were legacy dark ink (#20321f) on the forest card (1.38:1)
+   and the hole picker used a one-off green; now the shared card + selected-chip language. */
+.imp-opt { color: var(--ink); background: var(--card-grad); box-shadow: var(--elev-1); min-height: 64px; border-radius: 14px; }
+.imp-opt svg { color: var(--primary); }
+:root[data-appearance="daylight"] .imp-opt svg { color: var(--ivory-accent); }
+.imp-opt b { color: var(--ink); }
+.imp-holes button { min-width: 52px; min-height: 40px; color: var(--ink); font: inherit; font-weight: 700; border-radius: 10px; }
+.imp-holes button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+:root:not([data-appearance="daylight"]) .imp-err { background: color-mix(in srgb, var(--over) 14%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--over) 45%, transparent); }
+:root:not([data-appearance="daylight"]) .imp-warn, :root:not([data-appearance="daylight"]) .imp-dup { background: color-mix(in srgb, var(--select) 12%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--select) 40%, transparent); }
+/* PA-03 — Account > Privacy & data: device-round names were #1d2b22 on forest (1.03:1); list hairlines were
+   near-white legacy colours. */
+.pf-mig-name { color: var(--ink); }
+.pf-mig-list { border-color: var(--line); }
+.pf-mig-list li { border-bottom-color: var(--line); }
+.pf-mig-row { min-height: 44px; }
+/* PA-04 — Account landing "N device rounds to add" alert: legacy brown text on forest (1.81:1). */
+:root:not([data-appearance="daylight"]) .acct-alert { color: var(--ink); border-color: color-mix(in srgb, var(--select) 45%, transparent); background: color-mix(in srgb, var(--select) 10%, transparent); }
+:root:not([data-appearance="daylight"]) .acct-alert svg:first-child, :root:not([data-appearance="daylight"]) .acct-alert svg:last-child { color: var(--select); }
+.pf-link-badge { background: var(--select); color: #1f1800; }
+/* PA-05 — Sign-in: the "or link a device" divider had no styles at all (rendered as stray 26px body text
+   jammed under the button). Shared divider language. */
+.qr-or { display: flex; align-items: center; gap: 12px; margin: 22px 0 10px; color: var(--mut); font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.qr-or::before, .qr-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+/* PA-06 — Daylight: every uppercase field label used --gold #d9a81f on ivory (1.96:1) across Home setup,
+   Account, Friends, Outings. Deeper brass already used for small daylight text elsewhere (7.1:1). */
+:root[data-appearance="daylight"] .field > span { color: #7a5606; }
+/* PA-07 — Join an outing: the name input kept its intrinsic width, pushing "Find" off-screen (page scrolled
+   sideways at 320-390 px). */
+.join-search .join-in { min-width: 0; width: 100%; }
+.join-search .join-go { min-height: 44px; }
+/* PA-08 — History: the hide action was 40 px (below the 44 px target). */
+.hist-hide { width: 44px; height: 44px; top: 6px; right: 6px; }
+.hist-card-top { padding-right: 48px; }
+/* PA-09 — Spectator link error card (TourWatch) rendered square: --tn-r exists only inside Tournament. */
+.t5-watch .tn-card { border-radius: 16px; }
+/* PA-10 — My Bag opened from the menu had no app frame (black page, different gutters from every other
+   screen). The screen is now wrapped in the shared frame; gutters match .dash-head/.panel (18 px). */
+.frame > .mybag.scr { max-width: none; margin: 0; padding: 0 0 calc(40px + env(safe-area-inset-bottom)); }
+.frame > .mybag.scr > :not(.dash-head):not(.modal) { margin-left: 18px; margin-right: 18px; }
+/* PA-11 — Shared empty / error state card (PaceShare, spectator errors): icon + title + one next action. */
+.pa-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 40px 22px; color: var(--mut); }
+.pa-state svg { color: var(--select); }
+:root[data-appearance="daylight"] .pa-state svg { color: var(--ivory-accent); }
+.pa-state h3 { margin: 4px 0 0; font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--ink); }
+.pa-state p { margin: 0; font-size: 14px; line-height: 1.45; max-width: 320px; }
+.pa-state .primary { margin-top: 10px; max-width: 260px; }
+/* PA-12 — The G-ring brand mark drew its ring in #0e3b28 on the deep-forest canvas (ring invisible on
+   Round topbar, not-found screens). The ring now follows the theme. */
+.gs-mark-ring { stroke: var(--pine); }
+:root[data-appearance="daylight"] .gs-mark-ring { stroke: #0e3b28; }
+/* PA-15 — Every screen header's back chevron was a 20x20 tap target. The hit box grows to 44x44 with an
+   equal negative margin, so the icon stays exactly where it was.
+   Scoped to the header's own leading button only: grouped icon buttons (e.g. the Cup header's Setup /
+   chat / share cluster) keep their spacing so hit areas never overlap. */
+.dash-head > .backbtn:first-child { min-width: 44px; min-height: 44px; margin: -12px; align-items: center; justify-content: center; border-radius: 12px; }
+/* PA-16 — small-text contrast just under AA in my screens: Import option sub-lines (4.40:1) and the
+   Ryder Cup badge on History cards (4.24:1). */
+.imp-opt span { color: color-mix(in srgb, var(--ink) 82%, var(--card)); }
+:root:not([data-appearance]) .hist-badge.t-cup, :root[data-appearance="battery"] .hist-badge.t-cup { color: var(--gold); }
+:root[data-appearance="daylight"] .hist-badge.t-cup { color: #7a5606; }
+/* PA-17 — standalone text actions on Account / sign-in (Sign out, Link with a code, Not now) were 19-20 px tall. */
+.linkbtn.pa-tap { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+/* PREMIUM end */
+/* STATS-CI — Off the tee, refined: spatial Left · Hit · Right cards, a slim "side unknown" row, a stated
+   denominator and a "most common miss" line with its threshold. Text uses appearance tokens only. */
+.st-fw-head { flex-wrap: wrap; row-gap: 2px; }
+.st-fw-lhr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.st-fw-lhr .st-fw-row { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 2px; padding: 13px 6px 10px; text-align: center; min-height: 84px; }
+.st-fw-lhr .st-fw-sw { position: absolute; top: 0; left: 0; right: 0; width: auto; height: 4px; border-radius: 0; box-shadow: none; }
+.st-fw-lhr .st-fw-l { order: 1; font-size: 12px; font-weight: 700; color: var(--mut); line-height: 1.2; }
+.st-fw-lhr .st-fw-v { order: 2; align-items: center; margin-top: 2px; }
+.st-fw-lhr .st-fw-c { font-family: var(--font-display); font-size: 24px; line-height: 1.05; }
+.st-fw-lhr .st-fw-p { text-align: center; font-size: 12.5px; }
+.st-fw-lhr .fwr-hit { border-color: color-mix(in srgb, var(--under) 55%, var(--line)); background: color-mix(in srgb, var(--under) 9%, var(--card)); }
+.st-fw-unk { margin-top: 8px; grid-template-columns: 12px minmax(0, 1fr) auto; }
+.st-fw-unk .st-fw-v { flex-direction: row; align-items: baseline; gap: 8px; }
+.st-fw-unk.is-zero .st-fw-l, .st-fw-unk.is-zero .st-fw-c { color: var(--mut); }
+.st-fw-tend { line-height: 1.45; font-weight: 500; padding: 9px 11px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.st-fw-tend b { font-weight: 800; }
+.st-fw-tend.is-need { color: var(--mut); font-size: 12.5px; }
+.st-fw-n { display: flex; flex-direction: column; gap: 2px; }
+.st-fw-n2 { opacity: .95; }
+@media (max-width: 360px) { .st-fw-lhr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .st-fw-lhr .st-fw-l { font-size: 11.5px; } .st-fw-lhr .st-fw-c { font-size: 21px; } }
+.cuph-fw { margin: 8px 2px 0; font-size: 13px; line-height: 1.45; }
+.cuph-fw b { font-weight: 800; }
+.cuph-fw span { color: var(--cx-mut); }
+.mcomp-fw { margin: 6px 0 0; font-size: 12.5px; text-align: center; color: var(--mut); font-variant-numeric: tabular-nums; }
+/* STATS-CI a11y (Package 7 coverage): text contrast on screens newly audited in all three appearances */
+.st-fw-lhr .fwr-hit .st-fw-l, .st-fw-lhr .fwr-hit .st-fw-p { color: var(--ink); }
+.rd-brow.me { background: color-mix(in srgb, var(--under) 12%, var(--card)); }
+.rd-brow.me .rd-name, .rd-brow.me .rd-score em { color: var(--ink); }
+.rd-score em { color: var(--mut); }
+.holemap-empty { color: var(--mut); opacity: 1; }
+.hm-maplink { color: var(--ink); }
+.cm-empty .s { color: var(--mut); }
+.cm-tag.role { color: var(--ink); }
+/* STATS-CI premium audit: 44 px tap targets on Stats; the handicap card uses the standard card style */
+.st-seed-btn { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; margin: -6px -6px -6px 0; color: var(--ink); text-underline-offset: 3px; }
+.st-seed-save, .st-seed-x { min-height: 44px; padding: 0 14px; }
+.st-seed-in { min-height: 44px; }
+.st-fsel select { min-height: 44px; }
+.st-nomatch .st-clear { min-height: 44px; padding: 0 14px; color: var(--ink); }
+.st-hcp { background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: none; }
+.st-hcp-v { color: var(--ink); }
+.st-hcp-l span { color: var(--mut); }
+/* STATS-CI end */
+/* INTEL-NAV — unified course intelligence strip (Live Course) + the outing builder embedded in Course Management */
+.inav-sum { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:12px 14px; margin:0 0 14px; display:grid; gap:9px; }
+.inav-sum-k { display:flex; gap:22px; flex-wrap:wrap; align-items:baseline; }
+.inav-kpi { display:flex; align-items:baseline; gap:6px; min-width:0; }
+.inav-kpi b { font-family:var(--font-display); font-weight:600; font-size:26px; line-height:1; color:var(--pine); }
+.inav-kpi span { font-size:12.5px; color:var(--mut); font-weight:600; }
+.inav-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--mut); }
+.inav-row > svg { flex-shrink:0; margin-right:2px; }
+.inav-chip, .inav-ev { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; color:var(--ink); background:transparent; border:1px solid var(--line); white-space:nowrap; }
+.inav-chip b, .inav-ev b { font-weight:800; }
+.inav-ev-measured { border-style:solid; border-color:var(--under); }
+.inav-ev-reported { border-style:solid; }
+.inav-ev-score-entry { border-style:dotted; }
+.inav-ev-estimate { border-style:dashed; }
+.inav-note { margin:0; font-size:12.5px; line-height:1.45; color:var(--mut); }
+.inav-builder { max-width:560px; }
+.inav-back { margin-bottom:10px; min-height:44px; }
+.cm .gs.inav-embed { min-height:0; display:block; background:transparent; color:var(--ink); }
+.cm .gs.inav-embed .panel { padding:4px 0 24px; }
+.cm .gs.inav-embed .inav-embed-bar { display:flex; justify-content:flex-end; }
+.cm .gs.inav-embed .inav-embed-bar .backbtn { min-width:44px; min-height:44px; }
+@media (max-width:420px) { .inav-sum-k { gap:14px; } .inav-kpi b { font-size:22px; } }
+:root[data-appearance="daylight"] .cm .gs.inav-embed .field > span { color:var(--pine); } /* gold labels fail 4.5:1 on the light CM panel (same fix as .wsb-create) */
+:root { --drawer-sep-color: #b0d0bd; } /* drawer + Course Management section labels: 4.97:1 on the drawer green (was 3.73) — one token, so golf/CM drawer parity holds */
+/* INTEL-NAV x PREMIUM_AUDIT — shared drawer + Course Management fixes (the drawer tokens are shared, so golf/CM parity holds) */
+.drawer-head .xbtn { min-width:44px; min-height:44px; align-items:center; justify-content:center; margin:-12px -10px -12px 0; opacity:.85; border-radius:var(--drawer-radius); } /* #25: was an 18 px target */
+.drawer-nav button.locked { color: color-mix(in srgb, var(--drawer-ink) 78%, transparent); } /* #25: locked rows 3.38:1 -> >= 4.5:1 */
+.gs2home .seg { background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,.22)), var(--cream); } /* #8: same look, but opaque, so the landscape art never shows through the Handicaps control */
+.cm-empty .s { color: var(--mut); } /* #29/#4: was #8a9a90 (3.34:1) */
+.cm-brand .bm, .cm-whoami .rl { color: var(--drawer-sep-color); } /* 4.13:1 -> 4.97:1 on the drawer green */
+.cm-nav .pl { color: #f0cd6a; }
+:root[data-appearance="daylight"] .cm-tag.role { color:#7a5600; } /* #29: "Owner" was 2.51:1 in Daylight */
+.cm-hamb { min-width:44px; min-height:44px; align-items:center; justify-content:center; }
+.cm-top .cm-btn.ghost, .cm-botnav button { min-height:44px; }
+.cm-panel h3 .r { min-height:44px; padding:0 4px; margin-top:-14px; margin-bottom:-14px; }
+/* #9 (P0): at landscape heights the side nav scrolled inside itself and its clipped rows sat under the pinned
+   "Back to GS2 Golf"; on short viewports the whole side scrolls as one column instead (no nested scroll). */
+@media (min-width:721px) and (max-height:620px) { .cm-side .cm-nav { flex:none; overflow:visible; } .cm-side .cm-side-foot { margin-top:14px; } }
+/* INTEL-NAV end */
+/* TOUR7b — tournament event: tab strip fits 320 px and 1.3x text (PREMIUM_AUDIT #6); compact live entry card */
+.tn-tabs { container-type: inline-size; }
+.tn-tabs button { min-width: 0; flex: 1 1 0; }
+@container (max-width: 330px) {
+  .tn-tabs button { flex-direction: column; gap: 2px; font-size: 12.5px; padding: 4px 2px; min-height: 48px; }
+}
+.tn-me-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 8px 0 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.tn-me-sum .tn-me-pos { font-size: 17px; font-weight: 800; }
+.tn-me-sum .tn-me-pos small { font-size: 13px; font-weight: 700; color: var(--mut); }
+.tn-link.tn-me-more { min-height: 44px; margin-top: 2px; margin-right: 14px; }
+/* TOUR7b end */
+/* SPECT — live board connection state (src/components/tournament/LiveDot.tsx) */
+.spect-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; min-height: 24px; border-radius: 99px; font-size: 12.5px; font-weight: 700; letter-spacing: .01em; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); white-space: nowrap; text-transform: none; }
+.spect-dot { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 45%, transparent); flex: none; }
+.spect-s-live .spect-dot { background: var(--primary); box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); animation: spect-pulse 2.4s ease-out infinite; }
+.spect-s-reconnecting .spect-dot, .spect-s-connecting .spect-dot { background: var(--gold); }
+.spect-s-paused .spect-dot { background: transparent; border: 2px solid color-mix(in srgb, var(--ink) 55%, transparent); width: 6px; height: 6px; }
+@keyframes spect-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .spect-s-live .spect-dot { animation: none; } }
+.t5-watch-brand .spect-live { margin-left: auto; }
+.tn-hero-top .spect-live { margin-left: 2px; }
+/* inline: folded into the status chip / Live pill (one live indicator per page); the dot takes the chip's ink */
+.spect-live.spect-in { padding: 0; min-height: 0; margin-left: 3px; gap: 5px; background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+.spect-in .spect-dot { width: 7px; height: 7px; background: currentColor; opacity: .55; }
+.spect-in.spect-s-live .spect-dot { opacity: 1; animation: spect-pulse-in 2.4s ease-out infinite; }
+.spect-in.spect-s-reconnecting .spect-dot, .spect-in.spect-s-connecting .spect-dot { background: currentColor; opacity: .35; }
+.spect-in.spect-s-paused .spect-dot { background: transparent; border: 2px solid currentColor; width: 5px; height: 5px; opacity: .8; }
+@keyframes spect-pulse-in { 0% { box-shadow: 0 0 0 0 currentColor; } 70% { box-shadow: 0 0 0 5px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .spect-in.spect-s-live .spect-dot { animation: none; } }
+/* golfer names on the event leaderboard: narrow phones wrap a long name onto two lines instead of cutting it short */
+@media (max-width: 420px) {
+  .tn-lb-row { grid-template-columns: 26px minmax(0, 1fr) 48px 30px 46px; gap: 5px; padding: 6px 8px; }
+  .tn-lb-th span { white-space: nowrap; }
+  .tn-who .tn-nm { white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+}
+/* SPECT end */
+/* OWNER5-HOLE — Cup scoring banner without overlap (O5-01) + overlays that follow the hole header's real height.
+   Row 1: back · status (headline, "thru N · M left", disclosure) · Cup standing. Row 2: both sides' golfers.
+   Nothing may run into anything else at 320-430px, in landscape, with notch insets or with larger text:
+   - the status line wraps the detail under the headline instead of running under the Cup pill (never truncated);
+   - when even the headline can't sit beside the pill, the pill drops to its own line, right-aligned;
+   - the two sides wrap onto two lines when both don't fit, and a single long side ends in an ellipsis. */
+.hx-mstat.compact .hx-ms-main { flex-wrap: wrap; row-gap: 2px; }
+.hx-mstat.compact .hx-ms-main > .hx-ms-head { flex: 1 1 0; min-width: auto; }
+.hx-mstat.compact .hx-ms-main > .hx-ms-cup { margin-left: auto; max-width: 100%; }
+.hx-mstat.compact .hx-ms-l1 { flex-wrap: wrap; row-gap: 0; column-gap: 6px; }
+.hx-mstat.compact .hx-ms-l1 > .hx-ms-hl { flex: 0 0 auto; }
+.hx-mstat.compact .hx-ms-dtg { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; white-space: nowrap; }
+/* tightened so "Nassau 2–0 thru 7 · 11 left" still sits on one line beside the Cup pill at 390px */
+.hx-mstat.compact .hx-ms-main { column-gap: 4px; }
+.hx-mstat.compact .hx-ms-l1 { column-gap: 5px; }
+.hx-mstat.compact.long .hx-ms-hl { font-size: 17px; }
+.hx-mstat.compact .hx-ms-dtg > .hx-ms-dt { font-size: 12px; }
+.hx-mstat.compact .hx-ms-dtg > .hx-ms-segtap { width: 18px; height: 18px; }
+.hx-mstat.compact .hx-ms-cupsc { padding: 2px 8px; gap: 4px; }
+.hx-mstat.compact .hx-ms-sides { flex-wrap: wrap; row-gap: 1px; column-gap: 6px; }
+.hx-mstat.compact .hx-ms-side { flex: 0 1 auto; max-width: 100%; }
+.hx-mstat.compact .hx-ms-cupsc { max-width: 100%; }
+/* the names row fills the status column but never sets its minimum width (long names ellipsize, they don't push
+   the Cup pill off the line) */
+.hx-mstat.compact .hx-ms-head > .hx-ms-sides { width: 0; min-width: 100%; }
+/* match details: Nassau segment values wrap inside their tile */
+.hx-ms-seg { min-width: 0; }
+.hx-ms-segval { white-space: normal; flex-wrap: wrap; text-align: center; overflow-wrap: anywhere; }
+.hx-ms-more .hx-ms-teams, .hx-ms-tm { min-width: 0; overflow-wrap: anywhere; }
+/* hole header meta wraps (never runs under the next-hole button) with larger text */
+.glmap-top .gm-navmid .gm-hmeta span { white-space: normal; text-wrap: balance; }
+/* totals card: never under the B/C/F panel; long first names end in an ellipsis */
+.glmap-tot { max-width: calc(100% - var(--gm-panel-r, 122px) - 16px - var(--sa-r)); }
+.glmap-tot.pick { max-width: calc(100% - var(--gm-panel-r, 122px) - 16px - var(--sa-r)); grid-template-columns: repeat(2, minmax(0, auto)); }
+.glmap-tot.pick:has(> :only-child) { grid-template-columns: minmax(0, auto); }
+.glmap-tot .gmt-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glmap-tot.pick > .gmt-row { min-width: 44px; }
+.glmap-tot.pick > .gmt-row > span { max-width: min(72px, 100%); }
+/* Cup tabs (Hole · Matches · Scorecard) share the row instead of scrolling a tab out of view with larger text */
+.seg.wrap.hx-seg { overflow-x: hidden; }
+.seg.wrap.hx-seg .seg-btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* short map: the panel keeps B/C/F (and the target readout); the club tip and origin caption step aside */
+.glmap.gm-tight .gp-club, .glmap.gm-tight .dist-cap { display: none; }
+/* map overlays under the hole header: follow its real bottom edge (set by HoleMapGL), 70px is the floor */
+.glmap-panel, .glmap-tot { top: max(70px, var(--gm-top-b, 70px)); }
+.holenav-suggest.sat { top: max(70px, var(--gm-top-b, 70px)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .glmap-panel { top: 8px; }
+  .glmap-tot { top: max(60px, var(--gm-top-b, 60px)); max-width: 40%; }
+  .glmap-tot.pick { max-width: 40%; }
+  .glmap-dock { right: max(calc(var(--gm-tot-w, 170px) + 16px + var(--sa-r)), calc(50% - 230px)); }
+}
+/* Cup not found / unreachable (was an endless spinner) */
+.cup-missing { margin: 16px; padding: 22px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink); }
+.cup-missing > b { font-size: 18px; font-weight: 800; }
+.cup-missing > span { font-size: 14px; line-height: 1.4; color: var(--mut); }
+.cup-missing code { font: inherit; font-weight: 800; color: var(--ink); letter-spacing: .04em; }
+.cup-missing-acts { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 8px; }
+.cup-missing-acts .ghostbtn { min-height: 44px; color: var(--ink); }
+/* Cup hub header actions (setup / chat / invite or share): 44px targets, spaced, never crowding the title */
+.cupx > .dash-head .cup-head-btns { gap: 4px; flex: 0 0 auto; }
+.cupx > .dash-head .cup-head-btns > .backbtn { width: 44px; height: 44px; min-width: 44px; align-items: center; justify-content: center; border-radius: 12px; position: relative; }
+.cupx > .dash-head > h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Round leaderboard leader card: the sub-line ("Hcp 18 · Thru 6"), units and the "You" tag read in the card's own
+   text colour (ivory at 60% on the lime card measured 1.17:1; brass-on-lime "You" 1.8:1) */
+.row.lead .mt, .row.lead .val .unit { color: var(--lead-text); }
+.row.lead .nm em { background: transparent; color: var(--lead-text); box-shadow: inset 0 0 0 1.5px var(--lead-text); }
+/* OWNER5-HOLE end */
+/* OWNER5B — Round.tsx follow-up: tournament entry sheet (TOUR7), tracking switch (PREMIUM #38), 44 px round targets */
+.sheet.tjs h3 { margin-top: 6px; overflow-wrap: anywhere; }
+.tjs-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--pine); }
+.tjs-play { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; }
+.tjs-watch { width: 100%; min-height: 48px; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px solid var(--line); border-radius: 15px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.tjs-watch:active { transform: translateY(1px); }
+.tjs-err { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--over) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--over) 35%, transparent); color: var(--ink); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+.tjs-link { min-height: 44px; padding: 0; border: none; background: none; color: var(--pine); font: inherit; font-size: 14px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* #38 — the stats toggle is a switch: left-aligned, constant label, the track shows the state */
+.statline { justify-content: flex-start; }
+.statstoggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px 0 8px; color: var(--ink); font-size: 13px; }
+.statstoggle.on { color: var(--ink); }
+.st-sw { position: relative; flex: 0 0 auto; width: 34px; height: 20px; border-radius: 999px; background: color-mix(in srgb, var(--mut) 45%, transparent); transition: background .15s; }
+.st-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+.statstoggle.on .st-sw { background: var(--pine); }
+.statstoggle.on .st-sw i { transform: translateX(14px); }
+/* 44 px targets in the round: top-bar actions, bottom tabs, hole-view quick score, clear, fairway and putts */
+.topbar-right .gearbtn { width: 44px; height: 44px; }
+.tabs button { min-height: 44px; }
+.pcard .sp-q { min-width: 44px; height: 44px; font-size: 15px; border-radius: 11px; }
+.pcard .sp-quick { gap: 6px; }
+.pcard .sp-clear { width: 44px; height: 44px; } .pcard .sp-undo { height: 44px; } .pcard .sp-clear-spacer { width: 44px; flex-basis: 44px; }
+.statstrip .fwb, .statstrip .pbtn { width: 44px; height: 44px; border-radius: 11px; }
+.statstrip { gap: 12px; flex-wrap: wrap; }
+.statgrp { gap: 4px; }
+/* The course-capture map (no hole map yet: "Place the Green") sits ABOVE the diagram scoring cards. The full-height
+   playing-map rules collapsed its column to 0 px, so the 300 px map was painted over the golfers' cards. With
+   scoring cards in the hole body, the map keeps its own height and the cards scroll below it. */
+.frame:has(.hx .glmap) .hole-body:has(> .cards), .frame:has(.hx .glmap) .hole-body:has(> .cards) > .hole-map-col { flex: 0 0 auto; }
+/* OWNER5B end */

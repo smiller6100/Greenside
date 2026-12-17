@@ -23,19 +23,27 @@ export interface TourRoundView {
 // ---- WS-T5 view shapes
 export type NamesMode = "full" | "initials" | "consent";
 export interface BracketCellView { id: string; round: number; slot: number; a: string | null; b: string | null; winner: string | null; bye: boolean; label: string; needs: "decision" | null; holesPlayed: number; leader: string | null; phase: "upcoming" | "live" | "final" | null;
-  decision: { how: "concession" | "extra-holes" | "committee"; holes: number | null; reason: string | null; conceded: string | null } | null }
+  decision: { how: "concession" | "extra-holes" | "committee"; holes: number | null; reason: string | null; conceded: string | null; byGolfer?: boolean } | null }
+// T6 — the live match a golfer is playing (Round screen totals card) and their own concession window
+export interface LiveMatchView { round: number; roundCode: string | null; sides: { A: string[]; B: string[] }; mySide: "A" | "B"; ch: Record<string, number>; count: number | null; decided: { won: boolean; label: string } | null; concede: { pid: string; undoUntil: number } | null }
 export interface MatchView {
-  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual" };
+  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball" | "foursomes"; selfConcede?: boolean };
+  mySide?: string;                                   // T6 — four-ball: my pair's bracket side
+  pairs?: Record<string, string[]>; pairMode?: string | null;   // T6 — four-ball pairs (side id -> golfers)
   seeded: boolean; stale: boolean; mode: string | null; seeds: string[]; names: Record<string, string>;
   bracket: { rounds: number; names: string[]; champion: string | null; matches: BracketCellView[][] } | null;
-  me?: { progress: string; matchId: string | null; opponent: string | null; bye: boolean; label: string; leader: string | null; round: string | null; won?: boolean | null };
+  me?: { progress: string; matchId: string | null; opponent: string | null; bye: boolean; label: string; leader: string | null; round: string | null; won?: boolean | null; opp?: string | null; live?: LiveMatchView };
 }
 export interface TeamRowView { id: string; group: string; pids: string[]; name: string; members: { pid: string; name: string }[]; thru: number; complete: boolean; gross: number; net: number; toPar: number; hcp: number | null; strokes: Record<string, number>; pos: number | null; posLabel: string; out: boolean; conflicts: number[] }
 export interface TeamView { rule: { kind: "fourball" | "aggregate" | "scramble"; size: 2 | 4; allowance: number[] }; label: string; ruleText: string; allowanceText: string;
-  boards: { competition: "gross" | "net"; rows: TeamRowView[] }[]; teams: { id: string; group: string; pids: string[]; name: string }[]; mine?: string | null }
+  boards: { competition: "gross" | "net"; rows: TeamRowView[] }[]; teams: { id: string; group: string; pids: string[]; name: string }[]; mine?: string | null;
+  // T6 — team events over several rounds: per-round boards (official snapshot once a round closes), teams fixed after round 1
+  multi?: boolean; fixed?: boolean; official?: { version: number; at: number } | null;
+  rounds?: { n: number; status: string; official: boolean; at: number | null; boards: { competition: "gross" | "net"; rows: TeamRowView[] }[] }[] }
 
 export interface TourView {
   ok: boolean; error?: string; code: string; env: string; status: TourStatus; rev: number; cfg: TourConfig; regOpen: boolean;
+  live?: { t: string; exp: number };   // SPECT — ticket for the live board socket
   frozen: { at: number; method: "whs" | "index"; allowance: number; maxHcp: number; format: TourConfig["format"]; tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"]; course: TourConfig["course"] } | null;
   suspended: { at: number; reason: string } | null; cancelled: { at: number; reason: string } | null; startedAt: number | null;
   counts: { entered: number; waitlist: number; checkedIn: number };
@@ -60,7 +68,9 @@ export interface TourView {
   match?: MatchView; team?: TeamView;
   share?: { names: NamesMode; display?: boolean; spectator?: boolean; spectatorAt?: number | null };
   me: TourEntryView | null;
+  privacy?: { names: NamesMode; you: "entrant" | "visitor" };   // T6 — present when names were masked for this viewer
   role?: string | null; canManage?: boolean; canBoard?: boolean; orgId?: string | null;
+  owner?: { kind: "golfer" | "facility"; facilityId?: string }; organizer?: boolean; // COURSE-COMP — who runs it; true for a private event's organizer
   roster?: TourEntryView[]; audit?: { id: number; at: number; actor: string | null; action: string; detail: any }[];
   unsettled?: { pid: string; name: string; missing: number[] }[];
 }
@@ -83,15 +93,26 @@ export function rememberTournament(t: KnownTour) {
   try { const list = knownTournaments().filter((x) => x.code !== t.code); list.unshift(t); localStorage.setItem("gs:tournaments", JSON.stringify(list.slice(0, 30))); } catch { /* */ }
 }
 
-export async function getTournament(code: string): Promise<TourView | { ok: false; error: string; status?: number }> {
+// SPECT — repeat reads send If-None-Match: an unchanged view costs a 304 and no body. `fresh` skips it (a new live
+// ticket is wanted).
+const viewTags = new Map<string, { etag: string; data: any }>();
+export async function getTournament(code: string, opts?: { fresh?: boolean }): Promise<TourView | { ok: false; error: string; status?: number }> {
   try {
-    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: { ...authHeaders(), ...guestHeaders(code) }, cache: "no-store" });
+    const h: Record<string, string> = { ...authHeaders(), ...guestHeaders(code) };
+    const key = `${code}|${h["x-account-id"] || ""}|${h["x-tour-guest-pid"] || ""}`;
+    const prev = opts?.fresh ? undefined : viewTags.get(key);
+    const r = await fetch(`/api/tournament/${encodeURIComponent(code)}`, { headers: prev ? { ...h, "if-none-match": prev.etag } : h, cache: "no-store" });
+    if (r.status === 304 && prev) return prev.data;
     const d: any = await r.json().catch(() => ({}));
+    const tag = r.headers.get("etag");
+    if (d.ok && tag) { viewTags.set(key, { etag: tag, data: d }); if (viewTags.size > 20) viewTags.delete(viewTags.keys().next().value as string); }
     return d.ok ? d : { ok: false, error: d.error || "not-found", status: r.status };
   } catch { return { ok: false, error: "offline" }; }
 }
+// COURSE-COMP — orgId "private" creates a golfer-organized tournament (no club; the course is only where it's played).
+export const PRIVATE_ORG = "private";
 export async function createTournament(orgId: string, cfg: Partial<TourConfig>): Promise<{ ok: boolean; code?: string; error?: string }> {
-  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json(); }
+  try { return await (await fetch(orgId === PRIVATE_ORG ? "/api/tournaments/private" : `/api/org/${encodeURIComponent(orgId)}/tournament`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify({ cfg }) })).json(); }
   catch { return { ok: false, error: "offline" }; }
 }
 // T3 — run an event again: a copy of THIS club's event (course, rules, rounds) on a new date. Server-checked.
@@ -108,7 +129,7 @@ export async function getSeries(code: string): Promise<SeriesView | { ok: false;
   catch { return { ok: false, error: "offline" }; }
 }
 export async function tourAdmin(orgId: string, code: string, body: Record<string, unknown>): Promise<any> {
-  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  try { const r = await fetch(!orgId || orgId === PRIVATE_ORG ? `/api/tournament/${encodeURIComponent(code)}/organize` /* COURSE-COMP: private organizer */ : `/api/org/${encodeURIComponent(orgId)}/tournament/${encodeURIComponent(code)}/admin`, { method: "POST", headers: { ...authHeaders(), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
   catch { return { ok: false, error: "offline" }; }
 }
 export async function registerTournament(code: string, name: string, hcpIndex: number | null, hcpSource: "gs2" | "self" = "self"): Promise<any> {
@@ -164,6 +185,13 @@ export async function linkSeriesPass(code: string): Promise<any> {
   try { return await (await fetch(`/api/tournament/${encodeURIComponent(code)}/x/series-link`, { method: "POST", headers: { ...guestHeaders(code), ...json }, body: JSON.stringify({ proof: seriesPass() }) })).json(); }
   catch { return { ok: false, error: "offline" }; }
 }
+// T6 — concede MY match (my pair's in four-ball) from the phone; undo inside the window the server sets.
+export async function tourConcede(code: string, body: { matchId?: string | null; confirm?: boolean; undo?: boolean }): Promise<any> {
+  try { const r = await fetch(`/api/tournament/${encodeURIComponent(code)}/x/concede`, { method: "POST", headers: { ...authHeaders(), ...guestHeaders(code), ...json }, body: JSON.stringify(body) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  catch { return { ok: false, error: "offline" }; }
+}
+// T6 — the round state read with this viewer's identity (names follow the organizer's setting).
+export function roundHeaders(code: string): Record<string, string> { return { ...authHeaders(), ...guestHeaders(code) }; }
 export async function fetchWatch(orgId: string, key: string): Promise<{ ok: boolean; status: number; data?: any }> {
   try { const r = await fetch(`/api/tournament/watch/${encodeURIComponent(orgId)}`, { headers: { "x-watch-key": key }, cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ok: r.ok && d.ok, status: r.status, data: d }; }
   catch { return { ok: false, status: 0 }; }
@@ -174,6 +202,7 @@ export async function fetchTvTour(orgId: string, key: string | null): Promise<{ 
 }
 
 export const ERR_TEXT: Record<string, string> = {
+  "not-organizer": "Only the organizer can do that.", "not-private": "This event is run by its club.", // COURSE-COMP
   offline: "You're offline. Try again when you have signal.", "not-found": "We couldn't find that tournament.",
   "registration-closed": "Registration has closed.", full: "The field is full.", "identity-required": "Sign in or register as a guest.",
   "account-required": "This tournament needs a GS2 account to register.", "bad-name": "Enter your name (at least 2 letters).",
@@ -184,7 +213,7 @@ export const ERR_TEXT: Record<string, string> = {
   waitlisted: "You're on the waitlist — you'll get a tee time if a place opens.", "not-entered": "You're not entered in this tournament.",
   "too-early": "Check-in opens on the day of the event.", "rate-limited": "Too many requests — wait a moment and try again.",
   "rounds-remaining": "Rounds remain. Complete this round and start the next, or finalize as a shortened event.",
-  "round-not-live": "That round isn't in play.", "round-not-complete": "Complete the current round first.", "round-unreachable": "That round couldn't be reached. Try again in a moment.", "correction-id-reused": "That correction was already started with different details. Close this and start it again.", "injected-crash": "The change didn't finish. Try again.",
+  "round-not-live": "That round isn't in play.", "round-not-complete": "Complete the current round first.", "round-unreachable": "That round couldn't be reached. Try again in a moment.", "correction-id-reused": "That correction was already started with different details. Close this and start it again.", "correction-pending": "Another correction isn't finished yet. Finish or discard it first.", "correction-written": "That correction already changed the card, so it can't be discarded. Finish it, then publish a further correction if needed.", "correction-discarded": "That correction was discarded. Start a new one if it's still needed.", "correction-committed": "That correction is already published.", "no-correction": "That correction is no longer pending.", "injected-crash": "The change didn't finish. Try again.",
   "not-tied": "Those golfers aren't tied for first.", "bad-playoff": "Choose at least two golfers.", "late-entry-closed": "Entries are closed after round 1.",
   "checkin-off": "Check-in isn't used for this tournament.",
   "index-too-high": "Your handicap index is above this event's limit.", "index-too-low": "Your handicap index is below this event's limit.",
@@ -196,19 +225,28 @@ export const ERR_TEXT: Record<string, string> = {
   "group-locked": "That group is locked. Unlock it first.", "same-group": "They're already in the same group.", "not-grouped": "Draw groups first.",
   "use-bracket": "Match play pairs golfers by the bracket — seed it instead.", "bracket-required": "Seed the bracket before starting.",
   "bracket-stale": "The field changed since seeding — seed the bracket again.", "bracket-too-small": "A bracket needs at least two golfers.",
-  "bracket-too-large": "A bracket can hold up to 16 golfers.", "bracket-started": "The bracket is set once play starts.",
+  "bracket-too-large": "A bracket can hold up to 32 golfers (or 32 pairs).", "bracket-started": "The bracket is set once play starts.",
   "matches-undecided": "Some matches aren't decided yet.", "not-halved": "Extra holes are only for a halved match.", "already-decided": "That match was already decided on the course.",
   "round-closed": "That bracket round is closed.", "not-for-match-play": "Not available in match play.", "no-decision": "Nothing to clear.",
   "bad-match": "That match isn't available.", "bad-player": "Choose a golfer in this match.", "rounds-from-bracket": "Rounds follow the bracket size.",
-  "no-link": "There's no spectator link to revoke.", "org-unreachable": "The club couldn't be reached. Try again.",
+  "no-link": "There's no spectator link to revoke.",
+  // T6
+  "pairs-required": "Form the pairs first (every golfer in a pair).", "pairs-odd": "An odd number of golfers — add or remove one to make pairs.",
+  "not-fourball": "Pairs are only for a better-ball knockout.", "concede-off": "The committee records concessions for this event.",
+  "not-your-match": "You can only concede your own match.", "no-match": "You don't have a match to play right now.",
+  "confirm-required": "Confirm the concession first.", "no-concession": "There's no concession of yours to withdraw.",
+  "undo-window-closed": "The time to withdraw it has passed — ask the committee.", "already-started": "Play has already started.", "org-unreachable": "The club couldn't be reached. Try again.",
 };
 export const errText = (e?: string) => (e && ERR_TEXT[e]) || (e && e.startsWith("tournament-") ? "Not available at this stage of the event." : "Something went wrong. Try again.");
 
+// TOUR7b: toLocale*String(…, options) builds a new Intl formatter on every call (the hottest function on the event
+// page's first render: ~44 ms at 4x CPU for a field's tee times). One cached formatter each gives the same text.
+let fmtD: Intl.DateTimeFormat | null = null, fmtT: Intl.DateTimeFormat | null = null;
 export function fmtWhen(ms: number | null | undefined, opts: { date?: boolean; time?: boolean } = { date: true, time: true }): string {
   if (!ms) return "";
   const d = new Date(ms);
   const parts: string[] = [];
-  if (opts.date !== false) parts.push(d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
-  if (opts.time !== false) parts.push(d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+  if (opts.date !== false) parts.push((fmtD ||= new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" })).format(d));
+  if (opts.time !== false) parts.push((fmtT ||= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" })).format(d));
   return parts.join(" · ");
 }

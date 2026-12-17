@@ -109,7 +109,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   const identify = (sock: WebSocket) => {
     const rid = ++identifyNonceRef.current;   // 2D — correlate the response to THIS request
     identifyReqRef.current = { sock, pid: meRef.current || "", authId: authIdOf(), gen: sessionGen(), rid };   // Fix D — bind the request
-    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "", rid })); } catch { /* */ }
+    try { sock.send(JSON.stringify({ type: "identify", pid: meRef.current || "", token: tokRef.current || "", sk: skRef.current || "", rid, dev: devRef.current })); } catch { /* */ } // LGCID: device id ties this install to its seat
     // Coordinator-gated first-claim: if this device created/owns the round (holds the admin token) and
     // has a claimed identity but no GPS credential yet (its seeded roster id was never minted), ask the
     // server to issue one. The server verifies the token and mints once; a tokenless device can't.
@@ -240,10 +240,11 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   useEffect(() => {
     loadSk(me);
     const s = wsRef.current;
-    if (s && s.readyState === 1) {
-      try { s.send(JSON.stringify({ type: "identify", pid: me || "", token: adminToken || "", sk: skRef.current || "" })); } catch { /* */ }
-      try { if (adminToken && me && !skRef.current) s.send(JSON.stringify({ type: "claim", id: me, token: adminToken })); } catch { /* */ }
-    }
+    // OWNER5B — re-identify through identify(): it binds the request (rid + new identity) so the server's
+    // `identified` ack is ACCEPTED and the socket becomes ready for the new identity. The bare send had no rid, so
+    // the ack was ignored and every score made right after a mid-session claim ("Join this round", or the
+    // tournament "I'm playing in this event") sat pending until the next reconnect.
+    if (s && s.readyState === 1) { readyRef.current = null; identify(s); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, adminToken]);
 
@@ -505,6 +506,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
   };
   const reportSyncRef = useRef(reportSync); reportSyncRef.current = reportSync;
   useEffect(() => { reportSyncRef.current(); }, [syncInfo]);
+  // LGCID — heartbeat: while connected, re-send the report every 4 minutes so the round knows this phone's status is
+  // current (a report older than 10 minutes counts as "unknown", never as clean).
+  useEffect(() => {
+    const t = setInterval(() => { reportRef.current = null; reportSyncRef.current(); }, 4 * 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
 
   // Keep the sync indicator fresh when identity changes (e.g. the claimed player), and on mount.
   useEffect(() => { refreshSync(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [me, code]);

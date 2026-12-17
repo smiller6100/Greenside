@@ -1,7 +1,7 @@
 // R-SHARED-1 / P2 — shared shot-tracking logic + integrity (appendShot + validateFixForShot). One
 // implementation for every format. Asserts point-of-record validation (coords/accuracy/timestamp), stable
 // club id + display-name snapshot, measured displacement from previous shot (else tee), per-hole independence.
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { unlinkSync } from "node:fs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const cwd = process.cwd();

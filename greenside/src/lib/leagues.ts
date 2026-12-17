@@ -21,7 +21,10 @@ const lhead = (l: Partial<MyLeague> | null | undefined): Record<string, string> 
   "x-league-client": "2",
   ...(l?.memberToken ? { "x-league-token": l.memberToken } : {}),
   ...(l?.adminSecret ? { "x-league-admin": l.adminSecret } : {}),
+  ...(getAccount() ? authHeaders() : {}), // [COMMISH] league commissioners are accounts (verified per request)
 });
+export const leagueHeaders = lhead; // [COMMISH]
+export const rememberLeague = (l: MyLeague) => remember(l); // [COMMISH]
 
 export type JoinResult = { ok: true; memberId: string; memberToken: string; name: string } | { ok: false; error: string };
 // Joining by code creates a NEW roster position (or re-attaches a signed-in account to its own position). An
@@ -93,7 +96,7 @@ const deviceTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().ti
 
 export async function createLeague(leagueName: string, playerName: string, hcp?: number | null): Promise<MyLeague | null> {
   try {
-    const r = await fetch("/api/league/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: leagueName, tz: deviceTz() }) });
+    const r = await fetch("/api/league/create", { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ name: leagueName, tz: deviceTz(), creatorName: playerName }) }); // [COMMISH]
     const d: any = await r.json();
     if (!d.ok) return null;
     const j = await joinLeague(d.code, playerName, hcp);
@@ -137,7 +140,7 @@ function roundProof(roundCode: string): Record<string, string> {
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 // WS-LG: golfers the league didn't file because their card isn't ready on the round (server's per-golfer reasons).
 export const notReadyText = (list: { message: string }[]) => `Not filed yet: ${list.map((g) => g.message).join(" ")}`;
-export type FileOverride = "date" | "tee" | "incomplete" | "unsynced";
+export type FileOverride = "date" | "tee" | "incomplete" | "unsynced" | "unverified";
 export function submitMessage(d: any): string {
   const parts: string[] = [];
   const own = d.matched || 0;
@@ -147,21 +150,47 @@ export function submitMessage(d: any): string {
   if (d.kept?.length) parts.push(`${d.kept.join(", ")} already ${plural(d.kept.length, "has", "have")} a card from another round this week.`);
   if (d.conflicts?.length) parts.push(`${d.conflicts.join(", ")} ${plural(d.conflicts.length, "is", "are")} already matched to another member.`);
   if (d.notReady?.length) parts.push(notReadyText(d.notReady)); // WS-LG
+  if (d.unverified?.length) parts.push(`Filed while a phone in the round hadn't checked in (${d.unverified.join(", ")}); noted in the week's history.`); // LGCID
   return parts.join(" ");
 }
-export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now()): Promise<{ ok: boolean; matched: number; message: string; partial?: boolean }> {
+const myDev = () => { try { return localStorage.getItem("gs:deviceId") || ""; } catch { return ""; } };
+// LGCID — the round's readiness without filing anything: confirmed / unsynced / unknown (plus incomplete, conflict),
+// with one honest summary line. This phone is left out (its own outbox is checked in the app).
+export async function fetchReadiness(league: string | MyLeague, roundCode: string): Promise<any | null> {
+  const l = typeof league === "string" ? getLeagues().find((x) => x.code === league) : league;
+  const code = l?.code || "";
+  const rc = roundCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!l || rc.length < 3) return null;
+  try {
+    const dev = myDev();
+    const r = await fetch(`/api/league/${code}/readiness`, { method: "POST", headers: lhead(l), body: JSON.stringify({ roundCode: rc, ...(dev ? { dev } : {}) }) });
+    const d: any = await r.json().catch(() => null);
+    return d && d.ok ? d.readiness : null;
+  } catch { return null; }
+}
+// LGCID — when every golfer is held only because a phone hasn't checked in, one short line instead of a repeated
+// per-golfer reason (the readiness line above it already names the phone and when it was last seen).
+export function refusalMessage(d: any): string {
+  const g: any[] = Array.isArray(d?.golfers) ? d.golfers : [];
+  if (d?.error === "card_not_ready" && g.length && g.every((x) => x.reason === "device_unknown"))
+    return `Not filed yet: the cards are complete on the server, but a phone in the round hasn't checked in, so scores still on it can't be ruled out. Ask its owner to open the round, or file anyway.`;
+  return d?.message || "";
+}
+export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now(), opts: { ack?: boolean } = {}): Promise<{ ok: boolean; matched: number; message: string; partial?: boolean; canAck?: boolean; readiness?: any }> {
   const l = getLeagues().find((x) => x.code === code);
   // WS-LG: this phone's device id, so the league ignores only THIS phone's own unsynced-score report (Round.tsx has
   // just checked this phone's outbox); every other phone's report still blocks filing.
-  let dev = ""; try { dev = localStorage.getItem("gs:deviceId") || ""; } catch { /* */ }
-  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}) });
+  const dev = myDev();
+  // LGCID: `ack` = the golfer chose to file although a phone in the round hasn't checked in (recorded in the history).
+  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}), ...(opts.ack ? { override: ["unverified"] } : {}) });
   const send = () => fetch(`/api/league/${code}/submit`, { method: "POST", headers: lhead(l), body });
   try {
     // One automatic retry on a dropped connection, with the SAME idempotency key (never double-files).
     const r = await send().catch(() => send());
     const d: any = await r.json().catch(() => ({}));
-    if (!d.ok) return { ok: false, matched: 0, message: d.message || (r.status === 403 ? "Rejoin this league to submit rounds." : "Couldn't submit. Try again.") };
-    return { ok: true, matched: d.matched, message: submitMessage(d), partial: !!d.notReady?.length };
+    const canAck = Array.isArray(d.canOverride) && d.canOverride.includes("unverified");
+    if (!d.ok) return { ok: false, matched: 0, message: refusalMessage(d) || (r.status === 403 ? "Rejoin this league to submit rounds." : "Couldn't submit. Try again."), canAck, readiness: d.readiness };
+    return { ok: true, matched: d.matched, message: submitMessage(d), partial: !!d.notReady?.length, canAck, readiness: d.readiness };
   } catch { return { ok: false, matched: 0, message: "Couldn't submit. Try again." }; }
 }
 // Back-compat shape for older call sites: returns matched count, or -1 on failure. Client totals are ignored.

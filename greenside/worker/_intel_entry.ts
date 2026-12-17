@@ -3,3 +3,4 @@
 export * from "../src/lib/pace";
 export * from "../src/lib/paceField";
 export * from "../src/lib/paceReport";
+export * from "../src/lib/intelDedup"; // [INTEL-NAV]

@@ -6,14 +6,14 @@
 //   4. Matches for that session as side-vs-side cards with prominent status; Teams; and You (record).
 // Desktop/tablet: board + action on the left, matches on the right (no long scroll).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, MapPin, Flag, Target } from "lucide-react";
+import { ChevronRight, Play, Users, Trophy, List, Crown, Settings, Smartphone, MapPin, Flag, Target, ShieldCheck } from "lucide-react";
 import { MatchCard, StatusChip, TeamBadge, LiveStatus, markColor } from "../competition";
 import CupScoreboard from "./CupScoreboard";
 import Celebration, { alreadyCelebrated } from "./Celebration";
 import { CupFinalSummary } from "./CupFinal"; // WS-CUPSTATS
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
 import { cupStanding, sessionSummaries, currentSessionId, nextAction, setupSteps, matchResultFor, rosterIndex, namesOf, courseForSession, type SessionSummary } from "../../lib/cupState";
-import { holeStats, addTally, emptyTally, type StatTally } from "../../lib/golfStats";
+import { holeStats, addTally, emptyTally, missSideLine, type StatTally } from "../../lib/golfStats";
 import type { MatchResult } from "../../lib/cup";
 
 type Props = {
@@ -230,6 +230,8 @@ function seg(ms: any, i: number, short: (s: "A" | "B") => string) {
 
 function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: any) {
   const pool = (state.roster || []).filter((p: any) => !p.team);
+  const commish: any[] = state.commissioners || []; // [COMMISH] who runs this Cup (public)
+  const isCm = (id: string) => commish.some((c) => "acct_" + c.acct === id);
   return (
     <div className="cuph-panel" role="tabpanel">
       <div className="cuph-teams">
@@ -242,7 +244,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
               <ul>
                 {members.map((p: any) => (
                   <li key={p.id} className={p.id === meId ? "is-me" : ""}>
-                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{p.id === meId && <em>you</em>}</span>
+                    <span className="cuph-pn">{state.captains?.[side] === p.id && <Crown size={12} aria-label="Captain" />}{byId[p.id]?.name}{isCm(p.id) && <ShieldCheck size={12} className="cmx-badge" aria-label="Commissioner" />}{p.id === meId && <em>you</em>}</span>
                     <span className="cuph-ph">{p.hcp}</span>
                     {isAdmin && onManageSeat && (
                       <button className="cuph-rec" onClick={() => onManageSeat(p.id)} aria-label={`Seat and device for ${p.name}`}><Smartphone size={13} aria-hidden="true" /></button>
@@ -255,6 +257,7 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
           );
         })}
       </div>
+      {commish.length > 0 && <p className="cuph-pool cmx-runby" data-testid="cup-runby"><ShieldCheck size={13} aria-hidden="true" /> Run by {commish.map((c) => c.name + (c.role === "lead" ? " (lead)" : "")).join(", ")}</p>}
       {pool.length > 0 && <p className="cuph-pool"><Users size={13} aria-hidden="true" /> {pool.length} waiting for a team: {pool.map((p: any) => p.name).join(", ")}</p>}
       {isAdmin && onManageSeat && <p className="cuph-hint">Lost or new phone? Tap <Smartphone size={12} aria-hidden="true" /> next to a golfer, or <button className="linkbtn cuph-seats" onClick={() => onManageSeat(null)}>manage all seats</button>.</p>}
     </div>
@@ -277,8 +280,10 @@ function YouPanel({ state, meId, me, resOf, byId, onCard }: any) {
       <div className="cuph-you">
         <div><b>{W}–{L}–{H}</b><span>Won–Lost–Halved</span></div>
         <div><b>{fp(pts)}</b><span>Points for {me.team ? state.teams[me.team].name : "your team"}</span></div>
-        {hasStats && <div><b>{agg.puttsN ? agg.putts : "—"}</b><span><Target size={11} aria-hidden="true" /> Putts{agg.fwAtt ? ` · FW ${Math.round((agg.fwHit / agg.fwAtt) * 100)}%` : ""}</span></div>}
+        {hasStats && <div><b>{agg.puttsN ? agg.putts : "—"}</b><span><Target size={11} aria-hidden="true" /> Putts</span></div>}
       </div>
+      {/* STATS-CI — fairway miss direction for the golfer's own-ball (singles / four-ball) Cup holes */}
+      {agg.fwAtt > 0 && <p className="cuph-fw" data-testid="cup-fw-line"><b>Fairways {agg.fwHit} of {agg.fwAtt} ({Math.round((agg.fwHit / agg.fwAtt) * 100)}%)</b>{missSideLine(agg) ? <> · {missSideLine(agg)}</> : " · no misses"}<span> · own ball, par 4s &amp; 5s</span></p>}
       {mineMs.length ? <div className="cuph-matches">{mineMs.map((mt: any) => <CupMatchCard key={mt.id} state={state} mt={mt} r={resOf.get(mt.id)} byId={byId} mine onClick={() => onCard(mt.id)} />)}</div>
         : <p className="cuph-empty">No matches for you yet.</p>}
     </div>

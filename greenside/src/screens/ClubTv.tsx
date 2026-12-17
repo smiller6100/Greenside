@@ -28,8 +28,11 @@ export default function ClubTv() {
       else setErr("Can't reach the server right now. The board will refresh automatically.");
       if (t.ok) setTours(t.data?.boards || []); else if (t.status === 403) setTours([]); // other errors keep the last boards
     };
-    load(); const t = setInterval(load, 30000);
-    return () => { live = false; clearInterval(t); };
+    // SPECT — no reads while the display tab is hidden; catch up at once when it is shown again
+    const onVis = () => { if (document.visibilityState !== "hidden") load(); };
+    load(); const t = setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 30000);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [orgId, key]);
   const slides = err && !data ? 1 : 1 + tours.length;
   useEffect(() => { if (slides < 2) { setSlide(0); return; } const id = setInterval(() => setSlide((s) => (s + 1) % slides), ROTATE_MS); return () => clearInterval(id); }, [slides]);

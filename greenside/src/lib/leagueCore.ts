@@ -88,6 +88,7 @@ export interface EventResult {
   roundCode: string; courseName: string; teeName?: string | null; submittedAt: number; submittedBy?: string;
   playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
   elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
+  sync?: "confirmed" | "unverified" | "override"; // LGCID: sync status when filed (unverified = filed although a phone hadn't checked in)
 }
 // A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
 // or a card whose association needs the admin. Confirmed by that member (own card) or the admin.

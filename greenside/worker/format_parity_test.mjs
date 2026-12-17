@@ -10,7 +10,7 @@
 //     called it "format parity". That proved determinism only. Corrected below: the recommendClub checks are
 //     now labelled as the determinism property of a format-agnostic helper, and the real cross-format work is
 //     the eligibility integration, which exercises each format's own restriction value.
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { unlinkSync, readFileSync } from "node:fs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };

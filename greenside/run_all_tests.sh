@@ -1,55 +1,148 @@
 #!/usr/bin/env bash
 # A.2e full regression runner: builds every bundle, then runs all maintained non-browser suites.
-set -o pipefail
+#
+# RUNNER (hardened 2026-12-16) - the verdict comes from process exit status, not from output parsing alone.
+#   * The merge-marker guard runs first; if it fails the runner stops before building anything.
+#   * Every bundle is deleted before it is rebuilt, and ANY compilation failure stops the runner immediately
+#     (exit 1) - no suite can ever run against a stale bundle.
+#   * A suite passes only if ALL hold: its process exits 0, it did not time out, it printed a summary line of the
+#     form "N passed, M failed" (the last such line counts), M == 0 and N > 0. Output that merely contains "OK",
+#     a checkmark or "all passed" is never accepted. Exit 0 with M > 0 is reported as a harness defect and fails.
+#   * The runner exits 0 only if every bundle built and every suite passed; otherwise it exits 1.
+#
+# HOW TO REGISTER (keep these exact one-line forms so parallel merges stay mechanical):
+#   bundle <entry.ts> <out>_bundle.mjs [extra esbuild flags]       e.g. bundle src/lib/pace.ts pace_bundle.mjs
+#     (--bundle --format=esm are implied; put extra flags such as --alias:react=./worker/_mock_react.mjs after <out>)
+#   run "<label>" "<runner>" <file> ["ENV=value ..."]               e.g. run "pace (unit)" "node" worker/p5_pace_test.mjs
+#     The test must print "N passed, M failed" and exit non-zero when M > 0 or when it crashes.
+#   A legacy line "npx esbuild ... --outfile=x_bundle.mjs >/dev/null 2>&1 && echo ok" is still fail-fast (npx is
+#   wrapped below), but new lines should use `bundle`.
+# Self-test of this runner (sandboxed copy, deliberate failures): worker/runner_selftest.mjs.
+# Env: RUN_TIMEOUT=<seconds> per-suite wall-clock limit (default 900; needs coreutils `timeout`).
+#      RUNNER_LOG=<path> (STATS-CI) also writes the complete run to <path>: a header with the exact commit SHA (and
+#      whether the tree had uncommitted changes), node version and start time, every per-suite line with its counts,
+#      the TOTAL/RESULT lines and the runner's exit code. The runner's own exit status is unchanged.
+set -u -o pipefail
 cd "$(dirname "$0")"
+# ---- STATS-CI: exact run log (re-exec through tee; the child sees RUNNER_LOG empty, so nested sandbox runs never append) ----
+if [ -n "${RUNNER_LOG:-}" ]; then
+  _log="$RUNNER_LOG"; mkdir -p "$(dirname "$_log")" 2>/dev/null
+  _sha=$(git rev-parse HEAD 2>/dev/null || echo "unknown"); _dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
+  { echo "# run_all_tests.sh log"
+    echo "# commit: ${GITHUB_SHA:-$_sha}$([ "${_dirty:-0}" != "0" ] && echo " (+${_dirty} uncommitted tracked changes)")"
+    echo "# branch: ${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
+    echo "# node: $(node -v 2>/dev/null) · RUN_TIMEOUT=${RUN_TIMEOUT:-900}s · started $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "# host: ${GITHUB_ACTIONS:+GitHub Actions run ${GITHUB_RUN_ID:-?} attempt ${GITHUB_RUN_ATTEMPT:-?}}${GITHUB_ACTIONS:-local}"; echo; } >"$_log"
+  RUNNER_LOG= bash "$0" "$@" 2>&1 | tee -a "$_log"; _rc=${PIPESTATUS[0]}
+  echo "# runner exit code: $_rc · finished $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$_log"
+  exit "$_rc"
+fi
+exec 3>&2   # RUNNER: original stderr, so fail-fast messages show even when a legacy line redirects to /dev/null
 F() { grep -v -E 'workerd@|io-context|jsg/util|sentry|async-io|DNS lookup|overpass|openstreetmap|arcgis|ExperimentalWarning|--import|Serialized' ; }
 
-echo "== building bundles =="
-npx esbuild worker/_reg_rt_entry.ts --bundle --format=esm --outfile=reg_rt_bundle.mjs >/dev/null 2>&1 && echo "  reg_rt_bundle ok"
-npx esbuild worker/index.ts         --bundle --format=esm --outfile=worker_bundle.mjs >/dev/null 2>&1 && echo "  worker_bundle ok"
-npx esbuild src/lib/golf.ts         --bundle --format=esm --outfile=golf_bundle.mjs   >/dev/null 2>&1 && echo "  golf_bundle ok"
-npx esbuild worker/_rt_entry.ts     --bundle --format=esm --outfile=rt_bundle.mjs      >/dev/null 2>&1 && echo "  rt_bundle ok"
-npx esbuild src/lib/tz.ts           --bundle --format=esm --outfile=tz_bundle.mjs       >/dev/null 2>&1 && echo "  tz_bundle ok"
-npx esbuild src/lib/useRound.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=uc_bundle.mjs >/dev/null 2>&1 && echo "  uc_bundle ok"
-npx esbuild src/lib/account.ts      --bundle --format=esm --outfile=acct_bundle.mjs >/dev/null 2>&1 && echo "  acct_bundle ok"
-npx esbuild src/lib/outbox.ts       --bundle --format=esm --outfile=outbox_bundle.mjs >/dev/null 2>&1 && echo "  outbox_bundle ok"
-npx esbuild src/lib/holeNav.ts      --bundle --format=esm --outfile=holenav_bundle.mjs >/dev/null 2>&1 && echo "  holenav_bundle ok"
-npx esbuild src/lib/gpsPolicy.ts    --bundle --format=esm --outfile=gpspolicy_bundle.mjs >/dev/null 2>&1 && echo "  gpspolicy_bundle ok"
-npx esbuild src/lib/bag.ts          --bundle --format=esm --outfile=bag_bundle.mjs >/dev/null 2>&1 && echo "  bag_bundle ok"
-npx esbuild src/lib/clubrec.ts      --bundle --format=esm --outfile=clubrec_bundle.mjs >/dev/null 2>&1 && echo "  clubrec_bundle ok"
-npx esbuild src/lib/scorecardImport.ts --bundle --format=esm --outfile=scimport_bundle.mjs >/dev/null 2>&1 && echo "  scimport_bundle ok"
-npx esbuild src/lib/history.ts      --bundle --format=esm --outfile=hist_bundle.mjs >/dev/null 2>&1 && echo "  hist_bundle ok"
-npx esbuild src/lib/handicap.ts     --bundle --format=esm --alias:react=./worker/_mock_react.mjs --outfile=hcp_bundle.mjs >/dev/null 2>&1 && echo "  hcp_bundle ok"
-npx esbuild src/lib/highlights.ts    --bundle --format=esm --outfile=highlights_bundle.mjs >/dev/null 2>&1 && echo "  highlights_bundle ok"
-npx esbuild src/lib/pace.ts          --bundle --format=esm --outfile=pace_bundle.mjs >/dev/null 2>&1 && echo "  pace_bundle ok"
-npx esbuild worker/_intel_entry.ts   --bundle --format=esm --outfile=intel_bundle.mjs >/dev/null 2>&1 && echo "  intel_bundle ok"
-npx esbuild src/lib/tournament.ts    --bundle --format=esm --outfile=tourcore_bundle.mjs >/dev/null 2>&1 && echo "  tourcore_bundle ok"
-npx esbuild worker/tournament.ts     --bundle --format=esm --outfile=tourengine_bundle.mjs >/dev/null 2>&1 && echo "  tourengine_bundle ok"
-npx esbuild worker/_t5_entry.ts      --bundle --format=esm --outfile=t5formats_bundle.mjs >/dev/null 2>&1 && echo "  t5formats_bundle ok"   # WS-T5
-npx esbuild worker/_pstats_entry.ts  --bundle --format=esm --outfile=pstats_bundle.mjs >/dev/null 2>&1 && echo "  pstats_bundle ok"
-npx esbuild worker/_cupstats_entry.ts --bundle --format=esm --outfile=cupstats_bundle.mjs >/dev/null 2>&1 && echo "  cupstats_bundle ok"  # WS-CUPSTATS
-npx esbuild src/lib/tourFormats.ts   --bundle --format=esm --outfile=tourformats_bundle.mjs >/dev/null 2>&1 && echo "  tourformats_bundle ok"
-npx esbuild src/lib/roundDelta.ts    --bundle --format=esm --outfile=rounddelta_bundle.mjs >/dev/null 2>&1 && echo "  rounddelta_bundle ok"   # WS-DELTA
+RUN_TIMEOUT=${RUN_TIMEOUT:-900}
+if command -v timeout >/dev/null 2>&1; then _TO="timeout -k 15 $RUN_TIMEOUT"; else _TO=""; fi
+RUN_T0=$SECONDS
 
-TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0
-run() { # name runner file [env]
-  local name="$1" runner="$2" file="$3" envv="$4"
-  local out; out=$(eval "$envv $runner $file" 2>&1 | F)
-  local res; res=$(echo "$out" | grep -iE '[0-9]+ passed, [0-9]+ failed' | tail -1)
-  local p f
-  p=$(echo "$res" | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+'); f=$(echo "$res" | grep -oE '[0-9]+ failed' | grep -oE '[0-9]+')
-  if [ -z "$res" ]; then
-    # some suites print "All N tests passed" or just OK; fall back to exit detection
-    if echo "$out" | grep -qiE 'all .*pass|✓|OK$|passed!'; then res="(passed, format varies)"; p=0; f=0; else res="NO RESULT LINE"; f=1; fi
+# ---- bundle helpers (RUNNER) ----
+_esbuild_strict() { # <esbuild args...>  (must contain --outfile=<path>)
+  local out="" a
+  for a in "$@"; do case "$a" in --outfile=*) out="${a#--outfile=}";; esac; done
+  if [ -z "$out" ]; then echo "  BUNDLE FAILED: esbuild call without --outfile= ($*)" >&3; exit 1; fi
+  rm -f -- "$out"   # never leave a stale bundle behind
+  local log rc; log=$(command npx esbuild "$@" 2>&1); rc=$?
+  if [ $rc -ne 0 ] || [ ! -s "$out" ]; then
+    rm -f -- "$out"
+    { echo "  BUNDLE FAILED: $out (esbuild exit $rc)"; printf '%s\n' "$log" | tail -25 | sed 's/^/    /'
+      echo "== RESULT: FAIL - bundle compilation failed; no suites were run =="; } >&3
+    exit 1
   fi
-  p=${p:-0}; f=${f:-0}
-  TOTAL_PASS=$((TOTAL_PASS+p)); TOTAL_FAIL=$((TOTAL_FAIL+f))
-  if [ "$f" = "0" ] && [ "$res" != "NO RESULT LINE" ]; then SUITES_OK=$((SUITES_OK+1)); printf "  OK   %-34s %s\n" "$name" "$res";
-  else SUITES_BAD=$((SUITES_BAD+1)); printf "  FAIL %-34s %s\n" "$name" "$res"; echo "$out" | grep -iE 'FAIL|Error|not result' | head -3; fi
+}
+npx() { if [ "${1:-}" = "esbuild" ]; then shift; _esbuild_strict "$@"; else command npx "$@"; fi; }
+bundle() { # <entry> <out> [extra esbuild flags...]
+  local entry="$1" out="$2"; shift 2
+  _esbuild_strict "$entry" --bundle --format=esm "$@" --outfile="$out"
+  echo "  ${out%.mjs} ok"
 }
 
-echo "== running suites =="
+# ---- suite helper (RUNNER) ----
+TOTAL_PASS=0; TOTAL_FAIL=0; SUITES_OK=0; SUITES_BAD=0; BAD_LIST=""
+run() { # name runner file [env]
+  local name="$1" runner="$2" file="$3" envv="${4:-}"
+  local raw rc t0=$SECONDS
+  raw=$(mktemp "${TMPDIR:-/tmp}/gs_suite.XXXXXX")
+  if [ ! -f "$file" ]; then echo "runner: test file not found: $file" >"$raw"; rc=127
+  else eval "$envv $_TO $runner $file" >"$raw" 2>&1 </dev/null; rc=$?; fi
+  local out; out=$(F <"$raw"); rm -f -- "$raw"
+  local res p=0 f=0 why=""
+  res=$(printf '%s\n' "$out" | grep -oiE '(^|[^0-9])[0-9]+ passed, [0-9]+ failed' | tail -1 | sed -E 's/^[^0-9]+//')
+  if [ -n "$res" ]; then
+    p=$(printf '%s' "$res" | sed -E 's/^([0-9]+) passed.*/\1/'); f=$(printf '%s' "$res" | sed -E 's/.* ([0-9]+) failed$/\1/')
+  fi
+  if [ -n "$_TO" ] && [ $rc -eq 124 ]; then why="TIMEOUT after ${RUN_TIMEOUT}s"
+  elif [ -z "$res" ]; then why="NO SUMMARY LINE (expected 'N passed, M failed')"
+  elif [ "$f" -gt 0 ]; then why="$f failed"
+  elif [ "$p" -eq 0 ]; then why="no assertions ran (0 passed)"; fi
+  if [ $rc -ne 0 ]; then why="${why:+$why; }exit code $rc"
+  elif [ -n "$why" ] && [ "$f" -gt 0 ]; then why="$why; exited 0 despite failures (harness defect)"; fi
+  TOTAL_PASS=$((TOTAL_PASS+p))
+  local line; line=$(printf '%s\n' "$out" | grep -iE '[0-9]+ passed, [0-9]+ failed' | tail -1 | sed -E 's/^[[:space:]]+//')
+  if [ -z "$why" ]; then
+    SUITES_OK=$((SUITES_OK+1)); printf "  OK   %-34s %s (%ss)\n" "$name" "$line" "$((SECONDS-t0))"
+  else
+    [ "$f" -gt 0 ] || f=1
+    TOTAL_FAIL=$((TOTAL_FAIL+f)); SUITES_BAD=$((SUITES_BAD+1)); BAD_LIST="$BAD_LIST
+    - $name ($file): $why"
+    printf "  FAIL %-34s %s [%s] (%ss)\n" "$name" "${line:-}" "$why" "$((SECONDS-t0))"
+    { printf '%s\n' "$out" | grep -iE 'FAIL|Error|assert' | head -5; printf '%s\n' "$out" | tail -8; } | sed 's/^/       | /'
+  fi
+}
+
+echo "== merge-marker guard =="
 run "merge-marker guard (first)"    "bash" scripts/check_merge_markers.sh
+if [ "$SUITES_BAD" -ne 0 ]; then echo "== RESULT: FAIL - unresolved merge markers; nothing else was run =="; exit 1; fi
+
+echo "== building bundles =="
+# RUNNER:BUNDLES-BEGIN
+bundle worker/_reg_rt_entry.ts      reg_rt_bundle.mjs
+bundle worker/index.ts              worker_bundle.mjs
+bundle src/lib/golf.ts              golf_bundle.mjs
+bundle worker/_rt_entry.ts          rt_bundle.mjs
+bundle src/lib/tz.ts                tz_bundle.mjs
+bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
+bundle src/lib/account.ts           acct_bundle.mjs
+bundle src/lib/outbox.ts            outbox_bundle.mjs
+bundle src/lib/holeNav.ts           holenav_bundle.mjs
+bundle src/lib/gpsPolicy.ts         gpspolicy_bundle.mjs
+bundle src/lib/bag.ts               bag_bundle.mjs
+bundle src/lib/clubrec.ts           clubrec_bundle.mjs
+bundle src/lib/scorecardImport.ts   scimport_bundle.mjs
+bundle src/lib/history.ts           hist_bundle.mjs
+bundle src/lib/handicap.ts          hcp_bundle.mjs --alias:react=./worker/_mock_react.mjs
+bundle src/lib/highlights.ts        highlights_bundle.mjs
+bundle src/lib/pace.ts              pace_bundle.mjs
+bundle worker/_intel_entry.ts       intel_bundle.mjs
+bundle src/lib/tournament.ts        tourcore_bundle.mjs
+bundle worker/tournament.ts         tourengine_bundle.mjs
+bundle worker/_t5_entry.ts          t5formats_bundle.mjs   # WS-T5
+bundle worker/_pstats_entry.ts      pstats_bundle.mjs
+bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
+bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
+bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
+bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
+bundle worker/commissioners.ts     commish_bundle.mjs   # COMMISH
+bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
+bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
+bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
+bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
+bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
+bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
+bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
+# RUNNER:BUNDLES-END
+
+echo "== running suites =="
+# RUNNER:SUITES-BEGIN
+run "RUNNER self-test (sandboxed)"  "node" worker/runner_selftest.mjs   # RUNNER
 run "phase0 (org core)"            "npx tsx" worker/phase0_test.mts
 run "phase0 integration"           "npx tsx" worker/phase0_integration_test.mts
 run "phase1 org"                   "npx tsx" worker/phase1_org_test.mts
@@ -152,7 +245,9 @@ run "T2 tournaments multi-round"    "node" worker/t2_tournament_multiround_test.
 run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
 run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
+run "SV2 putts/strokes corrections (every format)" "node" worker/ws_sv2_corrections_test.mjs
 run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
+run "CUPSTATS2 cup history integrity" "node" worker/ws_cupstats2_test.mjs
 run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
 run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs
@@ -160,12 +255,39 @@ run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
 run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
 run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs          # WS-T5
 run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
+run "T6 tournaments (worker)" "node" worker/t6_tournament_test.mjs
 run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
+run "TOUR4 tournament integrity 2" "node" worker/tour4_integrity_test.mjs
+run "COURSE-COMP club vs private competitions" "node" worker/coursecomp_test.mjs
+run "TOUR7 live privacy (raw frames)" "node" worker/tour7_live_privacy_test.mjs
+run "TOUR7 WHS allowances (pure)" "node" worker/tour7_whs_test.mjs
+run "TOUR7 formats + integrity" "node" worker/tour7_formats_test.mjs
 # WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
 run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
+run "STORE layer (pure, crash points)" "node" worker/store_unit_test.mjs
+run "STORE real DO restarts + old-format round trip" "node" worker/store_round_test.mjs
+run "STORE2 rollback (real old build vs new)" "node" worker/store_rollback_test.mjs
+run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
+run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
+run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
+run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
+run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
+run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
+run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
+run "SPECT spectator delta core (pure)" "node" worker/spect_unit_test.mjs
+run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
+run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_test.mjs
+run "OWNER5B resume landing" "node" worker/owner5b_resume_test.mjs
+# RUNNER:SUITES-END
 
 echo ""
-echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
+echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) in $((SECONDS-RUN_T0))s =="
+if [ "$SUITES_OK" -eq 0 ] || [ "$SUITES_BAD" -ne 0 ] || [ "$TOTAL_FAIL" -ne 0 ]; then
+  echo "== RESULT: FAIL ==${BAD_LIST}"; exit 1
+fi
+echo "== RESULT: PASS =="
+exit 0

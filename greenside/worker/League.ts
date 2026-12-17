@@ -7,7 +7,10 @@ import {
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
-import { cardReadiness, overrideFor, notReadyMessage, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
+import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./commissioners"; // [COMMISH]
+import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
+import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
+import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
 // handicaps + flights, event substitutes, weekly leaderboards (stroke formats or match play) and season standings.
@@ -61,7 +64,19 @@ export class League implements DurableObject {
 
   async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null; strict: boolean }> {
     const a = request.headers.get("x-league-admin") || "", t = request.headers.get("x-league-token") || "";
-    const admin = !!meta.adminSecret && eq(a, meta.adminSecret);
+    // [COMMISH] once commissioner ACCOUNTS govern this league, admin = the verified account (x-league-acct, set by the
+    // Worker only after the account secret verified) is a commissioner NOW; the shared secret then grants nothing.
+    // Before that (legacy league) the secret is the admin until its holder signs in and claims the league.
+    const cm = await this.ctx.storage.get<any>("commish");
+    const vAcct = request.headers.get("x-league-acct") || "";
+    // [COMMISH x COURSE-COMP] a CLUB league (facility owner marker, set by the Worker only) is run by the club's staff
+    // with the facility credential (meta.adminSecret, issued by the re-authorizing console and rotated the moment a
+    // staff member loses the role); it never becomes account-governed, so no claim can retire it. A private league
+    // never grants the facility lane.
+    const facility = ownerOf("league", meta).kind === "facility";
+    const secretOk = !!meta.adminSecret && eq(a, meta.adminSecret);
+    const commish = accountsGovern(cm) ? (!!vAcct && isCommishAcct(cm, vAcct)) : (!facility && secretOk);
+    const admin = organizerAuthorized(commish, facility ? { ok: secretOk } : null);
     let member = null;
     if (t) member = (await this.members()).find((m) => m.token && !m.removedAt && eq(t, m.token)) || null;
     // G: the current Leagues client declares itself; for it every week change MUST carry the revision it showed.
@@ -128,7 +143,7 @@ export class League implements DurableObject {
     }
   }
 
-  async fullState(meta: any, admin: boolean, member: any | null) {
+  async fullState(meta: any, admin: boolean, member: any | null, acct = "") {
     const members = await this.members();
     const events = (await this.events()).sort((a, b) => a.date.localeCompare(b.date));
     const all = this.computeMembers(members, events);
@@ -149,6 +164,7 @@ export class League implements DurableObject {
       seasons, events: outEvents, computed,
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
+      ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
     };
   }
 
@@ -173,7 +189,9 @@ export class League implements DurableObject {
     if (path.endsWith("/create") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       const meta = await this.ctx.storage.get<any>("meta");
-      if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz) });
+      if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz), owner: normOwner(b.owner) }); // COURSE-COMP: owner marker (set by the Worker only)
+      // [COMMISH] signed-in creator (verified by the Worker) → lead commissioner account. Club leagues are run by staff.
+      if (!meta && b.commish && typeof b.commish.acct === "string" && normOwner(b.owner).kind !== "facility") { const sd = seedLead(b.commish.acct, String(b.commish.name || ""), Date.now(), "create"); if (sd.ok) await this.ctx.storage.put("commish", { commissioners: sd.list, audit: [sd.audit] }); }
       return J({ ok: true });
     }
 
@@ -183,7 +201,27 @@ export class League implements DurableObject {
     // Public: league name + member count only (no roster names — minimal disclosure).
     if (path.endsWith("/info")) {
       const members = await this.members();
-      return J({ ok: true, name: meta.name, memberCount: members.filter((m) => !m.removedAt).length });
+      return J({ ok: true, name: meta.name, memberCount: members.filter((m) => !m.removedAt).length, owner: publicOwner(ownerOf("league", meta)) }); // COURSE-COMP
+    }
+    // COURSE-COMP — Worker-internal (only worker/facilityRoutes.ts builds these URLs; no public route reaches them).
+    // /owner: the owner marker, env and a short status summary for Course Management, plus the admin credential the
+    // Worker hands to AUTHORIZED facility staff. /owner-rotate: replace that credential (staff revoked/demoted).
+    if (path.endsWith("/__owner") && request.method === "POST") {
+      const members = (await this.members()).filter((m) => !m.removedAt);
+      const seasons = await this.seasons(); const evs = await this.events();
+      const today = new Date().toISOString().slice(0, 10);
+      const cur = seasons.slice().sort((a, b) => b.start.localeCompare(a.start)).find((s) => s.start <= today && s.end >= today) || seasons.slice().sort((a, b) => b.start.localeCompare(a.start))[0] || null;
+      const next = evs.filter((e) => !e.finalizedAt && e.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+      const summary = { members: members.length, seasons: seasons.length, season: cur ? { name: cur.name, start: cur.start, end: cur.end, format: cur.format } : null,
+        events: evs.length, finalized: evs.filter((e) => !!e.finalizedAt).length, next: next ? { date: next.date, name: next.name || null } : null };
+      return J({ ok: true, owner: ownerOf("league", meta), env: meta.env === "test" ? "test" : "prod", name: meta.name, code: meta.code, adminSecret: meta.adminSecret || "", summary });
+    }
+    if (path.endsWith("/__owner-rotate") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const s = String(b.adminSecret || ""); if (s.length < 12) return J({ ok: false, error: "bad" }, 400);
+      if (ownerOf("league", meta).kind !== "facility") return J({ ok: false, error: "private-event" }, 403); // a private league's key is never touched
+      meta.adminSecret = s; await this.ctx.storage.put("meta", meta);
+      return J({ ok: true });
     }
 
     // Peek at an admin-issued claim credential (league + the position it opens, nothing else).
@@ -232,6 +270,10 @@ export class League implements DurableObject {
       return J({ ok: true, memberId: m.id, memberToken: m.token, name: m.name });
     }
 
+    // [COMMISH] commissioner management (Worker-verified account in x-league-acct) and the site-operator recovery.
+    if (path.endsWith("/commish-recover") && request.method === "POST") return leagueCommishRecover(this, await request.json<any>().catch(() => ({})), meta);
+    if (path.endsWith("/commish") && request.method === "POST") return leagueCommishAction(this, request, meta);
+
     const { admin, member, strict } = await this.role(request, meta);
 
     // Associate the caller's verified GS2 account with their own (already owned) position.
@@ -251,7 +293,7 @@ export class League implements DurableObject {
     if (path.endsWith("/state") && request.method === "GET") {
       if (!admin && !member) return J({ ok: false, error: "forbidden" }, 403);
       await this.backfillFinal();
-      return J(await this.fullState(meta, admin, member));
+      return J(await this.fullState(meta, admin, member, request.headers.get("x-league-acct") || ""));
     }
 
     // ---- a member confirms (or rejects) the card filed for them ----
@@ -520,7 +562,18 @@ export class League implements DurableObject {
         meta.tz = tz; await this.ctx.storage.put("meta", meta);
         await this.leagueAudit({ at: Date.now(), by: "admin", op: "league.tz", detail: tz });
       } else return err("Unknown action");
-      return J({ ...(await this.fullState(meta, true, member)), ...extra });
+      return J({ ...(await this.fullState(meta, true, member, request.headers.get("x-league-acct") || "")), ...extra });
+    }
+
+    // ---- LGCID: readiness preview for a round (member or admin; the Worker attaches the authoritative round + device
+    // statuses). Read-only: files nothing. Same model as submit-round, over every golfer in the round.
+    if (path.endsWith("/readiness") && request.method === "POST") {
+      if (!admin && !member) return J({ ok: false, error: "forbidden" }, 403);
+      const b = await request.json<any>().catch(() => ({}));
+      const st = b.roundState; if (!st || !Array.isArray(st.players)) return J({ ok: false, error: "no_round", message: "That round could not be found." }, 404);
+      const golfers = st.players.filter((p: any) => p && p.id).map((p: any) => ({ playerId: String(p.id), name: String(p.name || "A golfer") }));
+      const readiness = roundReadiness(st, golfers, Array.isArray(st.devicePending) ? st.devicePending : [], Array.isArray(st.devices) ? st.devices : [], { tz: meta.tz || null });
+      return J({ ok: true, readiness });
     }
 
     // ---- submit a round as event results (member or admin; the Worker attaches the authoritative round + proof) ----
@@ -560,7 +613,9 @@ export class League implements DurableObject {
       // recovery action: it needs a reason, kept in the week's history.
       const wantsReplace = admin && (b.replace === true || (Array.isArray(b.replace) && b.replace.length > 0));
       // WS-LG: the admin may knowingly file an unfinished card or file over another phone's unsynced report (audited).
-      const readyOv: ReadinessOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "incomplete" || x === "unsynced") : [];
+      // LGCID: any filer may acknowledge a phone whose sync status is unknown ("unverified"); only the admin may use the others.
+      const allowedOv = overridesAllowed(!!admin);
+      const readyOv: ReadinessOverride[] = Array.isArray(b.override) ? b.override.filter((x: any) => allowedOv.includes(x)) : [];
       if ((el.overridden?.length || wantsReplace) && why.length < 3) return fail(400, { error: "reason_required", message: el.overridden?.length ? "Give a reason for filing this card anyway (it is kept in the week's history)." : "Give a reason for replacing a recorded card (it is kept in the week's history)." });
 
       // B + C: who is who. Players already associated for THIS round in this week keep their association.
@@ -594,15 +649,22 @@ export class League implements DurableObject {
       // round's authoritative record: all holes scored, no unresolved cross-device conflict, and no other phone
       // reporting scores for that golfer that haven't reached the round. The submitting phone's own outbox is only
       // a client-side check; it is never taken as evidence for anyone else. A golfer who isn't ready is not filed.
-      const notReadyAll = cardReadiness(st, as.assocs.map((a) => ({ playerId: a.playerId, name: a.playedBy })), Array.isArray(st.devicePending) ? st.devicePending : []);
+      // LGCID: plus every phone that joined or scored in the round (st.devices, from GolfRound): a phone that hasn't
+      // checked in recently is "unknown", never assumed synced.
+      const golfersAll = as.assocs.map((a) => ({ playerId: a.playerId, name: a.playedBy }));
+      const devPend = Array.isArray(st.devicePending) ? st.devicePending : [], devs = Array.isArray(st.devices) ? st.devices : [];
+      const notReadyAll = cardReadiness(st, golfersAll, devPend, devs, { tz: meta.tz || null });
+      const readiness = roundReadiness(st, golfersAll, devPend, devs, { tz: meta.tz || null });
       const overriddenReady: GolferNotReady[] = [], notReady: GolferNotReady[] = [];
       for (const g of notReadyAll) { const o = overrideFor(g.reason); (o && readyOv.includes(o) ? overriddenReady : notReady).push(g); }
-      if (overriddenReady.length && why.length < 3) return fail(400, { error: "reason_required", message: "Give a reason for filing a card that isn't ready (it is kept in the week's history)." });
+      // A reason is required for the admin's overrides; a member's acknowledgement of an unknown phone is recorded as such.
+      if (overriddenReady.some((g) => g.reason !== "device_unknown" || admin) && why.length < 3) return fail(400, { error: "reason_required", message: "Give a reason for filing a card that isn't ready (it is kept in the week's history)." });
       const notReadyIds = new Set(notReady.map((g) => g.playerId));
+      const offerOv = () => { const can = [...new Set(notReady.map((g) => overrideFor(g.reason)).filter(Boolean))] as ReadinessOverride[]; return can.length && notReady.every((g) => { const o = overrideFor(g.reason); return o && allowedOv.includes(o); }) ? can : null; };
       if (as.assocs.length && as.assocs.every((a) => notReadyIds.has(a.playerId))) {
-        const can = [...new Set(notReady.map((g) => overrideFor(g.reason)).filter(Boolean))] as ReadinessOverride[];
-        return fail(409, { error: "card_not_ready", message: notReadyMessage(notReady), golfers: notReady.map(({ playerId, name, reason, holes, count, message }) => ({ playerId, name, reason, holes, count, message })),
-          ...(admin && can.length && notReady.every((g) => overrideFor(g.reason)) ? { canOverride: can } : {}) });
+        const can = offerOv();
+        return fail(409, { error: "card_not_ready", message: notReadyMessage(notReady), golfers: notReady.map(({ playerId, name, reason, holes, count, message, lastSeen }) => ({ playerId, name, reason, holes, count, message, lastSeen })),
+          readiness, ...(can ? { canOverride: can } : {}) });
       }
 
       // Lock this week's indexes + flights at its first recorded card (persisted only if something is recorded).
@@ -628,6 +690,7 @@ export class League implements DurableObject {
         if (a.official || correction) {
           const nr: EventResult = correction ? { ...r, assoc: prev!.assoc, submittedAt: prev!.submittedAt } : r;
           if (el.overridden?.length) nr.elig = [...el.overridden];
+          { const ov = overriddenReady.find((g) => g.playerId === a.playerId); nr.sync = ov ? (ov.reason === "device_unknown" ? "unverified" : "override") : "confirmed"; } // LGCID
           if (prev && !correction) {
             // G: never silently replace an official card from another round.
             const ok = replace === true || (replace instanceof Set && replace.has(a.memberId));
@@ -643,6 +706,7 @@ export class League implements DurableObject {
         } else {
           if (prev) { kept.push(a.playedBy); continue; } // an official card from another round stays; nothing to confirm
           const pp: PendingResult = { ...r, reason: a.reason || "suggested", proposedBy: actor, proposedAt: now };
+          { const ov = overriddenReady.find((g) => g.playerId === a.playerId); pp.sync = ov ? (ov.reason === "device_unknown" ? "unverified" : "override") : "confirmed"; } // LGCID
           const old = ev.pending[a.memberId];
           if (old && old.roundCode === roundCode && JSON.stringify(old.scores) === JSON.stringify(pp.scores)) { pending.push(a.playedBy); continue; }
           ev.pending[a.memberId] = pp; pending.push(a.playedBy);
@@ -653,15 +717,19 @@ export class League implements DurableObject {
       if (auditLater.length) {
         if (el.overridden?.length) auditLater.unshift({ at: now, by: actor, op: "eligibility.override", roundCode, reason: why, detail: el.overridden.join(",") });
         const usedReady = overriddenReady.filter((g) => as.assocs.some((a) => a.playerId === g.playerId));
-        if (usedReady.length) auditLater.unshift({ at: now, by: actor, op: "readiness.override", roundCode, reason: why, detail: usedReady.map((g) => g.message).join(" ").slice(0, 300) });
+        const usedHard = usedReady.filter((g) => g.reason !== "device_unknown"), usedUnk = usedReady.filter((g) => g.reason === "device_unknown");
+        if (usedHard.length) auditLater.unshift({ at: now, by: actor, op: "readiness.override", roundCode, reason: why, detail: usedHard.map((g) => g.message).join(" ").slice(0, 300) });
+        // LGCID — filing although a phone's sync status is unknown is recorded (who acknowledged it, which phones, when last seen).
+        if (usedUnk.length) auditLater.unshift({ at: now, by: actor, op: "readiness.unverified", roundCode, ...(why ? { reason: why } : {}), detail: (readiness.unknownPhones.length ? readiness.summary + ". " : "") + usedUnk.map((g) => g.name).join(", ").slice(0, 300) });
         for (const e of auditLater) this.touch(ev, e);
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (!hadLock) ev.lock = null;
       const matched = recorded.length + updated.length + unchanged.length;
-      const notReadyOut = notReady.map(({ playerId, name, reason, holes, count, message }) => ({ playerId, name, reason, holes, count, message }));
-      const canOv = [...new Set(notReady.map((g) => overrideFor(g.reason)).filter(Boolean))] as ReadinessOverride[];
+      const notReadyOut = notReady.map(({ playerId, name, reason, holes, count, message, lastSeen }) => ({ playerId, name, reason, holes, count, message, lastSeen }));
+      const canOv = offerOv();
+      const unverified = overriddenReady.filter((g) => g.reason === "device_unknown" && as.assocs.some((a) => a.playerId === g.playerId)).map((g) => g.name);
       const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
-        notReady: notReadyOut, ...(admin && canOv.length && notReady.every((g) => overrideFor(g.reason)) ? { canOverride: canOv } : {}) };
+        notReady: notReadyOut, readiness, unverified, ...(canOv ? { canOverride: canOv } : {}) };
       await this.idemPut(idem, 200, body);
       return J(body);
     }

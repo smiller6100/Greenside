@@ -3,15 +3,17 @@
 ## Current state (reconciled 2026-12-16 against GitHub Actions + git; re-checked by WS-LG against git ancestry)
 | | SHA | Notes |
 |---|---|---|
-| **Production (`stage-a-live-course`)** | `0c42f26` | merge promoting dev `8a51f87` (owner: "After these quick changes are deployed I'll send a prompt to chat for a review"); run 49841288988 **success** |
-| Previous production / rollback target | `6031c64` | merge promoting dev `8edf83d`; run 49828648937 success |
+| **Production (`stage-a-live-course`)** | `0866fa9` | merge promoting dev `ec5c581` (review package 5; owner: "deploy it so I can test on my phone"); run 49916491288 **success** |
+| Previous production / rollback target | `0c42f26` | merge promoting dev `8a51f87`; run 49841288988 success |
+| Earlier | `6031c64` | merge promoting dev `8edf83d`; run 49828648937 success |
 | Earlier | `02dd0e4` | merge promoting dev `82ddc77`; run 49799894376 success |
 | Earlier | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; run 49760227036 success |
 | Earlier | `94b20ede8de0a5b649cc0bf74ea1ac211af85ed9` | merge promoting dev `fc8a07c`; run 49752988517 success |
 | Pre-GS2-review production | `fcf704436ec10361ce99cad3f96dfc1de182be3b` | run 49653829166 success |
-| **Development (`claude/cool-gates-flb7v7`)** | tip `effa842` (code `b4fcb21`) | review packages 3–4 merged; deployed through `8a51f87` (the dev commit `0c42f26` promotes); every workstream merge after it (`e27f9cc`, `08320c4`, `b2de694`, `5f2f78f`, `13ed32d`/`b646a90` via `2d4d3bf`, `e2b6396`, WS-F `cf61054`) is **NOT deployed** |
+| **Development (`claude/cool-gates-flb7v7`)** | `ec5c581` (code `f0fb8d3`) | review packages 3–5 merged; **all deployed** in `0866fa9` (tree byte-identical to dev `ec5c581`) |
 
-**Rollback target for the current production (`0c42f26`):** `6031c64` (then `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044`). `0c42f26` is front-end only (OWNER-4 hole-view quick fixes: Cup scores in the top-right totals card, dock tap records par, full-height hole view, no clipped rims); rolling back to `6031c64` restores the TAP TO SCORE rail and dock-opens-editor behaviour. No backend or data change.
+**Rollback target for the current production (`0866fa9`):** `0c42f26` (then `6031c64`, `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044`). `0866fa9` adds new plain storage keys only (no DO classes, no migrations: `crev:*`, `tourCorr*`, `devSync`, `cid:` map keys, withdrawal markers); rolling back leaves them unread and harmless, but re-opens the P0 Cup/tournament defects — prefer a forward fix. Ryder Cup personal stats stay OFF (`CUP_HISTORY` not set); tournaments stay test-env gated.
+**Previous rollback note (`0c42f26`):** `6031c64`. `0c42f26` is front-end only (OWNER-4 hole-view quick fixes: Cup scores in the top-right totals card, dock tap records par, full-height hole view, no clipped rims); rolling back to `6031c64` restores the TAP TO SCORE rail and dock-opens-editor behaviour. No backend or data change.
 **Previous rollback note (`02dd0e4`):** `66f18bb`.
 **Security note on rollback:** reverting `02dd0e4` re-opens the Cup roster holes and league name-attribution paths that
 build closed; prefer a forward fix. Reverting past `66f18bb` also re-opens code-only Cup joins. Both promotion merges were verified
@@ -23,6 +25,7 @@ ARE in production as of `66f18bb` (owner: "Fix and deploy").
 ## Deployment history
 | Date (UTC) | Production SHA | Dev SHA promoted | Run | Owner authorization |
 |---|---|---|---|---|
+| 2026-12-16 | `0866fa9` | `ec5c581` | 49916491288 success | "deploy it so I can test on my phone" (3rd) |
 | 2026-12-16 | `0c42f26` | `8a51f87` | 49841288988 success | "After these quick changes are deployed I'll send a prompt to chat for a review" |
 | 2026-12-16 | `6031c64` | `8edf83d` | 49828648937 success | "deploy it so I can test on my phone" (2nd) |
 | 2026-12-16 | `02dd0e4` | `82ddc77` | 49799894376 success | "deploy it so I can test on my phone" |
@@ -57,6 +60,16 @@ server-side behaviour, all inside existing Durable Object classes (no new DO cla
 4. Offline outbox untouched by any rollback.
 
 ---
+
+## Candidate: review package 7 (dev `cf73318` + docs; NOT deployed — owner's explicit words required)
+- **Storage:** release with `STORE_JOURNAL` **absent**. The build then writes the exact pre-STORE layout. After deploy,
+  `GET /api/admin/store-status` must read `{"mode":"legacy","registered":0,"safeToRollback":true}`.
+- **Rollback:** `0866fa9` (then `0c42f26`). Safe while the journal has never been enabled; new plain keys
+  (commissioner lists, facility owner markers, spectator tickets, `sjq`) are ignored by the old build. Rolling back
+  re-opens the tournament socket privacy and spectator-cost findings; prefer a forward fix.
+- **Enabling the journal** is a separate owner decision. To disable: remove the variable → `store-drain` until
+  `remaining` is 0 → `safeToRollback: true` → only then roll back code. Runbook: `docs/review/storage2/NOTES.md`.
+- No new DO classes, no Wrangler migrations, no new recurring cost.
 
 # Historical: GS2-B Owner Preview — Deployment & Rollback Plan (superseded)
 

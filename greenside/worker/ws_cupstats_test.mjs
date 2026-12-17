@@ -68,7 +68,10 @@ const mOf = (n) => st.matches.find((m) => m.sessionId === sid(n));
 const MS = mOf("Saturday Singles").id, MF = mOf("Four-Ball").id, MO = mOf("Foursomes").id, MU = mOf("Sunday Singles").id;
 let rq = 0;
 const score = (matchId, slot, hole, value) => A({ type: "score", matchId, slot, hole, value, reqId: "s" + rq++ });
-const stat = (matchId, playerId, hole, key, value) => A({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++ });
+// [COMMISH] O5-04: the commissioner may not record a golfer's stats during play, so each golfer's stats are entered with
+// that golfer's own seat credential (the path the app uses). Ida has no seat: Ann records her partner's stat in group mode.
+const SEAT = { [ANN]: annTok, [BOB]: bobTok };
+const stat = (matchId, playerId, hole, key, value, by = playerId) => admin.send({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++, ptoken: SEAT[by] });
 
 // Singles: Ann wins holes 1-4, halves 5-15 → 4 UP with 3 to play = won 4&3. Holes 16-18 are never entered.
 for (let h = 0; h < 15; h++) { score(MS, ANN, h, h < 4 ? PARS[h] - 1 : PARS[h]); score(MS, BOB, h, PARS[h]); }
@@ -85,7 +88,9 @@ for (let h = 0; h < 10; h++) {
 }
 await sleep(400);
 stat(MF, ANN, 0, "putts", 2); stat(MF, ANN, 0, "fir", true); stat(MF, ANN, 1, "putts", 3); stat(MF, ANN, 1, "fir", "R");
-stat(MF, IDA, 0, "putts", 1); // a partner's stat: never in Ann's record
+A({ type: "meta", statEntryMode: "group" }); await sleep(150);
+stat(MF, IDA, 0, "putts", 1, ANN); // a partner's stat: never in Ann's record
+await sleep(150); A({ type: "meta", statEntryMode: "personal" });
 await sleep(300);
 // Foursomes: the TEAM ball (slots A / B) over 18 holes, halved.
 for (let h = 0; h < 18; h++) { score(MO, "A", h, PARS[h]); score(MO, "B", h, PARS[h]); }
@@ -158,9 +163,12 @@ ok(P.filterOptions([mS, mF]).kinds.join() === "cup" && P.filterRounds([mS, mF], 
 await sleep(5);
 const e2 = await exportSeat(C, annTok);
 ok(e2.d.records.length === 3 && e2.d.records.every((r) => recs.some((x) => P.recordId(x) === P.recordId(r))), "repeated fetch: same three identities");
-ok(e2.d.records.every((r) => r.rev > recs[0].rev), "a later export carries a higher server revision");
+// CUPSTATS2 — corrected assertion: this used to require a HIGHER revision on every fetch (the export stamped the
+// server clock, so every refresh rewrote unchanged records). The revision is now content-derived: an unchanged
+// match re-exports the IDENTICAL record; only a real change (e.g. a correction, below) raises it.
+ok(JSON.stringify(e2.d.records) === JSON.stringify(recs) && e2.d.records.every((r) => Number.isFinite(r.rev) && r.rev > 0), "an unchanged match re-exports the identical record (content-derived revision; nothing rewritten)");
 const merged = P.dedupeRecords([...recs, ...e2.d.records, ...recs]);
-ok(merged.length === 3 && merged.every((r) => r.rev === e2.d.records[0].rev), "dedupe: fetched three times → three records, the newest export wins");
+ok(merged.length === 3 && merged.every((r) => e2.d.records.some((x) => P.recordId(x) === P.recordId(r) && x.rev === r.rev)), "dedupe: fetched three times → three records");
 ok(P.mergeRecords(recs, e2.d.records).length === 3, "sync merge (two devices) → three records");
 ok(P.eligibleForIndividualStats([...recs, ...e2.d.records], "prod").length === 2, "Stats never double-count a re-fetched match");
 
@@ -197,10 +205,13 @@ ok((await exportSeat(other.code, annTok)).status === 403, "a credential from one
 
 // ---------------- audited correction after finalize ----------------
 A({ type: "cupFinalize", reason: "Weekend over" }); await sleep(250);
-A({ type: "score", matchId: MS, slot: ANN, hole: 14, value: PARS[14] + 1, reqId: "corr", reason: "card signed with a bogey" }); await sleep(300);
+// CUP3 — CORRECTED: the correction used to be sent WITHOUT `basis` (an older client's wire) to an already-scored
+// cell; since CUP3 that is refused "upgrade-required". The app's correction form sends the match revision it saw.
+A({ type: "score", matchId: MS, slot: ANN, hole: 14, value: PARS[14] + 1, reqId: "corr", reason: "card signed with a bogey", basis: (await state(C)).matches.find((m) => m.id === MS).rev || 0 }); await sleep(300);
 const e3 = await exportSeat(C, annTok);
 const rS3 = e3.d.records.find((r) => r.cup.matchId === MS);
 ok(rS3.lifecycle === "corrected" && rS3.cup.cupFinal && rS3.scores[ANN][15] === PARS[14] + 1, "after an audited correction the record is 'corrected' and carries the corrected score");
+ok(P.recordId(rS3) === P.recordId(rS) && rS3.rev > rS.rev, "CUPSTATS2: the correction is the same record id with a strictly higher revision");
 const after = P.dedupeRecords([...recs, ...e2.d.records, ...e3.d.records]);
 ok(after.length === 3 && after.find((r) => r.cup.matchId === MS).lifecycle === "corrected", "the corrected export supersedes the earlier copies (one record)");
 const gU3 = (await exportSeat(C, gilTok)).d.records.find((r) => r.cup.matchId === MU);

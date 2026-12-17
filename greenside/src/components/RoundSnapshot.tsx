@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
 import Scorecard, { ScorecardStats } from "./Scorecard";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";
@@ -26,7 +27,7 @@ function tp(net: number, gross: number): string {
 }
 
 // WS-CUPSTATS: `board={false}` drops the standings board (a one-golfer Cup record has no field to rank).
-export default function RoundSnapshot({ snap, board = true }: { snap: any; board?: boolean }) {
+export default function RoundSnapshot({ snap, board = true, partialNote }: { snap: any; board?: boolean; partialNote?: ReactNode }) {
   const res = roundResult(snap);
   const useHcp = snap.handicapMode !== "gross";
   const course = snap.course || [];
@@ -56,7 +57,7 @@ export default function RoundSnapshot({ snap, board = true }: { snap: any; board
             <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
               <span className="rd-rank">{i + 1}</span>
               <span className="rd-name">{s.name}</span>
-              <span className="rd-score">{s.gross || "–"}{(() => { const t = useHcp ? tp(s.toParNet, s.toParGross) : tp(s.toParGross, s.toParGross); return t ? <em> ({t})</em> : null; })()}</span>
+              <span className="rd-score">{s.gross || "–"}{(() => { const t = useHcp ? tp(s.toParNet, s.toParGross) : tp(s.toParGross, s.toParGross); return t ? <em> ({useHcp && Number.isFinite(s.toParNet) ? "net " : ""}{t})</em> : null; })()}</span>{/* PREMIUM (PA-18): a gross total beside a NET to-par read as a contradiction ("77 (-6)" vs the card's +5) */}
             </div>
           ))}
         </div>
@@ -65,6 +66,7 @@ export default function RoundSnapshot({ snap, board = true }: { snap: any; board
       <Scorecard
         holeNums={course.map((h: any) => h.num)} pars={course.map((h: any) => h.par)}
         yards={course.map((h: any) => h.yards ?? null)} sis={course.map((h: any) => h.si ?? null)}
+        partialNote={partialNote}
         nines={chunks.map((c) => ({ label: c.label || "Holes", start: course.indexOf(c.holes[0]), len: c.holes.length }))}
         showNet={useHcp && players.some((p: any) => p.hcp != null)}
         players={players.map((p: any) => ({

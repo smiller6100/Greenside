@@ -197,7 +197,10 @@ tokOk.send({ type: "score", matchId: M, slot: VID, hole: 1, value: 4, ptoken: v1
 ok(tokOk.last("ack")?.ok === false && tokOk.last("ack")?.reason === "finalized", "after finalize a player's score write is refused ('finalized')");
 admin.send({ type: "score", matchId: M, slot: VID, hole: 0, value: 6, token: ADM, reqId: "c1" }); await sleep(150);
 ok(admin.last("ack")?.reason === "reason-required", "a post-final correction without a reason is refused");
-admin.send({ type: "score", matchId: M, slot: VID, hole: 0, value: 6, token: ADM, reqId: "c2", reason: "Card check: 6 not 5" }); await sleep(150);
+// CUP3 — CORRECTED: the correction used to be sent WITHOUT `basis` (an older client's wire). Since CUP3 a
+// basis-less write to an already-scored cell is refused "upgrade-required"; the app's correction form now goes
+// through the durable queue, which sends the match revision it saw.
+admin.send({ type: "score", matchId: M, slot: VID, hole: 0, value: 6, token: ADM, reqId: "c2", reason: "Card check: 6 not 5", basis: (await state(C)).matches[0].rev || 0 }); await sleep(150);
 s = await state(C);
 ok(admin.last("ack")?.ok === true && s.matches[0].scores[VID][0] === 6, "commissioner correction with a reason is applied");
 const au = (s.audit || []).filter((x) => x.matchId === M).pop();

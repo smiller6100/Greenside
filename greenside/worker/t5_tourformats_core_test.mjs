@@ -29,7 +29,8 @@ const COURSE = { holeNums: NUMS, pars: PARS, si: SI };
   const c = M.cleanConfig({ match: { allowance: 90, method: "full", seeding: "random" } }, M.DEFAULT_CONFIG);
   ok(c.match && c.match.allowance === 90 && c.match.method === "full" && c.match.seeding === "random" && c.team === null && c.allowance === 100 && c.cut === null, "match rule cleaned; stroke allowance neutral, no cut");
   const t = M.cleanConfig({ team: { kind: "scramble", size: 4 }, rounds: 3 }, M.DEFAULT_CONFIG);
-  ok(t.team && t.team.allowance.join() === "25,20,15,10" && t.rounds === 1 && t.laterRounds.length === 0 && t.match === null, "four-person scramble gets 25/20/15/10 and one round");
+  // T6 — corrected: team events may run over several rounds now (the old assertion required the one-round cap)
+  ok(t.team && t.team.allowance.join() === "25,20,15,10" && t.rounds === 3 && t.laterRounds.length === 2 && t.match === null && t.cut === null, "four-person scramble gets 25/20/15/10; three rounds kept, no cut (T6)");
   ok(M.cleanTeam({ kind: "fourball", size: 4 }).size === 2 && M.cleanTeam({ kind: "fourball" }).allowance[0] === 85, "better ball: two-person, 85%");
   ok(M.cleanTeam({ kind: "scramble" }).allowance.join() === "35,15" && M.cleanTeam({ kind: "aggregate", allowance: [100] }).allowance[0] === 100, "two-person scramble 35/15; allowance configurable");
   ok(M.cleanTeam({ kind: "nope" }) === null && M.cleanMatch(null) === null, "junk format rules are dropped");

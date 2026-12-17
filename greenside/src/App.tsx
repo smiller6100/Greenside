@@ -1,8 +1,6 @@
 import { useState, useEffect } from "react";
 import Home from "./screens/Home";
 import Round from "./screens/Round";
-import OutingDash from "./screens/OutingDash";
-import Clubhouse from "./screens/Clubhouse";
 import Stats from "./screens/Stats";
 import Profile from "./screens/Profile";
 import Leagues from "./screens/Leagues";
@@ -21,6 +19,14 @@ import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
 import ClubTv from "./screens/ClubTv";
 import TourWatch from "./screens/TourWatch"; // WS-T5 — public spectator board (revocable link)
 import PaceShare from "./screens/PaceShare";
+import { legacyRedirect } from "./lib/navRoutes"; // [INTEL-NAV] old dashboard routes land inside Course Management
+
+// [INTEL-NAV] #/outing and #/clubhouse were golfer-menu dashboards; they now live in Course Management. Rewrite the
+// URL in place (no extra history entry) so bookmarks and shared links keep working.
+function fixLegacyHash() {
+  const to = legacyRedirect(location.hash);
+  if (to) { try { history.replaceState(null, "", location.pathname + location.search + to); } catch { location.hash = to; } }
+}
 
 function parseHash(): { code: string; group: string | null } | null {
   const m = location.hash.match(/#\/r\/([A-Za-z0-9]+)(?:-(\d{1,2}))?/);
@@ -38,9 +44,8 @@ function resolveRoute(): { code: string; group: string | null } | null {
 }
 
 export default function App() {
+  fixLegacyHash(); // [INTEL-NAV] idempotent; must run before the route flags below read the hash
   const [route, setRoute] = useState(resolveRoute);
-  const [dash, setDash] = useState(() => location.hash.startsWith("#/outing"));
-  const [club, setClub] = useState(() => location.hash.startsWith("#/clubhouse"));
   const [stats, setStats] = useState(() => location.hash.startsWith("#/stats"));
   const [profile, setProfile] = useState(() => location.hash.startsWith("#/profile"));
   const [leagues, setLeagues] = useState(() => location.hash.startsWith("#/leagues"));
@@ -57,16 +62,16 @@ export default function App() {
   const [signup, setSignup] = useState(() => location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim"));
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const on = () => { setHash(location.hash); setRoute(resolveRoute()); setDash(location.hash.startsWith("#/outing")); setClub(location.hash.startsWith("#/clubhouse")); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
+    const on = () => { fixLegacyHash(); setHash(location.hash); setRoute(resolveRoute()); setStats(location.hash.startsWith("#/stats")); setProfile(location.hash.startsWith("#/profile")); setLeagues(location.hash.startsWith("#/leagues")); setCup(location.hash.startsWith("#/cup")); setOrg(location.hash.startsWith("#/org")); setGci(location.hash.startsWith("#/gci")); setJoin(location.hash.startsWith("#/join")); setHist(location.hash.startsWith("#/history")); setImp(location.hash.startsWith("#/import")); setBag(location.hash.startsWith("#/bag")); setFriends(location.hash.startsWith("#/friends")); setTour(isTour()); setSignup(location.hash.startsWith("#/signup") || location.hash.startsWith("#/manage") || location.hash.startsWith("#/claim")); };
     window.addEventListener("hashchange", on);
     window.addEventListener("pageshow", on); // re-check when iOS restores the tab
     return () => { window.removeEventListener("hashchange", on); window.removeEventListener("pageshow", on); };
   }, []);
   useEffect(() => {
-    if (!route && !dash && !club && !stats && !profile && !leagues && location.hash.includes("/r/")) {
+    if (!route && !stats && !profile && !leagues && location.hash.includes("/r/")) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
     }
-  }, [route, dash, club, stats, profile, leagues]);
+  }, [route, stats, profile, leagues]);
   const screen = (() => {
     if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
@@ -84,8 +89,6 @@ export default function App() {
     if (profile) return <Profile />;
     if (leagues) return <Leagues />;
     if (stats) return <Stats />;
-    if (club) return <Clubhouse />;
-    if (dash) return <OutingDash />;
     return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
   })();
   // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound

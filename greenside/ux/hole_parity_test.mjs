@@ -183,6 +183,13 @@ ok(!!LCODE && ljn.ok && !!LSEASON && LEV?.date === TODAY_UTC && !!LRC, `setup: r
 const browser = await chromium.launch();
 // The map's "Loading hole…" cover blocks taps until the camera is framed; wait it out (slow, shared CI machines).
 const framed = (pg) => pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
+// OWNER5B (PREMIUM #10) — corrected assumption: reopening a round lands on the golfer's next unscored hole (the
+// league round here is pre-scored except hole 8), so navigation starts from the hole actually shown, both ways.
+async function goHoleFrom(pg, hole) {
+  const cur = Number((await pg.locator(".gm-hn b").innerText().catch(() => "1")).trim()) || 1;
+  for (let i = cur; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+  for (let i = cur; i > hole; i--) { await pg.click(".gm-navbtn[aria-label='previous hole']").catch(() => {}); await pg.waitForTimeout(50); }
+}
 async function open(kind, { width = 390, height = 844, appearance = "signature", format = "singles", spectator = false, gpsAt = TEE8, noMap = false, hole = 8, tab = "hole", entry = "", dropAcks = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
@@ -225,7 +232,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
     await pg.waitForTimeout(900);
     await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
     await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
-    for (let i = 1; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+    await goHoleFrom(pg, hole); // OWNER5B — a reopened round now resumes on the golfer's next hole, not Hole 1
   } else if (kind !== "cup") {
     await pg.goto(`${base}/#/r/${rcode}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(900);
@@ -233,7 +240,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
     if (tab === "card") { await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(500); }
     else {
       await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
-      for (let i = 1; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
+      await goHoleFrom(pg, hole); // OWNER5B — read the landing hole (resume) instead of assuming Hole 1
     }
   } else {
     const C = CUPS[format].C;
@@ -527,7 +534,9 @@ const geom = {};
   await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
   await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
   await pg.click(".gdk-fir button[aria-label='fairway hit']"); await pg.waitForTimeout(900);
-  const rs = await get(`/api/round/${TCODE}`); const st = rs.state || rs;
+  // OWNER5-HOLE merge fix — TOUR7 projects GET /api/round for tournament rounds (statistics are staff/group-only), so an
+  // anonymous read no longer returns them. Read as Sam (the organizer, and this golfer), as TOUR7 did in its own suites.
+  const rs = await get(`/api/round/${TCODE}`, SAM); const st = rs.state || rs;
   const c8 = st.stats?.[tplay.pid]?.[8] || st.stats?.[tplay.pid]?.["8"] || {};
   ok((st.scores?.[tplay.pid]?.[8] ?? st.scores?.[tplay.pid]?.["8"]) === 4 && c8.putts === 2 && c8.fir === true, `tournament: score + putts + fairway hit persisted through the credentialed socket (${JSON.stringify(c8)})`);
   // other group: obviously view-only
@@ -1010,7 +1019,9 @@ for (const [kind, format] of [["everyday"], ["cup", "singles"]]) {
   ok((await pg.locator(".shots-sheet").count()) === 0 && (await act()) === "map tools", `${L}: closing shot tracking returns focus to the gear button ("${await act()}")`);
   if (kind === "cup") {
     await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150); await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150);
-    ok(/match details/.test(await act()), `${L}: the match-details disclosure keeps focus on its toggle`);
+    // STATS-CI: the toggle's name is now its visible text + a visually hidden "Show/Hide match details" (axe
+    // label-content-name-mismatch), so read the focused element's accessible text rather than its aria-label.
+    ok(/match details/.test(await pg.evaluate(() => (document.activeElement && document.activeElement.textContent) || "")), `${L}: the match-details disclosure keeps focus on its toggle`);
   }
   ok(errs.length === 0, `${L}: no page errors (${errs.join("|")})`);
   await ctx.close();

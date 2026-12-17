@@ -135,15 +135,23 @@ export default function ScoreEditor(p: ScoreEditorProps) {
   // WS-SV — staged strokes: a strokes value below the recorded putts is held here (never sent) until the golfer
   // resolves it. Reset when the editor moves to another cell.
   const [staged, setStaged] = useState<number | null>(null);
+  // SV2 — when this cell last sent a change (Save & next waits until the change has been answered; see below).
+  const lastEdit = useRef(0);
   useEffect(() => { setStaged(null); }, [p.cellId]);
-  useEffect(() => { if (staged != null && (putts == null || putts <= staged)) { p.onSet(staged); setStaged(null); } }, [putts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (staged != null && (putts == null || putts <= staged)) { lastEdit.current = Date.now(); p.onSet(staged); setStaged(null); } }, [putts]); // eslint-disable-line react-hooks/exhaustive-deps
   const maxS = p.maxScore ?? 30;
   const clampS = (v: number) => Math.max(1, Math.min(maxS, v));
   const hold = (target: number): boolean => { if (putts != null && target < putts) { setStaged(target); return true; } setStaged(null); return false; };
-  const onAdjust = (d: number) => { const t = clampS((staged ?? p.value ?? par) + d); if (!hold(t)) { if (staged != null) p.onSet(t); else p.onAdjust(d); } };
-  const onSet = (v: number) => { if (!hold(v)) p.onSet(v); };
-  const onUndo = p.onUndo ? (v: number | null, exp: number) => { if (v != null && hold(v)) return; p.onUndo!(v, exp); } : undefined;
-  const onClear = () => { setStaged(null); p.onClear(); };
+  const mark = () => { lastEdit.current = Date.now(); };
+  const onAdjust = (d: number) => { const t = clampS((staged ?? p.value ?? par) + d); if (!hold(t)) { mark(); if (staged != null) p.onSet(t); else p.onAdjust(d); } };
+  const onSet = (v: number) => { if (!hold(v)) { mark(); p.onSet(v); } };
+  const onUndo = p.onUndo ? (v: number | null, exp: number) => { if (v != null && hold(v)) return; mark(); p.onUndo!(v, exp); } : undefined;
+  const onClear = () => { setStaged(null); mark(); p.onClear(); };
+  const sendPutts = (v: number | null) => { mark(); stats?.onPutts(v); };
+  const sendFw = (v: FairwayVal) => { mark(); setFw(v); };
+  // SV2 — tapping + at the cap explains the rule inline instead of doing nothing.
+  const [capNote, setCapNote] = useState(false);
+  useEffect(() => { setCapNote(false); }, [p.cellId]);
   const shown = staged ?? p.value;         // the strokes the golfer is looking at (staged or recorded)
   // A1 — putts can't exceed the strokes. While strokes are staged, the putts control is capped at the staged value.
   const puttsCap = shown != null ? Math.min(10, shown) : 10;
@@ -151,6 +159,23 @@ export default function ScoreEditor(p: ScoreEditorProps) {
   const issues = p.issues || [];
   const blocked = issues.length > 0 || (!p.readOnly && (puttsExceed || staged != null));   // a read-only view can still hold this device's refused change
   const states = [staged != null ? "held" as OpState : p.ops?.score, p.ops?.putts, p.ops?.fairway];
+  // SV2 — "Save & next" never moves on as though a change were saved. While a change is still being answered
+  // (connected, awaiting the round's ack) it waits; it moves on once the change is saved (or durably queued
+  // offline, which the chip states), and stays on this hole if the change is refused — the refusal and its fix
+  // show here. A change made a moment ago that the device has not listed yet counts as still being answered.
+  const [advancing, setAdvancing] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { setAdvancing(false); }, [p.cellId]);
+  const inFlight = states.includes("saving");
+  const refused = states.includes("rejected");
+  useEffect(() => {
+    if (!advancing) return;
+    if (blocked || refused) { setAdvancing(false); return; }
+    const wait = 250 - (Date.now() - lastEdit.current);
+    if (inFlight || wait > 0) { const t = setTimeout(() => setTick((x) => x + 1), Math.max(60, wait)); return () => clearTimeout(t); }
+    setAdvancing(false); p.onNext?.();
+  }, [advancing, inFlight, blocked, refused, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goNext = () => { if (blocked || refused) return; setAdvancing(true); };
   const derivedNote = !p.ops || p.saveNote !== undefined ? null
     : states.includes("held") ? { tone: "warn" as const, text: locked ? "Strokes not saved — correct them, or keep the recorded strokes." : "Strokes not saved yet — fix the putts first." }
     : states.includes("rejected") ? { tone: "err" as const, text: "Not saved — fix it below, or close and fix it from the card." }
@@ -202,8 +227,8 @@ export default function ScoreEditor(p: ScoreEditorProps) {
               <div className="se-fix sv-staged" role="alert">
                 <p><AlertTriangle size={14} aria-hidden="true" /> {staged} stroke{staged === 1 ? "" : "s"} is fewer than the {putts} putt{putts === 1 ? "" : "s"} recorded. {locked ? locked : "Fix the putts to save it, or keep the strokes."}</p>
                 <div className="se-fix-acts">
-                  {!locked && <button className="primary" onClick={() => stats!.onPutts(staged)}>Set putts to {staged}</button>}
-                  {!locked && <button className="ghostbtn" onClick={() => stats!.onPutts(null)}>Clear putts</button>}
+                  {!locked && <button className="primary" onClick={() => sendPutts(staged)}>Set putts to {staged}</button>}
+                  {!locked && <button className="ghostbtn" onClick={() => sendPutts(null)}>Clear putts</button>}
                   <button className="ghostbtn" onClick={() => setStaged(null)}>{p.value != null ? `Keep ${p.value} stroke${p.value === 1 ? "" : "s"}` : "Don't record strokes"}</button>
                 </div>
               </div>
@@ -224,20 +249,21 @@ export default function ScoreEditor(p: ScoreEditorProps) {
             <section className="se-sec se-stats" aria-label="Statistics">
               <div className="se-lbl">Putts <span className="se-opt">optional</span><OpChip s={p.ops?.putts} what="Putts" /></div>
               <div className="se-putts">
-                <button className="se-step" onClick={() => { if (putts == null) return; stats.onPutts(putts - 1 < 0 ? null : putts - 1); }} disabled={putts == null} aria-label="putts minus"><Minus size={20} strokeWidth={2.6} /></button>
+                <button className="se-step" onClick={() => { if (putts == null) return; setCapNote(false); sendPutts(putts - 1 < 0 ? null : putts - 1); }} disabled={putts == null} aria-label="putts minus"><Minus size={20} strokeWidth={2.6} /></button>
                 <span className={`se-pn ${putts == null ? "unk" : ""}`} aria-live="polite" aria-label={putts == null ? "putts not recorded" : `${putts} putts`}>{putts ?? "–"}</span>
-                <button className="se-step" onClick={() => stats.onPutts(Math.min(puttsCap, (putts ?? 0) + 1))} disabled={putts != null && putts >= puttsCap} aria-label="putts plus"><Plus size={20} strokeWidth={2.6} /></button>
+                <button className={`se-step${putts != null && putts >= puttsCap ? " sv2-capped" : ""}`} onClick={() => { if (putts != null && putts >= puttsCap) { setCapNote(true); return; } sendPutts(Math.min(puttsCap, (putts ?? 0) + 1)); }} aria-disabled={(putts != null && putts >= puttsCap) || undefined} aria-label="putts plus"><Plus size={20} strokeWidth={2.6} /></button>
                 <div className="se-pq" role="group" aria-label="quick putts">
-                  {[0, 1, 2, 3].map((n) => <button key={n} className={putts === n ? "on" : ""} onClick={() => stats.onPutts(putts === n ? null : n)} disabled={n > puttsCap && putts !== n} aria-label={`${n} putts`} aria-pressed={putts === n}>{n}</button>)}
+                  {[0, 1, 2, 3].map((n) => <button key={n} className={putts === n ? "on" : ""} onClick={() => { setCapNote(false); sendPutts(putts === n ? null : n); }} disabled={n > puttsCap && putts !== n} aria-label={`${n} putts`} aria-pressed={putts === n}>{n}</button>)}
                 </div>
               </div>
+              {capNote && putts != null && putts >= puttsCap && <p className="se-note sv2-cap-note" role="alert"><AlertTriangle size={13} aria-hidden="true" /> Putts can't be more than strokes ({shown}). Raise the strokes first.</p>}
               {!isPar3 && (<>
                 <div className="se-lbl">Fairway <span className="se-opt">optional</span><OpChip s={p.ops?.fairway} what="Fairway" /></div>
                 <div className="se-fw" role="group" aria-label="fairway">
-                  <button className={fw === "left" ? "on miss" : ""} onClick={() => setFw("left")} aria-pressed={fw === "left"} aria-label="missed left"><ArrowLeft size={18} strokeWidth={2.6} /><span>Left</span></button>
-                  <button className={fw === "hit" ? "on hit" : ""} onClick={() => setFw("hit")} aria-pressed={fw === "hit"} aria-label="fairway hit"><Check size={18} strokeWidth={3} /><span>Hit</span></button>
-                  <button className={fw === "right" ? "on miss" : ""} onClick={() => setFw("right")} aria-pressed={fw === "right"} aria-label="missed right"><span>Right</span><ArrowRight size={18} strokeWidth={2.6} /></button>
-                  <button className={fw === "miss" ? "on miss" : ""} onClick={() => setFw("miss")} aria-pressed={fw === "miss"} aria-label="missed, side unknown"><X size={16} strokeWidth={2.8} /><span>Missed</span></button>
+                  <button className={fw === "left" ? "on miss" : ""} onClick={() => sendFw("left")} aria-pressed={fw === "left"} aria-label="missed left"><ArrowLeft size={18} strokeWidth={2.6} /><span>Left</span></button>
+                  <button className={fw === "hit" ? "on hit" : ""} onClick={() => sendFw("hit")} aria-pressed={fw === "hit"} aria-label="fairway hit"><Check size={18} strokeWidth={3} /><span>Hit</span></button>
+                  <button className={fw === "right" ? "on miss" : ""} onClick={() => sendFw("right")} aria-pressed={fw === "right"} aria-label="missed right"><span>Right</span><ArrowRight size={18} strokeWidth={2.6} /></button>
+                  <button className={fw === "miss" ? "on miss" : ""} onClick={() => sendFw("miss")} aria-pressed={fw === "miss"} aria-label="missed, side unknown"><X size={16} strokeWidth={2.8} /><span>Missed</span></button>
                 </div>
               </>)}
               {stats.status === "error" && <p className="se-note err">A stat didn't save — try again.</p>}
@@ -262,7 +288,7 @@ export default function ScoreEditor(p: ScoreEditorProps) {
           {p.onNext && !p.readOnly
             ? (<>
                 <button className="ghostbtn se-done cell-done" onClick={p.onClose}>{blocked ? "Close" : "Done"}</button>
-                <button className="primary se-next" onClick={p.onNext} disabled={blocked} aria-disabled={blocked}>{p.nextLabel || "Save & next hole"}<ChevronRight size={18} /></button>
+                <button className="primary se-next" onClick={goNext} disabled={blocked || refused || advancing} aria-disabled={blocked || refused || advancing} aria-busy={advancing || undefined}>{advancing ? "Saving…" : <>{p.nextLabel || "Save & next hole"}<ChevronRight size={18} /></>}</button>
               </>)
             : blocked
               ? <button className="ghostbtn se-done cell-done se-close-unsaved" onClick={p.onClose}>Close — not everything is saved</button>
