@@ -220,7 +220,9 @@ try {
   await pg.locator(".sheet .sharebig", { hasText: "Thursday Night Men's" }).click();
   await pg.waitForSelector("text=/Submitted — 1 card recorded/");
   ok((await pg.locator("text=/Bo Lee, Sid Sub need to confirm/").count()) === 1, "Round leaderboard 'Submit to league' files Sam's OWN card; Bo + the sub await confirmation (names never attribute cards)");
-  const admin = { "x-league-admin": SECRET };
+  // [COMMISH] test wiring: Sam created this league SIGNED IN, so his account is its lead commissioner — admin calls carry
+  // his account (the device secret alone is no longer admin once accounts govern). No assertion changed.
+  const admin = { "x-league-admin": SECRET, "x-account-id": sam.accountId, "x-account-secret": sam.secret };
   const st0 = await api(`/api/league/${CODE}/state`, null, admin);
   const evs = st0.events; const MID = Object.fromEntries(st0.members.map((m) => [m.name, m.id]));
   const ev1 = evs.find((e) => e.date === WEEK1).id;
@@ -316,7 +318,7 @@ try {
   await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
   const meta2 = await pg.locator(".lgx-season-meta").first().innerText();
   ok(meta2.includes("Season-start index") && meta2.includes("Weekly flights"), `season summary shows the non-default options (${meta2})`);
-  const sv = (await api(`/api/league/${CODE}/state`, null, { "x-league-admin": SECRET })).seasons[0];
+  const sv = (await api(`/api/league/${CODE}/state`, null, { "x-league-admin": SECRET, "x-account-id": sam.accountId, "x-account-secret": sam.secret })).seasons[0];
   ok(sv.hcpBasis === "season" && sv.flightBasis === "weekly", "options stored on the season");
   const stAfter = await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||"));
   // back to the defaults

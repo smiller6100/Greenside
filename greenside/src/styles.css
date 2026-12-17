@@ -4896,6 +4896,55 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
 .cupl-corr .cup-opsbar { margin: 8px 0; }
 /* CUP3 end */
+
+/* COMMISH — multiple commissioners (Cup setup, Cup hub badges, league roster) */
+.cmx { display: flex; flex-direction: column; gap: 10px; }
+.cmx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.cmx-row + .cmx-row { border-top: 1px solid var(--line); }
+.cmx-row.is-me { background: rgba(196,243,75,.06); }
+.cmx-main { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 6px 4px 12px; }
+.cmx-av { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(127,127,127,.14); color: var(--pine); }
+.cmx-av.lead { color: var(--gold-text); background: rgba(227,189,86,.16); }
+.cmx-nm { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.cmx-nm b { font-size: 15px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx-nm em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .05em; }
+.cmx-role { flex: none; font-size: 12px; font-weight: 700; color: var(--ink); padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.cmx-role.lead { color: var(--ink); border-color: var(--gold-text); background: rgba(227,189,86,.12); }
+.cmx-more { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); border-radius: 10px; cursor: pointer; }
+.cmx-more .flip { transform: rotate(180deg); }
+.cmx-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 52px; }
+.cmx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cmx-btn.wide { width: 100%; }
+.cmx-btn.danger { color: var(--over-text); }
+.cmx-btn:disabled { opacity: .6; cursor: default; }
+.cmx-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--mut); }
+.cmx-acts .cmx-note { flex-basis: 100%; }
+.cmx-err { font-size: 13px; font-weight: 600; color: var(--over-text); background: rgba(255,122,102,.10); border: 1px solid rgba(255,122,102,.35); border-radius: 10px; padding: 8px 10px; }
+.cmx-add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 12px; border: 1px dashed var(--line); background: transparent; color: var(--pine); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.cmx-addbox { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: rgba(127,127,127,.05); }
+.cmx-addhead { display: flex; align-items: center; justify-content: space-between; }
+.cmx-addhead b { font-size: 15px; color: var(--ink); }
+.cmx-x { width: 44px; height: 44px; margin: -8px -8px -8px 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.cmx-lbl { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin-top: 2px; }
+.cmx-cands { display: flex; flex-direction: column; gap: 6px; }
+.cmx-cand { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left; }
+.cmx-cand span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmx-cta { flex: none; font-size: 13px; font-weight: 800; color: var(--pine); }
+.cmx-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--pine); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cmx-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); }
+.cmx-confirm span { flex-basis: 100%; }
+.cmx-hist ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cmx-hist li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink); }
+.cmx-hist time { flex: none; color: var(--mut); }
+.cmx-badge { color: var(--gold-text); margin-left: 5px; vertical-align: -1px; flex: none; }
+.cmx-runby { display: flex; align-items: center; gap: 6px; }
+.cmx-nmrow { display: inline-flex; align-items: center; gap: 0; }
+.cmx-accept-acts { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.cmx-accept-acts .primary { flex: 1; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.cmx-card .cmx-list { background: transparent; }
+.cmx-club { display: flex; gap: 10px; align-items: flex-start; }
+.cmx-club .cmx-note { margin: 2px 0 0; }
+/* COMMISH end */
 /* COURSE-COMP — Course Management competitions (Tournaments / Leagues / Ryder Cup) as one console */
 .cc-switch { display:flex; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:13px; padding:4px; margin-bottom:14px; overflow-x:auto; scrollbar-width:none; }
 .cc-switch::-webkit-scrollbar { display:none; }

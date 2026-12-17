@@ -130,6 +130,7 @@ bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
 bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
+bundle worker/commissioners.ts     commish_bundle.mjs   # COMMISH
 bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
 bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
 bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
@@ -271,6 +272,7 @@ run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
+run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

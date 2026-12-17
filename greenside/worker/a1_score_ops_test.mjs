@@ -118,9 +118,13 @@ const stat = async (who, o) => { const opId = o.opId || oid("t"); const basis = 
   ok(o3?.ok === false && o3.reason === "not-authorized", "3: a non-participant is refused in any mode");
   outsider.close();
   const adm = await stat({ s: admin, tok: undefined }, { token: ADM, playerId: "gst_p1", hole: 4, key: "putts", value: 3 });
-  ok(adm?.ok === true, "3: the commissioner may correct a stat");
+  // [COMMISH] CORRECTED (O5-04): this asserted that the commissioner may overwrite a golfer's putts DURING PLAY (no
+  // reason, no audit). That was the defect: organizing an event is not authority over a golfer's statistics. During
+  // play the commissioner is refused (the golfer's own 2 putts stay); after finalize, an audited correction with a
+  // reason is still allowed (section 7 below).
+  ok(adm?.ok === false && adm.reason === "not-authorized", "3: the commissioner may NOT overwrite a golfer's stat during play");
   st = await cupState(C); const c4 = st.matches.find((m) => m.id === M).stats.gst_p1[4];
-  ok(c4.putts === 3 && c4.fir === false && c4.fwMiss === "L", `3: authoritative stat cell after the sequence (${JSON.stringify(c4)})`);
+  ok(c4.putts === 2 && c4.fir === false && c4.fwMiss === "L", `3: authoritative stat cell after the sequence (${JSON.stringify(c4)})`);
   A({ type: "meta", statEntryMode: "personal" }); await sleep(100);
 }
 // ---- 4. putts <= strokes ----

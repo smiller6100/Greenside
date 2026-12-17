@@ -7,7 +7,9 @@ import {
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
 import { svCardIssues } from "./svRecord.ts"; // WS-SV
-import { normOwner, ownerOf, publicOwner } from "./facilityAuth.ts"; // COURSE-COMP
+import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./commissioners"; // [COMMISH]
+import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
+import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
@@ -62,7 +64,19 @@ export class League implements DurableObject {
 
   async role(request: Request, meta: any): Promise<{ admin: boolean; member: any | null; strict: boolean }> {
     const a = request.headers.get("x-league-admin") || "", t = request.headers.get("x-league-token") || "";
-    const admin = !!meta.adminSecret && eq(a, meta.adminSecret);
+    // [COMMISH] once commissioner ACCOUNTS govern this league, admin = the verified account (x-league-acct, set by the
+    // Worker only after the account secret verified) is a commissioner NOW; the shared secret then grants nothing.
+    // Before that (legacy league) the secret is the admin until its holder signs in and claims the league.
+    const cm = await this.ctx.storage.get<any>("commish");
+    const vAcct = request.headers.get("x-league-acct") || "";
+    // [COMMISH x COURSE-COMP] a CLUB league (facility owner marker, set by the Worker only) is run by the club's staff
+    // with the facility credential (meta.adminSecret, issued by the re-authorizing console and rotated the moment a
+    // staff member loses the role); it never becomes account-governed, so no claim can retire it. A private league
+    // never grants the facility lane.
+    const facility = ownerOf("league", meta).kind === "facility";
+    const secretOk = !!meta.adminSecret && eq(a, meta.adminSecret);
+    const commish = accountsGovern(cm) ? (!!vAcct && isCommishAcct(cm, vAcct)) : (!facility && secretOk);
+    const admin = organizerAuthorized(commish, facility ? { ok: secretOk } : null);
     let member = null;
     if (t) member = (await this.members()).find((m) => m.token && !m.removedAt && eq(t, m.token)) || null;
     // G: the current Leagues client declares itself; for it every week change MUST carry the revision it showed.
@@ -129,7 +143,7 @@ export class League implements DurableObject {
     }
   }
 
-  async fullState(meta: any, admin: boolean, member: any | null) {
+  async fullState(meta: any, admin: boolean, member: any | null, acct = "") {
     const members = await this.members();
     const events = (await this.events()).sort((a, b) => a.date.localeCompare(b.date));
     const all = this.computeMembers(members, events);
@@ -150,6 +164,7 @@ export class League implements DurableObject {
       seasons, events: outEvents, computed,
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
+      ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
     };
   }
 
@@ -175,6 +190,8 @@ export class League implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const meta = await this.ctx.storage.get<any>("meta");
       if (!meta) await this.ctx.storage.put("meta", { name: String(b.name || "League").slice(0, 60), code: b.code, env: b.env === "test" ? "test" : "prod", created: Date.now(), adminSecret: String(b.adminSecret || ""), tz: validTz(b.tz), owner: normOwner(b.owner) }); // COURSE-COMP: owner marker (set by the Worker only)
+      // [COMMISH] signed-in creator (verified by the Worker) → lead commissioner account. Club leagues are run by staff.
+      if (!meta && b.commish && typeof b.commish.acct === "string" && normOwner(b.owner).kind !== "facility") { const sd = seedLead(b.commish.acct, String(b.commish.name || ""), Date.now(), "create"); if (sd.ok) await this.ctx.storage.put("commish", { commissioners: sd.list, audit: [sd.audit] }); }
       return J({ ok: true });
     }
 
@@ -253,6 +270,10 @@ export class League implements DurableObject {
       return J({ ok: true, memberId: m.id, memberToken: m.token, name: m.name });
     }
 
+    // [COMMISH] commissioner management (Worker-verified account in x-league-acct) and the site-operator recovery.
+    if (path.endsWith("/commish-recover") && request.method === "POST") return leagueCommishRecover(this, await request.json<any>().catch(() => ({})), meta);
+    if (path.endsWith("/commish") && request.method === "POST") return leagueCommishAction(this, request, meta);
+
     const { admin, member, strict } = await this.role(request, meta);
 
     // Associate the caller's verified GS2 account with their own (already owned) position.
@@ -272,7 +293,7 @@ export class League implements DurableObject {
     if (path.endsWith("/state") && request.method === "GET") {
       if (!admin && !member) return J({ ok: false, error: "forbidden" }, 403);
       await this.backfillFinal();
-      return J(await this.fullState(meta, admin, member));
+      return J(await this.fullState(meta, admin, member, request.headers.get("x-league-acct") || ""));
     }
 
     // ---- a member confirms (or rejects) the card filed for them ----
@@ -541,7 +562,7 @@ export class League implements DurableObject {
         meta.tz = tz; await this.ctx.storage.put("meta", meta);
         await this.leagueAudit({ at: Date.now(), by: "admin", op: "league.tz", detail: tz });
       } else return err("Unknown action");
-      return J({ ...(await this.fullState(meta, true, member)), ...extra });
+      return J({ ...(await this.fullState(meta, true, member, request.headers.get("x-league-acct") || "")), ...extra });
     }
 
     // ---- LGCID: readiness preview for a round (member or admin; the Worker attaches the authoritative round + device

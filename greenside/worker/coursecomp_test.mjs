@@ -50,8 +50,10 @@ async function cupSock(code) {
   return { send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch { /* */ } } };
 }
 async function cupRename(code, token, name) { const c = await cupSock(code); c.send({ type: "meta", token, name }); await sleep(120); c.close(); return (await cupState(code)).name === name; }
-const leagueAdmin = (code, secret, body) => post(`/api/league/${code}/admin`, null, body, { "x-league-admin": secret || "" }).then(J);
-const leagueState = (code, secret) => get(`/api/league/${code}/state`, null, { "x-league-admin": secret || "" }).then(J);
+// [COMMISH] test wiring: a league its creator made SIGNED IN is governed by commissioner accounts (the device secret alone
+// is no longer admin), so calls for the golfer's private league also carry the golfer's account (optional `a`).
+const leagueAdmin = (code, secret, body, a = null) => post(`/api/league/${code}/admin`, a, body, { "x-league-admin": secret || "" }).then(J);
+const leagueState = (code, secret, a = null) => get(`/api/league/${code}/state`, a, { "x-league-admin": secret || "" }).then(J);
 
 console.log("COURSE-COMP: golfer-organized vs course-organized competitions (full worker)");
 
@@ -102,7 +104,7 @@ let r = await J(await post(`/api/org/${LAKE}/league/${pl.code}/console`, MGR, {}
 ok(r.s === 403 && r.error === "private-event" && !r.adminSecret, "B: Lakeside manager gets no console for a private league");
 r = await J(await post(`/api/org/${LAKE}/league/${pl.code}/console`, OWN, {}));
 ok(r.s === 403 && !r.adminSecret, "B: even Lakeside's owner gets no console for a private league");
-ok((await leagueAdmin(pl.code, pl.adminSecret, { op: "season.save", season: { name: "2026", start: "2026-04-01", end: "2026-09-30", format: "net" } })).ok, "B: the golfer still runs their own league (engine unchanged)");
+ok((await leagueAdmin(pl.code, pl.adminSecret, { op: "season.save", season: { name: "2026", start: "2026-04-01", end: "2026-09-30", format: "net" } }, GOLF)).ok, "B: the golfer still runs their own league (engine unchanged)");
 
 // B2 private Ryder Cup at Lakeside's course — spoofed owner/env ignored
 const pc = await J(await post("/api/cup/create", GOLF, { name: "Lads Cup", course: CUPCOURSE, owner: { kind: "facility", facilityId: LAKE }, env: "test" }));
@@ -213,7 +215,7 @@ ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename")), "E: revoked manag
 const conA2 = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, ADM, {}));
 ok(conA2.ok && conA2.adminSecret && conA2.adminSecret !== before, "E: remaining staff re-open the console with the new credential");
 ok((await leagueAdmin(cLg.code, conA2.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18, name: "Week 2" } })).ok, "E: the new credential works");
-ok((await leagueAdmin(pl.code, pl.adminSecret, { op: "event.save", event: { seasonId: (await leagueState(pl.code, pl.adminSecret)).seasons[0].id, date: "2026-05-01", holes: 18 } })).ok, "E: the private league's credential was never rotated");
+ok((await leagueAdmin(pl.code, pl.adminSecret, { op: "event.save", event: { seasonId: (await leagueState(pl.code, pl.adminSecret, GOLF)).seasons[0].id, date: "2026-05-01", holes: 18 } }, GOLF)).ok, "E: the private league's credential was never rotated");
 // demotion of an event manager to pro-shop rotates too
 const MGR3 = await member(LAKE, OWN, "manager");
 const con3 = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, MGR3, {}));

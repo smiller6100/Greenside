@@ -21,7 +21,10 @@ const lhead = (l: Partial<MyLeague> | null | undefined): Record<string, string> 
   "x-league-client": "2",
   ...(l?.memberToken ? { "x-league-token": l.memberToken } : {}),
   ...(l?.adminSecret ? { "x-league-admin": l.adminSecret } : {}),
+  ...(getAccount() ? authHeaders() : {}), // [COMMISH] league commissioners are accounts (verified per request)
 });
+export const leagueHeaders = lhead; // [COMMISH]
+export const rememberLeague = (l: MyLeague) => remember(l); // [COMMISH]
 
 export type JoinResult = { ok: true; memberId: string; memberToken: string; name: string } | { ok: false; error: string };
 // Joining by code creates a NEW roster position (or re-attaches a signed-in account to its own position). An
@@ -93,7 +96,7 @@ const deviceTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().ti
 
 export async function createLeague(leagueName: string, playerName: string, hcp?: number | null): Promise<MyLeague | null> {
   try {
-    const r = await fetch("/api/league/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: leagueName, tz: deviceTz() }) });
+    const r = await fetch("/api/league/create", { method: "POST", headers: { "content-type": "application/json", ...(getAccount() ? authHeaders() : {}) }, body: JSON.stringify({ name: leagueName, tz: deviceTz(), creatorName: playerName }) }); // [COMMISH]
     const d: any = await r.json();
     if (!d.ok) return null;
     const j = await joinLeague(d.code, playerName, hcp);

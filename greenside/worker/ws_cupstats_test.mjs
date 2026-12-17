@@ -68,7 +68,10 @@ const mOf = (n) => st.matches.find((m) => m.sessionId === sid(n));
 const MS = mOf("Saturday Singles").id, MF = mOf("Four-Ball").id, MO = mOf("Foursomes").id, MU = mOf("Sunday Singles").id;
 let rq = 0;
 const score = (matchId, slot, hole, value) => A({ type: "score", matchId, slot, hole, value, reqId: "s" + rq++ });
-const stat = (matchId, playerId, hole, key, value) => A({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++ });
+// [COMMISH] O5-04: the commissioner may not record a golfer's stats during play, so each golfer's stats are entered with
+// that golfer's own seat credential (the path the app uses). Ida has no seat: Ann records her partner's stat in group mode.
+const SEAT = { [ANN]: annTok, [BOB]: bobTok };
+const stat = (matchId, playerId, hole, key, value, by = playerId) => admin.send({ type: "stat", matchId, playerId, hole, key, value, reqId: "t" + rq++, ptoken: SEAT[by] });
 
 // Singles: Ann wins holes 1-4, halves 5-15 → 4 UP with 3 to play = won 4&3. Holes 16-18 are never entered.
 for (let h = 0; h < 15; h++) { score(MS, ANN, h, h < 4 ? PARS[h] - 1 : PARS[h]); score(MS, BOB, h, PARS[h]); }
@@ -85,7 +88,9 @@ for (let h = 0; h < 10; h++) {
 }
 await sleep(400);
 stat(MF, ANN, 0, "putts", 2); stat(MF, ANN, 0, "fir", true); stat(MF, ANN, 1, "putts", 3); stat(MF, ANN, 1, "fir", "R");
-stat(MF, IDA, 0, "putts", 1); // a partner's stat: never in Ann's record
+A({ type: "meta", statEntryMode: "group" }); await sleep(150);
+stat(MF, IDA, 0, "putts", 1, ANN); // a partner's stat: never in Ann's record
+await sleep(150); A({ type: "meta", statEntryMode: "personal" });
 await sleep(300);
 // Foursomes: the TEAM ball (slots A / B) over 18 holes, halved.
 for (let h = 0; h < 18; h++) { score(MO, "A", h, PARS[h]); score(MO, "B", h, PARS[h]); }
