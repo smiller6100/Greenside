@@ -54,6 +54,18 @@ The everyday hole view is the standard every other format must match.
 - [ ] **M11:** Ranger list "Seen here"; tags and legend clear; Reports never call estimates "measured".
 - [ ] **M12:** Tee boxes → confirm the White tee on Legends hole 8 → the golfer view shows "From White tee". This also resolves the open Legends hole 8 item.
 
+## 6. Review package 7 — OWNER-5 (only after a deploy you authorize; 15 min, two phones)
+These items are in dev `cf73318`, not in production `0866fa9`. Use Journey O (O1–O12) in `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`.
+- [ ] **O1** Cup banner: no overlap, including landscape and Larger Text.
+- [ ] **O2** Every hole: tee at bottom, green at top, full height.
+- [ ] **O3 / O4** Co-commissioners: add, remove (instant), last one protected, no stat edits during play.
+- [ ] **O5 / O6** Course Management Events sections; private events stay private but feed pace anonymously.
+- [ ] **O7** Golfer menu has exactly the eight items.
+- [ ] **O8** Stats: fairway hit / left / right / unknown with filters.
+- [ ] **O9 / O10** Round resumes on your next hole; tournament link offers "I'm playing" or "Watch".
+- [ ] **O11** Spectator link live, revocable.
+- [ ] **O12** Premium feel: note anything slow, cluttered, repeated or unpolished.
+
 ## Not in this build (don't test)
 - **N12** Ryder Cup in personal Stats: built but switched off (`CUP_HISTORY`) until you ask for it.
 - Items in progress for review package 6 (Cup account-switch rebind, admin map claim screen, storage speed-ups).

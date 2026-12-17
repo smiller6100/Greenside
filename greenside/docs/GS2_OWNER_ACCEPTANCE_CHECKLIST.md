@@ -175,6 +175,20 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] N11 Courses: two courses with the same name at one club show their own maps. Renaming a course keeps its map.
 - [ ] N12 Ryder Cup in Stats (needs `CUP_HISTORY=on`, off by default): singles/four-ball holes appear in Stats; foursomes/scramble appear in History only; handicap is unchanged.
 
+## Journey O — Review package 7 / OWNER-5 (dev `cf73318`; NOT deployed yet — test after the owner authorizes a deploy)
+- [ ] **O1 (O5-01):** Ryder Cup scoring banner on your iPhone: no text, score or name overlaps, in singles and four-ball, with a long name, in all three appearances, in landscape, and with Settings › Accessibility › Larger Text turned up.
+- [ ] **O2 (O5-05):** open any hole in an everyday round, a Cup, a league and a tournament: the tee is at the bottom, the green at the top, a dogleg is fully in view, and the hole uses the full screen height.
+- [ ] **O3 (O5-02/03):** as Cup creator you are "Lead commissioner"; add a second commissioner from a friend's account; they can change setup. Same for a league.
+- [ ] **O4 (O5-04):** remove that co-commissioner: their phone loses commissioner tools straight away. You cannot remove the last commissioner. A commissioner cannot change a golfer's putts or fairways during play.
+- [ ] **O5 (O5-06..11):** Course Management shows Events › Outings, Tournaments, Leagues, Ryder Cup. Staff create a club Ryder Cup there. A Cup you create as a golfer at that course does NOT appear as a club event.
+- [ ] **O6 (O5-12..16):** while a private Cup or league is playing at the club, Live Course shows its groups' pace and progress (no names, no scores); each group counts once.
+- [ ] **O7 (O5-17..22):** the golfer menu is exactly Everyday golf, Ryder Cup, Tournaments, Leagues, History, Stats, My Bag, Settings. No Outing or Clubhouse dashboard. An old clubhouse link lands in Course Management (staff) or is refused (golfer).
+- [ ] **O8 (O5-23..27):** Stats › Off the tee: fairways hit, missed left, missed right, missed (side unknown), with counts and percentages and the most common miss; filters by date, course and format; par 3s not counted.
+- [ ] **O9 (premium):** reopen a round you are playing: it opens on your next hole, not the leaderboard; reopen a round whose card you finished: it opens on the results (with "Submit to league" for a league round). Every button in the round is easy to hit with a thumb.
+- [ ] **O10 (premium):** open a tournament round link without being entered: you get "I'm playing in this event" or "Watch", not the everyday join sheet.
+- [ ] **O11 (spectators):** a spectator link updates live without refreshing; revoking it closes the page's live view.
+- [ ] **O12 (feel):** move through Home, a round, History, Stats, Cup and Course Management; note anything that feels slow, cluttered, repeated or unpolished (photo + one line each).
+
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.

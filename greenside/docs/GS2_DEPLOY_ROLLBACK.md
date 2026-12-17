@@ -61,6 +61,16 @@ server-side behaviour, all inside existing Durable Object classes (no new DO cla
 
 ---
 
+## Candidate: review package 7 (dev `cf73318` + docs; NOT deployed — owner's explicit words required)
+- **Storage:** release with `STORE_JOURNAL` **absent**. The build then writes the exact pre-STORE layout. After deploy,
+  `GET /api/admin/store-status` must read `{"mode":"legacy","registered":0,"safeToRollback":true}`.
+- **Rollback:** `0866fa9` (then `0c42f26`). Safe while the journal has never been enabled; new plain keys
+  (commissioner lists, facility owner markers, spectator tickets, `sjq`) are ignored by the old build. Rolling back
+  re-opens the tournament socket privacy and spectator-cost findings; prefer a forward fix.
+- **Enabling the journal** is a separate owner decision. To disable: remove the variable → `store-drain` until
+  `remaining` is 0 → `safeToRollback: true` → only then roll back code. Runbook: `docs/review/storage2/NOTES.md`.
+- No new DO classes, no Wrangler migrations, no new recurring cost.
+
 # Historical: GS2-B Owner Preview — Deployment & Rollback Plan (superseded)
 
 For the GS2 owner beta preview. **Deployment is owner-gated:** this plan does not authorize a deploy; the

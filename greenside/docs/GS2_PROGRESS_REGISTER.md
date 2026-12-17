@@ -9,7 +9,7 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 | **Production** (`stage-a-live-course`) | `0866fa9` | promotes dev `ec5c581` (review package 5); Actions run 49916491288 success |
 | Rollback target | `0c42f26` | run 49841288988 success (then `6031c64`) |
 | Earlier production builds | `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044` | in that order (newest first); `fcf7044` was the pre-review GS2 nav + theme build |
-| **Development** (`claude/cool-gates-flb7v7`) | code tip `3c3fbb2` (review package 6; docs commit on top) | review packages 3–6 merged; packages 3–5 deployed in `0866fa9`; **package 6 not deployed** |
+| **Development** (`claude/cool-gates-flb7v7`) | code tip `cf73318` (review package 7; docs commit on top) | review packages 3–7 merged; packages 3–5 deployed in `0866fa9`; **packages 6 and 7 not deployed** |
 
 Earlier revisions of this report named `fcf7044` as the live production baseline. That has been stale since the
 2026-12-16 promotions and is corrected here.
@@ -227,7 +227,60 @@ From the owner's device testing; explicit per-interface changes, NOT a wholesale
 | CUPSTATS2 Cup History/Stats integrity (deciding hole, pickups, content revisions, deleted matches, seat/account ownership, per-match points) | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `7f54d39`; ws_cupstats2 51/0; ux/cupstats2_app 59/0; behind CUP_HISTORY (off); docs/review/cupstats2/ |
 | LGCID League readiness states (confirmed/unsynced/unknown/incomplete/conflict) with device check-ins; admin map-claim UI; consent epoch fix | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `1406d2d`; lgcid suites 50/29/28; ux readiness 20/0, claimmap 13/0; docs/review/lgcid/ |
 
-## Top outstanding items (priority order) — updated 2026-12-17 (review package 6)
+## OWNER-5 requirements (review package 7; dev `cf73318`; not deployed)
+Each row individually, seven states. FV = automated incl. running-app gates and screenshots; IV ◐ = real worker under
+miniflare + running app, not yet on the owner's device. Details: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-17g.md` §3.
+| ID | Requirement | Des | Imp | FV | IV | IR | Dep | PA | Evidence / next |
+|---|---|---|---|---|---|---|---|---|---|
+| O5-01 | Cup scoring banner: no overlap (long names, 2/4 players, appearances, 320, landscape, safe areas, larger text) | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/owner5_hole_app 1578/0; safe areas/larger text emulated → PA |
+| O5-02 | Cup creator = lead commissioner; can appoint more | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/commish_test 130/0; ux/commish_app 92/0 |
+| O5-03 | Leagues: multiple commissioners; only they edit settings | ✓ | ✓ | ✓ | ◐ | — | — | — | same suites |
+| O5-04 | Roles separated; account-bound, server-checked, immediate revocation, last commissioner protected, audited; no stat editing during play | ✓ | ✓ | ✓ | ◐ | — | — | — | same; a1_score_ops §3, statsci + cupstats tests aligned |
+| O5-05 | Tee-at-bottom, green-at-top default view, doglegs framed, full height | ✓ | ✓ | ✓ | ◐ | — | — | — | playingCamera.ts; owner5_holemap_orient 7/0; stored maps keep old orientation until refreshed |
+| O5-06 | Golfer-organized vs course-organized events distinct | ✓ | ✓ | ✓ | ◐ | — | — | — | owner marker; worker/coursecomp_test 105/0 |
+| O5-07 | Choosing a course never makes an event course-managed | ✓ | ✓ | ✓ | ◐ | — | — | — | coursecomp_test |
+| O5-08 | Course Management sections: Outings, Tournaments, Leagues, Ryder Cup | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/coursecomp_app 174/0 |
+| O5-09 | Staff create and run their own Ryder Cups | ✓ | ✓ | ✓ | ◐ | — | — | — | coursecomp_app |
+| O5-10 | Same engines for course-managed and private events | ✓ | ✓ | ✓ | ◐ | — | — | — | facilityRoutes.ts → existing engines |
+| O5-11 | Server-authorized facility ownership and staff roles; private ownership preserved | ✓ | ✓ | ✓ | ◐ | — | — | — | organizerAuthorized; club events refuse legacy claim (409) |
+| O5-12 | Course intelligence from every format, any organizer | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/intelUnify.ts; ux/intelnav_app 77/0 |
+| O5-13 | Administration separate from intelligence participation | ✓ | ✓ | ✓ | ◐ | — | — | — | staff see pace/progress, not private rosters |
+| O5-14 | Consent, privacy, provenance consistent; per-club alias instead of round codes | ✓ | ✓ | ✓ | ◐ | — | — | — | intelnav routes suites |
+| O5-15 | Multi-course, split starts, nine-hole layouts, course changes | ✓ | ✓ | ◐ | ◐ | — | — | — | child rounds beyond R8 not loaded |
+| O5-16 | No double counting; anonymous TV numbers kept | ✓ | ✓ | ✓ | ◐ | — | — | — | src/lib/intelDedup.ts |
+| O5-17 | Outing Dashboard out of the golfer menu | ✓ | ✓ | ✓ | ◐ | — | — | — | #/outing → #/org/new-outing |
+| O5-18 | Clubhouse Dashboard out of the golfer menu | ✓ | ✓ | ✓ | ◐ | — | — | — | Clubhouse.tsx removed; #/clubhouse → #/org/live |
+| O5-19 | Golfer menu: Everyday golf, Ryder Cup, Tournaments, Leagues, History, Stats, My Bag, Settings | ✓ | ✓ | ✓ | ◐ | — | — | — | exact-order gate assertion |
+| O5-20 | Facility dashboards consolidated in Course Management | ✓ | ✓ | ✓ | ◐ | — | — | — | Events / On the course / Club |
+| O5-21 | Server-side authorization, not hidden menu entries | ✓ | ✓ | ✓ | ◐ | — | — | — | navRoutes.ts + worker checks |
+| O5-22 | Golfer participation, invites, QR, spectator + display links, deep links kept | ✓ | ✓ | ✓ | ◐ | — | — | — | redirect tests |
+| O5-23 | Fairway hit / missed left / right / direction unknown | ✓ | ✓ | ✓ | ◐ | — | — | — | FairwaySection refined in place; statsci_fairway_test |
+| O5-24 | Counts, percentages, most common miss, sample sizes | ✓ | ✓ | ✓ | ◐ | — | — | — | same |
+| O5-25 | Date, course and format filters | ✓ | ✓ | ✓ | ◐ | — | — | — | same |
+| O5-26 | Consistent denominators and exclusions; recorded-unknown ≠ unrecorded | ✓ | ✓ | ✓ | ◐ | — | — | — | same |
+| O5-27 | Verified across completed rounds, corrections, imports, leagues, competitions | ✓ | ✓ | ✓ | ◐ | — | — | — | same; Cup stats behind CUP_HISTORY (off) |
+
+## Package 7 workstreams (memo §3–§7; dev `cf73318`; not deployed)
+| Workstream | Des | Imp | FV | IV | IR | Dep | PA | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| STORE2 rollback-safe storage (journal off by default, base-checked replay, quarantine, drain + admin status) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | store_rollback 42/0 against the real 0866fa9 build; 5-step scenario ends 6/rev3 |
+| TOUR7 tournament live-socket privacy (no state before identify; staff/entrant/visitor projections) | ✓ | ✓ | ✓ | ◐ | — | — | — | tour7_live_privacy 68/0 |
+| TOUR7 WHS Appendix C allowances + calculation order (unrounded CH, versioned) | ✓ | ✓ | ✓ | ◐ | — | — | — | tour7_whs 44/0; table needs owner confirmation |
+| TOUR7 foursomes match-play knockout | ✓ | ✓ | ✓ | ◐ | — | — | — | tour7_formats 37/0 |
+| SPECT spectator sockets (no polling; ETag/304; revoke disconnects) | ✓ | ✓ | ✓ | ◐ | — | — | — | spect 31/78; ux/spect_app 67/0; ~189k → ~4–5.6k DO requests per round at 40 viewers |
+| STATS-CI non-deploy regression CI + pinned toolchain + exact RUNNER_LOG | ✓ | ✓ | ✓ | ✓ | — | n/a | n/a | GitHub run 50110425020 success on adedfde |
+| PREMIUM front-to-back audit + gate (71 routes × 10 combinations) + fixes | ✓ | ✓ | ✓ | ◐ | — | — | — | premium_audit --gate; docs/review/premium/PREMIUM_AUDIT.md |
+| OWNER5B resume on next hole; tournament entry sheet; 44 px round targets; pending-ack fix after mid-session join | ✓ | ✓ | ✓ | ◐ | — | — | — | ux/owner5b_round_app 79/0; owner5b_resume 13/0 |
+
+## Top outstanding items (priority order) — updated 2026-12-17 (review package 7)
+1. Owner decision: deploy the package-7 candidate (dev `cf73318` + docs) for on-device testing, with `STORE_JOURNAL` unset.
+2. On-device acceptance with `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (now includes Journey O — OWNER-5).
+3. Owner decisions: WHS rounding split and 95%/100% default; Round naming (#11); redundancy removals (review 7 §8.1); route code-splitting; PWA install/update prompt.
+4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes.
+6. Cup concession marker; foursomes disagreement flag; commissioner recovery UI.
+
+## Previous outstanding list (review package 6)
 1. On-device iPhone acceptance of production `0866fa9`: `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (H0a–H0e, Journey M, Journey N).
 2. Owner decision: promote the review-package-6 candidate (dev `3c3fbb2`); its first run exercises the new full-suite deploy gate.
 3. Owner confirmation of the WHS allowance table (docs/review/tournament4/NOTES.md) before "WHS recommended" labels go live.
