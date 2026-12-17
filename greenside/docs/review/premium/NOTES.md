@@ -1,6 +1,6 @@
 # PREMIUM (Package 7): front-to-back premium audit: notes
 
-**Status: committed in worktree {{SHA}}; not merged/deployed.** Nothing was pushed. stage-a-live-course was not touched.
+**Status: committed in worktree 4f6b7ec; not merged/deployed.** Nothing was pushed. stage-a-live-course was not touched.
 
 The full register is in [PREMIUM_AUDIT.md](PREMIUM_AUDIT.md). It covers:
 - the P0/P1/P2 findings, with owners;
