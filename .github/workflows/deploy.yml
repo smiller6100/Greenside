@@ -33,6 +33,16 @@ jobs:
         run: bash scripts/check_merge_markers.sh
         working-directory: greenside
 
+      # RUNNER: full regression gate. run_all_tests.sh re-runs the merge-marker guard first, rebuilds every
+      # test bundle (any compile failure stops it), runs every registered suite plus the runner's own
+      # sandboxed self-test, and exits non-zero on any failure, so Build/Deploy never run on a red suite.
+      - name: Regression gate (run_all_tests.sh)
+        run: bash run_all_tests.sh
+        working-directory: greenside
+        timeout-minutes: 45
+        env:
+          RUN_TIMEOUT: "900"
+
       - name: Build
         run: npm run build
         working-directory: greenside
