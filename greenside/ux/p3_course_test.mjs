@@ -78,6 +78,8 @@ const sh = await api("/api/savehole", { lat: LAT, lng: LNG, holeNum: 8, par: 4, 
 ok(sh.ok, "seed: saved crowd map (hole 8 tee ≈409 yds from the green)");
 const acc = await api("/api/account/signup", { username: "p3golfer", password: "secret123", name: "Pat" });
 
+// P7 (INTEL-NAV O5-21): "Course data admin" is in the menu only for club members, so this admin owns a club.
+await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x-account-id": acc.accountId, "x-account-secret": acc.secret, "content-type": "application/json" }, body: JSON.stringify({ name: "P7 Admin Club" }) });
 const browser = await chromium.launch();
 async function page(w = 390, h = 844, init = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
@@ -153,7 +155,7 @@ const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scro
     scores: { ip1: Object.fromEntries(SCORES.map((s, i) => [i + 1, s])) }, stats: {}, formats: { gross: true }, handicapMode: "gross", source: "import", outing: false, teamMode: "individual", env: "prod", eventId: "-", acct: acc.accountId, imported: true, parKnown: false };
   const { ctx, pg, errs } = await page(390, 844, { rounds: [imp] });
   await pg.goto(`${base}/#/history`, { waitUntil: "load" }); await pg.waitForTimeout(800);
-  await pg.locator(".hist-card", { hasText: "Fixture Hills" }).first().locator(".hist-open").click(); await pg.waitForTimeout(400);
+  await pg.locator('.hist-open[data-rid^="imp_late1:"]').first().click(); // P7: PREMIUM PA-13 sorts by play date, so open this exact import, not the first "Fixture Hills" row await pg.waitForTimeout(400);
   const attach = pg.getByRole("button", { name: "Attach the course" });
   ok(await attach.count() === 1, "History detail offers 'Attach the course' for an unmatched import");
   await attach.click(); await pg.waitForTimeout(700);
@@ -222,7 +224,7 @@ let cupCode = "";
   const { ctx, pg, errs } = await page(1280, 900);
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
   await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
-  await pg.getByRole("button", { name: /Admin/ }).first().click(); await pg.waitForTimeout(300);
+  await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   const rowEl = pg.locator(".adminrow", { hasText: "Fixture Hills" }).first();
   await rowEl.getByRole("button", { name: "QA" }).click();

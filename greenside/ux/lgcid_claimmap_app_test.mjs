@@ -37,6 +37,8 @@ await doPost("/savemap", { coordkey: "cid:" + vid, name: "Verified Pines", map: 
 await doPost("/savemap", { coordkey: lk(V), name: "Someone", map: mkMap(18, V) });
 const acc = await (await mf.dispatchFetch(base + "/api/account/signup", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.5" }, body: JSON.stringify({ username: "lgcidadmin", password: "secret123", name: "Riley Quinn" }) })).json();
 
+// P7 (INTEL-NAV O5-21): "Course data admin" is in the menu only for club members, so the admin owns a club.
+await mf.dispatchFetch(base + "/api/org/create", { method: "POST", headers: { "x-account-id": acc.accountId, "x-account-secret": acc.secret, "content-type": "application/json" }, body: JSON.stringify({ name: "LGCID Admin Club" }) });
 const browser = await chromium.launch();
 const errs = [];
 async function adminPage(w, h) {
@@ -46,7 +48,7 @@ async function adminPage(w, h) {
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => errs.push(String(e)));
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
   await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
-  await pg.getByRole("button", { name: /Admin/ }).first().click(); await pg.waitForTimeout(300);
+  await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   return { ctx, pg };
 }

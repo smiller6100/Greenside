@@ -434,7 +434,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       const sh = Number((lbl.match(/^(\d+)/) || [])[1]);
       if (sh && !Object.keys(st.scores?.[me as string] || {}).length) { const i = (st.course || []).findIndex((h: any) => h.num === sh); if (i > 0) setHoleIdx(i); }
       // OWNER5B (PREMIUM #10) — a golfer reopening a round they have scored on resumes on the Scorecard tab, on their
-      // next unscored hole in play order (last hole once all are scored). Spectators and fresh rounds keep the default.
+      // next unscored hole in play order. Spectators, fresh rounds and complete cards (P7) keep the default (Leaderboard).
       const ri = me ? resumeHoleIdx(st.course, st.scores?.[me], tourStartIdx) : null;
       if (ri != null) { setHoleIdx(ri); setScView("hole"); setTab("score"); }
     }

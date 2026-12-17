@@ -1,8 +1,8 @@
 // OWNER5B (PREMIUM #10) — where a reopened round lands.
 // A golfer who has already scored at least one hole resumes on the Scorecard tab, on the next hole they have not
 // scored, walked in their own play order (a shotgun / two-tee group starts at `startIdx` and wraps past the last
-// card hole). With every hole scored, they land on the last hole of their play order. A golfer with no scores yet
-// (a fresh round) and a spectator keep the default landing.
+// card hole). A golfer with no scores yet (a fresh round), a golfer whose card is complete (P7: their next action is
+// the results and "Submit to league", which live on the Leaderboard) and a spectator keep the default landing.
 import { playStep } from "./holeNav";
 
 export function resumeHoleIdx(
@@ -24,5 +24,5 @@ export function resumeHoleIdx(
     if (nx === i) break;
     i = nx;
   }
-  return (s - 1 + n) % n; // every hole scored: the last hole of the play order
+  return null; // P7: every hole scored -> default landing (Leaderboard: results, Submit to league)
 }

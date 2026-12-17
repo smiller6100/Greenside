@@ -17,12 +17,12 @@ ok(resumeHoleIdx(c18, {}) === null, "no holes scored -> default landing (null)")
 ok(resumeHoleIdx([], sc([1])) === null, "empty card -> null");
 ok(resumeHoleIdx(c18, sc(range(1, 6))) === 6, "holes 1-6 scored -> Hole 7 (index 6)");
 ok(resumeHoleIdx(c18, sc([1, 2, 3, 4, 5, 6, 8, 9])) === 6, "gap at 7 -> Hole 7 (first unscored in play order)");
-ok(resumeHoleIdx(c18, sc(range(1, 18))) === 17, "all 18 scored -> last hole (Hole 18)");
+ok(resumeHoleIdx(c18, sc(range(1, 18))) === null, "all 18 scored -> default landing (Leaderboard: results, Submit to league)");
 ok(resumeHoleIdx(c18, sc([1])) === 1, "hole 1 scored -> Hole 2");
 // shotgun / two-tee: the group started on Hole 10 (index 9); play order 10..18, 1..9
 ok(resumeHoleIdx(c18, sc(range(10, 14)), 9) === 14, "shotgun start 10, 10-14 scored -> Hole 15");
 ok(resumeHoleIdx(c18, sc(range(10, 18)), 9) === 0, "shotgun start 10, 10-18 scored -> wraps to Hole 1");
-ok(resumeHoleIdx(c18, sc([...range(10, 18), ...range(1, 9)]), 9) === 8, "shotgun start 10, all scored -> last of play order (Hole 9)");
+ok(resumeHoleIdx(c18, sc([...range(10, 18), ...range(1, 9)]), 9) === null, "shotgun start 10, all scored -> default landing");
 // a 9-hole back-nine card (numbers 10..18)
 const back9 = range(10, 18).map((num) => ({ num }));
 ok(resumeHoleIdx(back9, sc([10, 11, 12])) === 3, "back-nine card, 10-12 scored -> Hole 13 (index 3)");
