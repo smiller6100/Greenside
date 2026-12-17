@@ -44,6 +44,7 @@ import { eligibilityProblem } from "../src/lib/tourFormats.ts";
 import { matchRoundGroups } from "./tourMatch.ts"; // WS-T5
 import { teamRoundSnap, teamOfficial } from "./tourT6.ts"; // T6 — multi-round team events
 import { handleTourX } from "./tourShare.ts";     // WS-T5
+import { publicEvent } from "./publicSchemas.ts"; // PRIV8
 
 export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
 export interface TourEntry {
@@ -773,7 +774,7 @@ export class TourEngine {
       view.playoffCandidates = (src as any[]).map((b) => ({ competition: b.competition, flight: b.flight, pids: playoffCandidates(b.rows) })).filter((x) => x.pids.length > 1);
     }
     viewT3(t, view, { state, scores, groupOf, staff: !!o.staff, boards: isMulti ? ((t.official?.agg || agg || []) as any[]) : (t.official?.boards || live) });
-    return view;
+    return o.staff ? view : publicEvent(view); // PRIV8 — non-staff views are rebuilt from the EVENT_PUBLIC allowlist
   }
 }
 
