@@ -85,7 +85,7 @@ const tourRec = async (code) => (await doPost(code, "/tour/__test", { get: ["tou
   r = await a({ action: "config", patch: { allowance: 100 } });
   ok(r.s === 409 && r.error === "rules-frozen", "A5 the allowance is locked once play has started");
   const t = await tourRec(NE);
-  ok(t.frozen.calc === "whs-2024.2" && t.frozen.allowance === 95 && t.frozen.players[p[0]].playingHcp === 14, "A6 locked under whs-2024.2 at 95% (index 12.2 -> 14)");
+  ok(t.frozen.calc === "whs-2024.1" && t.frozen.calcRev === 2 && t.frozen.allowance === 95 && t.frozen.players[p[0]].playingHcp === 14, "A6 locked under whs-2024.2 (stored as calc whs-2024.1 + calcRev 2, readable by earlier builds) at 95% (index 12.2 -> 14)");
   // a config re-read never moves it
   v = await viewOf(NE);
   ok(v.cfg.allowance === 95 && v.frozen.allowance === 95, "A7 the locked allowance reads back unchanged");
@@ -165,7 +165,7 @@ const gi = (pf, pid) => pf.indexOf(pid);
 {
   const { FS, a, pf } = await foursomesEvent("Foursomes Earlier Version");
   let t = await tourRec(FS);
-  const rec = JSON.parse(JSON.stringify(t)); rec.frozen.calc = "whs-2024.1";
+  const rec = JSON.parse(JSON.stringify(t)); rec.frozen.calc = "whs-2024.1"; delete rec.frozen.calcRev; // an event locked by TOUR7
   await doPost(FS, "/tour/__test", { set: { tour: rec } });
   let v = await viewOf(FS); const sf = v.match.bracket.matches[0]; const pairs = t.pairs;
   const [a0, a1] = pairs[sf[0].a], [b0] = pairs[sf[0].b];
@@ -192,7 +192,7 @@ const gi = (pf, pid) => pf.indexOf(pid);
   let r = await a({ action: "start" });
   ok(r.ok, "D0 scramble event started");
   let t = await tourRec(SC);
-  ok(t.frozen.calc === "whs-2024.2", "D1 locked under whs-2024.2");
+  ok(t.frozen.calc === "whs-2024.1" && t.frozen.calcRev === 2, "D1 locked under whs-2024.2 (calc whs-2024.1 + calcRev 2)");
   let v = await viewOf(SC);
   const team = v.team.teams[0].pids;
   // set the stored unrounded Course Handicaps of the first team to 5.0 and 11.4 (as the start would for those indexes)
@@ -202,7 +202,7 @@ const gi = (pf, pid) => pf.indexOf(pid);
   v = await viewOf(SC);
   let row = v.team.boards[0].rows.find((x) => x.pids.join() === team.join());
   ok(row && row.hcp === 3 && row.net === 72 - 3, `D2 CH 5 and 11.4 at 35/15: team handicap 3.46 -> 3, net 69 (${row?.hcp}/${row?.net})`);
-  rec.frozen.calc = "whs-2024.1"; await doPost(SC, "/tour/__test", { set: { tour: rec } });
+  delete rec.frozen.calcRev; await doPost(SC, "/tour/__test", { set: { tour: rec } });
   v = await viewOf(SC);
   row = v.team.boards[0].rows.find((x) => x.pids.join() === team.join());
   ok(row && row.hcp === 4, `D3 the same event locked under whs-2024.1 keeps its stored arithmetic (4) (${row?.hcp})`);

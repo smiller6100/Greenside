@@ -12,7 +12,7 @@
 //                             to finish); losers are out; the next round's pairings come from the bracket
 import { cleanConfig, playingHandicap, isPreStart, isOfficial, type TourCourse } from "../src/lib/tournament.ts";
 import { planStarts } from "../src/lib/tourFormats.ts";
-import { HCP_CALC, calcOf, isUnrounded, wireCalc } from "../src/lib/whs.ts";
+import { HCP_CALC, calcOf, isUnrounded, wireCalc, eventCalc } from "../src/lib/whs.ts";
 import { pairKey } from "../src/lib/teamBall.ts"; // WHS8 // TOUR7 — versioned handicap calculation
 import { computeBracket, openMatches, losersOf, matchGroups, matchOf, progressOf, seedOrder, MAX_BRACKET, type BracketState, type MatchDecision, type MatchCtx } from "../src/lib/tourMatch.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
@@ -52,7 +52,7 @@ export function bracketOf(t: Tour, scores: Record<number, Record<string, Record<
     const course = roundCourse(t, round);
     const sides = sidesOf(t); // T6 — four-ball: pair id -> golfers (null for singles)
     const ch: Record<string, number> = {}; for (const s of x.bracket!.seeds) for (const pid of sidePids(t, s)) ch[pid] = courseHcpOf(t, round, pid);
-    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}), calc: t.frozen ? calcOf(t.frozen.calc) : HCP_CALC, fsRes: (x as any).fsRes?.[String(round)] || null }; // TOUR7 (WHS8: foursomes resolutions)
+    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}), calc: eventCalc(t.frozen as any), fsRes: (x as any).fsRes?.[String(round)] || null }; // TOUR7 (WHS8: foursomes resolutions)
   };
   return computeBracket({ seeds: x.bracket.seeds, decisions: x.decisions || {}, rule: t.cfg.match, ctx });
 }
@@ -309,7 +309,7 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
         const A = sidePids(t, cur.a), B = sidePids(t, cur.b); const ch: Record<string, number> = {};
         for (const p of [...A, ...B]) ch[p] = courseHcpOf(t, cur.round, p);
         const rr = t.rounds[cur.round - 1];
-        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: wireCalc(calcOf(t.frozen?.calc)), calcV: calcOf(t.frozen?.calc), // TOUR7 (WHS8: wire-compatible calc + exact version)
+        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: wireCalc(eventCalc(t.frozen as any)), calcV: eventCalc(t.frozen as any), // TOUR7 (WHS8: wire-compatible calc + exact version)
           ...(t.cfg.match?.kind === "foursomes" ? { fsRes: Object.fromEntries([A, B].map((ps) => [pairKey(ps), (x as any).fsRes?.[String(cur.round)]?.[pairKey(ps)]]).filter(([, v]) => v)), conflicts: (cur.conflicts || []).filter((k) => (k.side === "A" ? cur.a : cur.b) === me).map((k) => ({ hole: k.hole, cards: Object.entries(k.cards).map(([pid, v]) => ({ pid, name: name(pid), v })) })) } : {}), // WHS8 — the pair sees its own conflicts
           decided: cur.winner ? { won: cur.winner === me, label: cur.label } : null, concede: cur.decision?.self ? { pid: cur.decision.self.pid, undoUntil: cur.decision.self.undoUntil } : null };
       }

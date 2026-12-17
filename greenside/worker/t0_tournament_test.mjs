@@ -155,7 +155,7 @@ ok(v.me.checkedIn === true && v.me.group && v.me.teeTime, "golfer sees their gro
 r = await J(await admin(MGR, { action: "start" }));
 ok(r.ok && r.status === "in_progress", "tournament started");
 v = await view(MGR);
-ok(v.frozen && v.frozen.method === "whs" && v.frozen.course.teeName === "Blue" && v.frozen.allowance === 100, "rules + played-course metadata frozen at start (WHS, tee)");
+ok(v.frozen && v.frozen.method === "whs" && v.frozen.course.teeName === "Blue" && v.frozen.allowance === 95 /* WHS8: a new organized net event defaults to 95% (was 100) */, "rules + played-course metadata frozen at start (WHS, tee, 95% default)");
 const p1row = v.roster.find((e) => e.pid === P1pid);
 ok(p1row.courseHcp === Math.round(10.2 * 131 / 113 + (72.3 - 72)) && p1row.playingHcp === p1row.courseHcp, "course handicap from index x slope/113 + (rating - par)");
 ok((await J(await admin(MGR, { action: "config", patch: { allowance: 85 } }))).error === "rules-frozen", "integrity settings locked once started");

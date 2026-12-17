@@ -19,7 +19,7 @@ import { pairTeams, pairName, aggregateTeamRounds, teamRoundGroups, initialsOf, 
 import { matchOf, type MatchDecision } from "../src/lib/tourMatch.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
 import { bracketOf, courseHcpOf, roundCourse } from "./tourMatch.ts";
-import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // WHS8
+import { eventCalc } from "../src/lib/whs.ts"; // WHS8
 import { teamBallHole, pairKey } from "../src/lib/teamBall.ts"; // WHS8
 
 const H = { "cache-control": "no-store" } as const;
@@ -223,7 +223,7 @@ function roundTeamRows(t: Tour, n: number, scores: Record<string, Record<string,
   const holes = boardHoles(roundCourse(t, n)).slice(0, r?.count || undefined);
   const ch: Record<string, number> = {}; for (const tm of teams) for (const p of tm.pids) ch[p] = courseHcpOf(t, n, p);
   const out = (p: string) => !t.entries[p] || t.entries[p].status !== "active";
-  return computeTeamBoard({ holes, teams, rule: t.cfg.team!, scores, courseHcp: ch, competition, out, calc: t.frozen ? calcOf((t.frozen as any).calc) : HCP_CALC }); // WHS8: versioned team rounding
+  return computeTeamBoard({ holes, teams, rule: t.cfg.team!, scores, courseHcp: ch, competition, out, calc: eventCalc(t.frozen as any) }); // WHS8: versioned team rounding
 }
 const counted = (s: string) => s !== "cancelled" && s !== "scheduled";
 // The team boards of the event: one per competition; single-round events are that round's board.

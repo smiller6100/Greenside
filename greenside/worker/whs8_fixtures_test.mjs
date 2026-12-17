@@ -257,5 +257,14 @@ const holesWithSI = (n) => NUMS.filter((h) => SI[h - 1] <= n);
   ok(st.phase === "final" && st.outcome === "A" && st.score === "4&2", `F12 shortened 12-hole match: 4 strokes on the 4 hardest holes played (${st.score})`);
 }
 
+// ---------------------------------------------------------------- F13 version stamp and rollback readability
+{
+  ok(W.CALC_STAMP.calc === "whs-2024.1" && W.CALC_STAMP.calcRev === 2, "F13 new events store calc whs-2024.1 + calcRev 2");
+  ok(W.eventCalc(W.CALC_STAMP) === W.HCP_CALC && W.eventCalc({ calc: "whs-2024.1" }) === W.HCP_CALC_1 && W.eventCalc({}) === W.HCP_LEGACY && W.eventCalc(null) === W.HCP_CALC, "F13 eventCalc: rev 2 -> whs-2024.2, TOUR7 -> whs-2024.1, none -> legacy, not locked -> current");
+  // the Package 7 build's reader, verbatim: calcOf = (v) => (v === "whs-2024.1" ? "whs-2024.1" : "legacy")
+  const p7calcOf = (v) => (v === "whs-2024.1" ? "whs-2024.1" : "legacy");
+  ok(p7calcOf(W.CALC_STAMP.calc) === "whs-2024.1", "F13 rollback: a pre-WHS8 build still reads these events as the unrounded sequence (PH and matches unchanged)");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

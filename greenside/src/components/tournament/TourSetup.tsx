@@ -106,7 +106,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
             <Seg label="Match format" value={c.match.kind === "fourball" || c.match.kind === "foursomes" ? c.match.kind : "singles"} onChange={(k) => !locked && set({ match: { ...c.match!, kind: k, allowance: recommendedMatchAllowance(k) } })} options={[{ id: "singles", label: "Singles" }, { id: "fourball", label: "Better ball" }, { id: "foursomes", label: "Foursomes", hint: "alternate shot" }]} /> {/* TOUR7: foursomes */}
             <Seg label="Match handicaps" value={c.match.method === "gross" ? "gross" : "net"} onChange={(m) => !locked && set({ match: { ...c.match!, method: m === "gross" ? "gross" : "low" } })} options={[{ id: "net", label: "Net", hint: c.match.kind === "foursomes" ? `${c.match.allowance}% of combined` : `${c.match.allowance}% of the difference` }, { id: "gross", label: "Gross" }]} />
             <select aria-label="Seeding" disabled={locked} value={c.match.seeding} onChange={(e) => set({ match: { ...c.match!, seeding: e.target.value as SeedMode } })}>{(Object.keys(SEED_LABEL) as SeedMode[]).map((m) => <option key={m} value={m}>{SEED_LABEL[m]}</option>)}</select>
-            <small className="tn-help">{c.match.kind === "fourball" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: each pair's better net score wins the hole. You form the pairs before seeding.` : c.match.kind === "foursomes" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: partners play one ball by alternate shots; either partner records the pair's score. Strokes: ${c.match.allowance}% of each pair's combined course handicap, the difference to the higher pair. You form the pairs before seeding.` : `Singles knockout, up to ${MAX_BRACKET} golfers.`} Each bracket round is a tournament round; byes go to the top seeds. Matches are decided hole by hole from the golfers' cards; a halved match goes to extra holes. {c.match.allowance === recommendedMatchAllowance(c.match.kind) ? `${c.match.allowance}% is the WHS recommendation.` : `WHS recommends ${recommendedMatchAllowance(c.match.kind)}%.`}</small>
+            <small className="tn-help">{c.match.kind === "fourball" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: each pair's better net score wins the hole. You form the pairs before seeding.` : c.match.kind === "foursomes" ? `Pairs knockout, up to ${MAX_BRACKET} pairs: partners play one ball by alternate shots; either partner records the pair's score. Strokes: ${c.match.allowance}% of each pair's combined course handicap, the difference to the higher pair. You form the pairs before seeding.` : `Singles knockout, up to ${MAX_BRACKET} golfers.`} Each bracket round is a tournament round; byes go to the top seeds. Matches are decided hole by hole from the golfers' cards; a halved match goes to extra holes.</small>{/* WHS8: the WHS / custom wording moved to the allowance label below */}
             {c.match.method !== "gross" && <AllowanceTag whs pct={[c.match.allowance]} rec={[recommendedMatchAllowance(c.match.kind)]} locked={locked} />}
           </div>
         ) : c.team ? (
@@ -120,7 +120,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
               ))}
               {c.team.allowance.join() !== recommendedAllowance(c.team.kind, c.team.size).join() && <button type="button" className="tn-link" onClick={() => set({ team: { ...c.team!, allowance: recommendedAllowance(c.team!.kind, c.team!.size) } })}>Use recommended</button>}
             </div>
-            <small className="tn-help">{TEAM_RULE_TEXT[c.team.kind]} Teams are formed from the pairings ({c.team.size} per team). {c.team.kind === "aggregate" && c.team.size === 2 ? "Two-person aggregate is not a WHS Appendix C format: 95% is a GS2 default the committee may change." : "Recommended allowances follow WHS Appendix C."}</small>
+            <small className="tn-help">{TEAM_RULE_TEXT[c.team.kind]} Teams are formed from the pairings ({c.team.size} per team). {c.team.kind === "aggregate" && c.team.size === 2 ? "95% is a GS2 default the committee may change." : ""}</small>{/* WHS8: WHS / custom wording in the label below */}
             <AllowanceTag whs={!(c.team.kind === "aggregate" && c.team.size === 2)} pct={c.team.allowance} rec={recommendedAllowance(c.team.kind, c.team.size)} locked={locked} />
           </div>
         ) : null}
@@ -130,7 +130,7 @@ export default function TourSetup({ initial, locked, submitLabel, draftLabel, on
           {/* WHS8 — individual net stroke play: 95% (WHS Appendix C) is the default for new organized events */}
           {!c.match && !c.team && c.format !== "gross" && <>
             <AllowanceTag whs pct={[c.allowance]} rec={[ORGANIZED_STROKE_DEFAULT]} locked={locked} />
-            <small className="tn-help whs8-why">95% is the WHS allowance for an organized net stroke-play event; everyday rounds and casual games stay at 100%. Change it in More options before play starts.</small>
+            <small className="tn-help whs8-why">The WHS allowance for organized net stroke play; everyday rounds stay at 100%.</small>
           </>}
         </div>
       </div>

@@ -42,6 +42,17 @@ export const calcOf = (v: any): HcpCalc => (v === HCP_CALC ? HCP_CALC : v === HC
 export const isUnrounded = (v: any): boolean => v === HCP_CALC || v === HCP_CALC_1;
 // WHS8 — team strokes rounded once, foursomes conflicts held (whs-2024.2 and later).
 export const isTeamExact = (v: any): boolean => v === HCP_CALC;
+// WHS8 — how the version is STORED on a locked event (frozen): calc stays "whs-2024.1" (the value every build since
+// TOUR7 reads as the unrounded sequence) and `calcRev: 2` marks the whs-2024.2 refinements. A rollback to a build
+// before WHS8 therefore still computes these events' Playing Handicaps and matches correctly (it only loses the
+// team-rounding and foursomes-conflict refinements); storing "whs-2024.2" in calc would make that build fall back to
+// the legacy arithmetic for them.
+export const CALC_STAMP = { calc: HCP_CALC_1, calcRev: 2 } as const;
+export function eventCalc(fr: { calc?: any; calcRev?: any } | null | undefined): HcpCalc {
+  if (!fr) return HCP_CALC;                          // not locked yet: the current version
+  if (fr.calc === HCP_CALC || (fr.calc === HCP_CALC_1 && Number(fr.calcRev) >= 2)) return HCP_CALC;
+  return calcOf(fr.calc);
+}
 // WHS8 — what the event view sends as `calc` for match play: SPAs released before WHS8 compare it with
 // "whs-2024.1" to choose the unrounded sequence, so they keep reading every unrounded event correctly. The exact
 // version travels as `calcV`.
