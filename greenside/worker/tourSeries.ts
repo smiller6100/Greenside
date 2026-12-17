@@ -45,5 +45,9 @@ export async function seriesStandingsFor(env: Env, code: string, orgId: string, 
   // WS-T5 — flight standings: per flight name, each event's positions INSIDE that flight
   const fnames = Array.from(new Set(events.flatMap((e) => e.rows.map((r: any) => r.flight).filter((f: any) => f))));
   const flights = fnames.map((f) => ({ name: f as string, rows: seriesStandings(events.map((e) => ({ ...e, rows: e.rows.filter((r: any) => r.flight === f).map((r: any) => ({ key: r.key, name: r.name, pos: r.fpos ?? null })) }))) }));
+  // T6 — whether each golfer's name may be shown to non-staff: their most recent event in the series decides
+  const show = new Map<string, boolean>(); for (const e of events) for (const r of e.rows as any[]) show.set(r.key, !!r.show);
+  for (const r of rows as any[]) r.show = !!show.get(r.key);
+  for (const f of flights) for (const r of f.rows as any[]) r.show = !!show.get(r.key);
   return { ok: true, series: me.series, events: events.map((e) => ({ code: e.code, name: e.name, at: e.at, field: e.rows.length })), upcoming: pending, rows, flights };
 }

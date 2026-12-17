@@ -142,7 +142,7 @@ function buildBoard(rounds: any[], holePos: Record<number, { tee: number[]; gree
 
 export default function CourseMgmt() {
   const acct = getAccount();
-  const [section, setSection] = useState<Section>("overview");
+  const [section, setSection] = useState<Section>(() => { try { if (sessionStorage.getItem("gs:cm:return") === "outings") { sessionStorage.removeItem("gs:cm:return"); return "outings"; } } catch { /* */ } return "overview"; }); // T6 — back from a tournament lands on Outings
   const [drawer, setDrawer] = useState(false);
   // At >=720px the nav is a persistent sidebar; below, it's the shared NavDrawer overlay. Reacting to this
   // live also handles responsive transitions while the drawer is open (rotate/resize swaps the presentation).

@@ -21,6 +21,7 @@ import { BoardSwitch, GroupCard, PastEventStart } from "../components/tournament
 import Bracket, { MyMatch } from "../components/tournament/Bracket";
 import TeamBoard from "../components/tournament/TeamBoard";
 import { tourConsent, linkSeriesPass } from "../lib/tournamentApi";
+import { goTourBack, tourBackTarget } from "../components/tournament/OrgTournaments"; // T6 — Back returns to Course management when opened from there
 
 function route(): { kind: "hub" } | { kind: "new"; orgId: string } | { kind: "event"; code: string } {
   const h = location.hash;
@@ -40,7 +41,7 @@ export default function Tournament() {
 }
 
 function Head({ title, back, right }: { title: string; back: () => void; right?: React.ReactNode }) {
-  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label="Back"><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
+  return <header className="dash-head tn-head"><button className="backbtn" onClick={back} aria-label={back === goTourBack ? `Back to ${tourBackTarget().label}` : "Back"}><ChevronLeft size={20} /></button><h2>{title}</h2>{right || <span />}</header>;
 }
 
 // ---------------------------------------------------------------- hub
@@ -50,6 +51,7 @@ function Hub() {
   const [mine, setMine] = useState<KnownTour[]>(knownTournaments);
   const [orgs, setOrgs] = useState<{ orgId: string; name: string; role: string; events: { code: string; name: string; startsAt?: number; status?: string }[] }[]>([]);
   const signedIn = !!getAccount();
+  useEffect(() => { try { sessionStorage.removeItem("gs:tour:from"); } catch { /* */ } }, []); // T6 — opened from the hub: Back goes to the hub
   useEffect(() => {
     let live = true;
     (async () => {
@@ -117,10 +119,10 @@ function TourLink({ code, name, startsAt, status }: { code: string; name: string
 function NewScreen({ orgId }: { orgId: string }) {
   return (
     <>
-      <Head title="New tournament" back={() => { location.hash = "#/tournaments"; }} />
+      <Head title="New tournament" back={goTourBack} />
       <div className="panel">
         <p className="tn-lede">Name it, pick the date and the course — the rest has sensible defaults. Start from a format or one of your past events to reuse its setup.</p>
-        <TourSetup templates extraStart={<PastEventStart orgId={orgId} />} submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={() => { location.hash = "#/tournaments"; }}
+        <TourSetup templates extraStart={<PastEventStart orgId={orgId} />} submitLabel="Publish and open registration" draftLabel="Save draft" onCancel={goTourBack}
           onSubmit={async (cfg: TourConfig, publish: boolean) => {
             const r = await createTournament(orgId, cfg);
             if (!r.ok || !r.code) return errText(r.error);
@@ -162,7 +164,7 @@ function EventScreen({ code }: { code: string }) {
   const cur = tab || defaultTab;
   const myPid = v?.me?.pid || null;
 
-  if (!v) return (<><Head title="Tournament" back={() => { location.hash = "#/tournaments"; }} /><div className="panel">{err ? <p className="tn-empty center"><AlertTriangle size={22} /><br />{err}</p> : <p className="tn-empty center">Loading…</p>}</div></>);
+  if (!v) return (<><Head title="Tournament" back={goTourBack} /><div className="panel">{err ? <p className="tn-empty center"><AlertTriangle size={22} /><br />{err}</p> : <p className="tn-empty center">Loading…</p>}</div></>);
   const course = v.frozen?.course || v.cfg.course;
   const fmt = v.frozen?.format || v.cfg.format;
   const allowance = v.frozen?.allowance ?? v.cfg.allowance;
@@ -172,7 +174,7 @@ function EventScreen({ code }: { code: string }) {
   const staffAct = async (body: Record<string, unknown>): Promise<string | null> => { const r = await tourAdmin(v.orgId || "", v.code, body); if (!r.ok) return errText(r.error); await load(); return null; };
   return (
     <>
-      <Head title="Tournament" back={() => { location.hash = "#/tournaments"; }} />
+      <Head title="Tournament" back={goTourBack} />
       <div className="panel tn-event">
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader
@@ -354,7 +356,7 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
           </>}
         </div>
       )}
-      {v.match && <MyMatch v={v} />}
+      {v.match && <MyMatch v={v} reload={reload} />}
       {v.team?.mine && <p className="tn-muted">Team: <b>{v.team.teams.find((x) => x.id === v.team!.mine)?.name || v.team.mine}</b></p>}
       {partners.length > 0 && !isOfficial(v.status) && <p className="tn-muted">Playing with {partners.map((p) => p.name).join(", ")}</p>}
       {canPlay && <button className="tn-btn primary block big" disabled={busy} onClick={() => run(() => playTournament(v.code))}>{thru > 0 ? <><RotateCcw size={18} /> {done ? "Open my scorecard" : `Resume round · thru ${thru}`}</> : <><Play size={18} /> Start round</>}</button>}
@@ -365,7 +367,7 @@ function MyEntry({ v, reload }: { v: TourView; reload: () => Promise<void> }) {
       {between && !missedCut && me.status === "active" && <p className="tn-muted small">Round {v.cur + 1} tee times are published when the committee starts the round{v.rounds[v.cur]?.startsAt ? ` (${fmtWhen(v.rounds[v.cur].startsAt)})` : ""}.</p>}
       {v.cfg.checkin !== "off" && !missedCut && !me.checkedIn && !me.wait && me.status === "active" && startOfDay && (isPreStart(v.status) || isLive(v.status)) && <button className="tn-btn ghost block" disabled={busy} onClick={() => run(() => tourSelf(v.code, "checkin"))}><UserCheck size={16} /> Check in</button>}
       {v.share?.names === "consent" && me.status === "active" && !me.wait && (
-        <label className="t5-consent"><input type="checkbox" checked={!!me.showName} disabled={busy} onChange={(e) => run(() => tourConsent(v.code, e.target.checked))} /><span>Show my name on the public leaderboard and clubhouse screen <small>Otherwise only your initials appear there.</small></span></label>
+        <label className="t5-consent"><input type="checkbox" checked={!!me.showName} disabled={busy} onChange={(e) => run(() => tourConsent(v.code, e.target.checked))} /><span>Show my full name to everyone following the event <small>Otherwise others see your initials — on this page, the spectator board and the clubhouse screen. The golfers you play with always see your name.</small></span></label>
       )}
       {msg && <p className="tn-err" role="alert">{msg}</p>}
       {(isPreStart(v.status) || isLive(v.status)) && me.status === "active" && <button className="tn-link subtle" onClick={() => setConfirmWd(true)}>Withdraw</button>}

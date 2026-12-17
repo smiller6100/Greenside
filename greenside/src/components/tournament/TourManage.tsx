@@ -27,6 +27,7 @@ const ACTION_LABEL: Record<string, string> = {
   // WS-T5
   swapped: "Golfers swapped", "group-locked": "Group locked", "group-unlocked": "Group unlocked", "bracket-seeded": "Bracket seeded",
   "match-decided": "Match result recorded", "match-decision-cleared": "Match result cleared", "match-round-complete": "Bracket round complete",
+  /* T6 */ "pairs-formed": "Pairs formed", "golfer-conceded": "Golfer conceded", "concession-withdrawn": "Concession withdrawn", "concession-overridden": "Golfer's concession overridden", "golfer-concessions": "Golfer concessions", "team-round-official": "Team round official",
   "share-settings": "Sharing changed", "spectator-link-created": "Spectator link created", "spectator-link-rotated": "Spectator link replaced",
   "spectator-link-revoked": "Spectator link turned off", "name-consent": "Name consent", "series-pass-linked": "Series pass linked",
 };
@@ -111,7 +112,8 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     if (!mt) return step0;
     const B = (label: string, icon: JSX.Element, onClick: () => void, cls = "primary", key?: string) => <button key={label} className={"tn-btn " + cls} disabled={!can || !!busy} onClick={onClick}>{icon}{busy === key ? "Working…" : label}</button>;
     if (v.status === "registration" || v.status === "published") {
-      const body = !mt.seeded ? "Seed the bracket when the field is set — seeding pairs the first round, gives byes to the top seeds and sets the tee times." : mt.stale ? "The field changed since seeding. Seed the bracket again before starting." : "The bracket is seeded. Start at the first tee — this locks the rules and handicaps.";
+      const needPairs = mt.rule.kind === "fourball" && !Object.keys(mt.pairs || {}).length; // T6
+      const body = needPairs ? "Form the pairs when the field is set, then seed the pairs — seeding sets the first-round matches, byes and tee times." : !mt.seeded ? "Seed the bracket when the field is set — seeding pairs the first round, gives byes to the top seeds and sets the tee times." : mt.stale ? "The field changed since seeding. Seed the bracket again before starting." : "The bracket is seeded. Start at the first tee — this locks the rules and handicaps.";
       return { ...step0, body, acts: [B("Start match play", <Play size={16} />, () => act({ action: "start" }), mt.seeded && !mt.stale ? "primary" : "ghost", "start"), ...step0.acts.slice(1)] };
     }
     if ((v.status === "in_progress" || v.status === "resumed" || v.status === "suspended") && cr && (cr.status === "live" || cr.status === "suspended")) {
@@ -195,6 +197,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
 
       {/* WS-T5 — match play seeding; manual pairing board; sharing + privacy */}
       {mt && pre && can && <BracketSetup v={v} act={act} busy={busy} />}
+      {mt && can && !official && v.status !== "cancelled" && <label className="t5-consent t6-selfc"><input type="checkbox" checked={mt.rule.selfConcede !== false} disabled={!!busy} onChange={(e) => act({ action: "selfConcede", on: e.target.checked }, "selfConcede")} /><span>Golfers can concede their own match from their phone <small>Recorded in the history; they can withdraw it for 10 minutes. You can override any result from the bracket.</small></span></label>}{/* T6 */}
       {!mt && can && !official && v.status !== "cancelled" && v.groups.length > 0 && <PairingBoard v={v} act={act} busy={busy} startText={(l) => { const m = String(l).match(/^(\d+)([A-D])?$/); return m ? `Hole ${m[1]}${m[2] ? ` (${m[2]})` : ""}` : ""; }} />}
       {v.canManage && <ShareCard v={v} reload={reload} />}
 
@@ -274,6 +277,12 @@ function auditDetail(a: { action: string; detail: any }): string {
     case "bracket-seeded": return `${d.field} golfers · ${d.rounds} rounds${d.byes ? ` · ${d.byes} byes` : ""} · ${d.mode}${d.seed ? ` (seed ${d.seed})` : ""}`;
     case "match-decided": return `${d.winner} beat ${d.loser} — ${HOW_LABEL[d.how] || d.how}${d.holes ? ` at the ${ord(d.holes)}` : ""}${d.reason ? ` — ${d.reason}` : ""}`;
     case "match-decision-cleared": return `${d.winner} (${HOW_LABEL[d.how] || d.how}) — ${d.reason || ""}`;
+    case "pairs-formed": return `${(d.pairs || []).length} pairs · ${d.mode}${d.seed ? ` (seed ${d.seed})` : ""}`; // T6
+    case "golfer-conceded": return `${d.conceded} conceded to ${d.winner}${d.thru ? ` after ${d.thru} holes` : ""}`;
+    case "concession-withdrawn": return `${d.name} withdrew the concession`;
+    case "concession-overridden": return `${d.conceded} — ${d.action === "clearDecision" ? "result cleared" : "result changed"} by the committee`;
+    case "golfer-concessions": return d.on ? "On" : "Off — the committee records concessions";
+    case "team-round-official": return `Round ${d.round} · ${d.teams} teams`;
     case "match-round-complete": return `${d.name || `Round ${d.round}`} · through: ${(d.through || []).join(", ")}`;
     case "share-settings": return `Names: ${d.names === "full" ? "full" : d.names === "initials" ? "initials" : "with consent"} · display ${d.display ? "on" : "off"}`;
     case "name-consent": return d.on ? "Name shown" : "Name hidden";

@@ -39,6 +39,7 @@ import {
 import { adminT3, viewT3, holesByFor, countedNumsFor, startHoleOf, groupStart, retime, applyRoundStarts, cutResult, seriesRowsOf } from "./tourPairings.ts";
 import { eligibilityProblem } from "../src/lib/tourFormats.ts";
 import { matchRoundGroups } from "./tourMatch.ts"; // WS-T5
+import { teamRoundSnap, teamOfficial } from "./tourT6.ts"; // T6 — multi-round team events
 import { handleTourX } from "./tourShare.ts";     // WS-T5
 
 export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
@@ -604,6 +605,7 @@ export class TourEngine {
       const scores = await this.allScores(t, state);
       t.official = { version, at: Date.now(), by: actor, reason, boards: [], agg: this.aggBoards(t, scores, await this.groupMap(t, state), true), rule };
     } else t.official = { version, at: Date.now(), by: actor, reason, boards: boardsOf(t, state, true), agg: null, rule };
+    { const tm = await teamOfficial(this, t, state); if (tm) (t.official as any).teams = tm; } // T6 — official team standings
     t.officialLog.push({ version, at: t.official.at, by: actor, kind, reason: reason || null });
   }
 
@@ -1479,6 +1481,7 @@ async function adminAction(gr: GR, eng: TourEngine, t: Tour, b: any, action: str
       for (const e of Object.values(t.entries)) { if (!isEligible(e)) continue; const ok = res.made.has(e.pid); e.cut = { after: r.n, made: ok }; if (ok) made++; else missed++; }
       eng.audit(actor, "cut", { round: r.n, rule: cutText(cut), line: res.line, made, missed, ...(cut.perFlight ? { lines: res.lines } : {}) });
     }
+    await teamRoundSnap(eng, t, r.n, actor); // T6 — official team result of the round; teams fixed from here
     return done({ round: r.n });
   }
 

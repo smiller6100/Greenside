@@ -9,7 +9,7 @@ import { Coins, Medal, Trophy, ClipboardList, Repeat } from "lucide-react";
 import Scorecard from "../Scorecard";
 import { strokesOn } from "../../lib/golf";
 import { fmtHcp, isLive, isOfficial } from "../../lib/tournament";
-import { getSeries, duplicateTournament, rememberTournament, errText, fmtWhen, getTournament, type TourView, type SeriesView } from "../../lib/tournamentApi";
+import { getSeries, duplicateTournament, rememberTournament, errText, fmtWhen, getTournament, roundHeaders, type TourView, type SeriesView } from "../../lib/tournamentApi";
 import { Seg, TnSheet } from "./TourPrimitives";
 
 type BoardKind = "stroke" | "skins" | "series";
@@ -91,7 +91,7 @@ export function GroupCard({ v, group, myPid }: { v: TourView; group: { group: st
   const [st, setSt] = useState<any>(null);
   const r = v.rounds?.[v.cur - 1];
   const code = r?.code || v.code;
-  useEffect(() => { let live = true; fetch(`/api/round/${code}`, { cache: "no-store" }).then((x) => x.json()).then((d) => { if (live) setSt(d); }).catch(() => {}); return () => { live = false; }; }, [code, v.rev]);
+  useEffect(() => { let live = true; fetch(`/api/round/${code}`, { cache: "no-store", headers: roundHeaders(v.code) /* T6 — names by the organizer's setting */ }).then((x) => x.json()).then((d) => { if (live) setSt(d); }).catch(() => {}); return () => { live = false; }; }, [code, v.rev]);
   const course = (v.multi && r && r.n > 1 ? null : (v.frozen?.course || v.cfg.course));
   const holeNums: number[] = course?.holeNums || (st?.course || []).map((h: any) => h.num);
   const pars = course?.pars || (st?.course || []).map((h: any) => h.par);

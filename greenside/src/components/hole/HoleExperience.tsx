@@ -152,6 +152,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
               nav={navProp}
               track={a.track}
               players={a.players}
+              totalsHead={a.totalsHead}
               pops={a.pops}
               selectableScoreTarget={a.selectableScoreTarget}
               bag={myBag} clubRecOn={recOn}

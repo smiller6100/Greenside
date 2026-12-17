@@ -25,7 +25,7 @@ export const TEAM_RULE_TEXT: Record<TeamKind, string> = {
 export interface TeamRule { kind: TeamKind; size: 2 | 4; allowance: number[] }
 export function recommendedAllowance(kind: TeamKind, size: 2 | 4): number[] {
   if (kind === "fourball") return [85];
-  if (kind === "aggregate") return [95];
+  if (kind === "aggregate") return [size === 4 ? 100 : 95]; // T6 — WHS team play "all 4 balls of 4": 100%; two-person aggregate: individual stroke play 95%
   return size === 4 ? [25, 20, 15, 10] : [35, 15];
 }
 export function cleanTeam(raw: any): TeamRule | null {

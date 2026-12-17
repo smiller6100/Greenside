@@ -18,6 +18,7 @@ import { thruLabel } from "../src/lib/tourFormats.ts";
 import { isOfficial } from "../src/lib/tournament.ts";
 import { fmtToPar } from "../src/lib/golf.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
+import { redactView, handleT6X } from "./tourT6.ts"; // T6 — event-page privacy, golfer concessions
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -64,10 +65,11 @@ export async function adminShare(_gr: any, eng: TourEngine, t: Tour, b: any, act
   return null;
 }
 
-export function viewShare(t: Tour, view: any, o: { staff: boolean }) {
+export function viewShare(t: Tour, view: any, o: { staff: boolean; groupOf?: Record<string, string | null> }) {
   const sh = shareOf(t);
   view.share = o.staff ? { names: sh.names, display: sh.display, spectator: !!sh.spec, spectatorAt: sh.spec?.at || null } : { names: sh.names };
   if (view.me) { const e = t.entries[view.me.pid]; view.me.showName = !!(e as any)?.showName; view.me.seriesLinked = !!(e as any)?.seriesKey || e?.kind === "account"; }
+  redactView(t, view, { staff: o.staff, groupOf: o.groupOf || {} }); // T6 — the name setting applies to the event page too
 }
 
 // ---------------------------------------------------------------- the minimal public payload
@@ -77,7 +79,7 @@ export async function publicPayload(eng: TourEngine, t: Tour, mode: NamesMode): 
   const cur = v.rounds?.[v.cur - 1];
   const out: any = { ok: true, name: t.cfg.name, status: t.status, official: isOfficial(t.status), updated: Date.now(),
     round: { n: v.cur, of: v.rounds?.length || 1, status: cur?.status || null }, course: (t.frozen?.course || t.cfg.course)?.name || "",
-    format: t.cfg.match ? "match" : t.cfg.team ? "team" : "stroke" };
+    format: t.cfg.match ? "match" : t.cfg.team ? "team" : "stroke", series: t.cfg.series || null /* T6 */ };
   if (t.cfg.match) {
     const b = v.match?.bracket;
     out.bracket = b ? { names: b.names, champion: nm(b.champion), matches: b.matches.map((rs: any[]) => rs.map((c) => ({ a: nm(c.a), b: nm(c.b), winner: c.winner ? (c.winner === c.a ? "a" : "b") : null, leader: c.leader ? (c.leader === c.a ? "a" : "b") : null, bye: c.bye, label: c.label }))) } : null;
@@ -98,6 +100,7 @@ export async function publicPayload(eng: TourEngine, t: Tour, mode: NamesMode): 
 // ---------------------------------------------------------------- DO-side segments (tournament.ts handleTour "x/…")
 export async function handleTourX(gr: any, eng: TourEngine, seg: string, b: any, h: { locked: (fn: () => Promise<Response>) => Promise<Response>; finish: (t: Tour, extra?: any) => Promise<Response>; resolveMe: (t: Tour) => Promise<TourEntry | null> }): Promise<Response> {
   void gr;
+  { const t6 = await handleT6X(eng, seg, b, h); if (t6) return t6; } // T6 — x/concede, x/round-names
   if (seg === "spectate") {
     const t = await eng.load(); if (!t) return J({ ok: false, error: "not-found" }, 404);
     const sh = shareOf(t);

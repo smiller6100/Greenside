@@ -211,7 +211,10 @@ for (const i of [0, 1]) {
   c.close();
 }
 ok((await adm2({ action: "finalize" })).ok, "Member Day II finalized (Ben wins)");
-const ser = await J(await get(`/api/tournament/${CODE2}/series`, G[0]));
+// T6: series names follow each golfer's name setting for non-staff (initials by default), so the standings
+// arithmetic is read as the organizer; the golfer's own view keeps their own name and masks the others.
+const ser = await J(await get(`/api/tournament/${CODE2}/series`, MGR));
+{ const own = await J(await get(`/api/tournament/${CODE2}/series`, G[0])); ok(own.rows.some((x) => x.name === "Ava Reed") && !own.rows.some((x) => x.name === "Ben Cole"), "golfer view of the series: own name in full, others by initials (T6 consent default)"); }
 ok(ser.ok && ser.series === "Summer OoM" && ser.events.length === 2, "series: both official events found");
 const ben = ser.rows.find((x) => x.name === "Ben Cole"), ava = ser.rows.find((x) => x.name === "Ava Reed");
 ok(ben && ava && ben.events === 2 && ava.events === 2 && ben.wins === 1 && Object.keys(ben.perEvent).length === 2 && ben.points === Object.values(ben.perEvent).reduce((x, y) => x + y, 0), "account golfers accumulate across events (net positions, points per event summed, wins counted)");

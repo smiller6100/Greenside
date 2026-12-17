@@ -10,19 +10,19 @@
 //   decideMatch / clearDecision  concessions, extra-hole results, committee rulings (audited, reasoned)
 //   completeRound / finalize  a bracket round closes when every match is decided (a match won 5&4 has no card
 //                             to finish); losers are out; the next round's pairings come from the bracket
-import { cleanConfig, playingHandicap, boardHoles, isPreStart, isOfficial, competitionsOf, type TourCourse } from "../src/lib/tournament.ts";
+import { cleanConfig, playingHandicap, isPreStart, isOfficial, type TourCourse } from "../src/lib/tournament.ts";
 import { planStarts } from "../src/lib/tourFormats.ts";
 import { computeBracket, openMatches, losersOf, matchGroups, matchOf, progressOf, seedOrder, MAX_BRACKET, type BracketState, type MatchDecision, type MatchCtx } from "../src/lib/tourMatch.ts";
-import { teamsFromGroups, computeTeamBoard, teamName, allowanceText, TEAM_LABEL, TEAM_RULE_TEXT } from "../src/lib/tourTeams.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
 import { adminShare, viewShare } from "./tourShare.ts";
+import { adminT6, sidesOf, sidePids, sideOfPid, sideName, teamRoundGroupsT6, teamViewT6 } from "./tourT6.ts"; // T6 — four-ball pairs, golfer concessions, teams over rounds
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
 const cleanReason = (v: any) => String(v || "").trim().slice(0, 200);
 const isEligible = (e: TourEntry) => !e.wait && e.status === "active" && !(e.cut && e.cut.made === false);
 const T = (t: Tour) => t as Tour & { locks?: string[]; seats?: Record<string, number>; bracket?: { seeds: string[]; mode: string; seed?: number; at: number; by: string } | null; decisions?: Record<string, MatchDecision>; bracketOfficial?: any };
-const roundCourse = (t: Tour, n: number): TourCourse | null => { const r = t.rounds[n - 1]; return r?.course || (n === 1 ? (t.frozen?.course || t.cfg.course) : null); };
+export const roundCourse = (t: Tour, n: number): TourCourse | null => { const r = t.rounds[n - 1]; return r?.course || (n === 1 ? (t.frozen?.course || t.cfg.course) : null); };
 
 // ---------------------------------------------------------------- shared helpers
 async function groupOfR1(eng: TourEngine): Promise<Record<string, string | null>> {
@@ -44,16 +44,23 @@ export function bracketOf(t: Tour, scores: Record<number, Record<string, Record<
   const ctx = (round: number): MatchCtx | null => {
     const r = t.rounds[round - 1]; if (!r || r.status === "scheduled") return null;
     const course = roundCourse(t, round);
-    const ch: Record<string, number> = {}; for (const pid of x.bracket!.seeds) ch[pid] = courseHcpOf(t, round, pid);
-    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch };
+    const sides = sidesOf(t); // T6 — four-ball: pair id -> golfers (null for singles)
+    const ch: Record<string, number> = {}; for (const s of x.bracket!.seeds) for (const pid of sidePids(t, s)) ch[pid] = courseHcpOf(t, round, pid);
+    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}) };
   };
   return computeBracket({ seeds: x.bracket.seeds, decisions: x.decisions || {}, rule: t.cfg.match, ctx });
 }
 // Hook for tournament.ts startRound: the next bracket round's pairings (one group per match), or null.
 export function matchRoundGroups(t: Tour, n: number, scores: Record<number, any>): Record<string, string> | null {
-  const b = bracketOf(t, scores); if (!b) return null;
-  const g = matchGroups(b, n);
+  const b = bracketOf(t, scores); if (!b) return teamRoundGroupsT6(t, n, scores); // T6 — team events keep teams together
+  const g = expandGroups(t, matchGroups(b, n));
   return Object.keys(g).length ? g : null;
+}
+// T6 — bracket groups are keyed by side; a four-ball side puts both golfers in the match's group.
+function expandGroups(t: Tour, g: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [side, grp] of Object.entries(g)) for (const pid of sidePids(t, side)) out[pid] = grp;
+  return out;
 }
 // Write a round-1 pairing (pid -> group) with tee times / starting holes under the start plan.
 async function writeR1Groups(eng: TourEngine, t: Tour, assign: Record<string, string>) {
@@ -101,6 +108,7 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
   const official = isOfficial(t.status);
   const r = t.rounds[t.cur - 1];
   const sh = await adminShare(gr, eng, t, b, action, finish); if (sh) return sh;
+  const t6 = await adminT6(gr, eng, t, b, action, finish); if (t6) return t6; // T6
 
   // ---- T3 manual pairing
   if (action === "lockGroup") {
@@ -161,27 +169,31 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
   if (action === "drawGroups") return J({ ok: false, error: "use-bracket" }, 409);
   if (action === "seedBracket") {
     if (!isPreStart(t.status)) return J({ ok: false, error: "already-started" }, 409);
-    const field = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
+    const golfers = Object.values(t.entries).filter((e) => !e.wait && e.status === "active");
+    // T6 — four-ball: the bracket's sides are the pairs (formed first with "pairTeams"); each pair seeds on the sum of its indexes
+    const sides = sidesOf(t);
+    if (sides && (!Object.keys(sides).length || JSON.stringify(Object.values(sides).flat().sort()) !== JSON.stringify(golfers.map((e) => e.pid).sort()))) return J({ ok: false, error: "pairs-required" }, 409);
+    const field = sides ? Object.entries(sides).map(([id, ps]) => ({ pid: id, createdAt: Math.min(...ps.map((p) => t.entries[p]?.createdAt || 0)), hcpIndex: ps.reduce<number>((a, p) => a + (t.entries[p]?.hcpIndex ?? 36), 0) })) : golfers.map((e) => ({ pid: e.pid, createdAt: e.createdAt, hcpIndex: e.hcpIndex }));
     if (field.length < 2) return J({ ok: false, error: "bracket-too-small" }, 409);
     if (field.length > MAX_BRACKET) return J({ ok: false, error: "bracket-too-large", max: MAX_BRACKET }, 409);
     const mode = (["handicap", "entry", "random", "manual"].includes(b.mode) ? b.mode : t.cfg.match.seeding) as any;
     const seed = Number.isInteger(Number(b.seed)) && Number(b.seed) > 0 ? Number(b.seed) : Math.floor(Math.random() * 2 ** 31) + 1;
     const manual: string[] = Array.isArray(b.seeds) ? b.seeds.map(String).slice(0, MAX_BRACKET) : [];
-    const seeds = seedOrder(field.map((e) => ({ pid: e.pid, createdAt: e.createdAt, hcpIndex: e.hcpIndex })), mode, seed, manual);
+    const seeds = seedOrder(field, mode, seed, manual);
     x.bracket = { seeds, mode, ...(mode === "random" ? { seed } : {}), at: Date.now(), by: actor };
     x.decisions = {};
     const rounds = Math.ceil(Math.log2(Math.max(2, seeds.length)));
     t.cfg = cleanConfig({ rounds, groupSize: 2, cut: null }, t.cfg);
     const br = bracketOf(t, {})!;
-    const n = await writeR1Groups(eng, t, matchGroups(br, 1));
+    const n = await writeR1Groups(eng, t, expandGroups(t, matchGroups(br, 1)));
     x.locks = [];
-    eng.audit(actor, "bracket-seeded", { field: seeds.length, mode, rounds, byes: br.matches[0].filter((m) => m.bye).length, groups: n, ...(mode === "random" ? { seed } : {}) });
+    eng.audit(actor, "bracket-seeded", { field: seeds.length, ...(sides ? { pairs: true } : {}), mode, rounds, byes: br.matches[0].filter((m) => m.bye).length, groups: n, ...(mode === "random" ? { seed } : {}) });
     return finish(t, { rounds, seeds: seeds.length });
   }
   if (action === "start") {
     const field = Object.values(t.entries).filter((e) => !e.wait && e.status === "active").map((e) => e.pid).sort();
     if (!x.bracket) return J({ ok: false, error: "bracket-required" }, 409);
-    if (JSON.stringify([...x.bracket.seeds].sort()) !== JSON.stringify(field)) return J({ ok: false, error: "bracket-stale" }, 409);
+    if (JSON.stringify(x.bracket.seeds.flatMap((s) => sidePids(t, s)).sort()) !== JSON.stringify(field)) return J({ ok: false, error: "bracket-stale" }, 409);
     return null;
   }
   if (action === "addPlayer" || action === "promote" || action === "substitute") {
@@ -197,7 +209,7 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
     const br = bracketOf(t, scores)!;
     const cell = (br.matches[round - 1] || []).find((c) => c.id === id);
     if (!cell || cell.bye || !cell.a || !cell.b) return J({ ok: false, error: "bad-match" }, 400);
-    const names = (p: string) => t.entries[p]?.name || "";
+    const names = (p: string) => sideName(t, p);
     if (action === "clearDecision") {
       if (!x.decisions?.[id]) return J({ ok: false, error: "no-decision" }, 409);
       if (!reason) return J({ ok: false, error: "reason-required" }, 400);
@@ -207,8 +219,8 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
     }
     const how = b.how === "extra-holes" || b.how === "committee" ? b.how : b.how === "concession" ? "concession" : null;
     if (!how) return J({ ok: false, error: "bad-decision" }, 400);
-    let winner = String(b.winner || ""), conceded: string | null = null, holes: number | null = null;
-    if (how === "concession") { conceded = String(b.pid || ""); if (conceded !== cell.a && conceded !== cell.b) return J({ ok: false, error: "bad-player" }, 400); winner = conceded === cell.a ? cell.b : cell.a; }
+    let winner = sideOfPid(t, String(b.winner || "")), conceded: string | null = null, holes: number | null = null;
+    if (how === "concession") { conceded = sideOfPid(t, String(b.pid || "")); if (conceded !== cell.a && conceded !== cell.b) return J({ ok: false, error: "bad-player" }, 400); winner = conceded === cell.a ? cell.b : cell.a; }
     if (winner !== cell.a && winner !== cell.b) return J({ ok: false, error: "bad-player" }, 400);
     if (cell.winner && !cell.decision && how !== "committee") return J({ ok: false, error: "already-decided", label: cell.label }, 409);
     if (how === "extra-holes") {
@@ -239,16 +251,16 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
     eng.pending.splice(0, eng.pending.length, ...eng.pending.filter((a) => a.action !== "no-card"));
     if (t.status === "suspended") { t.status = "in_progress"; t.suspended = null; }
     const losers = losersOf(br, r.n);
-    for (const pid of losers) { const e = t.entries[pid]; if (e) e.cut = { after: r.n, made: false }; }
-    const winners = (br.matches[r.n - 1] || []).filter((m) => m.winner).map((m) => t.entries[m.winner!]?.name);
+    for (const side of losers) for (const pid of sidePids(t, side)) { const e = t.entries[pid]; if (e) e.cut = { after: r.n, made: false }; }
+    const winners = (br.matches[r.n - 1] || []).filter((m) => m.winner).map((m) => sideName(t, m.winner!));
     if (action === "completeRound") {
-      eng.audit(actor, "match-round-complete", { round: r.n, name: br.names[r.n - 1], through: winners, out: losers.map((p) => t.entries[p]?.name) });
+      eng.audit(actor, "match-round-complete", { round: r.n, name: br.names[r.n - 1], through: winners, out: losers.map((p) => sideName(t, p)) });
       return finish(t, { round: r.n });
     }
     t.status = "finalized"; t.suspended = null;
     await eng.officialize(t, actor, "finalized");
     x.bracketOfficial = { at: Date.now(), champion: br.champion, runnerUp: losers[0] || null };
-    eng.audit(actor, "finalized", { version: t.official!.version, champion: t.entries[br.champion || ""]?.name || null, format: "match" });
+    eng.audit(actor, "finalized", { version: t.official!.version, champion: br.champion ? sideName(t, br.champion) : null, format: "match" });
     return finish(t, { version: t.official!.version });
   }
   if (action === "finalize" && b.shorten) return J({ ok: false, error: "not-for-match-play" }, 409);
@@ -269,37 +281,33 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
   if (t.cfg.match) {
     const br = bracketOf(t, o.scores);
     const names: Record<string, string> = {};
-    for (const p of x.bracket?.seeds || []) names[p] = name(p);
+    for (const p of x.bracket?.seeds || []) names[p] = sideName(t, p);
     view.match = { rule: t.cfg.match, seeded: !!br, mode: x.bracket?.mode || null, seeds: x.bracket?.seeds || [], names,
-      stale: !!x.bracket && isPreStart(t.status) && JSON.stringify([...x.bracket.seeds].sort()) !== JSON.stringify(Object.values(t.entries).filter((e) => !e.wait && e.status === "active").map((e) => e.pid).sort()),
-      bracket: br ? { rounds: br.rounds, names: br.names, champion: br.champion, matches: br.matches.map((rs) => rs.map((c) => ({ id: c.id, round: c.round, slot: c.slot, a: c.a, b: c.b, winner: c.winner, bye: c.bye, label: c.label, needs: c.needs, holesPlayed: c.holesPlayed, decision: c.decision ? { how: c.decision.how, holes: c.decision.holes ?? null, reason: c.decision.reason ?? null, conceded: c.decision.conceded ?? null } : null,
+      stale: !!x.bracket && isPreStart(t.status) && JSON.stringify(x.bracket.seeds.flatMap((sd) => sidePids(t, sd)).sort()) !== JSON.stringify(Object.values(t.entries).filter((e) => !e.wait && e.status === "active").map((e) => e.pid).sort()),
+      bracket: br ? { rounds: br.rounds, names: br.names, champion: br.champion, matches: br.matches.map((rs) => rs.map((c) => ({ id: c.id, round: c.round, slot: c.slot, a: c.a, b: c.b, winner: c.winner, bye: c.bye, label: c.label, needs: c.needs, holesPlayed: c.holesPlayed, decision: c.decision ? { how: c.decision.how, holes: c.decision.holes ?? null, reason: c.decision.reason ?? null, conceded: c.decision.conceded ?? null, byGolfer: !!c.decision.self } : null,
         leader: c.status && c.status.leader ? (c.status.leader === "A" ? c.a : c.b) : null, phase: c.status?.phase || null }))) } : null };
-    const me = view.me?.pid;
+    const me = view.me?.pid ? sideOfPid(t, view.me.pid) : null; // T6 — my SIDE (my pair in four-ball)
+    if (me && sidesOf(t)) view.match.mySide = me;
+    if (sidesOf(t)) { view.match.pairs = sidesOf(t); for (const [k, ps] of Object.entries(sidesOf(t)!)) if (!names[k]) names[k] = sideName(t, k); view.match.pairMode = (x as any).pairMode || null; }
     if (br && me) {
       const cur = matchOf(br, Math.min(t.cur, br.rounds), me);
-      view.match.me = { progress: progressOf(br, me), matchId: cur?.id || null, opponent: cur ? name(cur.a === me ? cur.b : cur.a) || null : null, bye: !!cur?.bye, label: cur?.label || "", leader: cur?.status?.leader ? (cur.status.leader === "A" ? cur.a : cur.b) : null, round: cur ? br.names[cur.round - 1] : null, won: cur && cur.winner && !cur.bye ? cur.winner === me : null };
+      view.match.me = { opp: cur ? (cur.a === me ? cur.b : cur.a) : null, progress: progressOf(br, me), matchId: cur?.id || null, opponent: cur ? (cur.a === me ? cur.b : cur.a) ? sideName(t, (cur.a === me ? cur.b : cur.a)!) : null : null, bye: !!cur?.bye, label: cur?.label || "", leader: cur?.status?.leader ? (cur.status.leader === "A" ? cur.a : cur.b) : null, round: cur ? br.names[cur.round - 1] : null, won: cur && cur.winner && !cur.bye ? cur.winner === me : null };
+      // T6 — what the Round screen needs to show this match live from its own cards (src/lib/tourT6.ts liveMatch)
+      if (cur && cur.a && cur.b && !cur.bye) {
+        const A = sidePids(t, cur.a), B = sidePids(t, cur.b); const ch: Record<string, number> = {};
+        for (const p of [...A, ...B]) ch[p] = courseHcpOf(t, cur.round, p);
+        const rr = t.rounds[cur.round - 1];
+        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null,
+          decided: cur.winner ? { won: cur.winner === me, label: cur.label } : null, concede: cur.decision?.self ? { pid: cur.decision.self.pid, undoUntil: cur.decision.self.undoUntil } : null };
+      }
     }
     for (const g of view.groups || []) {
       if (!br) continue;
-      const pid = g.players?.[0]?.pid; const m = pid ? matchOf(br, t.cur, pid) : null;
+      const pid = g.players?.[0]?.pid; const m = pid ? matchOf(br, t.cur, sideOfPid(t, pid)) : null;
       if (m) g.match = { id: m.id, bye: m.bye, label: m.bye ? "Bye" : `${br.names[m.round - 1]} · match ${m.slot}` };
     }
   }
-  // ---- team stroke play
-  if (t.cfg.team) {
-    const rule = t.cfg.team;
-    const course = roundCourse(t, 1);
-    const holes = boardHoles(course).slice(0, t.rounds[0]?.count || undefined);
-    const eligible = Object.values(t.entries).filter((e) => !e.wait && !(e.status === "wd" && isPreStart(t.status)));
-    const gm: Record<string, string | null> = {}; for (const e of eligible) gm[e.pid] = o.groupOf[e.pid] ?? null;
-    const teams = teamsFromGroups(gm, x.seats || {}, rule.size);
-    const ch: Record<string, number> = {}; for (const e of eligible) ch[e.pid] = courseHcpOf(t, 1, e.pid);
-    const out = (p: string) => !t.entries[p] || t.entries[p].status !== "active";
-    const comps = competitionsOf(t.frozen?.format || t.cfg.format);
-    const boards = comps.map((competition) => ({ competition, rows: computeTeamBoard({ holes, teams, rule, scores: o.scores[1] || {}, courseHcp: ch, competition, out }).map((row) => ({ ...row, name: teamName(row.pids.map(name)), members: row.pids.map((p) => ({ pid: p, name: name(p) })) })) }));
-    view.team = { rule, label: TEAM_LABEL[rule.kind], ruleText: TEAM_RULE_TEXT[rule.kind], allowanceText: allowanceText(rule), boards, teams: teams.map((tm) => ({ id: tm.id, group: tm.group, pids: tm.pids, name: teamName(tm.pids.map(name)) })) };
-    const me = view.me?.pid; if (me) view.team.mine = teams.find((tm) => tm.pids.includes(me))?.id || null;
-    for (const g of view.groups || []) g.teams = teams.filter((tm) => tm.group === g.group).map((tm) => ({ id: tm.id, pids: tm.pids }));
-  }
+  // ---- team stroke play (T6: per round, summed over the rounds, official snapshots per round) — worker/tourT6.ts
+  if (t.cfg.team) teamViewT6(t, view, o);
   viewShare(t, view, o);
 }

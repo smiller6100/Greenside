@@ -231,6 +231,7 @@ run "Integrity3 tournament gate"   "node" worker/integrity3_tour_gate_test.mjs
 run "Integrity3 league journeys"   "node" worker/integrity3_league_test.mjs
 run "T5 tournament formats (pure)" "node" worker/t5_tourformats_core_test.mjs          # WS-T5
 run "T5 formats + sharing (worker)" "node" worker/t5_tournament_formats_test.mjs     # WS-T5
+run "T6 tournaments (worker)" "node" worker/t6_tournament_test.mjs
 run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 run "TOUR4 tournament integrity 2" "node" worker/tour4_integrity_test.mjs

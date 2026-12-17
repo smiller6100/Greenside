@@ -14,24 +14,30 @@
 import { matchFromCards, seedBracket, nextBracketRound, bracketRounds, bracketRoundName, rng, type BracketMatch } from "./tourFormats";
 import type { TourCourse } from "./tournament";
 import type { MatchStatus } from "./matchStatus";
+import { pairMatchFromCards } from "./tourT6";
 
 // ---------------------------------------------------------------- the rule (organizer setting)
 export type SeedMode = "handicap" | "entry" | "random" | "manual";
 export const SEED_LABEL: Record<SeedMode, string> = { handicap: "By handicap (lowest index is seed 1)", entry: "Entry order", random: "Random draw", manual: "Set by the committee" };
 export interface MatchRule {
-  allowance: number;              // % of the handicap DIFFERENCE (WHS Appendix C recommends 100% for singles match play)
-  method: "low" | "full" | "gross"; // low: strokes off the lower handicap (standard) · full: each gets full strokes · gross: none
+  allowance: number;              // % of each course handicap before the difference (WHS Appendix C: singles 100%, four-ball 90%)
+  method: "low" | "full" | "gross"; // low: strokes off the lowest handicap (standard) · full: each gets full strokes · gross: none
   seeding: SeedMode;
+  kind?: "singles" | "fourball";  // T6 — fourball: better-ball PAIRS (two v two, the better net score of each side counts)
+  selfConcede?: boolean;          // T6 — golfers may concede their own match from their phone (default on; committee can override)
 }
-export const DEFAULT_MATCH: MatchRule = { allowance: 100, method: "low", seeding: "handicap" };
-export const MAX_BRACKET = 16;     // four bracket rounds (the tournament round limit)
+export const DEFAULT_MATCH: MatchRule = { allowance: 100, method: "low", seeding: "handicap", kind: "singles", selfConcede: true };
+export const MAX_BRACKET = 32;     // T6 — sides (golfers, or pairs in four-ball): five bracket rounds
+export const recommendedMatchAllowance = (kind: "singles" | "fourball" | undefined) => (kind === "fourball" ? 90 : 100);
 export function cleanMatch(raw: any): MatchRule | null {
   if (!raw || typeof raw !== "object") return null;
+  const kind = raw.kind === "fourball" ? "fourball" : "singles";
   const a = Number(raw.allowance);
   return {
-    allowance: Number.isFinite(a) ? Math.max(0, Math.min(100, Math.round(a))) : 100,
+    allowance: Number.isFinite(a) ? Math.max(0, Math.min(100, Math.round(a))) : recommendedMatchAllowance(kind),
     method: raw.method === "full" || raw.method === "gross" ? raw.method : "low",
     seeding: (["handicap", "entry", "random", "manual"] as SeedMode[]).includes(raw.seeding) ? raw.seeding : "handicap",
+    kind, selfConcede: raw.selfConcede !== false,
   };
 }
 
@@ -59,7 +65,8 @@ export function seedOrder(entries: SeedEntry[], mode: SeedMode, seed = 1, manual
 // extra-holes  the match was halved over the card and decided by sudden death; `holes` = the hole it ended on (19+)
 // committee    any other ruling (e.g. no-show, match could not be played), always with a reason
 export type DecisionHow = "concession" | "extra-holes" | "committee";
-export interface MatchDecision { how: DecisionHow; winner: string; conceded?: string | null; holes?: number | null; reason?: string | null; at: number; by: string }
+export interface MatchDecision { how: DecisionHow; winner: string; conceded?: string | null; holes?: number | null; reason?: string | null; at: number; by: string;
+  self?: { pid: string; undoUntil: number } | null } // T6 — conceded by a golfer from their phone (revocable by them until undoUntil)
 export const DECISION_LABEL: Record<DecisionHow, string> = { concession: "Conceded", "extra-holes": "Extra holes", committee: "Committee decision" };
 
 // ---------------------------------------------------------------- live bracket
@@ -67,6 +74,7 @@ export interface MatchCtx {
   course: TourCourse | { pars: (number | null)[] | null; si: (number | null)[] | null; holeNums: number[] } | null;
   scores: Record<string, Record<string, number>>;   // this bracket round's cards
   courseHcp: Record<string, number>;                // per golfer for this round
+  sides?: Record<string, string[]>;                 // T6 — four-ball: bracket side id (pair) -> its golfers
 }
 export interface BracketCell extends BracketMatch {
   id: string;                         // "<round>-<slot>"
@@ -98,7 +106,13 @@ export function computeBracket(o: { seeds: string[]; decisions: Record<string, M
       const cell: BracketCell = { ...m, round, id, status: null, decision: null, needs: null, label: "", holesPlayed: 0 };
       if (m.bye) { cell.label = "Bye"; return cell; }
       if (!m.a || !m.b) { cell.winner = null; cell.label = ""; return cell; }
-      if (c && c.course) {
+      if (c && c.course && c.sides) { // T6 — better-ball pairs (src/lib/tourT6.ts, cup.ts computeMatch "fourball")
+        const status = pairMatchFromCards({ course: c.course, a: c.sides[m.a] || [], b: c.sides[m.b] || [], scores: c.scores, courseHcp: c.courseHcp, allowance: o.rule.allowance, method: o.rule.method });
+        cell.status = status; cell.holesPlayed = status.thru;
+        if (status.phase === "final" && (status.outcome === "A" || status.outcome === "B")) { cell.winner = status.outcome === "A" ? m.a : m.b; cell.label = winnerLabel(status); }
+        else if (status.phase === "final") { cell.needs = "decision"; cell.label = "Halved"; }
+        else if (status.phase === "live") cell.label = status.thru ? `${status.score} · ${status.detail}` : "";
+      } else if (c && c.course) {
         const { status } = matchFromCards({ course: c.course, a: { pid: m.a, playingHcp: c.courseHcp[m.a] ?? 0 }, b: { pid: m.b, playingHcp: c.courseHcp[m.b] ?? 0 }, scores: c.scores, allowance: o.rule.allowance, method: o.rule.method });
         cell.status = status; cell.holesPlayed = status.thru;
         if (status.phase === "final" && (status.outcome === "A" || status.outcome === "B")) { cell.winner = status.outcome === "A" ? m.a : m.b; cell.label = winnerLabel(status); }

@@ -24,6 +24,7 @@ import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCo
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
+import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -3429,6 +3430,8 @@ export default {
     // ---- A round's live object ----
     const m = path.match(/^\/api\/round\/([A-Za-z0-9]+)(?:\/connect)?$/);
     if (m) {
+      // T6 — a tournament round's plain state read applies the organizer's name setting (worker/tourT6Routes.ts)
+      if (request.method === "GET" && !path.endsWith("/connect") && request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return tourRoundGet(request, env, m[1].toUpperCase(), accountAuth);
       const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(m[1].toUpperCase()));
       return stub.fetch(request);
     }

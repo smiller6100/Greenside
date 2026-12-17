@@ -241,7 +241,9 @@ phaseForReq = "end";
 
 // ---- correctness ---------------------------------------------------------------------------------------------
 ok(applied === 2592 && refused === 0, `all 2,592 hole scores applied exactly once (${applied} applied, ${refused} refused)`);
-const server = await J(await get(`/api/round/${CODE}`));
+// T6: an anonymous read of a tournament round now applies the organizer's name setting (initials), so the
+// authoritative state is read as the organizer, who sees exactly what the scoring sockets hold.
+const server = await J(await get(`/api/round/${CODE}`, OWN));
 const { s: _s, _len, ...serverState } = server;
 const stored = Object.values(serverState.scores || {}).reduce((a, m) => a + Object.keys(m).length, 0);
 ok(stored === 2592, "the authoritative card holds 2,592 scores");

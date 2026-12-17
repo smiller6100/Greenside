@@ -9,7 +9,7 @@ import { strokesOn } from "../../lib/golf";
 import { fmtRelPar, fmtThru, fmtHcp, type Board, type BoardRow, type AggBoard, type AggRow } from "../../lib/tournament";
 import { fmtToPar } from "../../lib/golf";
 import type { TourView } from "../../lib/tournamentApi";
-import { fmtWhen } from "../../lib/tournamentApi";
+import { fmtWhen, roundHeaders } from "../../lib/tournamentApi";
 import { Seg } from "./TourPrimitives";
 import { thruLabel } from "../../lib/tourFormats";
 
@@ -42,7 +42,7 @@ function SingleLeaderboard({ v, myPid }: { v: TourView; myPid: string | null }) 
   const board = boards.find((b) => b.competition === comp && b.flight === flight) || boards[0];
   const [open, setOpen] = useState<string | null>(null);
   const [round, setRound] = useState<any>(null);
-  const loadRound = async () => { if (round) return; try { setRound(await (await fetch(`/api/round/${v.code}`, { cache: "no-store" })).json()); } catch { /* */ } };
+  const loadRound = async () => { if (round) return; try { setRound(await (await fetch(`/api/round/${v.code}`, { cache: "no-store", headers: roundHeaders(v.code) /* T6 */ })).json()); } catch { /* */ } };
   const course = v.frozen?.course || v.cfg.course;
   const totalLabel = comp === "gross" ? "Gross" : "Net";
   const any = board && board.rows.some((r) => r.thru > 0);
