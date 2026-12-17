@@ -1,6 +1,6 @@
 # COMMISH — multiple commissioners for Ryder Cups and leagues (O5-02, O5-03, O5-04)
 
-Status: committed in worktree (merge of dev 38c9d2f; SHA in the handback report, recorded in the follow-up commit); not merged into dev/deployed.
+Status: committed in worktree `470337f` (merge of dev 38c9d2f into COMMISH; this line in the follow-up commit); not merged into dev, not deployed.
 
 ## What changed
 
