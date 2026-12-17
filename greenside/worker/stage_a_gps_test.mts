@@ -11,9 +11,10 @@ function makeStorage() {
   const m = new Map<string, any>();
   let alarm: number | null = null;
   return {
-    async get(k: string) { return m.get(k); },
-    async put(k: string, v: any) { m.set(k, v); },
-    async delete(k: string) { return m.delete(k); },
+    // STORE: the multi-key forms of the real storage API (the storage layer checkpoints `state` + `sjc` in one put).
+    async get(k: any) { if (Array.isArray(k)) { const o = new Map(); for (const x of k) if (m.has(x)) o.set(x, m.get(x)); return o; } return m.get(k); },
+    async put(k: any, v?: any) { if (typeof k === "string") m.set(k, v); else for (const [x, y] of Object.entries(k)) m.set(x, y); },
+    async delete(k: any) { if (Array.isArray(k)) { let n = 0; for (const x of k) if (m.delete(x)) n++; return n; } return m.delete(k); },
     async list({ prefix }: any = {}) { const out = new Map(); for (const [k, v] of m) if (!prefix || k.startsWith(prefix)) out.set(k, v); return out; },
     async getAlarm() { return alarm; },
     async setAlarm(t: number) { alarm = t; },
