@@ -30,7 +30,7 @@ class FakeStorage {
   async list(o = {}) { const keys = [...this.m.keys()].filter((x) => !o.prefix || x.startsWith(o.prefix)).sort(); return new Map(keys.map((x) => [x, structuredClone(this.m.get(x))])); }
   sqlMarker = "sql-passthrough";
 }
-const mk = (map, opts = {}) => { const raw = new FakeStorage(map); const s = new RoundStore(raw, { alarms: false, ...opts }); return { raw, s, f: s.facade }; };
+const mk = (map, opts = {}) => { const raw = new FakeStorage(map); const s = new RoundStore(raw, { alarms: false, journal: true, ...opts }); return { raw, s, f: s.facade }; };
 
 // ---- a realistic round state -------------------------------------------------------------------------------
 const rid = () => "p" + Math.random().toString(36).slice(2, 12);
@@ -169,20 +169,18 @@ function scoreOp(st, p, h, v) {      // what GolfRound's op path does to `state`
   const o = mk(old, { ledgerCap: () => 1000 });
   ok(same(await o.f.get("state"), old.get("state")), "old layout: state read unchanged");
   ok((await o.f.get("ao:L7"))?.rev === 7 && (await o.f.get("ao:L0"))?.outcome === "conflict", "old layout: ledger lookups fall back to the old appliedOps map before migration");
-  // crash during migration: after 1 chunk (100 keys) has been copied
-  o.s.crashAfter = 2;   // write 1 = the new key's put, write 2 = the first migration chunk, write 3 crashes
-  let threw = false; try { await o.f.put({ "ao:new1": { outcome: "applied", rev: 1, ts: 5000 } }); } catch { threw = true; }
-  ok(threw && old.has("appliedOps") && [...old.keys()].filter((k) => k.startsWith("ao:")).length === 101, "crash mid-migration: 100 entries copied (plus the new key), old map kept (not deleted before the copy completes)");
-  const o2 = mk(old, { ledgerCap: () => 1000 });
-  ok((await o2.f.get("ao:L249"))?.rev === 249 && (await o2.f.get("ao:L5"))?.rev === 5, "after the crash every old entry is still found (copied or via the old map)");
-  await o2.f.put({ "ao:new2": { outcome: "applied", rev: 1, ts: 6000 } });
-  ok(!old.has("appliedOps") && [...old.keys()].filter((k) => k.startsWith("ao:")).length === 252, "migration resumed and completed: 250 old + 2 new keys, old map deleted last");
-  ok((await mk(old).f.get("ao:L100"))?.ts === 1100, "migrated entries are byte-for-byte the old records");
-  // migration then cap: entries beyond the cap are evicted oldest first
+  // STORE2: corrected. STORE copied the old map to per-op keys and then DELETED it, so a pre-STORE build lost dedup
+  // after a rollback (independent review P0). Now the old map is read in place and kept as the legacy mirror.
+  await o.f.put({ "ao:new1": { outcome: "applied", rev: 1, ts: 5000 } });
+  ok(old.has("appliedOps") && Object.keys(old.get("appliedOps")).length === 250 && old.has("ao:new1") && [...old.keys()].filter((k) => k.startsWith("ao:")).length === 1, "old layout: the old map is kept as-is (no copy, no delete); a new op gets its own key");
+  ok((await mk(old).f.get("ao:L100"))?.ts === 1100 && (await mk(old).f.get("ao:new1"))?.ts === 5000, "after restart both old-map and per-op entries are found");
+  await o.s.checkpoint();
+  ok(Object.keys(old.get("appliedOps")).length === 251 && old.get("appliedOps").new1?.ts === 5000, "the idle checkpoint refreshes the legacy mirror (old map + new entry): an old build still dedups the new op");
+  // cap: entries beyond the cap are evicted oldest first (per-op keys deleted, mirror rewritten without them)
   const o3 = mk(new Map([["state", { players: [] }], ["appliedOps", legacy]]), { ledgerCap: () => 100 });
-  await o3.f.put({ "ao:n": { outcome: "applied", ts: 99999 } });
-  const keep = [...o3.raw.m.keys()].filter((k) => k.startsWith("ao:"));
-  ok(keep.length === 100 && keep.includes("ao:n") && keep.includes("ao:L249") && !keep.includes("ao:L0"), "after migration the cap evicts the oldest old entries first");
+  await o3.f.put({ "ao:n": { outcome: "applied", ts: 99999 } }); await o3.s.checkpoint();
+  const mir = Object.keys(o3.raw.m.get("appliedOps"));
+  ok(mir.length === 100 && mir.includes("n") && mir.includes("L249") && !mir.includes("L0"), "the cap evicts the oldest entries first (by ts, like pruneApplied)");
 }
 
 // ---- 5. kill switch, old rollback layout, idle checkpoint, passthrough -------------------------------------
@@ -193,9 +191,9 @@ function scoreOp(st, p, h, v) {      // what GolfRound's op path does to `state`
   ok([...raw.m.keys()].some((k) => k.startsWith("sj:")), "journal in use");
   const off = mk(raw.m, { journal: false });
   await off.s.init(); await sleep(5);
-  ok(same(raw.m.get("state"), cur) && off.s.info().journalRecords === 0 && raw.m.get("sjc") > Math.max(...[...raw.m.values()].filter((v) => v && typeof v.s === "number").map((v) => v.s)), "kill switch (STORE_JOURNAL=off): load folds the journal into `state` — the plain old layout an old build reads");
+  ok(same(raw.m.get("state"), cur) && off.s.info().journalRecords === 0 && ![...raw.m.keys()].some((k) => k.startsWith("sj:") || k === "sjc"), "legacy mode (STORE_JOURNAL not \"on\"): load folds the journal into `state` and removes journal keys — the plain old layout");
   const c2 = await off.f.get("state"); scoreOp(c2, pidsOf(st)[0], 2, 6); await off.f.put("state", c2);
-  ok(same(raw.m.get("state"), c2), "kill switch: every later write is a full state write");
+  ok(same(raw.m.get("state"), c2) && ![...raw.m.keys()].some((k) => k.startsWith("sj:")), "legacy mode: every later write is a full state write");
   // idle checkpoint on the object's alarm (shared alarm: never postpones an earlier one)
   const t = mk(undefined, { alarms: true });
   t.raw.alarm = null; t.raw.getAlarm = async () => t.raw.alarm; t.raw.setAlarm = async (at) => { t.raw.alarm = at; };
@@ -216,6 +214,111 @@ function scoreOp(st, p, h, v) {      // what GolfRound's op path does to `state`
   // delete(state) removes journal and marker
   const d = mk(); await d.f.put("state", { a: 1 }); const y = await d.f.get("state"); y.b = 2; await d.f.put("state", y); await d.f.delete("state");
   ok(![...d.raw.m.keys()].some((k) => k === "state" || k === "sjc" || k.startsWith("sj:")) && (await d.f.get("state")) === undefined, "delete(state) removes the checkpoint, marker and journal");
+}
+
+// ---- 6. STORE2: base-bound replay, legacy layout, fold, mirror, alarm guarantee, registration ----------------
+// The pre-STORE build's write rule, reimplemented from 0866fa9 (applyOp + pruneApplied): read the whole map, set the
+// op, prune the oldest by ts past the cap, write state + map.
+const oldPrune = (applied, cap) => { const keys = Object.keys(applied); if (keys.length > cap) { const sorted = keys.sort((a, b) => (applied[a].ts || 0) - (applied[b].ts || 0)); for (const k of sorted.slice(0, keys.length - cap)) delete applied[k]; } };
+const oldBuildScore = (m, cell, value, rev, opId) => {      // an old build writing a score: full state + appliedOps
+  const st = structuredClone(m.get("state")); const [p, h] = cell;
+  st.scores[p] = st.scores[p] || {}; st.scores[p][h] = value; const ck = `score:${p}:${h}`; delete st.cellMeta[ck]; st.cellMeta[ck] = { rev };
+  const ap = structuredClone(m.get("appliedOps") || {}); ap[opId] = { outcome: "applied", rev, cellKey: ck, ts: Date.now() }; oldPrune(ap, 1000);
+  m.set("state", st); m.set("appliedOps", ap); m.set("cmv:0", { ...(m.get("cmv:0") || {}), [ck]: { rev } });
+};
+const newScore = async (f, cell, value, rev, opId) => { const st = await f.get("state"); const [p, h] = cell; st.scores[p] = st.scores[p] || {}; st.scores[p][h] = value; const ck = `score:${p}:${h}`; delete st.cellMeta[ck]; st.cellMeta[ck] = { rev }; await f.put({ state: st, ["ao:" + opId]: { outcome: "applied", rev, cellKey: ck, ts: Date.now() }, "cmv:0": { ...((await f.get("cmv:0")) || {}), [ck]: { rev } } }); };
+const cellOf = (m, p, h) => ({ v: m.get("state").scores[p]?.[h], rev: m.get("state").cellMeta[`score:${p}:${h}`]?.rev, shard: m.get("cmv:0")?.[`score:${p}:${h}`]?.rev });
+{
+  // The independent reviewer's 5-step scenario, with the old build simulated by its own write rule.
+  const m = new Map(); const base = { code: "R5", players: [{ id: "p1" }], scores: {}, cellMeta: {} };
+  m.set("state", base); oldBuildScore(m, ["p1", 1], 4, 1, "op4");                       // (1) pre-STORE checkpoint holds 4
+  const n1 = mk(m); await newScore(n1.f, ["p1", 1], 5, 2, "op5");                        // (2) new build journals 5 (rev 2)
+  ok(m.get("state").scores.p1[1] === 4 && [...m.keys()].some((k) => k.startsWith("sj:")), "scenario (2): 5 is in the journal, the checkpoint still says 4");
+  oldBuildScore(m, ["p1", 1], 6, 3, "op6");                                              // (3)+(4) premature rollback: old build writes 6 at rev 3
+  const n2 = mk(m); const got = await n2.f.get("state");                                // (5) re-promotion replays the journal?
+  ok(got.scores.p1[1] === 6 && got.cellMeta["score:p1:1"].rev === 3 && m.get("cmv:0")["score:p1:1"].rev === 3, "scenario (5): re-promotion ends at 6 / rev 3 (state, mirror and shard agree) — never 5");
+  ok(n2.s.stats.staleRefused === 1 && m.get("sjq")?.records?.length === 1 && m.get("sjq").records[0].o.some((o) => JSON.stringify(o).includes("5")), "the refused journal record is kept in `sjq` for forensics, never replayed");
+  ok(Number(m.get("sjc")) > Math.max(...[...m.entries()].filter(([k]) => k.startsWith("sj:")).map(([, v]) => v.s)), "and a checkpoint moved sjc past every stored record (a refused slot can never become next)");
+  await newScore(n2.f, ["p1", 1], 7, 4, "op7"); const r3 = await mk(m).f.get("state");
+  ok(r3.scores.p1[1] === 7 && r3.cellMeta["score:p1:1"].rev === 4, "scoring continues after the refusal and survives a restart (7 / rev 4)");
+  // A journal whose base is untouched still replays (the normal restart case is not affected by the check).
+  const m2 = new Map(); m2.set("state", structuredClone(base)); oldBuildScore(m2, ["p1", 1], 4, 1, "a");
+  const j = mk(m2); await newScore(j.f, ["p1", 1], 5, 2, "b"); await newScore(j.f, ["p1", 2], 3, 1, "c");
+  const rr = mk(m2); const g2 = await rr.f.get("state");
+  ok(g2.scores.p1[1] === 5 && g2.scores.p1[2] === 3 && rr.s.stats.staleRefused === 0, "an untouched base replays normally (acknowledged journal writes survive a restart)");
+  // A record without base fields (or with another checkpoint's base) is refused.
+  const m3 = new Map(); m3.set("state", { code: "X", n: 1 }); m3.set("sj:001", { s: 1, o: [["s", ["n"], 99]] });
+  ok((await mk(m3).f.get("state")).n === 1 && m3.get("sjq"), "a record that does not name its base is refused");
+}
+{
+  // Legacy mode writes EXACTLY the pre-STORE layout: compare key-for-key with the old write rule over a random run.
+  const cap = 25; const L = mk(undefined, { journal: false, ledgerCap: () => cap }); const O = new Map();
+  const st0 = { code: "L", players: [{ id: "p" }], scores: { p: {} }, cellMeta: {} };
+  await L.f.put("state", st0); O.set("state", structuredClone(st0));
+  let mism = 0;
+  for (let i = 0; i < 120; i++) {
+    const h = 1 + (i % 18), v = 3 + (i % 5), id = "o" + i, ts = 1000 + ((i * 7919) % 97);   // ties + non-monotonic ts
+    const st = await L.f.get("state"); st.scores.p[h] = v; const rec = { outcome: i % 9 ? "applied" : "conflict", rev: i, ts };
+    if (i % 9) await L.f.put({ state: st, ["ao:" + id]: rec, ["cmv:" + (i % 3)]: { i } }); else await L.f.put({ ["ao:" + id]: rec, sconf: { i } });
+    const os = structuredClone(O.get("state")); if (i % 9) { os.scores.p[h] = v; O.set("state", os); O.set("cmv:" + (i % 3), { i }); } else O.set("sconf", { i });
+    const ap = structuredClone(O.get("appliedOps") || {}); ap[id] = rec; oldPrune(ap, cap); O.set("appliedOps", ap);
+    if (!same([...L.raw.m.keys()].sort(), [...O.keys()].sort()) || !same(L.raw.m.get("appliedOps"), O.get("appliedOps")) || !same(L.raw.m.get("state"), O.get("state"))) mism++;
+  }
+  ok(mism === 0, `legacy mode: after each of 120 writes the stored keys, state and appliedOps (key order included) equal the pre-STORE build's (${mism} mismatches)`);
+  ok(![...L.raw.m.keys()].some((k) => k.startsWith("sj:") || k.startsWith("ao:") || k === "sjc" || k === "sreg"), "legacy mode: no journal, per-op or marker keys are ever written");
+  const kept = Object.keys(O.get("appliedOps")), gone = Array.from({ length: 120 }, (_, i) => "o" + i).filter((x) => !kept.includes(x));
+  ok((await Promise.all(kept.map((x) => L.f.get("ao:" + x)))).every((r, i) => r && r.rev === Number(kept[i].slice(1))) && (await Promise.all(gone.map((x) => L.f.get("ao:" + x)))).every((r) => r === undefined), "legacy mode: ledger lookups are served from the map (evicted ids are gone, like pruneApplied)");
+}
+{
+  // Fold (journal -> legacy) with a crash after every write step: the result is always the full legacy image.
+  const build = async () => {
+    const m = new Map(); const J = mk(m, { ledgerCap: () => 50 });
+    await J.f.put({ state: { code: "F", players: [{ id: "p" }], scores: { p: {} }, cellMeta: {} }, appliedOps: Object.fromEntries(Array.from({ length: 40 }, (_, i) => ["L" + i, { outcome: "applied", rev: i, ts: i + 1 }])) });
+    const want = {}; for (let i = 0; i < 30; i++) { const st = await J.f.get("state"); st.scores.p[1 + (i % 18)] = i; await J.f.put({ state: st, ["ao:n" + i]: { outcome: "applied", rev: i, ts: 100 + i } }); want[1 + (i % 18)] = i; }
+    return { m, want };
+  };
+  const { m: m0 } = await build(); const probe = mk(new Map([...m0].map(([k, v]) => [k, structuredClone(v)])), { journal: false, ledgerCap: () => 50 }); await probe.s.init();
+  const steps = probe.raw.writes; let good = 0;
+  for (let k = 0; k <= steps; k++) {
+    const { m, want } = await build();
+    const F = mk(m, { journal: false, ledgerCap: () => 50 }); F.s.crashAfter = k; try { await F.s.init(); } catch { /* crashed mid-fold */ }
+    const R = mk(m, { journal: false, ledgerCap: () => 50 }); const st = await R.f.get("state");
+    const keys = [...m.keys()]; const ap = m.get("appliedOps") || {};
+    const clean = !keys.some((x) => x.startsWith("sj:") || x.startsWith("ao:") || x === "sjc" || x === "sreg");
+    const ledgerOk = Object.keys(ap).length === 50 && Array.from({ length: 30 }, (_, i) => ap["n" + i]?.rev === i).every(Boolean);
+    if (clean && ledgerOk && same(st.scores.p, Object.fromEntries(Object.entries(want).map(([h, v]) => [h, v]))) && same(m.get("state"), st)) good++;
+  }
+  ok(good === steps + 1, `fold to the legacy layout with a crash after each of its ${steps} write steps: restart always ends in the complete legacy image (state + 50-entry appliedOps, no journal keys) (${good}/${steps + 1})`);
+}
+{
+  // Alarm guarantee: arming on journal AND ledger-only writes; the facade never moves it later while dirty; a failed
+  // idle checkpoint re-arms it.
+  const mkA = (map, opts = {}) => { const r = mk(map, { alarms: true, idleMs: 1000, ...opts }); r.raw.alarm = null; r.raw.getAlarm = async () => r.raw.alarm; r.raw.setAlarm = async (at) => { r.raw.alarm = at; }; r.raw.deleteAlarm = async () => { r.raw.alarm = null; }; return r; };
+  const A = mkA(); await A.f.put("state", { code: "A", n: 0 }); await A.s.init();
+  await A.f.put({ "ao:c1": { outcome: "conflict", ts: 1 } }); await sleep(2);
+  ok(A.raw.alarm != null && A.raw.alarm <= Date.now() + 1000, "a ledger-only write (a conflict outcome) arms the idle alarm too (the legacy mirror is behind)");
+  await A.f.setAlarm(Date.now() + 600000); await sleep(1);
+  ok(A.raw.alarm <= Date.now() + 1000, "while dirty, a later setAlarm (position sweep) is clamped to the idle deadline");
+  await A.f.deleteAlarm(); await sleep(1);
+  ok(A.raw.alarm != null, "while dirty, deleteAlarm keeps the idle deadline");
+  A.s.crashAfter = 0; let threw = false; try { await A.s.onAlarm(); } catch { threw = true; }
+  ok(threw && A.raw.alarm != null && A.raw.alarm <= Date.now() + 6000, "a failed idle checkpoint re-arms the alarm (a dirty object is never left without a wake-up)");
+  A.s.crashAfter = -1; A.s.crashed = false; A.raw.alarm = null; await A.s.onAlarm();
+  ok(A.raw.m.get("appliedOps")?.c1?.outcome === "conflict" && A.s.info().ledgerDirty === false, "the retried alarm writes the mirror");
+  await A.f.setAlarm(Date.now() + 600000); await sleep(1);
+  ok(A.raw.alarm > Date.now() + 500000, "when clean, setAlarm is passed through unchanged");
+}
+{
+  // Registration gates the journal layout: until the registry write succeeds, writes use the legacy layout.
+  let allow = false; const calls = [];
+  const G = mk(undefined, { register: async (code) => { calls.push(code); return allow; } });
+  await G.f.put("state", { code: "RG1", n: 0 }); await sleep(2);
+  let x = await G.f.get("state"); x.n = 1; await G.f.put({ state: x, "ao:a": { outcome: "applied", ts: 1 } }); await sleep(2);
+  ok(calls[0] === "RG1" && G.s.info().mode === "journal-pending-registration" && !G.raw.m.has("sreg") && ![...G.raw.m.keys()].some((k) => k.startsWith("sj:") || k.startsWith("ao:")) && G.raw.m.get("appliedOps")?.a, "registry unreachable: the round keeps writing the exact legacy layout (no journal, no per-op keys)");
+  allow = true; G.s["regRetryAt"] = 0; x = await G.f.get("state"); x.n = 2; await G.f.put("state", x); await sleep(5);
+  x = await G.f.get("state"); x.n = 3; await G.f.put({ state: x, "ao:b": { outcome: "applied", ts: 2 } });
+  ok(G.raw.m.has("sreg") && G.s.info().mode === "journal" && [...G.raw.m.keys()].some((k) => k.startsWith("sj:")) && G.raw.m.has("ao:b"), "once registered (sreg durable) the journal layout is used");
+  const R = mk(G.raw.m); ok((await R.f.get("state")).n === 3 && (await R.f.get("ao:a"))?.ts === 1 && (await R.f.get("ao:b"))?.ts === 2, "restart: legacy-written and journal-written data are both read back");
 }
 
 console.log(`STORE unit: ${pass} passed, ${fail} failed`);

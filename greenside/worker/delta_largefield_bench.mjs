@@ -18,6 +18,7 @@
 //   BENCH_BUNDLE=file   worker bundle to run (default worker_bundle.mjs; must sit under greenside/). A "before" bundle
 //                       is built from an older commit with roundStore.ts in passthrough mode — see docs/review/storage.
 //   BENCH_STORE_BYTES=1 also count approximate storage bytes (JSON length; costs CPU, so latency runs leave it off).
+//   BENCH_STORE_JOURNAL=on  run the journal storage mode (STORE2: the default is now the legacy layout).
 //   Reports per phase: storage get/put/delete calls and keys (and bytes), client->server bytes, HTTP requests,
 //   WebSocket messages received by the object; at the end the physical storage size by key kind.
 import mfpkg from "miniflare";
@@ -37,7 +38,7 @@ const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const BUNDLE = process.env.BENCH_BUNDLE || "worker_bundle.mjs";
 const STORE_BYTES = process.env.BENCH_STORE_BYTES === "1";
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}) },
+const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}), ...(process.env.BENCH_STORE_JOURNAL ? { STORE_JOURNAL: process.env.BENCH_STORE_JOURNAL } : {}) },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const NS = await mf.getDurableObjectNamespace("GOLF_ROUND");

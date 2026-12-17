@@ -22,7 +22,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
 const dir = mkdtempSync(join(tmpdir(), "store-round-"));
-const boot = async () => { const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1" }, durableObjectsPersist: dir,
+const boot = async () => { const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", STORE_JOURNAL: "on" }, durableObjectsPersist: dir,
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } }); await mf.ready; return mf; };
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _t: t.slice(0, 200) }; } };
@@ -70,7 +70,10 @@ await restart();
   const fresh = await send(c, op({ kind: "score", player: "p1", hole: 2, value: 6, basis: 1 }));
   ok(fresh && fresh.applied === true && fresh.rev === 2, "a fresh op continues the old cell's revision sequence (rev 2)");
   const raw = await store(code, { rawKeys: true });
-  ok(!raw.keys.includes("appliedOps") && raw.keys.filter((k) => k.startsWith("ao:")).length >= 30, "the old ledger was migrated lazily to per-op keys (old map deleted after the copy)");
+  // STORE2: corrected. STORE deleted the old `appliedOps` map after copying it to per-op keys, so a pre-STORE build
+  // taking the object over lost dedup (independent review P0). The map is now kept as the legacy mirror; new ops get
+  // their own small `ao:` key.
+  ok(raw.keys.includes("appliedOps") && raw.keys.filter((k) => k.startsWith("ao:")).length >= 3 && raw.keys.includes("sreg"), "the old ledger map is kept (legacy mirror) and new ops get per-op keys; the round is registered (sreg)");
   ok(raw.keys.some((k) => k.startsWith("sj:")) && raw.sizes[raw.keys.find((k) => k.startsWith("sj:"))] < 400, "the new op was journaled (a small record), not a full state rewrite");
   const before = await store(code, { dumpRaw: true, prefix: "sconf" });
   ok(before.raw.sconf?.["score:p2:1"], "the old unresolved conflict is still recorded");

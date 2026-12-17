@@ -25,6 +25,7 @@ import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, cl
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
+import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
 
 export { GolfRound, CourseCatalog, UserProfile, League, CupEvent, AccountCred, RateLimit, Organization };
 
@@ -1519,6 +1520,7 @@ export default {
         return Response.json({ ok, configured: !!env.ADMIN_KEY });
       }
       if (!ok) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      { const r = await handleStoreAdmin(path, request, env as any); if (r) return r; } // STORE2 — storage release registry / downgrade drain
       // Reset a user's password (the interim recovery path until self-serve email reset is wired up).
       if (path === "/api/admin/account-reset" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));

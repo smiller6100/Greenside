@@ -8,6 +8,7 @@ import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } fro
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 import { RoundStore } from "./roundStore.ts"; // STORE
+import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -74,7 +75,8 @@ export class GolfRound implements DurableObject {
 
   constructor(ctx: DurableObjectState, env: Env) {
     const test = (env as any)?.TEST_MODE === "1";   // STORE
-    this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: (env as any)?.STORE_JOURNAL !== "off", bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
+    // STORE2 — journal layout only when STORE_JOURNAL="on" AND the round is in the release registry; default = legacy layout.
+    this.rstore = new RoundStore(ctx.storage, { ledgerCap: () => this._pruneCapTest || 1000, journal: journalEnabled(env as any), register: (code: string) => storeRegister(env as any, code), idleMs: test ? Number((env as any)?.STORE_IDLE_MS) || undefined : undefined, crashAfter: test && (env as any)?.STORE_CRASH_AFTER != null ? Number((env as any).STORE_CRASH_AFTER) : undefined, bytes: test && (env as any)?.STORE_STATS === "1", passthrough: test && (env as any)?.STORE_PASSTHROUGH === "1", test });
     this.ctx = this.rstore.wrapCtx(ctx);   // STORE
     this.env = env;
     // Obligation 1 — pre-warm the revision shards BEFORE any request is processed (blockConcurrencyWhile runs
@@ -98,6 +100,7 @@ export class GolfRound implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
+    if (url.hostname === "do" && url.pathname.endsWith("/__store-release") && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(b?.action === "fold" ? await this.rstore.drainFold() : { ok: true, status: await this.rstore.layoutStatus() }); } // STORE2 — worker-internal (admin drain)
 
     // Create / initialise the round (called once by the Worker on create).
     if (url.pathname.endsWith("/init") && request.method === "POST") {
