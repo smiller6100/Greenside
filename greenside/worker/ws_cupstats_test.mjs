@@ -158,9 +158,12 @@ ok(P.filterOptions([mS, mF]).kinds.join() === "cup" && P.filterRounds([mS, mF], 
 await sleep(5);
 const e2 = await exportSeat(C, annTok);
 ok(e2.d.records.length === 3 && e2.d.records.every((r) => recs.some((x) => P.recordId(x) === P.recordId(r))), "repeated fetch: same three identities");
-ok(e2.d.records.every((r) => r.rev > recs[0].rev), "a later export carries a higher server revision");
+// CUPSTATS2 — corrected assertion: this used to require a HIGHER revision on every fetch (the export stamped the
+// server clock, so every refresh rewrote unchanged records). The revision is now content-derived: an unchanged
+// match re-exports the IDENTICAL record; only a real change (e.g. a correction, below) raises it.
+ok(JSON.stringify(e2.d.records) === JSON.stringify(recs) && e2.d.records.every((r) => Number.isFinite(r.rev) && r.rev > 0), "an unchanged match re-exports the identical record (content-derived revision; nothing rewritten)");
 const merged = P.dedupeRecords([...recs, ...e2.d.records, ...recs]);
-ok(merged.length === 3 && merged.every((r) => r.rev === e2.d.records[0].rev), "dedupe: fetched three times → three records, the newest export wins");
+ok(merged.length === 3 && merged.every((r) => e2.d.records.some((x) => P.recordId(x) === P.recordId(r) && x.rev === r.rev)), "dedupe: fetched three times → three records");
 ok(P.mergeRecords(recs, e2.d.records).length === 3, "sync merge (two devices) → three records");
 ok(P.eligibleForIndividualStats([...recs, ...e2.d.records], "prod").length === 2, "Stats never double-count a re-fetched match");
 
@@ -201,6 +204,7 @@ A({ type: "score", matchId: MS, slot: ANN, hole: 14, value: PARS[14] + 1, reqId:
 const e3 = await exportSeat(C, annTok);
 const rS3 = e3.d.records.find((r) => r.cup.matchId === MS);
 ok(rS3.lifecycle === "corrected" && rS3.cup.cupFinal && rS3.scores[ANN][15] === PARS[14] + 1, "after an audited correction the record is 'corrected' and carries the corrected score");
+ok(P.recordId(rS3) === P.recordId(rS) && rS3.rev > rS.rev, "CUPSTATS2: the correction is the same record id with a strictly higher revision");
 const after = P.dedupeRecords([...recs, ...e2.d.records, ...e3.d.records]);
 ok(after.length === 3 && after.find((r) => r.cup.matchId === MS).lifecycle === "corrected", "the corrected export supersedes the earlier copies (one record)");
 const gU3 = (await exportSeat(C, gilTok)).d.records.find((r) => r.cup.matchId === MU);

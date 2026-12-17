@@ -51,6 +51,7 @@ export interface ScorecardProps {
   // OWNER-3 — editable cards keep fast inline typing (keyboard / desktop), but a TOUCH tap on a cell opens the
   // shared ScoreEditor instead of a 23px input + keyboard (strokes, putts, fairway in a full-size sheet).
   onCellExpand?: (playerIdx: number, holeIdx: number) => void;
+  partialNote?: ReactNode;                 // CUPSTATS2 — replaces the "still in progress" note (a finished record with no-score holes)
 }
 
 // ---- validation (pure; also exported for tests) ----
@@ -296,7 +297,7 @@ export default function Scorecard(props: ScorecardProps) {
           </div>
         )}
         {anyFix && <p className="scard-note sv-fix-note"><i className="sv-fix-dot" aria-hidden="true" /> Putts are more than strokes on a marked hole. Tap it to fix the strokes or the putts — that hole is left out of the stats until then.</p>}
-        {anyPartial && <p className="scard-note">Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</p>}
+        {anyPartial && <p className="scard-note">{props.partialNote ?? <>Totals in <em>italics</em> are running totals — the round is still in progress. Thru shows holes played; F means finished.</>}</p>}
         {showToPar && model.some((m) => m.thru > 0 && m.toPar == null) && <p className="scard-note">±Par is left blank when a played hole has no par on record.</p>}
         {notes}
       </div>

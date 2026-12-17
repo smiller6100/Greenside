@@ -221,6 +221,7 @@ run "WS-H personal stats pipeline"  "node" worker/ws_h_stats_test.mjs
 run "WS-SV stats exclude impossible values" "node" worker/ws_sv_stats_test.mjs
 run "WS-SV score/stat integrity (server paths)" "node" worker/ws_sv_integrity_test.mjs
 run "WS-CUPSTATS cup history export" "node" worker/ws_cupstats_test.mjs
+run "CUPSTATS2 cup history integrity" "node" worker/ws_cupstats2_test.mjs
 run "T3 tournament formats (pure)" "node" worker/t3_tourformats_core_test.mjs
 run "T3 tournaments admin (worker)" "node" worker/t3_tournament_admin_test.mjs
 run "T3 large field 144 (perf)"     "node" worker/t3_tournament_largefield_test.mjs

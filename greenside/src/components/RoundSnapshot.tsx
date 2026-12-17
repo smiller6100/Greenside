@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { computeStandings, fmtToPar, strokesOn } from "../lib/golf";
 import Scorecard, { ScorecardStats } from "./Scorecard";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";
@@ -26,7 +27,7 @@ function tp(net: number, gross: number): string {
 }
 
 // WS-CUPSTATS: `board={false}` drops the standings board (a one-golfer Cup record has no field to rank).
-export default function RoundSnapshot({ snap, board = true }: { snap: any; board?: boolean }) {
+export default function RoundSnapshot({ snap, board = true, partialNote }: { snap: any; board?: boolean; partialNote?: ReactNode }) {
   const res = roundResult(snap);
   const useHcp = snap.handicapMode !== "gross";
   const course = snap.course || [];
@@ -65,6 +66,7 @@ export default function RoundSnapshot({ snap, board = true }: { snap: any; board
       <Scorecard
         holeNums={course.map((h: any) => h.num)} pars={course.map((h: any) => h.par)}
         yards={course.map((h: any) => h.yards ?? null)} sis={course.map((h: any) => h.si ?? null)}
+        partialNote={partialNote}
         nines={chunks.map((c) => ({ label: c.label || "Holes", start: course.indexOf(c.holes[0]), len: c.holes.length }))}
         showNet={useHcp && players.some((p: any) => p.hcp != null)}
         players={players.map((p: any) => ({
