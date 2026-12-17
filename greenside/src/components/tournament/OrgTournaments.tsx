@@ -24,7 +24,7 @@ export function goTourBack() {
 function nextStep(v: TourView): string | null {
   if (v.status === "draft") return "Draft — publish to open entries";
   if (v.status === "registration" || v.status === "published") {
-    if (v.match?.rule.kind === "fourball" && !Object.keys(v.match.pairs || {}).length) return "Next: form the pairs";
+    if ((v.match?.rule.kind === "fourball" || v.match?.rule.kind === "foursomes") && !Object.keys(v.match.pairs || {}).length) return "Next: form the pairs";
     if (v.match && (!v.match.seeded || v.match.stale)) return "Next: seed the bracket";
     if (!v.match && !v.groups.length && v.counts.entered) return "Next: draw the groups";
     return v.counts.entered ? "Ready to start" : "Open for entries";
@@ -62,7 +62,7 @@ export default function OrgTournaments({ orgId, events, canEvents, isTest, open 
       <p className="cc-lede">Stroke play, match play knockouts and team events: registration, groups and tee times, live boards, official results, corrections and a public spectator link.</p>
       {!list.length ? <div className="cm-empty cc-empty"><div className="eic"><Trophy size={22} /></div><p>No club tournaments yet.</p><p className="s">{avail ? (canEvents ? "Create one: name, date and course; everything else has sensible defaults." : "Your event managers create club tournaments here.") : "Tournaments are in pilot: run them from the GSS Test Golf Club until they open to clubs."}</p></div> : list.map((e) => {
         const v = views[e.code];
-        const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
+        const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : v.cfg.match.kind === "foursomes" ? "Foursomes knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
         return (
           <a key={e.code} className="cm-roster od-row t5-orgtour-row" href={`#/t/${e.code}`} onClick={markFromCourseMgmt}>
             <span className="av"><Trophy size={15} /></span>

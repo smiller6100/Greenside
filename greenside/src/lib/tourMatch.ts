@@ -14,7 +14,8 @@
 import { matchFromCards, seedBracket, nextBracketRound, bracketRounds, bracketRoundName, rng, type BracketMatch } from "./tourFormats";
 import type { TourCourse } from "./tournament";
 import type { MatchStatus } from "./matchStatus";
-import { pairMatchFromCards } from "./tourT6";
+import { matchFromSides } from "./tourT6";
+import { HCP_CALC } from "./whs"; // TOUR7
 
 // ---------------------------------------------------------------- the rule (organizer setting)
 export type SeedMode = "handicap" | "entry" | "random" | "manual";
@@ -23,15 +24,16 @@ export interface MatchRule {
   allowance: number;              // % of each course handicap before the difference (WHS Appendix C: singles 100%, four-ball 90%)
   method: "low" | "full" | "gross"; // low: strokes off the lowest handicap (standard) · full: each gets full strokes · gross: none
   seeding: SeedMode;
-  kind?: "singles" | "fourball";  // T6 — fourball: better-ball PAIRS (two v two, the better net score of each side counts)
+  kind?: "singles" | "fourball" | "foursomes";  // T6 — fourball: better-ball PAIRS; TOUR7 — foursomes: one ball a side (alternate shot)
   selfConcede?: boolean;          // T6 — golfers may concede their own match from their phone (default on; committee can override)
 }
 export const DEFAULT_MATCH: MatchRule = { allowance: 100, method: "low", seeding: "handicap", kind: "singles", selfConcede: true };
 export const MAX_BRACKET = 32;     // T6 — sides (golfers, or pairs in four-ball): five bracket rounds
-export const recommendedMatchAllowance = (kind: "singles" | "fourball" | undefined) => (kind === "fourball" ? 90 : 100);
+// WHS Appendix C (src/lib/whs.ts): singles 100%, four-ball 90%, foursomes 50% of the combined team handicap.
+export const recommendedMatchAllowance = (kind: "singles" | "fourball" | "foursomes" | undefined) => (kind === "fourball" ? 90 : kind === "foursomes" ? 50 : 100);
 export function cleanMatch(raw: any): MatchRule | null {
   if (!raw || typeof raw !== "object") return null;
-  const kind = raw.kind === "fourball" ? "fourball" : "singles";
+  const kind = raw.kind === "fourball" ? "fourball" : raw.kind === "foursomes" ? "foursomes" : "singles"; // TOUR7: foursomes
   const a = Number(raw.allowance);
   return {
     allowance: Number.isFinite(a) ? Math.max(0, Math.min(100, Math.round(a))) : recommendedMatchAllowance(kind),
@@ -75,6 +77,7 @@ export interface MatchCtx {
   scores: Record<string, Record<string, number>>;   // this bracket round's cards
   courseHcp: Record<string, number>;                // per golfer for this round
   sides?: Record<string, string[]>;                 // T6 — four-ball: bracket side id (pair) -> its golfers
+  calc?: string;                                    // TOUR7 — the event's locked handicap calculation (src/lib/whs.ts)
 }
 export interface BracketCell extends BracketMatch {
   id: string;                         // "<round>-<slot>"
@@ -107,13 +110,15 @@ export function computeBracket(o: { seeds: string[]; decisions: Record<string, M
       if (m.bye) { cell.label = "Bye"; return cell; }
       if (!m.a || !m.b) { cell.winner = null; cell.label = ""; return cell; }
       if (c && c.course && c.sides) { // T6 — better-ball pairs (src/lib/tourT6.ts, cup.ts computeMatch "fourball")
-        const status = pairMatchFromCards({ course: c.course, a: c.sides[m.a] || [], b: c.sides[m.b] || [], scores: c.scores, courseHcp: c.courseHcp, allowance: o.rule.allowance, method: o.rule.method });
+        const status = matchFromSides({ course: c.course, a: c.sides[m.a] || [], b: c.sides[m.b] || [], scores: c.scores, courseHcp: c.courseHcp, allowance: o.rule.allowance, method: o.rule.method, kind: o.rule.kind === "foursomes" ? "foursomes" : "fourball", calc: c.calc }); // TOUR7
         cell.status = status; cell.holesPlayed = status.thru;
         if (status.phase === "final" && (status.outcome === "A" || status.outcome === "B")) { cell.winner = status.outcome === "A" ? m.a : m.b; cell.label = winnerLabel(status); }
         else if (status.phase === "final") { cell.needs = "decision"; cell.label = "Halved"; }
         else if (status.phase === "live") cell.label = status.thru ? `${status.score} · ${status.detail}` : "";
       } else if (c && c.course) {
-        const { status } = matchFromCards({ course: c.course, a: { pid: m.a, playingHcp: c.courseHcp[m.a] ?? 0 }, b: { pid: m.b, playingHcp: c.courseHcp[m.b] ?? 0 }, scores: c.scores, allowance: o.rule.allowance, method: o.rule.method });
+        const status = c.calc === HCP_CALC   // TOUR7 — versioned; legacy events keep the original singles arithmetic
+          ? matchFromSides({ course: c.course, a: [m.a], b: [m.b], scores: c.scores, courseHcp: c.courseHcp, allowance: o.rule.allowance, method: o.rule.method, kind: "singles", calc: c.calc })
+          : matchFromCards({ course: c.course, a: { pid: m.a, playingHcp: c.courseHcp[m.a] ?? 0 }, b: { pid: m.b, playingHcp: c.courseHcp[m.b] ?? 0 }, scores: c.scores, allowance: o.rule.allowance, method: o.rule.method }).status;
         cell.status = status; cell.holesPlayed = status.thru;
         if (status.phase === "final" && (status.outcome === "A" || status.outcome === "B")) { cell.winner = status.outcome === "A" ? m.a : m.b; cell.label = winnerLabel(status); }
         else if (status.phase === "final") { cell.needs = "decision"; cell.label = "Halved"; }

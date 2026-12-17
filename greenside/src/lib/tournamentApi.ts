@@ -27,7 +27,7 @@ export interface BracketCellView { id: string; round: number; slot: number; a: s
 // T6 — the live match a golfer is playing (Round screen totals card) and their own concession window
 export interface LiveMatchView { round: number; roundCode: string | null; sides: { A: string[]; B: string[] }; mySide: "A" | "B"; ch: Record<string, number>; count: number | null; decided: { won: boolean; label: string } | null; concede: { pid: string; undoUntil: number } | null }
 export interface MatchView {
-  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball"; selfConcede?: boolean };
+  rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball" | "foursomes"; selfConcede?: boolean };
   mySide?: string;                                   // T6 — four-ball: my pair's bracket side
   pairs?: Record<string, string[]>; pairMode?: string | null;   // T6 — four-ball pairs (side id -> golfers)
   seeded: boolean; stale: boolean; mode: string | null; seeds: string[]; names: Record<string, string>;

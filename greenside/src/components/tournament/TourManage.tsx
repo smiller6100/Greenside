@@ -112,7 +112,7 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
     if (!mt) return step0;
     const B = (label: string, icon: JSX.Element, onClick: () => void, cls = "primary", key?: string) => <button key={label} className={"tn-btn " + cls} disabled={!can || !!busy} onClick={onClick}>{icon}{busy === key ? "Working…" : label}</button>;
     if (v.status === "registration" || v.status === "published") {
-      const needPairs = mt.rule.kind === "fourball" && !Object.keys(mt.pairs || {}).length; // T6
+      const needPairs = (mt.rule.kind === "fourball" || mt.rule.kind === "foursomes") && !Object.keys(mt.pairs || {}).length; // T6
       const body = needPairs ? "Form the pairs when the field is set, then seed the pairs — seeding sets the first-round matches, byes and tee times." : !mt.seeded ? "Seed the bracket when the field is set — seeding pairs the first round, gives byes to the top seeds and sets the tee times." : mt.stale ? "The field changed since seeding. Seed the bracket again before starting." : "The bracket is seeded. Start at the first tee — this locks the rules and handicaps.";
       return { ...step0, body, acts: [B("Start match play", <Play size={16} />, () => act({ action: "start" }), mt.seeded && !mt.stale ? "primary" : "ghost", "start"), ...step0.acts.slice(1)] };
     }

@@ -12,6 +12,7 @@
 //                             to finish); losers are out; the next round's pairings come from the bracket
 import { cleanConfig, playingHandicap, isPreStart, isOfficial, type TourCourse } from "../src/lib/tournament.ts";
 import { planStarts } from "../src/lib/tourFormats.ts";
+import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // TOUR7 — versioned handicap calculation
 import { computeBracket, openMatches, losersOf, matchGroups, matchOf, progressOf, seedOrder, MAX_BRACKET, type BracketState, type MatchDecision, type MatchCtx } from "../src/lib/tourMatch.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
 import { adminShare, viewShare } from "./tourShare.ts";
@@ -31,12 +32,16 @@ async function groupOfR1(eng: TourEngine): Promise<Record<string, string | null>
   for (const p of st?.players || []) out[p.id] = p.group != null ? String(p.group) : null;
   return out;
 }
+// TOUR7 — under the current calculation (src/lib/whs.ts) match play differences UNROUNDED Course Handicaps (`chu`,
+// stored when the handicaps were locked); an event locked under the legacy calculation keeps its rounded values.
 export function courseHcpOf(t: Tour, n: number, pid: string): number {
+  const cur = !t.frozen || calcOf(t.frozen.calc) === HCP_CALC;
+  const pick = (h: { courseHcp: number; chu?: number }) => (cur && typeof h.chu === "number" ? h.chu : h.courseHcp);
   const r = t.rounds[n - 1];
-  if (n > 1 && r?.hcp?.[pid]) return r.hcp[pid].courseHcp;
-  const fr = t.frozen?.players[pid]; if (fr) return fr.courseHcp;
+  if (n > 1 && r?.hcp?.[pid]) return pick(r.hcp[pid] as any);
+  const fr = t.frozen?.players[pid]; if (fr) return pick(fr);
   const e = t.entries[pid]; if (!e) return 0;
-  return playingHandicap(e.hcpIndex, t.cfg.course, 100, t.cfg.maxHcp).courseHcp;
+  return pick(playingHandicap(e.hcpIndex, t.cfg.course, 100, t.cfg.maxHcp));
 }
 // The bracket from the stored seeds + decisions and each started round's cards.
 export function bracketOf(t: Tour, scores: Record<number, Record<string, Record<string, number>>>): BracketState | null {
@@ -46,7 +51,7 @@ export function bracketOf(t: Tour, scores: Record<number, Record<string, Record<
     const course = roundCourse(t, round);
     const sides = sidesOf(t); // T6 — four-ball: pair id -> golfers (null for singles)
     const ch: Record<string, number> = {}; for (const s of x.bracket!.seeds) for (const pid of sidePids(t, s)) ch[pid] = courseHcpOf(t, round, pid);
-    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}) };
+    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}), calc: t.frozen ? calcOf(t.frozen.calc) : HCP_CALC }; // TOUR7
   };
   return computeBracket({ seeds: x.bracket.seeds, decisions: x.decisions || {}, rule: t.cfg.match, ctx });
 }
@@ -297,7 +302,7 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
         const A = sidePids(t, cur.a), B = sidePids(t, cur.b); const ch: Record<string, number> = {};
         for (const p of [...A, ...B]) ch[p] = courseHcpOf(t, cur.round, p);
         const rr = t.rounds[cur.round - 1];
-        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null,
+        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: calcOf(t.frozen?.calc), // TOUR7
           decided: cur.winner ? { won: cur.winner === me, label: cur.label } : null, concede: cur.decision?.self ? { pid: cur.decision.self.pid, undoUntil: cur.decision.self.undoUntil } : null };
       }
     }

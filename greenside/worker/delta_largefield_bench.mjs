@@ -154,8 +154,10 @@ for (let g = 0; g < N_GROUPS; g++) {
 }
 ok(scorers.every((c) => c.ident), "36 scoring sockets identified");
 const specs = [];
-for (let i = 0; i < SPEC_DELTA; i++) { const v = makeViewer(CODE, "spec", true); await v.connect(); specs.push(v); }
-for (let i = 0; i < SPEC_LEGACY; i++) { const v = makeViewer(CODE, "spec", false); await v.connect(); specs.push(v); }
+// TOUR7: a tournament round sends nothing to a socket until it identifies; a spectator socket identifies with
+// no golfer (pid "") and receives the visitor projection (initials, no statistics, no chat).
+for (let i = 0; i < SPEC_DELTA; i++) { const v = makeViewer(CODE, "spec", true); await v.connect(); v.send({ type: "identify", pid: "", rid: 1 }); specs.push(v); }
+for (let i = 0; i < SPEC_LEGACY; i++) { const v = makeViewer(CODE, "spec", false); await v.connect(); v.send({ type: "identify", pid: "", rid: 1 }); specs.push(v); }
 await sleep(200);
 ok(specs.every((v) => v.base && Array.isArray(v.base.players)), `${specs.length} spectator sockets hold a snapshot`);
 const viewers = () => allSockets;
@@ -206,10 +208,12 @@ await takeStore(CODE, "burst");
 phase = "storm"; phaseForReq = "storm"; t0 = performance.now();
 for (const v of viewers()) v.close();
 await sleep(50);
-const storm = await Promise.all(viewers().map(async (v) => { await v.connect(); const t = performance.now(); while (!v.firstSnapAt && performance.now() - t < 30000) await sleep(2); return v.firstSnapAt ? v.firstSnapAt - v.connectAt : null; }));
+// TOUR7: each socket re-identifies on reconnect (scorers with their key, spectators as visitors); the first
+// snapshot now follows the identify, so this latency includes the identify round trip.
+const storm = await Promise.all(viewers().map(async (v) => { await v.connect(); const g = scorers.indexOf(v); v.send(g >= 0 ? { type: "identify", pid: creds[g].pid, sk: creds[g].sk, rid: 2 } : { type: "identify", pid: "", rid: 2 }); const t = performance.now(); while (!v.firstSnapAt && performance.now() - t < 30000) await sleep(2); return v.firstSnapAt ? v.firstSnapAt - v.connectAt : null; }));
 const stormSnap = storm.filter((x) => x != null);
 ok(stormSnap.length === viewers().length, `reconnect storm: all ${viewers().length} sockets got a snapshot`);
-await Promise.all(scorers.map(async (c, g) => { c.send({ type: "identify", pid: creds[g].pid, sk: creds[g].sk, rid: 2 }); await c.waitIdent(); }));
+await Promise.all(scorers.map(async (c) => { await c.waitIdent(); })); // TOUR7: identified in the storm loop above
 const corr = await Promise.all(groupPids.map(async (gp, g) => {
   const p = gp[1], h = orders[g][0]; const st = (await J(await get(`/api/round/${CODE}`))); // fresh basis from the server
   const basis = Number(st.cellMeta?.[`score:${p}:${h}`]?.rev) || 0;
@@ -248,8 +252,13 @@ const server = await J(await get(`/api/round/${CODE}`, OWN));
 const { s: _s, _len, ...serverState } = server;
 const stored = Object.values(serverState.scores || {}).reduce((a, m) => a + Object.keys(m).length, 0);
 ok(stored === 2592, "the authoritative card holds 2,592 scores");
-const mismatched = viewers().filter((v) => !deepEqual(v.base, serverState));
-ok(mismatched.length === 0, `every socket's state equals the server state (${mismatched.length} differ)`);
+// TOUR7: tournament sockets hold a per-audience projection (names by the organizer's policy, no registration ids,
+// statistics/chat only for the golfer's circle), so a socket's state is compared with the server's on what this
+// bench measures: the same players in the same order and every score and score revision. The projection itself
+// is asserted frame by frame in worker/tour7_live_privacy_test.mjs.
+const scoreView = (st) => ({ ids: (st?.players || []).map((p) => p.id), scores: st?.scores || {}, meta: Object.fromEntries(Object.entries(st?.cellMeta || {}).filter(([k]) => k.startsWith("score:"))), holes: st?.holes });
+const mismatched = viewers().filter((v) => !deepEqual(scoreView(v.base), scoreView(serverState)));
+ok(mismatched.length === 0, `every socket's players and scores equal the server state (${mismatched.length} differ)`);
 ok(gapOk, "a lost delta is detected as a gap and repaired by a snapshot request");
 const unseen = viewers().reduce((a, v) => a + v.unseen.size, 0);
 ok(unseen === 0, `every viewer saw every final score value (${unseen} unseen)`);

@@ -116,6 +116,7 @@ bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
 bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
 bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
 bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
+bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -238,6 +239,9 @@ run "WS-LG league card readiness"  "node" worker/wslg_league_readiness_test.mjs
 run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 run "TOUR4 tournament integrity 2" "node" worker/tour4_integrity_test.mjs
 run "COURSE-COMP club vs private competitions" "node" worker/coursecomp_test.mjs
+run "TOUR7 live privacy (raw frames)" "node" worker/tour7_live_privacy_test.mjs
+run "TOUR7 WHS allowances (pure)" "node" worker/tour7_whs_test.mjs
+run "TOUR7 formats + integrity" "node" worker/tour7_formats_test.mjs
 # WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs

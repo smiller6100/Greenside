@@ -39,6 +39,17 @@ function applyInPlace(root: any, ops: DeltaOp[]): any {
 
 type Ctx = { getWebSockets(tag?: string): WebSocket[]; getTags?(ws: WebSocket): string[] };
 
+// TOUR7 — per-viewer projection (tournament rounds; worker/tourLive.ts). When `active(st)` is true every state frame
+// is projected per socket audience: an unidentified socket (audience null) gets nothing; full frames carry the
+// audience's view; deltas are the one shared diff of the full state, narrowed per audience (null = snapshot instead).
+// When inactive (every everyday round) nothing below changes behaviour.
+export interface Projector {
+  active(st: any): boolean;
+  audience(ws: WebSocket, st: any): string | null;
+  view(aud: string, st: any): any;
+  filter(aud: string, ops: DeltaOp[], st: any): DeltaOp[] | null;
+}
+
 export type BroadcastStats = { flushes: number; deltaFrames: number; fullFrames: number; snapshots: number; deltaBytes: number; fullBytes: number };
 
 export class RoundBroadcaster {
@@ -54,7 +65,10 @@ export class RoundBroadcaster {
   private blocked: () => boolean;
   windowMs: number;
   // (no TS parameter properties: this file is also loaded by node --experimental-strip-types in tests)
-  constructor(ctx: Ctx, blocked: () => boolean, windowMs = 15) { this.ctx = ctx; this.blocked = blocked; this.windowMs = windowMs; }
+  private proj: Projector | null;
+  private sockAud = new WeakMap<WebSocket, string>();   // TOUR7 — the audience each socket's last frame was for
+  constructor(ctx: Ctx, blocked: () => boolean, windowMs = 15, proj: Projector | null = null) { this.ctx = ctx; this.blocked = blocked; this.windowMs = windowMs; this.proj = proj; }
+  private projected(st: any): boolean { return !!this.proj && this.proj.active(st); }
 
   // Hibernation tags for a new socket, from its connect URL.
   static tagsFor(request: Request): string[] {
@@ -78,7 +92,17 @@ export class RoundBroadcaster {
     if (!st) return;
     const legacy: WebSocket[] = []; let anyDelta = false;
     for (const ws of this.ctx.getWebSockets()) { if (this.isDelta(ws)) anyDelta = true; else legacy.push(ws); }
-    if (legacy.length) {
+    if (legacy.length && this.projected(st)) {
+      // TOUR7 — one frame per audience; unidentified sockets get nothing
+      const cache = new Map<string, string>();
+      for (const ws of legacy) {
+        const aud = this.proj!.audience(ws, st); if (aud == null) continue;
+        let f = cache.get(aud); if (f === undefined) { f = JSON.stringify({ type: "state", state: this.proj!.view(aud, st) }); cache.set(aud, f); }
+        this.stats.fullFrames++; this.stats.fullBytes += f.length;
+        this.sockAud.set(ws, aud);
+        try { ws.send(f); } catch { /* dropped socket */ }
+      }
+    } else if (legacy.length) {
       const full = JSON.stringify({ type: "state", state: st });
       this.stats.fullFrames += legacy.length; this.stats.fullBytes += full.length * legacy.length;
       for (const ws of legacy) { try { ws.send(full); } catch { /* dropped socket */ } }
@@ -108,6 +132,7 @@ export class RoundBroadcaster {
     const from = this.v;
     this.v = from + 1;
     this.stats.flushes++;
+    if (this.projected(next)) { this.flushProjected(deltaSocks, next, ops, from); this.base = ops ? applyInPlace(this.base, structuredClone(ops)) : structuredClone(next); return; }
     let frame: string;
     if (ops) { frame = JSON.stringify({ type: "delta", from, v: this.v, ops }); this.stats.deltaFrames += deltaSocks.length; this.stats.deltaBytes += frame.length * deltaSocks.length; }
     else { frame = JSON.stringify({ type: "state", state: next, v: this.v, snap: true }); this.stats.fullFrames += deltaSocks.length; this.stats.fullBytes += frame.length * deltaSocks.length; }
@@ -115,6 +140,38 @@ export class RoundBroadcaster {
     // Advance the private base by the ops (copies of the values, so a later in-place mutation of `next` by the
     // caller can never leak into it); a full snapshot takes a deep copy.
     this.base = ops ? applyInPlace(this.base, structuredClone(ops)) : structuredClone(next);
+  }
+
+  // TOUR7 — the projected flush: one shared diff of the full state, narrowed per audience. A socket whose audience
+  // changed since its last frame (identify, account switch, revocation) or whose narrowed delta needs it gets a
+  // snapshot of its own view at this version instead.
+  private flushProjected(socks: WebSocket[], next: any, ops: DeltaOp[] | null, from: number) {
+    const snaps = new Map<string, string>(), deltas = new Map<string, string | null>();
+    const snap = (aud: string) => { let f = snaps.get(aud); if (f === undefined) { f = JSON.stringify({ type: "state", state: this.proj!.view(aud, next), v: this.v, snap: true }); snaps.set(aud, f); } return f; };
+    for (const ws of socks) {
+      const aud = this.proj!.audience(ws, next); if (aud == null) continue;
+      let frame: string;
+      if (!ops || this.sockAud.get(ws) !== aud) frame = snap(aud);
+      else {
+        let d = deltas.get(aud);
+        if (d === undefined) { const f = this.proj!.filter(aud, ops, next); d = f ? JSON.stringify({ type: "delta", from, v: this.v, ops: f }) : null; deltas.set(aud, d); }
+        frame = d ?? snap(aud);
+      }
+      if (frame.startsWith('{"type":"delta"')) { this.stats.deltaFrames++; this.stats.deltaBytes += frame.length; } else { this.stats.fullFrames++; this.stats.fullBytes += frame.length; }
+      this.sockAud.set(ws, aud);
+      try { ws.send(frame); } catch { /* dropped socket */ }
+    }
+  }
+
+  // TOUR7 — re-send one socket its view (after identify / re-identify / revocation): existing delta clients are
+  // brought up to `st` first, so the snapshot is exactly version v.
+  rebind(ws: WebSocket, st: any) { if (!st) return; this.resync(st); this.sendInitial(ws, st); }
+  // TOUR7 — the viewing context changed (names setting, consent, circles) with no change to the state: every
+  // identified socket gets a fresh view.
+  reproject(st: any) {
+    if (!st || this.blocked()) return;
+    this.resync(st);
+    for (const ws of this.ctx.getWebSockets()) this.sendInitial(ws, st);
   }
 
   // Bring every connected delta client up to `st` (the authoritative stored state), so a snapshot of `st` is
@@ -131,6 +188,15 @@ export class RoundBroadcaster {
   // old full-state frame for a legacy one.
   sendInitial(ws: WebSocket, st: any) {
     const delta = this.isDelta(ws);
+    if (this.projected(st)) {
+      // TOUR7 — nothing for a socket that has not identified; otherwise that audience's view
+      const aud = this.proj!.audience(ws, st); if (aud == null) return;
+      if (delta && !this.base) this.base = structuredClone(st);
+      const view = this.proj!.view(aud, st);
+      try { ws.send(JSON.stringify(delta ? { type: "state", state: view, v: this.v, snap: true } : { type: "state", state: view })); } catch { /* */ }
+      this.sockAud.set(ws, aud); this.stats.snapshots++;
+      return;
+    }
     if (delta && !this.base) this.base = structuredClone(st);   // first delta client: start tracking from here
     try { ws.send(JSON.stringify(delta ? { type: "state", state: st, v: this.v, snap: true } : { type: "state", state: st })); } catch { /* */ }
     this.stats.snapshots++;

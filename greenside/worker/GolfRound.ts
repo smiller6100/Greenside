@@ -9,6 +9,7 @@ import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
 import { RoundStore } from "./roundStore.ts"; // STORE
 import { storeRegister, journalEnabled } from "./storeRelease.ts"; // STORE2
+import { TourLive } from "./tourLive.ts"; // TOUR7 — tournament live-round privacy
 
 export interface Env {
   GOLF_ROUND: DurableObjectNamespace;
@@ -68,7 +69,8 @@ export class GolfRound implements DurableObject {
   // aborts at its write instead of clobbering retirement with a stale state copy.
   _pruneCapTest = 0; // D04 test seam (TEST_MODE only): overrides the 1000-op dedup cap; 0 = default
   // WS-DELTA — versioned, coalesced state broadcasts (delta frames for capable clients, full state for legacy).
-  delta = new RoundBroadcaster({ getWebSockets: (t?: string) => this.ctx.getWebSockets(t), getTags: (ws: WebSocket) => (this.ctx as any).getTags(ws) }, () => this.retiredNow);
+  tour7: TourLive = new TourLive(this as any); // TOUR7 — per-socket projection of tournament rounds (worker/tourLive.ts)
+  delta = new RoundBroadcaster({ getWebSockets: (t?: string) => this.ctx.getWebSockets(t), getTags: (ws: WebSocket) => (this.ctx as any).getTags(ws) }, () => this.retiredNow, 15, this.tour7); // TOUR7: projector
 
   // STORE — bounded-write storage layer (journaled `state`, per-op ledger keys); `this.ctx.storage` is its facade.
   rstore!: RoundStore;
@@ -1303,6 +1305,7 @@ export class GolfRound implements DurableObject {
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
+      if ((state as any).tournament) await this.tour7.ensure(); // TOUR7 — the viewing context is loaded before any frame
       if (!(state as any).retired) this.delta.resync(state); // WS-DELTA — existing delta clients reach `state` first
       this.ctx.acceptWebSocket(server, RoundBroadcaster.tagsFor(request)); // hibernatable: no idle compute cost; WS-DELTA capability tag
       // A.2f-F1 — a RETIRED (reset) sandbox outing accepts no scoring/GPS. A reconnecting device is told the
@@ -1466,7 +1469,9 @@ export class GolfRound implements DurableObject {
     // A.2f-F1 — a RETIRED (reset) sandbox outing accepts NO further activity over the old link: identify,
     // self-join (addPlayer), coordinator claim, score/clear/stat, GPS pos/share — all ignored. This is the
     // authoritative Durable Object gate; the org index/UI are not relied upon. Retired is terminal + sticky.
-    if ((await this.rstore.peekState())?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; } // STORE: read-only peek
+    const peek7: any = await this.rstore.peekState();   // TOUR7 (was an inline peek)
+    if (peek7?.retired) { try { ws.send(JSON.stringify({ type: "retired" })); } catch { /* */ } return; } // STORE: read-only peek
+    if (peek7?.tournament) await this.tour7.ensure(); // TOUR7 — projected broadcasts from this message use the loaded context
     // WS-DELTA — capability hello and snapshot requests (read-only; no scoring path involved).
     if ((data.type === "hello" || data.type === "snapshot") && await this.delta.onMessage(ws, data, () => this.ctx.storage.get<any>("state"))) return;
 
@@ -1530,6 +1535,9 @@ export class GolfRound implements DurableObject {
       // on THIS (not on the pre-auth initial state broadcast), so ops never replay before identity is set.
       // 2D — echo the client's request nonce (rid) so the client can correlate THIS response to the exact
       // identify it sent, rejecting a stale/overlapping one.
+      // TOUR7 — a tournament round sends nothing before identify; now send this socket its own view (also on a
+      // re-identify: account switch, sign-out, a different golfer), before `identified` so the state is in place.
+      { const st7: any = await this.ctx.storage.get("state"); if (st7?.tournament) this.delta.rebind(ws, st7); }
       try { ws.send(JSON.stringify({ type: "identified", pid, verified, rid: data.rid ?? null })); } catch { /* */ }
       return;
     }
@@ -1741,7 +1749,8 @@ export class GolfRound implements DurableObject {
       const msg = { id: Math.random().toString(36).slice(2, 9), name, text, ts: Date.now() };
       state.chat = [...(state.chat || []), msg].slice(-80); // keep last 80
       await this.ctx.storage.put("state", state);
-      this.broadcast({ type: "chatMsg", msg });
+      if (state.tournament) { const f = JSON.stringify({ type: "chatMsg", msg }); for (const w of this.ctx.getWebSockets()) if (this.tour7.chatTo(w, state)) { try { w.send(f); } catch { /* */ } } } // TOUR7 — entrants and staff only
+      else this.broadcast({ type: "chatMsg", msg });
       return;
     }
 
@@ -2070,12 +2079,16 @@ export class GolfRound implements DurableObject {
         if (a && typeof a === "object" && String(a.pid || "") === id && a.verified) {
           ws.serializeAttachment({ ...a, verified: false, skv: "" });
           try { ws.send(JSON.stringify({ type: "credentialRevoked", pid: id })); } catch { /* */ }
+          this.tour7Rebind(ws); // TOUR7 — the revoked socket drops to the visitor view at once
           n++;
         }
       } catch { /* */ }
     }
     return n;
   }
+
+  // TOUR7 — re-send a socket its (possibly narrower) view of a tournament round.
+  tour7Rebind(ws: WebSocket) { void (async () => { const st: any = await this.ctx.storage.get("state"); if (st?.tournament && !st.retired) this.delta.rebind(ws, st); })().catch(() => {}); }
 
   // Revoke a player's GPS/scoring credential and clear all of their location state (on removal/unassign).
   async purgePlayer(id: string) {
@@ -2245,6 +2258,7 @@ export class GolfRound implements DurableObject {
       if (!cur || a.skv === "" || cur !== a.skv) {
         a.verified = false; a.skv = "";
         try { const d = this.devOf(ws); ws.serializeAttachment({ pid: a.pid, coord: a.coord, verified: false, skv: "", ...(d ? { dev: d } : {}) }); } catch { /* */ } // LGCID keeps the device binding
+        this.tour7Rebind(ws); // TOUR7 — a rotated/revoked key drops this socket to the visitor view
       }
     }
     return a;
