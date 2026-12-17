@@ -1,7 +1,7 @@
 # LGCID: league readiness semantics, and the admin claimmap interface (with consent-withdrawal tests)
 
 Base: `claude/cool-gates-flb7v7` @ `aff8c17`.
-Status: STATUS_LINE
+Status: committed in worktree 12ef8fd (code + evidence; this status line is in the follow-up docs commit); not merged/deployed, not pushed
 No new DO classes. No migrations: one plain storage key is extended (GolfRound `devSync`) and one in-DO table is added
 (CourseCatalog `mapaudit`, `CREATE TABLE IF NOT EXISTS`). No paid services, no emojis. Nothing here is owner accepted.
 
