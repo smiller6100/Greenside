@@ -9,7 +9,7 @@ Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUI
 | **Production** (`stage-a-live-course`) | `0866fa9` | promotes dev `ec5c581` (review package 5); Actions run 49916491288 success |
 | Rollback target | `0c42f26` | run 49841288988 success (then `6031c64`) |
 | Earlier production builds | `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044` | in that order (newest first); `fcf7044` was the pre-review GS2 nav + theme build |
-| **Development** (`claude/cool-gates-flb7v7`) | code tip `f0fb8d3` (review package 5; docs commit on top) | review packages 3–5 merged; all deployed in `0866fa9` |
+| **Development** (`claude/cool-gates-flb7v7`) | code tip `3c3fbb2` (review package 6; docs commit on top) | review packages 3–6 merged; packages 3–5 deployed in `0866fa9`; **package 6 not deployed** |
 
 Earlier revisions of this report named `fcf7044` as the live production baseline. That has been stale since the
 2026-12-16 promotions and is corrected here.
@@ -218,12 +218,19 @@ From the owner's device testing; explicit per-interface changes, NOT a wholesale
 | WS-T5 Tournaments T3–T5: manual pairing board, shotgun wrap, match play knockout format + bracket, team formats + allowances, flight series, revocable spectator link, clubhouse display, course-mgmt panel | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `2df90cf`; worker/t5 suites 45/113; ux/tournament_t5_test 120/0; test-env only; docs/review/tournament3/ |
 | WS-CUPSTATS Ryder Cup into personal History/Stats (singles/four-ball individual; foursomes/scramble History only; played holes only; never handicap); match-complete + Cup final screens | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `80627cc`; behind `CUP_HISTORY` (off by default) pending owner acceptance; worker/ws_cupstats_test 59/0; ux/cupstats_app_test 137/0; docs/review/cupstats/ |
 | WS-CID Stable course/layout id map keys (`cid:`; nines), validated claims, unambiguous-only legacy migration + admin claimmap; consent-withdrawal hardening (atomic counter, stamps re-checked under lock, resumable purge, club tombstones) | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `22f1c7d`; worker/cid suites 44/52/8/70; Legends hole 8 still unconfirmed; docs/review/courseid/ |
+| RUNNER Fail-fast regression runner (exit codes, strict summaries, stale-bundle removal, per-suite timeout, self-test 181/0) + full-suite deploy gate before Build | ✓ | ✓ | ✓ | ◐ | — | — | n/a | merged `cd60122`; Actions run of the gate pending the next authorized promotion; docs/review/runner/ |
+| CUP3 Cup identity hardening: identity-filtered display, re-validated retry/discard, account-switch rebind, queued commissioner corrections, unstorable refusals kept, unsaved state, superseded both-values choice, upgrade-required protocol path | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `c667e48`; p0cup_ops 48/0; ux/cupops_recovery 125/0; docs/review/cupops3/ |
+| TOUR4 Tournament integrity under eviction, hung/absent parent or child, duplicate/late acks, concurrent restrictions + corrections; alarm-finished corrections; Discard | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `ca016e3` + `56e6c04`; tour4_integrity 101/0; p0_tour_integrity 76/0 unchanged; docs/review/integrity5/ |
+| SV2 Correction workflow both ways in every format; Save & next waits for the answer; dock putts cap; committee putts field | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `9045d95`; ws_sv2_corrections 84/0; ux/sv2_correction_app 46/0; docs/review/scorevalid2/ |
+| STORE Journaled bounded-write round storage (checkpoint + 128-slot journal, per-op ledger keys, lazy migration, kill switch) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | merged `4ec0586`; burst 21 s → 7 s, 184 KB → 4.5 KB written/op; store_unit 38/0, store_round 26/0; docs/review/storage/ |
+| T6 Tournament completion: name privacy, golfer concessions, pairs brackets (32), multi-round teams, match line, spectator series, course-mgmt next steps, WHS table | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `6918274`; t6 96/0; ux/tournament_t6 169/0; WHS values need owner confirmation; test-env only; docs/review/tournament4/ |
+| CUPSTATS2 Cup History/Stats integrity (deciding hole, pickups, content revisions, deleted matches, seat/account ownership, per-match points) | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `7f54d39`; ws_cupstats2 51/0; ux/cupstats2_app 59/0; behind CUP_HISTORY (off); docs/review/cupstats2/ |
+| LGCID League readiness states (confirmed/unsynced/unknown/incomplete/conflict) with device check-ins; admin map-claim UI; consent epoch fix | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `1406d2d`; lgcid suites 50/29/28; ux readiness 20/0, claimmap 13/0; docs/review/lgcid/ |
 
-## Top outstanding items (priority order) — updated 2026-12-16 (review package 5)
-1. On-device iPhone/PWA acceptance: OWNER-4 (H0a–H0e), Journey M and Journey N once deployed.
-2. Owner decision: deploy the review-package-5 release candidate (dev `f0fb8d3`); rollback baseline would be `0c42f26`.
-3. Owner acceptance of Ryder Cup personal stats (built, off behind `CUP_HISTORY`).
-4. Scoring write path under whole-field bursts (state + applied-op ledger rewritten per op): shard/append the ledger.
-5. Real scorecard photos; admin confirmation of Legends tee boxes on the real map; admin UI for `claimmap`.
-6. Tournament follow-ups: privacy on the event page, golfer concessions, team match play brackets, multi-round teams, live match status in Round header.
-7. Cup follow-ups: commissioner "Correct a result" through the queue; seat tied to signed-in account after account switch.
+## Top outstanding items (priority order) — updated 2026-12-17 (review package 6)
+1. On-device iPhone acceptance of production `0866fa9`: `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (H0a–H0e, Journey M, Journey N).
+2. Owner decision: promote the review-package-6 candidate (dev `3c3fbb2`); its first run exercises the new full-suite deploy gate.
+3. Owner confirmation of the WHS allowance table (docs/review/tournament4/NOTES.md) before "WHS recommended" labels go live.
+4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes (the claim UI now exists).
+6. Live round socket roster privacy (needs a socket credential); Cup concession marker; `cmv:` revision-shard re-sharding.
