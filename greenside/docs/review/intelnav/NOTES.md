@@ -1,6 +1,6 @@
 # INTEL-NAV: unified course intelligence (O5-12..O5-16) and navigation cleanup (O5-17..O5-22)
 
-Status: STATUS_LINE
+Status: committed in worktree eae331e (implementation; this NOTES status line follows in the next commit); not merged/deployed.
 
 ## What changed
 
