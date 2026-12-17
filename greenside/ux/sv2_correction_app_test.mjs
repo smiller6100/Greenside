@@ -76,8 +76,9 @@ async function sock(code) {
   const identify = async (pid, extra = {}) => { const from = inbox.length; send({ type: "identify", pid, rid: 1, ...extra }); return waitFor((m) => m.type === "identified", 2000, from); };
   return { op, identify, send, waitFor, close: () => { try { ws.close(); } catch {} } };
 }
-const rstate = async (code) => get(`/api/round/${code}`);
-const rcell = async (code, pid, h) => { const s = await rstate(code); return { s: s.scores?.[pid]?.[h] ?? null, p: s.stats?.[pid]?.[h]?.putts ?? null }; };
+// P7: TOUR7 projects GET /api/round for tournament rounds (statistics are staff/group-only); pass the organizer's headers there.
+const rstate = async (code, h) => { const r = await get(`/api/round/${code}`, h); return r.state || r; };
+const rcell = async (code, pid, h, hd) => { const s = await rstate(code, hd); return { s: s.scores?.[pid]?.[h] ?? null, p: s.stats?.[pid]?.[h]?.putts ?? null }; };
 
 const browser = await chromium.launch();
 async function page({ acct = null, init = {}, width = 390, map = false, hold = null } = {}) {
@@ -280,7 +281,10 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   const MID = (await get(`/api/cup/${C}`)).matches[0].id;
   for (let h = 0; h < 18; h++) { A({ type: "score", matchId: MID, slot: ME, hole: h, value: 4 }); A({ type: "score", matchId: MID, slot: BO, hole: h, value: 5 }); }
   await sleep(300);
-  A({ type: "stat", matchId: MID, playerId: ME, hole: 4, key: "putts", value: 3 }); await sleep(200);
+  // [COMMISH O5-04] a commissioner may not record a golfer's stats during play: Sam's putts go in with his own seat
+  // credential (the path his signed-in device uses). P7 test-setup fix; no assertion changed.
+  const samSeat = await (await mf.dispatchFetch(`${base}/api/cup/${C}/account`, { method: "POST", headers: { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret, "content-type": "application/json" }, body: JSON.stringify({ action: "claim" }) })).json();
+  adm.send({ type: "stat", matchId: MID, playerId: ME, hole: 4, key: "putts", value: 3, ptoken: samSeat.token }); await sleep(200);
   A({ type: "cupFinalize", reason: "Done" }); await sleep(300);
   const cupCell = async (h) => { const m = (await get(`/api/cup/${C}`)).matches[0]; return { s: m.scores[ME]?.[h - 1] ?? null, p: m.stats?.[ME]?.[h - 1]?.putts ?? null, audit: (await get(`/api/cup/${C}`)).audit || [] }; };
   let v = await cupCell(5);
@@ -340,7 +344,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
     await pg.locator(".tn-field", { hasText: "Strokes" }).locator("input").fill("2");
     await pg.locator(".tn-field textarea").fill("Card check on 4");
     await pg.locator(".tn-sheet-acts .tn-btn.primary").click(); await pg.waitForTimeout(1200);
-    let v = await rcell(CODE, pid, 4);
+    let v = await rcell(CODE, pid, 4, auth(OWN));
     const err = (await pg.locator(".tn-err", { hasText: "putts" }).last().innerText().catch(() => "")).trim();
     ok(v.s === 4 && v.p === 3 && /3 putts is more than 2 strokes/.test(err) && await pg.locator(".sv2-tn-fix button", { hasText: "Set putts to 2" }).count() === 1, `T: the refusal shows both values and offers the fix; nothing written ("${err.slice(0, 120)}")`);
     ok(await contrastOf(pg, ".tn-err, .sv2-tn-fix span") >= 4.5, "T: refusal text >= 4.5:1");
@@ -348,7 +352,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
     await pg.locator(".sv2-tn-fix button", { hasText: "Set putts to 2" }).click(); await pg.waitForTimeout(200);
     ok(await pg.locator("select[aria-label='Putts']").inputValue() === "2", "T: 'Set putts to 2' fills the Putts field");
     await pg.locator(".tn-sheet-acts .tn-btn.primary").click(); await pg.waitForTimeout(1800);
-    v = await rcell(CODE, pid, 4);
+    v = await rcell(CODE, pid, 4, auth(OWN));
     ok(v.s === 2 && v.p === 2, `T: published: 2 strokes / 2 putts on the official card (${v.s} / ${v.p})`);
     await pg.getByRole("button", { name: /history/i }).first().click().catch(() => {}); await pg.waitForTimeout(500);
     const hist = await pg.locator("body").innerText();
@@ -361,7 +365,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
     await pg.locator("select[aria-label='Putts']").selectOption("clear");
     await pg.locator(".tn-field textarea").fill("Putts not kept");
     await pg.locator(".tn-sheet-acts .tn-btn.primary").click(); await pg.waitForTimeout(1800);
-    v = await rcell(CODE, pid, 4);
+    v = await rcell(CODE, pid, 4, auth(OWN));
     ok(v.s === 2 && v.p == null, `T: a correction can clear the putts and keep the strokes (${v.s} / ${v.p})`);
     ok(errs.length === 0, `T: no page errors (${errs.join("|")})`);
     await ctx.close();

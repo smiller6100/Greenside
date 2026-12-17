@@ -9,7 +9,7 @@ The CSS is a single delimited block at the end of `src/styles.css` (`/* OWNER5B 
 ### PREMIUM #10: resume lands on the next hole to play (FIXED)
 - A golfer reopening a round in which they have scored at least one hole now lands on the **Scorecard tab (Hole view)**, on their **next unscored hole**.
   - The next hole is found by walking their own play order. A shotgun or two-tee group starts at `groupStarts` and wraps past the last card hole.
-  - With every hole scored, they land on the **last hole of their play order** (Hole 18 for a normal start).
+  - With every hole scored, they keep the default landing (Leaderboard: results, Submit to league). Changed in P7 `aee419a`; originally the last hole of the play order, which hid "Submit to league".
 - Two cases keep the Leaderboard landing:
   - A spectator (no identity on this device).
   - A golfer with no scores yet (a fresh round, so not a resume). The existing T3 rule still applies: a tournament shotgun first visit opens on the group's starting hole.

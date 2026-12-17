@@ -38,14 +38,14 @@ Severity scale:
 | 5 | **Unknown Ryder Cup code spins forever.** `#/cup/ZZZZZZ` shows "Loading the Cup…" indefinitely. There is no not-found state and no way back. | `err_cup` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (not-found / unreachable card with "Back to Home" and "Try again") |
 | 6 | **Tournament event tabs overflow the page at 320 and 1.3× text.** The "Leaderboard / Tee times / Manage" strip pushes "Manage" off-screen and the page scrolls sideways (automated h-overflow). | `tour_event` | TOUR7 | fixed (TOUR7b; removed from KNOWN_P0) |
 | 7 | **Round leaderboard: the leader card's sub-line is unreadable.** "Hcp 18 · Thru 6" is ivory at 60% on the lime leader card (1.17:1). The "You" pill measures 1.8:1. | `round_board`, `round_resume`, `offline_round` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (full `--lead-text`, >= 4.5:1 in all three appearances) |
-| 8 | **The Home setup background illustration (flag) draws over the Handicaps "Off" segment.** | `home_in`, `landing` | INTEL-NAV | open |
-| 9 | **Course Management at landscape 844×390: the "Staff" tab and "Back to GS2 Golf" overlap.** Two buttons share 208×24 px (automated interactive overlap). | `org_staff` land | COURSE-COMP | open |
+| 8 | **The Home setup background illustration (flag) draws over the Handicaps "Off" segment.** | `home_in`, `landing` | INTEL-NAV | **FIXED** INTEL-NAV (801cc12) |
+| 9 | **Course Management at landscape 844×390: the "Staff" tab and "Back to GS2 Golf" overlap.** Two buttons share 208×24 px (automated interactive overlap). | `org_staff` land | COURSE-COMP | **FIXED** INTEL-NAV (801cc12, landscape CM nav) |
 
 ### P1: clearly not premium
 
 | # | Finding | Where | Owner | Status |
 |---|---|---|---|---|
-| 10 | **Reopening a live round lands on the Leaderboard tab and then Hole 1.** It should land on the next hole to play: GS2 knows holes 1-6 are scored. The everyday reference experience starts one or two taps away from scoring. | `round_resume` → `round_hole` | OWNER5-HOLE | **FIXED** OWNER5B (reopening lands on the Scorecard tab at the golfer's next unscored hole in play order; last hole when all are scored; spectators and fresh rounds keep the Leaderboard) |
+| 10 | **Reopening a live round lands on the Leaderboard tab and then Hole 1.** It should land on the next hole to play: GS2 knows holes 1-6 are scored. The everyday reference experience starts one or two taps away from scoring. | `round_resume` → `round_hole` | OWNER5-HOLE | **FIXED** OWNER5B (reopening lands on the Scorecard tab at the golfer's next unscored hole in play order; a complete card, spectators and fresh rounds keep the Leaderboard (P7 aee419a: results and Submit to league live there)) |
 | 11 | **Naming confusion in the round.** The bottom tab "Scorecard" opens the *hole view*, and inside it a "Hole \| Full Card" segment opens the actual scorecard. Two controls, three names, one destination. | `round_hole`, `round_scorecard` | OWNER5-HOLE | **KEPT, for owner review** OWNER5B (no wiring defect: "Scorecard" is the OWNER-3 scoring destination and opens Hole; Full Card is the scorecard; the editor opens only from a Full Card cell. Renaming is listed in docs/review/owner5b/NOTES.md) |
 | 12 | **The History list was out of date order.** Rows show the PLAY date but were sorted by sync revision, so "Dec 16" appeared above "Dec 17". | `history_in` | PREMIUM | **FIXED** PA-13 (unfinished rounds first, then newest play date) |
 | 13 | **The History detail title was the round's internal name** ("Finished Round") while its list row said "Pinecrest Golf Club". The course was then repeated in the sub-line. | `history_detail` | PREMIUM | **FIXED** PA-14 |
@@ -60,13 +60,13 @@ Severity scale:
 | 22 | **PaceShare closed state was one grey sentence on an empty page.** | `pace_share` | PREMIUM | **FIXED** PA-11 (icon, title, explanation, "Back to GS2") |
 | 23 | **The public TourWatch board says "Live, provisional scores" while the badge says "Not started".** Pre-start dashes also mix a thick em-dash (to par) and an en-dash (thru). | `tour_watch` | SPECT (PublicBoard) | open |
 | 24 | **Desktop 1280 renders every golfer screen as a 440 px phone column** on a green gradient: no desktop layout, no use of width. Course Management is the only screen with a real desktop shell. | all `1280` sheets | INTEL-NAV (shell) | open, for review |
-| 25 | **The drawer section headers ("MY GOLF", 10.5 px) and the version line are 3.73:1.** Locked items in the signed-out drawer are 3.38:1. The drawer close "×" is an 18×18 target. | `menu_in`, `menu_out` | INTEL-NAV | open |
+| 25 | **The drawer section headers ("MY GOLF", 10.5 px) and the version line are 3.73:1.** Locked items in the signed-out drawer are 3.38:1. The drawer close "×" is an 18×18 target. | `menu_in`, `menu_out` | INTEL-NAV | **FIXED** INTEL-NAV (801cc12: 44 px close, 4.5:1 labels and locked rows) |
 | 26 | **Cup header actions (settings / chat / invite) are three bare 22 px icons with no spacing.** They are under target size and crowd the title. | `cup_live` | OWNER5-HOLE | **FIXED** OWNER5-HOLE (44x44 header actions) |
 | 27 | **Signed-in Home does not offer "Resume" for the round in progress.** History knows about it; Home only uses `gs:lastRound`. | `home_in` | INTEL-NAV | open |
 | 28 | **Outing dashboard defaults "Organizer: Just me (one-off outing)" for a golfer who owns a club.** GS2 already knows the club. The disabled "Create outing" is a muddy olive block that reads as a broken button. | `outing_dash` | COURSE-COMP | open |
 | 29 | **Clubhouse "owner" badge: white on gold (1.8:1).** Course Management role tag "Owner" in Daylight: 2.5:1. Live Course helper text `p.s`: 3.3:1. | `clubhouse_in`, `org_staff` | SPECT / COURSE-COMP | open |
 | 30 | **Text actions ("Sign out of this device", "Link with a code instead", "Not now") were 19-20 px tall.** | `profile_*`, `signin` | PREMIUM | **FIXED** PA-17 (44 px) |
-| 31 | **Stats: "n=4 rounds" is statistician notation in a consumer screen.** The handicap "GS2 estimate 4.0" sits on a pale mint card that matches no other card style. | `stats_in` | STATS-CI | open |
+| 31 | **Stats: "n=4 rounds" is statistician notation in a consumer screen.** The handicap "GS2 estimate 4.0" sits on a pale mint card that matches no other card style. | `stats_in` | STATS-CI | **FIXED** STATS-CI (4903838: plain-language sample counts, standard handicap card) |
 | 32 | **PWA: there is no web app manifest.** No `<link rel=manifest>`, no apple-touch-icon, no `apple-mobile-web-app-capable`, and no in-app "update available" prompt. A new service worker activates silently on the next navigation. The app cannot be installed as a proper app on Android and gets a screenshot-style icon on iOS. | `index.html`, `main.tsx` | owner decision (GS2_DESIGN_SYSTEM §7) | open, for review |
 
 ### P2: polish (selected; the full automated list is in `audit_results.json`)
@@ -126,7 +126,7 @@ These are noted for the owner's decision and not changed, except where marked.
    - Home setup "Scan a scorecard" reads a *course* from a card.
    - Drawer "Import a scorecard" and History "Add a past round — scan a scorecard or enter it" both import a *past round*.
    - Same label, different outcome. Recommend: rename Home's to "Scan course from scorecard", and keep one import entry point (History), dropping the drawer item.
-2. **Course Management Overview repeats its two actions three times.** "Invite staff" and "View Live Course" are header buttons, then large cards, and "Open Live Course →" appears again in the Live activity card (`org_staff`). Recommend: cards only.
+2. **[RESOLVED by INTEL-NAV 801cc12: duplicate header actions removed]** **Course Management Overview repeats its two actions three times.** "Invite staff" and "View Live Course" are header buttons, then large cards, and "Open Live Course →" appears again in the Live activity card (`org_staff`). Recommend: cards only.
 3. **Three management destinations in the drawer: "Outing dashboard", "Clubhouse board", "Course management".**
    - Course management already has an Outings tab and a Live tab.
    - The standalone Outing dashboard creates outings with a different form ("Organizer: Just me…").
