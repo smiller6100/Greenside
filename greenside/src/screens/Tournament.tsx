@@ -216,7 +216,7 @@ function EventScreen({ code }: { code: string }) {
           <p className="tn-hero-facts">
             {v.match ? <span>Match play knockout · {v.match.rule.method === "gross" ? "gross" : `${v.match.rule.allowance}% handicap`}</span>
               : v.team ? <span>{v.team.label} · {fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"}</span>
-              : <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap` : ""}</span>}
+              : <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap${v.frozen ? ", locked" : ""}` /* WHS8: the allowance is locked once play starts */ : ""}</span>}
             <span><Users size={14} /> {v.counts.entered}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} golfers{v.counts.waitlist && isPreStart(v.status) ? ` · ${v.counts.waitlist} waiting` : ""}</span>
             {(v.frozen?.flights || v.cfg.flights).length > 0 && <span>{(v.frozen?.flights || v.cfg.flights).length} flights</span>}
             {v.start && v.start.type !== "tee" && <span>{v.start.type === "shotgun" ? "Shotgun start" : "Two-tee start"}{v.start.waves === 2 ? " · two waves" : ""}</span>}

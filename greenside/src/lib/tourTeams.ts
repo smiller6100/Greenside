@@ -14,6 +14,7 @@
 // from the pairings: the first `size` golfers in a group (seat order) are one team, the next `size` the next.
 import { strokesOn } from "./golf";
 import type { BoardHole } from "./tournament";
+import { roundWHS, teamHandicapU, isTeamExact } from "./whs"; // WHS8 — versioned team rounding
 
 export type TeamKind = "fourball" | "aggregate" | "scramble";
 export const TEAM_LABEL: Record<TeamKind, string> = { fourball: "Better ball (four-ball)", aggregate: "Team aggregate", scramble: "Scramble" };
@@ -57,7 +58,15 @@ export function teamsFromGroups(groupOf: Record<string, string | null>, seat: Re
   return out;
 }
 // Handicap strokes for a team: per player (fourball / aggregate) or one team handicap (scramble).
-export function teamStrokes(rule: TeamRule, courseHcp: Record<string, number>, pids: string[]): { per: Record<string, number>; team: number | null } {
+// WHS8 — `calc` is the event's locked version (src/lib/whs.ts). whs-2024.2: every value is rounded ONCE, from the
+// unrounded Course Handicaps, .5 away from zero (CH 5 and 11.4 at 35/15 -> 3.46 -> 3; a plus 2.5 -> +3). Any other
+// version (an event locked earlier, or no calc given) keeps the original arithmetic exactly: Math.round per player,
+// and the scramble total rounded to one decimal first (3.46 -> 3.5 -> 4), so their stored results never move.
+export function teamStrokes(rule: TeamRule, courseHcp: Record<string, number>, pids: string[], calc?: string): { per: Record<string, number>; team: number | null } {
+  if (isTeamExact(calc)) {
+    if (rule.kind !== "scramble") { const per: Record<string, number> = {}; for (const p of pids) per[p] = roundWHS((courseHcp[p] ?? 0) * rule.allowance[0] / 100); return { per, team: null }; }
+    return { per: {}, team: roundWHS(teamHandicapU(pids.map((p) => courseHcp[p] ?? 0), rule.allowance)) };
+  }
   if (rule.kind !== "scramble") {
     const per: Record<string, number> = {};
     for (const p of pids) per[p] = Math.round((courseHcp[p] ?? 0) * rule.allowance[0] / 100);
@@ -79,11 +88,12 @@ export interface TeamRow {
 export function computeTeamBoard(o: {
   holes: BoardHole[]; teams: TeamDef[]; rule: TeamRule; scores: Record<string, Record<string, number>>;
   courseHcp: Record<string, number>; competition: "gross" | "net"; out?: (pid: string) => boolean;
+  calc?: string;                      // WHS8 — the event's locked handicap calculation (teamStrokes)
 }): TeamRow[] {
   const val = (pid: string, num: number) => { const v = Number(o.scores[pid]?.[num]); return Number.isFinite(v) && v >= 1 ? v : null; };
   const rows: TeamRow[] = o.teams.map((t) => {
     const live = t.pids.filter((p) => !o.out?.(p));
-    const hs = teamStrokes(o.rule, o.courseHcp, t.pids);
+    const hs = teamStrokes(o.rule, o.courseHcp, t.pids, o.calc); // WHS8: versioned
     let thru = 0, gross = 0, net = 0, par = 0; const conflicts: number[] = [];
     for (const h of o.holes) {
       if (o.rule.kind === "scramble") {

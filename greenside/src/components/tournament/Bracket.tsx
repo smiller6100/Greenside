@@ -19,6 +19,7 @@ export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPi
   const curRound = Math.min(v.cur, b?.rounds || 1);
   const [round, setRound] = useState<number>(curRound);
   const [open, setOpen] = useState<BracketCellView | null>(null);
+  const [fix, setFix] = useState<BracketCellView | null>(null); // WHS8 — foursomes conflict being resolved
   if (!m || !b) return <p className="tn-empty">The bracket appears once the committee seeds the field{v.counts.entered ? ` (${v.counts.entered} entered)` : ""}.</p>;
   const nm = (p: string | null) => (p ? m.names[p] || "" : "");
   const seedOf = (p: string | null) => (p ? m.seeds.indexOf(p) + 1 : 0);
@@ -40,6 +41,11 @@ export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPi
         {(foot || canDecide(c)) && <div className="t5-bm-foot">
           <span className={"t5-bm-label" + (c.needs ? " warn" : "")}>{c.needs ? <><AlertTriangle size={12} /> Halved — extra holes</> : foot}</span>
           {canDecide(c) && <button className="tn-link" onClick={() => setOpen(c)}><Gavel size={13} /> {c.decision ? "Change" : c.needs ? "Record extra holes" : "Record result"}</button>}
+        </div>}
+        {/* WHS8 — foursomes: partners' cards disagree; the hole has no team score until resolved */}
+        {!!c.conflicts?.length && !c.decision && <div className="whs8-conflict" role="status">
+          <span><AlertTriangle size={13} aria-hidden="true" /> Cards differ: {[...new Set(c.conflicts.map((k) => `${nm(k.side)} hole ${k.hole}`))].join(", ")}</span>
+          {act && v.canManage && live && <button className="tn-link" onClick={() => setFix(c)}>Resolve</button>}
         </div>}
       </div>
     );
@@ -64,6 +70,7 @@ export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPi
         ))}
       </div>
       {open && act && <DecideSheet v={v} c={open} nm={nm} act={act} onClose={() => setOpen(null)} />}
+      {fix && act && <TeamBallSheet c={fix} nm={nm} act={act} onClose={() => setFix(null)} />}
     </section>
   );
 }
@@ -71,7 +78,7 @@ export default function Bracket({ v, myPid: myGolfer, act }: { v: TourView; myPi
 // The golfer's own match, for the My entry card.
 export function MyMatch({ v, reload }: { v: TourView; reload?: () => Promise<void> }) {
   const me = v.match?.me; if (!me) return null;
-  return <>{MyMatchLine({ v })}{reload && <ConcedeControl v={v} reload={reload} />}</>;
+  return <>{MyMatchLine({ v })}<MyConflicts v={v} />{reload && <ConcedeControl v={v} reload={reload} />}</>;
 }
 // T6 — a golfer concedes their own match (their pair's in four-ball) from the phone: an explicit confirmation, a
 // short window to withdraw it, and the committee can always override. Hidden when the committee turned it off.
@@ -100,6 +107,13 @@ function ConcedeControl({ v, reload }: { v: TourView; reload: () => Promise<void
     </TnSheet>}
   </>);
 }
+// WHS8 — the pair is told when their two cards disagree on a hole (one ball, one score).
+function MyConflicts({ v }: { v: TourView }) {
+  const live = v.match?.me?.live; const cf = live?.conflicts || [];
+  if (!cf.length) return null;
+  const held = live?.calcV === "whs-2024.2";
+  return <p className="t5-mymatch whs8-mine" role="status"><AlertTriangle size={15} aria-hidden="true" /> <span><b>Your cards differ</b> on {cf.map((k) => `hole ${k.hole} (${k.cards.map((x) => `${x.name.split(/\s+/)[0]} ${x.v ?? "–"}`).join(", ")})`).join("; ")}. {held ? "The hole doesn't count until one of you corrects the card or the committee decides." : "Correct the card that's wrong; the committee checks it before results are official."}</span></p>;
+}
 function MyMatchLine({ v }: { v: TourView }) {
   const me = v.match!.me!;
   const myPid = v.match?.mySide || v.me?.pid || null;
@@ -111,6 +125,39 @@ function MyMatchLine({ v }: { v: TourView }) {
   }
   const tone = me.leader ? (me.leader === myPid ? "up" : "down") : "";
   return <p className={"t5-mymatch " + tone}><Swords size={15} /> <span><b>{me.round}</b> v {me.opponent || "to be decided"}{me.label ? <> · <b>{me.leader && me.leader !== myPid ? me.label.replace(/UP/, "DOWN") : me.label}</b></> : null}</span></p>;
+}
+
+// WHS8 — the committee sets a foursomes side's one score for a hole where the partners' cards disagree.
+function TeamBallSheet({ c, nm, act, onClose }: { c: BracketCellView; nm: (p: string | null) => string; act: Act; onClose: () => void }) {
+  const list = c.conflicts || [];
+  const [k, setK] = useState(0);
+  const cur = list[Math.min(k, list.length - 1)];
+  const vals = cur ? [...new Set(cur.cards.map((x) => x.v).filter((x): x is number => x != null))].sort((a, b) => a - b) : [];
+  const [val, setVal] = useState<number>(vals[0] ?? 4);
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!cur) return null;
+  const other = !vals.includes(val);
+  const submit = async () => {
+    if (other && !reason.trim()) { setErr("Add a short reason when the score is neither card's."); return; }
+    setBusy(true); setErr("");
+    const e = await act({ action: "resolveTeamBall", round: c.round, side: cur.side, hole: cur.hole, value: val, reason: reason.trim() }, "teamball");
+    setBusy(false); if (e) setErr(e); else onClose();
+  };
+  return (
+    <TnSheet title={`${nm(cur.side)} · hole ${cur.hole}`} onClose={onClose}>
+      <p className="tn-sheet-intro">Foursomes is one ball per pair, so the pair has one score for the hole. Their cards disagree: {cur.cards.map((x) => `${x.name} ${x.v ?? "no score"}`).join(", ")}. Recorded in the event history; if either card changes again the hole re-opens.</p>
+      {list.length > 1 && <Seg small label="Conflict" value={String(k)} onChange={(i) => { setK(Number(i)); setErr(""); const n = list[Number(i)]; const vs = n.cards.map((x) => x.v).filter((x): x is number => x != null).sort((a, b) => a - b); setVal(vs[0] ?? 4); }} options={list.map((x, i) => ({ id: String(i), label: `Hole ${x.hole}` }))} />}
+      <div className="tn-field"><span>The pair's score</span>
+        <Seg label="The pair's score" value={other ? "other" : String(val)} onChange={(x) => { if (x !== "other") setVal(Number(x)); else setVal(Math.max(...vals) + 1); }} options={[...vals.map((x) => ({ id: String(x), label: String(x) })), { id: "other", label: "Other" }]} />
+        {other && <input type="number" inputMode="numeric" min={1} max={20} aria-label="Other score" value={val} onChange={(e) => setVal(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />}
+      </div>
+      <label className="tn-field"><span>Reason{other ? "" : " (optional)"}</span><textarea rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Confirmed with both partners" /></label>
+      {err && <p className="tn-err" role="alert">{err}</p>}
+      <div className="tn-sheet-acts"><button className="tn-btn ghost" onClick={onClose}>Back</button><button className="tn-btn primary" disabled={busy} onClick={submit}>{busy ? "Saving…" : `Record ${val}`}</button></div>
+    </TnSheet>
+  );
 }
 
 function DecideSheet({ v, c, nm, act, onClose }: { v: TourView; c: BracketCellView; nm: (p: string | null) => string; act: Act; onClose: () => void }) {
