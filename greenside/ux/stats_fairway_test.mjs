@@ -88,12 +88,12 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   const head = await txt(pg, ".st-fw-head");
   ok(head.includes(`${EXP.hit} of ${EXP.opps}`) && head.includes(`${Math.round(EXP.hit / EXP.opps * 100)}%`), `headline = ${Math.round(EXP.hit / EXP.opps * 100)}% (${EXP.hit} of ${EXP.opps}) — got "${head}"`);
   const n = await txt(pg, ".st-fw-n");
-  ok(n.includes(`n=${EXP.opps} par 4/5 holes`), `sample count n=${EXP.opps} par 4/5 holes shown (got "${n}")`);
+  ok(n.includes(`Based on ${EXP.opps} tee shots on par 4s and 5s`), `sample count ${EXP.opps} tee shots shown (got "${n}")`);
   ok(/6 not recorded \(not counted\)/.test(n), `scored par 4/5 holes with no fairway result (1 everyday + 5 old) are reported as NOT RECORDED, never as misses (got "${n}")`);
   ok(/par 3s excluded/.test(n), "par 3s are explicitly excluded");
-  ok(/4 rounds/.test(n), "fairway sample spans 4 eligible rounds (league-linked everyday round counted ONCE)");
+  ok(/across 4 rounds/.test(n), "fairway sample spans 4 eligible rounds (league-linked everyday round counted ONCE)");
   const sample = await txt(pg, ".st-sample");
-  ok(/n=4 rounds/.test(sample) && /36 holes/.test(sample), `top sample line n=4 rounds · 36 holes (got "${sample}")`);
+  ok(/^4 rounds/.test(sample) && /36 holes/.test(sample), `top sample line n=4 rounds · 36 holes (got "${sample}")`);
   ok(/team and scramble rounds/.test(sample), "the sample line says team/scramble rounds are participation only");
   const strip = await pg.locator(".st-fw-strip").getAttribute("aria-label");
   ok(strip && /Hit \d+%/.test(strip) && /Missed left/.test(strip), "the fairway strip has a text alternative");
@@ -113,7 +113,7 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   // Filters: format = Tournament → only the tournament round.
   await pg.getByLabel("Format").selectOption("tournament"); await pg.waitForTimeout(200);
   ok(await row(pg, "hit") === 6 && await row(pg, "miss") === 1 && await row(pg, "left") === 0, "Format=Tournament narrows fairways to the tournament round (6 hit, 1 side-unknown)");
-  ok(/n=1 round\b/.test(await txt(pg, ".st-sample")), "sample line reads n=1 round under the tournament filter");
+  ok(/^1 round\b/.test(await txt(pg, ".st-sample")), "sample line reads n=1 round under the tournament filter");
   ok(/Most common miss appears once 5 misses have a side recorded \(0 so far\)/.test(await txt(pg, ".st-fw-tend")), `STATS-CI: below the threshold the most common miss is withheld and the threshold is stated (got "${await txt(pg, ".st-fw-tend")}")`);
   ok(/of your last 4 eligible/.test(await txt(pg, ".st-hcp-l span")), "the handicap estimate is NOT filtered");
   // Format = League → the league-linked everyday round (its authoritative copy).
@@ -122,10 +122,10 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   // Date range: last 30 days excludes the 200-day-old round.
   await pg.getByLabel("Format").selectOption("all"); await pg.getByLabel("Dates").selectOption("30"); await pg.waitForTimeout(200);
   ok(await row(pg, "hit") === EXP.hit - 1 && await row(pg, "right") === EXP.right - 1, "Dates=Last 30 days drops the old round");
-  ok(/n=3 rounds/.test(await txt(pg, ".st-sample")), "n=3 rounds within 30 days");
+  ok(/^3 rounds/.test(await txt(pg, ".st-sample")), "n=3 rounds within 30 days");
   // Course filter combined.
   await pg.getByLabel("Dates").selectOption("all"); await pg.getByLabel("Course").selectOption("Wanaki Golf Course"); await pg.waitForTimeout(200);
-  ok(await row(pg, "hit") === 4 && /n=2 rounds/.test(await txt(pg, ".st-sample")), "Course=Wanaki → 2 rounds (everyday + old), scramble at Wanaki never counted");
+  ok(await row(pg, "hit") === 4 && /^2 rounds/.test(await txt(pg, ".st-sample")), "Course=Wanaki → 2 rounds (everyday + old), scramble at Wanaki never counted");
   const opts = await pg.locator("select").nth(2).locator("option").allTextContents();
   ok(!opts.includes("Test env round") && opts.length === 4, `course options come only from eligible rounds (${opts.join(" | ")})`);
   // A filter with no match offers a way back.
@@ -198,6 +198,27 @@ for (const appearance of ["signature", "daylight", "battery"]) {
   ok(/No fairway results recorded/.test(none) && /7 par 4\/5 holes scored without one \(not counted\)/.test(none), `no-data state distinguishes unknown from a miss (got "${none}")`);
   ok(await pg.locator(".st-fw-row").count() === 0, "no 0% fairway rows are fabricated when nothing was recorded");
   await ctx.close();
+}
+
+// ---- 4. STATS-CI premium audit: every Stats control is a >= 44 px tap target (signed in, 390 and 320) ----------
+{
+  const su = await (await mf.dispatchFetch("http://localhost/api/account/signup", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.77" }, body: JSON.stringify({ username: "statsci_tap", password: "secret123", name: "Tap Tester" }) })).json();
+  for (const w of [390, 320]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 844 } });
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
+    await ctx.addInitScript(([rs, a]) => { if (sessionStorage.getItem("s")) return; sessionStorage.setItem("s", "1"); localStorage.setItem("gs:rounds", JSON.stringify(rs)); localStorage.setItem("gs:account", JSON.stringify(a)); }, [ROUNDS, { id: su.accountId, secret: su.secret, name: "Tap Tester", username: "statsci_tap" }]);
+    const pg = await ctx.newPage(); await pg.goto(base + "/#/stats", { waitUntil: "load" }); await pg.waitForTimeout(1500);
+    const small = async () => pg.evaluate(() => [...document.querySelectorAll(".panel button, .panel select, .panel input")].filter((e) => e.offsetParent).map((e) => ({ t: (e.textContent || e.getAttribute("aria-label") || e.tagName).trim().slice(0, 30), h: Math.round(e.getBoundingClientRect().height) })).filter((x) => x.h < 44));
+    ok(await pg.locator(".st-seed-btn").count() === 1, `${w}: signed in — the "Enter your index" control is shown`);
+    let bad = await small();
+    ok(bad.length === 0, `${w}: every Stats control is at least 44 px tall (${JSON.stringify(bad)})`);
+    await pg.locator(".st-seed-btn").click(); await pg.waitForTimeout(200);
+    bad = await small();
+    ok(bad.length === 0 && await pg.locator(".st-seed-in").count() === 1, `${w}: index editor input / Save / Cancel are at least 44 px tall (${JSON.stringify(bad)})`);
+    ok(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${w}: Stats — no horizontal overflow with the editor open`);
+    if (SHOTS && w === 390) await pg.screenshot({ path: join(SHOTS, "stats_signed_in_editor_390_signature.png"), fullPage: false });
+    await ctx.close();
+  }
 }
 
 console.log(`\nWS-H stats fairway (running app): ${PASS} passed, ${FAIL} failed`);

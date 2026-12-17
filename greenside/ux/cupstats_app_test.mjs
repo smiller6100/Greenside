@@ -238,7 +238,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
   const c = async (k) => Number(((await pg.locator(`.st-fw-row.fwr-${k} .st-fw-c`).first().textContent().catch(() => "")) || "NaN").trim());
   ok(await c("hit") === 2 && await c("left") === 1 && await c("right") === 1 && await c("miss") === 1, `${w} ${mode}: Off the tee — hit 2 / left 1 / right 1 / side unknown 1 (singles only)`);
   const n = ((await pg.locator(".st-fw-n").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
-  ok(/n=5 par 4\/5 holes/.test(n) && /1 round/.test(n), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n})`);
+  ok(/Based on 5 tee shots on par 4s and 5s/.test(n) && /1 round/.test(n), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n})`);
   const tiles = ((await pg.locator(".st-tiles").textContent()) || "").replace(/\s+/g, " ");
   ok(/^1\s*rounds/.test(tiles.trim()) && /31\s*putts \/ round/.test(tiles), `${w} ${mode}: tiles — 1 round, 31 putts / round (26 putts over 15 holes) (${tiles})`);
   const opts = await pg.locator("select option").allTextContents();

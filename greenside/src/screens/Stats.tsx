@@ -161,7 +161,7 @@ export default function Stats() {
               </div>
             ) : (<>
             <p className="st-sample" role="status">
-              <b>n={N} round{N === 1 ? "" : "s"}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter)}</> : null}
+              <b>{N} round{N === 1 ? "" : "s"}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter)}</> : null}
               {allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
               {agg.statExcluded > 0 ? <span className="st-sample-x sv-excl"> · {agg.statExcluded} hole{agg.statExcluded === 1 ? "" : "s"} with putts above strokes left out of the stats until fixed</span> : null}
             </p>
@@ -213,7 +213,7 @@ export default function Stats() {
                 </div>
               </div>
             ) : (
-              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>Turn on <b>fairways &amp; putts</b> on the scorecard during a round to unlock tee-to-green stats.</p>
+              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>During a round, tap <b>Track fairways &amp; putts</b> on the Scorecard tab (or add putts in the score editor) to unlock tee-to-green stats.</p>
             )}
 
             {hasStats && (agg.puttsN > 0 || agg.scrTries > 0) && (
@@ -408,7 +408,7 @@ function FairwaySection({ fw, rounds }: { fw: FairwayTally; rounds: number }) {
           </div>
           {tendency && <p className={`st-fw-tend${t.kind === "need" ? " is-need" : ""}`}>{tendency}</p>}
           <p className="st-fw-n">
-            <span className="st-fw-n1">n={fw.opps} par 4/5 hole{fw.opps === 1 ? "" : "s"} with a fairway result · {plural(rounds, "round")} · every percentage above is a share of these {fw.opps}</span>
+            <span className="st-fw-n1">Based on {fw.opps} tee shot{fw.opps === 1 ? "" : "s"} on par 4s and 5s with a fairway result, across {plural(rounds, "round")} · every percentage above is a share of these {fw.opps}</span>
             <span className="st-fw-n2">{notCounted.join(" · ")}</span>
           </p>
           {s.small && <p className="st-fw-small">Small sample — these percentages steady after about {SMALL_SAMPLE} holes.</p>}

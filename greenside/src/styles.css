@@ -4930,4 +4930,13 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .hm-maplink { color: var(--ink); }
 .cm-empty .s { color: var(--mut); }
 .cm-tag.role { color: var(--ink); }
+/* STATS-CI premium audit: 44 px tap targets on Stats; the handicap card uses the standard card style */
+.st-seed-btn { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; margin: -6px -6px -6px 0; color: var(--ink); text-underline-offset: 3px; }
+.st-seed-save, .st-seed-x { min-height: 44px; padding: 0 14px; }
+.st-seed-in { min-height: 44px; }
+.st-fsel select { min-height: 44px; }
+.st-nomatch .st-clear { min-height: 44px; padding: 0 14px; color: var(--ink); }
+.st-hcp { background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: none; }
+.st-hcp-v { color: var(--ink); }
+.st-hcp-l span { color: var(--mut); }
 /* STATS-CI end */

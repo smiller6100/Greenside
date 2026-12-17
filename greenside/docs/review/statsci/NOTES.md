@@ -74,6 +74,22 @@ format appears only when Cup records exist.
   - Cup matches still never feed the handicap.
   - The route still answers `404 disabled` without `CUP_HISTORY`, and `wrangler.jsonc` doesn't bind it.
 
+### Premium audit follow-up (PREMIUM_AUDIT.md items for STATS-CI)
+- **Tap targets.** "Enter your index" was 18 px tall. It is now 44 px, and so are the index input, Save and Cancel, the
+  three filter selects (were 40 px) and "Show all rounds". `ux/stats_fairway_test` section 4 measures every visible
+  Stats button, select and input on a signed-in device, at 390 and 320, with the editor closed and then open, and
+  requires each to be at least 44 px.
+- **#31 "n=4 rounds" notation.** Replaced with plain language: "4 rounds · 36 holes", and "Based on 22 tee shots on par
+  4s and 5s with a fairway result, across 4 rounds". The `n=` assertions in `stats_fairway_test` and
+  `cupstats_app_test` were corrected to the new copy: they validated the wording the audit flags.
+- **#31 mint handicap card.** `.st-hcp` now uses the standard card style (`--card`, `--line`, ink text, no heavy shadow)
+  in every appearance.
+- **§4.5 hint without a pointer.** It now reads "During a round, tap **Track fairways & putts** on the Scorecard tab (or
+  add putts in the score editor)", naming the actual control.
+- Screenshot: `stats_signed_in_editor_390_signature.png`.
+- `ux/premium_audit.mjs --gate` is not on dev yet. Once it lands, add it to `regression.yml` beside `a2f_a11y`, as a
+  browser gate.
+
 ## 2. CI: pinned toolchain, regression workflow, exact run log
 - **Pinned in `package.json` + `package-lock.json` (exact, devDependencies):**
   - `tsx@4.23.16`, used by four `.mts` suites via `npx tsx`;
@@ -164,7 +180,7 @@ can't silently audit the wrong page.
 |---|---|
 | `worker/statsci_fairway_test.mjs` (new; registered, bundle `statsci_bundle.mjs`) | **49 / 0** |
 | `worker/runner_selftest.mjs` (scenario F added) | **208 / 0** (was 181) |
-| `ux/stats_fairway_test` (gate; +9 STATS-CI assertions, widths 320/375/390/1280) | **49 / 0** |
+| `ux/stats_fairway_test` (gate; +17 STATS-CI assertions: layout, denominator, threshold, 44 px targets; widths 320/375/390/1280) | **57 / 0** |
 | `ux/cupstats_app_test` (gate; +14: sheet miss line, You panel ×3 contexts, contrast, overflow) | **151 / 0** |
 | `ux/hist_entry_app_test` · `ux/cupstats2_app_test` · `ux/p4_leagues_test` (gates) | 77/0 · 59/0 · 179/0 |
 | `ux/cup_hub_test` · `ux/hole_parity_test` · `ux/cup_commish_test` (touched areas) | 101/0 · **2099/0** · 155/0 (hole_parity's first run crashed under load: a Playwright click on `.glmap-dock .gdk-num` was intercepted by the `.glmap-framing` status overlay, outside this slice; the rerun was 2099/0) |
