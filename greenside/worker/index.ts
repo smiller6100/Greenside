@@ -3091,7 +3091,7 @@ export default {
       await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64) }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness)$/);
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
@@ -3100,7 +3100,7 @@ export default {
       // by GolfRound's internal /league-verify — the per-player key minted for that player, the round's host token, or
       // (managed outings) the caller's VERIFIED account owning that player's slot. Only booleans come back, plus the
       // round's unresolved authoritative score conflicts (E). Never trusts a client-supplied proof.
-      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[]; devicePending: any[] }> => {
+      const verifyRound = async (roundCode: string, pid: string | null, b: any, acctId: string | null): Promise<{ ok: boolean; proof: any; conflicts: any[]; devicePending: any[]; devices?: any[] }> => {
         try {
           const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/league-verify", { method: "POST", headers: { "content-type": "application/json" },
             body: JSON.stringify({ pid: pid || "", sk: String(b.playerKey || "").slice(0, 80), token: String(b.roundToken || "").slice(0, 80), acct: acctId || "", dev: String(b.dev || "").slice(0, 80) }) });
@@ -3108,7 +3108,8 @@ export default {
           const v: any = await r.json();
           const proof = !pid ? null : v?.player ? { playerId: pid, method: "player-key" } : v?.account ? { playerId: pid, method: "account", accountId: acctId } : v?.host ? { playerId: pid, method: "round-host" } : null;
           // WS-LG: other phones' unsynced-score reports travel with the authoritative card (never from the client).
-          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [], devicePending: Array.isArray(v?.devicePending) ? v.devicePending.slice(0, 200) : [] };
+          return { ok: true, proof, conflicts: Array.isArray(v?.conflicts) ? v.conflicts.slice(0, 50) : [], devicePending: Array.isArray(v?.devicePending) ? v.devicePending.slice(0, 200) : [],
+            devices: Array.isArray(v?.devices) ? v.devices.slice(0, 64) : [] }; // LGCID: every expected phone's status
         } catch { return { ok: false, proof: null, conflicts: [], devicePending: [] }; }
       };
       const pass = (r: Response) => new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -3154,6 +3155,18 @@ export default {
       if (action === "admin" && request.method === "POST") {
         return pass(await stub.fetch("https://do/admin", { method: "POST", headers: fwdHeaders, body: await request.text() }));
       }
+      // LGCID — readiness preview (files nothing): the round's authoritative card + every expected phone's sync status.
+      if (action === "readiness" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const roundCode = String(b.roundCode || "").toUpperCase();
+        if (!/^[A-Z0-9]{3,12}$/.test(roundCode)) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 400 });
+        const rr = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(roundCode)).fetch("https://do/state");
+        const roundState = rr.ok ? await rr.json<any>().catch(() => null) : null;
+        if (!roundState || !roundState.players) return Response.json({ ok: false, error: "no_round", message: "That round could not be found." }, { status: 404 });
+        const v = await verifyRound(roundCode, null, b, null);
+        if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
+        return pass(await stub.fetch("https://do/readiness", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending, devices: v.devices || [] } }) }));
+      }
       if (action === "submit" && request.method === "POST") {
         // Results are computed from the round's AUTHORITATIVE state (its GolfRound DO) — never from client totals.
         const b = await request.json<any>().catch(() => ({}));
@@ -3171,7 +3184,7 @@ export default {
         if (!v.ok) return Response.json({ ok: false, error: "round_unavailable", message: "Couldn't check that round right now. Try again in a moment." }, { status: 503 });
         const proof = v.proof;
         const sr = await stub.fetch("https://do/submit-round", { method: "POST", headers: fwdHeaders,
-          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
+          body: JSON.stringify({ roundCode, roundState: { ...roundState, code: roundCode, conflicts: v.conflicts, devicePending: v.devicePending, devices: v.devices || [] }, localDate: String(b.localDate || "").slice(0, 10), eventId: b.eventId ? String(b.eventId) : null,
             asPlayerId, proof, assign: b.assign && typeof b.assign === "object" ? b.assign : null, replace: b.replace ?? null, override: Array.isArray(b.override) ? b.override : null,
             reason: b.reason ? String(b.reason).slice(0, 200) : null, ifRev: b.ifRev ?? null, idem: b.idem ? String(b.idem).slice(0, 64) : null }) });
         // [F2 pace-attach] a round its host shared with a club is labelled a league round once the league
