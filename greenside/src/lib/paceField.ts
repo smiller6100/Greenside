@@ -79,7 +79,14 @@ export function resolveFacilities(rounds: FieldRound[]): FieldRound[] {
   const own = rounds.map((r, i) => coord[i] ? `${coord[i]!.lat.toFixed(4)},${coord[i]!.lng.toFixed(4)}` : nm[i] ? `name:${nm[i]}` : `code:${r.code}`);
   const keyOf: Record<number, string> = {};
   rounds.forEach((_, i) => { const root = find(i); if (keyOf[root] == null || own[i] < keyOf[root]) keyOf[root] = own[i]; });
-  return rounds.map((r, i) => ({ ...r, facility: r.facility || keyOf[find(i)] }));
+  // [INTEL8] multi-course facilities: one club with two courses (same coordinates / name) is still two layouts.
+  // When rounds on one facility name two different catalog course ids, each course gets its own key so groups on
+  // North #1 and South #1 are never spaced against each other or associated as one group. A round without a course id
+  // keeps the plain facility key (it cannot be attributed to either course). A single-course facility is unchanged.
+  const cidOf = (r: FieldRound) => { const c = r.state?.courseId; return c != null && String(c).trim() ? String(c).trim() : ""; };
+  const cids: Record<string, Set<string>> = {};
+  rounds.forEach((r, i) => { const c = cidOf(r); if (c) (cids[keyOf[find(i)]] ||= new Set()).add(c); });
+  return rounds.map((r, i) => { const k = keyOf[find(i)], c = cidOf(r); return { ...r, facility: r.facility || (c && (cids[k]?.size || 0) > 1 ? `${k}|cid:${c}` : k) }; });
 }
 
 // ---------------------------------------------------------------- F2: Ryder Cup adapter ----
@@ -110,7 +117,7 @@ export function cupFieldRounds(cup: any, progress: Record<string, GroupProg> | n
     });
     if (!players.length) continue;
     out.push({ code, name: `${cup.name || "Ryder Cup"} · ${sess.name || "Session"}`, startsAt: null, src: "cup", paceOnly: true,
-      state: { course, players, scores, groupNames, courseName: snap?.name || "", lat: snap?.lat ?? undefined, lng: snap?.lng ?? undefined, cupTeamBall: teamBall },
+      state: { course, players, scores, groupNames, courseName: snap?.name || "", lat: snap?.lat ?? undefined, lng: snap?.lng ?? undefined, cupTeamBall: teamBall, ...(snap?.catalogCourseId ? { courseId: String(snap.catalogCourseId) } : {}) }, // [INTEL8] courseId: physical course identity
       positions: {}, progress: prog, createdAt: cup.createdAt ?? null });
   }
   return out;

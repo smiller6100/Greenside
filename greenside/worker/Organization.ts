@@ -156,6 +156,20 @@ export class Organization implements DurableObject {
     if (!meta) return Response.json({ ok: false, error: "no-org" }, { status: 404 });
     const members = await this.members();
 
+    // [INTEL8] Worker-internal: the club's alias key (32 random bytes, hex) for protected staff aliases of shared
+    // codes (worker/intelUnify.ts). Created lazily under a plain storage key; never rotated, never sent to a client
+    // (no public route forwards here: the /api/org action list is a fixed allow-list).
+    if (path === "/alias-key" && request.method === "POST") {
+      let key = await this.ctx.storage.get<string>("aliasKey");
+      if (!key) {
+        await this.ctx.blockConcurrencyWhile(async () => {
+          key = await this.ctx.storage.get<string>("aliasKey");
+          if (!key) { key = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join(""); await this.ctx.storage.put("aliasKey", key); }
+        });
+      }
+      return Response.json({ ok: true, key });
+    }
+
     // Worker-internal role lookup (no secret needed; DO is worker-only). Never a cache — read live.
     if (path.endsWith("/member")) {
       const id = url.searchParams.get("accountId") || "";

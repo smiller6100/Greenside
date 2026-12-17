@@ -260,6 +260,8 @@ export type PaceGroupIn = {
   gpsNote?: string;          // why a GPS report was not used (stale / inaccurate / unknown hole)
   src?: PaceSource;          // F2 — where the round comes from (outing, tournament, league, Cup, everyday)
   seen?: Sighting | null;    // WS-F — latest staff sighting (hole NUMBER + server time), if any
+  startSrc?: "tee-sheet" | "progression" | "default"; // [INTEL8] how the starting hole is known
+  maybeSame?: string[];      // [INTEL8] keys of groups that may be this same group (unproven): never spaced against it
 };
 
 export type PaceStatus = "ahead" | "onpace" | "behind" | "wellbehind" | "notstarted" | "done" | "unknown";
@@ -396,6 +398,7 @@ export function computePace(groups: PaceGroupIn[], now: number, settings: PaceSe
     let best: { g: PaceGroupOut; d: number } | null = null;
     for (const a of active) {
       if (a === b || a.courseKey !== b.courseKey) continue;
+      if (a.maybeSame?.includes(b.key) || b.maybeSame?.includes(a.key)) continue; // [INTEL8] possibly the same group
       const ai = G.pids.indexOf(a.curPid);
       if (ai < 0) continue;
       const d = ai - bi;
@@ -522,6 +525,29 @@ export function gpsHoleOf(fix: GpsEvidence, now: number, layout: Layout | null):
   return { hole: n };
 }
 
+// [INTEL8] Starting POSITION implied by a group's recorded progression, or 0 when it is not clear. The earliest
+// recorded hole is taken as the start only when it is at least the 3rd position (one unscored opening hole is common and
+// is not a different tee) and the recorded order fits a route from there at least as well as a route from the 1st.
+export function inferStartPos(prog: GroupProg | null | undefined, layout: Layout): number {
+  const h: Record<string, any> = (prog && prog.h) || {};
+  const n = layout.holes.length || 18;
+  const pts: { pos: number; t: number }[] = [];
+  for (const [k, v] of Object.entries(h)) {
+    const ts = [v?.s, v?.c, v?.gf].map(Number).filter((x) => Number.isFinite(x) && x > 0);
+    const pos = posOfNum(layout, Number(k));
+    if (ts.length && pos) pts.push({ pos, t: Math.min(...ts) });
+  }
+  if (!pts.length) return 0;
+  pts.sort((a, b) => a.t - b.t);
+  const p = pts[0].pos;
+  if (p < 3) return 0;
+  const fit = (start: number) => { const idx = (q: number) => (q - start + n) % n; let ok = 0; for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) if (idx(pts[i].pos) < idx(pts[j].pos)) ok++; return ok; };
+  // Implausibly fast play along the route from p (e.g. holes 1-4 entered a minute after hole 6 = a back-fill on a
+  // 1st-tee start, not 13 holes in a minute after a 5th-tee start): not a different tee.
+  const fast = pts.some((a, i) => pts.slice(i + 1).some((b) => { const k = ((b.pos - p + n) % n) - ((a.pos - p + n) % n); return k >= 3 && b.t - a.t < k * 4 * 60000; }));
+  return !fast && fit(p) >= fit(1) ? p : 0;
+}
+
 // Stable physical-facility key from a round's coordinates (or its code when it has none).
 export const facilityKey = (st: any, code: string) => Number.isFinite(st?.lat) && Number.isFinite(st?.lng) ? `${Number(st.lat).toFixed(4)},${Number(st.lng).toFixed(4)}` : `code:${code}`;
 
@@ -544,13 +570,20 @@ export function roundPaceInputs(
   const tees = teeTimes(groups.map((g) => g.groupId), st.groupStarts, start, holes, settings, nums);
   const courseKey = rnd.facility || facilityKey(st, rnd.code);
   return groups.map((g) => {
+    // [INTEL8] split start / shotgun attribution: an explicit start (tee sheet `groupStarts`) wins; otherwise a group
+    // whose recorded progression clearly began on another tee (Cup matches, shared everyday / league rounds and
+    // unlabelled outing groups carry no start label) starts there, so its hole is not read as if it began on 1.
+    const labelled = !!parseStartHole(st.groupStarts?.[g.groupId], holes, nums);
+    const inferred = labelled || !rnd.progress ? 0 : inferStartPos(rnd.progress[g.groupId], layout);
+    const startHole = labelled ? (tees[g.groupId]?.startHole || 1) : inferred || 1;
+    const startSrc = labelled ? "tee-sheet" as const : inferred ? "progression" as const : "default" as const;
     let gpsHole = Number(g.gpsHole) || 0, gpsNote: string | undefined;
     if ("gps" in g) { const r = gpsHoleOf(g.gps ?? null, now ?? Date.now(), layout); gpsHole = r.hole; gpsNote = r.note; }
     const { gps: _omit, ...rest } = g as any;
     return {
       ...rest, gpsHole, gpsNote, eventCode: rnd.code, courseKey, src: rnd.src ? normSource(rnd.src) : (rest.src ?? undefined), pars, nums, pids: layout.holes.length ? layout.holes.map((h) => h.pid) : undefined, layoutKey: layout.key,
       prog: rnd.progress ? (rnd.progress[g.groupId] || null) : undefined,
-      teeAt: tees[g.groupId]?.teeAt ?? null, startHole: tees[g.groupId]?.startHole || 1,
+      teeAt: tees[g.groupId]?.teeAt ?? null, startHole, startSrc, ...((rnd as any)._maybeKeys?.[g.groupId]?.length ? { maybeSame: (rnd as any)._maybeKeys[g.groupId] } : {}),
     };
   });
 }

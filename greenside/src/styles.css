@@ -5287,3 +5287,10 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
    scoring cards in the hole body, the map keeps its own height and the cards scroll below it. */
 .frame:has(.hx .glmap) .hole-body:has(> .cards), .frame:has(.hx .glmap) .hole-body:has(> .cards) > .hole-map-col { flex: 0 0 auto; }
 /* OWNER5B end */
+/* INTEL8 — unconfirmed cross-format associations in the Live Course summary */
+.inav-unsure { padding:8px 10px; border:1px dashed var(--line); border-radius:10px; }
+.inav-unsure p { margin:0 0 4px; }
+.inav-unsure ul { margin:0; padding-left:18px; }
+.inav-unsure li { margin:2px 0; color:var(--ink); }
+.inav-unsure li span { color:var(--mut); }
+/* INTEL8 end */

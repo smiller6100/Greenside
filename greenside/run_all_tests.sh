@@ -122,6 +122,7 @@ bundle src/lib/handicap.ts          hcp_bundle.mjs --alias:react=./worker/_mock_
 bundle src/lib/highlights.ts        highlights_bundle.mjs
 bundle src/lib/pace.ts              pace_bundle.mjs
 bundle worker/_intel_entry.ts       intel_bundle.mjs
+bundle worker/_intel8_entry.ts      intel8_bundle.mjs   # INTEL8
 bundle src/lib/tournament.ts        tourcore_bundle.mjs
 bundle worker/tournament.ts         tourengine_bundle.mjs
 bundle worker/_t5_entry.ts          t5formats_bundle.mjs   # WS-T5
@@ -278,6 +279,8 @@ run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_t
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
+run "INTEL8 intelligence (unit)" "node" worker/intel8_test.mjs
+run "INTEL8 routes (alias/children)" "node" worker/intel8_routes_test.mjs
 run "SPECT spectator delta core (pure)" "node" worker/spect_unit_test.mjs
 run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
 run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_test.mjs
