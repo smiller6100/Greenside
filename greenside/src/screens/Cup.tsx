@@ -511,6 +511,7 @@ function CupBoard({ code }: { code: string }) {
   const canSetup = isAdmin || !!myCaptainTeam;
   // Never re-ask what GS2 knows: a signed-in golfer's name and handicap index prefill the join card.
   const [joinName, setJoinName] = useState(acct?.name || ""); const [joinHcp, setJoinHcp] = useState(() => { const sd = acct ? getHcpSeed() : null; return sd && Number.isFinite(sd.index) ? String(Math.max(0, Math.round(sd.index))) : ""; });
+  const [selfJoin, setSelfJoin] = useState(false); // [DESK8] club Cup staff: "I'm playing too" opens the join form in setup
   const doJoin = () => {
     const n = joinName.trim(); if (!n) return;
     let id = meId.current;
@@ -621,10 +622,12 @@ function CupBoard({ code }: { code: string }) {
       {!mePlayer && !isAdmin && inviteState === "none" && (
         <div className="cup-invite-note">You're following this Cup. Golfers join by invitation from the commissioner.</div>
       )}
-      {!mePlayer && (isAdmin || inviteState === "valid" || inviteState === "checking") && view !== "setup" && (
+      {/* [DESK8] staff running a CLUB Cup are not asked to join it on the board; in setup they get an explicit "I'm playing too" */}
+      {!mePlayer && isAdmin && state.clubRun && view === "setup" && !selfJoin && <button className="ghostbtn d8-playtoo" onClick={() => setSelfJoin(true)}><Users size={15} /> I'm playing too</button>}
+      {!mePlayer && (isAdmin || inviteState === "valid" || inviteState === "checking") && (isAdmin && state.clubRun ? view === "setup" && selfJoin : view !== "setup") && (
         <div className="cup-join">
-          <div className="cj-h"><Users size={15} /> Join this Cup</div>
-          <p>{isAdmin ? "Playing too? Add yourself so you can be put on a team." : "You're invited. Add your name and handicap to join."}</p>
+          <div className="cj-h"><Users size={15} /> {isAdmin && state.clubRun ? "I'm playing too" : "Join this Cup"}</div>
+          <p>{isAdmin ? (state.clubRun ? "Add yourself to the roster so you can be put on a team." : "Playing too? Add yourself so you can be put on a team.") : "You're invited. Add your name and handicap to join."}</p>
           <div className="pf-coderow">
             <input className="dash-pw" style={{ margin: 0, flex: 2 }} value={joinName} onChange={(e) => setJoinName(e.target.value)} placeholder="Your name" />
             <input className="dash-pw" style={{ margin: 0, width: 56, flex: "none", textAlign: "center" }} value={joinHcp} onChange={(e) => setJoinHcp(e.target.value.replace(/[^0-9]/g, ""))} placeholder="hcp" />

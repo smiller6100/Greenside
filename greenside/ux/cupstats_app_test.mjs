@@ -223,7 +223,9 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
   ok(await pg.locator("button", { hasText: "Open the Cup" }).count() === 1 && await pg.locator("button", { hasText: "Resume scoring" }).count() === 0, `${w} ${mode}: review offers 'Open the Cup' (never a casual-round resume)`);
   await contrast(pg, [".cuprec-line", ".cuprec-note", ".cuprec-team"], `singles review ${mode} ${w}`);
   await shot(pg, `history_singles_${w}_${mode}`, w === 390);
-  await pg.locator('button[aria-label="Back to history"]').click(); await pg.waitForTimeout(300);
+  // [DESK8] >= 1024 px the review opens BESIDE the list (History list | review); its "Close" button replaces the phone's
+  // full-screen "Back to history" — same step (return to the list), different layout.
+  await pg.locator('button[aria-label="Back to history"], .hist-aside-h button').first().click(); await pg.waitForTimeout(300);
   await fCard.locator(".hist-open").click(); await pg.waitForTimeout(400);
   const fc = ((await pg.locator(".cuprec-card").textContent()) || "").replace(/\s+/g, " ");
   ok(/participation only/.test(fc) && /with Ida Iver/.test(fc), `${w} ${mode}: foursomes review: participation only, with Ida Iver`);

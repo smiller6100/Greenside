@@ -287,6 +287,7 @@ run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
 run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_test.mjs
 run "OWNER5B resume landing" "node" worker/owner5b_resume_test.mjs
 run "CLEAN8 data source + §11 invariants" "node" worker/clean8_test.mjs
+run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

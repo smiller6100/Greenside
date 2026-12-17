@@ -5319,3 +5319,94 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .lgx-leave-acts .lgx-btn { margin-top: 0; }
 .pf-about { padding: 18px 0 16px; }
 /* CLEAN8 end */
+/* DESK8 — desktop shell (#24), Course Management clean-up, outings (#28), statuses (#23), contrast (#29) */
+/* Shell: invisible below 1024 px (display: contents), so the mobile-first layout is unchanged. */
+.dk-shell { display: contents; }
+@media (min-width: 1024px) {
+  .dk-shell.dk-on { display: flex; align-items: stretch; min-height: 100vh; min-height: 100dvh; background: var(--cream); }
+  .dk-rail { width: 248px; flex: 0 0 248px; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; background: var(--drawer-surface); color: var(--drawer-ink); padding: 18px 12px 16px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
+  .dk-brand { display: block; padding: 2px 10px 12px; border-bottom: 1px solid rgba(255,255,255,.1); margin-bottom: 4px; }
+  .dk-brand .gs2mark { height: 30px; }
+  .dk-rail .drawer-nav { overflow: visible; flex: none; }
+  .dk-rail .drawer-nav button[aria-current="page"] { background: var(--drawer-selected-bg); color: var(--drawer-selected-ink); font-weight: 700; }
+  .dk-rail .drawer-nav button[aria-current="page"] svg { color: var(--drawer-selected-ink); }
+  .dk-rail .drawer-nav button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .dk-main { flex: 1 1 auto; min-width: 0; }
+  .dk-on .dk-main > .gs { background: var(--cream); min-height: 100vh; min-height: 100dvh; }
+  .dk-on .frame { box-shadow: none; background: transparent; }
+  /* default golfer screen: one comfortable reading column on the page surface (no phone card on a green field) */
+  .dk-on .frame.home:where(:not(.tn-frame):not(.lgx):not(.cupx):not(.hx-cup)) { max-width: 780px; }
+  /* event views keep their own desktop split layouts (tournament 340 px aside + board, league columns, Cup hub) */
+  .dk-on .frame.cupx.setup > .cup-join, .dk-on .frame.cupx.setup > .d8-playtoo { max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box; width: calc(100% - 28px); }
+  /* Home: the rail is the menu and carries the brand, so the top band keeps only the account button */
+  /* Home: the rail is the menu, carries the brand and Settings (the account), so the phone top band is not repeated */
+  .dk-on .frame.gs2home { max-width: 660px; padding-top: 18px; }
+  .dk-on .gs2home > .gs-topbar { display: none; }
+  .dk-on .gs2home::before { display: none; }
+  /* History: list | review */
+  .dk-on .frame.hist-wide { max-width: 1260px; }
+  .hist-split { display: grid; grid-template-columns: minmax(340px, 430px) minmax(0, 1fr); gap: 22px; align-items: start; padding: 0 22px 40px; }
+  .hist-split > .panel { padding-left: 0; padding-right: 0; }
+  .hist-aside { position: sticky; top: 14px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 18px; margin-top: 14px; }
+  .hist-aside > .panel { padding-top: 4px; }
+  .hist-aside-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 4px; }
+  .hist-aside-h h2 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--ink); outline: none; }
+  .hist-aside-h .ghostbtn { width: auto; min-height: 40px; padding: 8px 14px; margin: 0; }
+  .hist-aside-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 320px; color: var(--mut); text-align: center; padding: 24px; }
+  .hist-aside-empty p { margin: 0; font-size: 14px; }
+  .hist-card.on { border-color: var(--pine); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pine) 35%, transparent); }
+  /* Stats: two columns of sections */
+  .dk-on[data-dk-screen="stats"] .frame.home { max-width: 1180px; }
+  .dk-on[data-dk-screen="stats"] .frame.home > .panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 26px; align-items: start; }
+  .dk-on[data-dk-screen="stats"] .frame.home > .panel > :not(.st-section) { grid-column: 1 / -1; }
+  .dk-on[data-dk-screen="stats"] .st-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Ryder Cup list, Tournament hub, Leagues hub: their own desktop rules already widen the event views; the hubs
+     get a wider column here so cards are not a phone strip */
+  .dk-on[data-dk-screen="tournaments"] .tn-hub { max-width: 860px; }
+
+}
+/* Course Management: one exit per layout; mobile top bar keeps one line of subtitle */
+@media (max-width: 719px) {
+  .cm-top > div:not(.right) { min-width: 0; flex: 1 1 auto; }
+  .cm-top .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cm-top .cm-exit { padding-left: 10px; padding-right: 12px; }
+}
+/* Compete switch: three equal segments that always fit (no clipped "Ryder Cup" at 390 px) */
+/* sized by its own width (container query), so it also holds at 1.3x text: icons go first, then the counts (they
+   stay in the menu and on Overview); the labels are never clipped */
+.cc-wrap-q { container-type: inline-size; }
+@container (max-width: 460px) {
+  .cc-switch { overflow-x: visible; }
+  .cc-switch button { flex: 1 1 auto; min-width: 0; padding: 8px 4px; gap: 4px; font-size: 12.5px; }
+  .cc-switch button svg { display: none; }
+}
+@container (max-width: 340px) { .cc-switch button em { display: none; } .cc-switch button { font-size: 12px; padding: 8px 2px; } }
+/* One event row for every Course Management list */
+.ev-row { text-decoration: none; color: inherit; }
+.ev-tail { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; color: var(--mut); }
+.ev-wrap { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.ev-wrap > .ev-row { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
+.ev-wrap > .ev-sec { flex: none; min-height: 44px; }
+@media (max-width: 360px) { .ev-wrap { flex-wrap: wrap; } .ev-wrap > .ev-sec { flex: 1 1 100%; } }
+/* phones: the status chip and flags sit under the name, so the name is never squeezed to a few letters */
+@media (max-width: 520px) {
+  .ev-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: center; }
+  .ev-row > .av { grid-column: 1; grid-row: 1 / span 2; }
+  .ev-row > .cc-row-main { grid-column: 2; grid-row: 1; }
+  .ev-row > .ev-tail { grid-column: 2; grid-row: 2; margin-left: 0; justify-self: start; }
+  .ev-row > .cc-chev, .ev-row > .spin { grid-column: 3; grid-row: 1 / span 2; }
+}
+/* Outings (#28): a disabled primary reads as unavailable, not broken, and says why */
+.d8-cta:disabled { opacity: 1; background: color-mix(in srgb, var(--ink) 10%, var(--card)); color: var(--ink); border: 1px dashed color-mix(in srgb, var(--ink) 35%, transparent); box-shadow: none; cursor: not-allowed; }
+.d8-why { margin: 8px 2px 0; font-size: 13px; color: var(--mut); text-align: center; }
+/* Ryder Cup: club staff "I'm playing too" (setup only) */
+.d8-playtoo { width: auto; margin: 12px 14px 0; display: inline-flex; align-items: center; gap: 8px; }
+/* Statuses (#23): the public pill carries its icon and label with one gap */
+.t5-pub-st { gap: 6px; }
+.d8-private { display: flex; align-items: center; gap: 8px; margin: 10px 2px 4px; font-size: 13px; color: var(--mut); }
+.d8-private svg { color: var(--pine); flex: none; }
+/* CM Overview summaries are buttons that open their detail view (same look as the Competitions summary) */
+.d8-stat { font: inherit; text-align: left; color: inherit; cursor: pointer; width: 100%; }
+.d8-stat:hover { border-color: rgba(127,160,140,.45); }
+.d8-stat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* DESK8 end */
