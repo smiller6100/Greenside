@@ -19,6 +19,7 @@
 //                        made before the seat was bound has no credential to mismatch)
 import * as outbox from "./outbox";
 import type { OutboxEntry } from "./outbox";
+import { rebindCupSeat } from "./cupSeatBinding";   // CUP3
 
 export type CupOpOutcome =
   | "sent"             // stored durably on this device AND transmitted (server ack pending)
@@ -27,7 +28,8 @@ export type CupOpOutcome =
   | "acked"            // (retry) the replacement was acknowledged by the server
   | "rejected"         // (retry) the replacement was refused by the server; the original refusal is kept
   | "failed-storage"   // NOT stored on this device; transmitted live only (no ack yet) — not durable
-  | "failed-send";     // NOT stored and NOT transmitted: nothing new kept (a retried original refusal is kept)
+  | "failed-send"      // NOT stored and NOT transmitted: nothing new kept (a retried original refusal is kept)
+  | "identity-mismatch"; // CUP3 (retry/discard) the op, as stored, isn't the current golfer's: nothing done
 
 export type HoldReason = "other-identity" | "credential-changed" | "account-seat" | "no-credential";
 export interface CupIdentity { acct: string; seat: string; cred: string; adm: string; cup: string; ptoken: string; token: string }
@@ -47,6 +49,7 @@ export const codeOf = (ocode: string) => String(ocode || "").slice(outbox.CUP_PR
 // The identity this device holds for one Cup RIGHT NOW (read fresh from storage every call).
 export function cupIdentity(code: string): CupIdentity {
   const C = String(code || "").toUpperCase();
+  rebindCupSeat(C);   // CUP3 — another account's seat/credential/commissioner token is never read as this account's
   const acct = currentAccount();
   const seat = ls(`gs:cup:${C}:me`) || (acct !== "guest" ? "acct_" + acct : "");
   const ptoken = ls(`gs:cup:${C}:ptoken`), token = ls(`gs:cup:${C}:token`);
@@ -100,12 +103,75 @@ export function transmit(e: OutboxEntry, sendRaw: (o: any) => boolean): boolean 
 
 // Apply a server ack to the durable outbox. ok/dup/same -> dropped; superseded -> kept with the stored value;
 // any other refusal -> kept as rejected (terminal, never replayed).
-export async function settleAck(d: { reqId?: string; ok?: boolean; reason?: string; cur?: any; rev?: number }): Promise<void> {
+// CUP3 — a settlement that can't be written to storage (quota, abort, unavailable) is NOT lost: it is kept in memory
+// for this session (a refusal stays visible + recoverable, with the op's snapshot) and retried to storage every few
+// seconds until it lands. Returns whether it was persisted.
+export type AckLike = { reqId?: string; ok?: boolean; reason?: string; cur?: any; rev?: number };
+type Unsettled = { d: AckLike; e?: OutboxEntry };
+const unsettled = new Map<string, Unsettled>();
+const upgradeThisLoad = new Set<string>();   // refused "upgrade-required" by THIS page load (not requeued until a reload)
+const requeuedThisLoad = new Set<string>();
+async function applyAck(d: AckLike): Promise<void> {
   const id = String(d.reqId || "");
   if (d.ok) await outbox.markAcked(id);
   else if (d.reason === "superseded") await outbox.markSuperseded(id, d.cur, d.rev);
   else await outbox.markRejected(id, String(d.reason || "rejected"));
+}
+export async function settleAck(d: AckLike, e?: OutboxEntry): Promise<boolean> {
+  const id = String(d.reqId || "");
+  if (!d.ok && d.reason === "upgrade-required") upgradeThisLoad.add(id);
+  let persisted = true;
+  try { await applyAck(d); unsettled.delete(id); }
+  catch { persisted = false; unsettled.set(id, { d, e: e || unsettled.get(id)?.e }); scheduleUnsettled(); }
   notifyCupOps();
+  return persisted;
+}
+let unsettledTimer: any = null;
+function scheduleUnsettled() {
+  if (unsettledTimer || typeof setInterval === "undefined") return;
+  unsettledTimer = setInterval(() => { void retryUnsettled(); }, 4000);
+}
+export async function retryUnsettled(): Promise<void> {
+  let moved = false;
+  for (const [id, u] of [...unsettled]) {
+    try { await applyAck(u.d); unsettled.delete(id); moved = true; } catch { /* still failing: kept for this session */ }
+  }
+  if (!unsettled.size && unsettledTimer) { clearInterval(unsettledTimer); unsettledTimer = null; }
+  if (moved) notifyCupOps();
+}
+// The golfer resolved an op whose deletion can't be stored yet: keep a deletion intent (retried like a settlement).
+export async function forgetOp(opId: string): Promise<void> {
+  try { await outbox.deleteOp(opId); unsettled.delete(opId); }
+  catch { unsettled.set(opId, { d: { reqId: opId, ok: true } }); scheduleUnsettled(); }
+  notifyCupOps();
+}
+export const isUnsettled = (opId: string) => unsettled.has(opId);
+export const unsettledEntry = (opId: string): OutboxEntry | undefined => unsettled.get(opId)?.e;
+// An op's effective state: a settlement that is only in memory overrides what storage still says.
+// Returns null when the op is resolved (acked / discarded) in memory.
+export function effective(e: OutboxEntry): OutboxEntry | null {
+  const u = unsettled.get(e.opId); if (!u) return e;
+  if (u.d.ok) return null;
+  return { ...e, acked: true, rejected: u.d.reason === "superseded" ? "superseded" : String(u.d.reason || "rejected"), serverValue: u.d.cur ?? e.serverValue, serverRev: u.d.rev ?? e.serverRev, extra: { ...(e.extra || {}), unsaved: true } };
+}
+// Refusals held only in memory for this Cup's outbox code (shown even when storage can't be read at all).
+export function unsettledRejections(ocode: string): OutboxEntry[] {
+  const out: OutboxEntry[] = [];
+  for (const u of unsettled.values()) if (u.e && u.e.code === ocode && !u.d.ok) { const x = effective(u.e); if (x) out.push(x); }
+  return out;
+}
+// CUP3 protocol upgrade — an op refused "upgrade-required" was sent WITHOUT a basis by an older app. Once the
+// updated app runs (a later page load), it is put back in the queue ONCE per page load and replayed WITH its
+// recorded basis through the server's revision gate (superseded -> the golfer chooses). Never in the same page load
+// that was refused (that app is the old one: replaying would loop).
+export async function requeueUpgrades(list: OutboxEntry[]): Promise<boolean> {
+  let any = false;
+  for (const e of list) {
+    if (e.rejected !== "upgrade-required" || upgradeThisLoad.has(e.opId) || requeuedThisLoad.has(e.opId) || unsettled.has(e.opId)) continue;
+    requeuedThisLoad.add(e.opId);
+    try { if (await outbox.requeueOp(e.opId)) any = true; } catch { requeuedThisLoad.delete(e.opId); }
+  }
+  return any;
 }
 
 // ---- change notification (same tab: event; other tabs: BroadcastChannel) ----
@@ -132,12 +198,14 @@ export function markCupOpen(code: string): () => void {
 export const isCupOpen = (code: string) => openCups.has(code.toUpperCase());
 
 // ---- app-level overview of every unresolved Cup op on this device ----
-export type CupOpsRow = { code: string; name: string; matchId: string; match: string; pending: number; rejected: number; held: number; mine: boolean };
+export type CupOpsRow = { code: string; name: string; matchId: string; match: string; pending: number; rejected: number; held: number; mine: boolean; upgrade?: number };
 export function myCupName(code: string): string {
   try { const l = JSON.parse(localStorage.getItem("gs:cups") || "[]"); const c = l.find((x: any) => x.code === code); return c?.name || ""; } catch { return ""; }
 }
 export async function cupOpsOverview(): Promise<{ rows: CupOpsRow[]; other: number }> {
-  const all = await outbox.cupEntries();
+  let all = await outbox.cupEntries();
+  if (await requeueUpgrades(all)) all = await outbox.cupEntries();   // CUP3
+  all = all.map(effective).filter((e): e is OutboxEntry => !!e);       // CUP3 — in-memory settlements override storage
   const rows = new Map<string, CupOpsRow>(); let other = 0;
   for (const e of all) {
     const unresolved = !e.acked || e.rejected != null;
@@ -146,8 +214,9 @@ export async function cupOpsOverview(): Promise<{ rows: CupOpsRow[]; other: numb
     if (!isMine(e, id)) { other++; continue; }
     const ui: any = (e.extra as any)?.ui || {};
     const k = code + "|" + (e.group || "");
-    const r = rows.get(k) || { code, name: myCupName(code) || ui.cn || code, matchId: String(e.group || ""), match: ui.ml || "", pending: 0, rejected: 0, held: 0, mine: true };
-    if (e.rejected != null) r.rejected++;
+    const r = rows.get(k) || { code, name: myCupName(code) || ui.cn || code, matchId: String(e.group || ""), match: ui.ml || "", pending: 0, rejected: 0, held: 0, mine: true, upgrade: 0 };
+    if (e.rejected === "upgrade-required") r.upgrade = (r.upgrade || 0) + 1;   // CUP3
+    else if (e.rejected != null) r.rejected++;
     else { const h = holdReason(e, id); if (h === "credential-changed" || h === "account-seat") r.held++; else r.pending++; }
     if (!r.match && ui.ml) r.match = ui.ml;
     rows.set(k, r);
@@ -165,7 +234,7 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
   if (Date.now() - (lastTry.get(C) || 0) < minGapMs) return 0;   // no reconnect storm against an unreachable Cup
   if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
   const ocode = outbox.CUP_PREFIX + C;
-  const sendable = (await outbox.entriesFor(ocode)).filter((e) => !e.acked && !holdReason(e, cupIdentity(C)))
+  const sendable = (await outbox.entriesFor(ocode)).filter((e) => !e.acked && !unsettled.has(e.opId) && !holdReason(e, cupIdentity(C)))
     .sort((a, b) => a.savedAt - b.savedAt || a.seq - b.seq);
   if (!sendable.length) return 0;
   lastTry.set(C, Date.now());
@@ -192,7 +261,7 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
             const d = JSON.parse(String(ev.data));
             if (d.type === "ack" && waiting.has(String(d.reqId))) {
               waiting.delete(String(d.reqId));
-              void settleAck(d).catch(() => {}).then(() => { if (!waiting.size) finish(); });
+              void settleAck(d, sendable.find((x) => x.opId === String(d.reqId))).catch(() => false).then(() => { if (!waiting.size) finish(); });
             }
           } catch { /* */ }
         };
@@ -211,7 +280,9 @@ export async function flushCup(code: string, timeoutMs = 15000, minGapMs = 8000)
 export async function flushAllCups(): Promise<void> {
   try {
     const codes = new Set<string>();
-    for (const e of await outbox.cupEntries()) if (!e.acked) codes.add(codeOf(e.code));
+    let all = await outbox.cupEntries();
+    if (await requeueUpgrades(all)) all = await outbox.cupEntries();   // CUP3 — the updated app replays them with a basis
+    for (const e of all) if (!e.acked) codes.add(codeOf(e.code));
     for (const c of codes) { if (!isCupOpen(c)) await flushCup(c).catch(() => 0); }
   } catch { /* best effort */ }
 }

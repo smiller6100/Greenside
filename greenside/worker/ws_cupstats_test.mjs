@@ -197,7 +197,9 @@ ok((await exportSeat(other.code, annTok)).status === 403, "a credential from one
 
 // ---------------- audited correction after finalize ----------------
 A({ type: "cupFinalize", reason: "Weekend over" }); await sleep(250);
-A({ type: "score", matchId: MS, slot: ANN, hole: 14, value: PARS[14] + 1, reqId: "corr", reason: "card signed with a bogey" }); await sleep(300);
+// CUP3 — CORRECTED: the correction used to be sent WITHOUT `basis` (an older client's wire) to an already-scored
+// cell; since CUP3 that is refused "upgrade-required". The app's correction form sends the match revision it saw.
+A({ type: "score", matchId: MS, slot: ANN, hole: 14, value: PARS[14] + 1, reqId: "corr", reason: "card signed with a bogey", basis: (await state(C)).matches.find((m) => m.id === MS).rev || 0 }); await sleep(300);
 const e3 = await exportSeat(C, annTok);
 const rS3 = e3.d.records.find((r) => r.cup.matchId === MS);
 ok(rS3.lifecycle === "corrected" && rS3.cup.cupFinal && rS3.scores[ANN][15] === PARS[14] + 1, "after an audited correction the record is 'corrected' and carries the corrected score");

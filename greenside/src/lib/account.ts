@@ -34,7 +34,9 @@ function writeAccount(a: Account) { try { localStorage.setItem("gs:account", JSO
 // Note: guest courses are NOT auto-migrated on sign-in (that could fold a shared device's guest favorites
 // into whoever signs in). Migration is EXPLICIT — the golfer confirms it (see guestCourseCandidates /
 // confirmGuestCourseMigration, surfaced as a one-tap prompt in the course picker).
-export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ }
+// CUP3 — "gs-account": an open screen (the Ryder Cup screen) rebinds to the new identity at once.
+const notifyAccount = () => { try { window.dispatchEvent(new Event("gs-account")); } catch { /* */ } };
+export function setAccount(a: Account) { writeAccount(a); bumpSessionGen(); notifyBagChange(); /* effective bag is account-scoped */ notifyAccount(); }
 // A-02 — logout isolation WITHOUT data loss. The signed-out device must show no previous-account history,
 // but account-owned rounds that may not yet be durably synced must NOT be silently discarded. So on logout
 // we STASH this account's owned rounds into a per-account quarantine (gs:acctstash:<id>) — hidden while
@@ -100,6 +102,7 @@ export function clearAccount() {
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
   notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views
+  notifyAccount();   // CUP3
 }
 
 // Package A — the entered handicap SEED (the golfer's current GHIN/index as a starting reference), kept
