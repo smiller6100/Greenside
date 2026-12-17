@@ -1,6 +1,6 @@
 # WHS8 — tournament scoring and WHS correctness (Package 8, memo §3)
 
-Status: STATUS_LINE
+Status: committed in worktree 4a41812 (content; this NOTES status completed in the follow-up commit on the same branch); not merged/deployed.
 Base: origin/claude/cool-gates-flb7v7 75da8c4 (code cf73318). Tournaments stay test-environment gated. No new Durable
 Object classes, no migrations, no storage keys renamed (new plain keys inside the existing "tour" record: `fsRes`,
 `frozen.calcRev`). No production deploy, no flag change.
@@ -81,7 +81,27 @@ allowance values therefore rest on the reviewer's confirmed list (memo §3), whi
    Tournament.tsx). Checked at 390, 320 and 1280 in Signature, Daylight and Battery Saver.
 
 ## Tests and evidence
-TESTS_TABLE
+| Suite | Result |
+|---|---|
+| `worker/whs8_fixtures_test.mjs` (new, pure, hand-derived fixtures F1–F13) | 57 / 0 |
+| `worker/whs8_formats_test.mjs` (new, real worker: defaults/locking, foursomes conflicts, versioned team rounding) | 32 / 0 |
+| `ux/whs8_shots.mjs` (new running-app gate, 390/320/1280 x signature/daylight/battery; not in run_all like the other ux scripts) | 261 / 0 |
+| Full suite `bash run_all_tests.sh` at 4a41812 | **6089 passed / 0 failed, 142 suites** (baseline 5997 / 140) |
+| tour7_whs 45/0, tour7_formats 37/0, t0 126/0, t5 formats 113/0, t6 worker 96/0 | all 0 failed |
+| UX gates: tour7_shots 152/0, tournament_test 186/0, tournament_t5_test 120/0, tournament_t6_test 169/0, p0_tour_shots 39/0, integrity3_gate_shots 17/0, tournament_t3_shots 43/0, coursecomp_app 174/0, hole_parity 2099/0, owner5_hole_app 1578/0, owner5b_round_app 79/0, spect_app 67/0, sv2_correction_app 46/0, score_validity_app 42/0, intelnav_app 77/0, stats_fairway 57/0 | all 0 failed |
+| `node ux/premium_audit.mjs --gate` | 1775 / 0 |
+| `node a2f_a11y.mjs` | 111 / 0, material violations 0 |
+
+Flakes seen and re-run (not touched by this slice): the first full run (before the T0 correction) had
+`b1_scoring_sync` "the score is in broadcast state" (the known everyday ack/broadcast race noted in TOUR7b) and
+`spect_test` E1 "a forged ticket is refused"; both passed alone and in the final full run. `sv2_correction_app_test`
+E5 (everyday offline queue replay order) failed once in a long sequential gate run and passed 46/0 alone.
+
+Failure injection covered (whs8_formats_test): disagreeing partner cards; a golfer calling the committee route;
+resolution with a score neither card holds and no reason; "resolving" a hole without a conflict; a card edit AFTER a
+resolution (stale resolution -> re-opened, round refused again); the pair correcting their own card; an event locked
+under the previous version (lower-score rule kept, conflict still blocks); a stored event re-read under both
+versions (no silent recalculation); opponents and a code holder probed for conflict/resolution data.
 
 ### Corrected test assertions (they validated behaviour this workstream changes on purpose)
 - `worker/tour7_whs_test.mjs` Ex6b asserted that the LOWER of two disagreeing foursomes partner cards silently counts
