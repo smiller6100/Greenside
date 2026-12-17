@@ -71,9 +71,9 @@ async function openCard(code, { w = 390, h = 900, ap = "signature", admin = null
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded" });
   await pg.waitForTimeout(900);
-  await pg.locator(".tabbar button, nav button").filter({ hasText: "Scorecard" }).first().click().catch(() => {});
+  await pg.locator(".tabbar button, nav button").filter({ hasText: "Play" }).first().click().catch(() => {});
   await pg.waitForTimeout(250);
-  await pg.getByRole("button", { name: "Full Card" }).click().catch(() => {});
+  await pg.getByRole("button", { name: "Scorecard", exact: true }).click().catch(() => {});
   await pg.waitForSelector(".scard-grid", { timeout: 6000 }).catch(() => {});
   await pg.waitForTimeout(250);
   return { ctx, pg, errs };

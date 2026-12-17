@@ -98,8 +98,8 @@ async function page({ acct = null, init = {}, width = 390, map = false, hold = n
 }
 async function openCard(pg, code) {
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1500);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(700);
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
 }
 const ED = ".score-editor";
 const cellBtn = (pg, h, who) => pg.locator(`button.scard-tap[aria-label^="Edit Hole ${h},${who ? " " + who : ""}"]`).first();
@@ -232,7 +232,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   const code = made.code;
   const { ctx, pg, errs } = await page({ map: true, init: { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken } });
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForSelector(".glmap-dock", { timeout: 20000 }).catch(() => {});
   await pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
   ok(await pg.locator(".glmap-dock").count() === 1, "D: the hole-view dock is shown");

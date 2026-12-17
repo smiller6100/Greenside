@@ -34,7 +34,7 @@ await hctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.
 await hctx.addInitScript(([c, tok]) => { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); localStorage.setItem(`gs:claimed:${c}`, "1"); }, [code, adminToken]);
 const host = await hctx.newPage();
 await host.goto(`${base}/#/r/${code}?nomap=1`, { waitUntil: "load", timeout: 20000 }); await host.waitForTimeout(1500);
-await host.getByText("Home", { exact: true }).last().click().catch(() => {}); await host.waitForTimeout(700);
+await host.locator("nav.tabs button", { hasText: "Leave" }).click().catch(() => {}); await host.waitForTimeout(700);
 const joinUrl = await host.locator(".rd-qr").first().getAttribute("data-join-url").catch(() => null);
 ok(!!joinUrl && joinUrl === `${base}/#/r/${code}`, `B3: the QR encodes the round's join URL (${joinUrl})`);
 await host.getByText("Stay", { exact: true }).first().click().catch(() => {});
@@ -54,7 +54,7 @@ const meId = await guest.evaluate((c) => localStorage.getItem(`gs:me:${c}`), cod
 ok(!!meId && /^u/.test(meId), `B3: the guest joins as their OWN new player (${meId})`);
 
 // Guest scores hole 1 for themselves.
-await guest.getByText("Scorecard", { exact: true }).last().click().catch(() => {}); await guest.waitForTimeout(700);
+await guest.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await guest.waitForTimeout(700);
 // Score the GUEST's OWN card (.pcard.self), to verify ownership — not whichever card is first.
 const selfInc = guest.locator(".pcard.self button[aria-label*='one stroke more']").first();
 await selfInc.click().catch(async () => { await guest.locator("button[aria-label*='one stroke more']").first().click().catch(() => {}); });

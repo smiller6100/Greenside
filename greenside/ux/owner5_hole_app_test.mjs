@@ -176,7 +176,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
   if (kind !== "cup") {
     await pg.goto(`${base}/#/r/${rcode}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(700);
-    await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
+    await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
     await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
   } else {
     const C = CUPS[format].C;

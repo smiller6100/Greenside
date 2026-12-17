@@ -32,7 +32,7 @@ async function session(width, tag) {
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(1500);
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForTimeout(800);
   await pg.locator(".scorepad").first().waitFor({ timeout: 6000 }).catch(() => {});
   const shot = (f) => pg.screenshot({ path: join(ROOT, "ux/shots", f) });

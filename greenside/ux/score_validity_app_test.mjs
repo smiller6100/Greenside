@@ -90,8 +90,8 @@ async function page({ acct = null, init = {}, width = 390 } = {}) {
 }
 async function openCard(pg, code) {
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1500);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(700);
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(700);
 }
 const ED = ".score-editor";
 // A one-golfer card omits the name from the cell label ("Edit Hole 6, 4"), so `who` is optional.

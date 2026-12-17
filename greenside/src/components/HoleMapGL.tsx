@@ -616,7 +616,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
         if (unavailable && !capture) return (
           <div className="glmap-unavail" role="status" style={base}>
             <span>This hole isn’t mapped yet.</span>
-            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>You can still score below or on the Full Card.</span>
+            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>You can still score below or on the Scorecard.</span>
           </div>
         );
         if (!framed) return (

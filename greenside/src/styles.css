@@ -5410,3 +5410,56 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .d8-stat:hover { border-color: rgba(127,160,140,.45); }
 .d8-stat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 /* DESK8 end */
+
+/* ROUND8 — Home "Resume round" (PREMIUM #27), tournament event link, leave-sheet separator */
+.r8-resume { display: flex; flex-direction: column; gap: 8px; margin: 10px 16px 12px; }
+.r8-resume .resume.r8-res-primary { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; min-height: 64px; padding: 12px 14px;
+  border-radius: 16px; border: none; background: var(--primary); color: var(--on-primary); box-shadow: var(--elev-1); font: inherit; text-align: left; cursor: pointer; }
+.r8-resume .resume.r8-res-primary svg { color: var(--on-primary); flex: none; }
+.r8-resume .resume.r8-res-primary:active { background: var(--primary-press); transform: translateY(1px); }
+.r8-res-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(16,40,27,.12); flex: none; }
+.r8-res-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.r8-res-txt b { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+.r8-res-title { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r8-res-meta { font-size: 13px; font-weight: 500; opacity: .86; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r8-resume .resume-edit { align-self: flex-end; margin: -2px 2px 0; min-height: 44px; padding: 0 4px; color: var(--pine); }
+.r8-res-more { display: flex; flex-direction: column; gap: 6px; }
+.r8-res-h { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 4px 2px 0; }
+.r8-res-more ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.r8-res-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 12px 8px 14px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); box-shadow: var(--elev-1); font: inherit; text-align: left; cursor: pointer; }
+.r8-res-row .r8-res-title { font-size: 15px; }
+.r8-res-row .r8-res-meta { color: var(--mut); opacity: 1; white-space: normal; } /* wraps at 320 instead of cutting "Not started" */
+.r8-res-go { display: inline-flex; align-items: center; gap: 2px; flex: none; min-height: 36px; padding: 0 10px 0 12px; border-radius: 999px;
+  background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 800; }
+:root[data-appearance="battery"] .r8-resume .resume.r8-res-primary { box-shadow: none; }
+
+/* Tournament round: the one way back to the event (top of the Leaderboard tab) */
+.r8-tourlink { display: flex; align-items: center; gap: 10px; min-height: 52px; margin: 0 0 10px; padding: 8px 12px 8px 14px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--card-grad); color: var(--ink); text-decoration: none; box-shadow: var(--elev-1); }
+.r8-tourlink > svg:first-child { color: var(--brass); flex: none; }
+.r8-tourlink > svg:last-child { color: var(--mut); flex: none; }
+.r8-tl-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.r8-tl-txt b { font-size: 15px; font-weight: 750; }
+.r8-tl-txt span { font-size: 13px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-appearance="daylight"] .r8-tourlink > svg:first-child { color: #8a6000; }
+
+/* Leave sheet: the leave choices come first; share / invite / outing tools follow a hairline */
+.r8-leave-sep { height: 1px; background: var(--line); margin: 12px 0 10px; }
+.r8-nb { white-space: nowrap; }
+/* ROUND8 end */
+/* WHS8 — allowance labels in tournament setup; foursomes conflict notices (bracket, the pair's match line) */
+.whs8-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.whs8-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; line-height: 1.3; padding: 4px 9px; border-radius: 99px; color: var(--ink); border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.whs8-tag svg { flex: none; }
+.whs8-tag.whs { background: color-mix(in srgb, var(--under) 16%, transparent); border-color: color-mix(in srgb, var(--under) 38%, transparent); }
+.whs8-tag.changed, .whs8-tag.custom { background: color-mix(in srgb, var(--gold) 16%, transparent); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+.whs8-tag.locked { font-weight: 600; }
+.whs8-why { display: block; margin-top: 4px; }
+.whs8-conflict { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; color: var(--ink); border-top: 1px solid color-mix(in srgb, var(--gold) 40%, transparent); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.whs8-conflict > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.whs8-conflict svg { color: var(--gold); flex: none; }
+.whs8-conflict .tn-link { min-height: 44px; }
+.t5-mymatch.whs8-mine { align-items: flex-start; background: color-mix(in srgb, var(--gold) 12%, transparent); border-radius: 10px; padding: 8px 10px; }
+.t5-mymatch.whs8-mine svg { color: var(--gold); flex: none; margin-top: 2px; }
+/* WHS8 end */

@@ -93,7 +93,7 @@ async function openRound(ctx) {
 }
 // Reach the per-hole score-entry surface (the hole header + nav + stepper).
 async function openScoring(pg) {
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForTimeout(700);
   await pg.locator(".hnum").first().waitFor({ timeout: 6000 }).catch(() => {});
 }

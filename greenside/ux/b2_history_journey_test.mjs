@@ -44,7 +44,7 @@ await ctx1.addInitScript(([c, tok, a]) => { localStorage.setItem(`gs:me:${c}`, "
 const pg1 = await ctx1.newPage();
 await pg1.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 });
 await pg1.waitForTimeout(1500);
-await pg1.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg1.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg1.waitForTimeout(700);
 // Holes 1-9 ONLINE.
 for (let h = 1; h <= 9; h++) { await gotoHole(pg1, h); await scoreCurrent(pg1, 1); }
@@ -57,7 +57,7 @@ let st = await serverState(code);
 ok([1, 9].every((h) => st?.scores?.p1?.[h] === 5) && !st?.scores?.p1?.[18], "2F: before finish, only the online holes are on the server (offline scores held durably)");
 // REAL golfer-facing FINISH while OFFLINE: round-nav Home → the leave modal → End round. (No synthetic
 // endedAt mutation.)
-await pg1.getByText("Home", { exact: true }).last().click().catch(() => {});
+await pg1.locator("nav.tabs button", { hasText: "Leave" }).click().catch(() => {});
 await pg1.waitForTimeout(600);
 await pg1.getByText("End round", { exact: true }).click().catch(() => {});
 await pg1.waitForTimeout(1800);
