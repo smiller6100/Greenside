@@ -23,9 +23,12 @@ export interface TourRoundView {
 // ---- WS-T5 view shapes
 export type NamesMode = "full" | "initials" | "consent";
 export interface BracketCellView { id: string; round: number; slot: number; a: string | null; b: string | null; winner: string | null; bye: boolean; label: string; needs: "decision" | null; holesPlayed: number; leader: string | null; phase: "upcoming" | "live" | "final" | null;
-  decision: { how: "concession" | "extra-holes" | "committee"; holes: number | null; reason: string | null; conceded: string | null; byGolfer?: boolean } | null }
+  decision: { how: "concession" | "extra-holes" | "committee"; holes: number | null; reason: string | null; conceded: string | null; byGolfer?: boolean } | null;
+  conflicts?: { side: string; hole: number; cards: TeamBallCardView[] }[] } // WHS8 — foursomes: partners' cards disagree (committee only)
+export interface TeamBallCardView { pid: string; name: string; v: number | null } // WHS8
 // T6 — the live match a golfer is playing (Round screen totals card) and their own concession window
-export interface LiveMatchView { round: number; roundCode: string | null; sides: { A: string[]; B: string[] }; mySide: "A" | "B"; ch: Record<string, number>; count: number | null; decided: { won: boolean; label: string } | null; concede: { pid: string; undoUntil: number } | null }
+export interface LiveMatchView { round: number; roundCode: string | null; sides: { A: string[]; B: string[] }; mySide: "A" | "B"; ch: Record<string, number>; count: number | null; decided: { won: boolean; label: string } | null; concede: { pid: string; undoUntil: number } | null;
+  calc?: string; calcV?: string; fsRes?: Record<string, Record<string, any>>; conflicts?: { hole: number; cards: TeamBallCardView[] }[] } // WHS8
 export interface MatchView {
   rule: { allowance: number; method: "low" | "full" | "gross"; seeding: "handicap" | "entry" | "random" | "manual"; kind?: "singles" | "fourball" | "foursomes"; selfConcede?: boolean };
   mySide?: string;                                   // T6 — four-ball: my pair's bracket side
@@ -226,7 +229,9 @@ export const ERR_TEXT: Record<string, string> = {
   "use-bracket": "Match play pairs golfers by the bracket — seed it instead.", "bracket-required": "Seed the bracket before starting.",
   "bracket-stale": "The field changed since seeding — seed the bracket again.", "bracket-too-small": "A bracket needs at least two golfers.",
   "bracket-too-large": "A bracket can hold up to 32 golfers (or 32 pairs).", "bracket-started": "The bracket is set once play starts.",
-  "matches-undecided": "Some matches aren't decided yet.", "not-halved": "Extra holes are only for a halved match.", "already-decided": "That match was already decided on the course.",
+  "matches-undecided": "Some matches aren't decided yet.",
+  "teamball-conflicts": "Partners' cards disagree on a foursomes hole. Resolve it (or have the pair correct a card) before closing the round.", // WHS8
+  "no-conflict": "Those cards no longer disagree.", "not-foursomes": "Only for foursomes.", "bad-side": "Choose a pair in this match.", "bad-hole": "Choose a hole on this round's card.", "bad-score": "Enter a score from 1 to 20.", // WHS8 "not-halved": "Extra holes are only for a halved match.", "already-decided": "That match was already decided on the course.",
   "round-closed": "That bracket round is closed.", "not-for-match-play": "Not available in match play.", "no-decision": "Nothing to clear.",
   "bad-match": "That match isn't available.", "bad-player": "Choose a golfer in this match.", "rounds-from-bracket": "Rounds follow the bracket size.",
   "no-link": "There's no spectator link to revoke.",

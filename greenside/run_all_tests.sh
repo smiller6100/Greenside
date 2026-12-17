@@ -134,6 +134,7 @@ bundle worker/commissioners.ts     commish_bundle.mjs   # COMMISH
 bundle worker/facilityAuth.ts       facauth_bundle.mjs   # COURSE-COMP
 bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # STORE2 (pre-STORE production build, rollback test)
 bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
+bundle worker/_whs8_entry.ts        whs8_bundle.mjs    # WHS8
 bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
@@ -263,6 +264,8 @@ run "COURSE-COMP club vs private competitions" "node" worker/coursecomp_test.mjs
 run "TOUR7 live privacy (raw frames)" "node" worker/tour7_live_privacy_test.mjs
 run "TOUR7 WHS allowances (pure)" "node" worker/tour7_whs_test.mjs
 run "TOUR7 formats + integrity" "node" worker/tour7_formats_test.mjs
+run "WHS8 independent WHS fixtures (pure)" "node" worker/whs8_fixtures_test.mjs
+run "WHS8 tournament WHS correctness (worker)" "node" worker/whs8_formats_test.mjs
 # WS-DELTA — versioned delta broadcasts (pure, mixed legacy/delta clients on the real DO, 144-golfer bench)
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs

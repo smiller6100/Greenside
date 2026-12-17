@@ -77,7 +77,7 @@ ok(r.ok && r.seeds === 4 && r.rounds === 2, "A4 four pairs seeded: semi-finals a
 r = await admF({ action: "start" });
 ok(r.ok, "A5 foursomes knockout started");
 let t = await tourRec(FS);
-ok(t.frozen.calc === "whs-2024.1" && Object.values(t.frozen.players).every((p) => typeof p.chu === "number" && p.courseHcp === Math.round(p.chu)), "A6 handicaps locked under whs-2024.1 with the unrounded Course Handicap stored");
+ok(t.frozen.calc === "whs-2024.2" /* WHS8: version bumped for new events */ && Object.values(t.frozen.players).every((p) => typeof p.chu === "number" && p.courseHcp === Math.round(p.chu)), "A6 handicaps locked under whs-2024.2 with the unrounded Course Handicap stored");
 v = await viewOf(FS);
 const sf = v.match.bracket.matches[0];
 ok(sf.length === 2 && v.groups.length === 2 && v.groups.every((g) => g.players.length === 4), "A7 each semi-final is one group of four");
@@ -148,7 +148,7 @@ for (let i = 0; i < 4; i++) ph[i] = (await J(await post(`/api/tournament/${HV}/r
 await admH({ action: "drawGroups", order: "registration" });
 await admH({ action: "start" });
 t = await tourRec(HV);
-ok(t.frozen.calc === "whs-2024.1" && t.frozen.players[ph[0]].playingHcp === 14 && t.frozen.players[ph[0]].courseHcp === 14, "B1 index 12.2 at 95% locks Playing Handicap 14 (allowance on the unrounded 14.44; legacy would be 13)");
+ok(t.frozen.calc === "whs-2024.2" /* WHS8: version bumped for new events */ && t.frozen.players[ph[0]].playingHcp === 14 && t.frozen.players[ph[0]].courseHcp === 14, "B1 index 12.2 at 95% locks Playing Handicap 14 (allowance on the unrounded 14.44; legacy would be 13)");
 // simulate an event locked before TOUR7: strip the version (legacy) and set the legacy values it would have stored
 const legacy = JSON.parse(JSON.stringify(t)); delete legacy.frozen.calc;
 for (const p of Object.values(legacy.frozen.players)) { delete p.chu; p.playingHcp = 13; }

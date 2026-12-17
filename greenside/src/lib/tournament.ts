@@ -11,7 +11,7 @@ import { strokesOn, fmtToPar } from "./golf";
 import { cleanT3, DEFAULT_START, DEFAULT_ELIGIBILITY, type StartPlan, type Eligibility, type SkinsRule } from "./tourFormats";
 import { cleanMatch, type MatchRule } from "./tourMatch"; // WS-T5 — match play knockout format
 import { cleanTeam, type TeamRule } from "./tourTeams";   // WS-T5 — team stroke-play formats
-import { courseHandicapU, playingFrom, roundWHS, HCP_CALC, type HcpCalc } from "./whs"; // TOUR7 — versioned Playing Handicap
+import { courseHandicapU, playingFrom, roundWHS, isUnrounded, HCP_CALC, ORGANIZED_STROKE_DEFAULT, type HcpCalc } from "./whs"; // TOUR7 — versioned Playing Handicap
 
 // ---------------------------------------------------------------- lifecycle
 export type TourStatus =
@@ -96,7 +96,7 @@ export interface TourConfig {
   team: TeamRule | null;            // team stroke play: better ball, aggregate, scramble (src/lib/tourTeams.ts)
 }
 export const DEFAULT_CONFIG: TourConfig = {
-  name: "", startsAt: null, tz: null, course: null, format: "net", allowance: 100, maxHcp: 54,
+  name: "", startsAt: null, tz: null, course: null, format: "net", allowance: ORGANIZED_STROKE_DEFAULT /* WHS8: new events (was 100) */, maxHcp: 54,
   regClosesAt: null, capacity: null, waitlist: true, guests: true, groupSize: 4, teeInterval: 10,
   flights: [], tieBreak: "cardoff", rounds: 1, laterRounds: [], cut: null, checkin: "warn",
   start: DEFAULT_START, eligibility: DEFAULT_ELIGIBILITY, skins: null, series: null, prizePlaces: 3,
@@ -239,7 +239,7 @@ export function courseHandicapWHS(index: number | null, course: TourCourse | nul
 // figures stay 18-hole equivalents (2 x the nine's value) so strokesOn gives exactly the nine's strokes.
 // HCP_LEGACY (events locked before TOUR7): the old rounded-first arithmetic, unchanged.
 export function playingHandicap(index: number | null, course: TourCourse | null, allowance: number, maxHcp: number, calc: HcpCalc = HCP_CALC): { courseHcp: number; playingHcp: number; chu?: number } {
-  if (calc !== HCP_CALC) {
+  if (!isUnrounded(calc)) { // WHS8: whs-2024.1 and whs-2024.2 share this sequence
     const ch = courseHandicapWHS(index, course).ch;
     const ph = Math.max(-15, Math.min(maxHcp, Math.round(ch * (allowance / 100))));
     return { courseHcp: ch, playingHcp: ph === 0 ? 0 : ph }; // never -0

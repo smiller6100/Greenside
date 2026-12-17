@@ -192,10 +192,10 @@ export function cleanT3(p: any, c: TourConfig): void {
 // ---------------------------------------------------------------- templates + duplication (T3)
 export interface TourTemplate { id: string; name: string; blurb: string; patch: Partial<TourConfig> }
 export const TEMPLATES: TourTemplate[] = [
-  { id: "medal", name: "Club medal", blurb: "One day · net stroke play · tee times", patch: { format: "net", allowance: 100, rounds: 1, cut: null, flights: [], start: { type: "tee", waves: 1, waveGap: 300 }, skins: null, tieBreak: "cardoff", checkin: "warn" } },
-  { id: "championship", name: "Club championship", blurb: "Two rounds · gross + net · cut after round 1", patch: { format: "both", allowance: 100, rounds: 2, cut: { after: 1, mode: "top", value: 20, competition: "gross" }, flights: [], start: { type: "split", waves: 1, waveGap: 300 }, tieBreak: "cardoff", checkin: "require", skins: null } },
+  { id: "medal", name: "Club medal", blurb: "One day · net stroke play · tee times", patch: { format: "net", allowance: 95 /* WHS8 */, rounds: 1, cut: null, flights: [], start: { type: "tee", waves: 1, waveGap: 300 }, skins: null, tieBreak: "cardoff", checkin: "warn" } },
+  { id: "championship", name: "Club championship", blurb: "Two rounds · gross + net · cut after round 1", patch: { format: "both", allowance: 95 /* WHS8 */, rounds: 2, cut: { after: 1, mode: "top", value: 20, competition: "gross" }, flights: [], start: { type: "split", waves: 1, waveGap: 300 }, tieBreak: "cardoff", checkin: "require", skins: null } },
   { id: "shotgun", name: "Shotgun member day", blurb: "One day · net · shotgun · flights · skins", patch: { format: "net", allowance: 95, rounds: 1, cut: null, flights: [{ name: "A", max: 12 }, { name: "B", max: null }], start: { type: "shotgun", waves: 1, waveGap: 300 }, skins: { competition: "net" }, tieBreak: "cardoff", checkin: "warn" } },
-  { id: "merit", name: "Order of merit event", blurb: "One day · net · counts toward a season series", patch: { format: "net", allowance: 100, rounds: 1, cut: null, start: { type: "tee", waves: 1, waveGap: 300 }, series: "Order of Merit", tieBreak: "cardoff" } },
+  { id: "merit", name: "Order of merit event", blurb: "One day · net · counts toward a season series", patch: { format: "net", allowance: 95 /* WHS8 */, rounds: 1, cut: null, start: { type: "tee", waves: 1, waveGap: 300 }, series: "Order of Merit", tieBreak: "cardoff" } },
 ];
 // Apply a template's rules onto a config, keeping what the organizer already decided (name, date, course).
 export function applyTemplate(base: TourConfig, id: string): Partial<TourConfig> {

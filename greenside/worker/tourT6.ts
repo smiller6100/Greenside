@@ -19,6 +19,8 @@ import { pairTeams, pairName, aggregateTeamRounds, teamRoundGroups, initialsOf, 
 import { matchOf, type MatchDecision } from "../src/lib/tourMatch.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
 import { bracketOf, courseHcpOf, roundCourse } from "./tourMatch.ts";
+import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // WHS8
+import { teamBallHole, pairKey } from "../src/lib/teamBall.ts"; // WHS8
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -63,6 +65,29 @@ export async function adminT6(_gr: any, eng: TourEngine, t: Tour, b: any, action
     t.cfg = { ...t.cfg, match: { ...t.cfg.match, selfConcede: on } };
     eng.audit(actor, "golfer-concessions", { on });
     return finish(t);
+  }
+  // WHS8 — the committee resolves a foursomes hole where the partners' cards disagree: the side's ONE score for that
+  // hole, bound to the card values it was made for (a later card edit re-opens the hole). Audited with both cards.
+  if (action === "resolveTeamBall") {
+    if (t.cfg.match?.kind !== "foursomes") return J({ ok: false, error: "not-foursomes" }, 409);
+    if (isPreStart(t.status) || isOfficial(t.status) || t.status === "cancelled") return J({ ok: false, error: `tournament-${t.status}` }, 409);
+    const n = Number(b.round) || t.cur; const r = t.rounds[n - 1];
+    if (!r || !(r.status === "live" || r.status === "suspended")) return J({ ok: false, error: "round-closed" }, 409);
+    const pids = sidePids(t, String(b.side || "")); if (!sidesOf(t)?.[String(b.side || "")] || pids.length !== 2) return J({ ok: false, error: "bad-side" }, 400);
+    const hole = Number(b.hole); const v = Number(b.value);
+    const nums = roundCourse(t, n)?.holeNums || [];
+    if (!nums.includes(hole)) return J({ ok: false, error: "bad-hole" }, 400);
+    if (!Number.isInteger(v) || v < 1 || v > 20) return J({ ok: false, error: "bad-score" }, 400);
+    const sc = await eng.roundScores(t, r); if (sc == null) return J({ ok: false, error: "round-unreachable", round: n }, 503);
+    const h = teamBallHole(pids, sc, hole, null, true);
+    if (h.state !== "conflict") return J({ ok: false, error: "no-conflict", state: h.state }, 409);
+    const why = String(b.reason || "").trim().slice(0, 200);
+    if (!Object.values(h.cards).includes(v) && !why) return J({ ok: false, error: "reason-required" }, 400);
+    const all = { ...((x as any).fsRes || {}) }; const rk = String(n), pk = pairKey(pids);
+    all[rk] = { ...(all[rk] || {}), [pk]: { ...(all[rk]?.[pk] || {}), [String(hole)]: { v, cards: h.cards, by: actor, at: Date.now(), reason: why || null } } };
+    (x as any).fsRes = all;
+    eng.audit(actor, "teamball-resolved", { round: n, side: sideName(t, String(b.side)), hole, score: v, cards: pids.map((p) => ({ name: t.entries[p]?.name || "", v: h.cards[p] })), ...(why ? { reason: why } : {}) });
+    return finish(t, { resolved: true });
   }
   if ((action === "decideMatch" || action === "clearDecision") && t.cfg.match) {
     const prev = x.decisions?.[String(b.matchId || "")];
@@ -198,7 +223,7 @@ function roundTeamRows(t: Tour, n: number, scores: Record<string, Record<string,
   const holes = boardHoles(roundCourse(t, n)).slice(0, r?.count || undefined);
   const ch: Record<string, number> = {}; for (const tm of teams) for (const p of tm.pids) ch[p] = courseHcpOf(t, n, p);
   const out = (p: string) => !t.entries[p] || t.entries[p].status !== "active";
-  return computeTeamBoard({ holes, teams, rule: t.cfg.team!, scores, courseHcp: ch, competition, out });
+  return computeTeamBoard({ holes, teams, rule: t.cfg.team!, scores, courseHcp: ch, competition, out, calc: t.frozen ? calcOf((t.frozen as any).calc) : HCP_CALC }); // WHS8: versioned team rounding
 }
 const counted = (s: string) => s !== "cancelled" && s !== "scheduled";
 // The team boards of the event: one per competition; single-round events are that round's board.
