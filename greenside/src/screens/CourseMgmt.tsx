@@ -35,6 +35,8 @@ function parseDetailHash(): { orgId: string; code: string } | null {
   return m ? { orgId: m[1], code: m[2].toUpperCase() } : null;
 }
 import type { Green, GroupDot } from "../components/CourseMap";
+import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
+import { plural } from "../lib/spectStatus"; // [DESK8] pluralization
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
@@ -482,10 +484,11 @@ export default function CourseMgmt() {
             {canStaff && <button className="cm-qacard" onClick={() => go("staff")}><div className="ic"><Users size={19} /></div><div className="t">Invite staff</div><div className="d">Add pro-shop &amp; managers.</div></button>}
           </div>
           <div className="cm-stats">
-            <div className="cm-stat"><div className="lab">Groups out</div><div className="num">{intel?.counts ? intel.counts.groups : groupsOut}</div><div className="h">{intel?.counts ? "On the course now · every format, counted once" : "On the course now"}</div></div>{/* [INTEL-NAV] same number as Live Course */}
-            <div className="cm-stat"><div className="lab">Live on GPS</div><div className="num">{liveOnGps}</div><div className="h">{sharingGroups} of {board.groups.length || 0} groups sharing</div></div>
-            <div className="cm-stat"><div className="lab">Outings</div><div className="num">{(view?.events || []).filter((e) => e.type === "outing").length}</div><div className="h">In this club</div></div>{/* [INTEL-NAV] outings only: competitions are counted in their own stat, never twice */}
-            <button className="cm-stat cc-stat" onClick={() => go("tournaments")}><div className="lab">Competitions</div><div className="num">{compTotal}</div><div className="h">{compTotal ? `${counts.tournaments || 0} tournaments · ${counts.leagues || 0} leagues · ${counts.cups || 0} Cups` : "Tournaments, leagues, Ryder Cups"}</div></button>{/* COURSE-COMP */}
+            {/* [DESK8] every Overview summary opens its detail view (Live Course, Outings, Competitions) */}
+            <button className="cm-stat d8-stat" onClick={() => go("live")}><div className="lab">Groups out</div><div className="num">{intel?.counts ? intel.counts.groups : groupsOut}</div><div className="h">{intel?.counts ? "On the course now · every format, counted once" : "On the course now"}</div></button>{/* [INTEL-NAV] same number as Live Course */}
+            <button className="cm-stat d8-stat" onClick={() => go("live")}><div className="lab">Live on GPS</div><div className="num">{liveOnGps}</div><div className="h">{sharingGroups} of {plural(board.groups.length || 0, "group")} sharing</div></button>
+            <button className="cm-stat d8-stat" onClick={() => go("outings")}><div className="lab">Outings</div><div className="num">{(view?.events || []).filter((e) => e.type === "outing").length}</div><div className="h">In this club</div></button>{/* [INTEL-NAV] outings only: competitions are counted in their own stat, never twice */}
+            <button className="cm-stat cc-stat" onClick={() => go("tournaments")}><div className="lab">Competitions</div><div className="num">{compTotal}</div><div className="h">{compTotal ? [plural(counts.tournaments || 0, "tournament"), plural(counts.leagues || 0, "league"), plural(counts.cups || 0, "Cup")].join(" · ") : "Tournaments, leagues, Ryder Cups"}{/* [DESK8] "1 tournament", not "1 tournaments" */}</div></button>{/* COURSE-COMP */}
           </div>
           <div className="cm-grid2">
             <div className="cm-panel"><h3><Activity size={15} className="ph-ic" style={{ color: "var(--brass)" }} /> Live activity <button className="r" onClick={() => go("live")}>Open Live Course →</button></h3>
@@ -518,7 +521,10 @@ export default function CourseMgmt() {
           : (view?.events || []).filter((e) => e.type === "outing").map((e) => {
             const b = board.groups.filter((g) => g.eventCode === e.code);
             const liveN = b.filter((g) => g.live && !g.done).length;
-            return <div className="cm-roster od-row" key={e.code} role="button" tabIndex={0} onClick={() => openOutingDetail(e.code)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openOutingDetail(e.code); } }}><span className="av"><Flag size={15} /></span><div style={{ flex: 1, minWidth: 0 }}><div className="nm">{e.name || e.code}</div><div className="sub">Code {e.code}{e.env === "test" ? " · test" : ""}{liveN ? ` · ${liveN} live` : ""}</div></div><button className="cm-btn ghost sm" onClick={(ev) => { ev.stopPropagation(); openOutingLive(e.code); }}>Live Course</button><ChevronLeft size={16} style={{ transform: "rotate(180deg)", opacity: 0.4, flexShrink: 0 }} /></div>;
+            // [DESK8] the shared event row (same component as tournaments, leagues and Cups); Live Course is a separate button
+            return <EventRow key={e.code} rowClass="od-row" icon={<Flag size={15} />} name={e.name || e.code} onOpen={() => openOutingDetail(e.code)}
+              line={`Code ${e.code}${e.env === "test" ? " · test" : ""}`} chip={liveN ? { t: `${liveN} live`, k: "live" } : null}
+              secondary={{ label: "Live Course", onClick: () => openOutingLive(e.code) }} />;
           })}
       </div>
     </>
@@ -771,8 +777,7 @@ export default function CourseMgmt() {
 
   const SettingsSec = () => (
     <>
-      <div className="cm-sec"><div className="sh">GS2 Golf</div>
-        <div className="cm-roster"><span className="av"><ChevronLeft size={15} /></span><div style={{ flex: 1 }}><div className="nm">Back to GS2 Golf</div><div className="sub">Return to the main app and your rounds</div></div><button className="cm-btn primary sm" onClick={goGolf}>Go</button></div></div>
+      {/* [DESK8] the "Back to GS2 Golf" row that lived here was a third exit; the shell has exactly one per layout */}
       {canStaff && <div className="cm-sec"><div className="sh">Branding</div>
         <div className="cm-field"><label>Display name shown to golfers</label>
           <input className="cm-input" value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Display name shown to golfers" />
@@ -835,7 +840,7 @@ export default function CourseMgmt() {
       </div>
       <div className="cm-side-foot">
         <div className="cm-whoami"><div className="av">{(acct.name || "You")[0].toUpperCase()}</div><div><div className="nm">{acct.name || "You"}</div><div className="rl">{role ? roleLabel[role] : "—"}</div></div></div>
-        <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>
+        {isDesktop && <button className="cm-backgolf" onClick={goGolf}><ChevronLeft size={16} /> Back to GS2 Golf</button>}{/* [DESK8] one exit per layout: desktop sidebar */}
       </div>
     </>
   );
@@ -852,7 +857,7 @@ export default function CourseMgmt() {
             <button className="cm-hamb" onClick={() => setDrawer(true)} aria-label="Open course management menu" /* STATS-CI a11y */><Menu size={22} aria-hidden="true" /></button>
             <div><h1>{t}</h1><div className="sub">{sub}</div></div>
             <div className="right">{myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
-              <button className="cm-btn ghost sm" onClick={goGolf} style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button></div>
+              {!isDesktop && <button className="cm-btn ghost sm cm-exit" onClick={goGolf} aria-label="Back to GS2 Golf" style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button>}</div>{/* [DESK8] one exit per layout: mobile top bar (the desktop sidebar has its own) */}
           </div>
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">

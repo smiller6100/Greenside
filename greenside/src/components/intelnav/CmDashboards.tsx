@@ -51,7 +51,17 @@ export function CmOutingBuilder({ orgId, canEvents, onBack }: { orgId: string; c
   const mine = resolved ? (resolved.orgs.find((o) => o.orgId === orgId) || (!orgId ? resolved.orgs[0] : undefined)) : undefined;
   const effOrg = orgId || mine?.orgId || "";
   const effCan = canEvents || (!!mine && (mine.role === "owner" || mine.role === "admin" || mine.role === "manager"));
-  if (!effOrg) return <div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>Select or create a club first.</p><p className="s">Organizing a private outing? Start it from Everyday golf and choose Outing.</p></div>;
+  // [DESK8] #28 — a golfer with no club (e.g. an old #/outing link) runs a PRIVATE outing here, private by default; the old
+  // copy pointed at an "Outing" choice that Everyday golf no longer has.
+  if (!effOrg) return (
+    <div className="inav-builder">
+      <button className="cm-btn ghost sm inav-back" onClick={onBack}><ChevronLeft size={15} /> Back</button>
+      <p className="d8-private"><Flag size={14} /> Private outing: you run it yourself and no club can see it.</p>
+      <Suspense fallback={<div className="cm-gl-load"><span className="spin sm" /> Loading…</div>}>
+        <OutingDash embedded={{ orgId: "", onBack }} />
+      </Suspense>
+    </div>
+  );
   if (!effCan) return <div className="cm-empty"><div className="eic"><Flag size={22} /></div><p>Your role can't create outings.</p><p className="s">Ask an owner, administrator or event manager.</p></div>;
   return (
     <div className="inav-builder">
@@ -79,6 +89,7 @@ export function CmIntelSummary({ intel }: { intel: any }) {
   const bySrc = SRC_ORDER.filter((s) => c.bySource?.[s]?.groups > 0);
   const ev = EV_ORDER.filter((k) => (intel.evidence?.[k] || 0) > 0);
   const folded = Number(intel.dedup?.groups) || 0;
+  const unsure: any[] = Array.isArray(intel.dedup?.possible) ? intel.dedup.possible : []; // [INTEL8]
   return (
     <section className="inav-sum" aria-label="On the course now">
       <div className="inav-sum-k">
@@ -99,6 +110,13 @@ export function CmIntelSummary({ intel }: { intel: any }) {
         </div>
       )}
       {folded > 0 && <p className="inav-note" role="note">{folded === 1 ? "1 group is" : `${folded} groups are`} also scored in another format (for example a Ryder Cup match kept as an everyday round) — counted once.</p>}
+      {/* [INTEL8] unproven associations are shown, never silently merged or silently doubled */}
+      {unsure.length > 0 && (
+        <div className="inav-note inav-unsure" role="note" data-intel8="uncertain">
+          <p>{unsure.length === 1 ? "1 possible duplicate" : `${unsure.length} possible duplicates`}: groups that share a golfer and are out at the same time, but could not be confirmed as one group. Both are shown and counted.</p>
+          <ul>{unsure.slice(0, 4).map((u: any, i: number) => <li key={i}>{SOURCE_LABEL[u.a as PaceSource] || u.a} and {SOURCE_LABEL[u.b as PaceSource] || u.b} <span>· unconfirmed</span></li>)}</ul>
+        </div>
+      )}
     </section>
   );
 }

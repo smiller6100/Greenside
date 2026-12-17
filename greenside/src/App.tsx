@@ -20,6 +20,7 @@ import ClubTv from "./screens/ClubTv";
 import TourWatch from "./screens/TourWatch"; // WS-T5 — public spectator board (revocable link)
 import PaceShare from "./screens/PaceShare";
 import { legacyRedirect } from "./lib/navRoutes"; // [INTEL-NAV] old dashboard routes land inside Course Management
+import DesktopShell from "./components/desk8/DesktopShell"; // [DESK8] #24 responsive golfer shell (>= 1024 px)
 
 // [INTEL-NAV] #/outing and #/clubhouse were golfer-menu dashboards; they now live in Course Management. Rewrite the
 // URL in place (no extra history entry) so bookmarks and shared links keep working.
@@ -95,5 +96,8 @@ export default function App() {
   // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
   // is excluded here to avoid a duplicate connection.
   // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
-  return <>{screen}<PendingReconciler currentCode={route?.code} /><CupOpsFlusher /></>;
+  // [DESK8] #24 — golfer screens get the persistent desktop rail at >= 1024 px (invisible below). Not the round / hole view,
+  // Course Management (own shell), public spectator / display pages or the sign-up / join / check-in flows.
+  const golferScreen = !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
+  return <><DesktopShell hash={hash} enabled={golferScreen}>{screen}</DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /></>;
 }

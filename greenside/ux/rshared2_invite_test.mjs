@@ -130,9 +130,9 @@ let link1 = "";
   await pg.locator(".ag-search input").fill("Picked Guest"); await pg.keyboard.press("Enter");
   await pg.locator(".ag-done").click(); await pg.waitForTimeout(800);
   ok((await roster()).some((p) => p.name === "Picked Guest"), "in-app route: commissioner adds a golfer directly");
-  // header button opens the same sheet
-  await pg.locator('button[aria-label="Invite golfers"]').click(); await pg.waitForTimeout(400);
-  ok(await sheet.isVisible() && (await inviteLinkFromSms(pg)).link === link1, "header Invite button opens the SAME sheet with the same link");
+  // [CLEAN8] the header's single Share entry opens the SAME sheet (invite + board link) for the commissioner
+  await pg.locator('.dash-head button[aria-label="Share"]').click(); await pg.waitForTimeout(400);
+  ok(await sheet.isVisible() && (await inviteLinkFromSms(pg)).link === link1, "header Share button opens the SAME sheet with the same link");
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(200);
   ok(!(await sheet.isVisible().catch(() => false)), "Escape closes the invite sheet");
   await ctx.close();

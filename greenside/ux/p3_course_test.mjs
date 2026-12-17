@@ -223,7 +223,8 @@ let cupCode = "";
 {
   const { ctx, pg, errs } = await page(1280, 900);
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
-  await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
+  // DESK8: at 1280 the golfer drawer is the persistent desktop rail (no hamburger); open the menu only on narrow widths.
+  if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   const rowEl = pg.locator(".adminrow", { hasText: "Fixture Hills" }).first();

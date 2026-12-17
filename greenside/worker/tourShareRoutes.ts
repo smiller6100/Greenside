@@ -14,6 +14,7 @@ import { can } from "./org";
 import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
 import { spectatorSeries } from "./tourT6Routes"; // T6
+import { publicWatch, publicTvTour } from "./publicSchemas.ts"; // PRIV8
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -83,7 +84,7 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
     if (!r.ok) return deny();
     const pay: any = await r.json();
     if (pay.series) pay.seriesBoard = await spectatorSeries(env, p.code, orgId, String(st.env || "prod")).catch(() => null); // T6
-    return J(pay);
+    return J(publicWatch(pay)); // PRIV8
   }
 
   // ---- clubhouse display: the club's live tournaments the organizer put on the display
@@ -113,7 +114,7 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
       const r = await tour(c, "x/display", { orgId }).catch(() => null);
       if (r && r.ok) { const d: any = await r.json().catch(() => null); if (d?.ok) boards.push(d); }
     }
-    return J({ ok: true, club: info.club, boards });
+    return J(publicTvTour({ ok: true, club: info.club, boards })); // PRIV8
   }
 
   // ---- golfer: name consent, device series pass

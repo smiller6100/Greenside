@@ -57,7 +57,12 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
   useEffect(() => {
     if (!acct) return;
-    (async () => { try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []); } catch { /* */ } })();
+    (async () => { try { const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []);
+      // [DESK8] #28 — GS2 knows the club: a golfer who runs events for a club defaults to it (never "Just me"). A golfer
+      // without a club keeps the private, one-off default.
+      const runs = (d.orgs || []).find((o: any) => o.role === "owner" || o.role === "admin" || o.role === "manager");
+      if (!embedded && runs) setOrgId((cur) => cur || runs.orgId);
+    } catch { /* */ } })();
     const id = setInterval(() => { if (codeRef.current) load(codeRef.current); }, 15000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -105,6 +110,9 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
       const headers = orgId ? { ...authHeaders(), "content-type": "application/json" } : { "content-type": "application/json" };
       const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
       const d: any = await r.json();
+      // [DESK8] one outing management dashboard: inside Course Management the new outing opens straight in its CM Outings
+      // detail (registration, groups + check-in QRs, leaderboard, Live Course) instead of this older cockpit.
+      if (d.code && embedded && orgId) { setCreating(false); location.hash = `#/org/outing/${orgId}/${d.code}`; return; }
       if (d.code) { codeRef.current = d.code; await load(d.code); setMode("watch"); }
       else setCMsg(d.error === "forbidden" ? "Your role can't create events for this organization." : "Couldn't create the outing.");
     } catch { setCMsg("Couldn't create the outing."); }
@@ -186,7 +194,7 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
 
                 {!embedded && <div className="field"><span>Organizer</span>
                   <select className="dash-pw" style={{ margin: 0 }} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
-                    <option value="">Just me (one-off outing)</option>
+                    <option value="">Private outing (no club)</option>
                     {myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}
                   </select>
                   <p className="hint" style={{ margin: "6px 0 0" }}>{orgId ? "This outing is owned by the organization and appears on its board." : "A one-off outing you run yourself — no organization needed."}</p>
@@ -229,7 +237,9 @@ export default function OutingDash({ embedded }: { embedded?: { orgId: string; o
                   </div>
                 </div>
 
-                <button className="primary" onClick={createOuting} disabled={creating || !cCourse}>{creating ? "Creating…" : "Create outing"}</button>
+                {/* [DESK8] #28 — a clearly disabled button plus one short reason (it used to read as a broken olive block) */}
+                <button className="primary d8-cta" onClick={createOuting} disabled={creating || !cCourse} aria-describedby={!cCourse && !creating ? "d8-why" : undefined}>{creating ? "Creating…" : "Create outing"}</button>
+                {!cCourse && !creating && <p className="d8-why" id="d8-why">Pick a course to create the outing.</p>}
               </>
             )}
           </>

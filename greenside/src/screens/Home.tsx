@@ -34,7 +34,7 @@ import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
 
-const VERSION = "v168";
+// [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
@@ -92,6 +92,8 @@ export default function Home() {
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // [DESK8] the desktop rail's "Course data admin" opens this same sheet (Home owns it); flag survives the hop to Home.
+  useEffect(() => { const f = () => { try { if (sessionStorage.getItem("gs:open-course-admin")) { sessionStorage.removeItem("gs:open-course-admin"); setAdminOpen(true); } } catch { /* */ } }; f(); window.addEventListener("gs:course-admin", f); return () => window.removeEventListener("gs:course-admin", f); }, []);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [myRounds, setMyRounds] = useState<any[]>([]);
   const [viewRound, setViewRound] = useState<any | null>(null);
@@ -651,7 +653,7 @@ export default function Home() {
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
-              <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
+              {/* [CLEAN8] version moved to Settings › About (shown once) */}
           </NavDrawer>
         )}
 

@@ -47,7 +47,8 @@ async function adminPage(w, h) {
   await ctx.addInitScript((a) => { if (!sessionStorage.getItem("i")) { sessionStorage.setItem("i", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); } }, { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username });
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => errs.push(String(e)));
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
-  await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
+  // DESK8: at >=1024 px the golfer drawer is the persistent desktop rail (no hamburger); open the menu only when it is shown.
+  if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   return { ctx, pg };

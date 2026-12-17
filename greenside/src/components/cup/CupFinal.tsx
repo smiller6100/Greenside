@@ -36,29 +36,21 @@ export function playerRecords(state: any, resOf: Map<string, MatchResult>): Play
 }
 
 export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string; state: any; st: CupStanding; resOf: Map<string, MatchResult>; meId: string }) {
-  const sums = sessionSummaries(state, (state.matches || []).map((m: any) => resOf.get(m.id)!));
   const lines = playerRecords(state, resOf);
   const top = lines.filter((l) => l.pts > 0).slice(0, 3);
   const [rev, setRev] = useState(0);
   useEffect(() => { let alive = true; refreshCupRecords().then((ch) => { if (ch && alive) setRev((v) => v + 1); }).catch(() => {}); return () => { alive = false; }; }, [state.finalizedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   void rev;
   const hasHistory = loadCupRecords().some((r: any) => String(r.eventId).toUpperCase() === String(code).toUpperCase() && !r.hidden);
-  const winner = st.winner && st.winner !== "tie" ? state.teams[st.winner] : null;
   return (
     <section className="cupfin" aria-label="Cup final summary" data-testid="cup-final">
       <div className="cupfin-h">
         <Trophy size={18} aria-hidden="true" />
         <div><b>{state.finalizedAt ? "Final results" : "Every match is final"}</b>
-          <span>{winner ? `${winner.name} ${st.retained ? "retain" : "win"} ${fp(st.banked.A)}–${fp(st.banked.B)}` : `Tied ${fp(st.banked.A)}–${fp(st.banked.B)}`}{state.finalizedAt ? "" : " · awaiting the commissioner's final lock"}</span></div>
+          {/* [CLEAN8] the result and score are on the board above; this card is the details (top points, History) */}
+          <span>{state.finalizedAt ? "Locked by the commissioner" : "Awaiting the commissioner's final lock"}</span></div>
       </div>
-      {sums.length > 0 && (
-        <ul className="cupfin-sess">
-          {sums.map((s) => (
-            <li key={s.id}><span>{s.name}{s.name.toLowerCase().includes(s.formatLabel.toLowerCase()) ? null : <em>{s.formatLabel}</em>}</span>
-              <span className="cupfin-sc"><i style={{ background: markColor(state.teams.A.color) }} aria-hidden="true" />{fp(s.banked.A)}–{fp(s.banked.B)}<i style={{ background: markColor(state.teams.B.color) }} aria-hidden="true" /></span></li>
-          ))}
-        </ul>
-      )}
+      {/* [CLEAN8] per-session results are on the session strip, not repeated here */}
       {top.length > 0 && (
         <div className="cupfin-top">
           <span className="cupfin-lbl"><Medal size={13} aria-hidden="true" /> Top points<em className="cupfin-note"> · partners share a pairs match's point</em></span>

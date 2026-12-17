@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Trophy, Radio, ShieldCheck, Check, Medal } from "lucide-react";
 import { Seg } from "./TourPrimitives";
 import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
+import { tourSpectStatus, cell } from "../../lib/spectStatus"; // [DESK8] #23 one status for pill + footer
 
 export interface PublicPayload {
   name: string; status: string; official: boolean; updated: number; course: string; format: "stroke" | "match" | "team";
@@ -24,12 +25,14 @@ export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv
   const b = boards[Number(k)] || boards[0];
   // on a clubhouse display several boards (gross / net, flights) take turns
   useEffect(() => { if (!tv || keys.length < 2) return; const id = setInterval(() => setK((x) => String((Number(x) + 1) % keys.length)), 10000); return () => clearInterval(id); }, [tv, keys.length]);
-  const live = !d.official && (d.status === "in_progress" || d.status === "resumed" || d.status === "suspended");
+  // [DESK8] #23 — the pill and the footer come from ONE status (they used to disagree: "Not started" above "Live, provisional").
+  const ss = tourSpectStatus(d.official ? (d.status === "corrected" ? "corrected" : "finalized") : d.status, d.round);
+  const live = ss.key === "live" || ss.key === "suspended";
   return (
     <section className={"t5-pub" + (tv ? " tv" : "")} aria-label={`${d.name} leaderboard`}>
       <header className="t5-pub-h">
         <div><h2>{d.name}</h2><p>{[d.course, d.round.of > 1 ? `Round ${d.round.n} of ${d.round.of}` : null, d.format === "match" ? "Match play" : d.format === "team" ? d.team?.label : null].filter(Boolean).join(" · ")}</p></div>
-        <span className={"t5-pub-st" + (d.official ? " off" : live ? " live" : "")}>{d.official ? <><ShieldCheck size={15} /> Official</> : live ? <><Radio size={15} /> {d.status === "suspended" ? "Suspended" : "Live"}{conn && <LiveDot status={conn} inline />}</> : "Not started"}</span>
+        <span className={"t5-pub-st" + (ss.key === "finalized" ? " off" : live ? " live" : "") + " st-" + ss.key} data-status={ss.key}>{ss.key === "finalized" ? <ShieldCheck size={15} /> : live ? <Radio size={15} /> : null}{ss.label}{live && conn && <LiveDot status={conn} inline />}</span>
       </header>
       {d.format === "match" ? <PublicBracket d={d} tv={tv} /> : !b ? <p className="tn-empty">No scores yet.</p> : (
         <>
@@ -38,13 +41,13 @@ export default function PublicBoard({ d, tv, max, conn }: { d: PublicPayload; tv
           <div className="t5-pub-lb" role="table" aria-label="Leaderboard">
             <div className="t5-pub-row th" role="row"><span role="columnheader">Pos</span><span role="columnheader">{d.format === "team" ? "Team" : "Golfer"}</span><span role="columnheader">To par</span><span role="columnheader">Thru</span></div>
             {b.rows.slice(0, max || b.rows.length).map((r, i) => (
-              <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{r.pos || "–"}</span><span role="cell" className="n">{r.name}</span><span role="cell" className={"s" + (r.toPar.startsWith("-") ? " under" : "")}>{r.toPar}</span><span role="cell" className="t">{r.thru}</span></div>
+              <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{cell(r.pos)}</span><span role="cell" className="n">{r.name}</span><span role="cell" className={"s" + (/^-\d/.test(r.toPar) ? " under" : "")}>{cell(r.toPar)}</span><span role="cell" className="t">{cell(r.thru)}</span></div>
             ))}
           </div>
         </>
       )}
       {!tv && d.seriesBoard && d.seriesBoard.rows.length > 0 && <SeriesTable s={d.seriesBoard} />}{/* T6 */}
-      <p className="t5-pub-foot">{d.official ? "Official results." : "Live, provisional scores."} Updated {new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+      <p className="t5-pub-foot">{ss.foot} Updated {new Date(d.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
     </section>
   );
 }
@@ -57,7 +60,7 @@ function SeriesTable({ s }: { s: NonNullable<PublicPayload["seriesBoard"]> }) {
       <p className="t5-pub-sub">{s.events} official event{s.events === 1 ? "" : "s"}{s.upcoming ? ` · ${s.upcoming} to come` : ""}</p>
       <div className="t5-pub-lb" role="table" aria-label="Series standings">
         <div className="t5-pub-row th" role="row"><span role="columnheader">Pos</span><span role="columnheader">Golfer</span><span role="columnheader">Points</span><span role="columnheader">Events</span></div>
-        {s.rows.map((r, i) => <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{r.pos || "–"}</span><span role="cell" className="n">{r.name}</span><span role="cell" className="s">{r.points}</span><span role="cell" className="t">{r.events}</span></div>)}
+        {s.rows.map((r, i) => <div key={i} className="t5-pub-row" role="row"><span role="cell" className="p">{cell(r.pos)}</span><span role="cell" className="n">{r.name}</span><span role="cell" className="s">{r.points}</span><span role="cell" className="t">{r.events}</span></div>)}
       </div>
     </section>
   );

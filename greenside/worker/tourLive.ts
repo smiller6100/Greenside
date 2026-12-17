@@ -26,6 +26,7 @@ function initialsOf(name: string): string {
   return p.length ? p.map((w) => w[0].toUpperCase() + ".").join("") : "\u2014";
 }
 import type { DeltaOp } from "../src/lib/roundDelta.ts";
+import { ROUND_PUBLIC, shape, shapeOps } from "./publicSchemas.ts"; // PRIV8 — explicit allowlist
 
 export type NamesMode = "full" | "initials" | "consent";
 // off: golfers who are no longer competing (withdrawn, disqualified, no card, waitlisted): their device keeps a
@@ -85,7 +86,7 @@ export function projectState(st: any, lens: Lens): any {
   if (st.statBy) out.statBy = pick(st.statBy, lens.stat);
   if (st.cellMeta) out.cellMeta = pick(st.cellMeta, (k) => { const p = statCellPid(k); return p == null || lens.stat(p); });
   if (!lens.chat) delete out.chat;
-  return out;
+  return shape(out, ROUND_PUBLIC); // PRIV8 — rebuilt from the allowlist: an unlisted field never reaches an entrant or visitor
 }
 // A delta for the full state, narrowed for one viewer. null: this viewer needs a fresh snapshot instead (the roster
 // changed, so names or the viewer's circle may have changed).
@@ -108,7 +109,7 @@ export function projectOps(ops: DeltaOp[], lens: Lens, next: any): DeltaOp[] | n
     if (top === "chat" && !lens.chat) continue;
     out.push(op);
   }
-  return out;
+  return shapeOps(out, ROUND_PUBLIC); // PRIV8 — same allowlist as the snapshot (null: send a snapshot)
 }
 
 // ---------------------------------------------------------------- per-socket audiences (GolfRound)

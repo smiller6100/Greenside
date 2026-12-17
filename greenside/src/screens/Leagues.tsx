@@ -337,8 +337,11 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         run={async (action, body) => { const r = await leagueCommish(l.code, action, body, leagueHeaders(me)); if (r.ok) await load(); return r; }} linkFor={(t) => leagueCommishUrl(l.code, t)} />
     </div>
   );
+  // [CLEAN8] "Remove from my leagues" moved here, into the league's membership settings, from under every tab.
+  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
+  const membershipCol = <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
   const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}</>;
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}{membershipCol}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
@@ -370,7 +373,6 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
             ) : tab === "schedule" ? scheduleCol : standingsCol}
             {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
-            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the admin key — you will lose admin access.") : ""}`)) onLeave(); }}>Remove from my leagues</button>
           </>
         )}
       </div>
@@ -471,7 +473,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, cmIds, onEdi
   return (
     <section className="lgx-col" aria-labelledby="lgx-ro-h">
       <h3 className="lgx-h" id="lgx-ro-h"><Users size={16} /> Roster <span className="lgx-count">{members.length}</span></h3>
-      <div className="lgx-tr lgx-th ro" aria-hidden="true"><span>Member</span><span>Index</span>{showFlight ? <span>Flight</span> : <span />}</div>
+      {members.length > 0 && <div className="lgx-tr lgx-th ro" aria-hidden="true"><span>Member</span><span>Index</span>{showFlight ? <span>Flight</span> : <span />}</div>}
       {sorted.map((m) => {
         const Row: any = admin ? "button" : "div";
         return (
@@ -491,7 +493,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, cmIds, onEdi
           ))}
         </details>
       )}
-      <p className="lgx-note">Index "GS2 est." is the golfer's own GS2 estimate when they joined (marked Est. on results); "League" is set by the admin. {showFlight ? (flightBasisOf(season!) === "weekly" ? "Flights follow each member's index week to week." : "Flights are set for the season.") : ""}{season && hcpBasisOf(season) === "season" ? " Each golfer plays the season off the index they had at their first week." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>
+      {members.length > 0 && <p className="lgx-note">Index "GS2 est." is the golfer's own GS2 estimate when they joined (marked Est. on results); "League" is set by the admin. {showFlight ? (flightBasisOf(season!) === "weekly" ? "Flights follow each member's index week to week." : "Flights are set for the season.") : ""}{season && hcpBasisOf(season) === "season" ? " Each golfer plays the season off the index they had at their first week." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>}{/* [CLEAN8] the index legend explains rows; no rows, no legend */}
     </section>
   );
 }
@@ -982,4 +984,26 @@ function AddMembers({ members, onClose, act }: { members: any[]; onClose: () => 
     onClose();
   };
   return <AddGolfers open onClose={onClose} onConfirm={onConfirm} friends={friends} recent={recent} existingKeys={existing} maxAdd={60} signedIn={!!getAccount()} />;
+}
+
+// [CLEAN8] The league's membership settings: removing the league from this device's list, with an inline confirmation
+// that says what happens (results stay; admin-key holders are warned). Replaces the link that sat under every tab.
+function LeagueMembership({ name, note, warn, onLeave }: { name: string; note: string; warn: boolean; onLeave: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="lgx-card lgx-membership" data-testid="league-membership">
+      <h3 className="lgx-h">Your membership</h3>
+      {!confirming ? (
+        <button className="lgx-link muted lgx-leave" onClick={() => setConfirming(true)}>Remove from my leagues</button>
+      ) : (
+        <div className="lgx-leave-confirm" role="group" aria-label={`Remove ${name} from my leagues`}>
+          <p className={warn ? "lgx-leave-warn" : ""}>Remove <b>{name}</b> from this device's league list? {note}</p>
+          <div className="lgx-leave-acts">
+            <button className="lgx-btn lgx-leave-go" onClick={onLeave}>Remove</button>
+            <button className="lgx-btn lgx-leave-keep" onClick={() => setConfirming(false)} autoFocus>Keep</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

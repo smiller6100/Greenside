@@ -129,7 +129,8 @@ async function holeView(w, h, shot) {
 async function adminQA(w, h) {
   const { ctx, pg, errs } = await ctxPage(w, h);
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
-  await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
+  // DESK8: at >=1024 px the golfer drawer is the persistent desktop rail (no hamburger); open the menu only when it is shown.
+  if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   await pg.locator(".adminrow", { hasText: "Fixture Legends" }).first().getByRole("button", { name: "QA" }).click();
