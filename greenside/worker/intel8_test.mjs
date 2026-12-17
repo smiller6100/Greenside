@@ -172,6 +172,8 @@ const oldFolds = (a, b) => { const [x, y] = resolveFacilities([a, b]); return OL
   const back = { h: { "2": { s: T0 + 10 * MIN }, "3": { s: T0 + 25 * MIN }, "4": { s: T0 + 40 * MIN }, "1": { s: T0 + 42 * MIN } } };
   ok(inferStartPos(back, lay) === 0, "hole 1 entered late (scored 2,3,4 then 1): not mistaken for a 2nd-tee start");
   const late = { h: { "5": { s: T0 + 10 * MIN }, "6": { s: T0 + 25 * MIN }, "1": { s: T0 + 26 * MIN }, "2": { s: T0 + 27 * MIN }, "3": { s: T0 + 28 * MIN }, "4": { s: T0 + 29 * MIN } } };
+  ok(inferStartPos({ h: { "3": { c: T0 + 40 * MIN } } }, lay, [1, 2, 3]) === 0, "partial stamps (a shared round passes on only stamps since the share): a lone hole-3 stamp of a group that scored 1-3 is not a 3rd-tee start");
+  ok(inferStartPos(progOf(3, T0, 10), lay, [10, 11, 12]) === 10, "scores on 10-12 confirm the 10th-tee start");
   ok(inferStartPos(late, lay) === 0, "holes 1-4 back-filled after 5-6 on a 1st-tee start: the 1st-tee route fits better, nothing inferred");
   // A shared Cup match on a two-tee start: Cup matches carry no start label.
   const cup = { name: "Cup", sessions: [{ id: "s", name: "Singles" }], course: { name: "Riverside", lat: LAT, lng: LNG, holes: course18 },

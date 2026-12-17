@@ -528,7 +528,10 @@ export function gpsHoleOf(fix: GpsEvidence, now: number, layout: Layout | null):
 // [INTEL8] Starting POSITION implied by a group's recorded progression, or 0 when it is not clear. The earliest
 // recorded hole is taken as the start only when it is at least the 3rd position (one unscored opening hole is common and
 // is not a different tee) and the recorded order fits a route from there at least as well as a route from the 1st.
-export function inferStartPos(prog: GroupProg | null | undefined, layout: Layout): number {
+// When the group's scored holes are known (`scored`, hole numbers) they must form an unbroken run from the inferred tee
+// and NOT from the 1st: progression stamps can be partial (a shared round passes on only stamps recorded since the
+// share), so a lone stamp on hole 3 of a group that scored 1-3 is not a 3rd-tee start.
+export function inferStartPos(prog: GroupProg | null | undefined, layout: Layout, scored?: number[]): number {
   const h: Record<string, any> = (prog && prog.h) || {};
   const n = layout.holes.length || 18;
   const pts: { pos: number; t: number }[] = [];
@@ -545,7 +548,13 @@ export function inferStartPos(prog: GroupProg | null | undefined, layout: Layout
   // Implausibly fast play along the route from p (e.g. holes 1-4 entered a minute after hole 6 = a back-fill on a
   // 1st-tee start, not 13 holes in a minute after a 5th-tee start): not a different tee.
   const fast = pts.some((a, i) => pts.slice(i + 1).some((b) => { const k = ((b.pos - p + n) % n) - ((a.pos - p + n) % n); return k >= 3 && b.t - a.t < k * 4 * 60000; }));
-  return !fast && fit(p) >= fit(1) ? p : 0;
+  if (fast || fit(p) < fit(1)) return 0;
+  if (scored && scored.length) {
+    const have = new Set(scored.map((x) => posOfNum(layout, Number(x))).filter(Boolean));
+    const runFrom = (start: number) => { let k = 0; while (k < n && have.has(((start - 1 + k) % n) + 1)) k++; return k; };
+    if (runFrom(p) < have.size || runFrom(1) === have.size) return 0;
+  }
+  return p;
 }
 
 // Stable physical-facility key from a round's coordinates (or its code when it has none).
@@ -574,7 +583,8 @@ export function roundPaceInputs(
     // whose recorded progression clearly began on another tee (Cup matches, shared everyday / league rounds and
     // unlabelled outing groups carry no start label) starts there, so its hole is not read as if it began on 1.
     const labelled = !!parseStartHole(st.groupStarts?.[g.groupId], holes, nums);
-    const inferred = labelled || !rnd.progress ? 0 : inferStartPos(rnd.progress[g.groupId], layout);
+    const scoredNums = (): number[] => { const set = new Set<number>(); for (const p of (st.players || [])) if ((p?.group != null && p.group !== "" ? String(p.group) : "\u2014") === g.groupId) for (const [k, v] of Object.entries<any>(st.scores?.[p.id] || {})) if (v != null) set.add(Number(k)); for (const [k, v] of Object.entries<any>(st.teamScores?.[g.groupId] || {})) if (v != null) set.add(Number(k)); return [...set]; };
+    const inferred = labelled || !rnd.progress ? 0 : inferStartPos(rnd.progress[g.groupId], layout, scoredNums());
     const startHole = labelled ? (tees[g.groupId]?.startHole || 1) : inferred || 1;
     const startSrc = labelled ? "tee-sheet" as const : inferred ? "progression" as const : "default" as const;
     let gpsHole = Number(g.gpsHole) || 0, gpsNote: string | undefined;
