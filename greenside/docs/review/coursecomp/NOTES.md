@@ -1,6 +1,6 @@
 # COURSE-COMP: club competitions vs private competitions (O5-06..O5-11)
 
-Status: committed in worktree __SHA__; not merged/deployed.
+Status: committed in worktree f606030; not merged/deployed.
 
 ## What changed
 
