@@ -24,6 +24,7 @@
 import { diffJson, hash53 } from "../src/lib/spectDelta.ts";
 import { hashEq } from "./registration.ts";
 import { can } from "./org.ts";
+import { publicEvent, publicWatch } from "./publicSchemas.ts"; // PRIV8
 
 export const SPECT_TAG = "spect";
 export const SPECT_PROTO = "gs2-spect.1";
@@ -191,11 +192,13 @@ export class SpectHub {
       const { publicPayload, shareOf } = await import("./tourShare.ts");
       d = await publicPayload(L.eng, L.t, shareOf(L.t).names);
       delete d.updated;
+      d = publicWatch(d); // PRIV8
     } else {
       const me = a.p ? L.t.entries?.[a.p] || null : null;
       d = await L.eng.view(L.t, { me, staff: !!a.s });
       // Exactly the fields tournamentRoutes adds to the HTTP view (incl. COURSE-COMP owner / private organizer).
       if (d && d.ok) { const { ownerOf, publicOwner } = await import("./facilityAuth.ts"); d.role = a.r || null; d.canManage = (!!a.r && can(a.r as any, "manageEvents")) || !!a.o; d.canBoard = (!!a.r && can(a.r as any, "runBoard")) || !!a.o; d.orgId = L.state.orgId || null; d.owner = publicOwner(ownerOf("tournament", L.state)); d.organizer = !!a.o; }
+      if (!a.s && !a.o) d = publicEvent(d); // PRIV8 — same allowlist as the HTTP view (snapshots and every delta derive from it)
     }
     this.stats.projections++; this.stats.projMs += Date.now() - t0;
     return d;

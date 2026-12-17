@@ -19,6 +19,7 @@ import { handleTourShareApi } from "./tourShareRoutes"; // WS-T5 — spectator l
 import { maskSeries, ownSeriesKey } from "./tourT6Routes"; // T6
 import { spectFront, mintTicket } from "./spectRoutes"; // SPECT — spectator sockets, ETag/304, public caches
 import { ownerOf, golferOrganizer, organizerKey, publicOwner } from "./facilityAuth.ts"; // COURSE-COMP
+import { publicEvent, publicSeries } from "./publicSchemas.ts"; // PRIV8 — explicit public allowlists
 
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
@@ -143,9 +144,9 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
       // An entrant who opens an official result re-syncs their own history record (covers a missed fan-out).
       if (viewer && r.me && (r.status === "finalized" || r.status === "corrected")) ctx.waitUntil(syncTournamentHistory(env, code, viewer.id).catch(() => 0));
     }
-    return J(r, r.ok ? 200 : 400);
+    return J(r.ok && !(staff || organizer) ? publicEvent(r) : r, r.ok ? 200 : 400); // PRIV8 — allowlist incl. the route fields
   }
-  if (op === "series" && request.method === "GET") { const sd = await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")); return J(staff ? sd : maskSeries(sd, await ownSeriesKey(viewer?.id))); } // T6 — names by each golfer's setting
+  if (op === "series" && request.method === "GET") { const sd = await seriesStandingsFor(env, code, String(st.orgId || ""), String(st.env || "prod")); return J(staff ? sd : publicSeries(maskSeries(sd, await ownSeriesKey(viewer?.id)))); } // PRIV8 — allowlist // T6 — names by each golfer's setting
   if (op && request.method === "POST") {
     if ((await rateLimited(env, [{ key: "tour:code:" + code, windowMs: 900000, max: 3000 }], { required: true })).limited) return J({ ok: false, error: "rate-limited" }, 429);
     const b = await request.json<any>().catch(() => ({}));

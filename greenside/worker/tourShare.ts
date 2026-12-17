@@ -18,6 +18,7 @@ import { thruLabel } from "../src/lib/tourFormats.ts";
 import { isOfficial } from "../src/lib/tournament.ts";
 import { fmtToPar } from "../src/lib/golf.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
+import { publicWatch } from "./publicSchemas.ts"; // PRIV8
 import { redactView, handleT6X, sideName } from "./tourT6.ts"; // T6 — event-page privacy, golfer concessions
 
 const H = { "cache-control": "no-store" } as const;
@@ -84,18 +85,18 @@ export async function publicPayload(eng: TourEngine, t: Tour, mode: NamesMode): 
   if (t.cfg.match) {
     const b = v.match?.bracket;
     out.bracket = b ? { names: b.names, champion: nm(b.champion), matches: b.matches.map((rs: any[]) => rs.map((c) => ({ a: nm(c.a), b: nm(c.b), winner: c.winner ? (c.winner === c.a ? "a" : "b") : null, leader: c.leader ? (c.leader === c.a ? "a" : "b") : null, bye: c.bye, label: c.label }))) } : null;
-    return out;
+    return publicWatch(out); // PRIV8
   }
   if (t.cfg.team && v.team) {
     out.team = { label: v.team.label, boards: v.team.boards.map((bd: any) => ({ competition: bd.competition, rows: bd.rows.slice(0, MAX_ROWS).map((r: any) => ({ pos: r.posLabel, name: r.pids.map((p: string) => nm(p)).join(" / "), toPar: r.out ? "NR" : r.thru ? fmtToPar(r.toPar) : "–", thru: r.complete ? "F" : r.thru ? String(r.thru) : "–" })) })) };
-    return out;
+    return publicWatch(out); // PRIV8
   }
   const off = v.official;
   const boards: any[] = v.multi ? (off?.agg || v.agg || []) : (off?.boards || v.boards || []);
   out.boards = boards.map((bd: any) => ({ competition: bd.competition, flight: bd.flight, rows: bd.rows.slice(0, MAX_ROWS).map((r: any) => ({
     pos: r.posLabel, name: nm(r.pid), toPar: r.status && r.status !== "active" ? String(r.posLabel || r.status).toUpperCase() : r.thru || r.started ? fmtToPar(r.toPar) : "–",
     thru: v.multi ? (r.complete ? "F" : r.thru ? String(r.thru) : "–") : thruLabel(r.thru, r.complete, r.start ?? null, v.firstHole ?? null) })) }));
-  return out;
+  return publicWatch(out); // PRIV8 — the link and display boards are rebuilt from the WATCH_PUBLIC allowlist
 }
 
 // ---------------------------------------------------------------- DO-side segments (tournament.ts handleTour "x/…")

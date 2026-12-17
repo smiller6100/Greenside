@@ -140,6 +140,7 @@ bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
+bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -288,6 +289,7 @@ run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_t
 run "OWNER5B resume landing" "node" worker/owner5b_resume_test.mjs
 run "CLEAN8 data source + §11 invariants" "node" worker/clean8_test.mjs
 run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_test.mjs
+run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 # RUNNER:SUITES-END
 
 echo ""
