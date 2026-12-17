@@ -14,6 +14,9 @@ import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { readFileSync } from "node:fs";
 import * as S from "../statsci_bundle.mjs";
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
+// A crash (e.g. a record missing from an export) is a FAILURE with a summary line, never a silent stop.
+const crash = (e) => { fail++; console.log("  FAIL: test crashed:", (e && e.stack) || e); console.log(`STATS-CI fairway stats: ${pass} passed, ${fail} failed`); process.exit(1); };
+process.on("uncaughtException", crash); process.on("unhandledRejection", crash);
 const sum = (fw) => `hit ${fw.hit} L ${fw.left} R ${fw.right} ?${fw.miss} / ${fw.opps} (unrec ${fw.unrecorded}, invalid ${fw.invalid}, par3 ${fw.par3})`;
 
 // ---------------- A. the rule ----------------
@@ -156,22 +159,28 @@ st = await getState(C);
 const mOf = (n) => st.matches.find((m) => m.sessionId === sid(n)).id; const MS = mOf("Singles"), MF = mOf("Four-Ball"), MO = mOf("Foursomes");
 let rq = 0;
 const score = (m, slot, h, v) => A({ type: "score", matchId: m, slot, hole: h, value: v, reqId: "s" + rq++ });
-const stat = (m, p, h, k, v) => A({ type: "stat", matchId: m, playerId: p, hole: h, key: k, value: v, reqId: "t" + rq++ });
+// [COMMISH O5-04] the commissioner may not record a golfer's stats during play: Sam records his own with his seat
+// credential (as the app does); the seatless partner / opponent entries go in through Sam in group mode.
+const stat = (m, p, h, k, v) => admin.send({ type: "stat", matchId: m, playerId: p, hole: h, key: k, value: v, reqId: "t" + rq++, ptoken: samTok });
+const groupMode = async (on) => { A({ type: "meta", statEntryMode: on ? "group" : "personal" }); await sleep(150); };
 // Singles, 18 holes all halved (final, Halved). Sam's fairways: h0 L, h1 R, h3 L, h4 miss (no side), h5 hit, h2 (par 3) "L" (excluded).
 for (let h = 0; h < 18; h++) { score(MS, SAM, h, CP[h]); score(MS, OLI, h, CP[h]); }
 await sleep(500);
 stat(MS, SAM, 0, "fir", "L"); stat(MS, SAM, 1, "fir", "R"); stat(MS, SAM, 3, "fir", "L"); stat(MS, SAM, 4, "fir", false); stat(MS, SAM, 5, "fir", true); stat(MS, SAM, 2, "fir", "L");
-stat(MS, OLI, 0, "fir", "R"); // the opponent's: never Sam's
+await groupMode(true); stat(MS, OLI, 0, "fir", "R"); await sleep(150); await groupMode(false); // the opponent's: never Sam's
 // Four-ball, 6 holes in (live; a live match never counts in Stats). Then all 18 so it is final.
 for (let h = 0; h < 18; h++) { score(MF, SAM, h, CP[h]); score(MF, PAT, h, CP[h]); score(MF, OLI, h, CP[h]); score(MF, VIC, h, CP[h]); }
 await sleep(500);
-stat(MF, SAM, 0, "fir", "R"); stat(MF, SAM, 1, "fir", true); stat(MF, PAT, 3, "fir", "L"); // Pat's miss is Pat's
+stat(MF, SAM, 0, "fir", "R"); stat(MF, SAM, 1, "fir", true);
+await groupMode(true); stat(MF, PAT, 3, "fir", "L"); await sleep(150); await groupMode(false); // Pat's miss is Pat's
 // Foursomes: team ball, all 18; a fairway entered against Sam on the shared ball must never reach his Stats.
 for (let h = 0; h < 18; h++) { score(MO, "A", h, CP[h]); score(MO, "B", h, CP[h]); }
 stat(MO, SAM, 0, "fir", "L");
 await sleep(800);
 st = await getState(C);
 
+ok(st.matches.find((x) => x.id === MS).stats?.[OLI]?.[0]?.fwMiss === "R" && st.matches.find((x) => x.id === MF).stats?.[PAT]?.[3]?.fwMiss === "L",
+  "D setup: the opponent's and partner's own misses were recorded (group mode), so the attribution checks below are real");
 // The Cup's own tally (what the Cup hub "You" panel and the match-complete sheet show), now with miss sides.
 const cupTally = (m, p) => S.holeStats(S.courseForSession(st, st.matches.find((x) => x.id === m).sessionId).holes, st.matches.find((x) => x.id === m).scores[p] || [], (st.matches.find((x) => x.id === m).stats || {})[p] || {});
 const own = S.addTally(cupTally(MS, SAM), cupTally(MF, SAM));

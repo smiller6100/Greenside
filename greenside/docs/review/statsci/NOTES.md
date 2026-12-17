@@ -251,3 +251,36 @@ Long tasks: one of 61 ms (History at 390, first render). Nothing is over 300 ms.
 - During RUNNER_LOG mutation testing, one mutant re-executed the runner endlessly, and its sandbox processes had to be
   killed by name pattern (`gs_runner_selftest_`). A concurrent runner self-test from another agent at that moment could
   have been interrupted; rerunning it is enough.
+
+## 8. Follow-up after COMMISH and the first GitHub run (branch `statsci-fix` on dev `e265780`)
+- **`statsci_fairway_test` setup fixed for COMMISH O5-04.**
+  - Under O5-04 a commissioner may no longer record a golfer's stats during play. The test sent every stat through the
+    commissioner token, so on dev the Cup stats were refused and nothing was written. That is why the export had no
+    stats and the test crashed at `recS.stats[SAM]`.
+  - It now follows COMMISH's pattern:
+    - Sam records his own stats with **his own seat credential**, the path the app uses;
+    - the seatless partner's and opponent's misses go in through Sam in **group mode**, and the Cup then returns to
+      personal mode.
+  - **No assertion was weakened.** One was added: it confirms the partner's and opponent's misses really were recorded,
+    so the "never attributed to Sam" checks are not vacuous.
+  - The test now **fails cleanly**: an uncaught exception or rejection counts as a failure, prints the
+    `N passed, M failed` summary and exits 1. This was checked with a deliberate crash: summary printed, exit 1.
+- **First GitHub run, 50096517862 on `1020be0`: conclusion `cancelled`.**
+  - `npm ci`, the merge-marker check, Chromium install and the build all succeeded on GitHub.
+  - The full suite ran 134 suites: 5684 passed and 1 suite failed. The failure was this test (above), not the CI
+    environment.
+  - The a11y audit then passed every screen it reached. It was cancelled at 16:20:09, when the next push (`e265780`,
+    run 50099409425) took the concurrency slot.
+  - The logs artifact uploaded.
+  - **No CI-environment defect was found.** The workflow now has `cancel-in-progress: false`, so a run in progress
+    finishes and leaves a complete log; a newer push waits.
+- **`ux/premium_audit.mjs --gate` added to `regression.yml`** after the a11y step, with `!cancelled()`, a 20-minute
+  timeout and its log in `ci-logs/premium_gate.txt`. It takes about 2 minutes. Two CI-readiness fixes were needed in
+  PREMIUM's files; both edits are labelled `STATS-CI`:
+  - `premium_audit.mjs` imported playwright and ws from `/opt/npm-tools`, which doesn't exist on Actions. They now
+    resolve the pinned packages, with that path as the fallback.
+  - On dev the gate was **5 failed**: `clubhouse_in` in every combination showed "TypeError: Failed to fetch". That is
+    MapLibre reporting the satellite tiles the audit itself aborts (the stack holds only the maplibre bundle, so the
+    host-based noise filter missed it). `premium_checks.isConsoleNoise` now treats a MapLibre "Failed to fetch" as
+    noise.
+  - After both fixes: **1775 passed, 0 failed.**

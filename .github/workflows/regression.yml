@@ -16,9 +16,12 @@ on:
 permissions:
   contents: read
 
+# One run per branch at a time. A run in progress is NOT cancelled by a newer push: the first run (50096517862 on
+# 1020be0) was cancelled mid-a11y by the next push, so it never produced a complete log. A newer push now waits, and
+# only the newest waiting push runs next.
 concurrency:
   group: regression-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   regression:
@@ -72,6 +75,16 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           node a2f_a11y.mjs 2>&1 | tee ci-logs/a11y_run.txt
+
+      # PREMIUM's permanent visual/flow gate (390 in three appearances + 320 + 1280): tap targets, contrast, overflow,
+      # console/page errors, emoji. About 2 minutes. Its evidence JSON is written into the checkout and never committed.
+      - name: Premium audit gate
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          node ux/premium_audit.mjs --gate 2>&1 | tee ci-logs/premium_gate.txt
 
       - name: Upload logs
         if: ${{ always() }}
