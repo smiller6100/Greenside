@@ -8,12 +8,21 @@
 //    when online (and Vite's content-hashed asset URLs invalidate old assets automatically).
 //  - Static assets are cache-first with runtime caching, so the shell works offline after one online visit.
 //  - Cache is VERSIONED; activate clears old versions.
-const VERSION = "gss-gs2-v1";  // GS2-B — deliberate cache bump for the GS2 theme refresh; gss- scope preserved
+const VERSION = "gss-gs2-v2";  // PERF8 — manifest + icons in the shell; update now waits for the golfer (gss- scope preserved)
 const CACHE = "gss-shell-" + VERSION;
-const SHELL = ["/", "/index.html", "/favicon.svg"];
+const SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
+// PERF8 (#32) — a new version installs and then WAITS. It never takes over a running app by itself: the app
+// shows a calm "Update available" prompt only when updating is safe (no active scoring, online, no queued
+// operations) and sends SKIP_WAITING when the golfer taps Update (src/lib/swUpdate.ts). A first install (no
+// previous worker) activates immediately, as before.
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting()));
+  // each entry on its own: one missing icon must never leave the app without an offline shell
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))));
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {

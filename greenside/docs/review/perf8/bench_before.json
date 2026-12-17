@@ -1,0 +1,1996 @@
+{
+ "label": "before",
+ "sha": "75da8c4",
+ "at": "2026-12-17T22:21:22.438Z",
+ "runs": 5,
+ "profiles": [
+  "none",
+  "cpu4",
+  "mobile"
+ ],
+ "method": "see header of ux/perf8_bench.mjs",
+ "bundle": {
+  "chunks": [
+   {
+    "name": "index-ssIgp5z6.js",
+    "raw": 1167,
+    "gz": 351,
+    "br": 286,
+    "entry": true
+   },
+   {
+    "name": "maplibre-gl-B9hgDBJE.js",
+    "raw": 783,
+    "gz": 212,
+    "br": 177,
+    "entry": false
+   },
+   {
+    "name": "index-mimxL9L_.css",
+    "raw": 390,
+    "gz": 68,
+    "br": 55,
+    "entry": true
+   },
+   {
+    "name": "TourManage-ayJm48J9.js",
+    "raw": 52,
+    "gz": 15,
+    "br": 14,
+    "entry": false
+   },
+   {
+    "name": "HoleMapGL-D-nt7RV2.js",
+    "raw": 29,
+    "gz": 10,
+    "br": 9,
+    "entry": false
+   },
+   {
+    "name": "maplibre-gl-CuCRB34y.css",
+    "raw": 64,
+    "gz": 9,
+    "br": 7,
+    "entry": false
+   },
+   {
+    "name": "TourSetup-x1ceORDA.js",
+    "raw": 22,
+    "gz": 6,
+    "br": 6,
+    "entry": false
+   },
+   {
+    "name": "OutingDash-kybEHUvU.js",
+    "raw": 12,
+    "gz": 4,
+    "br": 4,
+    "entry": false
+   },
+   {
+    "name": "CourseMapGL-C2bFiSeZ.js",
+    "raw": 4,
+    "gz": 2,
+    "br": 1,
+    "entry": false
+   }
+  ],
+  "entryGz": 351,
+  "entryBr": 286,
+  "cssGz": 68,
+  "allJsGz": 600
+ },
+ "load": [
+  {
+   "id": "home",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 171,
+    "p95": 317,
+    "min": 131,
+    "n": 5
+   },
+   "fcp": {
+    "med": 120,
+    "p95": 232,
+    "min": 112,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 156,
+    "p95": 246,
+    "min": 94,
+    "n": 5
+   },
+   "fcp": {
+    "med": 104,
+    "p95": 132,
+    "min": 64,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 476,
+    "p95": 605,
+    "min": 321,
+    "n": 5
+   },
+   "fcp": {
+    "med": 276,
+    "p95": 388,
+    "min": 152,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 88,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 296,
+    "p95": 380,
+    "min": 252,
+    "n": 5
+   },
+   "fcp": {
+    "med": 192,
+    "p95": 240,
+    "min": 140,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2671,
+    "p95": 2904,
+    "min": 2659,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1116,
+    "p95": 1192,
+    "min": 1096,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 99,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "home",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2572,
+    "p95": 2734,
+    "min": 2543,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1140,
+    "p95": 1188,
+    "min": 1100,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 188,
+    "p95": 268,
+    "min": 144,
+    "n": 5
+   },
+   "fcp": {
+    "med": 80,
+    "p95": 108,
+    "min": 60,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 77,
+   "cls": 0.082,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 159,
+    "p95": 273,
+    "min": 121,
+    "n": 5
+   },
+   "fcp": {
+    "med": 140,
+    "p95": 236,
+    "min": 88,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 101,
+   "cls": 0.088,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 475,
+    "p95": 617,
+    "min": 381,
+    "n": 5
+   },
+   "fcp": {
+    "med": 208,
+    "p95": 216,
+    "min": 124,
+    "n": 5
+   },
+   "longTasks": 3,
+   "longestTask": 84,
+   "cls": 0.078,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 329,
+    "p95": 429,
+    "min": 218,
+    "n": 5
+   },
+   "fcp": {
+    "med": 280,
+    "p95": 388,
+    "min": 176,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 89,
+   "cls": 0.088,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 3255,
+    "p95": 3304,
+    "min": 3166,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1152,
+    "p95": 1188,
+    "min": 1112,
+    "n": 5
+   },
+   "longTasks": 5,
+   "longestTask": 107,
+   "cls": 0.078,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_open",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2624,
+    "p95": 2656,
+    "min": 2517,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1160,
+    "p95": 1216,
+    "min": 1116,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.079,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 357,
+    "p95": 400,
+    "min": 241,
+    "n": 5
+   },
+   "fcp": {
+    "med": 136,
+    "p95": 180,
+    "min": 92,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 143,
+   "cls": 0.089,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 206,
+    "p95": 288,
+    "min": 185,
+    "n": 5
+   },
+   "fcp": {
+    "med": 156,
+    "p95": 204,
+    "min": 104,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 162,
+   "cls": 0.095,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 903,
+    "p95": 994,
+    "min": 573,
+    "n": 5
+   },
+   "fcp": {
+    "med": 248,
+    "p95": 376,
+    "min": 224,
+    "n": 5
+   },
+   "longTasks": 5,
+   "longestTask": 168,
+   "cls": 0.084,
+   "jsKB": 362,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 532,
+    "p95": 735,
+    "min": 293,
+    "n": 5
+   },
+   "fcp": {
+    "med": 396,
+    "p95": 524,
+    "min": 208,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 66,
+   "cls": 0.089,
+   "jsKB": 574,
+   "cssKB": 77,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js",
+    "HoleMapGL-D-nt7RV2.js",
+    "maplibre-gl-B9hgDBJE.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 3202,
+    "p95": 3298,
+    "min": 3052,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1096,
+    "p95": 1156,
+    "min": 1072,
+    "n": 5
+   },
+   "longTasks": 3,
+   "longestTask": 138,
+   "cls": 0.084,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "round_hole",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2532,
+    "p95": 2667,
+    "min": 2497,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1104,
+    "p95": 1160,
+    "min": 1072,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.085,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 5,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 119,
+    "p95": 212,
+    "min": 87,
+    "n": 5
+   },
+   "fcp": {
+    "med": 68,
+    "p95": 92,
+    "min": 40,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 110,
+    "p95": 240,
+    "min": 93,
+    "n": 5
+   },
+   "fcp": {
+    "med": 72,
+    "p95": 92,
+    "min": 60,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 273,
+    "p95": 511,
+    "min": 235,
+    "n": 5
+   },
+   "fcp": {
+    "med": 132,
+    "p95": 188,
+    "min": 108,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 63,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 180,
+    "p95": 253,
+    "min": 132,
+    "n": 5
+   },
+   "fcp": {
+    "med": 136,
+    "p95": 200,
+    "min": 100,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2675,
+    "p95": 2752,
+    "min": 2557,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1120,
+    "p95": 1128,
+    "min": 1076,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 71,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "history",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2520,
+    "p95": 2562,
+    "min": 2462,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1052,
+    "p95": 1116,
+    "min": 1032,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 181,
+    "p95": 186,
+    "min": 133,
+    "n": 5
+   },
+   "fcp": {
+    "med": 84,
+    "p95": 108,
+    "min": 68,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 120,
+    "p95": 145,
+    "min": 104,
+    "n": 5
+   },
+   "fcp": {
+    "med": 80,
+    "p95": 112,
+    "min": 56,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 373,
+    "p95": 461,
+    "min": 301,
+    "n": 5
+   },
+   "fcp": {
+    "med": 152,
+    "p95": 204,
+    "min": 132,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 80,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 182,
+    "p95": 245,
+    "min": 150,
+    "n": 5
+   },
+   "fcp": {
+    "med": 140,
+    "p95": 172,
+    "min": 108,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2637,
+    "p95": 2788,
+    "min": 2560,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1080,
+    "p95": 1104,
+    "min": 1056,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 81,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "stats",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2498,
+    "p95": 2537,
+    "min": 2437,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1052,
+    "p95": 1100,
+    "min": 1040,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 92,
+    "p95": 144,
+    "min": 90,
+    "n": 5
+   },
+   "fcp": {
+    "med": 48,
+    "p95": 64,
+    "min": 36,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 84,
+    "p95": 95,
+    "min": 57,
+    "n": 5
+   },
+   "fcp": {
+    "med": 52,
+    "p95": 60,
+    "min": 40,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 410,
+    "p95": 566,
+    "min": 282,
+    "n": 5
+   },
+   "fcp": {
+    "med": 152,
+    "p95": 268,
+    "min": 104,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 69,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 151,
+    "p95": 468,
+    "min": 125,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 220,
+    "min": 84,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2820,
+    "p95": 2937,
+    "min": 2739,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1108,
+    "p95": 1124,
+    "min": 1048,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 60,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "cup",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2727,
+    "p95": 2755,
+    "min": 2662,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1088,
+    "p95": 1148,
+    "min": 1048,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 1,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 100,
+    "p95": 120,
+    "min": 86,
+    "n": 5
+   },
+   "fcp": {
+    "med": 56,
+    "p95": 68,
+    "min": 52,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 81,
+    "p95": 170,
+    "min": 72,
+    "n": 5
+   },
+   "fcp": {
+    "med": 60,
+    "p95": 84,
+    "min": 44,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 224,
+    "p95": 334,
+    "min": 164,
+    "n": 5
+   },
+   "fcp": {
+    "med": 132,
+    "p95": 148,
+    "min": 96,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 177,
+    "p95": 199,
+    "min": 111,
+    "n": 5
+   },
+   "fcp": {
+    "med": 144,
+    "p95": 164,
+    "min": 104,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2600,
+    "p95": 2821,
+    "min": 2518,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1084,
+    "p95": 1232,
+    "min": 1048,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 59,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "leagues",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2505,
+    "p95": 2650,
+    "min": 2423,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1120,
+    "p95": 1140,
+    "min": 1044,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.01,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 124,
+    "p95": 261,
+    "min": 97,
+    "n": 5
+   },
+   "fcp": {
+    "med": 72,
+    "p95": 132,
+    "min": 60,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 6,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 95,
+    "p95": 144,
+    "min": 78,
+    "n": 5
+   },
+   "fcp": {
+    "med": 60,
+    "p95": 88,
+    "min": 52,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 6,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 500,
+    "p95": 907,
+    "min": 339,
+    "n": 5
+   },
+   "fcp": {
+    "med": 248,
+    "p95": 536,
+    "min": 216,
+    "n": 5
+   },
+   "longTasks": 2,
+   "longestTask": 82,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 6,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 323,
+    "p95": 461,
+    "min": 257,
+    "n": 5
+   },
+   "fcp": {
+    "med": 268,
+    "p95": 288,
+    "min": 168,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 6,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2829,
+    "p95": 2888,
+    "min": 2681,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1228,
+    "p95": 1276,
+    "min": 1132,
+    "n": 5
+   },
+   "longTasks": 3,
+   "longestTask": 84,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "course_mgmt",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2705,
+    "p95": 2790,
+    "min": 2581,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1208,
+    "p95": 1324,
+    "min": 1124,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 57,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 2,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 179,
+    "p95": 228,
+    "min": 117,
+    "n": 5
+   },
+   "fcp": {
+    "med": 104,
+    "p95": 164,
+    "min": 72,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 126,
+    "p95": 205,
+    "min": 91,
+    "n": 5
+   },
+   "fcp": {
+    "med": 92,
+    "p95": 104,
+    "min": 64,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 386,
+    "p95": 675,
+    "min": 232,
+    "n": 5
+   },
+   "fcp": {
+    "med": 152,
+    "p95": 300,
+    "min": 144,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 224,
+    "p95": 228,
+    "min": 144,
+    "n": 5
+   },
+   "fcp": {
+    "med": 160,
+    "p95": 192,
+    "min": 120,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2716,
+    "p95": 2876,
+    "min": 2532,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1120,
+    "p95": 1220,
+    "min": 1084,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 68,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "tour_watch",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2604,
+    "p95": 2753,
+    "min": 2571,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1104,
+    "p95": 1144,
+    "min": 1076,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "none",
+   "cache": "cold",
+   "ready": {
+    "med": 153,
+    "p95": 205,
+    "min": 142,
+    "n": 5
+   },
+   "fcp": {
+    "med": 112,
+    "p95": 132,
+    "min": 72,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "none",
+   "cache": "warm",
+   "ready": {
+    "med": 152,
+    "p95": 206,
+    "min": 102,
+    "n": 5
+   },
+   "fcp": {
+    "med": 96,
+    "p95": 192,
+    "min": 64,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "cpu4",
+   "cache": "cold",
+   "ready": {
+    "med": 565,
+    "p95": 724,
+    "min": 402,
+    "n": 5
+   },
+   "fcp": {
+    "med": 348,
+    "p95": 440,
+    "min": 216,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 86,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "cpu4",
+   "cache": "warm",
+   "ready": {
+    "med": 294,
+    "p95": 454,
+    "min": 172,
+    "n": 5
+   },
+   "fcp": {
+    "med": 272,
+    "p95": 312,
+    "min": 124,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 55,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "mobile",
+   "cache": "cold",
+   "ready": {
+    "med": 2674,
+    "p95": 2794,
+    "min": 2555,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1104,
+    "p95": 1220,
+    "min": 1064,
+    "n": 5
+   },
+   "longTasks": 1,
+   "longestTask": 73,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  },
+  {
+   "id": "club_tv",
+   "profile": "mobile",
+   "cache": "warm",
+   "ready": {
+    "med": 2549,
+    "p95": 2714,
+    "min": 2510,
+    "n": 5
+   },
+   "fcp": {
+    "med": 1120,
+    "p95": 1252,
+    "min": 1036,
+    "n": 5
+   },
+   "longTasks": 0,
+   "longestTask": 0,
+   "cls": 0.001,
+   "jsKB": 351,
+   "cssKB": 68,
+   "api": 0,
+   "chunks": [
+    "index-ssIgp5z6.js"
+   ],
+   "failed": 0
+  }
+ ],
+ "interact": [
+  {
+   "id": "hole_to_card",
+   "profile": "none",
+   "ms": {
+    "med": 40,
+    "p95": 87,
+    "min": 34,
+    "n": 5
+   },
+   "runs": [
+    40,
+    39,
+    87,
+    76,
+    34
+   ]
+  },
+  {
+   "id": "cell_to_editor",
+   "profile": "none",
+   "ms": {
+    "med": 35,
+    "p95": 49,
+    "min": 23,
+    "n": 5
+   },
+   "runs": [
+    29,
+    23,
+    49,
+    42,
+    35
+   ]
+  },
+  {
+   "id": "editor_score",
+   "profile": "none",
+   "ms": {
+    "med": 29,
+    "p95": 35,
+    "min": 20,
+    "n": 5
+   },
+   "runs": [
+    35,
+    29,
+    20,
+    23,
+    34
+   ]
+  },
+  {
+   "id": "editor_done_to_cell",
+   "profile": "none",
+   "ms": {
+    "med": 22,
+    "p95": 29,
+    "min": 17,
+    "n": 5
+   },
+   "runs": [
+    29,
+    26,
+    22,
+    22,
+    17
+   ]
+  },
+  {
+   "id": "card_to_hole",
+   "profile": "none",
+   "ms": {
+    "med": 264,
+    "p95": 373,
+    "min": 172,
+    "n": 5
+   },
+   "runs": [
+    264,
+    172,
+    200,
+    373,
+    265
+   ],
+   "note": "map rebuilt 5/5; pan kept 0/5"
+  },
+  {
+   "id": "board_to_play",
+   "profile": "none",
+   "ms": {
+    "med": 24,
+    "p95": 39,
+    "min": 17,
+    "n": 5
+   },
+   "runs": [
+    19,
+    24,
+    39,
+    27,
+    17
+   ]
+  },
+  {
+   "id": "history_open_cup",
+   "profile": "none",
+   "ms": {
+    "med": 35,
+    "p95": 44,
+    "min": 24,
+    "n": 5
+   },
+   "runs": [
+    32,
+    43,
+    44,
+    35,
+    24
+   ]
+  },
+  {
+   "id": "home_to_round",
+   "profile": "none",
+   "ms": {
+    "med": 106,
+    "p95": 146,
+    "min": 64,
+    "n": 5
+   },
+   "runs": [
+    64,
+    146,
+    120,
+    67,
+    106
+   ]
+  },
+  {
+   "id": "hole_to_card",
+   "profile": "cpu4",
+   "ms": {
+    "med": 126,
+    "p95": 271,
+    "min": 80,
+    "n": 5
+   },
+   "runs": [
+    271,
+    80,
+    100,
+    126,
+    184
+   ]
+  },
+  {
+   "id": "cell_to_editor",
+   "profile": "cpu4",
+   "ms": {
+    "med": 119,
+    "p95": 203,
+    "min": 66,
+    "n": 5
+   },
+   "runs": [
+    119,
+    66,
+    74,
+    143,
+    203
+   ]
+  },
+  {
+   "id": "editor_score",
+   "profile": "cpu4",
+   "ms": {
+    "med": 55,
+    "p95": 103,
+    "min": 44,
+    "n": 5
+   },
+   "runs": [
+    103,
+    50,
+    55,
+    96,
+    44
+   ]
+  },
+  {
+   "id": "editor_done_to_cell",
+   "profile": "cpu4",
+   "ms": {
+    "med": 48,
+    "p95": 83,
+    "min": 37,
+    "n": 5
+   },
+   "runs": [
+    68,
+    44,
+    37,
+    83,
+    48
+   ]
+  },
+  {
+   "id": "card_to_hole",
+   "profile": "cpu4",
+   "ms": {
+    "med": 370,
+    "p95": 624,
+    "min": 197,
+    "n": 5
+   },
+   "runs": [
+    545,
+    242,
+    370,
+    624,
+    197
+   ],
+   "note": "map rebuilt 5/5; pan kept 0/5"
+  },
+  {
+   "id": "board_to_play",
+   "profile": "cpu4",
+   "ms": {
+    "med": 80,
+    "p95": 169,
+    "min": 40,
+    "n": 5
+   },
+   "runs": [
+    169,
+    40,
+    91,
+    80,
+    45
+   ]
+  },
+  {
+   "id": "history_open_cup",
+   "profile": "cpu4",
+   "ms": {
+    "med": 103,
+    "p95": 151,
+    "min": 70,
+    "n": 5
+   },
+   "runs": [
+    104,
+    70,
+    151,
+    103,
+    86
+   ]
+  },
+  {
+   "id": "home_to_round",
+   "profile": "cpu4",
+   "ms": {
+    "med": 175,
+    "p95": 292,
+    "min": 124,
+    "n": 5
+   },
+   "runs": [
+    175,
+    163,
+    292,
+    235,
+    124
+   ]
+  }
+ ]
+}
