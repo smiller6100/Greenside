@@ -933,6 +933,9 @@ async function finishCorrectionsByAlarm(gr: GR, eng: TourEngine, t: Tour): Promi
   if (!isOfficial(t.status)) return null;
   const corr = await pendingCorrections(gr, t);
   if (!corr.length) return null;
+  // TOUR4b — TEST_MODE: an integrity test holds the alarm's correction healing while it inspects the interrupted state
+  // (set and cleared by the test; inert in production).
+  if ((gr.env as any).TEST_MODE === "1" && (await gr.ctx.storage.get("__tourHoldCorrAlarm"))) return null;
   let retry = 0;
   for (const it of corr) eng.finishing.add(it.cid);
   for (const it of corr) {
