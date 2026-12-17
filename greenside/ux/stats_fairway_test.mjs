@@ -91,7 +91,9 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   ok(n.includes(`Based on ${EXP.opps} tee shots on par 4s and 5s`), `sample count ${EXP.opps} tee shots shown (got "${n}")`);
   ok(/6 not recorded \(not counted\)/.test(n), `scored par 4/5 holes with no fairway result (1 everyday + 5 old) are reported as NOT RECORDED, never as misses (got "${n}")`);
   ok(/par 3s excluded/.test(n), "par 3s are explicitly excluded");
-  ok(/across 4 rounds/.test(n), "fairway sample spans 4 eligible rounds (league-linked everyday round counted ONCE)");
+  // [CLEAN8] corrected: the fairway note no longer repeats the round count ("across 4 rounds"); the page shows it once, in the
+  // sample line below (which still proves the league-linked everyday round is counted ONCE: 4 rounds, not 5).
+  ok(!/\bround/.test(n), "fairway note does not repeat the round count (shown once, in the sample line)");
   const sample = await txt(pg, ".st-sample");
   ok(/^4 rounds/.test(sample) && /36 holes/.test(sample), `top sample line n=4 rounds · 36 holes (got "${sample}")`);
   ok(/team and scramble rounds/.test(sample), "the sample line says team/scramble rounds are participation only");

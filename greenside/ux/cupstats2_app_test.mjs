@@ -162,8 +162,9 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
 // ===== 3. Stats: only decided own-ball holes count (14 + 8 = 22 holes, 2 rounds) =====
 {
   const ctx = await newCtx(390, 844, { seat: true }); const pg = await ctx.newPage();
-  await pg.goto(`${base}/#/stats`, { waitUntil: "load" }); await pg.waitForSelector(".st-tiles", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(600);
-  const tiles = ((await pg.locator(".st-tiles").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
+  await pg.goto(`${base}/#/stats`, { waitUntil: "load" }); await pg.waitForSelector(".st-sample", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(600);
+  // [CLEAN8] the round count moved from a "rounds" tile to the sample line (shown once)
+  const tiles = ((await pg.locator(".st-sample").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
   ok(/^2\s*rounds/.test(tiles.trim()), `Stats: two Cup rounds (${tiles})`);
   await ctx.close();
 }
@@ -194,7 +195,8 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg); await pg.waitForTimeout(500);
   const fin = pg.locator('[data-testid="cup-final"]');
   const t = ((await fin.textContent().catch(() => "")) || "").replace(/\s+/g, " ");
-  ok(/Eagles win 2–0/.test(t), `${w} ${mode}: final — Eagles win 2–0 (${t})`);
+  const board = ((await pg.locator(".cupsb").textContent().catch(() => "")) || "").replace(/\s+/g, " "); // [CLEAN8] result shown once, on the board
+  ok(/Eagles win the Cup/.test(board) && /Final results/.test(t), `${w} ${mode}: final — Eagles win 2–0 (${board})`);
   const rows = await pg.locator(".cupfin-p").allTextContents();
   const row = (n) => (rows.find((r) => r.includes(n)) || "").replace(/\s+/g, " ");
   ok(/1½$/.test(row("Ann Archer").trim()) && /2–0–0/.test(row("Ann Archer")), `${w} ${mode}: Ann 2–0–0, 1½ pts (singles 1 + her half of the four-ball) (${row("Ann Archer")})`);

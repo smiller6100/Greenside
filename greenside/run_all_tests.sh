@@ -138,6 +138,7 @@ bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
+bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -282,6 +283,7 @@ run "SPECT spectator delta core (pure)" "node" worker/spect_unit_test.mjs
 run "SPECT spectator sockets + legacy reads (DO)" "node" worker/spect_test.mjs
 run "OWNER5-HOLE OSM hole-way orientation" "node" worker/owner5_holemap_orient_test.mjs
 run "OWNER5B resume landing" "node" worker/owner5b_resume_test.mjs
+run "CLEAN8 data source + §11 invariants" "node" worker/clean8_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

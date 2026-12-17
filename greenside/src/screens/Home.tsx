@@ -34,7 +34,7 @@ import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
 
-const VERSION = "v168";
+// [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
@@ -651,7 +651,7 @@ export default function Home() {
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
-              <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
+              {/* [CLEAN8] version moved to Settings › About (shown once) */}
           </NavDrawer>
         )}
 
