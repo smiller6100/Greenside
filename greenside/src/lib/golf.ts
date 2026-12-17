@@ -143,7 +143,10 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
     format as "net" | "gross" | "stableford" | "chicago" | "skins"
   ] || "toParNet";
   const asc = format === "net" || format === "gross";
-  return [...rows].sort((a: any, b: any) => (asc ? a[key] - b[key] : b[key] - a[key]));
+  // TOUR7b: golfers who have not started (thru 0) list after everyone who has, as on any leaderboard
+  // (a 0 to par before the first hole is not "level", and must not sit above a golfer at +1).
+  const started = (r: Standing) => (r.thru > 0 ? 0 : 1);
+  return [...rows].sort((a: any, b: any) => started(a) - started(b) || (asc ? a[key] - b[key] : b[key] - a[key]));
 }
 
 // ---- In-round games ----

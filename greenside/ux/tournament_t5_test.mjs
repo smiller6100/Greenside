@@ -269,6 +269,8 @@ try {
     await pg.getByRole("radio", { name: "Individuals" }).click();
     ok(await pg.locator(".tn-lb").count() >= 1 && await pg.locator(".t5-team").count() === 0, "individual boards one tap away");
     await pg.goto(`${base}/#/t/${PA}`, { waitUntil: "domcontentloaded" });
+    // TOUR7b: on a live event the name consent sits behind the entry card's "Details" disclosure
+    await pg.waitForSelector(".tn-me"); if (await pg.locator(".tn-me-more").count()) await pg.locator(".tn-me-more").click();
     await pg.waitForSelector(".t5-consent");
     await pg.locator(".t5-consent input").click();
     await pg.waitForFunction(() => document.querySelector(".t5-consent input")?.checked === true, null, { timeout: 5000 }).catch(() => {});

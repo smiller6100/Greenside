@@ -1,17 +1,17 @@
 {
  "mode": "gate",
- "at": "2026-12-17T15:28:29.595Z",
+ "at": "2026-12-17T16:08:59.912Z",
  "seed": {
   "org": true,
-  "outing": "CMGT",
-  "regLink": "b19ZQlFVWERBOEZOS04.Pz0cR19FkP2MQQ97jzUkiMi0vncCWsbL81QRVuA3EO4",
+  "outing": "6CT3",
+  "regLink": "b19KWEdaUThGSFVBVEY.AqUCJaVJBFb5Xu29XQKBEFqzqryvuRsQVc0HiMLnHQw",
   "regPub": true,
   "tv": true,
-  "live": "8UYA",
-  "done": "FATZ",
-  "cup": "5843",
-  "league": "6JJJY",
-  "tour": "ZPK2",
+  "live": "TB5R",
+  "done": "7XFB",
+  "cup": "TXCJ",
+  "league": "YP2D3",
+  "tour": "284T",
   "watch": true
  },
  "combos": [
@@ -24,45 +24,25 @@
  "states": 355,
  "findings": [
   {
-   "route": "tour_event",
-   "group": "Tournaments",
-   "owner": "TOUR7",
-   "combo": "320-signature",
-   "kind": "h-overflow",
-   "sig": "button right=338",
-   "sev": "P0",
-   "detail": {
-    "scrollWidth": 338,
-    "width": 320,
-    "culprits": [
-     "button right=338"
-    ]
-   },
-   "combos": [
-    "320-signature"
-   ],
-   "count": 1
-  },
-  {
    "route": "clubhouse_in",
    "group": "Clubhouse",
    "owner": "SPECT",
-   "combo": "390-daylight",
+   "combo": "390-signature",
    "kind": "low-contrast",
    "sig": "span.badge",
    "sev": "P1",
    "detail": {
     "sig": "span.badge",
     "text": "owner",
-    "ratio": 3.25,
+    "ratio": 1.8,
     "px": 10,
     "color": "rgb(255, 255, 255)"
    },
    "combos": [
-    "390-daylight",
     "390-signature",
-    "390-battery",
+    "390-daylight",
     "320-signature",
+    "390-battery",
     "1280-signature"
    ],
    "count": 5
@@ -91,7 +71,7 @@
    "route": "cup_invite_bad",
    "group": "Ryder Cup",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-battery",
    "kind": "tap-target",
    "sig": "button.backbtn.chatbtn",
    "sev": "P1",
@@ -103,9 +83,9 @@
     "min": 18
    },
    "combos": [
+    "390-battery",
     "390-daylight",
     "390-signature",
-    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -115,7 +95,7 @@
    "route": "cup_invite_bad",
    "group": "Ryder Cup",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-battery",
    "kind": "tap-target",
    "sig": "button.backbtn",
    "sev": "P1",
@@ -127,9 +107,9 @@
     "min": 18
    },
    "combos": [
+    "390-battery",
     "390-daylight",
     "390-signature",
-    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -357,8 +337,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 5
   },
@@ -380,8 +360,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 12
   },
@@ -403,8 +383,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 30
   },
@@ -426,8 +406,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 4
   },
@@ -448,8 +428,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -472,8 +452,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -501,28 +481,6 @@
     "1280-signature"
    ],
    "count": 4
-  },
-  {
-   "route": "org_staff",
-   "group": "Course Management",
-   "owner": "COURSE-COMP",
-   "combo": "390-signature",
-   "kind": "low-contrast",
-   "sig": "p.s",
-   "sev": "P1",
-   "detail": {
-    "sig": "p.s",
-    "text": "When a group shares loca",
-    "ratio": 3.34,
-    "px": 11.5,
-    "color": "rgb(138, 154, 144)"
-   },
-   "combos": [
-    "390-signature",
-    "390-daylight",
-    "1280-signature"
-   ],
-   "count": 3
   },
   {
    "route": "org_staff",
@@ -570,6 +528,26 @@
    "owner": "COURSE-COMP",
    "combo": "1280-signature",
    "kind": "low-contrast",
+   "sig": "div.cm-navlbl",
+   "sev": "P1",
+   "detail": {
+    "sig": "div.cm-navlbl",
+    "text": "Events",
+    "ratio": 3.73,
+    "px": 10.5,
+    "color": "rgb(143, 183, 161)"
+   },
+   "combos": [
+    "1280-signature"
+   ],
+   "count": 3
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "1280-signature",
+   "kind": "low-contrast",
    "sig": "div.rl",
    "sev": "P1",
    "detail": {
@@ -578,6 +556,26 @@
     "ratio": 4.13,
     "px": 10,
     "color": "rgb(158, 191, 171)"
+   },
+   "combos": [
+    "1280-signature"
+   ],
+   "count": 1
+  },
+  {
+   "route": "org_staff",
+   "group": "Course Management",
+   "owner": "COURSE-COMP",
+   "combo": "1280-signature",
+   "kind": "low-contrast",
+   "sig": "p.s",
+   "sev": "P1",
+   "detail": {
+    "sig": "p.s",
+    "text": "When a group shares loca",
+    "ratio": 3.34,
+    "px": 11.5,
+    "color": "rgb(138, 154, 144)"
    },
    "combos": [
     "1280-signature"
@@ -647,8 +645,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -671,8 +669,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -693,8 +691,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -874,8 +872,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -898,8 +896,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -977,23 +975,23 @@
    "route": "round_leave",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-signature",
    "kind": "low-contrast",
    "sig": "div.mt",
    "sev": "P1",
    "detail": {
     "sig": "div.mt",
     "text": "Hcp 18 · Thru 6",
-    "ratio": 2.71,
+    "ratio": 1.17,
     "px": 12.5,
     "color": "rgba(246, 240, 226, 0.6)"
    },
    "combos": [
-    "390-daylight",
     "390-signature",
+    "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 5
   },
@@ -1001,23 +999,23 @@
    "route": "round_leave",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-signature",
    "kind": "low-contrast",
    "sig": "em",
    "sev": "P1",
    "detail": {
     "sig": "em",
     "text": "You",
-    "ratio": 3.25,
+    "ratio": 1.8,
     "px": 9.5,
     "color": "rgb(255, 255, 255)"
    },
    "combos": [
-    "390-daylight",
     "390-signature",
+    "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 5
   },
@@ -1073,7 +1071,7 @@
    "route": "stats_empty",
    "group": "Empty states",
    "owner": "STATS-CI",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.st-seed-btn",
    "sev": "P1",
@@ -1085,8 +1083,8 @@
     "min": 18
    },
    "combos": [
-    "390-signature",
     "390-daylight",
+    "390-signature",
     "390-battery",
     "320-signature",
     "1280-signature"
@@ -1097,7 +1095,7 @@
    "route": "stats_in",
    "group": "Stats",
    "owner": "STATS-CI",
-   "combo": "390-battery",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.st-seed-btn",
    "sev": "P1",
@@ -1109,64 +1107,16 @@
     "min": 18
    },
    "combos": [
-    "390-battery",
     "390-signature",
     "390-daylight",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "390-battery",
+    "320-signature"
    ],
    "count": 5
   },
   {
    "route": "bag_in",
-   "group": "My Bag",
-   "owner": "PREMIUM",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button",
-   "sev": "P2",
-   "detail": {
-    "sig": "button",
-    "label": "yds",
-    "w": 44,
-    "h": 34,
-    "min": 34
-   },
-   "combos": [
-    "390-daylight",
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 10
-  },
-  {
-   "route": "bag_in",
-   "group": "My Bag",
-   "owner": "PREMIUM",
-   "combo": "390-daylight",
-   "kind": "tap-target",
-   "sig": "button.mybag-starter",
-   "sev": "P2",
-   "detail": {
-    "sig": "button.mybag-starter",
-    "label": "Add a standard set",
-    "w": 150,
-    "h": 33,
-    "min": 33
-   },
-   "combos": [
-    "390-daylight",
-    "390-signature",
-    "390-battery",
-    "320-signature",
-    "1280-signature"
-   ],
-   "count": 5
-  },
-  {
-   "route": "bag_out",
    "group": "My Bag",
    "owner": "PREMIUM",
    "combo": "390-signature",
@@ -1182,15 +1132,15 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
    "count": 10
   },
   {
-   "route": "bag_out",
+   "route": "bag_in",
    "group": "My Bag",
    "owner": "PREMIUM",
    "combo": "390-signature",
@@ -1206,8 +1156,56 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
+    "320-signature",
+    "1280-signature"
+   ],
+   "count": 5
+  },
+  {
+   "route": "bag_out",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button",
+   "sev": "P2",
+   "detail": {
+    "sig": "button",
+    "label": "yds",
+    "w": 44,
+    "h": 34,
+    "min": 34
+   },
+   "combos": [
+    "390-daylight",
+    "390-battery",
+    "390-signature",
+    "320-signature",
+    "1280-signature"
+   ],
+   "count": 10
+  },
+  {
+   "route": "bag_out",
+   "group": "My Bag",
+   "owner": "PREMIUM",
+   "combo": "390-daylight",
+   "kind": "tap-target",
+   "sig": "button.mybag-starter",
+   "sev": "P2",
+   "detail": {
+    "sig": "button.mybag-starter",
+    "label": "Add a standard set",
+    "w": 150,
+    "h": 33,
+    "min": 33
+   },
+   "combos": [
+    "390-daylight",
+    "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -1217,7 +1215,7 @@
    "route": "cup_invite_bad",
    "group": "Ryder Cup",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-battery",
    "kind": "tap-target",
    "sig": "button.is-on",
    "sev": "P2",
@@ -1229,9 +1227,9 @@
     "min": 40
    },
    "combos": [
+    "390-battery",
     "390-daylight",
     "390-signature",
-    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -1241,7 +1239,7 @@
    "route": "cup_invite_bad",
    "group": "Ryder Cup",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-battery",
    "kind": "tap-target",
    "sig": "button",
    "sev": "P2",
@@ -1253,9 +1251,9 @@
     "min": 40
    },
    "combos": [
+    "390-battery",
     "390-daylight",
     "390-signature",
-    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -1328,8 +1326,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -1347,9 +1345,9 @@
    },
    "combos": [
     "390-signature",
+    "390-daylight",
     "390-battery",
-    "320-signature",
-    "390-daylight"
+    "320-signature"
    ],
    "count": 8
   },
@@ -1370,9 +1368,9 @@
    },
    "combos": [
     "390-signature",
+    "390-daylight",
     "390-battery",
     "320-signature",
-    "390-daylight",
     "1280-signature"
    ],
    "count": 15
@@ -1396,7 +1394,7 @@
     "320-signature",
     "1280-signature"
    ],
-   "count": 25
+   "count": 31
   },
   {
    "route": "history_detail_cup",
@@ -1420,7 +1418,7 @@
     "320-signature",
     "1280-signature"
    ],
-   "count": 30
+   "count": 36
   },
   {
    "route": "history_empty",
@@ -1485,9 +1483,9 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "1280-signature",
     "320-signature",
-    "390-battery"
+    "390-battery",
+    "1280-signature"
    ],
    "count": 24
   },
@@ -1509,8 +1507,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "1280-signature",
-    "390-battery"
+    "390-battery",
+    "1280-signature"
    ],
    "count": 4
   },
@@ -1532,9 +1530,9 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "1280-signature",
     "320-signature",
-    "390-battery"
+    "390-battery",
+    "1280-signature"
    ],
    "count": 15
   },
@@ -1555,9 +1553,9 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
-    "1280-signature"
+    "1280-signature",
+    "390-daylight"
    ],
    "count": 4
   },
@@ -1578,10 +1576,10 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
     "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "390-daylight"
    ],
    "count": 5
   },
@@ -1675,8 +1673,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
     "390-battery",
+    "320-signature",
     "1280-signature"
    ],
    "count": 5
@@ -1699,8 +1697,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
     "390-battery",
+    "320-signature",
     "1280-signature"
    ],
    "count": 5
@@ -1723,8 +1721,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "320-signature",
     "390-battery",
+    "320-signature",
     "1280-signature"
    ],
    "count": 5
@@ -1771,9 +1769,9 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
+    "320-signature",
     "1280-signature",
-    "320-signature"
+    "390-battery"
    ],
    "count": 10
   },
@@ -1781,7 +1779,7 @@
    "route": "landing",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "320-signature",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.gs-topbar-btn",
    "sev": "P2",
@@ -1793,9 +1791,9 @@
     "min": 40
    },
    "combos": [
-    "320-signature",
-    "390-battery",
     "390-signature",
+    "390-battery",
+    "320-signature",
     "390-daylight",
     "1280-signature"
    ],
@@ -1805,7 +1803,7 @@
    "route": "landing",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "320-signature",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.gs-topbar-acct",
    "sev": "P2",
@@ -1817,9 +1815,9 @@
     "min": 40
    },
    "combos": [
-    "320-signature",
-    "390-battery",
     "390-signature",
+    "390-battery",
+    "320-signature",
     "390-daylight",
     "1280-signature"
    ],
@@ -1829,21 +1827,21 @@
    "route": "landing",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "320-signature",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.invitebtn",
    "sev": "P2",
    "detail": {
     "sig": "button.invitebtn",
     "label": "Start & invite others by QR / co",
-    "w": 284,
+    "w": 354,
     "h": 42,
     "min": 42
    },
    "combos": [
-    "320-signature",
-    "390-battery",
     "390-signature",
+    "390-battery",
+    "320-signature",
     "390-daylight",
     "1280-signature"
    ],
@@ -1901,7 +1899,7 @@
    "route": "landing_quick",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "390-battery",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.gs-topbar-btn",
    "sev": "P2",
@@ -1913,9 +1911,9 @@
     "min": 40
    },
    "combos": [
-    "390-battery",
     "390-signature",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -1925,7 +1923,7 @@
    "route": "landing_quick",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "390-battery",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.gs-topbar-acct",
    "sev": "P2",
@@ -1937,9 +1935,9 @@
     "min": 40
    },
    "combos": [
-    "390-battery",
     "390-signature",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -1949,7 +1947,7 @@
    "route": "landing_quick",
    "group": "Landing & sign-in",
    "owner": "INTEL-NAV",
-   "combo": "390-battery",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.addp",
    "sev": "P2",
@@ -1961,9 +1959,9 @@
     "min": 38
    },
    "combos": [
-    "390-battery",
     "390-signature",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -1987,8 +1985,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
     "320-signature",
+    "390-battery",
     "1280-signature"
    ],
    "count": 10
@@ -2011,8 +2009,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
     "320-signature",
+    "390-battery",
     "1280-signature"
    ],
    "count": 14
@@ -2175,8 +2173,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2199,8 +2197,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2223,8 +2221,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2247,8 +2245,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2272,8 +2270,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
-    "320-signature"
+    "320-signature",
+    "390-battery"
    ],
    "count": 4
   },
@@ -2295,8 +2293,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
     "320-signature",
+    "390-battery",
     "1280-signature"
    ],
    "count": 18
@@ -2319,8 +2317,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
-    "320-signature"
+    "320-signature",
+    "390-battery"
    ],
    "count": 20
   },
@@ -2365,10 +2363,10 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-daylight",
+    "1280-signature",
+    "320-signature"
    ],
    "count": 10
   },
@@ -2389,8 +2387,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2461,10 +2459,10 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "390-daylight",
+    "1280-signature",
+    "320-signature"
    ],
    "count": 5
   },
@@ -2487,8 +2485,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 10
   },
@@ -2511,8 +2509,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -2535,8 +2533,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -2559,8 +2557,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 15
   },
@@ -2581,8 +2579,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2605,8 +2603,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2629,8 +2627,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2653,8 +2651,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2677,8 +2675,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2701,8 +2699,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2725,8 +2723,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2749,8 +2747,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -2770,8 +2768,8 @@
    },
    "combos": [
     "390-signature",
-    "390-battery",
     "390-daylight",
+    "390-battery",
     "320-signature",
     "1280-signature"
    ],
@@ -2796,8 +2794,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 10
   },
@@ -2820,8 +2818,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -2844,8 +2842,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 5
   },
@@ -2868,8 +2866,8 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
    "count": 15
   },
@@ -3069,23 +3067,23 @@
    "route": "round_leave",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-daylight",
+   "combo": "390-signature",
    "kind": "tap-target",
    "sig": "button.codepill.sheetcode",
    "sev": "P2",
    "detail": {
     "sig": "button.codepill.sheetcode",
-    "label": "Code 8UYA",
-    "w": 114,
+    "label": "Code TB5R",
+    "w": 113,
     "h": 31,
     "min": 31
    },
    "combos": [
-    "390-daylight",
     "390-signature",
+    "390-daylight",
     "390-battery",
-    "320-signature",
-    "1280-signature"
+    "1280-signature",
+    "320-signature"
    ],
    "count": 5
   },
@@ -3189,7 +3187,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "truncated",
    "sig": "button.scard-nm",
    "sev": "P2",
@@ -3198,9 +3196,9 @@
     "text": "Sam Rivera"
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3210,7 +3208,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.gearbtn",
    "sev": "P2",
@@ -3222,9 +3220,9 @@
     "min": 40
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3234,7 +3232,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.gearbtn.chatbtn",
    "sev": "P2",
@@ -3246,9 +3244,9 @@
     "min": 40
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3258,7 +3256,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.scard-nm",
    "sev": "P2",
@@ -3270,9 +3268,9 @@
     "min": 34
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3282,7 +3280,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.scard-tap",
    "sev": "P2",
@@ -3294,9 +3292,9 @@
     "min": 29
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3306,7 +3304,7 @@
    "route": "round_scorecard",
    "group": "Everyday round",
    "owner": "OWNER5-HOLE",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button",
    "sev": "P2",
@@ -3318,9 +3316,9 @@
     "min": 43
    },
    "combos": [
-    "390-signature",
     "390-daylight",
     "390-battery",
+    "390-signature",
     "320-signature",
     "1280-signature"
    ],
@@ -3343,8 +3341,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -3367,8 +3365,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -3391,8 +3389,8 @@
    },
    "combos": [
     "390-signature",
-    "390-daylight",
     "390-battery",
+    "390-daylight",
     "320-signature",
     "1280-signature"
    ],
@@ -3416,8 +3414,8 @@
    "combos": [
     "390-signature",
     "390-daylight",
-    "390-battery",
     "320-signature",
+    "390-battery",
     "1280-signature"
    ],
    "count": 10
@@ -3426,7 +3424,7 @@
    "route": "tour_event",
    "group": "Tournaments",
    "owner": "TOUR7",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button.tn-link.subtle",
    "sev": "P2",
@@ -3438,8 +3436,8 @@
     "min": 36
    },
    "combos": [
-    "390-signature",
     "390-daylight",
+    "390-signature",
     "390-battery",
     "320-signature",
     "1280-signature"
@@ -3450,25 +3448,24 @@
    "route": "tour_event",
    "group": "Tournaments",
    "owner": "TOUR7",
-   "combo": "390-signature",
+   "combo": "390-daylight",
    "kind": "tap-target",
    "sig": "button",
    "sev": "P2",
    "detail": {
     "sig": "button",
     "label": "Leaderboard",
-    "w": 120,
+    "w": 113,
     "h": 42,
     "min": 42
    },
    "combos": [
-    "390-signature",
     "390-daylight",
+    "390-signature",
     "390-battery",
-    "320-signature",
     "1280-signature"
    ],
-   "count": 15
+   "count": 12
   },
   {
    "route": "tour_event",
@@ -3540,7 +3537,7 @@
    "sev": "P2",
    "detail": {
     "sig": "button.tn-btn.primary",
-    "label": "New tournament",
+    "label": "Private tournament",
     "w": 322,
     "h": 38,
     "min": 38
@@ -3549,29 +3546,29 @@
     "390-signature",
     "390-daylight",
     "390-battery",
-    "1280-signature",
-    "320-signature"
+    "320-signature",
+    "1280-signature"
    ],
-   "count": 5
+   "count": 10
   }
  ],
  "timing": [],
  "bundle": {
   "chunks": [
    {
-    "file": "index-C-No0TDw.js",
-    "kB": 1208,
-    "gzipKB": 360
+    "file": "index-BejF3dO1.js",
+    "kB": 1154,
+    "gzipKB": 347
    },
    {
-    "file": "maplibre-gl-DNUBxtJF.js",
+    "file": "maplibre-gl-OqapYKSn.js",
     "kB": 783,
-    "gzipKB": 212
+    "gzipKB": 213
    },
    {
-    "file": "index-8J9Fu7tx.css",
-    "kB": 369,
-    "gzipKB": 64
+    "file": "index-KVxVfKf6.css",
+    "kB": 373,
+    "gzipKB": 65
    },
    {
     "file": "maplibre-gl-CuCRB34y.css",
@@ -3579,12 +3576,22 @@
     "gzipKB": 9
    },
    {
-    "file": "HoleMapGL-DKKrf8Dj.js",
+    "file": "TourManage-CCwe4RRY.js",
+    "kB": 52,
+    "gzipKB": 15
+   },
+   {
+    "file": "HoleMapGL-CkgcTEcO.js",
     "kB": 25,
     "gzipKB": 9
    },
    {
-    "file": "CourseMapGL-D7aLTF-a.js",
+    "file": "TourSetup-DPOi243R.js",
+    "kB": 22,
+    "gzipKB": 6
+   },
+   {
+    "file": "CourseMapGL-9YhslcJ6.js",
     "kB": 4,
     "gzipKB": 2
    }
@@ -3605,7 +3612,7 @@
    },
    {
     "module": "src/screens/Cup.tsx",
-    "kB": 68
+    "kB": 69
    },
    {
     "module": "src/screens/Leagues.tsx",
@@ -3613,7 +3620,7 @@
    },
    {
     "module": "src/screens/CourseMgmt.tsx",
-    "kB": 54
+    "kB": 56
    },
    {
     "module": "src/screens/Home.tsx",
@@ -3624,12 +3631,12 @@
     "kB": 42
    },
    {
-    "module": "src/screens/ScoringAssignment.tsx",
-    "kB": 27
+    "module": "src/screens/Tournament.tsx",
+    "kB": 28
    },
    {
-    "module": "src/screens/Tournament.tsx",
-    "kB": 26
+    "module": "src/screens/ScoringAssignment.tsx",
+    "kB": 27
    },
    {
     "module": "src/screens/RegistrationManager.tsx",
@@ -3645,7 +3652,7 @@
    },
    {
     "module": "src/components/CoursePicker.tsx",
-    "kB": 21
+    "kB": 20
    },
    {
     "module": "src/screens/ImportRound.tsx",
@@ -3681,19 +3688,19 @@
    },
    {
     "module": "src/components/tournament/Bracket.tsx",
-    "kB": 14
+    "kB": 15
    },
    {
     "module": "src/screens/OutingDetailView.tsx",
     "kB": 14
    },
    {
-    "module": "src/lib/useRound.ts",
+    "module": "src/components/cup/CupHub.tsx",
     "kB": 13
    }
   ],
   "entryJs": [
-   "assets/index-C-No0TDw.js"
+   "assets/index-BejF3dO1.js"
   ],
   "byPackage": [
    {
@@ -3706,7 +3713,7 @@
    },
    {
     "pkg": "src/components/tournament",
-    "kB": 119
+    "kB": 120
    },
    {
     "pkg": "src/screens/Round.tsx",
@@ -3714,7 +3721,7 @@
    },
    {
     "pkg": "src/screens/Cup.tsx",
-    "kB": 68
+    "kB": 69
    },
    {
     "pkg": "src/screens/Leagues.tsx",
@@ -3722,7 +3729,7 @@
    },
    {
     "pkg": "src/screens/CourseMgmt.tsx",
-    "kB": 54
+    "kB": 56
    },
    {
     "pkg": "src/components/cup",
@@ -3733,12 +3740,12 @@
     "kB": 48
    },
    {
-    "pkg": "src/screens/ScoringAssignment.tsx",
-    "kB": 27
+    "pkg": "src/screens/Tournament.tsx",
+    "kB": 28
    },
    {
-    "pkg": "src/screens/Tournament.tsx",
-    "kB": 26
+    "pkg": "src/screens/ScoringAssignment.tsx",
+    "kB": 27
    },
    {
     "pkg": "npm:lucide-react",
@@ -3893,7 +3900,7 @@
    },
    {
     "px": 15,
-    "n": 51,
+    "n": 52,
     "routes": [
      "landing_join",
      "signin",
@@ -3909,7 +3916,7 @@
    "11": 95,
    "12": 276,
    "13": 111,
-   "14": 305,
+   "14": 306,
    "15": 201,
    "16": 41,
    "17": 61,
@@ -3931,10 +3938,10 @@
    "12.5": 227,
    "14.5": 24,
    "10.5": 194,
-   "13.5": 94,
-   "16.5": 8,
+   "13.5": 96,
+   "16.5": 9,
    "9.5": 16,
-   "11.5": 31,
+   "11.5": 32,
    "15.5": 21,
    "22.5": 2,
    "25.5": 1
@@ -3945,12 +3952,12 @@
    "6": 2,
    "8": 13,
    "9": 61,
-   "10": 22,
+   "10": 23,
    "11": 73,
-   "12": 123,
+   "12": 124,
    "13": 60,
-   "14": 53,
-   "15": 51,
+   "14": 54,
+   "15": 52,
    "16": 9,
    "18": 3,
    "20": 4,

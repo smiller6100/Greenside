@@ -229,11 +229,14 @@ export const ERR_TEXT: Record<string, string> = {
 };
 export const errText = (e?: string) => (e && ERR_TEXT[e]) || (e && e.startsWith("tournament-") ? "Not available at this stage of the event." : "Something went wrong. Try again.");
 
+// TOUR7b: toLocale*String(…, options) builds a new Intl formatter on every call (the hottest function on the event
+// page's first render: ~44 ms at 4x CPU for a field's tee times). One cached formatter each gives the same text.
+let fmtD: Intl.DateTimeFormat | null = null, fmtT: Intl.DateTimeFormat | null = null;
 export function fmtWhen(ms: number | null | undefined, opts: { date?: boolean; time?: boolean } = { date: true, time: true }): string {
   if (!ms) return "";
   const d = new Date(ms);
   const parts: string[] = [];
-  if (opts.date !== false) parts.push(d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
-  if (opts.time !== false) parts.push(d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+  if (opts.date !== false) parts.push((fmtD ||= new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" })).format(d));
+  if (opts.time !== false) parts.push((fmtT ||= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" })).format(d));
   return parts.join(" · ");
 }

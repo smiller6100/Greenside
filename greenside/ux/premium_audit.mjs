@@ -398,7 +398,6 @@ console.log("bundle:", bundle.chunks.slice(0, 6).map((c) => `${c.file} ${c.kB}kB
 // When the owner fixes one, the full run prints "RESOLVED?" so the entry can be deleted (the gate covers
 // fewer combos, e.g. no landscape, so it cannot tell).
 const KNOWN_P0 = [
-  { route: "tour_event", kind: "h-overflow", sig: /^button right=/, owner: "TOUR7", ref: "PREMIUM_AUDIT #6" },
   { route: "org_staff", kind: "overlap-interactive", sig: /^button\|button\.cm-backgolf$/, owner: "COURSE-COMP", ref: "PREMIUM_AUDIT #9" },
 ];
 const knownHit = new Set();
