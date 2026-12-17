@@ -4896,3 +4896,71 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
 .cupl-corr .cup-opsbar { margin: 8px 0; }
 /* CUP3 end */
+/* OWNER5-HOLE — Cup scoring banner without overlap (O5-01) + overlays that follow the hole header's real height.
+   Row 1: back · status (headline, "thru N · M left", disclosure) · Cup standing. Row 2: both sides' golfers.
+   Nothing may run into anything else at 320-430px, in landscape, with notch insets or with larger text:
+   - the status line wraps the detail under the headline instead of running under the Cup pill (never truncated);
+   - when even the headline can't sit beside the pill, the pill drops to its own line, right-aligned;
+   - the two sides wrap onto two lines when both don't fit, and a single long side ends in an ellipsis. */
+.hx-mstat.compact .hx-ms-main { flex-wrap: wrap; row-gap: 2px; }
+.hx-mstat.compact .hx-ms-main > .hx-ms-head { flex: 1 1 0; min-width: auto; }
+.hx-mstat.compact .hx-ms-main > .hx-ms-cup { margin-left: auto; max-width: 100%; }
+.hx-mstat.compact .hx-ms-l1 { flex-wrap: wrap; row-gap: 0; column-gap: 6px; }
+.hx-mstat.compact .hx-ms-l1 > .hx-ms-hl { flex: 0 0 auto; }
+.hx-mstat.compact .hx-ms-dtg { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; white-space: nowrap; }
+/* tightened so "Nassau 2–0 thru 7 · 11 left" still sits on one line beside the Cup pill at 390px */
+.hx-mstat.compact .hx-ms-main { column-gap: 4px; }
+.hx-mstat.compact .hx-ms-l1 { column-gap: 5px; }
+.hx-mstat.compact.long .hx-ms-hl { font-size: 17px; }
+.hx-mstat.compact .hx-ms-dtg > .hx-ms-dt { font-size: 12px; }
+.hx-mstat.compact .hx-ms-dtg > .hx-ms-segtap { width: 18px; height: 18px; }
+.hx-mstat.compact .hx-ms-cupsc { padding: 2px 8px; gap: 4px; }
+.hx-mstat.compact .hx-ms-sides { flex-wrap: wrap; row-gap: 1px; column-gap: 6px; }
+.hx-mstat.compact .hx-ms-side { flex: 0 1 auto; max-width: 100%; }
+.hx-mstat.compact .hx-ms-cupsc { max-width: 100%; }
+/* the names row fills the status column but never sets its minimum width (long names ellipsize, they don't push
+   the Cup pill off the line) */
+.hx-mstat.compact .hx-ms-head > .hx-ms-sides { width: 0; min-width: 100%; }
+/* match details: Nassau segment values wrap inside their tile */
+.hx-ms-seg { min-width: 0; }
+.hx-ms-segval { white-space: normal; flex-wrap: wrap; text-align: center; overflow-wrap: anywhere; }
+.hx-ms-more .hx-ms-teams, .hx-ms-tm { min-width: 0; overflow-wrap: anywhere; }
+/* hole header meta wraps (never runs under the next-hole button) with larger text */
+.glmap-top .gm-navmid .gm-hmeta span { white-space: normal; text-wrap: balance; }
+/* totals card: never under the B/C/F panel; long first names end in an ellipsis */
+.glmap-tot { max-width: calc(100% - var(--gm-panel-r, 122px) - 16px - var(--sa-r)); }
+.glmap-tot.pick { max-width: calc(100% - var(--gm-panel-r, 122px) - 16px - var(--sa-r)); grid-template-columns: repeat(2, minmax(0, auto)); }
+.glmap-tot.pick:has(> :only-child) { grid-template-columns: minmax(0, auto); }
+.glmap-tot .gmt-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glmap-tot.pick > .gmt-row { min-width: 44px; }
+.glmap-tot.pick > .gmt-row > span { max-width: min(72px, 100%); }
+/* Cup tabs (Hole · Matches · Scorecard) share the row instead of scrolling a tab out of view with larger text */
+.seg.wrap.hx-seg { overflow-x: hidden; }
+.seg.wrap.hx-seg .seg-btn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* short map: the panel keeps B/C/F (and the target readout); the club tip and origin caption step aside */
+.glmap.gm-tight .gp-club, .glmap.gm-tight .dist-cap { display: none; }
+/* map overlays under the hole header: follow its real bottom edge (set by HoleMapGL), 70px is the floor */
+.glmap-panel, .glmap-tot { top: max(70px, var(--gm-top-b, 70px)); }
+.holenav-suggest.sat { top: max(70px, var(--gm-top-b, 70px)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .glmap-panel { top: 8px; }
+  .glmap-tot { top: max(60px, var(--gm-top-b, 60px)); max-width: 40%; }
+  .glmap-tot.pick { max-width: 40%; }
+  .glmap-dock { right: max(calc(var(--gm-tot-w, 170px) + 16px + var(--sa-r)), calc(50% - 230px)); }
+}
+/* Cup not found / unreachable (was an endless spinner) */
+.cup-missing { margin: 16px; padding: 22px 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink); }
+.cup-missing > b { font-size: 18px; font-weight: 800; }
+.cup-missing > span { font-size: 14px; line-height: 1.4; color: var(--mut); }
+.cup-missing code { font: inherit; font-weight: 800; color: var(--ink); letter-spacing: .04em; }
+.cup-missing-acts { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 8px; }
+.cup-missing-acts .ghostbtn { min-height: 44px; color: var(--ink); }
+/* Cup hub header actions (setup / chat / invite or share): 44px targets, spaced, never crowding the title */
+.cupx > .dash-head .cup-head-btns { gap: 4px; flex: 0 0 auto; }
+.cupx > .dash-head .cup-head-btns > .backbtn { width: 44px; height: 44px; min-width: 44px; align-items: center; justify-content: center; border-radius: 12px; position: relative; }
+.cupx > .dash-head > h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Round leaderboard leader card: the sub-line ("Hcp 18 · Thru 6"), units and the "You" tag read in the card's own
+   text colour (ivory at 60% on the lime card measured 1.17:1; brass-on-lime "You" 1.8:1) */
+.row.lead .mt, .row.lead .val .unit { color: var(--lead-text); }
+.row.lead .nm em { background: transparent; color: var(--lead-text); box-shadow: inset 0 0 0 1.5px var(--lead-text); }
+/* OWNER5-HOLE end */
