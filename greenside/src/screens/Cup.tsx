@@ -31,6 +31,7 @@ import { MatchComplete } from "../components/cup/CupFinal"; // WS-CUPSTATS
 import { PairingRow, SessionPairingLine } from "../components/cup/PairingRow"; // WS-CUPSTATS
 import CupHub from "../components/cup/CupHub";
 import CommishPanel from "../components/CommishPanel"; // [COMMISH]
+import { CupShareSheet, BoardShare } from "../components/cup/CupShare"; // [CLEAN8] one share/invite entry
 import { useCupCommishSync, cupIsCommish, cupCommish, cupCommishUrl, parseCupCommishInvite, claimLegacyCup } from "../lib/commish"; // [COMMISH]
 import { SetupProgress, StartMonitor, FinalizeCup, HolderPicker } from "../components/cup/CupLifecycle";
 import SeatManager, { type SeatInfo, type SeatRotated } from "../components/cup/SeatManager";
@@ -315,7 +316,6 @@ function CupBoard({ code }: { code: string }) {
   // P0-CUP — the app-level "unsaved Cup changes" indicator deep-links to a match: #/cup/<CODE>?match=<id>.
   const [deepMatch] = useState<string | null>(() => { const m = location.hash.match(/[?&]match=([A-Za-z0-9_-]{1,40})/); return m ? m[1] : null; });
   const [matchId, setMatchId] = useState<string | null>(deepMatch);
-  const [copied, setCopied] = useState(false);
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
   // OWNER5-HOLE — before the first state arrives, a closed socket is either an unknown code (the Cup answers 404:
   // stop retrying, say so, offer a way out) or no connection (keep retrying, say so after a few tries).
@@ -368,6 +368,7 @@ function CupBoard({ code }: { code: string }) {
   const [inviteErr, setInviteErr] = useState<string>("");
   const [adminInvite, setAdminInvite] = useState<string>("");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false); // [CLEAN8] non-commissioner share sheet
   const [denied, setDenied] = useState<string>("");
   useEffect(() => {
     if (!invite) { setInviteState("none"); return; }
@@ -591,9 +592,8 @@ function CupBoard({ code }: { code: string }) {
         <div className="cup-head-btns">
           {canSetup && <button className={`backbtn ${view === "setup" ? "on" : ""}`} onClick={() => setView(view === "setup" ? "board" : "setup")} aria-label={isAdmin ? "Setup" : "My team"}><Settings size={18} /></button>}
           <button className="backbtn chatbtn" onClick={() => { setChatOpen(true); setChatUnread(0); }} aria-label="Group chat"><MessageCircle size={18} />{chatUnread > 0 && <span className="chatbadge">{chatUnread > 9 ? "9+" : chatUnread}</span>}</button>
-          {isAdmin
-            ? <button className="backbtn" onClick={() => setInviteOpen(true)} aria-label="Invite golfers"><UserPlus size={18} /></button>
-            : <button className="backbtn" onClick={() => { navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }} aria-label="share">{copied ? <Check size={18} /> : <Share2 size={18} />}</button>}
+          {/* [CLEAN8] one Share entry for every role: commissioners get invite + board sharing; others the board link + code */}
+          <button className="backbtn cup-sharebtn" onClick={() => (isAdmin ? setInviteOpen(true) : setShareOpen(true))} aria-label="Share"><Share2 size={18} /></button>
         </div>
       </header>
 
@@ -645,7 +645,7 @@ function CupBoard({ code }: { code: string }) {
       {isAdmin && <SeatManager open={seatsOpen} onClose={() => { setSeatsOpen(false); setSeatFocus(null); setSeatErr(""); }} state={state} code={code} conn={conn} send={send}
         seats={seats} rotated={rotated} clearRotated={() => setRotated(null)} focusId={seatFocus} seatUrl={(id, c) => cupSeatUrl(code, id, c)} error={seatErr} />}
       {isAdmin && <CupInvite open={inviteOpen} onClose={() => { setInviteOpen(false); setDenied(""); }} state={state} send={send} code={code} token={adminInvite} conn={conn} denied={denied} />}
-      <div className="cup-code-foot">Cup code <b>{code}</b> · share it so everyone sees the same board</div>
+      {!isAdmin && <CupShareSheet open={shareOpen} onClose={() => setShareOpen(false)} code={code} name={state.name} member={!!mePlayer} />}{/* [CLEAN8] code + board link live in the share sheet (was a footer line) */}
 
       {chatOpen && (
         <div className="chatwrap" onClick={() => setChatOpen(false)}>
@@ -1011,9 +1011,9 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
     <>
       {open && !pickerOpen && (
         <div className="modal ag-modal" onClick={onClose} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
-          <div className="sheet ag-sheet ci-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Invite golfers" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet ag-sheet ci-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Invite and share" onClick={(e) => e.stopPropagation()}>
             <div className="ag-head">
-              <h3>Invite golfers</h3>
+              <h3>Invite &amp; share</h3>
               <button className="ag-x" onClick={onClose} aria-label="close"><X size={20} /></button>
             </div>
             <p className="ci-lead">Only golfers you invite can join this Cup.</p>
@@ -1046,6 +1046,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
                   </div>
                 </>
               )}
+            <BoardShare code={code} name={state.name} />{/* [CLEAN8] watch-only board link + Cup code, in the same sheet */}
           </div>
         </div>
       )}

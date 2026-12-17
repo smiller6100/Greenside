@@ -124,7 +124,7 @@ export default function CupHub({ code, state, meId, isAdmin, captainTeam, onOpen
         <CupScoreboard state={state} st={st} current={current} />
         {action}
         {(st.complete || state.finalizedAt) && (state.matches || []).length > 0 && <CupFinalSummary code={code} state={state} st={st} resOf={resOf} meId={meId} />}
-        {sums.length > 0 && (
+        {sums.length > 1 && ( /* [CLEAN8] one session: the strip repeated the Matches session head (and left an empty half column) */
           <nav className="cuph-sessions" aria-label="Sessions">
             {sums.map((s) => <SessionChip key={s.id} s={s} state={state} on={s.id === sessId} onClick={() => { setSelSess(s.id); setTab("matches"); }} />)}
           </nav>
@@ -196,7 +196,7 @@ function SessionHead({ s, state }: { s: SessionSummary; state: any }) {
     <div className="cuph-shead">
       <div className="cuph-shead-l">
         <b>{s.name}</b>
-        <span>{f.label} · {f.rule}</span>
+        <span>{s.name.toLowerCase().includes(f.label.toLowerCase()) ? f.rule : `${f.label} · ${f.rule}`}</span>{/* [CLEAN8] don't repeat a format the session name already says */}
       </div>
       <div className="cuph-shead-r">
         <span><MapPin size={12} aria-hidden="true" /> {s.courseName}{tee ? ` · ${tee} tees` : ""} · {s.holes} holes</span>
@@ -259,7 +259,8 @@ function TeamsPanel({ state, byId, meId, isAdmin, captainTeam, onManageSeat }: a
       </div>
       {commish.length > 0 && <p className="cuph-pool cmx-runby" data-testid="cup-runby"><ShieldCheck size={13} aria-hidden="true" /> Run by {commish.map((c) => c.name + (c.role === "lead" ? " (lead)" : "")).join(", ")}</p>}
       {pool.length > 0 && <p className="cuph-pool"><Users size={13} aria-hidden="true" /> {pool.length} waiting for a team: {pool.map((p: any) => p.name).join(", ")}</p>}
-      {isAdmin && onManageSeat && <p className="cuph-hint">Lost or new phone? Tap <Smartphone size={12} aria-hidden="true" /> next to a golfer, or <button className="linkbtn cuph-seats" onClick={() => onManageSeat(null)}>manage all seats</button>.</p>}
+      {/* [CLEAN8] lost-device help lives in Seats & devices (its lead says what to do); one entry here instead of a hint */}
+      {isAdmin && onManageSeat && <button className="cuph-seats" onClick={() => onManageSeat(null)}><Smartphone size={15} aria-hidden="true" /> Seats &amp; devices<span className="cuph-seats-sub">lost or new phone</span></button>}
     </div>
   );
 }

@@ -53,7 +53,7 @@ export default function CupScoreboard({ state, st, current }: { state: any; st: 
     <section className={`cupsb ${done ? "is-done" : ""}`} aria-label="Cup score">
       {headline && (
         <div className="cupsb-banner" style={st.winner && st.winner !== "tie" ? { borderColor: state.teams[st.winner].color } : undefined}>
-          <Trophy size={16} aria-hidden="true" /><b>{headline}</b><span>{fp(st.banked.A)}–{fp(st.banked.B)}</span>
+          <Trophy size={16} aria-hidden="true" /><b>{headline}</b>{/* [CLEAN8] score shown once, big, directly below */}
         </div>
       )}
       <TeamScoreboard

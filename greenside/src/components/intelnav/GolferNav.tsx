@@ -26,7 +26,7 @@ export function useClubMember(signedIn: boolean): boolean {
   return member;
 }
 
-export function GolferNavItems({ signedIn, roundsCount, onClose, onAdmin }: { signedIn: boolean; roundsCount: number; onClose: () => void; onAdmin: () => void }) {
+export function GolferNavItems({ signedIn, onClose, onAdmin }: { signedIn: boolean; roundsCount?: number /* [CLEAN8] unused; kept so callers stay valid */; onClose: () => void; onAdmin: () => void }) {
   const member = useClubMember(signedIn);
   const go = (hash: string, needsAccount?: boolean) => {
     onClose();
@@ -39,7 +39,7 @@ export function GolferNavItems({ signedIn, roundsCount, onClose, onAdmin }: { si
     return (
       <button key={id} data-nav={id} className={locked ? "locked" : ""} aria-current={id === "everyday" ? "page" : undefined} onClick={() => go(it.hash, it.needsAccount)}>
         <Ic size={18} /> {it.label}
-        {id === "history" && roundsCount ? <span className="dn-n">{roundsCount}</span> : null}
+        {/* [CLEAN8] no History count badge: a round count needs no attention (device rounds to add are flagged in Settings) */}
         {locked && <Lock size={14} className="dn-lock" />}
       </button>
     );

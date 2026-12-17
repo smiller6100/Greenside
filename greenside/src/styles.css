@@ -5294,3 +5294,28 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .inav-unsure li { margin:2px 0; color:var(--ink); }
 .inav-unsure li span { color:var(--mut); }
 /* INTEL8 end */
+/* CLEAN8 — golfer-side redundancy cleanup (Stats tiles, Cup share/seats, league membership, About line) */
+.st-tiles { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 420px) { .st-tiles { grid-template-columns: repeat(3, 1fr); gap: 7px; } .st-tiles .st-tile { padding: 12px 4px; } }
+.st-source { margin-top: 14px; }
+.cuph-seats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-height: 48px; margin: 10px 0 2px; padding: 8px 14px; border-radius: 13px; border: 1px solid var(--cx-hair); background: var(--cx-card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; }
+.cuph-seats svg { color: var(--ink); flex: none; }
+.cuph-seats-sub { font-weight: 500; font-size: 12.5px; color: var(--cx-mut); }
+.cuph-rec { width: 44px; height: 44px; margin: -7px -6px -7px 0; border-color: transparent; position: relative; }
+.cuph-rec::after { content: ""; position: absolute; inset: 7px; border-radius: 9px; border: 1px solid var(--cx-hair); pointer-events: none; }
+.csh-board { margin-top: 4px; }
+.csh-board .ci-lbl { display: flex; align-items: center; gap: 6px; }
+.ci-acts.csh-two { grid-template-columns: repeat(2, 1fr); }
+.csh-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink); }
+.csh-code b { letter-spacing: .1em; }
+.csh-code .linkbtn { min-height: 44px; padding: 0 6px; font-weight: 700; }
+.csh-sheet .ag-x { min-width: 44px; min-height: 44px; }
+.csh-note { margin: 12px 0 0; font-size: 13px; color: var(--mut); line-height: 1.45; }
+.lgx-membership .lgx-h { margin-bottom: 2px; }
+.lgx-membership .lgx-leave { align-self: flex-start; min-height: 44px; margin-top: 0; }
+.lgx-leave-confirm p { margin: 0 0 10px; font-size: 14px; color: var(--ink); line-height: 1.45; }
+.lgx-leave-confirm p.lgx-leave-warn { color: var(--over-text, #9a2b2b); }
+.lgx-leave-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.lgx-leave-acts .lgx-btn { margin-top: 0; }
+.pf-about { padding: 18px 0 16px; }
+/* CLEAN8 end */
