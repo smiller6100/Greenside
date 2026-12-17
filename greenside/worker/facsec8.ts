@@ -122,7 +122,7 @@ export async function staffAudit(storage: DurableObjectStorage, e: { op: string;
 }
 
 export const STAFF_MSG: Record<string, string> = {
-  "staff-reauth": "Your Course Management access to this event needs to be refreshed. Reopen it from Course Management.",
+  "staff-reauth": "Your Course Management access to this event changed or expired. Reopen it from Course Management.",
   "auth-unavailable": "Couldn't confirm your club role right now, so nothing was changed. Try again in a moment.",
   revoked: "Your club access changed. Reopen this event from Course Management.",
   forbidden: "Your club role can view this event but not run it.",

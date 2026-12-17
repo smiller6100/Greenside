@@ -278,6 +278,7 @@ export class CupEvent implements DurableObject {
       const st: any = await this.ctx.storage.get("state");
       if (!st) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
       const owner = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
+      await this.retireLegacy(); // FACSEC8: any Course Management list view retires a club Cup's P7 shared token
       const n = normalize(st); const board = cupBoardSummary(n);
       return Response.json({ ok: true, owner, env: (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", name: n.name, code: n.code,
         adminToken: "", summary: board }); // FACSEC8: the shared credential never leaves
@@ -316,7 +317,7 @@ export class CupEvent implements DurableObject {
     }
     if (url.hostname === "do" && url.pathname.endsWith("/__test_fs8") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
       const b = await request.json<any>().catch(() => ({}));
-      if (b.peek) return Response.json({ ok: true, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], sockets: this.ctx.getWebSockets().map((w) => { try { return w.deserializeAttachment(); } catch { return null; } }) });
+      if (b.peek) return Response.json({ ok: true, retired: !!(await this.ctx.storage.get("fs8Retired")), legacyIs: b.legacy ? String(b.legacy) === String((await this.ctx.storage.get("adminToken")) || "") : undefined, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], sockets: this.ctx.getWebSockets().map((w) => { try { return w.deserializeAttachment(); } catch { return null; } }) });
       await this.ctx.storage.put("__fs8fail", { mode: String(b.mode || "down"), n: Number(b.n) || 0 }); return Response.json({ ok: true });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {

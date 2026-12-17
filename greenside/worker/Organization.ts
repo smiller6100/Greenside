@@ -163,7 +163,10 @@ export class Organization implements DurableObject {
         await runIntent(intent, async (it) => {
           const ns = it.type === "league" ? this.env?.LEAGUE : this.env?.CUP_EVENT;
           if (!ns) return false;
-          const r = await ns.get(ns.idFromName(it.code)).fetch("https://do/__staff-revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acct: intent.acct, gen: intent.gen, facilityId: orgId }) });
+          const call = ns.get(ns.idFromName(it.code)).fetch("https://do/__staff-revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acct: intent.acct, gen: intent.gen, facilityId: orgId }) });
+          const r: any = await Promise.race([call, new Promise((res) => setTimeout(() => res(null), 5000))]); // a hung child is "no ack", retried
+          if (!r) return false;
+          if (r.status === 404) return true; // the event no longer exists: nothing left to clean up there
           const d: any = await r.json().catch(() => null);
           return r.ok && !!d && d.ok === true;
         });
@@ -175,7 +178,10 @@ export class Organization implements DurableObject {
         } else await this.ctx.storage.put(key, intent);
       }
       const left = await this.staffRevIntents();
-      if (left.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...left.map((i) => i.next || Date.now() + 1000))));
+      // Retries stop arming after 30 passes per intent (backoff is already at its 1 h cap long before that); the intent
+      // stays reported as "pending" and any later revoke/setrole run retries it. Admin access is revoked regardless.
+      const live = left.filter((i) => i.tries < 30);
+      if (live.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...live.map((i) => i.next || Date.now() + 1000))));
       return intentStatus(left);
     });
     this._revLock = run.catch(() => {});

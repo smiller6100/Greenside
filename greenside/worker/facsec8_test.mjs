@@ -98,6 +98,7 @@ await doPost("LEAGUE", P7L, "/create", { name: "P7 League", code: P7L, adminSecr
 await doPost("CUP_EVENT", P7C, "/init", { name: "P7 Cup", code: P7C, adminToken: P7TOK, roster: [], owner: { kind: "facility", facilityId: LAKE }, env: "prod", course: CUPCOURSE });
 { const x = await ns("ORG"); const st = x.get(x.idFromName(LAKE));
   for (const [type, code] of [["league", P7L], ["cup", P7C]]) await st.fetch("https://do/event-add", { method: "POST", headers: { "x-actor": OWN.id, "content-type": "application/json" }, body: JSON.stringify({ type, code, name: code }) }); }
+ok((await doPost("LEAGUE", P7L, "/__test_fs8", { peek: true, legacy: P7SEC })).legacyIs === true, "B: (setup) the P7 league still holds the shared secret its staff were given");
 let r = await lAdmin(P7L, P7SEC, { op: "season.save", season: SEASON });
 ok(r.s === 403 && r.error === "staff-reauth" && /Course Management/.test(r.message || ""), "B: a Package 7 shared league secret is refused with 'reopen from Course Management'");
 r = await lState(P7L, P7SEC);
@@ -112,7 +113,15 @@ const metaAfter = await doPost("LEAGUE", P7L, "/__owner", {});
 r = await lAdmin(P7L, P7SEC, { op: "season.save", season: SEASON });
 ok(metaAfter.adminSecret === "" && r.s === 403, "B: the shared secret was retired on first touch (still refused)");
 await console_(LAKE, "cup", P7C, MGR);
-ok((await doPost("CUP_EVENT", P7C, "/__test_fs8", { peek: true })).ok, "B: P7 Cup reopened (legacy token retired)");
+ok((await doPost("CUP_EVENT", P7C, "/__test_fs8", { peek: true, legacy: P7TOK })).legacyIs === false, "B: P7 Cup reopened; its shared token was retired");
+const lk = await doPost("LEAGUE", P7L, "/__test_fs8", { peek: true, legacy: P7SEC });
+ok(lk.retired && lk.legacyIs === false, "B: the P7 league's shared secret was replaced by a never-disclosed value (a rollback to 921e9b8 would not revive copies held by removed staff)");
+// a Course Management list view alone retires every club event's P7 secret (no console open needed)
+const P7L2 = "P7LGB";
+await doPost("LEAGUE", P7L2, "/create", { name: "P7 League 2", code: P7L2, adminSecret: P7SEC + "B", env: "prod", owner: { kind: "facility", facilityId: LAKE } });
+{ const x = await ns("ORG"); await x.get(x.idFromName(LAKE)).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": OWN.id, "content-type": "application/json" }, body: JSON.stringify({ type: "league", code: P7L2, name: P7L2 }) }); }
+await get(`/api/org/${LAKE}/competitions`, PRO);
+ok((await doPost("LEAGUE", P7L2, "/__test_fs8", { peek: true, legacy: P7SEC + "B" })).legacyIs === false, "B: a Course Management list view (even by pro-shop) retires the P7 secret of every listed club event");
 
 // ---------------------------------------------------------------- C. fail closed (Org DO unavailable)
 const SID1 = (await lState(L1.code, gA.adminSecret)).seasons[0].id;
@@ -210,11 +219,14 @@ const MGR6 = await member(LAKE, OWN, "manager");
 const g6 = await console_(LAKE, "cup", C2.code, MGR6);
 const s6 = await sock(C2.code);
 ok(await rename(s6, C2.code, g6.adminToken, "Junior Cup A"), "G: manager's socket organizes the Cup");
+const s6h = await sock(C2.code); s6h.send({ type: "staffHello", token: g6.adminToken }); await sleep(120); // a screen that only opened the Cup
+ok((await peek("cup", C2.code)).sockets.filter((a) => a && a.staff === MGR6.id).length === 2, "G: a socket that only said hello is bound to the staff account too");
 const queued = { type: "meta", token: g6.adminToken, name: "Queued while offline", reqId: "q1" };
 const rv6 = await J(await post(`/api/org/${LAKE}/revoke`, OWN, { accountId: MGR6.id }));
 ok(rv6.revocation?.cleanup === "complete" && rv6.revocation.pending.length === 0, "G: with every event reachable the status is 'complete'");
 await sleep(150);
 ok(s6.closed() === 4403 && s6.msgs.some((m) => m.type === "denied" && m.reason === "revoked"), "G: the revoked staff socket was told and closed (4403)");
+ok(s6h.closed() === 4403, "G: ...and so was the idle (hello-only) organizer screen");
 const s6b = await sock(C2.code); s6b.send(queued); await sleep(150);
 ok((await cupState(C2.code)).name === "Junior Cup A" && s6b.msgs.some((m) => m.type === "denied" && m.reason === "staff-reauth"), "G: a queued admin op replayed on reconnect is refused, nothing written");
 s6b.close();

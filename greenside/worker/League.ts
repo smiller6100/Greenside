@@ -229,6 +229,7 @@ export class League implements DurableObject {
     // /owner: the owner marker, env and a short status summary for Course Management, plus the admin credential the
     // Worker hands to AUTHORIZED facility staff. /owner-rotate: replace that credential (staff revoked/demoted).
     if (path.endsWith("/__owner") && request.method === "POST") {
+      await this.retireLegacy(meta); // FACSEC8: any Course Management list view retires a club league's P7 shared secret
       const members = (await this.members()).filter((m) => !m.removedAt);
       const seasons = await this.seasons(); const evs = await this.events();
       const today = new Date().toISOString().slice(0, 10);
@@ -262,7 +263,7 @@ export class League implements DurableObject {
     }
     if (path.endsWith("/__test_fs8") && request.method === "POST" && this.env?.TEST_MODE === "1") {
       const b = await request.json<any>().catch(() => ({}));
-      if (b.peek) return J({ ok: true, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], leagueAudit: (await this.ctx.storage.get<any[]>("audit")) || [] });
+      if (b.peek) return J({ ok: true, retired: !!meta.fs8Retired, legacyIs: b.legacy ? eq(String(b.legacy), meta.adminSecret || "") : undefined, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], leagueAudit: (await this.ctx.storage.get<any[]>("audit")) || [] });
       await this.ctx.storage.put("__fs8fail", { mode: String(b.mode || "down"), n: Number(b.n) || 0 }); return J({ ok: true });
     }
     if (path.endsWith("/__owner-rotate") && request.method === "POST") {

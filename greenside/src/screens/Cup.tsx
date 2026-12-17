@@ -421,6 +421,9 @@ function CupBoard({ code }: { code: string }) {
         setConn("online");
         // Reclaim my identity token on (re)connect if I'm a known player but don't hold one yet.
         reclaim(ws);
+        // FACSEC8 — a club Cup organizer's socket is bound to their verified staff account at once (so a revocation closes it
+        // and the screen drops organizer controls even before they act); a stale credential is told to reopen.
+        if (token.current && (token.current.startsWith("fsg_") || stateRef.current?.clubRun)) { try { ws.send(JSON.stringify({ type: "staffHello", token: token.current })); } catch { /* */ } }
         // A1 — replay this device's durably queued score/stat ops (in order) once it can prove who it is.
         setTimeout(() => opsRef.current?.replay(), 0);
       };
@@ -618,7 +621,7 @@ function CupBoard({ code }: { code: string }) {
           </div>
         </div>
       )}
-      {staffNote && <div className="cup-saveerr" role="alert">{staffNote} <button className="linkbtn" onClick={() => { setStaffNote(""); location.hash = "#/org"; }}>Course Management</button><button className="linkbtn" onClick={() => setStaffNote("")} aria-label="Dismiss">Dismiss</button></div>}{/* FACSEC8 */}
+      {staffNote && <div className="cup-saveerr" role="alert">{staffNote}<div style={{ display: "flex", gap: 18, justifyContent: "center", marginTop: 6 }}><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => { setStaffNote(""); location.hash = "#/org"; }}>Open Course Management</button><button className="linkbtn" style={{ minHeight: 44 }} onClick={() => setStaffNote("")} aria-label="Dismiss">Dismiss</button></div></div>}{/* FACSEC8 */}
       {idDenied && !isAdmin && <div className="cup-saveerr" role="alert">This device isn't linked to your seat yet. {myId.startsWith("acct_") ? "Sign in to your GS2 account on this device." : "Ask the commissioner for a recovery link."}</div>}
 
       {!mePlayer && !isAdmin && inviteState === "invalid" && (
