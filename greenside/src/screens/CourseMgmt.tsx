@@ -599,11 +599,11 @@ export default function CourseMgmt() {
       </div>
       <Bottlenecks />
       <div className="cm-filters">
-        {courses.length > 1 && <div className="fl"><label>Course</label><select value={effCourseKey} onChange={(e) => { setSelCourse(e.target.value); setSel(null); setFocus(null); }}>{courses.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></div>}
-        <div className="fl"><label>Event</label><select value={fEvent} onChange={(e) => setFEvent(e.target.value)}><option value="all">All events</option>{board.events.map((e) => <option key={e.code} value={e.code}>{e.name}</option>)}</select></div>
-        <div className="fl"><label>Group</label><select value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
-        <div className="fl"><label>Location sharing</label><select value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
-        <div className="fl"><label>Markers</label><select value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
+        {courses.length > 1 && <div className="fl"><label>Course</label><select aria-label="Course" value={effCourseKey} onChange={(e) => { setSelCourse(e.target.value); setSel(null); setFocus(null); }}>{courses.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></div>}
+        <div className="fl"><label>Event</label><select aria-label="Event" value={fEvent} onChange={(e) => setFEvent(e.target.value)}><option value="all">All events</option>{board.events.map((e) => <option key={e.code} value={e.code}>{e.name}</option>)}</select></div>
+        <div className="fl"><label>Group</label><select aria-label="Group" value={fGroup} onChange={(e) => setFGroup(e.target.value)}><option value="all">All groups</option>{[...new Set(board.groups.map((g) => g.groupId))].map((g) => <option key={g} value={g}>{g === "—" ? "Ungrouped" : `Group ${g}`}</option>)}</select></div>
+        <div className="fl"><label>Location sharing</label><select aria-label="Location sharing" value={fShare} onChange={(e) => setFShare(e.target.value)}><option value="all">All</option><option value="sharing">Sharing GPS</option><option value="off">Not sharing</option></select></div>
+        <div className="fl"><label>Markers</label><select aria-label="Markers" value={markerMode} onChange={(e) => setMarkerMode(e.target.value as any)}><option value="group">By group</option><option value="individual">Individual golfers</option></select></div>
         <div className="cm-share"><MapPin size={13} /> <b>{sharingGroups}</b>&nbsp;of&nbsp;{board.groups.length} groups sharing GPS</div>
       </div>
 
@@ -706,7 +706,7 @@ export default function CourseMgmt() {
               <div className="cm-roster" key={id}><span className="av">{id === acct.id ? "You"[0] : (id[0] || "?").toUpperCase()}</span>
                 <div style={{ flex: 1 }}><div className="nm">{id === acct.id ? "You" : id.slice(0, 10) + "…"}</div><div className="sub">{roleLabel[r]}</div></div>
                 {canStaff && id !== acct.id && r !== "owner" && (<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <select className="cm-input" style={{ width: "auto", padding: "6px 8px" }} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
+                  <select className="cm-input" aria-label={`Role for ${id === acct.id ? "you" : id.slice(0, 10)}`} /* STATS-CI a11y */ style={{ width: "auto", padding: "6px 8px" }} value={r} onChange={(e) => doRole(id, e.target.value as OrgRole)}>{(role === "owner" ? (["owner", ...ROLES] as OrgRole[]) : ROLES).map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select>
                   <button className="cm-btn ghost sm" onClick={() => doRevoke(id)}>Remove</button>
                   {role === "owner" && <button className="cm-btn ghost sm" onClick={() => doTransferStart(id)}>Make owner…</button>}
                 </div>)}
@@ -717,7 +717,7 @@ export default function CourseMgmt() {
           <div className="cm-panel"><h3>Invite a staff member</h3>
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "flex-end" }}>
               <div style={{ flex: 1, minWidth: 150 }}><label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 6 }}>Role</label>
-                <select className="cm-input" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
+                <select className="cm-input" aria-label="Role" /* STATS-CI a11y */ value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>{ROLES.map((x) => <option key={x} value={x}>{roleLabel[x]}</option>)}</select></div>
               <button className="cm-btn primary" onClick={doInvite}>Create invite link</button></div>
             {inviteOut && <div style={{ marginTop: 10 }}><p className="cm-help" style={{ marginTop: 0 }}>Share this one-time invite (expires in 7 days).</p>
               <code style={{ wordBreak: "break-all", fontSize: 12 }}>{inviteOut}</code>
@@ -834,9 +834,9 @@ export default function CourseMgmt() {
 
         <div className="cm-main">
           <div className="cm-top">
-            <button className="cm-hamb" onClick={() => setDrawer(true)}><Menu size={22} /></button>
+            <button className="cm-hamb" onClick={() => setDrawer(true)} aria-label="Open course management menu" /* STATS-CI a11y */><Menu size={22} aria-hidden="true" /></button>
             <div><h1>{t}</h1><div className="sub">{sub}</div></div>
-            <div className="right">{myOrgs.length > 1 && <select className="cm-input" style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
+            <div className="right">{myOrgs.length > 1 && <select className="cm-input" aria-label="Club" /* STATS-CI a11y */ style={{ width: "auto", padding: "7px 9px" }} value={orgId} onChange={(e) => openOrg(e.target.value)}>{myOrgs.map((o) => <option key={o.orgId} value={o.orgId}>{o.name || o.orgId}</option>)}</select>}
               <button className="cm-btn ghost sm" onClick={goGolf} style={{ whiteSpace: "nowrap" }}><ChevronLeft size={14} /> GS2 Golf</button></div>
           </div>
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}

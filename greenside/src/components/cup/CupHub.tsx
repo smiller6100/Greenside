@@ -13,7 +13,7 @@ import Celebration, { alreadyCelebrated } from "./Celebration";
 import { CupFinalSummary } from "./CupFinal"; // WS-CUPSTATS
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
 import { cupStanding, sessionSummaries, currentSessionId, nextAction, setupSteps, matchResultFor, rosterIndex, namesOf, courseForSession, type SessionSummary } from "../../lib/cupState";
-import { holeStats, addTally, emptyTally, type StatTally } from "../../lib/golfStats";
+import { holeStats, addTally, emptyTally, missSideLine, type StatTally } from "../../lib/golfStats";
 import type { MatchResult } from "../../lib/cup";
 
 type Props = {
@@ -277,8 +277,10 @@ function YouPanel({ state, meId, me, resOf, byId, onCard }: any) {
       <div className="cuph-you">
         <div><b>{W}–{L}–{H}</b><span>Won–Lost–Halved</span></div>
         <div><b>{fp(pts)}</b><span>Points for {me.team ? state.teams[me.team].name : "your team"}</span></div>
-        {hasStats && <div><b>{agg.puttsN ? agg.putts : "—"}</b><span><Target size={11} aria-hidden="true" /> Putts{agg.fwAtt ? ` · FW ${Math.round((agg.fwHit / agg.fwAtt) * 100)}%` : ""}</span></div>}
+        {hasStats && <div><b>{agg.puttsN ? agg.putts : "—"}</b><span><Target size={11} aria-hidden="true" /> Putts</span></div>}
       </div>
+      {/* STATS-CI — fairway miss direction for the golfer's own-ball (singles / four-ball) Cup holes */}
+      {agg.fwAtt > 0 && <p className="cuph-fw" data-testid="cup-fw-line"><b>Fairways {agg.fwHit} of {agg.fwAtt} ({Math.round((agg.fwHit / agg.fwAtt) * 100)}%)</b>{missSideLine(agg) ? <> · {missSideLine(agg)}</> : " · no misses"}<span> · own ball, par 4s &amp; 5s</span></p>}
       {mineMs.length ? <div className="cuph-matches">{mineMs.map((mt: any) => <CupMatchCard key={mt.id} state={state} mt={mt} r={resOf.get(mt.id)} byId={byId} mine onClick={() => onCard(mt.id)} />)}</div>
         : <p className="cuph-empty">No matches for you yet.</p>}
     </div>

@@ -5,7 +5,7 @@ import { useHandicap } from "../lib/handicap";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 import { personalBests } from "../lib/highlights";
 import { getAccount } from "../lib/account";
-import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, pct, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
+import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, fairwaySummary, SMALL_SAMPLE, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
   type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally } from "../lib/personalStats";
 
 // Your performance across every round saved on this device — no account needed. Aggregates the
@@ -364,42 +364,54 @@ function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter;
   );
 }
 
-const SMALL_SAMPLE = 20;
+// STATS-CI — Off the tee, refined. One denominator (scored par 4/5 holes with a valid fairway result) for every
+// percentage; spatial Left · Hit · Right layout; a "most common miss" only from MISS_SIDE_MIN misses with a recorded
+// side (its own stated denominator); everything left out (not recorded, invalid entries, par 3s) is named.
 function FairwaySection({ fw, rounds }: { fw: FairwayTally; rounds: number }) {
-  const rows: { k: "hit" | "left" | "right" | "miss"; label: string; n: number }[] = [
-    { k: "hit", label: "Hit", n: fw.hit },
-    { k: "left", label: "Missed left", n: fw.left },
-    { k: "right", label: "Missed right", n: fw.right },
-    { k: "miss", label: "Missed, side unknown", n: fw.miss },
-  ];
-  const known = fw.left + fw.right;
-  const tendency = known >= 3 && fw.left !== fw.right && Math.max(fw.left, fw.right) >= 1.5 * Math.min(fw.left, fw.right)
-    ? `Misses lean ${fw.left > fw.right ? "left" : "right"} — ${Math.max(fw.left, fw.right)} of ${known} misses with a recorded side.` : null;
-  const hitPct = pct(fw.hit, fw.opps);
+  const s = fairwaySummary(fw);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const t = s.tendency;
+  const tendency = t.kind === "side" ? <><b>Most common miss: {t.side}</b> — {t.n} of {plural(t.of, "miss")} with a recorded side ({t.pct}%){t.unknown ? <>; {t.unknown} more without a side</> : null}.</>
+    : t.kind === "even" ? <><b>No single miss side</b> — {t.each} left and {t.each} right.</>
+    : t.kind === "need" ? <>Most common miss appears once {t.need} misses have a side recorded ({t.have} so far).</>
+    : null;
+  const notCounted = [
+    s.excluded.unrecorded ? `${s.excluded.unrecorded} not recorded (not counted)` : "",
+    s.excluded.invalid ? `${plural(s.excluded.invalid, "invalid entry").replace("entrys", "entries")} left out` : "",
+    "par 3s excluded",
+  ].filter(Boolean);
+  const lhr = s.rows.filter((r) => r.k !== "miss"), unk = s.rows.find((r) => r.k === "miss")!;
   return (
     <section className="st-section st-fw" aria-labelledby="st-fw-h">
       <h3 className="st-h" id="st-fw-h">Off the tee <span className="st-h-sub">fairways · par 4s &amp; 5s</span></h3>
       {fw.opps === 0 ? (
-        <p className="st-fw-none">No fairway results recorded{fw.unrecorded ? ` — ${fw.unrecorded} par 4/5 hole${fw.unrecorded === 1 ? "" : "s"} scored without one (not counted)` : ""}. Mark hit, left or right on each par 4 and 5 to build this.</p>
+        <p className="st-fw-none">No fairway results recorded{fw.unrecorded ? ` — ${fw.unrecorded} par 4/5 hole${fw.unrecorded === 1 ? "" : "s"} scored without one (not counted)` : ""}{fw.invalid ? ` · ${fw.invalid} invalid entr${fw.invalid === 1 ? "y" : "ies"} left out` : ""}. Mark hit, left or right on each par 4 and 5 to build this.</p>
       ) : (
         <>
-          <div className="st-fw-head"><b>{hitPct}%</b><span>fairways hit <em>{fw.hit} of {fw.opps}</em></span></div>
-          <div className="st-fw-strip" role="img" aria-label={rows.filter((r) => r.n).map((r) => `${r.label} ${pct(r.n, fw.opps)}%`).join(", ")}>
-            {rows.map((r) => r.n ? <span key={r.k} className={`fw-${r.k}`} style={{ width: `${(r.n / fw.opps) * 100}%` }} /> : null)}
+          <div className="st-fw-head"><b>{s.hitPct}%</b><span>fairways hit <em>{fw.hit} of {fw.opps}</em></span></div>
+          <div className="st-fw-strip" role="img" aria-label={s.rows.filter((r) => r.n).map((r) => `${r.label} ${r.pct}%`).join(", ")}>
+            {s.rows.map((r) => r.n ? <span key={r.k} className={`fw-${r.k}`} style={{ width: `${(r.n / fw.opps) * 100}%` }} /> : null)}
           </div>
-          <div className="st-fw-rows">
-            {rows.map((r) => (
+          <div className="st-fw-rows st-fw-lhr">
+            {lhr.map((r) => (
               <div className={`st-fw-row fwr-${r.k}`} key={r.k}>
                 <span className={`st-fw-sw fw-${r.k}`} aria-hidden="true" />
                 <span className="st-fw-l">{r.label}</span>
-                <span className="st-fw-v"><b className="st-fw-c">{r.n}</b><span className="st-fw-p">{pct(r.n, fw.opps)}%</span></span>
+                <span className="st-fw-v"><b className="st-fw-c">{r.n}</b><span className="st-fw-p">{r.pct}%</span></span>
               </div>
             ))}
           </div>
-          {tendency && <p className="st-fw-tend">{tendency}</p>}
-          <p className="st-fw-n">n={fw.opps} par 4/5 hole{fw.opps === 1 ? "" : "s"} with a fairway result · {rounds} round{rounds === 1 ? "" : "s"}
-            {fw.unrecorded ? ` · ${fw.unrecorded} not recorded (not counted)` : ""} · par 3s excluded</p>
-          {fw.opps < SMALL_SAMPLE && <p className="st-fw-small">Small sample — these percentages steady after about {SMALL_SAMPLE} holes.</p>}
+          <div className={`st-fw-row fwr-miss st-fw-unk${unk.n ? "" : " is-zero"}`}>
+            <span className="st-fw-sw fw-miss" aria-hidden="true" />
+            <span className="st-fw-l">{unk.label}</span>
+            <span className="st-fw-v"><b className="st-fw-c">{unk.n}</b><span className="st-fw-p">{unk.pct}%</span></span>
+          </div>
+          {tendency && <p className={`st-fw-tend${t.kind === "need" ? " is-need" : ""}`}>{tendency}</p>}
+          <p className="st-fw-n">
+            <span className="st-fw-n1">n={fw.opps} par 4/5 hole{fw.opps === 1 ? "" : "s"} with a fairway result · {plural(rounds, "round")} · every percentage above is a share of these {fw.opps}</span>
+            <span className="st-fw-n2">{notCounted.join(" · ")}</span>
+          </p>
+          {s.small && <p className="st-fw-small">Small sample — these percentages steady after about {SMALL_SAMPLE} holes.</p>}
         </>
       )}
     </section>

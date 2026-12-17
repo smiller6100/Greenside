@@ -19,8 +19,24 @@
 #   wrapped below), but new lines should use `bundle`.
 # Self-test of this runner (sandboxed copy, deliberate failures): worker/runner_selftest.mjs.
 # Env: RUN_TIMEOUT=<seconds> per-suite wall-clock limit (default 900; needs coreutils `timeout`).
+#      RUNNER_LOG=<path> (STATS-CI) also writes the complete run to <path>: a header with the exact commit SHA (and
+#      whether the tree had uncommitted changes), node version and start time, every per-suite line with its counts,
+#      the TOTAL/RESULT lines and the runner's exit code. The runner's own exit status is unchanged.
 set -u -o pipefail
 cd "$(dirname "$0")"
+# ---- STATS-CI: exact run log (re-exec through tee; the child sees RUNNER_LOG empty, so nested sandbox runs never append) ----
+if [ -n "${RUNNER_LOG:-}" ]; then
+  _log="$RUNNER_LOG"; mkdir -p "$(dirname "$_log")" 2>/dev/null
+  _sha=$(git rev-parse HEAD 2>/dev/null || echo "unknown"); _dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
+  { echo "# run_all_tests.sh log"
+    echo "# commit: ${GITHUB_SHA:-$_sha}$([ "${_dirty:-0}" != "0" ] && echo " (+${_dirty} uncommitted tracked changes)")"
+    echo "# branch: ${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
+    echo "# node: $(node -v 2>/dev/null) · RUN_TIMEOUT=${RUN_TIMEOUT:-900}s · started $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "# host: ${GITHUB_ACTIONS:+GitHub Actions run ${GITHUB_RUN_ID:-?} attempt ${GITHUB_RUN_ATTEMPT:-?}}${GITHUB_ACTIONS:-local}"; echo; } >"$_log"
+  RUNNER_LOG= bash "$0" "$@" 2>&1 | tee -a "$_log"; _rc=${PIPESTATUS[0]}
+  echo "# runner exit code: $_rc · finished $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$_log"
+  exit "$_rc"
+fi
 exec 3>&2   # RUNNER: original stderr, so fail-fast messages show even when a legacy line redirects to /dev/null
 F() { grep -v -E 'workerd@|io-context|jsg/util|sentry|async-io|DNS lookup|overpass|openstreetmap|arcgis|ExperimentalWarning|--import|Serialized' ; }
 
@@ -114,6 +130,7 @@ bundle worker/_cupstats_entry.ts    cupstats_bundle.mjs   # WS-CUPSTATS
 bundle src/lib/tourFormats.ts       tourformats_bundle.mjs
 bundle src/lib/roundDelta.ts        rounddelta_bundle.mjs   # WS-DELTA
 bundle worker/roundStore.ts         roundstore_bundle.mjs   # STORE
+bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -244,6 +261,7 @@ run "STORE real DO restarts + old-format round trip" "node" worker/store_round_t
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

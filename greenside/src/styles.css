@@ -4896,3 +4896,38 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .cupops-row em.cupops-upg { color: var(--ink); font-weight: 700; }
 .cupl-corr .cup-opsbar { margin: 8px 0; }
 /* CUP3 end */
+/* STATS-CI — Off the tee, refined: spatial Left · Hit · Right cards, a slim "side unknown" row, a stated
+   denominator and a "most common miss" line with its threshold. Text uses appearance tokens only. */
+.st-fw-head { flex-wrap: wrap; row-gap: 2px; }
+.st-fw-lhr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.st-fw-lhr .st-fw-row { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 2px; padding: 13px 6px 10px; text-align: center; min-height: 84px; }
+.st-fw-lhr .st-fw-sw { position: absolute; top: 0; left: 0; right: 0; width: auto; height: 4px; border-radius: 0; box-shadow: none; }
+.st-fw-lhr .st-fw-l { order: 1; font-size: 12px; font-weight: 700; color: var(--mut); line-height: 1.2; }
+.st-fw-lhr .st-fw-v { order: 2; align-items: center; margin-top: 2px; }
+.st-fw-lhr .st-fw-c { font-family: var(--font-display); font-size: 24px; line-height: 1.05; }
+.st-fw-lhr .st-fw-p { text-align: center; font-size: 12.5px; }
+.st-fw-lhr .fwr-hit { border-color: color-mix(in srgb, var(--under) 55%, var(--line)); background: color-mix(in srgb, var(--under) 9%, var(--card)); }
+.st-fw-unk { margin-top: 8px; grid-template-columns: 12px minmax(0, 1fr) auto; }
+.st-fw-unk .st-fw-v { flex-direction: row; align-items: baseline; gap: 8px; }
+.st-fw-unk.is-zero .st-fw-l, .st-fw-unk.is-zero .st-fw-c { color: var(--mut); }
+.st-fw-tend { line-height: 1.45; font-weight: 500; padding: 9px 11px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.st-fw-tend b { font-weight: 800; }
+.st-fw-tend.is-need { color: var(--mut); font-size: 12.5px; }
+.st-fw-n { display: flex; flex-direction: column; gap: 2px; }
+.st-fw-n2 { opacity: .95; }
+@media (max-width: 360px) { .st-fw-lhr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .st-fw-lhr .st-fw-l { font-size: 11.5px; } .st-fw-lhr .st-fw-c { font-size: 21px; } }
+.cuph-fw { margin: 8px 2px 0; font-size: 13px; line-height: 1.45; }
+.cuph-fw b { font-weight: 800; }
+.cuph-fw span { color: var(--cx-mut); }
+.mcomp-fw { margin: 6px 0 0; font-size: 12.5px; text-align: center; color: var(--mut); font-variant-numeric: tabular-nums; }
+/* STATS-CI a11y (Package 7 coverage): text contrast on screens newly audited in all three appearances */
+.st-fw-lhr .fwr-hit .st-fw-l, .st-fw-lhr .fwr-hit .st-fw-p { color: var(--ink); }
+.rd-brow.me { background: color-mix(in srgb, var(--under) 12%, var(--card)); }
+.rd-brow.me .rd-name, .rd-brow.me .rd-score em { color: var(--ink); }
+.rd-score em { color: var(--mut); }
+.holemap-empty { color: var(--mut); opacity: 1; }
+.hm-maplink { color: var(--ink); }
+.cm-empty .s { color: var(--mut); }
+.cm-tag.role { color: var(--ink); }
+/* STATS-CI end */

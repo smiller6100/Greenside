@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Trophy, Medal, ChevronRight, History as HistoryIcon, X, ClipboardList } from "lucide-react";
 import { sessionSummaries, rosterIndex, namesOf, courseForSession, isTeamBall, type CupStanding } from "../../lib/cupState";
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
-import { holeStats, pctLabel } from "../../lib/golfStats";
+import { holeStats, pctLabel, missSideLine } from "../../lib/golfStats";
 import { loadCupRecords, refreshCupRecords, cupHistoryEnabled } from "../../lib/cupHistory";
 import type { MatchResult } from "../../lib/cup";
 import { markColor } from "../competition";
@@ -125,6 +125,7 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
             <div><b>{pctLabel(t.fwHit, t.fwAtt)}</b><span>Fairways</span></div>
           </div>
         )}
+        {own && t && missSideLine(t) && <p className="mcomp-fw" data-testid="mcomp-fw-line">{missSideLine(t)}</p>/* STATS-CI */}
         {inHist && <p className="mcomp-note">{own ? "Your own-ball holes go into your personal Stats and History. Match play isn't used for your handicap." : "Team ball — this match is in your History as participation; no individual stats."}</p>}
         <div className="mcomp-acts">
           <button className="primary mcomp-primary" onClick={() => { close(); onBack(); }}><Trophy size={16} aria-hidden="true" /> Back to the Cup</button>

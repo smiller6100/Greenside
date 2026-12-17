@@ -1010,7 +1010,9 @@ for (const [kind, format] of [["everyday"], ["cup", "singles"]]) {
   ok((await pg.locator(".shots-sheet").count()) === 0 && (await act()) === "map tools", `${L}: closing shot tracking returns focus to the gear button ("${await act()}")`);
   if (kind === "cup") {
     await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150); await pg.locator(".hx-ms-tap").click(); await pg.waitForTimeout(150);
-    ok(/match details/.test(await act()), `${L}: the match-details disclosure keeps focus on its toggle`);
+    // STATS-CI: the toggle's name is now its visible text + a visually hidden "Show/Hide match details" (axe
+    // label-content-name-mismatch), so read the focused element's accessible text rather than its aria-label.
+    ok(/match details/.test(await pg.evaluate(() => (document.activeElement && document.activeElement.textContent) || "")), `${L}: the match-details disclosure keeps focus on its toggle`);
   }
   ok(errs.length === 0, `${L}: no page errors (${errs.join("|")})`);
   await ctx.close();

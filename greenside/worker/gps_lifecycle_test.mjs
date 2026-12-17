@@ -3,7 +3,7 @@
 // first fix, out-of-order, future-dated, missing timestamp (never fresh), teleport rejection + staleness
 // recovery, and weak/invalid coords. (The watch-generation guard and watch start/stop are React-stateful and
 // are covered by the running-app harness + code review; this test pins the deterministic decision logic.)
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { unlinkSync } from "node:fs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const cwd = process.cwd();

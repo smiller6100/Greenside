@@ -11,8 +11,11 @@
 //   node a2f_a11y.mjs
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { chromium } = require("/opt/npm-tools/node_modules/playwright/index.js");
-const { WebSocketServer } = require("/opt/npm-tools/node_modules/ws/index.js");
+// STATS-CI: playwright (pinned devDependency) and ws resolve from greenside/node_modules on CI; the sandbox's
+// /opt/npm-tools copies are the fallback.
+const reqOr = (pkg, legacy) => { try { return require(pkg); } catch { return require(legacy); } };
+const { chromium } = reqOr("playwright", "/opt/npm-tools/node_modules/playwright/index.js");
+const { WebSocketServer } = reqOr("ws", "/opt/npm-tools/node_modules/ws/index.js");
 const axePath = (() => { try { return require.resolve("axe-core/axe.min.js"); } catch { return "/tmp/qrtools/node_modules/axe-core/axe.min.js"; } })();
 const axeSource = require("fs").readFileSync(axePath, "utf8");
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
@@ -62,7 +65,7 @@ const browser = await chromium.launch();
 const MATERIAL = new Set(["serious", "critical"]);
 const allMaterial = [];
 const NOMAP = (ctx) => ctx.route(/\/api\/(holemap|weather|geocode)/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"available":false,"ok":false}' }));
-async function audit(name, hash, { w = 390, h = 844, wait = 1200, before, init = {}, acct = null, appearance = "signature" } = {}) {
+async function audit(name, hash, { w = 390, h = 844, wait = 1200, before, init = {}, acct = null, appearance = "signature", expect = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
   await NOMAP(ctx);
@@ -72,6 +75,8 @@ async function audit(name, hash, { w = 390, h = 844, wait = 1200, before, init =
   try {
     await page.goto(ORIGIN + hash, { waitUntil: "load" }); await page.waitForTimeout(wait);
     if (before) await before(page);
+    // STATS-CI: a scripted screen must actually be reached, or the audit would silently scan the wrong page.
+    if (expect) { const n = await page.locator(expect.sel, expect.text ? { hasText: expect.text } : {}).count(); ok(n > 0, `reached ${name} (${expect.sel}${expect.text ? " ~ " + expect.text : ""})`); }
     if (process.env.A11Y_SHOTS) await page.screenshot({ path: `${process.env.A11Y_SHOTS}/${name.replace(/[^a-z0-9]+/gi, "_")}.png`, fullPage: true }).catch(() => {});
     await page.addScriptTag({ content: axeSource });
     const results = await page.evaluate(async () => await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }));
@@ -160,12 +165,30 @@ const KEY = [
   ["history", "#/history", { init: histInit }],
   ["settings (profile)", "#/profile", { wait: 1400 }],
 ];
+// STATS-CI — Package 7 coverage: Stats (filtered + no-match), Cup (You tab, match view), Leagues (list + league),
+// Tournament (list + organizer hub), Course Management (overview, outings, reports, staff) and History (round
+// review), each in all three appearances (the WS-H screens above stay as they were).
+const clickText = (sel, text, ms = 500) => async (page) => { await page.locator(sel, { hasText: text }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(ms); };
+const cmSection = (label) => async (page) => { await page.locator(".cm-side .cm-nav button", { hasText: label }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); };
+KEY.push(
+  ["stats (filtered: tournament)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-fw-tend", text: "Most common miss appears" } }],
+  ["stats (no-match state)", "#/stats", { init: histInit, wait: 1400, before: async (page) => { await page.getByLabel("Format").selectOption("tournament").catch(() => {}); await page.getByLabel("Course").selectOption("Blackwolf Run").catch(() => {}); await page.waitForTimeout(300); }, expect: { sel: ".st-nomatch" } }],
+  ["Cup hub (You tab)", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: clickText(".cuph-tabs button", "You"), expect: { sel: ".cuph-you" } }],
+  ["Cup match view", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, before: async (page) => { await page.locator("[data-testid^='cupmatch-']").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(900); }, expect: { sel: "[role='tab']", text: "Scorecard" } }],
+  ["leagues (list)", "#/leagues", { init: leagueInit, wait: 1500 }],
+  ["tournaments (list)", "#/tournaments", { wait: 1500 }],
+  ["course management (overview)", "#/org", { wait: 1800, expect: { sel: ".cm-top h1", text: "Overview" } }],
+  ["course management (outings) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Outings"), expect: { sel: ".cm-top h1", text: "Outings" } }],
+  ["course management (reports) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Reports"), expect: { sel: ".cm-top h1", text: "Reports" } }],
+  ["course management (staff) 1280", "#/org", { w: 1280, h: 900, wait: 1800, before: cmSection("Staff"), expect: { sel: ".cm-top h1", text: "Staff" } }],
+  ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],
+);
 console.log("\n== WS-H key screens × appearances ==");
 for (const appearance of ["signature", "daylight", "battery"]) {
   for (const [nm, hash, o] of KEY) await audit(`${nm} [${appearance}]`, hash, { ...o, acct: SAMA, appearance });
 }
 // desktop spot checks
-for (const [nm, hash, o] of KEY.filter(([n]) => ["stats", "history", "Cup hub"].includes(n))) await audit(`${nm} [signature 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900 });
+for (const [nm, hash, o] of KEY.filter(([n]) => ["stats", "history", "Cup hub", "leagues (list)", "tournament hub", "course management (overview)"].includes(n))) await audit(`${nm} [signature 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900 });
 
 // ==== Section 3 — focus restoration after dialogs/editors =============================================
 console.log("\n== WS-H focus restoration ==");

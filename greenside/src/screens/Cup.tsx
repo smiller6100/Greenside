@@ -1375,7 +1375,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
         <span className="mv-name">{color && <span className="hx-ms-sw" style={{ background: color }} />}{label}</span>
         <div className="mv-step">
           <button disabled={!canEdit} onClick={() => { const m = v != null && !teamBall ? strokesBlock(v - 1, statCell(slot, h).putts ?? null, false) : null; if (m) { setSaveErr(m); return; } adjust(slot, -1); }} aria-label={`${label} score down`}><Minus size={17} /></button>
-          <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => openEditor(slot, h, "hole")} aria-label={`${label} — open score editor`}>{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}</button>
+          <button className={`mv-num ${v == null ? "empty" : ""}`} disabled={!canEdit} onClick={() => openEditor(slot, h, "hole")} >{v == null ? "–" : v}{v == null && canEdit && <em>tap</em>}<span className="sr-only">{` ${label} — open score editor`}</span>{/* STATS-CI a11y: visible text is part of the name */}</button>
           <button disabled={!canEdit} onClick={() => adjust(slot, 1)} aria-label={`${label} score up`}><Plus size={17} /></button>
         </div>
       </div>

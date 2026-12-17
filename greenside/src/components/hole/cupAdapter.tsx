@@ -102,7 +102,7 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
     <section className={`hx-mstat compact t-${view.tone}${longHl ? " long" : ""}`} aria-label="Match status" style={{ ["--hx-accent" as any]: accent }}>
       <div className="hx-ms-main">
         {onBack && <button className="hx-ms-back backbtn" onClick={onBack} aria-label="back to the Cup"><ChevronLeft size={22} /></button>}
-        <button className="hx-ms-head hx-ms-tap" aria-expanded={open} aria-label={`${view.headline}, ${view.detail}. ${open ? "Hide" : "Show"} match details`} onClick={() => setOpen((o) => !o)}>
+        <button className="hx-ms-head hx-ms-tap" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{/* STATS-CI a11y: the name is the visible text plus a hidden action hint */}
           <span className="hx-ms-l1" role="status" aria-live="polite">
             <b className="hx-ms-hl">{view.headline}</b>
             <span className="hx-ms-dt">{compactDetail}</span>
@@ -117,6 +117,7 @@ export function CupMatchStatus({ view, teams, sideANames, sideBNames, mySide, st
               </span>
             ))}
           </span>
+          <span className="sr-only">{`. ${open ? "Hide" : "Show"} match details`}</span>
         </button>
         {standings && (
           <div className="hx-ms-cup" aria-label={`Cup score: ${teams.A.name} ${pts(standings.A)}, ${teams.B.name} ${pts(standings.B)}`}>

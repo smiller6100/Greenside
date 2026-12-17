@@ -3,7 +3,7 @@
 // module against a localStorage mock and verifies the shared display helpers honor the stored unit, convert
 // correctly, and never rewrite the stored (yard) value. Cross-screen consistency: because every screen calls
 // these helpers, a unit change is reflected identically everywhere.
-import { build } from "/opt/npm-tools/node_modules/esbuild/lib/main.js";
+import { build } from "esbuild"; // STATS-CI: pinned devDependency (was /opt/npm-tools, absent on CI)
 import { writeFileSync, unlinkSync } from "node:fs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
