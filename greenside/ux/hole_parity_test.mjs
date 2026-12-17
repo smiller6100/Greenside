@@ -527,7 +527,9 @@ const geom = {};
   await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
   await pg.click(".gdk-putts button[aria-label='putts plus']"); await pg.waitForTimeout(250);
   await pg.click(".gdk-fir button[aria-label='fairway hit']"); await pg.waitForTimeout(900);
-  const rs = await get(`/api/round/${TCODE}`); const st = rs.state || rs;
+  // OWNER5-HOLE merge fix — TOUR7 projects GET /api/round for tournament rounds (statistics are staff/group-only), so an
+  // anonymous read no longer returns them. Read as Sam (the organizer, and this golfer), as TOUR7 did in its own suites.
+  const rs = await get(`/api/round/${TCODE}`, SAM); const st = rs.state || rs;
   const c8 = st.stats?.[tplay.pid]?.[8] || st.stats?.[tplay.pid]?.["8"] || {};
   ok((st.scores?.[tplay.pid]?.[8] ?? st.scores?.[tplay.pid]?.["8"]) === 4 && c8.putts === 2 && c8.fir === true, `tournament: score + putts + fairway hit persisted through the credentialed socket (${JSON.stringify(c8)})`);
   // other group: obviously view-only

@@ -317,6 +317,10 @@ function CupBoard({ code }: { code: string }) {
   const [matchId, setMatchId] = useState<string | null>(deepMatch);
   const [copied, setCopied] = useState(false);
   const [conn, setConn] = useState<"connecting" | "online" | "offline">("connecting");
+  // OWNER5-HOLE — before the first state arrives, a closed socket is either an unknown code (the Cup answers 404:
+  // stop retrying, say so, offer a way out) or no connection (keep retrying, say so after a few tries).
+  const [missing, setMissing] = useState<"" | "notfound" | "unreachable">("");
+  const [retryKey, setRetryKey] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const token = useRef<string>("");
   try { token.current = localStorage.getItem("gs:cup:" + code + ":token") || ""; } catch { /* */ }
@@ -406,7 +410,8 @@ function CupBoard({ code }: { code: string }) {
   };
 
   useEffect(() => {
-    let alive = true; let ws: WebSocket;
+    let alive = true; let ws: WebSocket; let gotState = false, misses = 0;   // OWNER5-HOLE
+    setMissing("");
     const connect = () => {
       setConn((c) => (c === "online" ? c : "connecting"));
       ws = new WebSocket(wsUrl(code)); wsRef.current = ws;
@@ -421,7 +426,7 @@ function CupBoard({ code }: { code: string }) {
       ws.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
-          if (d.type === "state") { setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
+          if (d.type === "state") { gotState = true; setMissing(""); setState(d.state); if (seatsOpenRef.current && token.current) try { ws.send(JSON.stringify({ type: "seatList", token: token.current })); } catch { /* */ } }
           else if (d.type === "ack") { setLastAck({ reqId: d.reqId, ok: !!d.ok, reason: d.reason, ts: Date.now() }); void opsRef.current?.onAck(d); }
           else if (d.type === "youare" && d.token) { storePtoken(d.token); seatClaim.current = null; }
           else if (d.type === "seats" && d.seats) setSeats(d.seats);
@@ -437,11 +442,23 @@ function CupBoard({ code }: { code: string }) {
           }
         } catch { /* */ }
       };
-      ws.onclose = () => { if (alive) { setConn("offline"); setTimeout(connect, 1500); } };
+      ws.onclose = () => {
+        if (!alive) return;
+        setConn("offline");
+        if (gotState) { setTimeout(connect, 1500); return; }
+        // OWNER5-HOLE — never had the Cup: ask whether it exists before retrying forever.
+        misses++;
+        fetch("/api/cup/" + encodeURIComponent(code)).then((r) => {
+          if (!alive) return;
+          if (r.status === 404) { setMissing("notfound"); return; }   // unknown code: stop
+          if (misses >= 3) setMissing("unreachable");
+          setTimeout(connect, 1500);
+        }).catch(() => { if (!alive) return; if (misses >= 3) setMissing("unreachable"); setTimeout(connect, 1500); });
+      };
     };
     connect();
     return () => { alive = false; try { ws.close(); } catch { /* */ } };
-  }, [code]);
+  }, [code, retryKey]);
 
   // Returns whether the message was actually sent on an open socket — the caller surfaces a clear
   // "not saved" state instead of a score silently vanishing on a flaky course connection.
@@ -533,7 +550,27 @@ function CupBoard({ code }: { code: string }) {
 
   const resultFor = (mt: any): MatchResult => matchResultFor(state, mt, rosterById);
 
-  if (!state) return <div className="gs"><div className="frame home"><div className="cup-load"><span className="spin sm" /> Loading the Cup…</div></div></div>;
+  if (!state) {
+    // OWNER5-HOLE — honest not-found / unreachable states with a way back (was an endless "Loading the Cup…").
+    if (missing) return (
+      <div className="gs"><div className="frame home cupx">
+        <header className="dash-head">
+          <button className="backbtn" onClick={() => { location.hash = ""; }} aria-label="Back"><ChevronLeft size={20} /></button>
+          <h2>Ryder Cup</h2>
+        </header>
+        <div className="cup-missing" role="alert">
+          <Trophy size={22} aria-hidden="true" />
+          <b>{missing === "notfound" ? "We couldn't find that Cup" : "Can't reach the Cup right now"}</b>
+          <span>{missing === "notfound" ? <>No Cup uses the code <code>{code}</code>. Check the code or the link you were sent, or ask the commissioner for a new invite.</> : "Check your connection. GS2 keeps trying in the background."}</span>
+          <div className="cup-missing-acts">
+            {missing === "unreachable" && <button className="primary" onClick={() => setRetryKey((k) => k + 1)}><RefreshCw size={16} style={{ marginRight: 6, verticalAlign: "-3px" }} /> Try again</button>}
+            <button className={missing === "notfound" ? "primary" : "ghostbtn"} onClick={() => { location.hash = ""; }}>Back to Home</button>
+          </div>
+        </div>
+      </div></div>
+    );
+    return <div className="gs"><div className="frame home"><div className="cup-load"><span className="spin sm" /> Loading the Cup…</div></div></div>;
+  }
 
   if (matchId) {
     const mt = state.matches.find((x: any) => x.id === matchId);

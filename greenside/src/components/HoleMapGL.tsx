@@ -8,6 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
 import { useFocusReturn } from "./hole/useHoleViewport";
 import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
+import { playingAnchor, solvePlayingCamera, measurePlayingPad, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
 
 // WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
 // unmounts) for the same group on the same hole. Keyed by the score entities + hole; in memory only, never stored.
@@ -37,13 +38,6 @@ const yds = ydsBetween;
 const okLL = (p: LL | null | undefined): p is LL =>
   !!p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 
-function initialBearing(a: LL, b: LL): number {
-  const toR = Math.PI / 180, toD = 180 / Math.PI;
-  const dL = (b[0] - a[0]) * toR;
-  const y = Math.sin(dL) * Math.cos(b[1] * toR);
-  const x = Math.cos(a[1] * toR) * Math.sin(b[1] * toR) - Math.sin(a[1] * toR) * Math.cos(b[1] * toR) * Math.cos(dL);
-  return (Math.atan2(y, x) * toD + 360) % 360;
-}
 
 type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
@@ -105,7 +99,24 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const [menuOpen, setMenuOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(menuOpen, () => gearRef.current);
-  const fitRef = useRef<{ bounds: maplibregl.LngLatBounds; bearing: number; padding: any } | null>(null);
+  // OWNER5-HOLE — the playing view (tee at the bottom, green at the top) for the current hole, and whether the golfer
+  // has moved the camera since it was applied. Untouched, the view is re-solved whenever the map changes size;
+  // touched, the golfer's camera is left alone until Recenter or the next hole. Score entry and GPS never move it.
+  const playRef = useRef<PlayingAnchor | null>(null);
+  const userMovedRef = useRef(false);
+  const appliedSizeRef = useRef("");   // the map size the playing view was solved for (a transient flicker back to it is not a resize)
+  const applyPlaying = (animate: boolean) => {
+    const map = mapRef.current, a = playRef.current;
+    if (!map || !a) return;
+    const el = wrapRef.current?.parentElement as HTMLElement | null;
+    const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+    if (w < 20 || h < 20) return;
+    const cam = solvePlayingCamera(a, w, h, measurePlayingPad(el), { maxZoom: 18.5, minSpanM: a.basis === "tee" ? 60 : 150 });
+    userMovedRef.current = false;
+    appliedSizeRef.current = `${w}x${h}`;
+    if (animate) map.easeTo({ ...cam, pitch: 0, duration: 450 });
+    else map.jumpTo({ ...cam, pitch: 0 });
+  };
   const [target, setTarget] = useState<LL | null>(null);
   // Two-point capture: each endpoint carries its position, how it was placed, and whether the golfer
   // has actually confirmed it (a placeholder pin the golfer never touched is never saved). Which pin a
@@ -247,6 +258,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       },
     });
     mapRef.current = map;
+    (wrapRef.current as any).__gsMap = map;   // OWNER5-HOLE — read-only handle for the running-app camera gate
     // Attribution is rendered as a dedicated React strip (.glmap-attrib) in a reserved band at the bottom of
     // the map that no overlay may cover — the compact MapLibre control sat under the scoring dock / club chip.
     // No zoom buttons — pinch to zoom keeps the hole view clean and large.
@@ -257,10 +269,14 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     let loadTimer: any = setTimeout(() => { if (!mapRef.current?.isStyleLoaded()) setMapFail(true); }, 12000);
     const canvas = map.getCanvas();
     const onLost = (e: Event) => { e.preventDefault(); setMapFail(true); };
-    const onRestored = () => { setMapFail(false); const fr = fitRef.current; if (fr) map.fitBounds(fr.bounds, { bearing: fr.bearing, padding: fr.padding, maxZoom: 18.5, animate: false }); };
+    const onRestored = () => { setMapFail(false); if (!userMovedRef.current) applyPlaying(false); };
     canvas.addEventListener("webglcontextlost", onLost as EventListener);
     canvas.addEventListener("webglcontextrestored", onRestored as EventListener);
 
+    // OWNER5-HOLE — a camera move that carries an input event is the golfer's own (drag, pinch, two-finger rotate,
+    // wheel); programmatic moves (playing view, Recenter) carry none.
+    map.on("movestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
+    map.on("rotatestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
     map.on("load", () => {
       clearTimeout(loadTimer); setMapFail(false);
       // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
@@ -314,8 +330,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     const map = mapRef.current;
     if (!map) return;
     try { map.triggerRepaint(); } catch { /* ignore */ }
-    const fr = fitRef.current;
-    if (fr) map.fitBounds(fr.bounds, { bearing: fr.bearing, padding: fr.padding, maxZoom: 18.5, animate: false });
+    applyPlaying(false);
   };
 
   // PER-HOLE UPDATE (normal view). Cheap: swap the GeoJSON, re-frame + orient the camera, reposition the
@@ -325,32 +340,22 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!map || !ready || capture) return;
     (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
 
-    const lw = panelRef.current?.offsetWidth ?? 120;
-    const rw = rightRef.current?.offsetWidth ?? 96;
-    const padding = { top: 54, bottom: 150, left: lw + 10, right: rw + 10 };
-
-    if (greenCLL) {
+    // OWNER5-HOLE — every hole opens in the playing view (see hole/playingCamera.ts for why fitBounds was replaced).
+    const anchor = playingAnchor(hole);
+    playRef.current = anchor;
+    if (greenCLL && anchor) {
       setUnavailable(false);
-      // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play (plus the green)
-      // rather than the full fairway, so the hole fills the view and never the surrounding neighbourhood.
-      const pts: LL[] = [greenCLL];
-      if (teeLL) pts.unshift(teeLL);
-      if (hole.green) hole.green.forEach((v) => { const vl = toLL(v); if (okLL(vl)) pts.push(vl); });
-      const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-      const bearing = teeLL ? initialBearing(teeLL, greenCLL) : 0;
-      fitRef.current = { bounds, bearing, padding }; // stored so the recenter control can re-fit the hole
-      map.fitBounds(bounds, { bearing, padding, maxZoom: 18.5, animate: false });
+      applyPlaying(false);
       ensureTarget(greenCLL);
       setTarget(greenCLL);
       setFramed(true);
-    } else if (teeLL) {
-      // Tee-only / partial hole: clear any stale target + aim line, frame on the tee, and REPLACE fitRef so
-      // "Recenter hole" can never snap back to the previous hole's bounds (§2A).
+    } else if (teeLL && anchor) {
+      // Tee-only / partial hole: clear any stale target + aim line and frame on the tee with an EXPLICIT bearing (it
+      // used to inherit the previous hole's rotation). Recenter uses this hole's anchor, never the previous hole's.
       targetMk.current?.remove(); targetMk.current = null; setTarget(null);
       (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
-      const bounds = new maplibregl.LngLatBounds(teeLL, teeLL);
-      fitRef.current = { bounds, bearing: 0, padding };
-      map.jumpTo({ center: teeLL, zoom: 15.5 });
+      userMovedRef.current = false;
+      map.jumpTo({ center: teeLL, zoom: 15.5, bearing: anchor.bearing, pitch: 0 });
       setUnavailable(false);
       setFramed(true);
     } else {
@@ -358,11 +363,70 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       // world-scale imagery — show the honest unavailable overlay instead (§2C). Scoring still works.
       targetMk.current?.remove(); targetMk.current = null; setTarget(null);
       (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
-      fitRef.current = null;
+      playRef.current = null;
       setUnavailable(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holeSig, ready, capture]);
+
+  // OWNER5-HOLE — the map box changes size after the first frame (100dvh layout settling, the Cup header filling in,
+  // rotating the phone, larger text): re-solve the playing view while the golfer hasn't moved the camera.
+  useEffect(() => {
+    const map = mapRef.current, el = wrapRef.current;
+    if (!map || !ready || capture || !el || typeof ResizeObserver === "undefined") return;
+    // Settled sizes only: a transient flicker (a status pill appearing and going, GPS "Locating…") that returns to
+    // the size the view was solved for never re-frames, so GPS and score entry can't nudge the camera.
+    let last = `${el.clientWidth}x${el.clientHeight}`, raf = 0, settle: any = 0;
+    const ro = new ResizeObserver(() => {
+      const now = `${el.clientWidth}x${el.clientHeight}`;
+      if (now === last) return;
+      last = now;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { try { map.resize(); } catch { /* removed */ } });
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const c = map.getContainer();
+        if (`${c.clientWidth}x${c.clientHeight}` === appliedSizeRef.current) return;
+        if (!userMovedRef.current && playRef.current && playRef.current.basis !== "tee-only") applyPlaying(false);
+      }, 220);
+    });
+    ro.observe(el);
+    return () => { cancelAnimationFrame(raf); clearTimeout(settle); ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, capture]);
+
+  // OWNER5-HOLE — the B/C/F panel and the totals card sit just below the hole header. The header grows with larger
+  // text (and its meta can wrap), so their offset follows its real height instead of a fixed 70px that let them
+  // slide under it. Exposed as --gm-top-b on the map root; CSS keeps 70px as the floor.
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Likewise the totals card may not run under the B/C/F panel (--gm-panel-r caps its width) and, in landscape, the
+  // dock keeps clear of the card's real width (--gm-tot-w) instead of an assumed 170px.
+  const hasTot = !!(players && players.length > 0 && !capture);
+  const panelFullH = useRef(0);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const q = (s: string) => root.querySelector(s) as HTMLElement | null;
+    const set = () => {
+      const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
+      // A short map (small phone, larger text, landscape) drops the panel's secondary rows (club tip, origin caption)
+      // rather than letting the panel run into the dock. The full height is remembered while it's shown, so hiding
+      // the rows can't flip the decision back (no flicker).
+      if (panel && dock) {
+        const tight = root.classList.contains("gm-tight");
+        if (!tight) panelFullH.current = panel.offsetHeight;
+        const need = panel.offsetTop + panelFullH.current + 8 > dock.offsetTop;
+        if (need !== tight) root.classList.toggle("gm-tight", need);
+      }
+      if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
+      if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
+      if (tot) root.style.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock")].forEach((e) => { if (e) ro.observe(e); });
+    return () => ro.disconnect();
+  }, [!!nav, hasTot, capture]);
 
   // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
   // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two
@@ -455,7 +519,10 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // back after panning/zooming. Does not fight manual interaction — it only runs when tapped.
   const recenter = () => {
     const map = mapRef.current;
-    if (map && fitRef.current) map.fitBounds(fitRef.current.bounds, { bearing: fitRef.current.bearing, padding: fitRef.current.padding, maxZoom: 18.5, animate: true });
+    if (map && playRef.current) {
+      if (playRef.current.basis === "tee-only") { userMovedRef.current = false; map.easeTo({ center: playRef.current.focus, zoom: 15.5, bearing: playRef.current.bearing, pitch: 0, duration: 450 }); }
+      else applyPlaying(true);
+    }
     setMenuOpen(false);
   };
   const saveHole = () => {
@@ -532,7 +599,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
 
   return (
-    <div className="glmap">
+    <div className="glmap" ref={rootRef}>
       <div ref={wrapRef} className="glmap-canvas" />
 
       {/* Localized loading/failure/unavailable states — each covers the canvas so the default world view is
@@ -629,7 +696,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             : players.map((p) => {
               const nm = p.isMe ? "You" : p.name.split(" ")[0];
               const pp = selectable && pops ? pops[p.id] || 0 : 0;
-              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span>{nm}{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
+              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span><span className="gmt-nm">{nm}</span>{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
               if (selectable && canScoreAny) {
                 const sel = activeP?.id === p.id;
                 const locked = !!scorePending && !sel;

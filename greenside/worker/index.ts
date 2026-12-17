@@ -829,10 +829,16 @@ function parseHoleMap(data: any, qLat: number, qLng: number, wantHoles: number, 
   const nearest = (c: number[], arr: any[]) => { let best: any = null, bd = 1e12; for (const a of arr) { const d = hmHav(c, a.c); if (d < bd) { bd = d; best = a; } } return { best, bd }; };
   // Each tee box belongs to the hole whose tee it sits nearest to — stops one hole's box
   // (e.g. an adjacent hole's tee that happens to be close) being grabbed by its neighbour.
-  const holeStarts = holeWays.map((w: any) => hmRing(w.geometry)[0]);
+  // OWNER5-HOLE — a golf=hole way is drawn tee -> green, but some are drawn backwards. When the START sits on a green
+  // and the end is nowhere near one, reverse it so the tee (and the camera's playing orientation) is the real tee.
+  const orientLine = (ring: number[][]) => {
+    if (ring.length >= 2 && greens.length && nearest(ring[0], greens).bd < 30 && nearest(ring[ring.length - 1], greens).bd > 80) return ring.slice().reverse();
+    return ring;
+  };
+  const holeStarts = holeWays.map((w: any) => orientLine(hmRing(w.geometry))[0]);
 
   let holes = holeWays.map((w: any) => {
-    const line = hmRing(w.geometry);
+    const line = orientLine(hmRing(w.geometry));   // OWNER5-HOLE
     const tee = line[0], gEnd = line[line.length - 1];
     const ref = parseInt(w.tags.ref);
     const par = parseInt(w.tags.par) || null;
