@@ -213,7 +213,7 @@ export default function Stats() {
                 </div>
               </div>
             ) : (
-              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>During a round, tap <b>Track fairways &amp; putts</b> on the Scorecard tab (or add putts in the score editor) to unlock tee-to-green stats.</p>
+              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>During a round, tap <b>Track fairways &amp; putts</b> on the Play tab (or add putts in the score editor) to unlock tee-to-green stats.</p>
             )}
 
             {hasStats && (agg.puttsN > 0 || agg.scrTries > 0) && (

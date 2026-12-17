@@ -177,7 +177,7 @@ export default function History() {
       </header>
       <div className="panel">
         <button className="hist-import" onClick={() => { location.hash = "#/import"; }}>
-          <Plus size={16} /> Add a past round — scan a scorecard or enter it
+          <Plus size={16} /> Add a past round — scan your finished card or enter it
         </button>
         <div className="hist-filters">
           {chips.map((f) => ((f === "all" || counts[f] > 0) && (

@@ -50,7 +50,7 @@ const pg = await ctx.newPage();
 // the shared map column and render here too.
 await pg.goto(`${base}/#/r/${code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1200);
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg.waitForTimeout(1500);
 
 // The scorecard opens on hole 1.

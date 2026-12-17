@@ -11,17 +11,5 @@ export function LogoMark({ size = 22, className = "" }: { size?: number; classNa
     </svg>
   );
 }
-
-// Full brand lockup: mark + wordmark + tagline.
-export function FullLogo() {
-  return (
-    <div className="fulllogo">
-      <LogoMark size={96} className="lk-mark" />
-      <div className="lk-word">
-        <span className="lk-green">Green Side</span>
-        <span className="lk-strokes">Strokes</span>
-      </div>
-      <div className="lk-tag">Live Golf Scorecard</div>
-    </div>
-  );
-}
+// ROUND8 — the legacy FullLogo lockup ("Green Side / Strokes / Live Golf Scorecard") was imported by Home but never
+// rendered (PREMIUM_AUDIT #39, §2.10); removed as dead pre-GS2 brand code.

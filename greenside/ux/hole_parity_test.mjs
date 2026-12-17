@@ -230,14 +230,14 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
     await pg.locator(".resume").click().catch(() => {});
     await pg.waitForFunction((c) => location.hash === `#/r/${c}`, rcode, { timeout: 8000 }).catch(() => {});
     await pg.waitForTimeout(900);
-    await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
+    await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
     await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
     await goHoleFrom(pg, hole); // OWNER5B — a reopened round now resumes on the golfer's next hole, not Hole 1
   } else if (kind !== "cup") {
     await pg.goto(`${base}/#/r/${rcode}`, { waitUntil: "domcontentloaded", timeout: 20000 });
     await pg.waitForTimeout(900);
-    await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
-    if (tab === "card") { await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(500); }
+    await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+    if (tab === "card") { await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(500); }
     else {
       await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {}); await framed(pg);
       await goHoleFrom(pg, hole); // OWNER5B — read the landing hole (resume) instead of assuming Hole 1
@@ -464,7 +464,7 @@ const geom = {};
   ok((await pg.locator(".gdk-num b").innerText().catch(() => "")).trim() === "5", "everyday: dock + changes the recorded score");
   await pg.click(".glmap-dock button[aria-label='score down']"); await pg.waitForTimeout(500);
   // the full editor opens ONLY from Scorecard cells: putts + fairway on hole 8 from the Full Card
-  await pg.locator(".seg-btn", { hasText: "Full Card" }).click(); await pg.waitForTimeout(400);
+  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click(); await pg.waitForTimeout(400);
   await pg.locator(".scard-nine").nth(0).locator("tbody tr").nth(0).locator(".scard-tap").nth(7).click(); await pg.waitForTimeout(300);
   await editorStats("everyday card (hole 8)", pg, { putts: 2, fw: "missed left" });
   await pg.locator(".score-editor .cell-done").click(); await pg.waitForTimeout(900);
@@ -1107,7 +1107,7 @@ if (SHOT) {
 if (SHOT && process.env.OWNER3_SHOTS === "1") {
   if (FINAL.length === 1) await sideBySide(join(OWN3, "cup_finalized_correction_390.jpg"), 390, 844, "signature", FINAL);
   if (HIST.length === 2) await sideBySide(join(OWN3, "historical_entry_390.jpg"), 390, 844, "signature", HIST);
-  const openEd = async (pg) => { await pg.click(".hx-seg .seg-btn:has-text('Scorecard'), .seg-btn:has-text('Full Card')").catch(() => {}); await pg.waitForTimeout(400); await pg.locator(".scard-nine").nth(1).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(0).click().catch(() => {}); await pg.waitForTimeout(400); };
+  const openEd = async (pg) => { await pg.click(".hx-seg .seg-btn:has-text('Scorecard'), .seg-btn:has-text('Scorecard')").catch(() => {}); await pg.waitForTimeout(400); await pg.locator(".scard-nine").nth(1).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(0).click().catch(() => {}); await pg.waitForTimeout(400); };
   const openCardEd = (hi, nine = 0) => async (pg) => { await pg.locator(".scard-nine").nth(nine).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(hi).click().catch(() => {}); await pg.waitForTimeout(400); };
   for (const [w, h] of [[390, 844]]) for (const ap of ["signature", "daylight", "battery"]) {
     const sz = { width: w, height: h, appearance: ap };

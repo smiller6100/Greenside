@@ -66,7 +66,7 @@ await pg.evaluate(() => navigator.serviceWorker?.ready).catch(() => {});
 await pg.reload({ waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1500);
 // Go to the Scorecard tab where the per-hole score steppers live.
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg.waitForTimeout(600);
 const plus = pg.locator("button[aria-label*='one stroke more']");
 // Online: score a hole — it acknowledges and stays LIVE.
@@ -88,7 +88,7 @@ await shot("b1_offline_saved.png");
 // the unsynced offline scores are still shown. (No reconnect has happened.)
 await pg.reload({ waitUntil: "load", timeout: 20000 }).catch(() => {});
 await pg.waitForTimeout(2000);
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg.waitForTimeout(1500);
 await shot("b1_offline_reload.png");
 
@@ -96,7 +96,7 @@ await shot("b1_offline_reload.png");
 globalThis.__restoreWs();
 await ctx.setOffline(false);
 await pg.waitForTimeout(9000);
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg.waitForTimeout(1000);
 await shot("b1_reconnected.png");
 

@@ -54,7 +54,7 @@ try {
   const reports = []; // every syncReport this phone sends, in order
   pg.on("websocket", (ws) => ws.on("framesent", (f) => { try { const d = JSON.parse(typeof f.payload === "string" ? f.payload : f.payload.toString()); if (d.type === "syncReport") reports.push(d); } catch {} }));
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(1200);
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {}); await pg.waitForTimeout(700);
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await pg.waitForTimeout(700);
   await pg.locator(".hnum").first().waitFor({ timeout: 6000 }).catch(() => {});
   const dev = await pg.evaluate(() => localStorage.getItem("gs:deviceId"));
   const cur = async () => { const m = /Hole\s+(\d+)/.exec(await pg.locator(".hnum").first().innerText().catch(() => "")); return m ? Number(m[1]) : NaN; };
