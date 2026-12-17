@@ -2,7 +2,7 @@
 // handicaps), pairings + tee times, sharing, and the audit history. Every action goes to the server, which
 // re-checks the staff role live; this screen only shows what the role allows.
 import { useState } from "react";
-import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog } from "lucide-react";
+import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
 import { tourAdmin, errText, fmtWhen, duplicateTournament, rememberTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
 import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
 import { isPreStart, isOfficial, fmtHcp, parseIndex, HCP_SOURCE_LABEL, PLAYOFF_METHOD_LABEL, type TourConfig, type HcpSource, type Playoff } from "../../lib/tournament";
@@ -21,7 +21,7 @@ const ACTION_LABEL: Record<string, string> = {
   started: "Started — rules frozen", suspended: "Suspended", resumed: "Resumed", "entry-status": "Status changed", penalty: "Penalty", "penalty-removed": "Penalty removed",
   handicap: "Handicap set", "handicap-adjusted": "Handicap adjusted", "no-card": "No card", finalized: "Finalized", correction: "Correction", cancelled: "Cancelled",
   "round-complete": "Round complete", "round-started": "Round started", "round-cancelled": "Round cancelled", "round-shortened": "Round shortened", cut: "Cut made",
-  playoff: "Playoff recorded", "event-shortened": "Event shortened",
+  playoff: "Playoff recorded", "event-shortened": "Event shortened", "correction-discarded": "Unfinished correction discarded", "round-close-rolled-back": "Round close undone", // TOUR4
   substituted: "Substitution", "eligibility-override": "Entry rule overridden",
   // WS-T5
   swapped: "Golfers swapped", "group-locked": "Group locked", "group-unlocked": "Group unlocked", "bracket-seeded": "Bracket seeded",
@@ -138,7 +138,9 @@ export default function TourManage({ v, reload }: { v: TourView; reload: () => P
         {/* P0-TOUR — a correction an interruption left half-done stays visible until it is finished (exactly once). */}
         {(v.pendingCorrections || []).map((x) => (
           <p key={x.correctionId} className="tn-gate pending" role="status"><Timer size={14} /><span><b>Correction not finished</b> — {x.name}{v.multi ? `, round ${x.round}` : ""}, hole {x.hole} {x.to == null ? "cleared" : `to ${x.to} stroke${x.to === 1 ? "" : "s"}`}. It is published once, when finished.</span>
-            <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> {busy === "sync" ? "Finishing…" : "Finish now"}</button></p>
+            <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "sync" }, "sync")}><RefreshCw size={13} /> {busy === "sync" ? "Finishing…" : "Finish now"}</button>
+            {/* TOUR4 — drop it instead, only while nothing was written (the server checks and records it) */}
+            <button className="tn-link" disabled={!!busy} onClick={() => act({ action: "discardCorrection", correctionId: x.correctionId }, "discard:" + x.correctionId)}><X size={13} /> {busy === "discard:" + x.correctionId ? "Discarding…" : "Discard"}</button></p>
         ))}
         {!pending.length && cr && cr.n > 1 && cr.gate && !cr.gate.atomic && cr.gate.ackAt && (cr.status === "live" || cr.status === "suspended") && (
           <p className="tn-gate done" role="status"><CheckCircle2 size={14} /><span>Round {cr.n} confirmed the latest change at {fmtWhen(cr.gate.ackAt, { date: false })}.</span></p>
@@ -249,7 +251,7 @@ function auditDetail(a: { action: string; detail: any }): string {
   const d = a.detail || {};
   const who = d.name ? d.name : "";
   switch (a.action) {
-    case "correction": return `${who}${d.what === "playoff" ? `playoff: ${d.winner} won` : ""}${d.what === "score" ? `${d.round > 1 ? ` round ${d.round}` : ""} hole ${d.hole}: ${d.from ?? "–"} → ${d.to ?? "–"}` : d.what ? ` (${d.what})` : ""} — ${d.reason || ""} · official v${d.version}`;
+    case "correction": return `${who}${d.what === "playoff" ? `playoff: ${d.winner} won` : ""}${d.what === "score" ? `${d.round > 1 ? ` round ${d.round}` : ""} hole ${d.hole}: ${d.from ?? "–"} → ${d.to ?? "–"}` : d.what ? ` (${d.what})` : ""} — ${d.reason || ""} · official v${d.version}${d.completedBy === "system" ? " · finished automatically after an interruption" : ""}`; // TOUR4: completedBy
     case "entry-status": return `${who}: ${String(d.from).toUpperCase()} → ${String(d.to).toUpperCase()}${d.reason ? ` — ${d.reason}` : ""}`;
     case "penalty": return `${who}: +${d.strokes}${d.hole ? ` on ${d.hole}` : ""} — ${d.reason}`;
     case "suspended": case "cancelled": return d.reason || "";
@@ -275,6 +277,7 @@ function auditDetail(a: { action: string; detail: any }): string {
     case "eligibility-override": return `${who} (${String(d.problem || "").replace(/-/g, " ")}) — ${d.reason || ""}`;
     case "promoted": return `${who}${d.manual ? " by the committee" : ""}${d.capacity ? ` · limit now ${d.capacity}` : ""}${d.reason ? ` — ${d.reason}` : ""}`;
     case "handicap": case "handicap-adjusted": return `${who}${d.reason ? ` — ${d.reason}` : ""}`;
+    case "correction-discarded": return `${who} — hole ${d.hole}${d.round > 1 ? `, round ${d.round}` : ""}${d.to == null ? " (clear)" : ` to ${d.to}`}; nothing was changed`; // TOUR4
     default: return who;
   }
 }
