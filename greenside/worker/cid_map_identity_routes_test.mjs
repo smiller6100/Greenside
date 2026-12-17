@@ -63,7 +63,10 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   // C's own catalog coordinate is 600 m away; the claim reads the name key at C's coordinate, so seed one there too
   const KC = lk(at(C, 600));
   await doPost("/savemap", { coordkey: KC + "|pinehills", name: "Pine Hills", map: mkMap(9, C) });
-  const cc = await api("/api/admin/courses/claimmap", { id: idC, source: "name" }, { "x-admin-key": "K" });
+  // LGCID: an assignment now needs the admin's explicit identity confirmation and their name (audited).
+  const cc0 = await api("/api/admin/courses/claimmap", { id: idC, source: "name" }, { "x-admin-key": "K" });
+  ok(cc0.body.ok === false && cc0.body.error === "confirm-required" && cc0.body.expected === "This map is Pine Hills (whole course)", "admin claim without the identity confirmation is refused");
+  const cc = await api("/api/admin/courses/claimmap", { id: idC, source: "name", confirm: "This map is Pine Hills (whole course)", by: "Test admin" }, { "x-admin-key": "K" });
   ok(cc.body.ok && cc.body.key === "cid:" + idC, `admin assigns the earlier map to layout C explicitly (${JSON.stringify(cc.body)})`);
   const cc2 = await api("/api/admin/courses/claimmap", { id: idA, source: "name" }, { "x-admin-key": "K" });
   ok(cc2.body.ok === false, "the same earlier map cannot be assigned to a second layout");
@@ -176,7 +179,7 @@ const tap = (o, dN) => ({ lat: at(o, dN)[0], lng: at(o, dN)[1], src: "tap" });
   g = await doGet(`key=${encodeURIComponent("cid:" + vid)}`);
   ok(g.verified === true && g.map.holes.length === 18, `a crowd contribution does not unverify the map (savehole ok=${sh.body.ok})`);
   const cm = await api("/api/admin/courses/claimmap", { id: vid, source: "legacy" }, { "x-admin-key": "K" });
-  ok(cm.body.ok === false, "admin claim cannot replace the verified id map");
+  ok(cm.body.ok === false && cm.body.error === "verified-exists" && /never replaced/.test(cm.body.message || ""), "admin claim cannot replace the verified id map (clear 'verified-exists' message)");
   ok((await doGet(`key=${encodeURIComponent(K + "|verifiedridge")}`)).map.holes.length === 18, "the verified name-keyed source row is unchanged");
 }
 

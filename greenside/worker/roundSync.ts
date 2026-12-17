@@ -25,7 +25,7 @@
 //            accepted after its last report. Never treated as clean.
 // Reports are hints that can only BLOCK filing; a league admin can file over them with an audited reason.
 
-import { DEVICE_REPORT_FRESH_MS, type DeviceStatus } from "../src/lib/leagueReadiness";
+import { DEVICE_REPORT_FRESH_MS, type DeviceStatus } from "../src/lib/leagueReadiness.ts";
 
 /** Retention of a device record (a round is long over by then). Kept for the old import name. */
 export const DEV_SYNC_TTL_MS = 30 * 24 * 3600 * 1000;

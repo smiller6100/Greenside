@@ -1363,7 +1363,7 @@ export class GolfRound implements DurableObject {
       if (prev && prev.orgId !== orgId) { await this.paceWithdraw(); prev = null; }
       const att = { orgId, src: prev && prev.orgId === orgId ? prev.src : "everyday", ref: prev && prev.orgId === orgId ? prev.ref : undefined, at: prev && prev.orgId === orgId ? prev.at : Date.now() };
       await this.progChain(async () => { await this.ctx.storage.put("paceAttach", att); this._paceAttach = att; });
-      return Response.json({ ok: true, attached: true, attach: att }, { headers: H });
+      return Response.json({ ok: true, attached: true, attach: att, epoch: await this.paceEpoch() }, { headers: H }); // LGCID: consent period for the club link
     }
     // [WS-F pace-attach] the club removed this round from its board (staff; reached only from the Worker's
     // org-authorized pace-links route): drop the attachment and every stamp, only when attached to THAT club.

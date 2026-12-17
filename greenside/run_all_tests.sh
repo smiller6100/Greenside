@@ -166,6 +166,9 @@ run "P0-TOUR distributed integrity" "node" worker/p0_tour_integrity_test.mjs
 run "WS-DELTA delta core (pure)"    "node" worker/delta_unit_test.mjs
 run "WS-DELTA mixed clients (DO)"   "node" worker/delta_broadcast_test.mjs
 run "WS-DELTA large-field bench"    "node" worker/delta_largefield_bench.mjs
+run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
+run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
+run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 
 echo ""
 echo "== TOTAL: $TOTAL_PASS passed, $TOTAL_FAIL failed across suites ($SUITES_OK suites green, $SUITES_BAD suites with issues) =="
