@@ -57,7 +57,7 @@ export default function RoundSnapshot({ snap, board = true, partialNote }: { sna
             <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
               <span className="rd-rank">{i + 1}</span>
               <span className="rd-name">{s.name}</span>
-              <span className="rd-score">{s.gross || "–"}{(() => { const t = useHcp ? tp(s.toParNet, s.toParGross) : tp(s.toParGross, s.toParGross); return t ? <em> ({t})</em> : null; })()}</span>
+              <span className="rd-score">{s.gross || "–"}{(() => { const t = useHcp ? tp(s.toParNet, s.toParGross) : tp(s.toParGross, s.toParGross); return t ? <em> ({useHcp && Number.isFinite(s.toParNet) ? "net " : ""}{t})</em> : null; })()}</span>{/* PREMIUM (PA-18): a gross total beside a NET to-par read as a contradiction ("77 (-6)" vs the card's +5) */}
             </div>
           ))}
         </div>

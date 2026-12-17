@@ -4947,3 +4947,77 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 @media (max-width: 360px) { .cc-switch button svg { display:none; } }
 @media (min-width: 720px) { .cc-head h3 { white-space:nowrap; } .cc-head .cm-btn { flex:0 0 auto; width:auto; padding-left:16px; padding-right:16px; } }
 /* COURSE-COMP end */
+
+/* PREMIUM — Package 7 front-to-back premium audit: global polish + the unowned screens (History detail,
+   Profile/sign-in, Import, Join, PaceShare, TourWatch, My Bag standalone, error/empty states). Token-only;
+   every rule here fixes a measured defect in docs/review/premium/PREMIUM_AUDIT.md (ids in comments). */
+/* PA-01 — History round detail: the "me" leaderboard row was a hard-coded light green (#eef6ee) under
+   ivory Signature text (1.02:1, the golfer's own name and score invisible). */
+.rd-brow.me { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
+.rd-rank { color: var(--mut); }
+.rd-score em { color: var(--mut); }
+:root[data-appearance="daylight"] .rd-brow.me { background: color-mix(in srgb, var(--primary) 22%, #ffffff); box-shadow: inset 3px 0 0 var(--pine); }
+/* PA-02 — Import "Add a past round": option titles were legacy dark ink (#20321f) on the forest card (1.38:1)
+   and the hole picker used a one-off green; now the shared card + selected-chip language. */
+.imp-opt { color: var(--ink); background: var(--card-grad); box-shadow: var(--elev-1); min-height: 64px; border-radius: 14px; }
+.imp-opt svg { color: var(--primary); }
+:root[data-appearance="daylight"] .imp-opt svg { color: var(--ivory-accent); }
+.imp-opt b { color: var(--ink); }
+.imp-holes button { min-width: 52px; min-height: 40px; color: var(--ink); font: inherit; font-weight: 700; border-radius: 10px; }
+.imp-holes button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+:root:not([data-appearance="daylight"]) .imp-err { background: color-mix(in srgb, var(--over) 14%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--over) 45%, transparent); }
+:root:not([data-appearance="daylight"]) .imp-warn, :root:not([data-appearance="daylight"]) .imp-dup { background: color-mix(in srgb, var(--select) 12%, transparent); color: var(--ink); border-color: color-mix(in srgb, var(--select) 40%, transparent); }
+/* PA-03 — Account > Privacy & data: device-round names were #1d2b22 on forest (1.03:1); list hairlines were
+   near-white legacy colours. */
+.pf-mig-name { color: var(--ink); }
+.pf-mig-list { border-color: var(--line); }
+.pf-mig-list li { border-bottom-color: var(--line); }
+.pf-mig-row { min-height: 44px; }
+/* PA-04 — Account landing "N device rounds to add" alert: legacy brown text on forest (1.81:1). */
+:root:not([data-appearance="daylight"]) .acct-alert { color: var(--ink); border-color: color-mix(in srgb, var(--select) 45%, transparent); background: color-mix(in srgb, var(--select) 10%, transparent); }
+:root:not([data-appearance="daylight"]) .acct-alert svg:first-child, :root:not([data-appearance="daylight"]) .acct-alert svg:last-child { color: var(--select); }
+.pf-link-badge { background: var(--select); color: #1f1800; }
+/* PA-05 — Sign-in: the "or link a device" divider had no styles at all (rendered as stray 26px body text
+   jammed under the button). Shared divider language. */
+.qr-or { display: flex; align-items: center; gap: 12px; margin: 22px 0 10px; color: var(--mut); font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.qr-or::before, .qr-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+/* PA-06 — Daylight: every uppercase field label used --gold #d9a81f on ivory (1.96:1) across Home setup,
+   Account, Friends, Outings. Deeper brass already used for small daylight text elsewhere (7.1:1). */
+:root[data-appearance="daylight"] .field > span { color: #7a5606; }
+/* PA-07 — Join an outing: the name input kept its intrinsic width, pushing "Find" off-screen (page scrolled
+   sideways at 320-390 px). */
+.join-search .join-in { min-width: 0; width: 100%; }
+.join-search .join-go { min-height: 44px; }
+/* PA-08 — History: the hide action was 40 px (below the 44 px target). */
+.hist-hide { width: 44px; height: 44px; top: 6px; right: 6px; }
+.hist-card-top { padding-right: 48px; }
+/* PA-09 — Spectator link error card (TourWatch) rendered square: --tn-r exists only inside Tournament. */
+.t5-watch .tn-card { border-radius: 16px; }
+/* PA-10 — My Bag opened from the menu had no app frame (black page, different gutters from every other
+   screen). The screen is now wrapped in the shared frame; gutters match .dash-head/.panel (18 px). */
+.frame > .mybag.scr { max-width: none; margin: 0; padding: 0 0 calc(40px + env(safe-area-inset-bottom)); }
+.frame > .mybag.scr > :not(.dash-head):not(.modal) { margin-left: 18px; margin-right: 18px; }
+/* PA-11 — Shared empty / error state card (PaceShare, spectator errors): icon + title + one next action. */
+.pa-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 40px 22px; color: var(--mut); }
+.pa-state svg { color: var(--select); }
+:root[data-appearance="daylight"] .pa-state svg { color: var(--ivory-accent); }
+.pa-state h3 { margin: 4px 0 0; font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--ink); }
+.pa-state p { margin: 0; font-size: 14px; line-height: 1.45; max-width: 320px; }
+.pa-state .primary { margin-top: 10px; max-width: 260px; }
+/* PA-12 — The G-ring brand mark drew its ring in #0e3b28 on the deep-forest canvas (ring invisible on
+   Round topbar, not-found screens). The ring now follows the theme. */
+.gs-mark-ring { stroke: var(--pine); }
+:root[data-appearance="daylight"] .gs-mark-ring { stroke: #0e3b28; }
+/* PA-15 — Every screen header's back chevron was a 20x20 tap target. The hit box grows to 44x44 with an
+   equal negative margin, so the icon stays exactly where it was.
+   Scoped to the header's own leading button only: grouped icon buttons (e.g. the Cup header's Setup /
+   chat / share cluster) keep their spacing so hit areas never overlap. */
+.dash-head > .backbtn:first-child { min-width: 44px; min-height: 44px; margin: -12px; align-items: center; justify-content: center; border-radius: 12px; }
+/* PA-16 — small-text contrast just under AA in my screens: Import option sub-lines (4.40:1) and the
+   Ryder Cup badge on History cards (4.24:1). */
+.imp-opt span { color: color-mix(in srgb, var(--ink) 82%, var(--card)); }
+:root:not([data-appearance]) .hist-badge.t-cup, :root[data-appearance="battery"] .hist-badge.t-cup { color: var(--gold); }
+:root[data-appearance="daylight"] .hist-badge.t-cup { color: #7a5606; }
+/* PA-17 — standalone text actions on Account / sign-in (Sign out, Link with a code, Not now) were 19-20 px tall. */
+.linkbtn.pa-tap { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+/* PREMIUM end */
