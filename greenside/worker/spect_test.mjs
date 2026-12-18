@@ -198,7 +198,9 @@ ok(A.bye == null, "D9 event-page sockets are unaffected by the link change");
 
 // ================================================================ E
 console.log("E tickets");
-const forged = anonView.live.t.replace(/.$/, (c) => (c === "A" ? "B" : "A"));
+// tamper the FIRST signature char: every bit of it is significant (the last base64 char of a 32-byte HMAC
+// has 2 unused bits, so swapping A<->B there can decode to the identical, still-valid signature 1 time in 16)
+const forged = anonView.live.t.replace(/\.(.)/, (_, c) => "." + (c === "A" ? "Q" : "A"));
 ok((await spect(`/api/tournament/${CODE}/live`, ["gs2-spect.1", "t." + forged])).status === 401, "E1 a forged ticket is refused");
 ok((await spect(`/api/tournament/ZZZZZZ/live`, ["gs2-spect.1", "t." + anonView.live.t])).status === 401, "E2 a ticket for another code is refused");
 ok((await spect(`/api/tournament/${CODE}/live`, ["t." + anonView.live.t])).status === 400, "E3 the spectator subprotocol is required");

@@ -32,3 +32,18 @@ The assertions are unchanged; only the waits differ.
 - WS-B: 72/0
 
 The full suite was then re-run before re-promotion.
+
+## Deploy attempt 2 (`ef0f1b1`, run 50383339558): three further failures, fixed
+The three fixed suites passed on CI. Three *other* suites failed (7,986 / 4):
+- **stage_a runtime**: "creator can claim its seeded roster identity" and "creator can share GPS". Same
+  fixed-sleep defect. The test now waits for `state`, then `session`, then `shareAck`, and finally for the stored fix.
+- **stage_a2e e2e, K**: "same-group opted-in golfer's GPS reaches group-mates". It used sleeps of
+  8–20 ms. It now waits for `state`, then `shareAck`, then the relayed `pos`.
+- **SPECT E1**: "a forged ticket is refused". **Not timing; a test bug that fails about 1 run in 16.**
+  The test forged a ticket by swapping the last base64url character A↔B. The signature is a
+  32-byte HMAC, so its last character carries 2 unused bits. When that character is "A", "B" decodes to the
+  *identical* signature, and the server correctly accepts the unchanged signature. That is not a
+  security defect. The test now tampers the first signature character, all of whose bits are significant.
+
+**Systemic check.** The full suite was run with every core saturated by busy-loop processes. The suite
+took 1,116 s (local baseline about 830 s): **7,992 passed / 0 failed**.
