@@ -13,6 +13,7 @@ const mk = (bindings = {}) => new Miniflare({ modules: true, scriptPath: new URL
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 15)); } return !!(await fn()); };
 let ipn = 30;
 function api(mf) {
   const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
@@ -126,9 +127,9 @@ r = await (await post(`/api/cup/${C}/account`, { action: "claim", acctId: vic.ac
 ok(!r.ok || r.id !== VID, "another account can't recover Vic's seat (body acctId ignored)");
 const spy = await sock(C); spy.send({ type: "seatRotate", ptoken: vTok, id: VID }); await sleep(120);
 ok(spy.last("denied")?.action === "seatRotate", "only the commissioner can rotate a seat");
-admin.send({ type: "seatRotate", token: ADM, id: "gst_ben" }); await sleep(150);
+admin.send({ type: "seatRotate", token: ADM, id: "gst_ben" }); await until(() => admin.last("seatRotated")?.id === "gst_ben");
 ok(admin.last("seatRotated")?.kind === "guest" && /^[0-9a-f]{32}$/.test(admin.last("seatRotated")?.code || "") && !admin.msgs.some((m) => m.type === "youare" && m.id === "gst_ben"), "WS-B: seatRotate on a guest seat returns a fresh one-time recovery code (never the credential)");
-admin.send({ type: "seatRotate", token: ADM, id: VID, reqId: "rot" }); await sleep(150);
+admin.send({ type: "seatRotate", token: ADM, id: VID, reqId: "rot" }); await until(() => admin.last("seatRotated")?.reqId === "rot");
 ok(admin.last("seatRotated")?.id === VID && !admin.msgs.some((m) => m.type === "youare" && m.id === VID), "commissioner rotates Vic's seat (lost phone); the commissioner never sees the credential");
 r = await (await post(`/api/cup/${C}/account`, { action: "claim" }, auth(vic))).json();
 ok(r.ok && r.token && r.token !== vTok, "Vic signs in on the new phone and receives the NEW credential");

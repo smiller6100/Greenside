@@ -16,6 +16,7 @@ const mf = new Miniflare({ modules: true, scriptPath: new URL("../worker_bundle.
 await mf.ready;
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 15)); } return !!(await fn()); };
 let ipn = 40;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
@@ -62,7 +63,7 @@ ok(ann.s.last("denied")?.action === "seatList" && !ann.s.last("seats"), "a playe
 const gilDev = await sock(C);
 gilDev.send({ type: "claim", id: GIL }); await sleep(120);
 ok(gilDev.last("claimdenied")?.reason === "seat-code-required", "an unlinked seat can't be claimed by id alone");
-A({ type: "seatRotate", id: GIL, reqId: "g1" }); await sleep(150);
+A({ type: "seatRotate", id: GIL, reqId: "g1" }); await until(() => admin.last("seatRotated")?.reqId === "g1");
 const gRot = admin.last("seatRotated");
 ok(gRot?.id === GIL && gRot.kind === "guest" && gRot.wasLinked === false && /^[0-9a-f]{32}$/.test(gRot.code) && gRot.expiresAt - Date.now() > 71 * 3600000 && gRot.expiresAt - Date.now() <= 72 * 3600000, "seatRotate (guest, never linked): a 32-hex one-time code that expires in 72 h");
 ok(!gilDev.msgs.some((m) => m.type === "seatRotated") && !ann.s.msgs.some((m) => m.code === gRot.code), "the code goes to the commissioner's socket only");
@@ -70,7 +71,7 @@ ok(!JSON.stringify(await state(C)).includes(gRot.code), "the code is never in pu
 ok(ann.s.msgs.some((m) => m.type === "seatsChanged") && !ann.s.msgs.filter((m) => m.type === "seatsChanged").some((m) => Object.keys(m).length > 1), "seatsChanged nudge carries no data");
 A({ type: "seatList" }); await sleep(120);
 ok(admin.last("seats").seats[GIL].codeExpiresAt === gRot.expiresAt, "seatList shows a pending code + expiry (never the code)");
-gilDev.send({ type: "claim", id: GIL, seatCode: gRot.code }); await sleep(150);
+gilDev.send({ type: "claim", id: GIL, seatCode: gRot.code }); { const n0 = gilDev.msgs.length; await until(() => gilDev.msgs.slice(n0).some((m) => m.type === "youare" || m.type === "claimdenied")); }
 const gilTok = gilDev.last("youare")?.token;
 ok(!!gilTok, "Gil opens the seat link: seat bound to his phone");
 const gilDev2 = await sock(C); gilDev2.send({ type: "claim", id: GIL, seatCode: gRot.code }); await sleep(150);
@@ -78,7 +79,7 @@ ok(!gilDev2.last("youare") && gilDev2.last("claimdenied")?.reason === "bad-seat-
 
 // ---------------- guest lost device: rotate → old device cut off now, old code dead now ----------------
 ok((await score(ann.s, ann.tok, "g_ann_7f3k2p9q", 0, 4, "a0"))?.ok === true, "setup: Ann scores from her phone");
-A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r1" }); await sleep(150);
+A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r1" }); await until(() => admin.last("seatRotated")?.reqId === "r1");
 const code1 = admin.last("seatRotated")?.code;
 ok(admin.last("seatRotated")?.wasLinked === true && !!code1, "commissioner rotates Ann's seat (lost phone)");
 // P0-CUP: the refusal for a rotated-out credential is now the specific "credential-revoked" (was the generic
@@ -86,7 +87,7 @@ ok(admin.last("seatRotated")?.wasLinked === true && !!code1, "commissioner rotat
 ok((await score(ann.s, ann.tok, "g_ann_7f3k2p9q", 1, 4, "a1"))?.reason === "credential-revoked", "the lost phone is cut off IMMEDIATELY (before anyone redeems the code)");
 ann.s.send({ type: "join", id: "g_ann_7f3k2p9q", name: "Ann", invite: INV, nonce: "nonce_ann_abcdefghijklmnop" }); await sleep(150);
 ok(!ann.s.msgs.filter((m) => m.type === "youare").some((m) => m.token !== ann.tok), "…and its join nonce can't fetch the new credential");
-A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r2" }); await sleep(150);
+A({ type: "seatRotate", id: "g_ann_7f3k2p9q", reqId: "r2" }); await until(() => admin.last("seatRotated")?.reqId === "r2");
 const code2 = admin.last("seatRotated")?.code;
 ok(code2 && code2 !== code1, "rotating again mints a different code");
 const old = await sock(C); old.send({ type: "claim", id: "g_ann_7f3k2p9q", seatCode: code1 }); await sleep(150);
@@ -94,7 +95,7 @@ ok(!old.last("youare") && old.last("claimdenied")?.reason === "bad-seat-code", "
 // concurrent claims of the fresh code: exactly one wins
 const devs = await Promise.all([1, 2, 3, 4, 5].map(() => sock(C)));
 devs.forEach((d) => d.send({ type: "claim", id: "g_ann_7f3k2p9q", seatCode: code2 }));
-await sleep(500);
+await until(() => devs.every((d) => d.last("youare") || d.last("claimdenied")));
 const winners = devs.filter((d) => d.last("youare"));
 ok(winners.length === 1, `five devices redeem one code at once: exactly one wins (${winners.length})`);
 ok(devs.filter((d) => !d.last("youare")).every((d) => d.last("claimdenied")?.reason === "bad-seat-code"), "the four losers are refused");
@@ -108,7 +109,7 @@ const vic = await signup("wsb_vic", "Vic"); const mal = await signup("wsb_mal", 
 let r = await (await post(`/api/cup/${C}/account`, { action: "join", name: "Vic", invite: INV }, auth(vic))).json();
 const VID = "acct_" + vic.accountId, vTok = r.token;
 ok(r.ok && vTok, "setup: Vic joins as an account golfer");
-A({ type: "seatRotate", id: VID, reqId: "v1" }); await sleep(150);
+A({ type: "seatRotate", id: VID, reqId: "v1" }); await until(() => admin.last("seatRotated")?.reqId === "v1");
 ok(admin.last("seatRotated")?.kind === "account" && !admin.last("seatRotated").code && !admin.msgs.some((m) => m.token === vTok), "seatRotate (account): no code, and the commissioner never sees a credential");
 r = await (await post(`/api/cup/${C}/account`, { action: "claim" }, auth(mal))).json();
 ok(!r.ok, "another account can't pick up Vic's rotated seat");
@@ -121,7 +122,7 @@ ok(r.ok && r.token && r.token !== vTok, "Vic signs in on the new phone and gets 
 A({ type: "sessionAdd", name: "Four-ball", format: "fourball" }); await sleep(150);
 const S2 = (await state(C)).sessions.find((x) => x.name === "Four-ball").id;
 A({ type: "rosterUpdate", id: IDA, team: "A" }); A({ type: "rosterUpdate", id: HAL, team: "B" }); await sleep(100);
-A({ type: "seatRotate", id: HAL, reqId: "h1" }); await sleep(150);
+A({ type: "seatRotate", id: HAL, reqId: "h1" }); await until(() => admin.last("seatRotated")?.reqId === "h1");
 const halCode = admin.last("seatRotated")?.code;
 const halDev = await sock(C); halDev.send({ type: "claim", id: HAL, seatCode: halCode }); await sleep(150);
 const halTok = halDev.last("youare")?.token;
@@ -190,7 +191,7 @@ ok(admin.msgs.filter((m) => m.type === "ack" && m.reqId === "cf1").pop()?.ok ===
 A({ type: "cupFinalize", reopen: true, reason: "Playoff" }); await sleep(150);
 st = await state(C);
 ok(!st.finalizedAt && st.audit.some((a) => a.slot === "reopen"), "reopen is allowed (audited) and unlocks the Cup");
-A({ type: "seatRotate", id: GIL, reqId: "post" }); await sleep(150);
+A({ type: "seatRotate", id: GIL, reqId: "post" }); await until(() => admin.last("seatRotated")?.reqId === "post");
 ok(admin.last("seatRotated")?.reqId === "post", "after reopening, seat tools work again");
 await mf.dispose();
 

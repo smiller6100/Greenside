@@ -23,6 +23,7 @@ const get = (p, a) => mf.dispatchFetch(`${base}${p}`, { headers: { ...(a ? auth(
 const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/api/account/create`, { method: "POST", body: JSON.stringify({ name: n }) })); return { id: d.accountId, secret: d.secret }; };
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 15)); } return !!(await fn()); };
 async function openWS(code) {
   const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket; const inbox = []; ws.accept();
@@ -52,12 +53,14 @@ async function run() {
   // A is a connected scoring device sharing GPS; B is a passive recipient in the same group
   const wsA = await openWS(code), wsB = await openWS(code);
   wsA.send({ type: "identify", pid: asA.pid, sk: redA.sk }); wsB.send({ type: "identify", pid: asB.pid, sk: redB.sk });
-  await sleep(40);
+  await until(() => wsA.inbox.some((m) => m.type === "state") && wsB.inbox.some((m) => m.type === "state"));
   wsA.send({ type: "score", playerId: asA.pid, hole: 1, strokes: 4 }); await sleep(30);
   wsB.send({ type: "shareStart", id: asB.pid }); // B must opt in to RECEIVE within the group model
-  wsA.send({ type: "shareStart", id: asA.pid }); await sleep(30);
+  wsA.send({ type: "shareStart", id: asA.pid });
+  await until(() => wsA.inbox.some((m) => m.type === "shareAck") && wsB.inbox.some((m) => m.type === "shareAck"));
   wsB.inbox.length = 0;
-  wsA.send({ type: "pos", id: asA.pid, lat: 43.1, lng: -88.1, hole: 1, gen: 1 }); await sleep(50);
+  wsA.send({ type: "pos", id: asA.pid, lat: 43.1, lng: -88.1, hole: 1, gen: 1 });
+  await until(() => wsB.inbox.some((m) => m.type === "pos" && m.id === asA.pid));
   ok(wsB.inbox.some((m) => m.type === "pos" && m.id === asA.pid), "F1 pre: a passive group-mate receives precise GPS before reset");
   // a separate PROD round must survive untouched
   const prod = await J(await post("/api/round", null, { name: "Real Round" }));
@@ -66,7 +69,7 @@ async function run() {
   wsA.inbox.length = 0; wsB.inbox.length = 0;
   const reset = await J(await post(`/api/org/${org}/reset`, owner, {}));
   ok(reset.ok === true, "F1: sandbox reset reports full containment (ok)");
-  await sleep(40);
+  await until(() => wsA.inbox.some((m) => m.type === "retired") || wsB.inbox.some((m) => m.type === "retired"));
 
   // (1) live connected devices are terminated (told retired)
   ok(wsA.inbox.some((m) => m.type === "retired") || wsB.inbox.some((m) => m.type === "retired"), "F1: live scoring sockets are told the outing is retired");
@@ -76,6 +79,7 @@ async function run() {
   wsA2.send({ type: "identify", pid: asA.pid, sk: redA.sk }); await sleep(20);
   wsA2.inbox.length = 0;
   wsA2.send({ type: "score", playerId: asA.pid, hole: 2, strokes: 3 }); await sleep(25);
+  await until(() => wsA2.inbox.some((m) => m.type === "retired"));
   const sawState = wsA2.inbox.filter((m) => m.type === "state").pop();
   ok(!sawState, "F1: a reconnecting previously-redeemed device gets NO state and cannot score (reconnect rejected)");
   ok(wsA2.inbox.some((m) => m.type === "retired"), "F1: the reconnecting device is told the outing is retired");
