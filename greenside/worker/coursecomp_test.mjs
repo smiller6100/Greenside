@@ -171,14 +171,15 @@ ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, VIEW, {}))
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, MGR2, {}))).error === "not-a-member", "C: Hilltop's manager refused via Lakeside's route");
 ok((await J(await post(`/api/org/${HILL}/league/${cLg.code}/console`, MGR2, {}))).error === "other-facility", "C: Hilltop's manager refused via Hilltop's route");
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, GOLF, {}))).error === "not-a-member", "C: a golfer refused the console");
-let la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "season.save", season: { name: "Summer 2026", start: "2026-05-01", end: "2026-08-31", format: "net" } });
+// CTX9 correction: a staff grant is presented by its own account (the SPA always sends the signed-in account); before CTX9 these calls sent it with no account, which only worked because the grant was a bearer token.
+let la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "season.save", season: { name: "Summer 2026", start: "2026-05-01", end: "2026-08-31", format: "net" } }, MGR);
 ok(la.ok, "C: season set up through the SAME league admin endpoint");
-let ls = await leagueState(cLg.code, conM.adminSecret);
+let ls = await leagueState(cLg.code, conM.adminSecret, MGR);
 const seasonId = ls.seasons?.[0]?.id;
 ok(seasonId && ls.role === "admin", "C: league state shows the season and admin view");
-la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-05", holes: 18, name: "Week 1" } });
+la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-05", holes: 18, name: "Week 1" } }, MGR);
 ok(la.ok, "C: weekly event scheduled");
-la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "member.save", member: { name: "Ann Archer", hcp: 9 } });
+la = await leagueAdmin(cLg.code, conM.adminSecret, { op: "member.save", member: { name: "Ann Archer", hcp: 9 } }, MGR);
 ok(la.ok, "C: roster member added");
 cl = await comps(LAKE, VIEW);
 const lrow = cl.competitions?.find((c) => c.code === cLg.code);
@@ -215,13 +216,13 @@ ok(conMC.ok && await cupRename(cCup.code, conMC.adminToken, "Club Cup by MGR"), 
 const before = conM.adminSecret, beforeCup = conMC.adminToken;
 ok((await J(await post(`/api/org/${LAKE}/revoke`, OWN, { accountId: MGR.id }))).ok, "E: owner revokes the manager");
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, MGR, {}))).error === "not-a-member", "E: revoked manager refused the console");
-la = await leagueAdmin(cLg.code, before, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18 } });
+la = await leagueAdmin(cLg.code, before, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18 } }, MGR);
 ok(!la.ok, "E: revoked manager's earlier league grant no longer works");
 ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename")), "E: revoked manager's earlier Cup grant no longer works");
 ok(await cupRename(cCup.code, conC.adminToken, "Club Cup by ADM"), "E: the remaining admin's own grant is unaffected by another member's revocation");
 const conA2 = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, ADM, {}));
 ok(conA2.ok && conA2.adminSecret && conA2.adminSecret !== before, "E: remaining staff re-open the console with the new credential");
-ok((await leagueAdmin(cLg.code, conA2.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18, name: "Week 2" } })).ok, "E: the new credential works");
+ok((await leagueAdmin(cLg.code, conA2.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18, name: "Week 2" } }, ADM)).ok, "E: the new credential works");
 ok((await leagueAdmin(pl.code, pl.adminSecret, { op: "event.save", event: { seasonId: (await leagueState(pl.code, pl.adminSecret, GOLF)).seasons[0].id, date: "2026-05-01", holes: 18 } }, GOLF)).ok, "E: the private league's credential was never rotated");
 // demotion of an event manager to pro-shop rotates too
 const MGR3 = await member(LAKE, OWN, "manager");

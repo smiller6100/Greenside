@@ -73,6 +73,8 @@ export async function aliasMap(orgId: string, links: { code?: string }[] | null 
 /** Inbound: an alias (or, for callers that already hold it, the real code) -> the real shared code. */
 export async function unalias(orgId: string, links: { code?: string }[] | null | undefined, x: string): Promise<string> {
   const v = String(x || "").toUpperCase();
+  const ch = /^(S[0-9A-F]{10})(R\d{1,2})$/.exec(v); // CUP9 — `<alias>R<n>`: a shared private tournament's child round
+  if (ch) { const p = await unalias(orgId, links, ch[1]); return p === ch[1] ? v : p + ch[2]; }
   if (!/^S[0-9A-F]{10}$/.test(v)) return v;
   for (const [c, a] of await aliasMap(orgId, links)) if (a === v) return c;
   for (const l of links || []) { const c = String(l?.code || "").toUpperCase(); if (c && (await legacyPaceAlias(orgId, c)) === v) return c; } // [INTEL8] transition
@@ -90,11 +92,13 @@ export async function unaliasKey(orgId: string, links: { code?: string }[] | nul
  */
 export function scrubCodes<T>(obj: T, map: Map<string, string>): T {
   if (!map.size) return obj;
+  // CUP9 — a shared private tournament's child round (`<code>R<n>`) leaves as `<alias>R<n>`.
+  const one = (u: string): string | null => { if (map.has(u)) return map.get(u)!; const ch = /^(.+)(R\d{1,2})$/.exec(u); return ch && map.has(ch[1]) ? map.get(ch[1])! + ch[2] : null; };
   const sub = (s: string): string => {
     const u = s.toUpperCase();
-    if (map.has(u)) return map.get(u)!;
+    const w = one(u); if (w) return w;
     const i = s.indexOf(":");
-    if (i > 0) { const head = s.slice(0, i).toUpperCase(); if (map.has(head)) return map.get(head)! + s.slice(i); }
+    if (i > 0) { const head = one(s.slice(0, i).toUpperCase()); if (head) return head + s.slice(i); }
     return s;
   };
   const walk = (v: any): any => {

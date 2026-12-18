@@ -9,7 +9,8 @@
 //   - seat rotation / recovery link / account linking: no duplicate between guest-seat and account copies
 //   - signed-in vs guest separation on one device
 //   - content-derived revision: an unchanged refresh rewrites nothing; a legacy clock-revision copy is replaced
-//   - "Top points" credits per match (partners share a pairs match's point; the list adds up to the board)
+//   - "Top points" credits per match: [CUP9] a pairs result counts in full for EACH partner's personal record (owner
+//     decision, Package 9); the team standing is computed from matches, so nothing is double counted there
 // Run: node worker/ws_cupstats2_test.mjs   (needs worker_bundle.mjs and cupstats_bundle.mjs)
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -242,6 +243,10 @@ ok((await recsOn(mixed)).every((r) => r.me === ANN && !r.acct) && (await recsOn(
 }
 
 // ---------------- Top points: credited per match ----------------
+// [CUP9] corrected: the previous assertions required Ida to be credited ½ for a four-ball WIN and the personal list to
+// add up to the team's banked points. The owner's rule (Package 9 §13) is that a halved/won pairs match credits each
+// partner the full match result in their personal contribution; team standings are computed from the matches (never
+// from this list), so the list is now expected to exceed the team total by exactly the pairs matches' second partner.
 st = await state(C);
 const byM = new Map(st.matches.map((m) => [m.id, P.matchResultFor ? P.matchResultFor(st, m) : null]));
 if ([...byM.values()].some((v) => v == null)) {
@@ -249,11 +254,14 @@ if ([...byM.values()].some((v) => v == null)) {
 } else {
   const lines = P.playerRecords(st, byM);
   const ida = lines.find((l) => l.id === IDA), ann = lines.find((l) => l.id === ANN);
-  ok(ida && ida.pts === 0.5, `four-ball win: Ida is credited ½ (her share of the match's point), not 1 (got ${ida?.pts})`);
-  ok(ann && ann.pts === 1.5 && ann.W === 2, `Ann: singles 1 + four-ball ½ = 1½ from 2 wins (got ${ann?.pts})`);
+  ok(ida && ida.pts === 1, `four-ball win: Ida is credited the full match point (got ${ida?.pts})`);
+  ok(ann && ann.pts === 2 && ann.W === 2, `Ann: singles 1 + four-ball 1 = 2 from 2 wins (got ${ann?.pts})`);
   const total = lines.reduce((a, l) => a + l.pts, 0);
-  const banked = [...byM.values()].filter((r) => r.final).reduce((a, r) => a + r.points.A + r.points.B, 0);
-  ok(Math.abs(total - banked) < 1e-9, `the Top points list adds up to the board's banked points (${total} vs ${banked})`);
+  const finals = [...byM.entries()].filter(([, r]) => r.final);
+  const banked = finals.reduce((a, [, r]) => a + r.points.A + r.points.B, 0);
+  const perGolfer = finals.reduce((a, [id, r]) => { const m = st.matches.find((x) => x.id === id); return a + r.points.A * m.sideA.length + r.points.B * m.sideB.length; }, 0);
+  ok(Math.abs(total - perGolfer) < 1e-9, `the list credits every golfer on a side the side's points (${total} vs ${perGolfer})`);
+  ok(banked <= total, `team standing (banked ${banked}) is from matches, not the sum of personal credits`);
 }
 
 admin.close(); annS.close(); claimS.close(); fayDev.close();

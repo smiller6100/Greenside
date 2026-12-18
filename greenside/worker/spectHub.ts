@@ -32,8 +32,9 @@ const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
 
 export type SpectAtt = {
-  k: "watch" | "event"; c: string;          // kind, class key
-  h?: string;                                // watch: key hash
+  k: "watch" | "event" | "tv"; c: string;   // kind, class key (CUP9: "tv" = a clubhouse display board)
+  h?: string;                                // watch: key hash · tv: the club display key hash
+  g?: string;                                // tv: the club (org id) the display belongs to
   p?: string | null; s?: 0 | 1; r?: string | null; x?: number; o?: 0 | 1;   // event: my pid, staff, org role, ticket expiry, private organizer (COURSE-COMP)
   v?: number; hh?: string; u?: number;       // last version / content hash / change time sent to this socket
   n?: number; w?: number;                    // inbound message budget: count in window, window start
@@ -85,6 +86,13 @@ export class SpectHub {
     const seg = url.pathname.slice(url.pathname.indexOf("/spect/") + 7);
     if (seg === "connect" && url.hostname === "do") return this.connect(request);
     if (seg === "bump" && request.method === "POST") { this.changed(false); return J({ ok: true }); }
+    // CUP9 — the club rotated or disabled its display key: close every display socket of that club holding another key.
+    if (seg === "tv-revoke" && request.method === "POST" && url.hostname === "do") {
+      const b: any = await request.json().catch(() => ({}));
+      let closed = 0;
+      for (const ws of this.sockets()) { const a = this.att(ws); if (a && a.k === "tv" && a.g === String(b.org || "") && a.h !== (b.keep || null)) { this.bye(ws, "revoked", 4403); closed++; } }
+      return J({ ok: true, closed });
+    }
     if (seg === "interest" && request.method === "POST") {
       const b: any = await request.json().catch(() => ({}));
       const until = Math.min(Date.now() + 15 * 60000, Number(b.until) || 0);
@@ -118,6 +126,11 @@ export class SpectHub {
       return null;
     }
     if (a.k === "event") { if (!a.x || a.x < now) return ["reauth", 4401]; return null; }
+    if (a.k === "tv") { // CUP9 — the same rule as the display's HTTP read (tourShare x/display), then the key's expiry
+      if (!displayable(t, a.g || "", now)) return ["off", 4404];
+      if (!a.x || a.x < now) return ["reauth", 4401];
+      return null;
+    }
     return ["ended", 4404];
   }
 
@@ -140,6 +153,10 @@ export class SpectHub {
       const o: 0 | 1 = request.headers.get("x-spect-org-ok") === "1" ? 1 : 0;
       if (p && !t.entries?.[p]) return J({ ok: false, error: "forbidden" }, 403);
       a = { k: "event", p, s, r, x, o, c: `e:${s ? "s" : "-"}:${o ? "o" : "-"}:${r || "-"}:${p || "-"}` };
+    } else if (kind === "tv") { // CUP9 — clubhouse display (the Worker verified the club's display key and chose this event)
+      const h = String(request.headers.get("x-spect-hash") || ""), g = String(request.headers.get("x-spect-org") || "");
+      if (!(t.env === "test" || env.COURSE_MGMT === "ga") || !h || g !== String(t.orgId || "")) return J({ ok: false, error: "forbidden" }, 403);
+      a = { k: "tv", h, g, x: Number(request.headers.get("x-spect-exp")) || 0, c: "tv" };
     } else return J({ ok: false, error: "bad-kind" }, 400);
     const deny = this.authFor(a, t, Date.now());
     if (deny) return J({ ok: false, error: deny[0] }, 403);
@@ -157,7 +174,7 @@ export class SpectHub {
   }
 
   private snapTo(ws: WebSocket, a: SpectAtt, cls: Cls) {
-    const data = a.k === "watch" ? { ...cls.data, updated: cls.u } : cls.data;
+    const data = a.k === "watch" || a.k === "tv" ? { ...cls.data, updated: cls.u } : cls.data;
     if (this.send(ws, JSON.stringify({ t: "snap", v: cls.v, d: data }))) { this.stats.snaps++; this.setAtt(ws, { ...a, v: cls.v, hh: cls.hh, u: cls.u }); }
   }
 
@@ -188,7 +205,7 @@ export class SpectHub {
   async projectClass(L: { t: any; eng: any; state: any }, a: SpectAtt): Promise<any> {
     const t0 = Date.now();
     let d: any;
-    if (a.k === "watch") {
+    if (a.k === "watch" || a.k === "tv") { // CUP9: the display board is the same minimal public payload as the link
       const { publicPayload, shareOf } = await import("./tourShare.ts");
       d = await publicPayload(L.eng, L.t, shareOf(L.t).names);
       delete d.updated;
@@ -291,7 +308,15 @@ export class SpectHub {
     })().catch(() => {});
   }
 }
-const a_watch = (a: SpectAtt) => a.k === "watch";
+const a_watch = (a: SpectAtt) => a.k === "watch" || a.k === "tv";
+const isOfficial = (s: unknown) => s === "finalized" || s === "corrected"; // CUP9 — same as src/lib/tournament.ts (kept local: this module loads under node strip-types)
+// CUP9 — mirrors tourShare.ts x/display: on the display while live, and official results for 24 h.
+function displayable(t: any, orgId: string, now: number): boolean {
+  const sh = { display: false, ...((t && t.share) || {}) };
+  if (!t || !sh.display || orgId !== String(t.orgId || "") || t.status === "draft" || t.status === "cancelled") return false;
+  if (isOfficial(t.status)) return (Number(t.official?.at) || 0) >= now - 86400000;
+  return ["in_progress", "resumed", "suspended"].includes(t.status);
+}
 
 // GolfRound wraps its ctx with this so an UNTAGGED getWebSockets() (every round broadcast, relay, retire loop)
 // never includes a spectator socket. Tagged calls, and every other member, pass straight through.
