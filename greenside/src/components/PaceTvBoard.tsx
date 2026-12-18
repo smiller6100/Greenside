@@ -1,4 +1,6 @@
-import { Timer, Tv } from "lucide-react";
+import { useRef } from "react";
+import { Timer, Tv, X } from "lucide-react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { fmtDuration, type TvPayload } from "../lib/pace";
 
 // F-D — the clubhouse pace board. Renders ONLY the public TvPayload from /api/org/:id/tv (tracking number,
@@ -11,13 +13,18 @@ export default function PaceTvBoard({ data, error, full, onToggleFull }: { data:
   const kinds = new Set((data?.rows || []).map((r) => r.kind).filter(Boolean));
   const showKind = kinds.size > 1;
   const anyEst = (data?.rows || []).some((r) => r.est);
+  // MODAL9 — the staff TV-mode preview fills the screen: a visible 44px X, Escape and Back return to the console.
+  const ref = useRef<HTMLDivElement>(null);
+  useOverlay({ open: !!full && !!onToggleFull, onClose: () => onToggleFull?.(), panel: ref, lockScroll: false, trapFocus: false });
   return (
-    <div className={"pz-tv" + (full ? " full" : "")} role="region" aria-label="Pace of play board">
+    <div ref={ref} className={"pz-tv" + (full ? " full" : "")} role="region" aria-label="Pace of play board">
       <div className="pz-tv-head">
         <div style={{ minWidth: 0 }}><div className="pz-tv-org">{data?.club || "Clubhouse"}</div>
           <div className="pz-tv-sub">Pace of play{t ? ` · updated ${t}` : ""}</div></div>
         {data && <div className="pz-tv-sum"><span><b>{data.onPace}</b> on pace</span><span className={data.behind ? "warn" : ""}><b>{data.behind}</b> behind</span></div>}
-        {onToggleFull && <button className="cm-btn ghost sm pz-tv-btn" onClick={onToggleFull}><Tv size={14} /> {full ? "Exit TV mode" : "TV mode"}</button>}
+        {onToggleFull && (full
+          ? <button className="m9-x pz-tv-btn" onClick={onToggleFull} aria-label="Close" title="Exit TV mode"><X size={22} aria-hidden="true" /></button>
+          : <button className="cm-btn ghost sm pz-tv-btn" onClick={onToggleFull}><Tv size={14} /> TV mode</button>)}
       </div>
       {error && <div className="pz-tv-empty" role="alert">{error}</div>}
       {data?.notes.map((n, i) => <div className="pz-tv-note" key={i}><Timer size={18} aria-hidden="true" /> {n}</div>)}

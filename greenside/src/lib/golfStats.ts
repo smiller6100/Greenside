@@ -56,5 +56,5 @@ export const pctLabel = (n: number, d: number): string => (d > 0 ? `${Math.round
 export function missSideLine(t: StatTally): string | null {
   const m = (t.fwL || 0) + (t.fwR || 0) + (t.fwU || 0);
   if (!m) return null;
-  return `Missed left ${t.fwL || 0} · right ${t.fwR || 0}${t.fwU ? ` · side unknown ${t.fwU}` : ""}`;
+  return `Missed left ${t.fwL || 0} · right ${t.fwR || 0}${t.fwU ? ` · direction not tracked ${t.fwU}` : ""}`;
 }

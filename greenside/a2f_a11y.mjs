@@ -1,7 +1,7 @@
 // Stage A.2f — F6 (+ WS-H): automated accessibility (a11y) audit with axe-core (WCAG 2.0/2.1 A + AA) against the
 // real built SPA + worker. Reports violations by impact; "material" = serious or critical (fails the run).
-//   Section 1 — registration + scoring-pass interfaces (A.2f F6, Signature).
-//   Section 2 — WS-H key screens in ALL THREE appearances: home, hole view, scorecard, Cup hub, tournament,
+//   Section 1 — registration + scoring-pass interfaces (A.2f F6, Coastal).
+//   Section 2 — WS-H key screens in every appearance (DESIGN9: Coastal, Apex, Apex low-power): home, hole view, scorecard, Cup hub, tournament,
 //               league, stats, history, settings (Profile).
 //   Section 3 — WS-H focus restoration after dialogs/editors (nav drawer, score editor, Cup invite sheet,
 //               Stats index editor, History round review).
@@ -65,13 +65,13 @@ const browser = await chromium.launch();
 const MATERIAL = new Set(["serious", "critical"]);
 const allMaterial = [];
 const NOMAP = (ctx) => ctx.route(/\/api\/(holemap|weather|geocode)/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"available":false,"ok":false}' }));
-async function audit(name, hash, { w = 390, h = 844, wait = 1200, before, init = {}, acct = null, appearance = "signature", expect = null } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+async function audit(name, hash, { w = 390, h = 844, wait = 1200, before, init = {}, acct = null, appearance = "coastal", expect = null } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: appearance === "system" ? "dark" : "light" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
   await NOMAP(ctx);
   const page = await ctx.newPage();
   const a = acct || { id: owner.accountId, secret: owner.secret, name: "Dale Morgan" };
-  await page.addInitScript(([a, ap, init]) => { try { if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); if (ap !== "signature") localStorage.setItem("gs:appearance", ap); for (const [k, v] of Object.entries(init)) localStorage.setItem(k, v); } catch (e) { /* */ } }, [a, appearance, init]);
+  await page.addInitScript(([a, ap, init]) => { try { if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); if (ap !== "coastal") localStorage.setItem("gs:appearance", ap); for (const [k, v] of Object.entries(init)) localStorage.setItem(k, v); } catch (e) { /* */ } }, [a, appearance, init]);
   try {
     await page.goto(ORIGIN + hash, { waitUntil: "load" }); await page.waitForTimeout(wait);
     if (before) await before(page);
@@ -184,11 +184,11 @@ KEY.push(
   ["history (round review)", "#/history", { init: histInit, wait: 1300, before: async (page) => { await page.locator(".hist-open").first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(700); }, expect: { sel: ".rd-title" } }],
 );
 console.log("\n== WS-H key screens × appearances ==");
-for (const appearance of ["signature", "daylight", "battery"]) {
+for (const appearance of ["coastal", "apex", "lowpower"]) {
   for (const [nm, hash, o] of KEY) await audit(`${nm} [${appearance}]`, hash, { ...o, acct: SAMA, appearance });
 }
 // desktop spot checks
-for (const [nm, hash, o] of KEY.filter(([n]) => ["stats", "history", "Cup hub", "leagues (list)", "tournament hub", "course management (overview)"].includes(n))) await audit(`${nm} [signature 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900 });
+for (const [nm, hash, o] of KEY.filter(([n]) => ["stats", "history", "Cup hub", "leagues (list)", "tournament hub", "course management (overview)"].includes(n))) { await audit(`${nm} [coastal 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900 }); await audit(`${nm} [apex 1280]`, hash, { ...o, acct: SAMA, w: 1280, h: 900, appearance: "apex" }); }
 
 // ==== Section 3 — focus restoration after dialogs/editors =============================================
 console.log("\n== WS-H focus restoration ==");

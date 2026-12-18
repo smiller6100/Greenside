@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, UserPlus, X, Users, Copy, Check } from "lucide-react";
 import { getAccount, syncDown, addFriend, removeFriend, friendCard } from "../lib/account";
 import { fmtPlayedDate } from "../lib/history";
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
 
 // Dedicated Friends destination (its own main-menu entry) — add by friend code, see a friend's recent
 // rounds, remove a friend, and share your own code. Uses the existing account friend architecture.
@@ -74,8 +75,7 @@ export default function Friends() {
       </div>
 
       {card && (
-        <div className="modal" onClick={() => setCard(null)}><div className="sheet" onClick={(e) => e.stopPropagation()}>
-          <h3>{card.name}</h3>
+        <Sheet title={card.name} onClose={() => setCard(null)}>{/* MODAL9 */}
           {card.rounds.length === 0 ? <p className="hint">No rounds yet.</p> : (
             <div className="pf-cardrounds">
               {card.rounds.map((r: any, i: number) => (
@@ -84,7 +84,7 @@ export default function Friends() {
             </div>
           )}
           <button className="ghostbtn" onClick={() => setCard(null)}>Close</button>
-        </div></div>
+        </Sheet>
       )}
     </div></div>
   );

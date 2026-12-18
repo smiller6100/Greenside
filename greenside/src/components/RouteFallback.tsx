@@ -2,20 +2,22 @@
 // chunk that cannot load.
 //
 // No layout shift and no spinner flash: the fallback is the same shell + centred frame every screen uses
-// (so nothing jumps when the screen replaces it), and its quiet skeleton only fades in after ~150 ms — on a
+// (so nothing jumps when the screen replaces it), and its loader only fades in after ~150 ms — on a
 // warm or fast load it is never seen at all.
 import { Component, Suspense, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { LogoMark } from "./Logo";
 import { isChunkError } from "../lib/lazyScreen";
+import GsLoading from "./GsLoading"; // LOAD9
 
 export function RouteFallback() {
+  // LOAD9 — the shared branded GS2 loader (GsLoading) replaces PERF8's grey skeleton: same shell and frame (no shift),
+  // still invisible for the first 150 ms, plus an honest slow/offline state with Retry and Home after 12 s.
   return (
     <div className="gs perf8-fb" aria-busy="true">
       <div className="frame">
         <div className="perf8-fb-top"><LogoMark size={22} /><span>GS2</span></div>
-        <div className="perf8-fb-sk" aria-hidden="true"><i /><i /><i className="s" /></div>
-        <span className="perf8-sr" role="status">Opening…</span>
+        <GsLoading label="Opening" home />
       </div>
     </div>
   );

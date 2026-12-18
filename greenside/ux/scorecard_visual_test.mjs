@@ -24,11 +24,11 @@ const html = (appearance) => `<!doctype html><html data-appearance="${appearance
 <style>${css}</style><style>body{margin:0;padding:16px;background:var(--cream);} #root{max-width:430px;margin:0 auto;}</style></head>
 <body><div id="root"></div><script>${js}</script></body></html>`;
 
-const server = createServer((req, res) => { const ap = (req.url || "").slice(1) || "signature"; res.setHeader("content-type", "text/html"); res.end(html(ap)); });
+const server = createServer((req, res) => { const ap = (req.url || "").slice(1) || "coastal"; res.setHeader("content-type", "text/html"); res.end(html(ap)); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 const browser = await chromium.launch();
-for (const ap of ["signature", "daylight", "battery"]) {
+for (const ap of ["coastal", "apex", "lowpower"]) {
  for (const W of WIDTHS) {
   const page = await browser.newPage({ viewport: { width: W, height: 1400 } });
   const errs = []; page.on("pageerror", (e) => errs.push(String(e)));

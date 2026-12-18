@@ -7,6 +7,7 @@
 //   • Account seat → "Sign out device" (confirm). The golfer signs in on the new phone; no link needed.
 // The commissioner never sees a scoring credential. The Durable Object enforces all of it (seatRotate/seatList).
 import { useEffect, useRef, useState } from "react";
+import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { X, Smartphone, Link2, MessageSquare, Mail, Copy, Check, Share2, QrCode, ShieldCheck, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -35,6 +36,8 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
     } else setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".csm-x")?.focus(), 60);
   }, [open, focusId]);
   useEffect(() => { if (rotated) setPending(null); }, [rotated]);
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
+  useOverlay({ open, onClose: () => { clearRotated(); onClose(); }, panel: sheetRef, trapFocus: false });
   if (!open) return null;
   const final = !!state.finalizedAt;
 
@@ -71,7 +74,7 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
         <div className="csm-rh"><Link2 size={18} aria-hidden="true" /><b>{first}'s seat link</b></div>
         <p>{rotated.wasLinked ? `${first}'s old device was signed out. ` : ""}Works once{rotated.expiresAt ? `, until ${when(rotated.expiresAt)}` : ""}. Any earlier link for {first} no longer works. This link is shown only now.</p>
         <div className="ci-qr">
-          <div className="qrwrap ci-qrbox" aria-label={`Seat link QR code for ${nm}`} role="img"><QRCodeSVG value={url} size={156} bgColor="#ffffff" fgColor="#0f5a37" level="M" marginSize={2} /></div>
+          <div className="qrwrap ci-qrbox" aria-label={`Seat link QR code for ${nm}`} role="img"><QRCodeSVG value={url} size={156} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
           <span className="ci-qrcap"><QrCode size={14} aria-hidden="true" /> {first} scans this with their phone camera</span>
         </div>
         <div className={`ci-acts ${canShare ? "four" : ""}`}>
@@ -90,7 +93,7 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
       <div className="sheet ag-sheet ci-sheet csm-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Seats and devices" onClick={(e) => e.stopPropagation()}>
         <div className="ag-head">
           <h3>Seats &amp; devices</h3>
-          <button className="ag-x csm-x" onClick={close} aria-label="close"><X size={20} /></button>
+          <button className="ag-x csm-x" onClick={close} aria-label="Close"><X size={20} /></button>
         </div>
         {result || (
           <>

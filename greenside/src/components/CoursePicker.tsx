@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, MapPin, Star, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
+import { assessCard } from "../lib/scorecardTrust"; // PAR9
 
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
 //   * everyday play (Home → Start): `variant="inline"` renders the discovery list in place on the setup
@@ -331,6 +333,12 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (lh.some((h) => h.si == null)) return "This course's card is missing the stroke index on some holes — handicap strokes can't be allocated.";
     const errs = detail.qa.issues.filter((i) => i.severity === "error");
     if (errs.length) return `This card failed a data check: ${errs[0].msg}`;
+    // PAR9 — par integrity on the full card (judged on the longest tee, so family tees never trip it): a match can't
+    // be played on a par that conflicts with the scorecard. The course is already in the admin review queue.
+    const t = assessCard({ holes: detail.raw?.holes || [], tees: detail.raw?.tees || [] }, { provenance: detail.raw?.provenance, verified: detail.raw?.verified });
+    const nums = new Set(lh.map((h) => `${h.nine || ""}#${h.num}`));
+    const bad = t.holes.filter((h) => h.status === "suspect" && nums.has(`${h.nine || ""}#${h.num}`) && h.reasons.some((r) => !/^(map tags|another card)/.test(r)));
+    if (bad.length) return `Par is in doubt on hole${bad.length > 1 ? "s" : ""} ${bad.slice(0, 4).map((h) => h.num).join(", ")} (${bad[0].reasons[0]}). This card is queued for course-data review and can't be used for a match yet.`;
     return "";
   };
   // Per-tee facts for the chosen layout: total yardage (only when every hole is known), par, rating/slope
@@ -509,23 +517,13 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   const nineTees = detail?.nines && ninePick.length ? composeNineTees(detail.nines, ninePick).tees : null;
   const teeList: { name: string; rating: number | null; slope: number | null }[] = nineTees ? nineTees.map((t) => ({ name: t.name, rating: null, slope: null })) : (detail?.tees || []);
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); if (detail) setDetail(null); else sheet!.onClose(); return; }
-    if (e.key !== "Tab" || !sheetRef.current) return;
-    const f = Array.from(sheetRef.current.querySelectorAll<HTMLElement>('button,input,[tabindex]:not([tabindex="-1"])')).filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
-    if (!f.length) return;
-    const first = f[0], last = f[f.length - 1], a = document.activeElement;
-    if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
-  };
 
   return (
-    <div className="modal" onClick={sheet!.onClose} onKeyDown={onKeyDown}>
-      <div className="sheet cp-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Select course" onClick={(e) => e.stopPropagation()}>
-        <div className="ag-head">
-          <h3>{detail ? (sheet!.title ? "Confirm course & tees" : "Confirm course") : (sheet!.title || "Select course")}</h3>
-          <button className="ag-x" onClick={sheet!.onClose} aria-label="close"><X size={20} /></button>
-        </div>
+    /* MODAL9 — shared Sheet: X / backdrop close the picker without choosing; Escape / Back step from the course
+       detail to the list first (nothing is picked until "Use this course"). */
+    <Sheet title={detail ? (sheet!.title ? "Confirm course & tees" : "Confirm course") : (sheet!.title || "Select course")}
+      className="sheet cp-sheet" bodyClassName="m9-flex m9-agbody" headClassName="ag-head" closeClassName="ag-x"
+      onClose={(r) => { if (detail && (r === "escape" || r === "back")) { setDetail(null); return false; } sheet!.onClose(); }}>
 
         {!detail ? (
           <>
@@ -633,8 +631,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }
 

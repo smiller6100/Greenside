@@ -103,7 +103,7 @@ async function score(pid, hole, value) {
 for (let k = 0; k < 4; k++) await score(pids[k], 1, PARS[0] + (k % 2));
 
 const browser = await chromium.launch();
-async function ctxFor(w, h, appearance = "signature", acctX = null) {
+async function ctxFor(w, h, appearance = "coastal", acctX = null) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|nominatim|\/api\/weather/, (x) => x.abort());
   await ctx.addInitScript(([a, ap]) => {
@@ -161,19 +161,19 @@ ok(W.errs.length === 0, "S1.7 no page errors: " + W.errs.join(" | "));
 const watchInd = await W.pg.evaluate(() => ({ brand: document.querySelectorAll(".t5-watch-brand .spect-live").length, pill: document.querySelectorAll(".t5-pub-st .spect-live").length, all: document.querySelectorAll(".spect-live").length }));
 ok(watchInd.brand === 0 && watchInd.pill === 1 && watchInd.all === 1, `S1.7b one live indicator on the watch page: the board's Live pill carries the connection state (${JSON.stringify(watchInd)})`);
 await shot(W.pg, "spect_watch_live_390_signature");
-const TV = await ctxFor(1280, 720, "signature");
+const TV = await ctxFor(1280, 720, "coastal");
 t0 = Date.now(); await TV.pg.goto(`${base}/#/watch/${org}/${key}`); await TV.pg.waitForSelector(".t5-pub"); const tvRender = Date.now() - t0;
 await TV.pg.waitForFunction(() => /Live/.test(document.querySelector(".spect-live")?.textContent || ""), null, { timeout: 8000 }).catch(() => null);
 await score(pids[1], 2, 5);
 ok(await waitThru(TV.pg, "Ben Okafor", "2"), "S1.8 the 1280 clubhouse-size board updates live too");
 ok(await noHScroll(TV.pg), "S1.9 no horizontal overflow at 1280");
 await shot(TV.pg, "spect_watch_live_1280_signature", false);
-for (const ap of ["daylight", "battery"]) {
+for (const ap of ["apex", "lowpower"]) {
   const X = await ctxFor(390, 844, ap); await X.pg.goto(`${base}/#/watch/${org}/${key}`); await X.pg.waitForSelector(".t5-pub");
   await X.pg.waitForFunction(() => /Live/.test(document.querySelector(".spect-live")?.textContent || ""), null, { timeout: 8000 }).catch(() => null);
   const c2 = await contrast(X.pg, ".spect-live"); ok(c2 != null && c2 >= 4.5, `S1.10 live chip contrast in ${ap} (${c2?.toFixed(2)})`);
   await shot(X.pg, `spect_watch_live_390_${ap}`);
-  if (ap === "daylight") { const Y = await ctxFor(1280, 720, ap); await Y.pg.goto(`${base}/#/watch/${org}/${key}`); await Y.pg.waitForSelector(".t5-pub"); await sleep(600); await shot(Y.pg, "spect_watch_live_1280_daylight", false); await Y.ctx.close(); }
+  if (ap === "apex") { const Y = await ctxFor(1280, 720, ap); await Y.pg.goto(`${base}/#/watch/${org}/${key}`); await Y.pg.waitForSelector(".t5-pub"); await sleep(600); await shot(Y.pg, "spect_watch_live_1280_daylight", false); await Y.ctx.close(); }
   await X.ctx.close();
 }
 await TV.ctx.close();
@@ -233,11 +233,11 @@ ok(evInd.chips === 1 && evInd.inStatus === 1 && !/\bLive\b/i.test(evInd.band) &&
 const regCard = await E.pg.evaluate(() => [...document.querySelectorAll(".tn-me h3")].some((h) => /Registration/.test(h.textContent || "")));
 ok(!regCard, "S4.4c a visitor during play gets no closed-registration card");
 await shot(E.pg, "spect_event_live_390_signature", false);
-const E2 = await ctxFor(1280, 900, "daylight"); await E2.pg.goto(`${base}/#/t/${CODE}`); await E2.pg.waitForSelector(".tn-event"); await sleep(800); await shot(E2.pg, "spect_event_live_1280_daylight", false); await E2.ctx.close();
+const E2 = await ctxFor(1280, 900, "apex"); await E2.pg.goto(`${base}/#/t/${CODE}`); await E2.pg.waitForSelector(".tn-event"); await sleep(800); await shot(E2.pg, "spect_event_live_1280_daylight", false); await E2.ctx.close();
 ok(E.errs.length === 0, "S4.5 no page errors: " + E.errs.join(" | "));
 // premium bar: narrow phones and larger text, every appearance — the live chip stays whole and nothing scrolls sideways
 const chipInView = (pg) => pg.evaluate(() => { const c = document.querySelector(".spect-live"); if (!c) return false; const r = c.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= window.innerWidth + 0.5 && c.scrollWidth <= c.clientWidth + 1; });
-for (const [w, ap, page, big] of [[320, "battery", "event", false], [320, "signature", "watch", false], [375, "daylight", "watch", false], [375, "signature", "event", false], [390, "signature", "watch", true], [390, "daylight", "event", true]]) {
+for (const [w, ap, page, big] of [[320, "lowpower", "event", false], [320, "coastal", "watch", false], [375, "apex", "watch", false], [375, "coastal", "event", false], [390, "coastal", "watch", true], [390, "apex", "event", true]]) {
   const Z = await ctxFor(w, 844, ap);
   if (big) await Z.ctx.addInitScript(() => { document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.zoom = "1.25"; }); }); // type is set in px, so a root font-size has no effect; zoom models a larger system text size
   await Z.pg.goto(page === "watch" ? `${base}/#/watch/${org}/${key}` : `${base}/#/t/${CODE}`); await Z.pg.waitForSelector(page === "watch" ? ".t5-pub" : ".tn-event");

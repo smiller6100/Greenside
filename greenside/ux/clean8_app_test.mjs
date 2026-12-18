@@ -122,7 +122,7 @@ const ROUNDS = [mkRound("R_A1", 2, true), mkRound("R_A2", 6, false), mkRound("R_
 
 // ---------------- browser ----------------
 const browser = await chromium.launch();
-const COMBOS = [[390, 844, "signature", 1], [390, 844, "daylight", 1], [390, 844, "battery", 1], [320, 700, "signature", 1], [1280, 860, "daylight", 1], [390, 844, "signature", 1.3]];
+const COMBOS = [[390, 844, "coastal", 1], [390, 844, "apex", 1], [390, 844, "lowpower", 1], [320, 700, "coastal", 1], [1280, 860, "apex", 1], [390, 844, "coastal", 1.3]];
 const tag = ([w, , mode, z]) => `${w}_${mode}${z !== 1 ? "_text130" : ""}`;
 async function newCtx([w, h, mode, zoom], o = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
@@ -138,7 +138,7 @@ async function newCtx([w, h, mode, zoom], o = {}) {
       if (a.seat) { localStorage.setItem("gs:cup:" + a.seat.C + ":ptoken", a.seat.tok); localStorage.setItem("gs:cup:" + a.seat.C + ":me", a.seat.me); }
       if (a.adminTok) localStorage.setItem("gs:cup:" + a.adminTok.C + ":token", a.adminTok.t);
     }
-    if (a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
+    if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
   } catch {} }, { mode, acc: o.acc || null, rounds: o.rounds || null, leagues: o.leagues || null, seat: o.seat || null, adminTok: o.adminTok || null });
   if (zoom !== 1) await ctx.addInitScript((z) => { const s = () => { document.documentElement.style.zoom = String(z); }; if (document.documentElement) s(); document.addEventListener("DOMContentLoaded", s); }, zoom);
   if (o.clipboard) await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
@@ -181,7 +181,7 @@ for (const combo of COMBOS) { await guard(async () => {
     await shot(pg, `stats_guest_${tag(combo)}`);
     await contrast(pg, [".st-source", ".st-sample", ".st-fw-n1"], `stats ${tag(combo)}`);
     await ctx.close(); }
-  if (combo[0] !== 390 || combo[2] !== "signature" || combo[3] !== 1) return;
+  if (combo[0] !== 390 || combo[2] !== "coastal" || combo[3] !== 1) return;
   // signed in: synced (one earlier guest round stays device-only)
   { const tagged = ROUNDS.slice(0, 2).map((r) => ({ ...r, acct: ACC.id }));
     const { ctx, pg } = await newCtx(combo, { acc: ACC, rounds: [...tagged, ROUNDS[2]] });
@@ -203,7 +203,7 @@ for (const combo of COMBOS) { await guard(async () => {
 
 // ===== 2. Cup hub after the matches (Ann's phone, a spectator) =====
 for (const combo of COMBOS) { await guard(async () => {
-  const { ctx, pg, errs } = await newCtx(combo, { seat: { C, tok: annTok, me: ANN }, clipboard: combo[3] === 1 && combo[0] === 390 && combo[2] === "signature" });
+  const { ctx, pg, errs } = await newCtx(combo, { seat: { C, tok: annTok, me: ANN }, clipboard: combo[3] === 1 && combo[0] === 390 && combo[2] === "coastal" });
   await timeTo(pg, `${base}/#/cup/${C}`, ".cuph", "cup_hub_final"); await settleCup(pg);
   const banner = await txt(pg, ".cupsb-banner");
   ok(/Eagles win the Cup/.test(banner) && !/\d/.test(banner), `${tag(combo)} cup final: banner states the result once, no second score (${banner})`);
@@ -222,7 +222,7 @@ for (const combo of COMBOS) { await guard(async () => {
   const sh = pg.locator(".csh-sheet");
   ok(await sh.isVisible(), `${tag(combo)} cup golfer: Share opens the share sheet`);
   ok(/Cup code\s*[A-Z0-9]+/.test(await txt(pg, ".csh-code")) && await pg.locator(".csh-sheet .ci-sheet, .csh-sheet .ci-app").count() === 0, `${tag(combo)} cup golfer: board link + code, no invite controls`);
-  if (combo[3] === 1 && combo[0] === 390 && combo[2] === "signature") {
+  if (combo[3] === 1 && combo[0] === 390 && combo[2] === "coastal") {
     await pg.locator(".csh-copy").click(); await pg.waitForTimeout(250);
     const clip = await pg.evaluate(() => navigator.clipboard.readText()).catch(() => "");
     ok(clip === `${base}/#/cup/${C}`, `cup golfer: Copy link copies the board link (${clip})`);
@@ -292,7 +292,7 @@ for (const combo of COMBOS) { await guard(async () => {
   await contrast(pg, [".lgx-leave-confirm p", ".lgx-membership .lgx-h"], `league ${tag(combo)}`);
   await pg.locator(".lgx-leave-keep").click(); await pg.waitForTimeout(150);
   ok(await pg.locator(".lgx-leave-confirm").count() === 0 && await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:leagues") || "[]").length) === 1, `${tag(combo)} league: Keep cancels, league kept`);
-  if (combo[0] === 390 && combo[2] === "signature" && combo[3] === 1) {
+  if (combo[0] === 390 && combo[2] === "coastal" && combo[3] === 1) {
     await card.locator(".lgx-leave").click(); await pg.locator(".lgx-leave-go").click(); await pg.waitForTimeout(400);
     ok(await pg.evaluate(() => JSON.parse(localStorage.getItem("gs:leagues") || "[]").length) === 0, "league: Remove takes it off this device's list");
   }

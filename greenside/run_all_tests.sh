@@ -137,11 +137,15 @@ bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # 
 bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
 bundle worker/_whs8_entry.ts        whs8_bundle.mjs    # WHS8
 bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
+bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
+bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
+bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
+bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -279,8 +283,10 @@ run "STORE2 rollback (real old build vs new)" "node" worker/store_rollback_test.
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "LGDASH9 league start + dashboard" "node" worker/lgdash9_start_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
+run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
@@ -295,7 +301,19 @@ run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_tes
 run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
+run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
+run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
+run "LOAD9 loading: 4404 socket, durable push skip, loader contract" "node" worker/load9_unit_test.mjs
+run "GAMES9 game catalog fixtures (pure)" "node" worker/games9_test.mjs
+run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
+run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
+run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs
+run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
+run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
+run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
+run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

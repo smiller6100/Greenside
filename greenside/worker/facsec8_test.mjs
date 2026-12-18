@@ -44,9 +44,15 @@ const evFail = (kind, code, mode, n) => doPost(kind === "league" ? "LEAGUE" : "C
 const peek = (kind, code) => doPost(kind === "league" ? "LEAGUE" : "CUP_EVENT", code, "/__test_fs8", { peek: true });
 const revStatus = async (org) => { const x = await ns("ORG"); return J(await x.get(x.idFromName(org)).fetch("https://do/staff-rev-status")); };
 const waitComplete = async (org, ms = 6000) => { const t0 = Date.now(); let s; do { s = await revStatus(org); if (s.status === "complete") return s; await sleep(150); } while (Date.now() - t0 < ms); return s; };
-const console_ = (org, kind, code, a) => post(`/api/org/${org}/${kind}/${code}/console`, a, {}).then(J);
-const lAdmin = (code, cred, body, a = null) => post(`/api/league/${code}/admin`, a, body, cred ? { "x-league-admin": cred } : {}).then(J);
-const lState = (code, cred, a = null) => get(`/api/league/${code}/state`, a, cred ? { "x-league-admin": cred } : {}).then(J);
+// CTX9 correction: a staff grant is bound to the account it was issued to, so a league request presents it from that
+// account's signed-in client (as the SPA always does). The helpers therefore default the caller to the grant's own
+// account. Before CTX9 they sent the grant with NO account, which only worked because the grant was a bearer token
+// (the defect CTX9 closes: another account or a signed-out device holding the grant acted as its owner).
+const GRANT_OWNER = new Map();
+const console_ = (org, kind, code, a) => post(`/api/org/${org}/${kind}/${code}/console`, a, {}).then(J).then((d) => { if (d && d.ok && a) GRANT_OWNER.set(d.adminSecret || d.adminToken, a); return d; });
+const ownerOf = (cred, a) => (a === null && cred && GRANT_OWNER.has(cred) ? GRANT_OWNER.get(cred) : a);
+const lAdmin = (code, cred, body, a = null) => post(`/api/league/${code}/admin`, ownerOf(cred, a), body, cred ? { "x-league-admin": cred } : {}).then(J);
+const lState = (code, cred, a = null) => get(`/api/league/${code}/state`, ownerOf(cred, a), cred ? { "x-league-admin": cred } : {}).then(J);
 const cupState = async (code) => J(await get(`/api/cup/${code}`, null));
 async function sock(code) {
   const res = await mf.dispatchFetch(`${base}/api/cup/${code}/connect`, { headers: { Upgrade: "websocket" } });

@@ -16,6 +16,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { autoAnswerAsk } from "./m9_ask.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,6 +94,7 @@ try {
   const openSheet = async (p) => {
     await p.goto(`${base}/#/leagues/${L.code}`, { waitUntil: "load" }); await p.waitForSelector(".lgx-season-nm", { timeout: 15000 });
     const tab = p.getByRole("tab", { name: "Schedule" }); if (await tab.count()) await tab.click();
+    else { const season = p.getByRole("tab", { name: "Season" }); if (await season.count()) await season.click(); } // LGDASH9 — wide screens open on Overview; the schedule is on Season
     await p.locator(".lgx-ev", { hasText: "Week 1" }).first().click(); await p.getByRole("button", { name: "File a round" }).waitFor({ timeout: 10000 });
     await p.getByRole("button", { name: "File a round" }).click(); await p.waitForSelector(".lgx-sheet");
     return p.locator(".lgx-sheet");
@@ -108,11 +110,12 @@ try {
   const shots = async (p, name, both = true) => {
     if (!SHOT) return;
     await p.screenshot({ path: join(EVID, `${name}_390_signature.png`) });
-    if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await p.screenshot({ path: join(EVID, `${name}_390_daylight.png`) }); await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature")); }
+    if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await p.screenshot({ path: join(EVID, `${name}_390_daylight.png`) }); await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
   };
   const admCtx = await mkCtx(390, 844, { fn: ([ls]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", ls); } }, arg: [adminLs] });
   const adm = await admCtx.newPage(); adm.on("pageerror", (e) => errs.push(String(e)));
   adm.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Ben's phone was off; card checked with him") : d.accept()));
+  await autoAnswerAsk(adm, "Ben's phone was off; card checked with him"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   let sh = await openSheet(adm);
   let r = await readyFor(sh, R.code, "confirmed");
   ok(r.state === "confirmed" && /Ready to file/.test(r.text) && /Cards complete on the server · the other phone has checked in with nothing unsent \(latest \d{1,2}:\d\d (am|pm)\)/.test(r.text) && /1 of 1 other phone checked in/.test(r.text), `confirmed: ${r.text}`);
@@ -188,7 +191,7 @@ try {
   await ap.waitForSelector(".lgr-ack");
   const m5 = await ap.locator(".sheet .hint").innerText();
   ok(/Not filed yet: the cards are complete on the server, but a phone in the round hasn.t checked in/.test(m5), `player: refused with an honest reason (${m5})`);
-  if (SHOT) { await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_signature.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_daylight.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature")); }
+  if (SHOT) { await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_signature.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_daylight.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
   await ap.locator(".lgr-ack").click();
   await ap.waitForSelector("text=/Filed while a phone in the round hadn't checked in/");
   ok(true, "player acknowledges: filed and noted");

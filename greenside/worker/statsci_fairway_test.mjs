@@ -186,7 +186,7 @@ const cupTally = (m, p) => S.holeStats(S.courseForSession(st, st.matches.find((x
 const own = S.addTally(cupTally(MS, SAM), cupTally(MF, SAM));
 ok(own.fwAtt === 7 && own.fwHit === 2 && own.fwL === 2 && own.fwR === 2 && own.fwU === 1, `D: Cup tally splits misses by side — hit ${own.fwHit} L ${own.fwL} R ${own.fwR} ?${own.fwU} of ${own.fwAtt} (par-3 'L' excluded)`);
 ok(own.fwHit + own.fwL + own.fwR + own.fwU === own.fwAtt, "D: Cup tally: hit + left + right + side-unknown = attempts");
-ok(S.missSideLine(own) === "Missed left 2 · right 2 · side unknown 1", `D: Cup miss line reads "${S.missSideLine(own)}"`);
+ok(S.missSideLine(own) === "Missed left 2 · right 2 · direction not tracked 1", `D: Cup miss line reads "${S.missSideLine(own)}"`);
 ok(S.missSideLine(S.emptyTally()) === null, "D: no misses → no miss line");
 {
   const loose = S.holeStats([{ par: 4 }, { par: 4 }], [4, null], { 0: { fir: false, fwMiss: "L" }, 1: { fir: false, fwMiss: "R" } });

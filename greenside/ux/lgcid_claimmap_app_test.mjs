@@ -65,7 +65,7 @@ const shotEl = async (pg, el, name, daylight = true) => {
   if (!SHOT) return;
   await el.scrollIntoViewIfNeeded();
   await el.screenshot({ path: join(EVID, `${name}_signature.png`) });
-  if (daylight) { await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await el.screenshot({ path: join(EVID, `${name}_daylight.png`) }); await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature")); }
+  if (daylight) { await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await el.screenshot({ path: join(EVID, `${name}_daylight.png`) }); await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
 };
 try {
   // ---- 390: candidates with provenance, confirmation, assignment ----

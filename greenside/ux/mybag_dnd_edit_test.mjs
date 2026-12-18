@@ -112,7 +112,7 @@ async function contrastReport(pg) {
   }, CONTRAST_FN);
 }
 async function setAppearance(pg, a) {
-  await pg.evaluate((a) => { const el = document.documentElement; if (a === "signature") el.removeAttribute("data-appearance"); else el.setAttribute("data-appearance", a); localStorage.setItem("gs:appearance", a); }, a);
+  await pg.evaluate((a) => { const el = document.documentElement; if (a === "coastal") el.removeAttribute("data-appearance"); else el.setAttribute("data-appearance", a); localStorage.setItem("gs:appearance", a); }, a);
   await pg.waitForTimeout(150);
 }
 async function targets44(pg, label) {
@@ -147,14 +147,14 @@ async function targets44(pg, label) {
   ok(!hOverflow, "mobile: no horizontal overflow");
 
   // Screenshots in each appearance + contrast.
-  for (const a of ["signature", "daylight", "battery"]) {
+  for (const a of ["coastal", "apex", "lowpower"]) {
     await setAppearance(pg, a);
     await pg.evaluate(() => window.scrollTo(0, 0));
     await shot(pg, `mobile_${a}.png`);
     const c = await contrastReport(pg);
     for (const [k, v] of Object.entries(c)) ok(v != null && v >= 4.5, `contrast ${a} ${k} >= 4.5:1 (got ${v})`);
   }
-  await setAppearance(pg, "signature");
+  await setAppearance(pg, "coastal");
 
   // Touch drag via the HANDLE: Driver (index 0) -> below 4 hybrid (index 2).
   const g0 = await center(gripOf(pg, "Driver"));
@@ -245,7 +245,7 @@ async function targets44(pg, label) {
   ok(JSON.stringify(await domOrder(pg)) === JSON.stringify(m1), "mouse drag on row body does NOT reorder");
 
   // Keyboard: focus the 7 iron handle, Space, ArrowUp x3, Space.
-  await setAppearance(pg, "signature");
+  await setAppearance(pg, "coastal");
   const k0 = await domOrder(pg); const i7 = k0.indexOf("7 iron");
   await gripOf(pg, "7 iron").focus();
   await pg.keyboard.press("Space"); await pg.waitForTimeout(80);

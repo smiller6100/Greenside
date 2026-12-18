@@ -10,6 +10,9 @@ const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// [P9-INTEG] wait for a condition (up to 3 s) instead of a fixed 40-90 ms sleep: on a slower CI runner the shareAck /
+// stored fix arrived after the fixed sleep (GitHub runs 50163438580 and 50363491381 failed these 4 checks; local runs pass).
+const until = async (fn, ms = 3000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t > ms) return v; await sleep(25); } };
 
 const mf = new Miniflare({
   modules: true,
@@ -119,13 +122,13 @@ async function run() {
   // 8b) Consent withdrawal is acknowledged (clearAck) after durable deletion
   await initRound("R6", { outing: true, adminToken: "T6", players: [] });
   const cw = await join("R6", "w", "1");
-  send(cw, { type: "shareStart", id: "w" }); await sleep(50);
+  send(cw, { type: "shareStart", id: "w" }); await until(() => cw.got("shareAck"));
   const wgen = cw.buf.find((m) => m.type === "shareAck")?.gen;
-  send(cw, { type: "pos", id: "w", lat: 43, lng: -88, gen: wgen }); await sleep(70);
-  ok((await positions("R6")).w != null, "runtime: fix stored before withdrawal");
+  send(cw, { type: "pos", id: "w", lat: 43, lng: -88, gen: wgen });
+  ok(await until(async () => (await positions("R6")).w != null), "runtime: fix stored before withdrawal");
   cw.buf.length = 0;
-  send(cw, { type: "posClear", id: "w", gen: wgen }); await sleep(80);
-  ok(cw.got("clearAck", "w"), "runtime: withdrawal is acknowledged (clearAck) after durable deletion");
+  send(cw, { type: "posClear", id: "w", gen: wgen });
+  ok(await until(() => cw.got("clearAck", "w")), "runtime: withdrawal is acknowledged (clearAck) after durable deletion");
   ok((await positions("R6")).w == null, "runtime: the stored fix is deleted on withdrawal");
 
   // ===== SEEDED creator + first-claim attack =====
@@ -154,19 +157,19 @@ async function run() {
 
   // ===== CASUAL round: relay to real players only =====
   await initRound("R2", { outing: false, adminToken: "T2", players: [] });
-  const ca = await join("R2", "a"); send(ca, { type: "shareStart", id: "a" }); await sleep(40);
+  const ca = await join("R2", "a"); send(ca, { type: "shareStart", id: "a" }); await until(() => ca.got("shareAck"));
   const cb = await join("R2", "b");
   const cspec = await connect("R2"); send(cspec, { type: "identify", pid: "ghost2" }); await sleep(40);
   cb.buf.length = 0; cspec.buf.length = 0;
-  send(ca, { type: "pos", id: "a", lat: 10, lng: 10, gen: 1 }); await sleep(90);
-  ok(cb.got("pos", "a"), "runtime (casual): a real verified player receives the position");
+  send(ca, { type: "pos", id: "a", lat: 10, lng: 10, gen: 1 });
+  ok(await until(() => cb.got("pos", "a")), "runtime (casual): a real verified player receives the position");
   ok(!cspec.got("pos", "a"), "runtime (casual): a spectator does NOT receive precise GPS");
 
   // ===== Alarm scheduled when a fix is stored =====
   await initRound("R3", { outing: true, adminToken: "T3", players: [] });
-  const cz = await join("R3", "z", "1"); send(cz, { type: "shareStart", id: "z" }); await sleep(40);
-  send(cz, { type: "pos", id: "z", lat: 1, lng: 1, hole: 1, gen: 1 }); await sleep(80);
-  ok((await positions("R3")).z != null, "runtime: fix stored (alarm scheduled for stale sweep)");
+  const cz = await join("R3", "z", "1"); send(cz, { type: "shareStart", id: "z" }); await until(() => cz.got("shareAck"));
+  send(cz, { type: "pos", id: "z", lat: 1, lng: 1, hole: 1, gen: 1 });
+  ok(await until(async () => (await positions("R3")).z != null), "runtime: fix stored (alarm scheduled for stale sweep)");
 
   console.log(`\n${pass} passed, ${fail} failed`);
   await mf.dispose();

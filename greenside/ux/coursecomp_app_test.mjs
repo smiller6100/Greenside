@@ -23,6 +23,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { autoAnswerAsk } from "./m9_ask.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CC_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
@@ -88,13 +89,14 @@ const CONTRAST_FN = (root) => {
 };
 
 const browser = await chromium.launch();
-async function ctxFor(a, { w = 390, h = 844, ap = "signature", init = {} } = {}) {
+async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 720 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(ini)) localStorage.setItem(k, v); } },
     [a ? { id: a.id, secret: a.secret, name: a.name, username: "u" + a.id.slice(0, 6) } : null, ap, init]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(9000);
   pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Committee correction") : d.accept()));
+  await autoAnswerAsk(pg, "Committee correction"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }
@@ -106,6 +108,8 @@ const navTo = async (pg, label) => {
   await pg.locator(".cm-hamb").click(); await pg.waitForTimeout(250); await pg.locator(".cm-drawer-panel .cm-nav button", { hasText: label }).first().click(); await pg.waitForTimeout(250);
 };
 const PERF = {};
+// CTX9 — the signed-in account's club staff grant for one event (src/lib/compContext.ts store)
+const staffTok = (pg, a, kind, code) => pg.evaluate(([id, k, c]) => { try { return (JSON.parse(localStorage.getItem("gs:staff9:" + id) || "{}")[k] || {})[c]?.grant || ""; } catch { return ""; } }, [a.id, kind, code]);
 
 console.log("COURSE-COMP running-app gate: Course Management competitions (tournament, league, Ryder Cup) + private-event exclusion");
 
@@ -205,16 +209,21 @@ try {
   await pg.getByRole("button", { name: "Create and set up" }).click();
   await pg.waitForURL(/#\/leagues\/[A-Z0-9]+/);
   const LCODE = pg.url().split("#/leagues/")[1];
+  // CTX9 correction: this asserted the defect (the club grant stored in the golfer's personal list gs:leagues, which is
+  // what put the club league in the manager's "My leagues"). The grant is staff authority: account-scoped store, and it
+  // is presented with its own account.
   const LS = JSON.parse(await pg.evaluate(() => localStorage.getItem("gs:leagues") || "[]"));
-  const SECRET = (LS.find((l) => l.code === LCODE) || {}).adminSecret;
-  ok(!!SECRET, "league: the club league opens in the shared Leagues screen as its admin");
-  const ladm = (b) => post(`/api/league/${LCODE}/admin`, null, b, { "x-league-admin": SECRET });
+  ok(!LS.some((l) => l.code === LCODE), "CTX9: the club league is NOT written into the manager's personal league list");
+  const SECRET = await staffTok(pg, MGR, "league", LCODE);
+  await pg.waitForSelector(".ctx9-chip", { timeout: 6000 }).catch(() => {});
+  ok(!!SECRET && (await pg.locator(".ctx9-chip").count()) === 1, "league: the club league opens in the shared Leagues screen as its admin, marked Course Management");
+  const ladm = (b) => post(`/api/league/${LCODE}/admin`, MGR, b, { "x-league-admin": SECRET });
   ok((await ladm({ op: "season.save", season: { name: "Summer Season", start: START, end: END, format: "net" } })).ok, "league: season set up");
-  let lst = await get(`/api/league/${LCODE}/state`, null, { "x-league-admin": SECRET });
+  let lst = await get(`/api/league/${LCODE}/state`, MGR, { "x-league-admin": SECRET });
   const SID = lst.seasons[0].id;
   ok((await ladm({ op: "event.save", event: { seasonId: SID, date: TODAY, holes: 18, name: "Week 1" } })).ok, "league: weekly event scheduled");
   for (const [i, n] of ["Al Hart", "Bea Cole", "Cy Park"].entries()) ok((await ladm({ op: "member.save", member: { name: n, hcp: 5 + i * 4 } })).ok, `league: ${n} on the roster`);
-  lst = await get(`/api/league/${LCODE}/state`, null, { "x-league-admin": SECRET });
+  lst = await get(`/api/league/${LCODE}/state`, MGR, { "x-league-admin": SECRET });
   const MID = Object.fromEntries(lst.members.map((m) => [m.name, m.id])); const EV = lst.events[0].id;
   // a round played that day, scored over the real socket, filed by the admin with explicit assignments
   const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
@@ -223,7 +232,7 @@ try {
     ["a", "b", "c"].forEach((pid, k) => PARS.forEach((par, i) => ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: par + k }))));
     for (let i = 0; i < 300; i++) { const s = await get(`/api/round/${rr.code}`); if (Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0) >= 54) break; await sleep(20); }
     try { ws.close(); } catch { /* */ } }
-  const sub = await post(`/api/league/${LCODE}/submit`, null, { roundCode: rr.code, eventId: EV, localDate: TODAY, reason: "Filed by the club (test)", override: ["date"], assign: { a: "m:" + MID["Al Hart"], b: "m:" + MID["Bea Cole"], c: "m:" + MID["Cy Park"] } }, { "x-league-admin": SECRET });
+  const sub = await post(`/api/league/${LCODE}/submit`, MGR, { roundCode: rr.code, eventId: EV, localDate: TODAY, reason: "Filed by the club (test)", override: ["date"], assign: { a: "m:" + MID["Al Hart"], b: "m:" + MID["Bea Cole"], c: "m:" + MID["Cy Park"] } }, { "x-league-admin": SECRET }); // CTX9: filed by the manager's own account
   ok(sub.ok && sub.matched === 3, "league: cards filed by the club admin " + JSON.stringify(sub).slice(0, 160));
   await pg.reload({ waitUntil: "domcontentloaded" }); await pg.waitForSelector(".lgx-season-nm");
   await pg.getByRole("tab", { name: "Schedule" }).click().catch(() => {});
@@ -251,11 +260,15 @@ try {
   await pg.getByRole("button", { name: /Create/ }).last().click();
   await pg.waitForURL(/#\/cup\/[A-Z0-9]+/);
   const CCODE = pg.url().split("#/cup/")[1].replace(/\?.*/, "");
-  const CTOKEN = await pg.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token"), CCODE);
-  ok(!!CTOKEN, "Cup: staff hold the commissioner credential on this device");
+  // CTX9 correction: the club grant is staff authority (account-scoped store), not this device's private-Cup commissioner
+  // slot or "My cups"; a CTX9 grant is honoured on a socket only after the grant's account proves itself.
+  const CTOKEN = await staffTok(pg, MGR, "cup", CCODE);
+  ok(!!CTOKEN && !(await pg.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token"), CCODE)), "Cup: staff hold their organizer grant in the staff store, not the commissioner slot");
+  ok(!(JSON.parse(await pg.evaluate(() => localStorage.getItem("gs:cups") || "[]"))).some((c) => c.code === CCODE), "CTX9: the club Cup is not in the manager's personal Cup list");
   // roster, teams, a session and two singles matches — commissioner socket with the console credential
   const csock = (await mf.dispatchFetch(`${base}/api/cup/${CCODE}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; csock.accept(); await sleep(30);
   const S = (o) => csock.send(JSON.stringify({ token: CTOKEN, ...o }));
+  S({ type: "staffHello", acctId: MGR.id, acctSecret: MGR.secret }); await sleep(120); // CTX9 account proof
   S({ type: "rosterAdd", reqId: "r1", players: [{ name: "Ann A", hcp: 5, team: "A" }, { name: "Bob A", hcp: 9, team: "A" }, { name: "Cat B", hcp: 6, team: "B" }, { name: "Dan B", hcp: 10, team: "B" }] }); await sleep(250);
   let cs = await get(`/api/cup/${CCODE}`);
   const rid = (n) => cs.roster.find((p) => p.name === n).id;
@@ -328,18 +341,18 @@ try {
   ok(M.errs.length === 0, "manager: no page errors " + M.errs.join(" | "));
 
   // ================================================================ 7. premium checks: widths x appearances
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const w of [320, 390, 1280]) {
       const C = await ctxFor(MGR, { w, h: w > 800 ? 860 : 780, ap });
       const p = C.pg;
       const ms = await timeTo(p, `${base}/#/org`, ".cm-hero");
-      if (ap === "signature") PERF[`overview_${w}`] = ms;
+      if (ap === "coastal") PERF[`overview_${w}`] = ms;
       for (const sec of ["Tournaments", "Leagues", "Ryder Cup"]) {
         const t0 = Date.now();
         if (w > 800) await p.locator(".cm-side .cm-nav button", { hasText: sec }).click();
         else { await p.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
         await p.waitForSelector(sec === "Tournaments" ? ".t5-orgtour-row" : ".cc-row");
-        if (ap === "signature") PERF[`${sec}_${w}`] = Date.now() - t0;
+        if (ap === "coastal") PERF[`${sec}_${w}`] = Date.now() - t0;
         await p.waitForTimeout(150);
         const noH = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         ok(noH, `${ap} ${w} ${sec}: no horizontal scroll`);
@@ -350,7 +363,7 @@ try {
         const cr = await p.evaluate(CONTRAST_FN, ".cm-content");
         ok(cr.n > 6 && cr.bad.length === 0, `${ap} ${w} ${sec}: small text >= 4.5:1 (${cr.n}) ${cr.bad.slice(0, 4).join(" | ")}`);
         const tag = sec === "Ryder Cup" ? "cups" : sec.toLowerCase();
-        if ((w === 390 && ap !== "signature") || (w === 1280 && ap !== "battery") || (w === 320 && ap === "signature")) await shot(p, `${tag}_${w}_${ap}`);
+        if ((w === 390 && ap !== "coastal") || (w === 1280 && ap !== "lowpower") || (w === 320 && ap === "coastal")) await shot(p, `${tag}_${w}_${ap}`);
       }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
       await C.ctx.close();
@@ -380,7 +393,7 @@ try {
     await rp.locator("button.cc-row", { hasText: "Lakeside Member Cup" }).click();
     await rp.waitForURL(/#\/cup\/[A-Z0-9]+/); await rp.waitForSelector(".frame");
     const rcode = rp.url().split("#/cup/")[1].replace(/\?.*/, "");
-    const rtok = await rp.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token") || "", rcode);
+    const rtok = await staffTok(rp, R, "cup", rcode); // CTX9: the staff store
     ok(rtok.startsWith("fsg_") && rtok !== CTOKEN, "FACSEC8 app: opening the club Cup from Course Management gives THIS manager their own grant (not the creator's)");
     await rp.waitForSelector("button[aria-label='Setup']");
     ok(await rp.locator("button[aria-label='Setup']").count() === 1, "FACSEC8 app: the manager sees the organizer Setup control");
@@ -408,7 +421,7 @@ try {
     await rp.waitForSelector(".cup-saveerr:has-text('Course Management')", { timeout: 6000 }).catch(() => {});
     const t1 = Date.now();
     ok(await rp.locator(".cup-saveerr", { hasText: /Course Management|club access/ }).count() >= 1, "FACSEC8 app: the revoked manager's open Cup screen says access changed");
-    ok(!(await rp.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token"), rcode)), "FACSEC8 app: the revoked grant was dropped from the device");
+    ok(!(await staffTok(rp, R, "cup", rcode)) && !(await rp.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token"), rcode)), "FACSEC8 app: the revoked grant was dropped from the device");
     await rp.waitForTimeout(300);
     ok(await rp.locator("button[aria-label='Setup']").count() === 0, "FACSEC8 app: organizer Setup control is gone (now a viewer of the board) " + (Date.now() - t1));
     await shot(rp, "facsec8_cup_revoked_390_signature", false);
@@ -431,7 +444,7 @@ try {
       await M2.ctx.close();
     }
     // daylight + desktop views of the owner's confirmation
-    for (const [w, ap] of [[390, "daylight"], [1280, "signature"], [1280, "daylight"]]) {
+    for (const [w, ap] of [[390, "apex"], [1280, "coastal"], [1280, "apex"]]) {
       const X = await member(ORG, OWN, "manager", "Xan Extra"); await post(`/api/org/${ORG}/league/${LCODE}/console`, X, {});
       const OC = await ctxFor(OWN, { w, h: w > 800 ? 860 : 844, ap });
       await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cm-hero");

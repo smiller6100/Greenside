@@ -31,10 +31,16 @@ import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8
 import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
 import CourseQAPanel from "../components/CourseQAPanel";
-import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
+import CourseReviewQueue from "../components/CourseReviewQueue"; // PAR9
+import { DEFAULT_COURSE, type Hole, HCP_DEFS, } from "../lib/golf";
+import GamesField from "../components/games/GamesField"; // GAMES9 — format picker
+import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
+import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { Dialog } from "../components/ui/Dialog"; // MODAL9
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
@@ -88,6 +94,9 @@ export default function Home() {
   const [formats, setFormats] = useState<Record<string, boolean>>({ net: true, gross: false, stableford: false, chicago: false, skins: false });
   const [games, setGames] = useState<Record<string, boolean>>({ wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false });
   const [hcpMode, setHcpMode] = useState<"perHole" | "course" | "gross">("perHole");
+  // GAMES9 — the catalog selection (format + side games). null = not chosen yet: Net / Gross follow `formats` (the
+  // intelligent default and saved preference above). A remembered selection (profile.games9) restores it.
+  const [gsel, setGsel] = useState<RoundGames | null>(null);
   const [joinCode, setJoinCode] = useState((location.hash.match(/#\/r\/([A-Za-z0-9-]+)/) || [])[1] || "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -167,6 +176,7 @@ export default function Home() {
       setFormats((f) => (hasHcp ? { ...f, net: true, gross: false } : { ...f, net: false, gross: true }));
     }
     if (prof.hcpMode) setHcpMode(prof.hcpMode);
+    if (prof.games9 && prof.games9.main && prof.games9.main.gameId) { try { setGsel(gamesFromRound(payloadFromGames(prof.games9))); } catch { /* GAMES9: ignore a stale selection */ } }
     if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }); // pull cloud rounds + friends if signed in
   }, []);
   const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]); // B3 — account friends for one-tap adds
@@ -526,8 +536,10 @@ export default function Home() {
     const dateStr = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
     const nineLabel = range ? (playNine === "front" ? " · Front 9" : " · Back 9") : "";
     const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"}${nineLabel} · ${dateStr} · ${typeLabel}`;
+    const g9 = gsel ? payloadFromGames(outing ? { main: gsel.main, sides: [] } : gsel) : null; // GAMES9
     const payload = {
-      name: autoName, formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : games,
+      name: autoName, formats: g9 ? g9.formats : formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : (g9 ? g9.games : games),
+      ...(g9 && !outing ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}), // GAMES9
       outing, roundType, groupCount, handicapMode: hcpMode,
       course: playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
@@ -562,6 +574,7 @@ export default function Home() {
         recentNext.push({ name: p.name, hcp: p.hcp }); if (recentNext.length >= 12) break;
       }
       const next: any = { recent: recentNext, formats: payload.formats, hcpMode: payload.handicapMode };
+      if (payload.gameId !== undefined || payload.sideGames) next.games9 = gamesFromRound(payload); // GAMES9 — remember the format + side games
       if (payload.courseName) next.course = { name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
       else if (prof.course) next.course = prof.course; // keep the last real course, don't overwrite with the demo
       localStorage.setItem(profileKey(), JSON.stringify(next));
@@ -594,6 +607,14 @@ export default function Home() {
     } catch { setErr("Couldn't create the round. Try again."); setBusy(false); }
   }
 
+  // GAMES9 — a solo Quick round keeps the golfer's remembered INDIVIDUAL format; team / match formats and side
+  // games need partners, so a solo round falls back to the classic tabs.
+  function quickGames9(prof: any): any {
+    const m = prof?.games9?.main;
+    if (!m || !m.gameId || gameDef(m.gameId)?.family !== "individual") return {};
+    const gp = payloadFromGames({ main: m, sides: [] });
+    return gp.gameId ? { formats: gp.formats, gameId: gp.gameId, gameConfig: gp.gameConfig, sideGames: [] } : {};
+  }
   // Build a solo casual Quick-round payload. Pass the course to play (GPS-detected, last-played, or
   // null for the demo Par 72); your remembered name / handicap / scoring fill in the rest.
   function quickPayload(c: any) {
@@ -604,6 +625,7 @@ export default function Home() {
     return {
       name: `${c?.name || "Round"} · ${dateStr} · Casual`,
       formats: fmts, games: { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false },
+      ...quickGames9(prof), // GAMES9 — a remembered individual format (Stableford, Quota...) carries into a solo Quick round
       outing: false, roundType: "casual", groupCount: 4, handicapMode: prof.hcpMode || "perHole",
       course: c?.holes && c.holes.length ? c.holes : DEFAULT_COURSE,
       lat: c?.lat ?? null, lng: c?.lng ?? null,
@@ -650,15 +672,15 @@ export default function Home() {
         {/* GS2 top bar — forest-green brand band with safe-area handling; menu no longer floats over the tabs. */}
         <header className="gs-topbar">
           <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
-          <div className="gs-brand" aria-label="GS2 — Green Side Strokes">
-            <img className="gs2mark" src="/gs2-logo.png" width="2144" height="724" alt="GS2" decoding="async" />
+          <div className="gs-brand" role="img" aria-label="GS2 — Green Side Strokes">
+            <img className="gs2mark gs2mark-coastal" src="/gs2-logo-coastal.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" /><img className="gs2mark gs2mark-apex" src="/gs2-logo-apex.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" />{/* DESIGN9: palette-matched wordmarks; CSS shows the one for the appearance */}
           </div>
           <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
         </header>
 
         {menuOpen && (
           <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
-              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
               {/* [CLEAN8] version moved to Settings › About (shown once) */}
@@ -876,68 +898,28 @@ export default function Home() {
                 friends={friends} recent={recent} existingKeys={existingKeys} maxAdd={maxAdd} signedIn={signedIn} />
             )}
 
+            {/* GAMES9 — Format (Net / Gross one tap, every other format through the searchable picker) and Side games
+                replace the Scoring chips, the Advanced format chips and the seven-chip Games list. */}
+            <GamesField
+              value={gsel || { main: { gameId: formats.gross && !formats.net ? "stroke-gross" : "stroke-net", gameConfig: {} }, sides: [] }}
+              onChange={(v) => { setGsel(v); setFormats((f) => ({ ...f, net: v.main.gameId !== "stroke-gross", gross: v.main.gameId === "stroke-gross" })); }}
+              players={buildRoster().filter((p) => p.name.trim()).map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim() }))}
+              sides={!outing} allowed={outing ? ["stroke-net", "stroke-gross"] : undefined} />
             <div className="field">
-              <span>Scoring</span>
-              <div className="chips">
-                {FORMAT_DEFS.filter((f) => f.id === "net" || f.id === "gross").map((f) => (
-                  <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
-                ))}
-              </div>
-              {(() => {
-                const adv = FORMAT_DEFS.filter((f) => !(f.id === "net" || f.id === "gross"));
-                const n = adv.filter((f) => formats[f.id]).length;
-                return (
-                  <>
-                    <button className={`disclose ${advOpen ? "open" : ""}`} onClick={() => setAdvOpen((o) => !o)}>
-                      <span>Advanced</span><span className="dl-r">{n ? `${n} on` : ""}<ChevronDown size={16} /></span>
-                    </button>
-                    {advOpen && (
-                      <div className="discl-body">
-                        {/* §1 — the golfer's own round handicap lives here, out of the main setup. Optional:
-                            left blank, the golfer plays scratch (no fabricated number). */}
-                        <div className="adv-self-hcp">
-                          <label>Your handicap <em className="opt">optional</em></label>
-                          <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label="your handicap" /><em>hcp</em></div>
-                        </div>
-                        <div className="chips">
-                          {adv.map((f) => (
-                            <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-
-            {!outing && (
-            <div className="field">
-              <span>Games <em className="opt">optional</em></span>
-              {(() => {
-                const n = GAME_DEFS.filter((f) => games[f.id]).length;
-                return (
-                  <button className={`disclose ${gamesOpen ? "open" : ""}`} onClick={() => setGamesOpen((o) => !o)}>
-                    <span>{n ? `${n} selected` : "Choose games"}</span><ChevronDown size={16} />
-                  </button>
-                );
-              })()}
-              {gamesOpen && (
-                <div className="chips discl-body">
-                  {GAME_DEFS.map((f) => (
-                    <button key={f.id} className={`chip ${games[f.id] ? "on" : ""}`} onClick={() => setGames({ ...games, [f.id]: !games[f.id] })}>{f.label}</button>
-                  ))}
-                </div>
-              )}
-              {GAME_DEFS.some((f) => games[f.id]) && (
-                <div className="gamehelp">
-                  {GAME_DEFS.filter((f) => games[f.id]).map((f) => (
-                    <div className="gh" key={f.id}><b>{f.label}</b><span>{GAME_HELP[f.id]}</span></div>
-                  ))}
+              <button className={`disclose ${advOpen ? "open" : ""}`} onClick={() => setAdvOpen((o) => !o)} aria-expanded={advOpen}>
+                <span>Your handicap</span><span className="dl-r">{selfHcp ? selfHcp : "optional"}<ChevronDown size={16} /></span>
+              </button>
+              {advOpen && (
+                <div className="discl-body">
+                  {/* §1 — the golfer's own round handicap lives here, out of the main setup. Optional:
+                      left blank, the golfer plays scratch (no fabricated number). */}
+                  <div className="adv-self-hcp">
+                    <label>For this round <em className="opt">blank plays off scratch</em></label>
+                    <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label="your handicap" /><em>hcp</em></div>
+                  </div>
                 </div>
               )}
             </div>
-            )}
 
             <div className="field">
               <span>Handicaps</span>
@@ -1015,22 +997,23 @@ export default function Home() {
         )}
 
         {confirmNew && (
-          <div className="modal"><div className="sheet">
-            <h3>Start a new round?</h3>
+          /* MODAL9 — closing = Cancel: the old round is kept and no new round is created */
+          <Dialog title="Start a new round?" onClose={() => { pendingPayload.current = null; setConfirmNew(false); }}>
             <p>You've still got <strong>{(last.name || last.code).split(" · ")[0]}</strong> going. End it and start a new round, or go back to it? {/* ROUND8 */}</p>
             <button className="primary" onClick={deleteOldAndCreate}>End it &amp; start new</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); location.hash = `#/r/${last.code}`; }}>Go back to that round</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); }}>Cancel</button>
-          </div></div>
+          </Dialog>
         )}
 
 
         {roundsOpen && (
-          <div className="roundswrap" onClick={() => { setRoundsOpen(false); setViewRound(null); setDelCode(""); }}>
-            <div className="roundscard" onClick={(e) => e.stopPropagation()}>
+          /* MODAL9 — one sheet, one X; the in-sheet round view has a Back arrow to the list */
+          <Sheet title={viewRound ? (viewRound.name || viewRound.code) : "My rounds"} backdropClassName="roundswrap" className="roundscard"
+            headLeading={viewRound ? <button className="backbtn" aria-label="Back to my rounds" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button> : undefined}
+            onClose={() => { setRoundsOpen(false); setViewRound(null); setDelCode(""); }}>
               {!viewRound ? (
                 <>
-                  <div className="rounds-head"><h3>My rounds</h3><button className="xbtn" onClick={() => setRoundsOpen(false)}>✕</button></div>
                   <p className="hint left">Saved on this device — no account. Clearing your browser data removes them.</p>
                   <div className="rounds-list">
                     {myRounds.length === 0 && <p className="hint left">No rounds yet.</p>}
@@ -1064,11 +1047,6 @@ export default function Home() {
                 const snap = viewRound;
                 return (
                   <>
-                    <div className="rounds-head">
-                      <button className="backbtn" aria-label="Back" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
-                      <h3 className="rd-title">{snap.name || snap.code}</h3>
-                      <button className="xbtn" onClick={() => { setRoundsOpen(false); setViewRound(null); }}>✕</button>
-                    </div>
                     <p className="hint left">{snap.courseName || "Course"} · {new Date(snap.savedAt).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>
 
                     {/* One authoritative read-only history card (shared with History) — no duplicate grid here. */}
@@ -1078,15 +1056,13 @@ export default function Home() {
                   </>
                 );
               })()}
-            </div>
-          </div>
+          </Sheet>
         )}
 
         {adminOpen && (
-          <div className="modal"><div className="sheet">
+          <Sheet title={adminAuthed ? "Course admin" : "Admin"} onClose={closeAdmin}>
             {!adminAuthed ? (
               <>
-                <h3>Admin</h3>
                 <p>Enter the admin password to manage saved courses.</p>
                 <input className="admin-pw" type="password" placeholder="Password" value={adminKey}
                   onChange={(e) => setAdminKey(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") adminLogin(); }} />
@@ -1154,6 +1130,7 @@ export default function Home() {
                     ? <button className="delbtn" onClick={stopImport}>Stop import</button>
                     : <button className="primary" onClick={startImport}>{osmDry ? "Start dry run (Wisconsin)" : "Import Wisconsin — save for everyone"}</button>}
                 </div>
+                <CourseReviewQueue adminKey={adminKey} onReview={(id) => setQaId(id)} /> {/* PAR9 */}
                 <h3>Manage courses</h3>
                 <p className="hint left">Tap Delete to remove a bad saved card. This can't be undone.</p>
                 {adminMsg && <p className="err">{adminMsg}</p>}
@@ -1215,7 +1192,7 @@ export default function Home() {
                 <button className="ghostbtn" onClick={closeAdmin}>Done</button>
               </>
             )}
-          </div></div>
+          </Sheet>
         )}
       </div>
     </div>

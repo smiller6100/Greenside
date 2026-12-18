@@ -4,8 +4,9 @@ import { NavDrawer } from "../components/NavDrawer";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
-  AlertTriangle, Tv, Timer, Medal, Swords,
+  AlertTriangle, Tv, Timer, Medal, Swords, X as M9X,
 } from "lucide-react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
@@ -37,6 +38,7 @@ function parseDetailHash(): { orgId: string; code: string } | null {
 import type { Green, GroupDot } from "../components/CourseMap";
 import { EventRow } from "../components/desk8/EventRow"; // [DESK8] one event row for every CM list
 import { plural } from "../lib/spectStatus"; // [DESK8] pluralization
+import GsLoading from "../components/GsLoading"; // LOAD9 — the shared branded loader
 const CourseMapGL = lazy(() => import("../components/CourseMapGL"));
 
 const DOT_COLORS = ["#2563eb", "#dc2626", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#4d7c0f", "#b45309"];
@@ -206,6 +208,8 @@ export default function CourseMgmt() {
   const [sel, setSel] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lng: number; key?: string } | null>(null);
   const [fs, setFs] = useState(false);
+  const fsRef = useRef<HTMLDivElement>(null); // MODAL9 — full-screen map: visible X, Escape and Back exit full screen
+  useOverlay({ open: fs, onClose: () => setFs(false), panel: fsRef, lockScroll: false, trapFocus: false });
   const [selCourse, setSelCourse] = useState<string>(""); // selected physical course (when events span several)
   const [markerMode, setMarkerMode] = useState<"group" | "individual">("group");
 
@@ -235,9 +239,19 @@ export default function CourseMgmt() {
   };
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1400); } catch { /* */ } };
 
+  // LOAD9 — Course Management used to open in four serial steps (/api/account/me, then the org, then its board).
+  // The club last opened by THIS account (a new account-scoped key) or the deep-linked one is now opened AT ONCE, in
+  // parallel with the membership read, and the org and its board are read in parallel. The membership answer still
+  // decides: a club this account no longer belongs to is dropped (and its data cleared) before anything else opens.
+  // The server checks every read (FACSEC8 live grants), so a speculative open can never show more than it allows.
+  const [orgsReady, setOrgsReady] = useState(false);   // LOAD9 — membership known (until then: the branded loader, never the "no club" forms)
+  const [viewFor, setViewFor] = useState("");          // LOAD9 — the org whose read has answered
+  const lastOrgKey = acct ? `gs:cm:lastOrg:${acct.id}` : "";
   const loadOrgs = async () => {
     try {
       const r = await fetch("/api/account/me", { headers: authHeaders() }); const d: any = await r.json(); setMyOrgs(d.orgs || []);
+      // LOAD9 — the speculatively opened club must be one this account belongs to; otherwise drop it and its data.
+      if (orgRef.current && !(d.orgs || []).some((o: any) => o.orgId === orgRef.current)) { orgRef.current = ""; setOrgId(""); setView(null); setViewFor(""); clearSensitive(); try { if (lastOrgKey) localStorage.removeItem(lastOrgKey); } catch { /* */ } }
       // If the page was opened on an outing deep link, open THAT org; otherwise the first one.
       const want = parseDetailHash()?.orgId;
       if (!orgRef.current) {
@@ -245,6 +259,7 @@ export default function CourseMgmt() {
         else if ((d.orgs || []).length) openOrg(d.orgs[0].orgId);
       }
     } catch { /* */ }
+    setOrgsReady(true);   // LOAD9
   };
   // Clear all sensitive/derived GPS state (on org/account change, auth failure, or a prolonged outage).
   const clearSensitive = () => {
@@ -253,9 +268,11 @@ export default function CourseMgmt() {
   };
   const openOrg = async (id: string) => {
     setOrgId(id); orgRef.current = id; clearSensitive(); setConnErr("");
+    try { if (lastOrgKey) localStorage.setItem(lastOrgKey, id); } catch { /* */ }   // LOAD9
+    poll();   // LOAD9 — the board in parallel with the org read (it was started only after the org answered)
     const v = await getOrg(id); if (orgRef.current !== id) return; // discard if the org changed meanwhile
+    setViewFor(id);   // LOAD9
     setView(v); if (v) { setBrandName(v.org.branding?.displayName || ""); setPaceForm(normPaceSettings(v.pace)); setPaceCfg(normPaceSettings(v.pace)); setPaceOpen(!!v.paceOpen); setPaceLinks(v.paceLinks || []); }
-    poll();
   };
   const poll = async () => {
     const forOrg = orgRef.current; if (!forOrg) return;
@@ -304,7 +321,13 @@ export default function CourseMgmt() {
     } catch { if (orgRef.current === forOrg && greensFor.current === key) { setGreens([]); setHolePos({}); setHolesGeo([]); } }
   };
 
-  useEffect(() => { if (acct) loadOrgs(); /* eslint-disable-next-line */ }, []);
+  useEffect(() => {
+    if (!acct) return;
+    // LOAD9 — open the deep-linked or last-opened club now, in parallel with the membership read (verified in loadOrgs).
+    let pre = parseDetailHash()?.orgId || ""; if (!pre) { try { pre = localStorage.getItem(lastOrgKey) || ""; } catch { /* */ } }
+    if (pre && !orgRef.current) openOrg(pre);
+    loadOrgs();
+    /* eslint-disable-next-line */ }, []);
   useEffect(() => { if (!orgId) return; const t = setInterval(poll, 20000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [orgId]);
   // F-D — the clubhouse board reads the PUBLIC minimal TV endpoint (the same payload a clubhouse display
   // gets), so the staff preview can never show more than the TV does.
@@ -632,16 +655,16 @@ export default function CourseMgmt() {
       {lcTab === "map" && (
         <div className="cm-lcgrid">
           <div>
-            <div className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
+            <div ref={fsRef} className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
               <div className="cm-maptools">
-                <button title="Full screen" onClick={() => setFs(!fs)}><Maximize2 size={16} /></button>
+                <button title={fs ? "Close full screen" : "Full screen"} aria-label={fs ? "Close" : "Full screen"} className={fs ? "m9-x" : undefined} onClick={() => setFs(!fs)}>{fs ? <M9X size={20} /> : <Maximize2 size={16} />}</button>
                 {selG && selG.lat != null && <button title="Center on selected group" onClick={() => setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key })}><Crosshair size={16} /></button>}
               </div>
               {course ? (
-                <Suspense fallback={<div className="cm-gl-load"><span className="spin sm" /> Loading course map…</div>}>
+                <Suspense fallback={<div className="cm-gl-load"><GsLoading inline label="Loading course map" timeoutMs={0} /></div>}>
                   <CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} />
                 </Suspense>
-              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dceae1", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
+              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
             </div>
             <div className="cm-legend">
               <span><span className="cm-lg1" /> Measured GPS (sharing)</span>
@@ -853,7 +876,7 @@ export default function CourseMgmt() {
       <div className="cm-shell">
         {isDesktop
           ? <aside className="cm-side" role="navigation" aria-label="Course management menu">{navContent}</aside>
-          : <NavDrawer open={drawer} onClose={() => setDrawer(false)} label="Course management menu" panelClassName="cm-drawer-panel">{navContent}</NavDrawer>}
+          : <NavDrawer open={drawer} onClose={() => setDrawer(false)} label="Course management menu" panelClassName="cm-drawer-panel" showClose /* MODAL9 */>{navContent}</NavDrawer>}
 
         <div className="cm-main">
           <div className="cm-top">
@@ -865,7 +888,10 @@ export default function CourseMgmt() {
           {isTest && <div className="cm-ribbon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /></svg> Sandbox · owner-only pilot — events here are flagged test and kept out of the public and near-course boards. Not open to other courses yet.</div>}
           <div className="cm-content">
             {msg && <div className="cm-msg">{msg}</div>}
-            {detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
+            {/* LOAD9 — the branded loader while the club (essential) is read: never the "you're not in a club" forms
+                before membership is known, never an empty hero. Course Management's shell and nav stay put. */}
+            {!detail && !builder && ((!orgsReady && !orgId) || (!!orgId && (viewFor !== orgId || (!view && !orgsReady)))) ? <GsLoading label="Opening Course Management" onRetry={() => { loadOrgs(); if (orgRef.current) openOrg(orgRef.current); }} /> :
+            detail ? <OutingDetailView orgId={detail.orgId} code={detail.code} onBack={backToOutings} onOpenLive={openOutingLive} /> : builder ? <CmOutingBuilder orgId={orgId} canEvents={canEvents} onBack={() => { go("outings"); if (orgId) openOrg(orgId); }} /> /* [INTEL-NAV] */ : <>
             {section === "overview" && <Overview />}
             {section === "outings" && (noOrg ? <Empty icon={Flag} title="Select or create a club first." sub2="Head to Overview to create or open a club." /> : <Outings />)}
             {/* COURSE-COMP — the three competition sections share one switch, one boundary note and one row/create pattern */}

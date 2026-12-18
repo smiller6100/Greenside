@@ -224,7 +224,7 @@ const active = (pg) => pg.evaluate(() => { const a = document.activeElement; ret
 }
 
 // ---- 5. appearance × viewport: contrast + fit + screenshots ----
-for (const ap of ["signature", "daylight", "battery"]) for (const [w, h, lbl] of [[390, 844, "mobile"], [820, 1180, "tablet"], [1280, 900, "desktop"], [320, 640, "mobile320"]]) {
+for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h, lbl] of [[390, 844, "mobile"], [820, 1180, "tablet"], [1280, 900, "desktop"], [320, 640, "mobile320"]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOTS ? 2 : 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   await ctx.addInitScript(([a, apv]) => { localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.removeItem("gs:rounds"); localStorage.setItem("gs:appearance", apv); }, [{ id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username }, ap]);
@@ -249,7 +249,7 @@ for (const ap of ["signature", "daylight", "battery"]) for (const [w, h, lbl] of
   ok(res.bad.length === 0, `${ap}@${w}: entry text ≥ 4.5:1 ${res.bad.slice(0, 4).join(" | ")}`);
   ok(res.clipped === 0 && !res.docW, `${ap}@${w}: no horizontal clipping or page scroll`);
   ok(res.minW >= (w <= 320 ? 19 : 24) && res.minH >= 30, `${ap}@${w}: score inputs stay practical (${res.minW.toFixed(0)}×${res.minH.toFixed(0)})`);
-  if (SHOTS && (w !== 320 || ap === "signature")) await pg.screenshot({ path: join(SHOTS, `entry_${lbl}_${ap}.png`), fullPage: true });
+  if (SHOTS && (w !== 320 || ap === "coastal")) await pg.screenshot({ path: join(SHOTS, `entry_${lbl}_${ap}.png`), fullPage: true });
   await ctx.close();
 }
 

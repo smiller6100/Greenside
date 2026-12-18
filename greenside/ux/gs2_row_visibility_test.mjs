@@ -17,7 +17,7 @@ const base = `http://127.0.0.1:${PORT}`;
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const INJECT = (mode) => {
   const el = document.documentElement;
-  if (mode === "signature") el.removeAttribute("data-appearance"); else el.setAttribute("data-appearance", mode);
+  if (mode === "coastal") el.removeAttribute("data-appearance"); else el.setAttribute("data-appearance", mode);
   let host = document.getElementById("lbtest"); if (host) host.remove();
   host = document.createElement("div"); host.id = "lbtest"; host.className = "frame";
   host.innerHTML = Array.from({ length: 8 }).map((_, i) =>
@@ -34,7 +34,7 @@ for (const rm of ["no-preference", "reduce"]) {
   const ctx = await browser.newContext({ reducedMotion: rm, viewport: { width: 390, height: 844 } });
   const pg = await ctx.newPage();
   await pg.goto(base, { waitUntil: "load", timeout: 20000 });
-  for (const mode of ["signature", "daylight", "battery"]) {
+  for (const mode of ["coastal", "apex", "lowpower"]) {
     const rows = await pg.evaluate(INJECT, mode);
     await pg.waitForTimeout(700); // let any intro animation settle before re-reading
     const rows2 = await pg.evaluate((m) => Array.from(document.querySelectorAll("#lbtest .row")).map((r) => { const cs = getComputedStyle(r); return { opacity: cs.opacity, visibility: cs.visibility, h: r.getBoundingClientRect().height }; }), mode);

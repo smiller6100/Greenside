@@ -190,7 +190,7 @@ async function goHoleFrom(pg, hole) {
   for (let i = cur; i < hole; i++) { await pg.click(".gm-navbtn[aria-label='next hole']").catch(() => {}); await pg.waitForTimeout(50); }
   for (let i = cur; i > hole; i--) { await pg.click(".gm-navbtn[aria-label='previous hole']").catch(() => {}); await pg.waitForTimeout(50); }
 }
-async function open(kind, { width = 390, height = 844, appearance = "signature", format = "singles", spectator = false, gpsAt = TEE8, noMap = false, hole = 8, tab = "hole", entry = "", dropAcks = false } = {}) {
+async function open(kind, { width = 390, height = 844, appearance = "coastal", format = "singles", spectator = false, gpsAt = TEE8, noMap = false, hole = 8, tab = "hole", entry = "", dropAcks = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(noMap ? { available: false } : holemap) }));
@@ -207,7 +207,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
   await ctx.addInitScript(([k, c, tok, b, ap, acc, tp, lg]) => {
     if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1");
     localStorage.setItem("gs:bag", JSON.stringify(b)); localStorage.setItem("gs:clubrec", "on");
-    if (ap !== "signature") localStorage.setItem("gs:appearance", ap);
+    if (ap !== "coastal") localStorage.setItem("gs:appearance", ap);
     if (acc) { localStorage.setItem("gs:account", JSON.stringify(acc)); localStorage.setItem("gs:bag:" + acc.id, JSON.stringify(b)); }
     if (k === "tournament") { localStorage.setItem(`gs:me:${c}`, tp.pid); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:sk:${c}:${tp.pid}`, tp.sk); }
     else if (k !== "cup") { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); if (k === "everyday" || k === "league") { localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); } }
@@ -771,7 +771,7 @@ for (const f of ["outing", "tournament", "singles", "fourball", "foursomes"]) {
   ok(e.attrib && c.attrib && near((e.canvas.y + e.canvas.height) - (e.attrib.y + e.attrib.height), (c.canvas.y + c.canvas.height) - (c.attrib.y + c.attrib.height)), `position parity ${f}: attribution band bottom`);
 }
 // ---- no horizontal scroll: 375 / 390 / 820 / 1280 x Signature / Daylight / Battery (hole view) ----
-for (const w of [375, 390, 820, 1280]) for (const ap of ["signature", "daylight", "battery"]) {
+for (const w of [375, 390, 820, 1280]) for (const ap of ["coastal", "apex", "lowpower"]) {
   for (const kind of ["everyday", "cup"]) {
     const { ctx, pg, errs } = await open(kind, { width: w, height: w < 800 ? 812 : 900, appearance: ap, format: "singles" });
     ok(await noHScroll(pg), `no horizontal scroll: ${kind} ${w}px ${ap}`);
@@ -807,7 +807,7 @@ async function grab(kind, opts, action) {
 async function sideBySide(file, width, height, appearance, panes) {
   const ctx = await browser.newContext({ viewport: { width: width * panes.length + 24 * (panes.length - 1), height: height + 40 }, deviceScaleFactor: 1 });
   const pg = await ctx.newPage();
-  const bg = appearance === "daylight" ? "#e9e7dc" : "#0b1510", fg = appearance === "daylight" ? "#102a21" : "#eef3ee";
+  const bg = appearance === "coastal" ? "#e9e7dc" : "#0b1510", fg = appearance === "coastal" ? "#102a21" : "#eef3ee";
   await pg.setContent(`<html><body style="margin:0;background:${bg};color:${fg};font:700 13px system-ui;display:flex;gap:24px">${panes.map((p) => `<figure style="margin:0"><figcaption style="height:40px;line-height:40px;padding-left:8px">${p.cap}</figcaption><img src="data:image/png;base64,${p.png.toString("base64")}"></figure>`).join("")}</body></html>`);
   await pg.screenshot({ path: file, type: file.endsWith(".jpg") ? "jpeg" : "png", ...(file.endsWith(".jpg") ? { quality: 80 } : {}) });
   await ctx.close();
@@ -1072,26 +1072,26 @@ if (SHOT) {
     { cap: "Cup four-ball (Nassau)", png: await grab("cup", { ...sz, format: "fourball" }) },
     { cap: "Cup singles", png: await grab("cup", { ...sz, format: "singles" }) },
     { cap: "Tournament", png: await grab("tournament", sz) }];
-  for (const [w, h] of [[375, 667], [390, 844], [430, 932], [844, 390], [320, 568]]) for (const ap of (w === 390 ? ["signature", "daylight", "battery"] : ["signature"])) {
+  for (const [w, h] of [[375, 667], [390, 844], [430, 932], [844, 390], [320, 568]]) for (const ap of (w === 390 ? ["coastal", "apex", "lowpower"] : ["coastal"])) {
     const sz = { width: w, height: h, appearance: ap };
     await sideBySide(join(HOLE2, `hole_${w}x${h}_${ap}.jpg`), w, h, ap, await panes(sz));
     log("hole2 shot", w, h, ap);
   }
   // Score-target identity while saving, and injected safe areas (portrait status bar + home indicator; landscape notch).
-  await sideBySide(join(HOLE2, "fourball_select_375x667.jpg"), 375, 667, "signature", [
+  await sideBySide(join(HOLE2, "fourball_select_375x667.jpg"), 375, 667, "coastal", [
     { cap: "Four-ball: You selected", png: await grab("cup", { width: 375, height: 667, format: "fourball", hole: 12 }) },
     { cap: "Bo selected (dock names Bo)", png: await grab("cup", { width: 375, height: 667, format: "fourball", hole: 12 }, async (p) => { await p.locator(".glmap-tot .gmt-row.tap").nth(2).click(); await p.waitForTimeout(200); }) },
     { cap: "Saving: tap Cy again to switch", png: await grab("cup", { width: 375, height: 667, format: "fourball", hole: 12, dropAcks: true }, async (p) => { await p.click(".glmap-dock .gdk-num"); await p.waitForTimeout(300); await p.locator(".glmap-tot .gmt-row.tap").nth(3).click(); await p.waitForTimeout(200); }) }]);
-  await sideBySide(join(HOLE2, "safe_area_portrait_390x844.jpg"), 390, 844, "signature", [
+  await sideBySide(join(HOLE2, "safe_area_portrait_390x844.jpg"), 390, 844, "coastal", [
     { cap: "Everyday · insets t47 b34", png: await grab("everyday", {}, async (p) => { await SA(p, { t: 47, b: 34 }); await p.waitForTimeout(400); }) },
     { cap: "Cup four-ball · insets t47 b34", png: await grab("cup", { format: "fourball" }, async (p) => { await SA(p, { t: 47, b: 34 }); await p.waitForTimeout(400); }) }]);
-  await sideBySide(join(HOLE2, "safe_area_landscape_844x390.jpg"), 844, 390, "signature", [
+  await sideBySide(join(HOLE2, "safe_area_landscape_844x390.jpg"), 844, 390, "coastal", [
     { cap: "Everyday · landscape insets l47 r47 b21", png: await grab("everyday", { width: 844, height: 390 }, async (p) => { await SA(p, { l: 47, r: 47, b: 21 }); await p.waitForTimeout(400); }) },
     { cap: "Cup four-ball · landscape insets", png: await grab("cup", { width: 844, height: 390, format: "fourball" }, async (p) => { await SA(p, { l: 47, r: 47, b: 21 }); await p.waitForTimeout(400); }) }]);
 }
 if (SHOT) {
   // OWNER-4 evidence (docs/review/owner4): the playing view at iPhone sizes, every format, three appearances
-  for (const [w, h] of [[390, 844], [375, 667], [430, 932]]) for (const ap of (w === 390 ? ["signature", "daylight", "battery"] : ["signature"])) {
+  for (const [w, h] of [[390, 844], [375, 667], [430, 932]]) for (const ap of (w === 390 ? ["coastal", "apex", "lowpower"] : ["coastal"])) {
     const sz = { width: w, height: h, appearance: ap };
     await sideBySide(join(OWN4, `hole_${w}x${h}_${ap}.jpg`), w, h, ap, [
       { cap: `Everyday · ${ap} · ${w}×${h}`, png: await grab("everyday", sz) },
@@ -1100,16 +1100,16 @@ if (SHOT) {
       { cap: `Tournament`, png: await grab("tournament", sz) }]);
     log("owner4 shot", w, h, ap);
   }
-  for (const [w, h] of [[820, 1180], [1280, 860]]) await sideBySide(join(OWN4, `hole_${w}_signature.jpg`), w, h, "signature", [
+  for (const [w, h] of [[820, 1180], [1280, 860]]) await sideBySide(join(OWN4, `hole_${w}_signature.jpg`), w, h, "coastal", [
     { cap: `Everyday · ${w}`, png: await grab("everyday", { width: w, height: h }) },
     { cap: `Cup singles · ${w}`, png: await grab("cup", { width: w, height: h, format: "singles" }) }]);
 }
 if (SHOT && process.env.OWNER3_SHOTS === "1") {
-  if (FINAL.length === 1) await sideBySide(join(OWN3, "cup_finalized_correction_390.jpg"), 390, 844, "signature", FINAL);
-  if (HIST.length === 2) await sideBySide(join(OWN3, "historical_entry_390.jpg"), 390, 844, "signature", HIST);
+  if (FINAL.length === 1) await sideBySide(join(OWN3, "cup_finalized_correction_390.jpg"), 390, 844, "coastal", FINAL);
+  if (HIST.length === 2) await sideBySide(join(OWN3, "historical_entry_390.jpg"), 390, 844, "coastal", HIST);
   const openEd = async (pg) => { await pg.click(".hx-seg .seg-btn:has-text('Scorecard'), .seg-btn:has-text('Scorecard')").catch(() => {}); await pg.waitForTimeout(400); await pg.locator(".scard-nine").nth(1).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(0).click().catch(() => {}); await pg.waitForTimeout(400); };
   const openCardEd = (hi, nine = 0) => async (pg) => { await pg.locator(".scard-nine").nth(nine).locator("tbody tr.scard-prow").nth(0).locator(".scard-tap").nth(hi).click().catch(() => {}); await pg.waitForTimeout(400); };
-  for (const [w, h] of [[390, 844]]) for (const ap of ["signature", "daylight", "battery"]) {
+  for (const [w, h] of [[390, 844]]) for (const ap of ["coastal", "apex", "lowpower"]) {
     const sz = { width: w, height: h, appearance: ap };
     await sideBySide(join(OWN3, `hole_${w}_${ap}.jpg`), w, h, ap, [
       { cap: `Everyday · ${ap} · ${w}`, png: await grab("everyday", sz) },
@@ -1117,7 +1117,7 @@ if (SHOT && process.env.OWNER3_SHOTS === "1") {
       { cap: `Tournament · ${ap} · ${w}`, png: await grab("tournament", sz) }]);
     log("shot hole", w, ap);
   }
-  for (const ap of ["signature", "daylight"]) {
+  for (const ap of ["coastal", "apex"]) {
     const sz = { width: 390, height: 844, appearance: ap };
     await sideBySide(join(OWN3, `scorecard_390_${ap}.jpg`), 390, 844, ap, [
       { cap: `Everyday Full Card · ${ap}`, png: await grab("everyday", { ...sz, tab: "card" }) },
@@ -1133,15 +1133,15 @@ if (SHOT && process.env.OWNER3_SHOTS === "1") {
       { cap: `Tournament · card editor · par 3`, png: await grab("tournament", { ...sz, tab: "card" }, openCardEd(3)) }]);
     log("shot card/editor", ap);
   }
-  await sideBySide(join(OWN3, `readonly_competition_390.jpg`), 390, 844, "signature", [
+  await sideBySide(join(OWN3, `readonly_competition_390.jpg`), 390, 844, "coastal", [
     { cap: "Ryder Cup spectator · Scorecard (read only)", png: await grab("cup", { format: "singles", spectator: true, tab: "card" }) },
     { cap: "Ryder Cup spectator · Hole", png: await grab("cup", { format: "singles", spectator: true }) },
     { cap: "Tournament · another group (view only)", png: await grab("tournament", {}, async (pg) => { const o = (await pg.locator(".grpswitch button").allInnerTexts()).find((t) => !/You/.test(t)); if (o) await pg.locator(".grpswitch button", { hasText: o.trim() }).click(); await pg.waitForTimeout(600); }) }]);
-  await sideBySide(join(OWN3, `cup_header_nassau_390.jpg`), 390, 844, "signature", [
+  await sideBySide(join(OWN3, `cup_header_nassau_390.jpg`), 390, 844, "coastal", [
     { cap: "Cup four-ball (Nassau) · header", png: await grab("cup", { format: "fourball" }) },
     { cap: "Nassau segments (tap the status)", png: await grab("cup", { format: "fourball" }, async (pg) => { await pg.locator(".hx-ms-tap").click().catch(() => {}); await pg.waitForTimeout(300); }) },
     { cap: "Cup foursomes · team-ball editor", png: await grab("cup", { format: "foursomes" }, openEd) }]);
-  for (const [w, h, ap] of [[820, 1180, "signature"], [1280, 860, "battery"]]) {
+  for (const [w, h, ap] of [[820, 1180, "coastal"], [1280, 860, "lowpower"]]) {
     await sideBySide(join(OWN3, `hole_${w}_${ap}.jpg`), w, h, ap, [
       { cap: `Everyday · ${ap} · ${w}`, png: await grab("everyday", { width: w, height: h, appearance: ap }) },
       { cap: `Ryder Cup singles · ${ap} · ${w}`, png: await grab("cup", { width: w, height: h, appearance: ap, format: "singles" }) }]);
@@ -1149,7 +1149,7 @@ if (SHOT && process.env.OWNER3_SHOTS === "1") {
 }
 if (SHOT) {
   // the permanent parity screenshots (docs/review/hole), everyday | Cup
-  for (const [w, h, ap] of [[390, 844, "signature"], [390, 844, "daylight"], [390, 844, "battery"], [820, 1180, "signature"], [1280, 860, "signature"]]) {
+  for (const [w, h, ap] of [[390, 844, "coastal"], [390, 844, "apex"], [390, 844, "lowpower"], [820, 1180, "coastal"], [1280, 860, "coastal"]]) {
     await sideBySide(join(SHOTS, `parity_${w}_${ap}.png`), w, h, ap, [
       { cap: `Everyday golf · ${ap} · ${w}px`, png: await grab("everyday", { width: w, height: h, appearance: ap }) },
       { cap: `Ryder Cup singles · ${ap} · ${w}px`, png: await grab("cup", { width: w, height: h, appearance: ap, format: "singles" }) }]);

@@ -2,14 +2,14 @@
 // every route and journey state) against a real backend (miniflare worker + built dist/).
 //
 //   node ux/premium_audit.mjs            full matrix (320, 390x844, 430, 844x390 landscape, 768, 1280;
-//                                        signature/daylight/battery at 390; 1.3x text at 390) + timing + bundle
+//                                        coastal/apex/lowpower/system at 390; 1.3x text at 390) + timing + bundle
 //   node ux/premium_audit.mjs --gate     the permanent gate: 390 in all three appearances + 320 + 1280
 //
 // Every visited state is checked automatically for: overlapping interactive elements, overlapping text,
 // clipped text (overflow without an ellipsis intent) and ellipsis truncation, page-level horizontal overflow,
 // tap targets < 44 px, small-text contrast < 4.5:1 (gradients composited, worst stop), type/weight/radius
 // values off the measured scale, emoji in UI text/attributes, console + page errors. A timing pass (390,
-// signature, 3 runs, median) measures navigation -> meaningful content, long tasks > 50 ms, CLS and JS/CSS
+// coastal, 3 runs, median) measures navigation -> meaningful content, long tasks > 50 ms, CLS and JS/CSS
 // transferred; a bundle pass reports chunk sizes, code-splitting and the largest modules.
 //
 // The GATE fails ONLY on P0-class automated checks (overlap of interactive elements, horizontal overflow,
@@ -228,8 +228,9 @@ const ROUTES = R.filter((r) => !ONLY || ONLY.split(",").includes(r.id));
 // ---------------- matrix ----------------
 const V = { "320": [320, 700], "390": [390, 844], "430": [430, 932], "land": [844, 390], "768": [768, 1024], "1280": [1280, 800] };
 const COMBOS = GATE
-  ? [["390", "signature", 1], ["390", "daylight", 1], ["390", "battery", 1], ["320", "signature", 1], ["1280", "signature", 1]]
-  : [["390", "signature", 1], ["390", "daylight", 1], ["390", "battery", 1], ["390", "signature", 1.3], ["320", "signature", 1], ["430", "signature", 1], ["land", "signature", 1], ["768", "signature", 1], ["1280", "signature", 1], ["1280", "daylight", 1]];
+  // DESIGN9 — appearances are Coastal (default), Apex, Apex low-power, and "system" (follows prefers-color-scheme).
+  ? [["390", "coastal", 1], ["390", "apex", 1], ["390", "lowpower", 1], ["320", "coastal", 1], ["1280", "coastal", 1], ["1280", "apex", 1]]
+  : [["390", "coastal", 1], ["390", "apex", 1], ["390", "lowpower", 1], ["390", "system", 1], ["390", "coastal", 1.3], ["320", "coastal", 1], ["430", "coastal", 1], ["land", "coastal", 1], ["768", "coastal", 1], ["1280", "coastal", 1], ["1280", "apex", 1]];
 const comboName = ([v, ap, z]) => `${v}-${ap}${z !== 1 ? "-x" + z : ""}`;
 
 const browser = await chromium.launch();
@@ -240,14 +241,14 @@ const OBS = () => {
 };
 async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   const [w, h] = V[vk]; const id = IDS[route.who];
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: timing ? 1 : (w >= 1000 ? 1 : 2), hasTouch: w < 1000, isMobile: false, serviceWorkers: route.offline != null ? "allow" : "block" });
+  const ctx = await browser.newContext({ colorScheme: ap === "system" ? "dark" : "light", viewport: { width: w, height: h }, deviceScaleFactor: timing ? 1 : (w >= 1000 ? 1 : 2), hasTouch: w < 1000, isMobile: false, serviceWorkers: route.offline != null ? "allow" : "block" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather|\/api\/holemap/, (r) => r.abort());
   await ctx.addInitScript(([seed, apx, z]) => {
     if (sessionStorage.getItem("__pa_seeded")) return; sessionStorage.setItem("__pa_seeded", "1");
     try {
       localStorage.clear();
       if (seed.acct) localStorage.setItem("gs:account", JSON.stringify(seed.acct));
-      if (apx !== "signature") localStorage.setItem("gs:appearance", apx);
+      if (apx !== "coastal") localStorage.setItem("gs:appearance", apx);
       if (seed.rounds) localStorage.setItem("gs:rounds", JSON.stringify(seed.rounds));
       if (seed.leagues) localStorage.setItem("gs:leagues", JSON.stringify(seed.leagues));
       if (seed.cups) localStorage.setItem("gs:cups", JSON.stringify(seed.cups));
@@ -310,7 +311,7 @@ async function auditOne(route, combo) {
       for (const o of a.small) addF(route, cn, "tap-target", o.sig, { ...o, min: Math.min(o.w, o.h) });
       for (const o of a.contrast) addF(route, cn, "low-contrast", o.sig, o);
       for (const o of a.emoji) addF(route, cn, "emoji", o.sig, o);
-      if (cn === "390-signature") for (const k of ["fonts", "weights", "radii"]) for (const [v, n] of Object.entries(a[k])) { tallies[k][v] = tallies[k][v] || { n: 0, routes: new Set() }; tallies[k][v].n += n; tallies[k][v].routes.add(route.id); }
+      if (cn === "390-coastal") for (const k of ["fonts", "weights", "radii"]) for (const [v, n] of Object.entries(a[k])) { tallies[k][v] = tallies[k][v] || { n: 0, routes: new Set() }; tallies[k][v].n += n; tallies[k][v].routes.add(route.id); }
     }
     for (const e of errs) addF(route, cn, e.kind, e.text.slice(0, 60), e);
     perState.push({ route: route.id, combo: cn, shot: file, readyMs: st.readyMs, unknownBg: a.unknownBg, text: a.textCount, inter: a.interCount });
@@ -321,13 +322,13 @@ const CONC = Number(process.env.PA_CONC || 4); let ji = 0; const t0 = Date.now()
 await Promise.all(Array.from({ length: CONC }, async () => { while (ji < jobs.length) { const [r, c] = jobs[ji++]; await auditOne(r, c); } }));
 console.log(`matrix: ${jobs.length} states in ${Math.round((Date.now() - t0) / 1000)} s`);
 
-// ---------------- timing pass (390, signature, serial, 3 runs, median) ----------------
+// ---------------- timing pass (390, coastal, serial, 3 runs, median) ----------------
 const timing = [];
 if (!GATE || process.env.PA_TIMING) {
   for (const r of ROUTES) {
     const runs = [];
     for (let k = 0; k < 3; k++) {
-      const st = await openState(r, ["390", "signature", 1], { timing: true }).catch(() => null); if (!st) continue;
+      const st = await openState(r, ["390", "coastal", 1], { timing: true }).catch(() => null); if (!st) continue;
       const m = await st.pg.evaluate(() => {
         const res = performance.getEntriesByType("resource"); const sz = (f) => res.filter(f).reduce((n, e) => n + (e.transferSize || e.encodedBodySize || 0), 0);
         const fcp = (performance.getEntriesByType("paint").find((p) => p.name === "first-contentful-paint") || {}).startTime;
@@ -393,7 +394,7 @@ writeFileSync(join(EVID, GATE ? "audit_results_gate.json" : "audit_results.json"
 const count = (s) => grouped.filter((g) => g.sev === s).length;
 console.log(`states audited: ${perState.length}; findings (grouped): P0 ${count("P0")} · P1 ${count("P1")} · P2 ${count("P2")}`);
 for (const g of p0) console.log(`  P0 ${g.kind} @ ${g.route} [${g.combos.join(",")}] ${g.sig} ${JSON.stringify(g.detail).slice(0, 200)}`);
-if (timing.length) { console.log("timing (390 signature, median of 3):"); for (const t of timing) console.log(`  ${t.route.padEnd(18)} ready ${String(t.readyMs).padStart(5)} ms · fcp ${t.fcp} · long tasks ${t.longTasks} (max ${t.longestTask} ms) · CLS ${t.cls} · JS ${t.jsKB} kB`); }
+if (timing.length) { console.log("timing (390 coastal, median of 3):"); for (const t of timing) console.log(`  ${t.route.padEnd(18)} ready ${String(t.readyMs).padStart(5)} ms · fcp ${t.fcp} · long tasks ${t.longTasks} (max ${t.longestTask} ms) · CLS ${t.cls} · JS ${t.jsKB} kB`); }
 console.log("bundle:", bundle.chunks.slice(0, 6).map((c) => `${c.file} ${c.kB}kB/${c.gzipKB}kB gz`).join(" · "), "| route code-split:", bundle.routeSplit);
 // Tracked P0s on screens this package may not restyle. Each is filed in PREMIUM_AUDIT.md under its owning
 // tag; it is reported as KNOWN (never silently dropped) and stops counting as a failure only for that exact

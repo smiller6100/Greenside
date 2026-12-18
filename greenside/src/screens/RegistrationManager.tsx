@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Users, Search, Plus, Upload, Download, Check, X, Trash2, Pencil, Link2, RotateCw, Power, ChevronLeft, ChevronRight, ChevronDown, ArrowUpCircle, UserCheck, Eye, AlertTriangle } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
 
 // Stage A.2c/A.2d — staff registration management panel (A.2d-review hardening F4/F5/F6). Rendered in
 // the outing detail, bound to the deep-link orgId/code. Responsive for phone/tablet/desktop.
@@ -330,13 +331,13 @@ function GolferModal({ entry, busy, onClose, onSave }: { entry: { regId: string;
   const [email, setEmail] = useState(entry.g.email || "");
   const [phone, setPhone] = useState(entry.g.phone || "");
   return (
-    <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>{isNew ? "Add golfer" : "Edit golfer"}</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
+    <Sheet title={isNew ? "Add golfer" : "Edit golfer"} backdropClassName="rm-modal-bg" className="rm-modal" onClose={() => onClose()} focusFirst
+      dirty={name !== entry.g.name || email !== (entry.g.email || "") || phone !== (entry.g.phone || "")}>{/* MODAL9 */}
       <input className="rm-in" placeholder="Name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       <input className="rm-in" placeholder="Email" value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} />
       <input className="rm-in" placeholder="Phone" value={phone} maxLength={24} onChange={(e) => setPhone(e.target.value)} />
       <button className="rm-primary" disabled={busy} onClick={() => { if (!name.trim()) return; if (isNew) onSave({ action: "addGolfer", regId: entry.regId, name: name.trim(), email: email.trim() || null, phone: phone.trim() || null }); else onSave({ action: "updateGolfer", golferId: entry.g.id, patch: { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null } }); }}>Save</button>
-    </div></div>
+    </Sheet>
   );
 }
 
@@ -349,8 +350,7 @@ function ImportModal({ data, busy, onClose, onCommit, onTemplate }: { data: any;
   const toggle = (g: string) => setIncluded((s) => { const n = new Set(s); n.has(g) ? n.delete(g) : n.add(g); return n; });
   const n = included.size;
   return (
-    <div className="rm-modal-bg" onClick={onClose}><div className="rm-modal rm-modal-wide" onClick={(e) => e.stopPropagation()}>
-      <div className="rm-modal-head"><h3>Import preview</h3><button aria-label="Close" onClick={onClose}><X size={18} /></button></div>
+    <Sheet title="Import preview" backdropClassName="rm-modal-bg" className="rm-modal rm-modal-wide" onClose={() => onClose()}>{/* MODAL9 — closing imports nothing */}
       <p className="rm-muted">{data.groups} entr{data.groups === 1 ? "y" : "ies"} · {data.duplicates} duplicate-name warning{data.duplicates === 1 ? "" : "s"} · {data.preview.length - data.valid} invalid row{data.preview.length - data.valid === 1 ? "" : "s"}. Duplicate names are warnings — tick to include them anyway.</p>
       <div className="rm-preview">
         {data.preview.map((p: any) => (
@@ -365,7 +365,7 @@ function ImportModal({ data, busy, onClose, onCommit, onTemplate }: { data: any;
         <button className="rm-ghost sm" onClick={onTemplate}><Download size={13} /> Template</button>
         <button className="rm-primary" disabled={busy || n === 0} onClick={() => onCommit(Array.from(included))}>{n === 0 ? "Select rows to import" : `Import ${n} entr${n === 1 ? "y" : "ies"}`}</button>
       </div>
-    </div></div>
+    </Sheet>
   );
 }
 

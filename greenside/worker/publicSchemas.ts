@@ -15,6 +15,9 @@
 //   WATCH_PUBLIC   the spectator link board (HTTP + socket) and each clubhouse display board (tourShare.publicPayload)
 //   TV_TOUR_PUBLIC the clubhouse display response (GET /api/org/:org/tv-tour)
 //   SERIES_PUBLIC  series standings for non-staff (GET /api/tournament/:code/series)
+//   CUP_PUBLIC     CUP9 — the Ryder Cup state for everyone who is not a verified commissioner / club staff socket:
+//                  players, captains and code holders (the Cup socket's first frame and every later state frame,
+//                  GET /api/cup/:code). The Cup has no deltas: every frame is a full shaped snapshot.
 //
 // Adding a field to a public surface is a deliberate act: add it here (and to worker/priv8_test.mjs if it is
 // sensitive). A field that is not added simply does not appear publicly.
@@ -227,12 +230,48 @@ export const WATCH_PUBLIC: Sch = o({
   boards: a(o({ ...vs("competition", "flight"), rows: a(PUB_ROW) })),
   seriesBoard: o({ ...vs("name", "events", "upcoming"), rows: a(o(vs("pos", "name", "points", "events"))) }),
 });
-export const TV_TOUR_PUBLIC: Sch = o({ ...vs("ok", "club"), boards: a(WATCH_PUBLIC) });
+export const TV_TOUR_PUBLIC: Sch = o({ ...vs("ok", "club"), boards: a(o({ ...(WATCH_PUBLIC as any).f, sid: v })) }); // CUP9: sid = opaque live-socket id
 const SERIES_ROW = o({ ...vs("key", "name", "pos", "posLabel", "points", "events", "best", "wins"), perEvent: m(v) });
 export const SERIES_PUBLIC: Sch = o({
   ...vs("ok", "series", "error"),
   events: a(o(vs("code", "name", "at", "field"))), upcoming: a(o(vs("code", "name", "at"))),
   rows: a(SERIES_ROW), flights: a(o({ name: v, rows: a(SERIES_ROW) })),
+});
+
+// ---------------------------------------------------------------- CUP_PUBLIC (Ryder Cup state, non-staff) — CUP9
+// Roster ids ("acct_<accountId>" for account golfers) and commissioners' `acct` are the Cup's structural identifiers
+// (seat binding, "is this me"), so they stay; who appointed whom (`by`, an account id) does not.
+const CUP_HOLE = o(vs("num", "par", "si", "yards"));
+const CUP_COURSE = o({ ...vs("id", "catalogCourseId", "name", "where", "lat", "lng", "teeName", "layout", "rating", "slope", "teeTotal", "catalogVersion", "addedAt"), holes: a(CUP_HOLE), nines: a(v), qa: o({ ...vs("ok", "warnings", "geometry"), errors: a(v) }) });
+const CUP_STAT = o(vs("putts", "fir", "fwMiss"));
+export const CUP_PUBLIC: Sch = o({
+  ...vs("code", "name", "method", "scoring", "createdAt", "schemaVersion", "defaultCourseId", "statsOn", "statEntryMode", "teamMode",
+    "holder", "finalizedAt", "clubRun", "unfinished"),
+  course: CUP_COURSE,
+  courses: m(CUP_COURSE),
+  teams: o({ A: o(vs("name", "color")), B: o(vs("name", "color")) }),
+  roster: a(o(vs("id", "name", "hcp", "hx", "team"))),
+  captains: o(vs("A", "B")),
+  draft: o(vs("first", "turn", "started")),
+  sessions: a(o(vs("id", "name", "format", "order", "startedAt", "courseId", "courseLockedAt", "lockedMethod", "lockedScoring", "frozenLegacy", "calc"))),
+  matches: a(o({
+    ...vs("id", "sessionId", "format", "rev", "frozenLegacy", "calc"),
+    sideA: a(v), sideB: a(v),
+    scores: m(a(v)),
+    stats: m(m(CUP_STAT)),
+    statBy: m(m(o(vs("putts", "fir")))),
+    lockedHcps: m(v), lockedCh: m(v),
+    conc: m(v, /^\d{1,2}$/),
+    concede: o(vs("side", "by", "at", "undoUntil")),
+  })),
+  chat: a(o(vs("id", "name", "by", "text", "ts"))),
+  audit: a(o(vs("ts", "matchId", "slot", "hole", "from", "to", "reason", "key"))),
+  // [P9-INTEG] PAR9 audited course-card corrections: players' screens overlay them on the immutable snapshot
+  // (src/lib/courseRecon.ts applyCorrections), so the corrected par/SI must reach non-staff readers. Who corrected it
+  // (`by`) and the commissioner-facing impact analysis stay staff-only.
+  courseCorrections: a(o({ ...vs("id", "at", "reason", "evidence", "snapshotId"), holes: a(o(vs("num", "field", "from", "to"))) })),
+  commissioners: a(o(vs("cid", "acct", "name", "role", "since"))),
+  roleAudit: a(o(vs("ts", "op", "byName", "cid", "name", "detail"))),
 });
 
 // Convenience wrappers (one name per surface, so call sites read as what they protect).
@@ -241,3 +280,4 @@ export const publicEvent = (view: any) => shape(view, EVENT_PUBLIC);
 export const publicWatch = (p: any) => shape(p, WATCH_PUBLIC);
 export const publicTvTour = (p: any) => shape(p, TV_TOUR_PUBLIC);
 export const publicSeries = (p: any) => shape(p, SERIES_PUBLIC);
+export const publicCup = (st: any) => shape(st, CUP_PUBLIC); // CUP9

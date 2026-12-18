@@ -113,9 +113,9 @@ ok(await pg.locator(".perf8-update").isVisible().catch(() => false), "idle on Ho
 const box = await pg.locator(".perf8-update-go").boundingBox().catch(() => null);
 ok(!!box && box.height >= 44 && box.width >= 44, "Update button is a >=44 px tap target");
 await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_signature.png") });
-await pg.evaluate(() => localStorage.setItem("gs:appearance", "daylight")); await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await sleep(150);
+await pg.evaluate(() => localStorage.setItem("gs:appearance", "apex")); await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await sleep(150);
 await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_daylight.png") });
-await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "battery")); await sleep(150);
+await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "lowpower")); await sleep(150);
 await pg.screenshot({ path: join(ROOT, "docs", "review", "perf8", "pwa_update_prompt_390_battery.png") });
 await pg.evaluate(() => { localStorage.removeItem("gs:appearance"); document.documentElement.removeAttribute("data-appearance"); });
 
@@ -148,7 +148,7 @@ await pg.reload({ waitUntil: "load" }); await sleep(800);
 const q2 = await queued();
 const cacheNames = await pg.evaluate(() => caches.keys());
 ok(Array.isArray(q2) && q2.length === q1.length && JSON.stringify(q2) === JSON.stringify(q1), `queued score survives the update + reload (${q2 ? q2.length : "?"} op, same content)`);
-ok(cacheNames.some((k) => /^gss-shell-.*-t1$/.test(k)) && !cacheNames.some((k) => k === "gss-shell-gss-gs2-v2"), `new worker active, old gss- cache removed (${cacheNames.join(", ")})`);
+ok(cacheNames.some((k) => /^gss-shell-.*-t1$/.test(k)) && !cacheNames.some((k) => k === "gss-shell-gss-gs2-v3"), `new worker active, old gss- cache removed (${cacheNames.join(", ")})`);
 // connection returns -> the queued score reaches the server (the app-level reconciler flushes it)
 wsBlocked = false;
 let sc = {}; for (let i = 0; i < 30; i++) { sc = await serverScores(CODE); if (sc.p1 && Object.keys(sc.p1).length) break; await sleep(500); }

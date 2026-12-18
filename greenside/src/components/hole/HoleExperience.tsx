@@ -5,9 +5,11 @@
 // center/back distances, the dragged target, the club recommendation from My Bag (shared eligibility rule),
 // shot tracking, the score + putts/fairway dock, the gear menu, units, offline geometry, map attribution and
 // the yardage diagnostics (gear menu "About these yardages" — never a persistent disclaimer). A format plugs in ONLY through its HoleFormatAdapter (rules + permissions).
-import { lazy, Suspense, useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect, useRef } from "react";
+import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { MapPin, Target, X, RefreshCw, Info } from "lucide-react";
 import HoleMap from "../HoleMap";
+import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
 import { useHoleExperience, clubRecEligible } from "../../lib/useHoleExperience";
 import { geometryIntegrity } from "../../lib/holeNav";
@@ -75,8 +77,15 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const scoringBelow = a.noMapScoring ? <div className="hx-nomap-score">{a.noMapScoring}</div> : null;
 
   // ---- Loading / failure states (honest, localized; scoring is never blocked) ----
+  // MODAL9 (hooks stay above every early return) — the two in-map popovers are non-modal (the map stays usable) but share the close contract: 44px X,
+  // Escape for the topmost overlay only, Back closes them instead of leaving the round. Nothing is recorded on close.
+  const infoRef = useRef<HTMLDivElement>(null), shotsRef = useRef<HTMLDivElement>(null);
+  useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
+  useOverlay({ open: !!(satView && gps && shots.open), onClose: () => shots.setOpen(false), panel: shotsRef, lockScroll: false, trapFocus: false });
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
-  if (holeMap == null) return wrap(<div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, scoringBelow);
+  // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry
+  // arrives (no header/cards that then vanish); the diagram presentation keeps its compact line.
+  if (holeMap == null) return wrap(satView ? <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div> : <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, scoringBelow);
   if (holeMap.retry) return wrap(
     <div className="holemap-empty">
       Couldn't load the hole map — the map service is slow right now.
@@ -117,8 +126,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const conflict = !assocOn && geoRow?.status === "conflicting" && geoRow.mappedYds != null && geoRow.cardYds != null;
   const teeCaption = assocOn ? teeA!.label : null;
   const yardInfo = (
-    <div className="hx-info" role="dialog" aria-label="About these yardages" onKeyDown={(e) => { if (e.key === "Escape") setInfoOpen(false); }}>
-      <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="close"><X size={18} /></button></div>
+    <div className="hx-info" role="dialog" aria-label="About these yardages" ref={infoRef}>
+      <div className="hx-info-hd"><span>About these yardages</span><button onClick={() => setInfoOpen(false)} aria-label="Close"><X size={18} /></button></div>
       <p><b>Card {dispDist(hole.yards)} {dispUnit()}</b>{p.teeName ? ` — ${p.teeName} tees` : " — the scorecard's tee set"}. That's the official hole length.</p>
       <p>Map distances (B / C / F) are straight lines measured live <b>from you</b> once GPS is on, or from the mapped tee before that.</p>
       {assocOn
@@ -142,7 +151,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
       {gps && <button className={shots.open ? "on" : ""} onClick={() => shots.setOpen((o) => !o)}><Target size={16} />{shots.open ? "Hide shot tracking" : "Track my shots"}{holeShots.length > 0 ? ` · ${holeShots.length}` : ""}</button>}
     </>
   );
-  const fallback = <div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>;
+  const fallback = <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div>;   // LOAD9 — map code arriving
 
   return wrap(
     <div className="holemap-wrap">
@@ -178,8 +187,8 @@ export default function HoleExperience(p: HoleExperienceProps) {
         </div>
       )}
       {satView && gps && shots.open && !capture && (
-        <div className="shots-sheet" role="dialog" aria-label="shot tracking" onKeyDown={(e) => { if (e.key === "Escape") shots.setOpen(false); }}>
-          <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => shots.setOpen(false)} aria-label="close"><X size={16} /></button></div>
+        <div className="shots-sheet" role="dialog" aria-label="Shot tracking" ref={shotsRef}>
+          <div className="shots-sheet-hd"><span>Shot tracking</span><button onClick={() => shots.setOpen(false)} aria-label="Close"><X size={18} /></button></div>
           <ShotTracker clubs={shots.clubs} selected={shots.sel} onSelect={shots.setSel} shots={holeShots} onMark={mark} onUndo={undo} note={shots.msg} />
           {a.shotsNote && <div className="hm-note">{a.shotsNote}</div>}
         </div>

@@ -25,6 +25,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qrtools/");
+import { autoAnswerAsk } from "./m9_ask.mjs";
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -87,12 +88,13 @@ const TODAY = iso(new Date()), WEEK1 = iso(new Date(Date.now() - 7 * 86400000)),
 const sam = await api("/api/account/signup", { username: "p4sam", password: "secret123", name: "Sam Host" });
 const bo = await api("/api/account/signup", { username: "p4bo", password: "secret123", name: "Bo Lee" });
 const browser = await chromium.launch();
-async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null } = {}) {
+async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx, ls]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); if (ls) localStorage.setItem("gs:leagues", ls); } }, [{ id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username }, ap, leagues]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000);
   pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Late card correction") : d.accept()));
+  await autoAnswerAsk(pg, "Late card correction"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }
@@ -142,14 +144,21 @@ try {
 
   // ---- 2. season ----
   await pg.getByRole("button", { name: "Set up season" }).click();
-  const sh = pg.locator(".lgx-sheet");
+  // LGSCHED9: the season sheet is now the sectioned SeasonSetup (.lgs-sheet). This journey adds its weeks by
+  // hand, so the generated schedule is switched off; drop-worst moved to the points editor's stepper and the
+  // flight options live in the "Flights, handicaps & subs" section (was a "Handicaps & flights" fieldset).
+  const sh = pg.locator(".lgs-sheet");
   await sh.getByLabel("Season name").fill("Summer 2026");
   await sh.getByLabel("Starts").fill(START); await sh.getByLabel("Ends").fill(END);
-  await sh.getByLabel("Drop worst weeks").fill("1");
+  await sh.locator("#lgs-sec-schedule").click();
+  await sh.getByRole("switch", { name: /Generate the schedule/ }).click();
+  await sh.locator("#lgs-sec-scoring").click();
+  await sh.getByRole("button", { name: "Drop one more week" }).click();
+  await sh.locator("#lgs-sec-flights").click();
   await sh.getByRole("radio", { name: "By handicap" }).click();
   await sh.getByRole("button", { name: "Remove flight C" }).click();
   ok(await sh.getByLabel("Flight A maximum index").inputValue() === "9.9", "default flight A band up to 9.9");
-  ok(await sh.locator(".lgx-group legend").innerText() === "Handicaps & flights", "one 'Handicaps & flights' group in the season settings");
+  ok(await sh.locator(".lgs-sec-h", { hasText: "Flights, handicaps & subs" }).count() === 1, "one 'Flights, handicaps & subs' section in the season settings");
   ok(await sh.getByRole("radio", { name: "Index on the day of play" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Locked at season start" }).getAttribute("aria-checked") === "false", "default handicap: index on the day of play (marked Default)");
   ok(await sh.getByRole("radio", { name: "Fixed for the season" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Re-flight each week" }).getAttribute("aria-checked") === "false", "default flights: fixed for the season");
   ok((await sh.getByRole("radio", { name: "Fixed for the season" }).innerText()).includes("Default"), "the default choice is labelled");
@@ -182,18 +191,18 @@ try {
   // ---- 4. events (CoursePicker for this week; last week without a course) ----
   await pg.getByRole("tab", { name: "Schedule" }).click();
   await pg.getByRole("button", { name: "Add event" }).click();
-  ok(await pg.locator(".lgx-sheet").getByLabel("Date").inputValue() === TODAY, "new event defaults to today");
+  ok(await pg.locator(".lgs-sheet").getByLabel("Date", { exact: true }).inputValue() === TODAY, "new event defaults to today");
   await pg.locator(".lgx-pick").click();
   await pg.locator(".cp-sheet input").fill("Wanaki"); await pg.locator(".cp-sheet .ag-row", { hasText: "Wanaki Golf Course" }).click();
   await pg.locator(".cp-tees button", { hasText: "Blue" }).click(); await pg.locator(".cp-sheet .ag-done").click();
   ok((await pg.locator(".lgx-pick").innerText()).includes("Blue tees"), "shared CoursePicker fills course + tee");
-  await pg.locator(".lgx-sheet").getByLabel("Name (optional)").fill("Week 2");
+  await pg.locator(".lgs-sheet").getByLabel("Name (optional)").fill("Week 2");
   await shot(pg, "event_sheet_390_signature");
-  await pg.locator(".lgx-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.locator(".lgs-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   await pg.getByRole("button", { name: "Add event" }).click();
-  await pg.locator(".lgx-sheet").getByLabel("Date").fill(WEEK1);
-  await pg.locator(".lgx-sheet").getByLabel("Name (optional)").fill("Week 1");
-  await pg.locator(".lgx-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.locator(".lgs-sheet").getByLabel("Date", { exact: true }).fill(WEEK1);
+  await pg.locator(".lgs-sheet").getByLabel("Name (optional)").fill("Week 1");
+  await pg.locator(".lgs-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   ok(await pg.locator(".lgx-ev").count() === 2, "two weekly events scheduled");
 
   // ---- 5. substitute for Dee this week ----
@@ -306,25 +315,28 @@ try {
   await shot(pg, "standings_390_signature");
 
   // ---- 8b. Handicaps & flights options ----
-  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
-  const es = pg.locator(".lgx-sheet");
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgs-sheet");
+  const es = pg.locator(".lgs-sheet");
+  await es.locator("#lgs-sec-flights").click(); // LGSCHED9: sections start collapsed when editing
   ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 1, "fixed flights by handicap after the first week: 'Re-flight everyone' offered");
   await es.getByRole("radio", { name: "Manual" }).click();
-  ok(await es.getByRole("radio", { name: "Re-flight each week" }).count() === 0 && (await es.locator(".lgx-group").innerText()).includes("Manual flights stay where you put them"), "manual flights: the re-flight option is hidden with an explanation");
+  // LGSCHED9: the old explanatory sentence is gone; manual flights simply offer no re-flight choice.
+  ok(await es.getByRole("radio", { name: "Re-flight each week" }).count() === 0, "manual flights: the re-flight option is hidden");
   await es.getByRole("radio", { name: "By handicap" }).click();
   await es.getByRole("radio", { name: "Locked at season start" }).click();
   await es.getByRole("radio", { name: "Re-flight each week" }).click();
   ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 0, "weekly flights: no manual re-flight button");
-  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await es.getByRole("button", { name: "Save changes" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   const meta2 = await pg.locator(".lgx-season-meta").first().innerText();
   ok(meta2.includes("Season-start index") && meta2.includes("Weekly flights"), `season summary shows the non-default options (${meta2})`);
   const sv = (await api(`/api/league/${CODE}/state`, null, { "x-league-admin": SECRET, "x-account-id": sam.accountId, "x-account-secret": sam.secret })).seasons[0];
   ok(sv.hcpBasis === "season" && sv.flightBasis === "weekly", "options stored on the season");
   const stAfter = await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||"));
   // back to the defaults
-  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgs-sheet");
+  await es.locator("#lgs-sec-flights").click();
   await es.getByRole("radio", { name: "Index on the day of play" }).click(); await es.getByRole("radio", { name: "Fixed for the season" }).click();
-  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await es.getByRole("button", { name: "Save changes" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   const meta3 = await pg.locator(".lgx-season-meta").first().innerText();
   ok(!meta3.includes("Season-start index") && !meta3.includes("Weekly flights"), "defaults restored: summary stays short");
   ok(stAfter.length > 0 && await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||")) === stAfter, "changing the options leaves played (locked) weeks' standings unchanged");
@@ -353,6 +365,7 @@ try {
   await shot(B.pg, "claim_390_signature");
   await B.pg.getByRole("button", { name: "Join as Bo Lee" }).click();
   await B.pg.waitForSelector(".lgx-season-nm");
+  await B.pg.getByRole("tab", { name: "Standings" }).click(); // LGDASH9 — the league now opens on Overview; standings are one tap away
   ok(await B.pg.locator(".lgx-tr.st.me").count() === 1 && (await B.pg.locator(".lgx-tr.st.me").innerText()).includes("Bo Lee"), "Bo takes his roster spot with the invite and sees himself highlighted");
   await B.pg.waitForTimeout(400);
   ok((await api(`/api/league/${CODE}/state`, null, { "x-league-token": JSON.parse(await B.pg.evaluate(() => localStorage.getItem("gs:leagues")))[0].memberToken })).meAccount === true, "Bo's signed-in account is associated with his spot");
@@ -395,38 +408,41 @@ try {
   // ---- 10. contrast in all 3 appearances + screenshots at 390 / 820 / 1280 ----
   const LS = await pg.evaluate(() => localStorage.getItem("gs:leagues"));
   const CONTRAST = CONTRAST_FN;
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const w of [390, 820, 1280]) {
       const C = await ctxFor(sam, { w, h: w < 800 ? 900 : 900, ap, leagues: LS });
       const p = C.pg;
       await p.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lgx-season-nm"); await p.waitForTimeout(250);
       const audit = async (label, root = ".lgx") => { const r = await p.evaluate(CONTRAST, root); ok(r.n > 5 && r.bad.length === 0, `${ap} ${w} ${label}: small text ≥ 4.5:1 (${r.n} checked) ${r.bad.slice(0, 4).join(" | ")}`); };
-      await audit("standings");
       const wideLayout = w >= 900;
+      await audit("overview"); // LGDASH9 — the league opens on Overview; audit it, then the standings tab as before
+      await p.getByRole("tab", { name: wideLayout ? "Season" : "Standings" }).click(); await p.waitForTimeout(150);
+      await audit("standings");
       ok(wideLayout ? await p.locator(".lgx-cols").count() === 1 : await p.locator(".lgx-cols").count() === 0, `${ap} ${w}: ${wideLayout ? "standings + schedule side by side" : "single column with tabs"}`);
       const noHScroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
       ok(noHScroll, `${ap} ${w}: no horizontal page scroll`);
-      if (ap === "signature" || w === 390) await shot(p, `standings_${w}_${ap}`);
+      if (ap === "coastal" || w === 390) await shot(p, `standings_${w}_${ap}`);
       if (!wideLayout) await p.getByRole("tab", { name: "Schedule" }).click();
-      if (ap === "signature" && !wideLayout) await shot(p, `schedule_${w}_${ap}`);
+      if (ap === "coastal" && !wideLayout) await shot(p, `schedule_${w}_${ap}`);
       await p.locator(".lgx-ev", { hasText: "Week 2" }).click(); await p.waitForSelector(".lgx-board");
       await p.locator(".lgx-tr.wk", { hasText: "Sid Sub" }).click(); await p.waitForSelector(".lgx-card-wrap .scard");
       await audit("event + card");
       const clipped = await p.evaluate(() => [...document.querySelectorAll(".lgx-tr")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
       ok(clipped === 0, `${ap} ${w}: leaderboard rows not clipped`);
-      if (ap === "signature" || w === 390) await shot(p, `event_card_${w}_${ap}`);
+      if (ap === "coastal" || w === 390) await shot(p, `event_card_${w}_${ap}`);
       await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Roster" }).click();
       await audit("roster");
-      if (ap === "signature" && w !== 390) await shot(p, `roster_${w}_${ap}`);
+      if (ap === "coastal" && w !== 390) await shot(p, `roster_${w}_${ap}`);
       await p.getByRole("button", { name: "Edit Dee Moss" }).click(); await p.waitForSelector(".lgx-sheet");
       await audit("member sheet", ".lgx-sheet");
       await p.keyboard.press("Escape");
       await p.getByRole("tab", { name: wideLayout ? "Season" : "Standings" }).click();
-      await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet .lgx-group");
-      await audit("season settings", ".lgx-sheet");
+      await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgs-sheet");
+      await p.locator(".lgs-sheet #lgs-sec-flights").click(); await p.waitForSelector(".lgs-sheet .lgx-opts");
+      await audit("season settings", ".lgs-sheet");
       const grpClip = await p.evaluate(() => [...document.querySelectorAll(".lgx-opt")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
       ok(grpClip === 0, `${ap} ${w}: handicaps & flights options not clipped`);
-      if (SHOT && ap === "signature" && (w === 390 || w === 1280)) { await p.locator(".lgx-sheet .lgx-group").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
+      if (SHOT && ap === "coastal" && (w === 390 || w === 1280)) { await p.locator(".lgs-sheet #lgs-sec-flights").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
       await p.keyboard.press("Escape");
       if (w === 390) { await p.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lg-item"); await audit("league list"); await shot(p, `list_390_${ap}`); }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
@@ -447,13 +463,13 @@ try {
     const mr2 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }, { id: "d", name: "Dot Ward", hcp: 14 }], [88, 90]);
     const mr3 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }], [88], 9); // WS-LG: front nine only
     const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
-    for (const ap of ["signature", "daylight", "battery"]) {
+    for (const ap of ["coastal", "apex", "lowpower"]) {
       const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
       await p.goto(`${base}/#/leagues/${ml.code}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lgx-season-nm");
-      if (ap === "signature") ok((await p.locator(".lgx-season-meta").first().innerText()).includes("Match play") && (await p.locator(".lgx-season-meta").first().innerText()).includes("1 per hole + 2 per match"), "match season summary shows the points rule");
+      if (ap === "coastal") ok((await p.locator(".lgx-season-meta").first().innerText()).includes("Match play") && (await p.locator(".lgx-season-meta").first().innerText()).includes("1 per hole + 2 per match"), "match season summary shows the points rule");
       await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: "Week 1" }).click(); await p.waitForSelector(".lgx-matches");
       const mt = await p.locator(".lgx-match").allInnerTexts();
-      if (ap === "signature") {
+      if (ap === "coastal") {
         ok(mt.length === 2 && mt[0].includes("Al Hart") && /·\s\d+(\.5)?–\d+(\.5)?/.test(mt[0]) && mt[1].includes("Awaiting cards"), `matches list: result + points, and a pending match (${mt.join(" | ")})`);
         ok((await p.locator(".lgx-tr.wk:not(.lgx-th)").first().innerText()).match(/^1\s/) !== null, "weekly board ranks match points");
         ok(await p.getByRole("button", { name: "Pairings" }).count() === 1, "admin row: Pairings");
@@ -461,15 +477,16 @@ try {
       const r = await p.evaluate(CONTRAST_FN, ".lgx"); ok(r.n > 5 && r.bad.length === 0, `${ap} 390 match play: small text ≥ 4.5:1 (${r.bad.slice(0, 4).join(" | ")})`);
       ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${ap} 390 match play: no horizontal scroll`);
       await shot(p, `match_event_390_${ap}`);
-      if (ap === "signature") {
+      if (ap === "coastal") {
         await p.getByRole("button", { name: "Pairings" }).click(); await p.waitForSelector(".lgx-pair");
         ok(await p.locator(".lgx-pair").count() === 2, "pairings sheet lists this week's matches");
         await shot(p, "match_pairings_390_signature"); await p.keyboard.press("Escape");
         await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Standings" }).click();
-        await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet");
-        ok(await p.locator(".lgx-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgx-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgx-sheet").getByLabel("Weekly finish points (1st, 2nd, …)").count() === 0, "match season settings: hole + match points replace finish points");
+        await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgs-sheet");
+        await p.locator(".lgs-sheet #lgs-sec-scoring").click();
+        ok(await p.locator(".lgs-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgs-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgs-sheet").getByLabel("Points for 1st place").count() === 0, "match season settings: hole + match points replace finish points");
         // Integrity 2: match format + handicap allowance live in the same group.
-        const msh = p.locator(".lgx-sheet");
+        const msh = p.locator(".lgs-sheet");
         ok(await msh.getByLabel("Matches").inputValue() === "singles" && await msh.getByLabel("Handicap allowance").inputValue() === "100", "match settings: singles at 100% by default");
         await msh.getByLabel("Matches").selectOption("fourball");
         ok(await msh.getByLabel("Handicap allowance").inputValue() === "90", "choosing better ball moves the allowance to its recommended 90%");
@@ -489,9 +506,9 @@ try {
         const nrTxt = await fsh.locator("[role=alert]").innerText();
         ok(/Not filed yet: Cal Diaz: no score on holes 10-18\./.test(nrTxt) && await fsh.getByRole("button", { name: /File anyway — unfinished card/ }).count() === 1, `file by code: an unfinished card is refused per golfer, with an audited override for the commissioner (${nrTxt})`);
         await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_signature.png") });
-        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
         await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_daylight.png") });
-        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
         await fsh.getByLabel("Round code").fill(mr2);
         ok(await fsh.getByRole("button", { name: /File anyway/ }).count() === 0, "…changing the round code withdraws the override");
         await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=status]");

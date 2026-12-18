@@ -27,8 +27,12 @@ import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
-import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck } from "./facsec8"; // FACSEC8
+import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
+import { lockMatchHcps } from "../src/lib/cupWhs.ts"; // CUP9 — versioned WHS handicaps, locked per match
+import { cupConcede, cupStopPolicy, setIndex } from "./cup9.ts"; // CUP9 — concessions, stopped-match policy, exact index
+import { publicCup } from "./publicSchemas.ts"; // CUP9 — PRIV8-style allowlist for every non-staff Cup payload
+import { cupCourseCorrect } from "./courseCorrect"; // PAR9
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -65,6 +69,7 @@ type CupState = {
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
   // A1 — `key` is present for a STATISTIC correction ("putts" | "fir"); absent for a score.
   audit?: { ts: number; matchId: string; slot: string; hole: number; from: any; to: any; reason: string; key?: "putts" | "fir" }[];
+  courseCorrections?: any[];      // PAR9 — append-only audited corrections overlaid on immutable snapshots (src/lib/courseRecon.ts)
   // [COMMISH] account commissioners (public: cid/acct/name/role) + the permission-change audit. Credentials never here.
   commissioners?: import("./commissioners").Commissioner[];
   roleAudit?: import("./commissioners").RoleAuditEntry[];
@@ -260,7 +265,8 @@ export class CupEvent implements DurableObject {
           ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
-        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
+        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && snapshotInputProblems(cfg.course).length) state.course = null; // PAR9: same card gate as addCourse
+        else if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
           const snap = makeSnapshot(state.courses,cfg.course);
           state.courses![snap.id] = snap;
           state.defaultCourseId = snap.id;
@@ -291,7 +297,7 @@ export class CupEvent implements DurableObject {
       if (owner.kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
       if (!b?.acct) return Response.json({ ok: false, error: "bad" }, { status: 400 });
       await this.retireLegacy();
-      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0);
+      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0, Date.now(), !!b.bind); // CTX9 bind
       const v = await verifyStaff(this.env, owner, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", String(b.acct), null);
       if (v.ok) await staffAudit(this.ctx.storage, { op: String(b.op || "console.open"), ref: v.actor.ref, role: v.actor.role });
       return Response.json({ ok: true, token, audit: ((await this.ctx.storage.get<any[]>("staffAudit")) || []).slice(-40) });
@@ -319,6 +325,14 @@ export class CupEvent implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       if (b.peek) return Response.json({ ok: true, retired: !!(await this.ctx.storage.get("fs8Retired")), legacyIs: b.legacy ? String(b.legacy) === String((await this.ctx.storage.get("adminToken")) || "") : undefined, grants: Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}), audit: (await this.ctx.storage.get<any[]>("staffAudit")) || [], sockets: this.ctx.getWebSockets().map((w) => { try { return w.deserializeAttachment(); } catch { return null; } }) });
       await this.ctx.storage.put("__fs8fail", { mode: String(b.mode || "down"), n: Number(b.n) || 0 }); return Response.json({ ok: true });
+    }
+    // CUP9 — TEST_MODE-only seam: plant extra (never-public) fields in the stored Cup and broadcast, so raw-wire tests can
+    // prove the public allowlist (worker/publicSchemas.ts CUP_PUBLIC) drops them on every non-staff path.
+    if (url.hostname === "do" && url.pathname.endsWith("/__test_cup9") && request.method === "POST" && (this.env as any)?.TEST_MODE === "1") {
+      const b = await request.json<any>().catch(() => ({}));
+      const st: any = await this.ctx.storage.get<any>("state"); if (!st) return Response.json({ ok: false }, { status: 404 });
+      Object.assign(st, b.top || {}); if (st.roster?.[0]) Object.assign(st.roster[0], b.roster0 || {}); if (st.matches?.[0]) Object.assign(st.matches[0], b.match0 || {});
+      await this.save(st); return Response.json({ ok: true });
     }
     if (url.hostname === "do" && url.pathname.endsWith("/__owner-rotate") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
@@ -391,7 +405,7 @@ export class CupEvent implements DurableObject {
       if (!state) return new Response("Cup not found", { status: 404 });
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1]);
-      pair[1].send(JSON.stringify({ type: "state", state: normalize(state) }));
+      pair[1].send(JSON.stringify({ type: "state", state: publicCup(normalize(state)) })); // CUP9: unidentified socket = public shape
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
@@ -414,7 +428,7 @@ export class CupEvent implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const acctId = String(b.acctId || "");
       if (!ACCT_RE.test(acctId)) return Response.json({ ok: false, error: "bad-account" }, { status: 400 });
-      const fs8pre = await this.preStaff(b.token); // FACSEC8: cross-DO check before the state read (see preStaff)
+      const fs8pre = await this.preStaff(b.token, { acct: acctId }); // FACSEC8: cross-DO check before the state read (see preStaff); CTX9: presented by the verified account
       const raw = await this.ctx.storage.get<CupState>("state");
       if (!raw) return Response.json({ ok: false, error: "Cup not found" }, { status: 404 });
       const state = normalize(raw);
@@ -440,6 +454,7 @@ export class CupEvent implements DurableObject {
         if (!name) return Response.json({ ok: false, error: "Add your name to join." }, { status: 400 });
         const h = Number(b.hcp);
         state.roster.push({ id, name, hcp: Number.isFinite(h) ? Math.max(-10, Math.min(54, Math.round(h))) : 0, team: null });
+        setIndex(state.roster[state.roster.length - 1], b.hcp); // CUP9
         changed = true;
       } else if (action === "join") {
         // The verified owner may refresh their own display name / handicap (played matches keep their
@@ -447,7 +462,7 @@ export class CupEvent implements DurableObject {
         const name = String(b.name || "").trim().slice(0, 40);
         if (name && name !== existing.name) { existing.name = name; changed = true; }
         const h = Number(b.hcp);
-        if (b.hcp != null && Number.isFinite(h)) { const v = Math.max(-10, Math.min(54, Math.round(h))); if (v !== existing.hcp) { existing.hcp = v; changed = true; } }
+        if (b.hcp != null && Number.isFinite(h)) { const v = Math.max(-10, Math.min(54, Math.round(h))); if (v !== existing.hcp) { existing.hcp = v; changed = true; } if (setIndex(existing, b.hcp)) changed = true; } // CUP9 exact index
       }
       const minted = !tokens[id];
       if (minted) tokens[id] = mintToken();
@@ -464,7 +479,7 @@ export class CupEvent implements DurableObject {
 
     if (request.method === "GET") {
       const state = await this.ctx.storage.get("state");
-      return state ? Response.json(normalize(state)) : new Response("Not found", { status: 404 });
+      return state ? Response.json(publicCup(normalize(state))) : new Response("Not found", { status: 404 }); // CUP9
     }
     return new Response("Bad request", { status: 400 });
   }
@@ -485,11 +500,16 @@ export class CupEvent implements DurableObject {
   // The live check calls ANOTHER Durable Object, which opens this object's input gate: callers that read-modify-write
   // the Cup state must run preStaff() BEFORE reading the state (and pass its result), so no other message can interleave
   // between their read and their write (otherwise a concurrent update could be lost).
-  async preStaff(token: unknown): Promise<StaffCheck | null> {
+  async preStaff(token: unknown, presenter?: GrantPresenter): Promise<StaffCheck | null> {
     if (!isGrantToken(token)) return null;
     const ownerRec = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
     if (ownerRec.kind !== "facility") return null;
-    return useGrant(this.ctx.storage, this.env, ownerRec, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", token);
+    return useGrant(this.ctx.storage, this.env, ownerRec, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", token, presenter); // CTX9 presenter
+  }
+  // CTX9 — verify an account id + secret at its UserProfile (the Worker's accountAuth check). Fail closed.
+  async acctProof(id: string, secret: string): Promise<boolean> {
+    const ns = this.env.USER_PROFILE; if (!ns) return false;
+    try { const r = await ns.get(ns.idFromName(id)).fetch("https://do/auth", { headers: { "x-secret": secret } }); return r.ok; } catch { return false; }
   }
   async commishAuth(state: any, token: unknown, out?: { err?: string; staff?: StaffActor }, pre?: StaffCheck | null): Promise<{ acct: string; facility?: true; staff?: StaffActor } | null> {
     if (!token || !state) return null;
@@ -571,7 +591,20 @@ export class CupEvent implements DurableObject {
     if (typeof message !== "string") return;
     let data: any;
     try { data = JSON.parse(message); } catch { return; }
-    const fs8pre = await this.preStaff(data?.token); // FACSEC8: the cross-DO role check runs BEFORE the state is read
+    // CTX9 — actor binding for staff grants: a CTX9 client proves its signed-in account once per connection (and again
+    // after an account switch) with "staffHello" {acctId, acctSecret}; "" = signed out. The proof is verified at the
+    // account's UserProfile (same check as the Worker's accountAuth) and kept on the socket. A grant is then honoured only
+    // when presented by ITS account (facsec8.presenterMatches). Runs before the state read, like preStaff.
+    let att9: any = null; try { att9 = ws.deserializeAttachment(); } catch { /* */ }
+    if (data?.type === "staffHello" && typeof data.acctId === "string") {
+      const id = data.acctId, sec = typeof data.acctSecret === "string" ? data.acctSecret : "";
+      const verified = !!id && ACCT_RE.test(id) && !!sec && (await this.acctProof(id, sec));
+      att9 = { ...(att9 || {}), acctV: verified ? id : "" };
+      try { ws.serializeAttachment(att9); } catch { /* */ }
+      delete data.acctSecret;
+    }
+    const presenter = att9 && typeof att9.acctV === "string" ? { acct: att9.acctV as string } : { acct: null };
+    const fs8pre = await this.preStaff(data?.token, presenter); // FACSEC8: the cross-DO role check runs BEFORE the state is read
     const raw = await this.ctx.storage.get<CupState>("state");
     if (!raw) return;
     const state = normalize(raw);
@@ -583,6 +616,12 @@ export class CupEvent implements DurableObject {
     // [COMMISH] account-bound commissioner credential (or the legacy token before migration) — see commishAuth.
     const fs8: { err?: string; staff?: StaffActor } = {}; // FACSEC8
     const isAdmin = !!(await this.commishAuth(state, data.token, fs8, fs8pre));
+    { // CUP9 — a socket that proved commissioner / club-staff authority receives the unshaped state; any other socket the
+      // CUP_PUBLIC allowlist. Re-evaluated on every message (a removed commissioner drops back to the public shape).
+      let a9: any = null; try { a9 = ws.deserializeAttachment(); } catch { /* */ }
+      if (isAdmin && !(a9 && a9.cupStaff)) { try { ws.serializeAttachment({ ...(a9 || {}), cupStaff: 1 }); ws.send(JSON.stringify({ type: "state", state })); } catch { /* */ } }
+      else if (!isAdmin && a9 && a9.cupStaff) { try { const { cupStaff: _c, ...rest } = a9; ws.serializeAttachment(rest); ws.send(JSON.stringify({ type: "state", state: publicCup(state) })); } catch { /* */ } }
+    }
     if (fs8.staff) { // FACSEC8: tag this socket with the verified staff account (closed on revocation) + actor-specific audit
       let att: any = null; try { att = ws.deserializeAttachment(); } catch { /* */ }
       const gr: any = Object.values((await this.ctx.storage.get<any>("staffGrants")) || {}).find((g: any) => g.ref === fs8.staff!.ref);
@@ -645,6 +684,7 @@ export class CupEvent implements DurableObject {
         // Legacy single-course message (older clients): set the Cup default from the given course.
         if (!isAdmin) return;
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
+        if (snapshotInputProblems(data.course).length) return; // PAR9 — the legacy path had NO card gate
         const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
@@ -666,6 +706,12 @@ export class CupEvent implements DurableObject {
           if (sess && !sess.courseLockedAt) sess.courseId = snap.id;
         }
         return this.save(state);
+      }
+      case "courseCorrect": { // PAR9 — audited par / SI correction overlaid on an immutable snapshot (worker/courseCorrect.ts)
+        if (!isAdmin) return deny("courseCorrect", "Only the commissioner can correct the course card.");
+        const r = cupCourseCorrect(state, data, fs8.staff ? fs8.staff.acct : "commissioner");
+        try { ws.send(JSON.stringify({ type: "courseCorrected", ok: r.ok, error: r.ok ? null : r.error, correction: r.ok ? r.correction : null, reqId: data.reqId || null })); } catch { /* */ }
+        return r.ok ? this.save(state) : undefined;
       }
       case "setDefaultCourse": {
         if (!isAdmin) return;
@@ -698,7 +744,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         const p = state.roster.find((r) => r.id === data.id); if (!p) return;
         if (typeof data.name === "string") p.name = data.name.slice(0, 40);
-        if (Number.isFinite(data.hcp)) p.hcp = Math.round(data.hcp);
+        if (Number.isFinite(data.hcp)) { p.hcp = Math.round(data.hcp); setIndex(p, data.hcp); } // CUP9 exact index
         if (data.team === "A" || data.team === "B" || data.team === null) {
           if (data.team !== p.team) {
             if (state.teamMode === "draft" && state.draft.turn) return deny("rosterUpdate", "The draft is on the clock — captains are picking teams.");
@@ -776,6 +822,7 @@ export class CupEvent implements DurableObject {
           const hcp = Number.isFinite(h) ? Math.max(0, Math.min(54, Math.round(h))) : 0;
           const team: Side | null = draftLive ? null : raw.team === "A" || raw.team === "B" ? raw.team : null;
           state.roster.push({ id, name, hcp, team });
+          if (Number.isFinite(h) && h >= 0) setIndex(state.roster[state.roster.length - 1], h); // CUP9
           res("added", id);
         }
         for (let i = list.length; i < all.length; i++) { results.push({ name: String(all[i]?.name || "").slice(0, 40), id: null, status: "over-limit" }); skipped++; }
@@ -870,8 +917,8 @@ export class CupEvent implements DurableObject {
         // reason (e.g. rain-shortened). Reopen clears it (both audited).
         if (!isAdmin) return deny("cupFinalize", COMMISH_ONLY_MSG);
         const reason = String(data.reason || "").trim().slice(0, 140);
-        if (data.reopen === true) { state.finalizedAt = null; }
-        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); state.finalizedAt = Date.now(); }
+        if (data.reopen === true) { state.finalizedAt = null; delete (state as any).unfinished; } // CUP9: the stopped-match decision is re-made at the next finalize
+        else { if (!state.matches.length) return deny("cupFinalize", "There are no matches to finalize."); state.finalizedAt = Date.now(); const pol = cupStopPolicy(state, data.unfinished); if (pol) (state as any).unfinished = pol; } // CUP9
         state.audit = [...(state.audit || []), { ts: Date.now(), matchId: "", slot: data.reopen ? "reopen" : "finalize", hole: -1, from: null, to: null, reason }].slice(-60);
         return this.save(state);
       }
@@ -936,7 +983,7 @@ export class CupEvent implements DurableObject {
           // An existing player's name/handicap may only be changed by that verified player or the
           // commissioner — a handicap edit alters match results, so a spoofed join must not apply it.
           const owner = actorId === id;
-          if (owner || isAdmin) { existing.name = name; if (Number.isFinite(data.hcp)) existing.hcp = Math.round(data.hcp); await this.save(state); }
+          if (owner || isAdmin) { existing.name = name; if (Number.isFinite(data.hcp)) { existing.hcp = Math.round(data.hcp); setIndex(existing, data.hcp); } await this.save(state); } // CUP9 exact index
           // Idempotent retry: the device that joined (proven by its private join nonce) gets its credential
           // again if the first "youare" was lost. Anyone else gets nothing.
           if (!owner && tokens[id] && nonce) {
@@ -946,6 +993,7 @@ export class CupEvent implements DurableObject {
           return;
         }
         state.roster.push({ id, name, hcp: Number.isFinite(data.hcp) ? Math.round(data.hcp) : 0, team: null });
+        setIndex(state.roster[state.roster.length - 1], data.hcp); // CUP9
         // Persist the seat, its credential and the retry nonce together, THEN acknowledge (youare).
         let bound = false;
         if (!isAcctId(id) && shouldIssueToken(tokens, id)) { tokens[id] = mintToken(); bound = true; }
@@ -1055,6 +1103,14 @@ export class CupEvent implements DurableObject {
         const name = who ? who.name.slice(0, 24) : "Commissioner";
         state.chat = [...(state.chat || []), { id: rid(), name, by: who ? who.id : "commissioner", text, ts: Date.now() }].slice(-100);
         return this.save(state);
+      }
+      case "concedeHole":
+      case "concedeMatch": { // CUP9 — Rules of Golf 3.2a: a side concedes a hole or the match (audited; see worker/cup9.ts)
+        const out = cupConcede(state, data, { isAdmin, actorId, now: Date.now(), snapOf: (sid: string) => sessionCourse(state, sid) });
+        if (!out.ok) { try { ws.send(JSON.stringify({ type: "ack", reqId: data.reqId || null, ok: false, reason: out.reason, error: out.error })); } catch { /* */ } return; }
+        await this.save(state);
+        try { ws.send(JSON.stringify({ type: "ack", reqId: data.reqId || null, ok: true })); } catch { /* */ }
+        return;
       }
       case "score":
       case "stat": {
@@ -1196,10 +1252,7 @@ export class CupEvent implements DurableObject {
             sess.lockedMethod = state.method;
             sess.lockedScoring = state.scoring;
           }
-          if (val != null && !mt.lockedHcps) {
-            mt.lockedHcps = {};
-            for (const pid of [...mt.sideA, ...mt.sideB]) { const p = state.roster.find((r) => r.id === pid); mt.lockedHcps[pid] = p ? p.hcp : 0; }
-          }
+          if (val != null && !mt.lockedHcps) lockMatchHcps(state, mt, sessionCourse(state, mt.sessionId)); // CUP9: versioned WHS calc, frozen per match
           const writes: Record<string, unknown> = { state };
           recordOp(writes); bumpRev(writes);
           await this.ctx.storage.put(writes);
@@ -1267,6 +1320,15 @@ export class CupEvent implements DurableObject {
 
   broadcast(obj: any) {
     const msg = JSON.stringify(obj);
-    for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* dropped */ } }
+    // CUP9 — state frames: the allowlisted public shape for every socket that has not proved commissioner/staff authority.
+    let pub: string | null = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      let out = msg;
+      if (obj && obj.type === "state" && obj.state) {
+        let att: any = null; try { att = ws.deserializeAttachment(); } catch { /* */ }
+        if (!(att && att.cupStaff)) out = pub ??= JSON.stringify({ ...obj, state: publicCup(obj.state) });
+      }
+      try { ws.send(out); } catch { /* dropped */ }
+    }
   }
 }

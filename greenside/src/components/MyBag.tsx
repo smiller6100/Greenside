@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Plus, X, ChevronUp, ChevronDown, ChevronLeft, GripVertical, Pencil, Trash2 } from "lucide-react";
 import { getBag, addClub, updateClub, removeClub, reorderClubs, subscribeBag, validateClubDraft,
   type Club, type ClubType, type ClubDraft, type ClubErrors } from "../lib/bag";
@@ -63,6 +64,8 @@ function ClubForm({ mode, unit, position, total, onSave, onCancel, onRemove, onM
   };
   useEffect(() => { nameRef.current?.focus(); }, []);
   useEffect(() => { if (confirming) keepRef.current?.focus(); }, [confirming]);
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
+  useOverlay({ open: true, onClose: (r) => { if (confirming && r !== "x") { setConfirming(false); return false; } onCancel(); }, panel: sheetRef, trapFocus: false });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();

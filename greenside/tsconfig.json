@@ -9,6 +9,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true, // GAMES9: src/lib/games is also loaded by worker/GolfRound.ts under node type-stripping
     "jsx": "react-jsx",
     "strict": true,
     "types": ["@cloudflare/workers-types"]

@@ -24,10 +24,10 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const browser = await chromium.launch();
 
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await pg.waitForTimeout(900);
 
@@ -46,7 +46,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
     ok(before.top !== null && open.anchorTop !== null && Math.abs(open.anchorTop - before.top) <= 1, `[${mode}/${label}] underlying content does NOT move when the drawer opens (before ${before.top} vs open ${open.anchorTop})`);
     ok(open.bodyLocked, `[${mode}/${label}] background scroll is locked while the drawer is open`);
     ok(open.sw <= open.ow + 1, `[${mode}/${label}] no horizontal overflow while open (scrollW ${open.sw} <= offsetW ${open.ow})`);
-    if (mode === "signature" && label === "top") { await pg.screenshot({ path: join(SHOTS, `golf_drawer_${mode}.png`) }).catch(() => {}); }
+    if (mode === "coastal" && label === "top") { await pg.screenshot({ path: join(SHOTS, `golf_drawer_${mode}.png`) }).catch(() => {}); }
     // Tap the backdrop to close, then confirm the scroll position is restored and content hasn't shifted.
     await pg.mouse.click(370, 400); await pg.waitForTimeout(300);
     const after = await pg.evaluate((a) => ({ y: window.scrollY, top: (document.querySelector(a)?.getBoundingClientRect().top ?? null), drawer: !!document.querySelector(".drawer-wrap") }), anchor);
