@@ -192,3 +192,48 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 ## Reporting
 Return the P/F marks (a photo of the list is fine). Any **F** becomes a tracked defect against its Req ID
 for the next correction package. Re-test only changes, not every commit.
+
+## Journey P — Package 9 / OWNER-6 (dev only, NOT DEPLOYED; test after a deploy you authorize)
+Real-world tasks on your own iPhone, in Safari and in the installed GS2 app (PWA). Report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`.
+Before you start: open the app once on Wi-Fi; when "Update available" appears, tap it (never mid-round). Mark P or F; for any F, add a photo and one line.
+
+**Look and feel**
+- [ ] P1 Normal (Coastal): Settings › Appearance › Normal. Walk Home, a round, History, Stats, Leagues, Ryder Cup, Course Management. Everything reads clearly, nothing still looks green-and-cream, nothing feels cluttered or loud.
+- [ ] P2 Dark (Apex): choose Dark and repeat P1 indoors at night. Text is easy to read; the status bar at the top is readable in the installed app.
+- [ ] P3 Match system: choose Match system, then switch the iPhone between Light and Dark in Control Centre. GS2 follows straight away without reopening.
+- [ ] P4 Low power: choose Low power and play two holes. The screen is black and calm, GPS distances and scoring work exactly as usual.
+- [ ] P5 Sunlight: on the course in bright sun, read the hole distances, the score dock and the leaderboard in Normal.
+
+**Leagues**
+- [ ] P6 Create a personal league with a season from a start date to an end date, schedule weekly, course and tees set. The schedule fills itself (one week per Monday–Sunday) and you see a preview before you confirm. The start and end date fields do not overlap; the iPhone date picker opens and closes normally.
+- [ ] P7 Edit the finishing points with the points editor (no comma typing). Add a place, pick a preset, and see the example of how a week feeds the standings.
+- [ ] P8 On the league's Overview, the current week shows course, tees, holes and format. Tap **Start My Round**: the round opens on hole 1 at the right course and tees with no further setup. Close the app and reopen the league: it says **Resume My Round** and takes you back to the same round.
+- [ ] P9 Play (or enter) the round to the end, tap **Submit my card**, then Submit. The week shows Submitted and the standings include your result. The round is in History and Stats.
+- [ ] P10 On a second phone signed into a playing partner's league spot, tap Start My Round for the same week: it joins your group round, not a new one.
+
+**Course Management vs your own lists**
+- [ ] P11 In Course Management, create a club league. Go to Leagues › My leagues: the club league is NOT there.
+- [ ] P12 Back in Course Management, open that league and tap **I'm playing too**. Now it appears in My leagues, and opened from there it shows the golfer view without organizer controls. Course Management still lets you run it.
+- [ ] P13 Sign out and sign in as a different account on the same phone: that account has no organizer power over the club league and does not see it in its lists.
+
+**Popups and getting out**
+- [ ] P14 Start a group round with **Start & invite**. On "Invite your group", close it with the X: you are on the round, nothing scored. Repeat and close it with a swipe Back. Repeat with the phone turned sideways: the X is still visible and works.
+- [ ] P15 From "Invite your group", tap **Back to Home**: the round is kept and Home offers Resume. Start another and tap **Cancel round**: it asks first; "Keep the round" changes nothing.
+- [ ] P16 Every popup you meet today (course picker, add golfers, edit round, game picker, league sheets, Cup sheets, Stats info, score editor) has an X in the top-right corner that is easy to hit, and closing never starts, joins, submits or deletes anything. With the keyboard up (Add golfers, a reason box), the X and the main button stay reachable. Note any popup without one.
+- [ ] P17 Open Edit round, change the format, then swipe Back: you are asked before your change is discarded.
+
+**Your Ryder Cup — hole 9 at The Legends (Merrill Hills)**
+- [ ] P18 As commissioner, open your Ryder Cup › Setup › Course & tees. It says "Par in doubt on hole 9". Tap Review, choose Par 3, type a reason, Apply correction. The line now reads "Card corrected · hole 9".
+- [ ] P19 On a golfer's phone in that Cup, hole 9 now reads Par 3 · 170 yds, the one-tap score suggests 3, and there is no fairway control on that hole. Check the scorecard and any scores entered on hole 9 that may have been a "par" tap of 5.
+
+**Fairways and Stats**
+- [ ] P20 In a round, record one fairway missed left and one missed right (try one of them while the hole map is still loading), and some hits. End the round. Stats › Off the tee shows exactly Missed left 1 and Missed right 1, with the right number of hits; "Not tracked" counts only holes you left blank.
+- [ ] P21 Open the same Stats on another device signed into your account: same numbers. A short (for example 8-hole) round is shown as partial and never as your best round.
+
+**Games**
+- [ ] P22 Start an everyday round: the setup shows Net, Gross and More formats. Tap More formats, search "quota", pick Quota in one tap, read its rules, add a Skins side game. The leaderboard has a Quota tab and a Skins tab.
+
+**Loading and the installed app**
+- [ ] P23 On the course on mobile data, open a round on Play: you see the GS2 loading mark briefly, then a usable hole (distances and score dock) before the satellite picture has fully arrived. Switch Leaderboard ↔ Play: the map comes back instantly where you left it. Note anything that feels slow.
+- [ ] P24 Installed app (Home Screen icon): the icon and splash are the new navy GS2. Open it with no signal: Home and your current round still open; a score entered offline reaches the leaderboard when signal returns.
+- [ ] P25 Course Management and the league Overview open without a flash of the wrong screen first.
