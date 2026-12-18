@@ -112,10 +112,11 @@ export function assessCard(card: TrustInput, opts: TrustOpts = {}): CardTrust {
   const mark = (k: string, why: string) => { const a = suspect.get(k) || []; a.push(why); suspect.set(k, a); };
 
   // 1. Placeholder pars: a provider that lacks par is mapped to 4 (index.ts courseToHoles `|| 4`), so a card where
-  //    (nearly) every hole is par 4 is a placeholder, not a scorecard. Real 18s have par 3s and 5s.
+  //    EVERY hole par 4 is a placeholder, not a scorecard (real 9s/18s have par 3s and 5s). A card with a single
+  //    par 3 or 5 is left to the par-vs-distance checks (fixtures and hand-entered cards do this legitimately).
   const pars = holes.map((h) => (Number.isInteger(h.par) ? Number(h.par) : null));
   const known = pars.filter((p): p is number => p != null);
-  if (known.length >= 9 && known.filter((p) => p === 4).length >= known.length - 1) {
+  if (known.length >= 9 && known.every((p) => p === 4)) {
     add("error", "par-placeholder", `${known.filter((p) => p === 4).length} of ${known.length} holes are par 4 — the par row looks like a placeholder, not the published card.`);
     holes.forEach((h) => mark(hk(h), "placeholder par row"));
   }

@@ -62,6 +62,8 @@ ok(t.status === "review" && t.issues.filter((i) => i.code === "par-swap").length
 ok(!t.issues.some((i) => i.code === "map-par-conflict"), "Wanaki: map par tags AGREE with the par row (the yardage rows are the shifted ones)");
 const pew = M.assessCard(fx("catalog/c_91ac6fc4.json"));
 ok(pew.issues.some((i) => i.code === "par-placeholder") && pew.parErrors === 18, "Pewaukee: 18 x par 4 = placeholder par row (provider `|| 4`)");
+{ const one3 = M.assessCard({ holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i === 2 ? 3 : 4, si: i + 1 })) });
+  ok(!one3.issues.some((i) => i.code === "par-placeholder") && one3.parErrors === 0, "17 x par 4 + one par 3 (no yardages) is NOT treated as a placeholder (only an all-par-4 row is)"); }
 const naga = M.assessCard(fx("catalog/c_8a1cdd88.json"));
 ok(naga.issues.some((i) => i.code === "tee-row-order" && i.tee === "Blue") && naga.status === "review", "Naga-Waukee: Blue row out of column order");
 const sweet = M.assessCard(fx("catalog/c_05a78a26.json"));
