@@ -5510,3 +5510,35 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+/* PAR9 */
+.ccc { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-basis: 100%; font-size: 12.5px; margin: 4px 0 2px; }
+.ccc-warn { display: inline-flex; align-items: center; gap: 5px; color: var(--over); font-weight: 700; }
+.ccc-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--mut); }
+.ccc .linkbtn { min-height: 44px; padding: 0 6px; }
+.ccc-sheet .ccc-x { min-width: 44px; min-height: 44px; }
+.ccc-sheet { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.ccc-body { display: grid; gap: 12px; }
+.ccc-lead { margin: 0; color: var(--mut); font-size: 13px; }
+.ccc-hole { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ccc-hh { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.ccc-hh span { color: var(--mut); }
+.ccc-cat { font-size: 12.5px; color: var(--ink); }
+.ccc-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ccc-seg button { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink); font-weight: 700; font-size: 15px; }
+.ccc-seg button.on { background: var(--select); border-color: var(--select); color: var(--on-primary); }
+.ccc-impact { display: grid; gap: 2px; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: var(--card-2); }
+.ccc-impact span { color: var(--mut); }
+.ccc-f { display: grid; gap: 4px; font-size: 12.5px; color: var(--mut); }
+.ccc-f input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font-size: 16px; background: transparent; color: var(--ink); }
+.ccc-acts { display: flex; gap: 8px; justify-content: flex-end; padding-top: 10px; }
+.ccc-acts button { min-height: 44px; }
+.ccc-need { margin: 4px 0 0; font-size: 12px; color: var(--mut); text-align: right; }
+.crq { margin: 8px 0 14px; }
+.crq-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.crq-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.crq-row em { font-style: normal; color: var(--mut); display: block; font-size: 12px; }
+.crq-st { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--over); }
+.cqa-trust { display: grid; gap: 6px; margin: 8px 0; }
+.cqa-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.cqa-fix select, .cqa-fix input { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 8px; }
+/* PAR9 end */
