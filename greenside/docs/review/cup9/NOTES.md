@@ -1,6 +1,6 @@
 # CUP9 — Ryder Cup completion, clubhouse efficiency, course-intelligence coverage
 
-Status: STATUS_LINE
+Status: committed in worktree 1b077b9 (content; this status line in the follow-up commit); not merged/deployed.
 Base: origin/claude/cool-gates-flb7v7 0c6ecd5 (production 921e9b8 = Package 7; Package 8 not deployed).
 No new Durable Object classes, no migrations (plain new state fields / storage-free routes only), no storage keys
 renamed, no new services or recurring cost. CUP_HISTORY and STORE_JOURNAL untouched (off). No emojis.
