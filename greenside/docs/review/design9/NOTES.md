@@ -60,6 +60,16 @@ segmented-control looks, gold "eyebrow" labels and gradient buttons competing fo
   theme/background #142640, SW `VERSION` bumped to `gss-gs2-v3` (cache *scope* `gss-` unchanged) so installed
   PWAs pick up the new shell.
 - QR codes print navy; map-failure fallback and map overlays use the navy family.
+- Charts (STATS9 and usage charts): a colour-blind-safe palette (`--chart-1…6` categorical, Okabe-Ito-derived, and
+  an ordinal blue↔orange `--chart-div-1…5` for under/over-par), defined per appearance and audited at ≥3:1
+  against the card in all three modes (block `DESIGN9 — chart palette`). Replaces the red/green score-distribution
+  and trend-dot pairing; every chart also carries text labels/legends, so colour is never the only cue.
+
+**Merged workstreams (dev `origin/claude/cool-gates-flb7v7`, merged twice: 43a56db then de52d97).** CTX9, LGSCHED9,
+CUP9, PAR9, LOAD9, LGDASH9, STATS9 and GAMES9 blocks were kept intact after the DESIGN9 blocks. They already used
+tokens only; two adjustments: LGSCHED9's date-input `color-scheme` rule used the retired `:not([data-appearance])`
+selector (→ light-mode selector), and STATS9's distribution/trend colours moved to the chart palette. Their new
+running-app tests were moved to the Coastal/Apex/low-power names the same way as the rest.
 
 **Not changed:** scoring, GPS, data, storage keys, endpoints, worker code (zero worker files touched), the hole view
 layout (OWNER-3/4/5: totals card top-right, dock records par, editor only from Scorecard cells, full-height map,
@@ -68,6 +78,9 @@ nothing below the map, Play = Hole | Scorecard — all re-verified by the gates 
 ## 3. Evidence
 
 - Early screenshots (390×844, Coastal + Apex + before): `early/` (README there).
+- **Final** running-app screenshots of the merged tree: `final/` — `<surface>_390-coastal|390-apex.jpg` for 71
+  surfaces (every premium-audit route), 1280 Coastal/Apex for all of them, plus 390 low power and 320 Coastal for the main ones, and
+  `stats_390_coastal_apex.jpg` (STATS9 charts on the new palette).
 - Before/after composites: `compare/` — `<surface>_390.jpg` = [before Daylight | after Coastal | before Signature
   | after Apex]; `<surface>_1280.jpg` = before Signature over after Coastal over after Apex. Before = dev 0c6ecd5.
 - Appearance gate screenshots (390/320/1280 × Coastal/Apex, 390 low power; hole view, Full Card, Settings): `shots/`.
@@ -75,8 +88,8 @@ nothing below the map, Play = Hole | Scorecard — all re-verified by the gates 
   stored-value cases (incl. legacy signature/daylight/battery and garbage), live system flip, legacy attribute
   normalization, picker (4 radios, ≥44px, re-skin), hole view + Full Card at 390/320/1280 in Coastal/Apex and 390
   low power (map fills, nothing below the map, totals card visible, no blur in low power).
-- Token contrast gate `ux/gs2_contrast_audit.mjs` rewritten to parse the real token blocks: 31 pairs × 3 modes,
-  93 passed, 0 failed (fixed Coastal gold #996000 and nav ink #5E6C83 to get there).
+- Token contrast gate `ux/gs2_contrast_audit.mjs` rewritten to parse the real token blocks (plus the chart palette):
+  42 pairs × 3 modes, 126 passed, 0 failed (fixed Coastal gold #996000 and nav ink #5E6C83 to get there).
 
 ### Failure injection / real backend
 Every running-app gate below runs the real built SPA (`dist/`) against the real worker under miniflare (real DOs,
@@ -111,7 +124,19 @@ boot, OS scheme flipped mid-session (design9_appearance_test).
 
 ## 4. Gate results (final tip)
 
-FINAL_RESULTS_PLACEHOLDER
+All on the merged tree (DESIGN9 + dev de52d97), bundles rebuilt (`vite build`, worker esbuild):
+
+| Gate | Result |
+|---|---|
+| `bash run_all_tests.sh` | **7,337 passed, 0 failed, 163 suites** (pre-merge DESIGN9-only: 6,528/0, 150 suites) |
+| every `ux/*_test.mjs` (66 files) | **66/66 green, 8,320 checks, 0 failed** (b4 needed a rerun for a port clash, below) |
+| `node ux/premium_audit.mjs --gate` | **2,130 passed, 0 failed** (6 combos: 390 Coastal/Apex/low-power, 320 Coastal, 1280 Coastal/Apex); grouped findings P0 0 · P1 1 · P2 89 (before DESIGN9: 1,775 checks on 5 combos, P1 19) |
+| `node a2f_a11y.mjs` | **118 passed, 0 failed**, 0 material violations |
+| `node ux/gs2_contrast_audit.mjs` | **126 passed, 0 failed** (42 token pairs × 3 modes incl. chart palette) |
+| `node ux/gs2_rendered_contrast.mjs` | 21 components, 0 critical, 0 below target |
+| `node ux/design9_appearance_test.mjs` | **87 passed, 0 failed** |
+
+Remaining P1: `profile_privacy` "Friends" inline link 43×17 (PREMIUM-owned, pre-existing, inline text link).
 
 ## 5. Visual-consistency checklist (checked on the after screenshots, Coastal + Apex)
 
@@ -128,12 +153,14 @@ FINAL_RESULTS_PLACEHOLDER
 | Small text ≥4.5:1, large/UI ≥3:1 in all three modes | Yes on audited states (contrast gates 0 failed) |
 | Logo legible on every background (Coastal page, navy rail, Apex) | Yes (per-mode wordmark; rail always white) |
 | Status bar / theme-color matches the page | Yes (theme-color live; iOS status-bar style static — see limitations) |
+| Charts colour-blind safe (no red/green pairing), ≥3:1 graphics, labelled | Yes (Stats; `final/stats_390_coastal_apex.jpg`) |
 | Hole view unchanged in layout (OWNER-3/4/5) | Yes (owner5_hole 1578/0, hole_parity 2099/0, design9 87/0) |
 
 ## 6. CSS size and split (memo §13)
 
-- Main CSS: before 414.07 kB / 72.90 kB gz → after 417.48 kB / 73.72 kB gz (+3.4 kB raw, +0.8 kB gz) for the
-  token scales, segmented/sheet blocks and the Apex/low-power token sets.
+- Main CSS (DESIGN9 alone, measured before the merges): 414.07 kB / 72.90 kB gz → 417.48 kB / 73.72 kB gz (+3.4 kB
+  raw, +0.8 kB gz) for the token scales, segmented/sheet/chart blocks and the Apex/low-power token sets. After merging
+  the other Package 9 workstreams the main CSS is 457.8 kB / 80.4 kB gz (their blocks, not DESIGN9).
 - Split per screen chunk: **assessed and deferred.** Candidate families: tournaments (`tn-`/`t5-`) ~40 kB, Course
   Management (`cm-/sa-/rm-/pz-/cc-/cmx-`) ~60 kB, leagues (`lgx-`) ~16 kB. `pz-` rules sit in six places with media
   queries interleaved with shared rules; moving them changes cascade order, and nine parallel Package 9
@@ -153,14 +180,27 @@ FINAL_RESULTS_PLACEHOLDER
 - Cup team default colours (green/…) are user/competition data, not chrome — left as-is.
 - Map overlay geometry colours (fairway/green fills) are kept for legibility over imagery.
 - Remaining premium-audit P1 findings not in DESIGN9's scope: `profile_privacy` "Friends" link 43×17 tap target
-  (owner PREMIUM). P1 count went 19 (5 combos, old) → see §4 (6 combos).
+  (owner PREMIUM). P1 count went 19 (5 combos, old) → 1 (6 combos).
 - CSS split deferred (above). `CLAUDE.md` still describes Signature/Daylight/Battery — it is owner-governed and
   intentionally not edited here; docs/GS2_DESIGN_SYSTEM.md is current.
 - The original `public/gs2-logo.png` is kept (other code/docs may reference it).
 
 ## 8. Flaky / fail-once records
 
-FLAKE_PLACEHOLDER
+- `worker/p0_tour_integrity_test.mjs` (pre-merge full-suite run 1): "A2 same-version redelivery RE-APPLIES the state
+  before echoing the version (healed)" failed once under heavy parallel load (other worktrees' suites running);
+  76/0 on three isolated reruns and in every later full-suite run. DESIGN9 touches no worker code — timing race,
+  recommend the owner of P0-TOUR look at the wait in that check.
+- `ux/round8_round_home_test.mjs` #27 "resume opens the existing round on the next hole" once landed on Hole 1
+  (pre-merge, under load); 167/0 on rerun and in both later full runs.
+- `ux/lgsched9_app_test.mjs` "visible 44x44 Close button" once measured h=43.999996 (sheet still in its `up`
+  entry animation when measured); 53/0 on rerun and in the final run.
+- `ux/perf8_pwa_test.mjs` "the queued score reached the server after the update" once timed out (15 s poll under
+  load); 33/0 on rerun and in the final run.
+- `ux/b4_hole_experience_test.mjs`, `owner5_hole_app_test`, `rshared2_addgolfers_test`: EADDRINUSE on hard-coded
+  ports held by other worktrees' runs (shared machine). b4 now reads `B4_PORT` (default unchanged 8897); all pass.
+- desk8_app_test: the earlier "unidentified" desk8 failure did not reproduce; its 6 failures during DESIGN9 were real
+  Apex contrast regressions (fixed, §3) — 234/0 since.
 
 ## For review
 
@@ -173,4 +213,4 @@ FLAKE_PLACEHOLDER
 5. SW VERSION bump → installed PWAs refresh the shell on next launch.
 6. The CSS split deferral and its plan.
 
-STATUS_PLACEHOLDER
+Status: committed in worktree SHA_HERE; not merged/deployed.

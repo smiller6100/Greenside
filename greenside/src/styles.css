@@ -5562,6 +5562,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
    old 86% fade). */
 .r8-res-primary .r8-res-meta { opacity: 1; color: var(--on-primary); }
 :root:not([data-appearance^="apex"]) .se-pops i { color: var(--primary); }
+:root[data-appearance^="apex"] .se-pops i { color: var(--ink); }
 /* DESIGN9 end (segmented) */
 
 /* DESIGN9 — sheet / modal surface classes for the shared Sheet component (MODAL9). The component owns behaviour
