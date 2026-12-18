@@ -1,6 +1,6 @@
 # STATS9 — Fairway direction integrity, honest round figures, Stats redesign
 
-Status: committed in worktree (see commit SHA in the hand-off report); not merged/deployed. No push, no production change,
+Status: committed in worktree e7c1ac0 (evidence commit; code 1f23287, merge 1ea5e4c); not merged/deployed. No push, no production change,
 no flag change (STORE_JOURNAL / CUP_HISTORY untouched).
 
 ## 1. Owner defect (reopened)
