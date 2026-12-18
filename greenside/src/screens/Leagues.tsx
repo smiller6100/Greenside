@@ -9,6 +9,9 @@ import {
   leagueHeaders, rememberLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
+import { mgmtGrant, staffRec, leaveMgmt, dropStaffGrant } from "../lib/compContext"; // CTX9
+import { migrateStaffLeagues, migrateLegacyClubLeagues } from "../lib/leagues"; // CTX9
+import { useAccountKey } from "../lib/cupSeatBinding"; // CTX9: re-resolve on an account switch (this or another tab)
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
@@ -97,9 +100,22 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
 
 // FACSEC8 — server answers that mean "your Course Management access to this club league must be re-established".
 const FACSEC8_ERRS = new Set(["staff-reauth", "revoked", "auth-unavailable"]);
+// CTX9 — which league #/leagues/CODE opens, and in which context. Inside the Course Management context (entered by
+// opening the league from Course Management, this tab, this account) it carries the account's staff grant; otherwise it
+// is the golfer's personal entry (participation / a league they organize privately), or nothing.
+function resolveLeague(code: string): MyLeague | null {
+  const p = getLeagues().find((l) => l.code === code) || null;
+  const g = mgmtGrant("league", code);
+  if (g) return { ...(p || { code, name: staffRec("league", code)?.name || code, memberId: "" }), adminSecret: g, _mgmt: true };
+  return p;
+}
+const hashCode = () => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? m[1] : ""; };
 export default function Leagues() {
+  useState(() => { migrateStaffLeagues(); return 0; }); // CTX9: before the first read of the personal list
+  const acctKey = useAccountKey(); // CTX9
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
-  const [sel, setSel] = useState<MyLeague | null>(() => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? getLeagues().find((l) => l.code === m[1]) || null : null; });
+  const [sel, setSel] = useState<MyLeague | null>(() => { const c = hashCode(); return c ? resolveLeague(c) : null; });
+  useEffect(() => { migrateStaffLeagues(); setLeagues(getLeagues()); const c = hashCode(); setSel(c ? resolveLeague(c) : null); migrateLegacyClubLeagues().then((n) => { if (n) setLeagues(getLeagues()); }); }, [acctKey]); // CTX9
   // Invite link: #/leagues/claim/CODE/KEY (admin-issued; opens one roster spot on this device).
   const claimM = location.hash.match(/^#\/leagues\/claim\/([A-Za-z0-9]+)\/([A-Za-z0-9-]+)/);
   const [newName, setNewName] = useState("");
@@ -111,10 +127,10 @@ export default function Leagues() {
 
   // The open league lives in the URL (#/leagues/CODE) so browser Back returns to the list.
   useEffect(() => {
-    const on = () => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); setLeagues(getLeagues()); setSel(m ? getLeagues().find((x) => x.code === m[1]) || null : null); };
+    const on = () => { const c = hashCode(); setLeagues(getLeagues()); setSel(c ? resolveLeague(c) : null); }; // CTX9
     window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on);
   }, []);
-  const open = (l: MyLeague) => { setSel(l); if (location.hash !== `#/leagues/${l.code}`) location.hash = `#/leagues/${l.code}`; };
+  const open = (l: MyLeague) => { leaveMgmt("league", l.code); setSel(l); if (location.hash !== `#/leagues/${l.code}`) location.hash = `#/leagues/${l.code}`; }; // CTX9: the personal list opens the golfer context
   useEffect(() => { if (!sel) clearCourseMgmtOrigin(); }, [sel]); // COURSE-COMP: the Leagues list is its own journey
   const close = () => { setSel(null); setLeagues(getLeagues()); if (backToCourseMgmt()) return; location.hash = "#/leagues"; }; // COURSE-COMP: opened from Course management -> back there
   const doCreate = async () => { if (!newName.trim()) return; setBusy(true); setMsg(""); const l = await createLeague(newName.trim(), myName(), myIndex); setBusy(false); if (l) { setLeagues(getLeagues()); setNewName(""); open(l); } else setMsg("Couldn't create the league. Check your connection and try again."); };
@@ -129,7 +145,7 @@ export default function Leagues() {
   const cmM = location.hash.match(/^#\/leagues\/commish\/([A-Za-z0-9]+)\/([0-9a-f]{32})/); // [COMMISH]
   if (cmM) return <CommishAcceptView code={cmM[1].toUpperCase()} invite={cmM[2]} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
   if (claimM) return <ClaimView code={claimM[1].toUpperCase()} claim={claimM[2]} hcp={myIndex} onDone={(l) => { setLeagues(getLeagues()); open(l); }} onCancel={() => { location.hash = "#/leagues"; }} />;
-  if (sel) return <LeagueView l={sel} onBack={close} onLeave={() => { forgetLeague(sel.code); close(); }} />;
+  if (sel) return <LeagueView key={sel.code + "|" + acctKey + "|" + (sel._mgmt ? "m" : "g")} l={sel} onBack={close} onLeave={() => { if (sel._mgmt) { dropStaffGrant("league", sel.code); leaveMgmt("league", sel.code); } else forgetLeague(sel.code); close(); }} />;
 
   return (
     <div className="gs"><div className="frame home lgx">
@@ -248,7 +264,18 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const j = await joinLeague(l.code, myName());
     if (!j.ok) { setLoadErr("denied"); alert(j.error === "name_taken" || j.error === "claim_required" ? `${myName()} is already on this league's roster. Ask the league admin for your invite link.` : joinError(j.error, myName())); return; }
     const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
-    saveLeagues(getLeagues().map((x) => (x.code === l.code ? next : x))); setMe(next); load(next);
+    rememberLeague(next); setMe(next); load(next); // CTX9: remember() keeps participation only (a grant is never written to the personal list)
+  };
+  // CTX9 — staff running a club league from Course Management take a roster spot explicitly (server join, linked to their
+  // account). The league then also appears in their personal list, as a golfer, without admin power there.
+  const [joining, setJoining] = useState(false);
+  const playToo = async () => {
+    setJoining(true);
+    const j = await joinLeague(l.code, myName());
+    setJoining(false);
+    if (!j.ok) { alert(joinError(j.error, myName())); return; }
+    const next = { ...me, memberId: j.memberId, memberToken: j.memberToken };
+    rememberLeague({ code: l.code, name: data?.league?.name || l.name, memberId: j.memberId, memberToken: j.memberToken }); setMe(next); load(next);
   };
   const copyCode = () => { navigator.clipboard?.writeText(l.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); };
 
@@ -277,7 +304,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               {loadErr === "staff:auth-unavailable"
                 ? <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button>
                 : <button className="lgx-btn primary-ish" onClick={() => { location.hash = "#/org"; }}>Open Course Management</button>}
-              <button className="lgx-link" onClick={onLeave}>Remove this league from my list</button>
+              <button className="lgx-link" onClick={onLeave}>{l._mgmt ? "Close" : "Remove this league from my list"}</button>
             </div>
           )}
           {loadErr === "denied" && (
@@ -378,6 +405,13 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <>
             {seasonBar}
             {pendingBanner}
+            {l._mgmt && ( /* CTX9 — say which context this is; staff who also play join as a golfer explicitly */
+              <div className="ctx9-bar" data-testid="ctx9-mgmt">
+                <span className="ctx9-chip"><ShieldCheck size={14} aria-hidden="true" /> Course Management</span>
+                {!data.me && <button className="lgx-link ctx9-play" disabled={joining} onClick={playToo}>{joining ? "Joining…" : "I'm playing too"}</button>}
+                {data.me && <span className="ctx9-note">You also play: it's in My leagues</span>}
+              </div>
+            )}
             <div className="seg lgx-tabs" role="tablist">
               {(wide ? [["standings", "Season"], ["roster", "Roster"]] : [["standings", "Standings"], ["schedule", "Schedule"], ["roster", "Roster"]]).map(([k, lab]) => (
                 <button key={k} role="tab" aria-selected={tab === k || (wide && k === "standings" && tab === "schedule")} className={`seg-btn${tab === k || (wide && k === "standings" && tab === "schedule") ? " on" : ""}`} onClick={() => setTab(k as Tab)}>{lab}</button>

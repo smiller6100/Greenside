@@ -142,6 +142,7 @@ bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
+bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -295,6 +296,7 @@ run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_tes
 run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
+run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 # RUNNER:SUITES-END
 

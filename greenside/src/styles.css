@@ -5510,3 +5510,9 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+/* CTX9 — competition context (Course Management vs personal) */
+.ctx9-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 2px 0 10px; min-height: 44px; }
+.ctx9-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid currentColor; color: var(--pine); }
+.ctx9-play { margin-top: 0; padding: 0 6px; }
+.ctx9-note { font-size: 13px; color: var(--mut); }
+/* CTX9 end */

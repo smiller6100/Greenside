@@ -3274,7 +3274,7 @@ export default {
       // commissioner loses rights on the very next request) and forwarded as x-league-acct. A client-sent
       // x-league-acct is never forwarded.
       const lAcct = request.headers.get("x-account-id") && action !== "info" ? await accountAuth(env, request) : null;
-      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "", "x-league-acct": lAcct?.id || "" };
+      const fwdHeaders = { "content-type": "application/json", "x-league-admin": request.headers.get("x-league-admin") || "", "x-league-token": request.headers.get("x-league-token") || "", "x-league-client": request.headers.get("x-league-client") || "", "x-league-acct": lAcct?.id || "", "x-gs-ctx": request.headers.get("x-gs-ctx") === "golfer" ? "golfer" : "" }; // CTX9 context
       if (action === "commish" && request.method === "POST") {
         if (!lAcct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to do that." }, { status: 401, headers: { "cache-control": "no-store" } });
         const b = await request.json<any>().catch(() => ({}));

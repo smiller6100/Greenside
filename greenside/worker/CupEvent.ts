@@ -27,7 +27,7 @@ import { cupHistoryExport } from "./cupExport"; // [WS-CUPSTATS]
 import { accountsGovern, tokenOwner, seedLead, entryOf } from "./commissioners"; // [COMMISH]
 import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
-import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck } from "./facsec8"; // FACSEC8
+import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck, type GrantPresenter } from "./facsec8"; // FACSEC8 (+ CTX9 presenter)
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
@@ -291,7 +291,7 @@ export class CupEvent implements DurableObject {
       if (owner.kind !== "facility") return Response.json({ ok: false, error: "private-event" }, { status: 403 });
       if (!b?.acct) return Response.json({ ok: false, error: "bad" }, { status: 400 });
       await this.retireLegacy();
-      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0);
+      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0, Date.now(), !!b.bind); // CTX9 bind
       const v = await verifyStaff(this.env, owner, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", String(b.acct), null);
       if (v.ok) await staffAudit(this.ctx.storage, { op: String(b.op || "console.open"), ref: v.actor.ref, role: v.actor.role });
       return Response.json({ ok: true, token, audit: ((await this.ctx.storage.get<any[]>("staffAudit")) || []).slice(-40) });
@@ -414,7 +414,7 @@ export class CupEvent implements DurableObject {
       const b = await request.json<any>().catch(() => ({}));
       const acctId = String(b.acctId || "");
       if (!ACCT_RE.test(acctId)) return Response.json({ ok: false, error: "bad-account" }, { status: 400 });
-      const fs8pre = await this.preStaff(b.token); // FACSEC8: cross-DO check before the state read (see preStaff)
+      const fs8pre = await this.preStaff(b.token, { acct: acctId }); // FACSEC8: cross-DO check before the state read (see preStaff); CTX9: presented by the verified account
       const raw = await this.ctx.storage.get<CupState>("state");
       if (!raw) return Response.json({ ok: false, error: "Cup not found" }, { status: 404 });
       const state = normalize(raw);
@@ -485,11 +485,16 @@ export class CupEvent implements DurableObject {
   // The live check calls ANOTHER Durable Object, which opens this object's input gate: callers that read-modify-write
   // the Cup state must run preStaff() BEFORE reading the state (and pass its result), so no other message can interleave
   // between their read and their write (otherwise a concurrent update could be lost).
-  async preStaff(token: unknown): Promise<StaffCheck | null> {
+  async preStaff(token: unknown, presenter?: GrantPresenter): Promise<StaffCheck | null> {
     if (!isGrantToken(token)) return null;
     const ownerRec = ownerOf("cup", { owner: await this.ctx.storage.get("owner") });
     if (ownerRec.kind !== "facility") return null;
-    return useGrant(this.ctx.storage, this.env, ownerRec, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", token);
+    return useGrant(this.ctx.storage, this.env, ownerRec, (await this.ctx.storage.get("cupEnv")) === "test" ? "test" : "prod", token, presenter); // CTX9 presenter
+  }
+  // CTX9 — verify an account id + secret at its UserProfile (the Worker's accountAuth check). Fail closed.
+  async acctProof(id: string, secret: string): Promise<boolean> {
+    const ns = this.env.USER_PROFILE; if (!ns) return false;
+    try { const r = await ns.get(ns.idFromName(id)).fetch("https://do/auth", { headers: { "x-secret": secret } }); return r.ok; } catch { return false; }
   }
   async commishAuth(state: any, token: unknown, out?: { err?: string; staff?: StaffActor }, pre?: StaffCheck | null): Promise<{ acct: string; facility?: true; staff?: StaffActor } | null> {
     if (!token || !state) return null;
@@ -571,7 +576,20 @@ export class CupEvent implements DurableObject {
     if (typeof message !== "string") return;
     let data: any;
     try { data = JSON.parse(message); } catch { return; }
-    const fs8pre = await this.preStaff(data?.token); // FACSEC8: the cross-DO role check runs BEFORE the state is read
+    // CTX9 — actor binding for staff grants: a CTX9 client proves its signed-in account once per connection (and again
+    // after an account switch) with "staffHello" {acctId, acctSecret}; "" = signed out. The proof is verified at the
+    // account's UserProfile (same check as the Worker's accountAuth) and kept on the socket. A grant is then honoured only
+    // when presented by ITS account (facsec8.presenterMatches). Runs before the state read, like preStaff.
+    let att9: any = null; try { att9 = ws.deserializeAttachment(); } catch { /* */ }
+    if (data?.type === "staffHello" && typeof data.acctId === "string") {
+      const id = data.acctId, sec = typeof data.acctSecret === "string" ? data.acctSecret : "";
+      const verified = !!id && ACCT_RE.test(id) && !!sec && (await this.acctProof(id, sec));
+      att9 = { ...(att9 || {}), acctV: verified ? id : "" };
+      try { ws.serializeAttachment(att9); } catch { /* */ }
+      delete data.acctSecret;
+    }
+    const presenter = att9 && typeof att9.acctV === "string" ? { acct: att9.acctV as string } : { acct: null };
+    const fs8pre = await this.preStaff(data?.token, presenter); // FACSEC8: the cross-DO role check runs BEFORE the state is read
     const raw = await this.ctx.storage.get<CupState>("state");
     if (!raw) return;
     const state = normalize(raw);
