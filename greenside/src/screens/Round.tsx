@@ -3,6 +3,10 @@ import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, 
 import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
+import GsLoading from "../components/GsLoading"; // LOAD9
+import { warmHoleMap, preconnectImagery, preloadHoleMap } from "../lib/mapWarm"; // LOAD9
+import { pushRoundIfChanged } from "../lib/pushDurable"; // LOAD9
+import { whenIdle } from "../lib/lazyScreen"; // LOAD9
 import ScorePad from "../components/ScorePad";
 import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
 import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
@@ -18,7 +22,7 @@ const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change thi
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
-import { pushRound, getAccount } from "../lib/account";
+import { getAccount } from "../lib/account"; // LOAD9: the push goes through lib/pushDurable
 import { validateFixForShot } from "../lib/useShotTracking";
 import HoleExperience from "../components/hole/HoleExperience";
 import { useFocusReturn } from "../components/hole/useHoleViewport";
@@ -61,8 +65,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const { state, connected, missing, positions, syncInfo, sendScore, sendClear, sendWolfPick, sendBbb, sendPress, sendSixesMode, sendAddPlayer, sendTeamScore, sendTeamMode, sendDeleteGroup, sendRemovePlayer, sendSetRules, sendShareStart, sendPos, sendPosClear, sendEndPositions, shareStatus, sendChat, sendStat, sendContest, keepMine, useServer, discardRejected, retryRejected, cellStatus, sendTeamClear, cellBasis, cellAckedRev, sendUndo } = useRound(code, me, adminToken);
   // Tournament one-tap start/resume (#/t/CODE) opens straight onto MY scorecard (one-shot flag, set by playTournament).
   const [tab, setTab] = useState<"board" | "score">(() => { try { if (sessionStorage.getItem(`gs:openScore:${code}`)) { sessionStorage.removeItem(`gs:openScore:${code}`); return "score"; } } catch { /* */ } return "board"; });
+  // LOAD9 — the hole map's code and the imagery connection start now (after this first render), overlapping the socket
+  // connect, rather than only once the hole view renders. Opening on the Leaderboard only DOWNLOADS the map code at idle
+  // time (no evaluation: that cost the leaderboard up to 0.5 s of main thread on a mid-range phone).
+  useEffect(() => { preconnectImagery(); if (tab === "score") warmHoleMap(); else return whenIdle(preloadHoleMap); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState("net"); // a scoring format (leaderboard side)
   const [scView, setScView] = useState<"hole" | "card" | "games">("hole"); // scorecard side
+  const [playKept, setPlayKept] = useState(false); // LOAD9 — Play has been opened: its hole view stays mounted (parked) under the Leaderboard
+  useEffect(() => { if (tab === "score") setPlayKept(true); }, [tab]);
   const [holeIdx, setHoleIdx] = useState(0);
   // OWNER-3 — the shared ScoreEditor target. `seq` = sequential personal entry (own ball, hole not yet scored
   // when opened) → "Save & next hole"; otherwise an isolated correction → "Done". `from` keeps the hole view in
@@ -335,7 +345,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       // cap silently discarded an active golfer's older rounds; a season of golf must never be truncated.
       localStorage.setItem("gs:rounds", JSON.stringify(list.slice(0, 2000)));
       const now = Date.now(); // if signed in, sync to the cloud at most every 20s
-      if (now - lastCloudPush.current > 20000) { lastCloudPush.current = now; pushRound(snap); }
+      // LOAD9 — skipped when the server already CONFIRMED this exact content for this account (lib/pushDurable.ts);
+      // the 20 s window starts only when a push is actually sent.
+      if (now - lastCloudPush.current > 20000 && pushRoundIfChanged(snap)) lastCloudPush.current = now;
     } catch { /* storage full or unavailable */ }
   }, [state]);
 
@@ -401,6 +413,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // "Try again" also retries the course-location geocode (hmReload drives both), as before.
   const hgeo = { ...hgeoRaw, reload: () => setHmReload((n) => n + 1) };
   const holeMap = hgeo.holeMap;
+  // LOAD9 — round-open layout stability. While the hole map is on its way (holeMap null) the satellite view used to
+  // render the diagram header and the below-map player cards, then remove them when the map arrived: PERF8's CLS
+  // ~0.08 on every round open. Now the map's frame is reserved instead (HoleExperience shows the branded loader in it).
+  // Scoring is never held hostage: if the hole map is still not here after 2.5 s (a dead course network), the
+  // fallback header + scoring cards appear exactly as before.
+  const [hmLong, setHmLong] = useState(false);
+  useEffect(() => { if (holeMap != null) { setHmLong(false); return; } const t = setTimeout(() => setHmLong(true), 2500); return () => clearTimeout(t); }, [holeMap == null]);
+  const holeFallback = holeMap == null ? hmLong : !holeMap.available;   // LOAD9 — show the diagram header / below-map scoring
   const tourMatchHead = useTourMatchHead(code, state, me); // T6
   // WS-T5 — a tournament group that starts on another hole (shotgun / two tees) navigates in its own play order:
   // next after the last card hole wraps to the first, and the round ends on the hole before the start.
@@ -487,7 +507,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     );
   }
   if (!state) {
-    return <Shell><div className="empty loadwrap"><LogoMark size={88} className="loadmark" /><p>Connecting to {code}…</p></div></Shell>;
+    return <Shell><GsLoading label="Opening round" home /></Shell>;   // LOAD9 — branded loader (only with nothing cached for this round)
   }
 
   const course = state.course;
@@ -1229,7 +1249,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           </div>
         )}
 
-        {tab === "board" ? (
+        {/* LOAD9 — Leaderboard <-> Play keeps the hole map (PERF8 kept it only across Hole <-> Scorecard): once Play has
+            been opened, its view stays mounted but hidden under the Leaderboard, so going back to Play doesn't rebuild
+            the satellite map (2.6 s on a slow phone) and the golfer's pan and selected golfer survive. */}
+        {tab === "board" && (
           <main className="body">
             <TourEventLink code={code} state={state} />{/* ROUND8 — the one way back to the tournament event */}
             {sponsors.banner && (sponsors.banner.img || sponsors.banner.name) && (
@@ -1281,8 +1304,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </>
             )}
           </main>
-        ) : (
-          <main className="body">
+        )}
+        {(tab === "score" || playKept) && (
+          <main className="body" style={tab === "score" ? undefined : { display: "none" }} aria-hidden={tab === "score" ? undefined : true}>
             <div className="seg wrap">
               <button className={`seg-btn ${scView === "hole" ? "on" : ""}`} onClick={() => setScView("hole")}>Hole</button>
               <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Scorecard</button>{/* ROUND8 (#11): was "Full Card" */}
@@ -1292,12 +1316,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 editor or any live update used to remount the whole card. (2) The hole view stays MOUNTED while the Full
                 Card or Games show (parked, display:none): switching back no longer rebuilds the satellite map, and
                 its camera (a golfer's pan) and the selected golfer survive the switch. */}
-            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? ScrambleCard() : FullCard()) : scView === "games" ? GamesPanel() : null}
+            {tab !== "score" ? null /* LOAD9 — parked under the Leaderboard: only the hole view stays */ : scView === "card" ? (state.outing && state.teamMode === "scramble" ? ScrambleCard() : FullCard()) : scView === "games" ? GamesPanel() : null}
             {(
               <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
-            {(!satView || !holeMap?.available) && (<>
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             <div className="holehead">
               <button className="nav" aria-label="Previous hole" disabled={!hnav.canPrev} onClick={hnav.prev}><ChevronLeft size={20} /></button>
               <div className="holemid"><div className="hnum">Hole {hole.num}</div><div className="hmeta">Par {hole.par} · {dispDist(hole.yards)} {dispUnit()} · SI {hole.si}</div></div>
@@ -1331,7 +1355,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 diagram/card view or while the map is still loading; in the satellite view the on-map controls
                 (score, fairway, putts, par entry, group chips) are the single scoring interface — no duplicate
                 scoring cards underneath, no long page scroll. */}
-            {(!satView || !holeMap?.available) && (<>
+            {(!satView || holeFallback /* LOAD9 */) && (<>
             {state.outing && state.teamMode === "scramble" ? (
               <div className="cards">
                 {(() => {
@@ -1520,7 +1544,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
-                  others={groupOthers} weather={weather} parked={scView !== "hole" /* PERF8 */} />
+                  others={groupOthers} weather={weather} parked={scView !== "hole" || tab !== "score" /* PERF8, LOAD9 */} />
               );
             })()}
             </div>

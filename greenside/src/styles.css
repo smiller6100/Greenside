@@ -5510,6 +5510,47 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+
+/* LOAD9 — branded GS2 loading (components/GsLoading.tsx), the hole map's imagery chip, and round-open layout
+   stability. Existing tokens only, so the Coastal / Apex design system re-skins it. */
+:root { --gsl-map-bg: var(--card-2); }
+.gsl { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: min(62vh, 520px); padding: 32px 20px; text-align: center; color: var(--ink); opacity: 0; transition: opacity .22s ease; }
+.gsl.on, .gsl.gsl-problem { opacity: 1; }
+.gsl-inline { min-height: 0; padding: 0; gap: 10px; }
+.gsl-mark { position: relative; display: grid; place-items: center; width: 92px; height: 92px; }
+.gsl-inline .gsl-mark { width: 60px; height: 60px; }
+.gsl-halo { position: absolute; inset: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); opacity: 0; animation: gsl-halo 1.6s cubic-bezier(.3,.6,.4,1) infinite; }
+.gsl-g { position: relative; animation: gsl-breathe 1.6s ease-in-out infinite; }
+.gsl-label { font-size: 14px; font-weight: 600; letter-spacing: .02em; color: var(--mut); }
+.gsl-inline .gsl-label { color: inherit; opacity: .9; }
+.gsl-msg { display: grid; gap: 8px; max-width: 320px; }
+.gsl-msg b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; color: var(--ink); }
+.gsl-msg span { font-size: 14px; line-height: 1.45; color: var(--mut); }
+.gsl-acts { display: grid; gap: 6px; margin-top: 8px; }
+.gsl-acts .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 12px 20px; }
+.gsl-acts .ghostbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; color: var(--ink); }
+.gsl-problem .gsl-halo, .gsl-problem .gsl-g { animation: none; }
+@keyframes gsl-breathe { 0%, 100% { transform: scale(1); opacity: .86; } 50% { transform: scale(1.05); opacity: 1; } }
+@keyframes gsl-halo { 0% { transform: scale(.72); opacity: .55; } 100% { transform: scale(1.18); opacity: 0; } }
+/* the hand-off: a screen that replaces a SEEN loader settles in (never after a loader that was not shown) */
+html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
+@keyframes gsl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* the hole map's framing cover: the same mark, on the map's own surface */
+.glmap-framing.gsl-mapcover { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--gsl-map-bg); color: var(--ink); }
+/* satellite imagery slow / unavailable: a small chip above the attribution band; the hole stays usable */
+.gsl-imgchip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--gm-dock-t, 70vh) - 54px); z-index: 4; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--map-overlay); color: var(--map-overlay-text); font-size: 13px; font-weight: 600; box-shadow: var(--elev-1); white-space: nowrap; pointer-events: auto; }
+.gsl-imgchip:not(.bad) { padding-right: 14px; }
+.gsl-imgchip button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--map-overlay-line); background: transparent; color: inherit; font-weight: 700; }
+/* round-open stability: the sync pill keeps one width while "···" becomes "LIVE" (PERF8 measured CLS ~0.08 from it) */
+.topbar-right .live { min-width: 62px; justify-content: center; box-sizing: border-box; }
+/* the hole view's reserved frame while the hole map is still coming (no header, no below-map cards that then vanish) */
+.gsl-holewait { flex: 1 1 auto; min-height: 58vh; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--gsl-map-bg); }
+@media (prefers-reduced-motion: reduce) {
+  .gsl, .gsl-halo, .gsl-g { animation: none !important; transition: none; }
+  .gsl-halo { opacity: 0; }
+  html.gsl-reveal #root .frame { animation: none; }
+}
+/* LOAD9 end */
 /* CTX9 — competition context (Course Management vs personal) */
 .ctx9-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 2px 0 10px; min-height: 44px; }
 .ctx9-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid currentColor; color: var(--pine); }

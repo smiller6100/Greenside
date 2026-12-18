@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { getAccount, syncDown } from "../lib/account";
@@ -298,7 +299,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     return (
       <div className="gs"><div className="frame home lgx">{head}
         <div className="panel">
-          {loadErr === "" && <p className="lgx-empty">Loading league…</p>}
+          {loadErr === "" && <GsLoading label="Opening league" home onRetry={() => load()} />}{/* LOAD9 */}
           {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
           {loadErr.startsWith("staff:") && ( /* FACSEC8 — a club league's staff access needs re-checking: say so, offer the way back */
             <div className="lgx-card" role="alert">
