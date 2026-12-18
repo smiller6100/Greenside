@@ -807,7 +807,7 @@ async function grab(kind, opts, action) {
 async function sideBySide(file, width, height, appearance, panes) {
   const ctx = await browser.newContext({ viewport: { width: width * panes.length + 24 * (panes.length - 1), height: height + 40 }, deviceScaleFactor: 1 });
   const pg = await ctx.newPage();
-  const bg = appearance === "apex" ? "#e9e7dc" : "#0b1510", fg = appearance === "apex" ? "#102a21" : "#eef3ee";
+  const bg = appearance === "coastal" ? "#e9e7dc" : "#0b1510", fg = appearance === "coastal" ? "#102a21" : "#eef3ee";
   await pg.setContent(`<html><body style="margin:0;background:${bg};color:${fg};font:700 13px system-ui;display:flex;gap:24px">${panes.map((p) => `<figure style="margin:0"><figcaption style="height:40px;line-height:40px;padding-left:8px">${p.cap}</figcaption><img src="data:image/png;base64,${p.png.toString("base64")}"></figure>`).join("")}</body></html>`);
   await pg.screenshot({ path: file, type: file.endsWith(".jpg") ? "jpeg" : "png", ...(file.endsWith(".jpg") ? { quality: 80 } : {}) });
   await ctx.close();

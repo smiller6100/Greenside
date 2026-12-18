@@ -188,12 +188,12 @@ body { font-family: var(--font-sans); }
 .live.sync { letter-spacing: .04em; font-size: 10px; }
 .live.sync.wait { color: var(--pine); }
 .live.sync.wait .dot { background: var(--pine); }
-.live.sync.dev { color: #7a6a1f; }
+.live.sync.dev { color: var(--warn); }
 .live.sync.dev .dot { background: #b8860b; }
-.live.sync.warn { color: #8a5a00; }
+.live.sync.warn { color: var(--warn); }
 .live.sync.warn .dot { background: #d08700; }
-.live.sync.err { color: #b4432e; }
-.live.sync.err .dot { background: #b4432e; }
+.live.sync.err { color: var(--error); }
+.live.sync.err .dot { background: var(--error); }
 /* B1-C07 conflict recovery bar — appears only for genuine conflicts; ordinary scoring stays uncluttered. */
 .conflictbar { margin: 10px 12px 0; border: 1px solid #e7cf9a; background: #fff9ec; border-radius: 12px; padding: 10px 12px; }
 .conflictbar-h { font-size: 13px; font-weight: 700; color: #7a5a00; margin-bottom: 8px; }
@@ -384,10 +384,10 @@ body { font-family: var(--font-sans); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* claim modal */
-.modal { position: fixed; inset: 0; background: rgba(15,28,48,.55); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
-.sheet { width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--cream); border-radius: 22px; padding: 26px 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35); animation: up .35s cubic-bezier(.2,.7,.2,1); }
+.modal { position: fixed; inset: 0; background: var(--sheet-scrim); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+.sheet { width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--sheet-bg); border-radius: var(--sheet-radius); padding: 24px 20px; box-shadow: var(--elev-2); animation: up .35s cubic-bezier(.2,.7,.2,1); }
 @keyframes up { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
-.sheet h3 { font-family: var(--font-display); font-size: 24px; color: var(--pine); font-weight: 600; }
+.sheet h3 { font-family: var(--font-display); font-size: 22px; color: var(--pine); font-weight: 700; letter-spacing: -.01em; }
 .sheet > p { font-size: 13.5px; color: var(--mut); margin: 4px 0 18px; font-weight: 500; }
 /* B3 — add-yourself (guest) block in the casual join sheet. */
 .joinadd { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
@@ -2801,8 +2801,9 @@ table.cg { border-collapse: collapse; width: 100%; min-width: 340px; }
 .gs-topbar-btn, .gs-topbar-acct { width: 44px; height: 44px; border-radius: 12px; border: 0; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: 700; font-size: 15px; transition: transform .12s, background .15s; }
 .gs-topbar-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .gs-topbar-acct { position: relative; }
-.gs-topbar-acct::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--primary); z-index: -1; }
-.gs-topbar-acct { color: var(--on-primary); isolation: isolate; }
+/* DESIGN9: the avatar disc is painted on the button itself (padding-box inside a 5px transparent border) so the
+   44px target stays and contrast tools measure the real white-on-navy pair. */
+.gs-topbar-acct { color: var(--on-primary); background-color: var(--primary); background-clip: padding-box; border: 5px solid transparent; border-radius: 50%; }
 .gs-topbar-btn:active, .gs-topbar-acct:active { transform: scale(.93); }
 .gs-brand { display: flex; align-items: center; justify-content: center; gap: 1px; font-family: var(--font-display); font-weight: 800; font-size: 23px; letter-spacing: .01em; line-height: 1; }
 .gs-brand-mark { display: inline-flex; align-items: center; margin-right: 7px; color: var(--logo-flag); }
@@ -3583,9 +3584,9 @@ div.cx-match { cursor: default; }
 
 /* tabs + panels */
 .cuph-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.cuph-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0; border-radius: 11px; background: transparent; color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 800; cursor: pointer; }
+.cuph-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0; border-radius: 11px; background: transparent; color: var(--seg-ink); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
 .cuph-tabs button.is-on { background: var(--primary); color: var(--on-primary); box-shadow: var(--elev-1); }
-:root:not([data-appearance^="apex"]) .cuph-tabs button.is-on { background: #1c3a66; color: #ffffff; }
+/* DESIGN9: (Daylight-only selected tab colour retired — segmented tokens) */
 .cuph-panel { display: flex; flex-direction: column; gap: 10px; }
 .cuph-matches { display: flex; flex-direction: column; gap: 9px; }
 .cuph-empty { margin: 8px 2px; font-size: 14px; color: var(--cx-mut); text-align: center; }
@@ -3795,7 +3796,7 @@ div.cx-match { cursor: default; }
 .tn-chev.up { transform: rotate(180deg); }
 .tn-lb-item.mine { background: color-mix(in srgb, var(--primary) 8%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
 :root[data-appearance="apex"] .tn-lb-item.mine { --mut: #dbe0e8; --under: #9af5b6; }
-:root:not([data-appearance^="apex"]) .tn-lb-item.mine { background: color-mix(in srgb, var(--primary) 22%, #fff); box-shadow: inset 3px 0 0 #2f6cc8; }
+:root:not([data-appearance^="apex"]) .tn-lb-item.mine { background: var(--sky-soft); box-shadow: inset 3px 0 0 var(--select); }
 .tn-lb-item.out .tn-who b, .tn-lb-item.out .tn-pos { color: var(--mut); }
 .tn-lb-item.out .tn-par { font-size: 13px; color: var(--mut); }
 .tn-lb-card { padding: 4px 8px 12px; }
@@ -3897,7 +3898,7 @@ div.cx-match { cursor: default; }
 /* Signature: fairway cards are lighter than the page, so muted text inside them is lifted to keep >= 4.5:1. */
 :root[data-appearance="apex"] .tn-card, :root[data-appearance="apex"] .tn-lb, :root[data-appearance="apex"] .tn-grp, :root[data-appearance="apex"] .tn-step { --mut: #cdd4de; }
 :root:not([data-appearance^="apex"]) .tn-chip-live { background: #2d5083; color: #fff; }
-:root:not([data-appearance^="apex"]) .tn-tabs button.on { background: #253e63; color: #fff; }
+/* DESIGN9: (Daylight-only tn-tabs selected colour retired — the shared segmented tokens below apply) */
 :root:not([data-appearance^="apex"]) .tn-btn.primary { background: #253e63; color: #fff; }
 :root:not([data-appearance^="apex"]) .tn-you { background: #253e63; color: #fff; }
 :root:not([data-appearance^="apex"]) .tn-par.under { color: #137a40; }
@@ -3922,7 +3923,7 @@ div.cx-match { cursor: default; }
 .tn-in { display: inline-flex; align-items: center; gap: 3px; }
 .tn-me-facts > div.hl { background: color-mix(in srgb, var(--primary) 14%, transparent); }
 :root[data-appearance="apex"] .tn-me-facts > div.hl { --mut: #e1e6ec; }
-:root:not([data-appearance^="apex"]) .tn-me-facts > div.hl { background: color-mix(in srgb, var(--primary) 30%, #fff); }
+:root:not([data-appearance^="apex"]) .tn-me-facts > div.hl { background: var(--sky-soft); }
 @media (min-width: 760px) {
   .tn-audit li { grid-template-columns: 150px 190px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; }
 }
@@ -5027,7 +5028,7 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .rd-brow.me { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
 .rd-rank { color: var(--mut); }
 .rd-score em { color: var(--mut); }
-:root:not([data-appearance^="apex"]) .rd-brow.me { background: color-mix(in srgb, var(--primary) 22%, #ffffff); box-shadow: inset 3px 0 0 var(--pine); }
+:root:not([data-appearance^="apex"]) .rd-brow.me { background: var(--sky-soft); box-shadow: inset 3px 0 0 var(--pine); }
 /* PA-02 — Import "Add a past round": option titles were legacy dark ink (#20321f) on the forest card (1.38:1)
    and the hole picker used a one-off green; now the shared card + selected-chip language. */
 .imp-opt { color: var(--ink); background: var(--card-grad); box-shadow: var(--elev-1); min-height: 64px; border-radius: 14px; }
@@ -5534,3 +5535,50 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+
+/* DESIGN9 — one segmented-control language app-wide. Every "pick one view/mode" control uses the quiet track and
+   the raised selection pill (Coastal: white pill on #E6EAF1; Apex: #3A4A6B pill on #1B263A), never a solid
+   navy/white slab. Choice chips (pick from a set) keep a solid fill, now the primary colour (navy / cobalt) so
+   Apex never shows a glaring white chip. */
+.pf-seg, .modetoggle, .cup-modeseg, .mv-viewtoggle, .cm-lctabs, .lgx-seg, .tn-tabs, .cc-switch, .cuph-tabs { background: var(--seg-track); border-color: transparent; box-shadow: none; }
+.pf-seg button.on, .modetoggle button.on, .cup-modeseg button.on, .mv-viewtoggle button.on, .cm-lctabs button.on,
+.lgx-seg button.on, .tn-tabs button.on, .cc-switch button.on, .cup-tabs button.on, .sc-modeseg button.on, .sa-seg button.on,
+.mybag-unit button.on, .cuph-tabs button.is-on { background: var(--seg-on); color: var(--seg-on-ink); box-shadow: var(--seg-on-shadow); border-color: transparent; }
+.sc-modeseg, .sa-seg, .mybag-unit { background: var(--seg-track); border-color: transparent; padding: 2px; border-radius: 9px; }
+.sc-modeseg button, .sa-seg button, .mybag-unit button { border-radius: 7px; }
+.cup-tabs { background: var(--seg-track); padding: 3px; border-radius: 12px; gap: 2px; }
+.sp-q.on, .grpswitch button.on, .cup-filter button.on, .hist-chip.on, .ag-sides button.on, .cp-seg button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: none; }
+.cg .cg-tee.on .cg-rl.tee { background: var(--primary); color: var(--on-primary); }
+.statstoggle.on .st-sw { background: var(--primary); }
+/* Text on a cobalt (Apex) primary fill must stay >= 4.5:1: secondary copy goes full on-primary, count
+   badges darken instead of lighten the fill. */
+:root[data-appearance^="apex"] .cm-qacard.feature .d { color: var(--on-primary); }
+.hist-chip.on .hist-n { background: rgba(0,0,0,.22); color: var(--on-primary); }
+:root:not([data-appearance^="apex"]) .cuph-next.is-resume, :root:not([data-appearance^="apex"]) .cuph-next.is-start { background: linear-gradient(150deg, var(--sky-soft) 0%, var(--card) 100%); }
+/* Name tags on the secondary-blue brass chip: Coastal brass is a dark blue, so the tag ink flips to white
+   (5.7:1); Apex keeps the dark ink on the light periwinkle chip. */
+:root:not([data-appearance^="apex"]) .nm em, :root:not([data-appearance^="apex"]) .pn em, :root:not([data-appearance^="apex"]) .hs-nm em { color: #FFFFFF; }
+/* Resume-round meta line sits on the primary fill: full on-primary ink (cobalt is 4.8:1 with white, 4.0 with the
+   old 86% fade). */
+.r8-res-primary .r8-res-meta { opacity: 1; color: var(--on-primary); }
+:root:not([data-appearance^="apex"]) .se-pops i { color: var(--primary); }
+/* DESIGN9 end (segmented) */
+
+/* DESIGN9 — sheet / modal surface classes for the shared Sheet component (MODAL9). The component owns behaviour
+   (X close, Escape, Back, focus return); these classes own the look, from tokens only:
+   .gs-sheet-scrim  full-screen scrim            .gs-sheet        the panel (bottom sheet on phones, centred card >= 600px)
+   .gs-sheet-head   sticky header row             .gs-sheet-title  title          .gs-sheet-x  the 44x44 X close (top-right)
+   .gs-sheet-body   scrolling content             .gs-sheet-foot   sticky actions (respects the home indicator) */
+.gs-sheet-scrim { position: fixed; inset: 0; z-index: 80; background: var(--sheet-scrim); display: flex; align-items: flex-end; justify-content: center; }
+.gs-sheet { position: relative; width: 100%; max-width: 560px; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 24px); display: flex; flex-direction: column; background: var(--sheet-bg); color: var(--ink); border-radius: var(--sheet-radius) var(--sheet-radius) 0 0; box-shadow: var(--elev-2); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+@media (min-width: 600px) { .gs-sheet-scrim { align-items: center; padding: 24px; } .gs-sheet { border-radius: var(--sheet-radius); max-height: calc(100dvh - 48px); } }
+.gs-sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 6px 6px 20px; background: var(--sheet-bg); border-radius: inherit; box-shadow: 0 .5px 0 var(--line); }
+.gs-sheet-title { flex: 1; min-width: 0; font-family: var(--font-display); font-size: var(--fs-head); font-weight: 700; color: var(--pine); overflow-wrap: anywhere; }
+.gs-sheet-x { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--sheet-close-ink); cursor: pointer; position: relative; }
+.gs-sheet-x::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--sheet-close-bg); z-index: -1; }
+.gs-sheet-x { isolation: isolate; }
+.gs-sheet-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.gs-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px 20px 20px; }
+.gs-sheet-foot { flex: none; display: flex; gap: 10px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: .5px solid var(--line); background: var(--sheet-bg); }
+.gs-sheet-grab { width: 36px; height: 5px; border-radius: 3px; background: var(--sheet-handle); margin: 6px auto 0; }
+/* DESIGN9 end (sheet) */

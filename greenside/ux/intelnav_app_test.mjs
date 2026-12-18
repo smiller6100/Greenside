@@ -320,8 +320,10 @@ for (const mode of ["coastal", "apex"]) { // #29 / #4: Overview text contrast; r
 { // #8: the Home landscape art never shows through the Handicaps control
   const ctx = await ctxFor(golfer, 390, 844); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForSelector(".gs2home .seg.sub", { timeout: 10000 }); await sleep(500);
-  const bgImg = await pg.locator(".gs2home .seg.sub").last().evaluate((e) => getComputedStyle(e).backgroundImage);
-  ok(/linear-gradient/.test(bgImg), "Home: the Handicaps segmented control paints an opaque background over the landscape art");
+  // DESIGN9: the intent is an OPAQUE paint (gradient or solid). The Coastal/Apex system paints the track with a
+  // solid --seg-track colour, so a gradient-only check would validate an implementation detail, not the intent.
+  const paint = await pg.locator(".gs2home .seg.sub").last().evaluate((e) => { const cs = getComputedStyle(e); const m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/); const a = m ? (m[1].split(",")[3] === undefined ? 1 : Number(m[1].split(",")[3])) : 0; return { img: cs.backgroundImage, alpha: a }; });
+  ok(/linear-gradient/.test(paint.img) || paint.alpha >= 0.99, `Home: the Handicaps segmented control paints an opaque background over the landscape art (alpha ${paint.alpha})`);
   await pg.screenshot({ path: join(SHOTS, "mobile_390_signature_home_handicaps.png") });
   await ctx.close();
 }

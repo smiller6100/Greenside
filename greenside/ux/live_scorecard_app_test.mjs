@@ -184,8 +184,8 @@ for (const ap of ["coastal", "apex", "lowpower"]) {
     const c = await pg.evaluate(CONTRAST);
     ok(c.worst.length === 0, `${ap}@${w}: all scorecard text ≥ 4.5:1 ${c.worst.slice(0, 4).join(" | ")}`);
     ok(c.icon >= 3, `${ap}@${w}: share/chat/settings icons ≥ 3:1 (${c.icon.toFixed(2)})`);
-    // zebra regression: no cell in the score grid is near-white in Signature/Battery
-    if (ap !== "apex") {
+    // zebra regression: no cell in the score grid is near-white in Apex/low-power (DESIGN9: the dark appearances; Coastal is light)
+    if (ap !== "coastal") {
       const white = await pg.evaluate(() => [...document.querySelectorAll(".scard-grid td, .scard-grid th")].filter((el) => { const m = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) || []).map(Number); return m.length >= 3 && (m[3] ?? 1) > 0.5 && m[0] > 200 && m[1] > 200 && m[2] > 200; }).length);
       ok(white === 0, `${ap}@${w}: no white/near-white cells on the dark card (${white})`);
     }

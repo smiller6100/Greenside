@@ -83,11 +83,12 @@ gradient slabs; only tappable things lift. Low power replaces every shadow with 
 | Primary button `.primary` | solid `--primary`, `--on-primary` text, 50 px, radius 14, no gloss |
 | Secondary button | `--ivory` fill, `--ivory-line`/hairline, `--ink` text |
 | Tertiary / link | text in `--pine`/`--brass`, no fill |
-| Segmented control `.seg` | `--seg-track` track; selection = raised `--seg-on` pill with `--seg-on-ink` + `--seg-on-shadow`; labels `--seg-ink` (>=4.5:1) |
+| Segmented control `.seg` (and every view/mode switch: `.pf-seg`, `.tn-tabs`, `.lgx-seg`, `.cuph-tabs`, `.cm-lctabs`, `.cc-switch`, `.mybag-unit` …) | `--seg-track` track; selection = raised `--seg-on` pill with `--seg-on-ink` + `--seg-on-shadow`; labels `--seg-ink` (>=4.5:1) |
 | Section label `.field > span` | 12 px, 700, uppercase, `--mut` (quiet; no gold) |
 | Form field | `--ivory` fill, hairline, `--ivory-ink` text, `--ivory-mut` hint |
+| Choice chip (pick from a set: `.chip`, `.hist-chip`, `.sp-q` …) | selected = solid `--primary` / `--on-primary` |
 | Selection state | `--sky-soft` tint + `--select` edge or check; never colour alone |
-| Sheet / modal (MODAL9 shared component) | `--sheet-bg`, `--sheet-scrim`, `--sheet-radius`, handle `--sheet-handle`; X close `--sheet-close-bg`/`--sheet-close-ink`, 44x44 |
+| Sheet / modal (MODAL9 shared component) | classes `.gs-sheet-scrim` > `.gs-sheet` > `.gs-sheet-head` (`.gs-sheet-title`, `.gs-sheet-x` = 44x44 X, top-right, sticky) + `.gs-sheet-body` (scrolls) + `.gs-sheet-foot` (sticky actions, safe-area aware); bottom sheet on phones, centred card >= 600 px. Tokens `--sheet-bg`, `--sheet-scrim`, `--sheet-radius`, `--sheet-handle`, `--sheet-close-bg`/`--sheet-close-ink`. Legacy `.modal`/`.sheet` now use the same tokens |
 | Navigation | Home top bar: translucent page colour + blur, plain icon buttons, navy avatar. Drawer / DESK8 rail / Course Management side: the one solid navy brand surface (`--drawer-*`, Apex `#1B263A`). Bottom tabs: `--nav-ink` / `--nav-active` |
 | Leaderboard | rows on `--card`; leader row `--lead-bg` / `--lead-text`; score tones paired with symbols |
 | Charts | series in `--select`/`--sky`, axes `--mut`, grid `--line` |
