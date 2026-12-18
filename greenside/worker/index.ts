@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -1792,7 +1793,7 @@ export default {
 
     // ---- Create a round (and save its course to the catalog) ----
     if (path === "/api/round" && request.method === "POST") {
-      const cfg = await request.json<any>();
+      const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
       return Response.json({ code, adminToken });
@@ -3266,7 +3267,7 @@ export default {
       await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret, commissioner: !!commish });
     }
-    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness|commish)$/);
+    const lm = path.match(/^\/api\/league\/([A-Za-z0-9]+)\/(join|submit|standings|info|state|admin|claim-info|confirm|link|readiness|commish|start)$/); // LGDASH9: + start
     if (lm) {
       const stub = env.LEAGUE.get(env.LEAGUE.idFromName(lm[1].toUpperCase()));
       const action = lm[2];
@@ -3297,6 +3298,9 @@ export default {
         } catch { return { ok: false, proof: null, conflicts: [], devicePending: [] }; }
       };
       const pass = pass0;
+      // LGDASH9 — Start My Round: League DO checks + reserves, the shared createRound makes the ordinary round, DO commits.
+      if (action === "start" && request.method === "POST") return handleLeagueStart(request, env, ctx, stub, fwdHeaders, { createRound,
+        catalogGet: async (id) => { if (!/^c_[A-Za-z0-9_-]+$/.test(id)) return null; const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(id)}`); return r.ok ? r.json() : null; } });
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
         return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));
       }

@@ -34,6 +34,7 @@ import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; //
 import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
 import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
 import { markLeagueFiled } from "../lib/homeResume"; // ROUND8 (#27)
+import LeagueRoundLink from "../components/league/dash/LeagueRoundLink"; // LGDASH9
 import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 — the one return path to the event
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
@@ -186,12 +187,18 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (unsynced > 0) { setLeagueMsg(`${unsynced} score${unsynced === 1 ? " hasn't" : "s haven't"} reached the round yet. Submit once they sync${connected ? "" : " (you're offline)"}.`); return; }
     if (unresolved > 0) { setLeagueMsg("Resolve the scores marked Review or Fix on the card first."); return; }
     setLeagueMsg("Submitting…");
-    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack }); // the server reads this round's own scores
+    const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack, eventId: lgStart?.code === leagueCode ? lgStart.eventId : null }); // the server reads this round's own scores (LGDASH9: + its league week)
     setLeagueMsg(res.message);
     if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
     if (res.ok && !res.partial) markLeagueFiled(code); // ROUND8 (#27) — Home stops offering a filed card
     if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
+  // LGDASH9 — a round started from a league week files to THAT league and week only; the dashboard's "Submit my card"
+  // opens this sheet directly (gs:lgSubmit:<code>), so filing keeps this phone's outbox check and LGCID readiness.
+  const lgStart: { code: string; eventId: string } | null = (state as any)?.lgStart?.code ? (state as any).lgStart : null;
+  const lgList = () => getLeagues().filter((l) => !lgStart || l.code === lgStart.code);
+  const openLeagueSheet = () => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = lgList()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); };
+  useEffect(() => { if (!state) return; try { if (sessionStorage.getItem(`gs:lgSubmit:${code}`)) { sessionStorage.removeItem(`gs:lgSubmit:${code}`); openLeagueSheet(); } } catch { /* */ } /* eslint-disable-next-line */ }, [!!state, code]);
   const [grp, setGrp] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
   // A.3 Phase 3 — the group check-in locator (orgId~pub), stashed when a golfer entered via the check-in
@@ -1232,6 +1239,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {tab === "board" ? (
           <main className="body">
             <TourEventLink code={code} state={state} />{/* ROUND8 — the one way back to the tournament event */}
+            <LeagueRoundLink state={state} />{/* LGDASH9 — the way back to the league week */}
             {sponsors.banner && (sponsors.banner.img || sponsors.banner.name) && (
               <div className="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
             )}
@@ -1251,8 +1259,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
             </div>
 
-            {getLeagues().length > 0 && totalThru > 0 && (
-              <button className="leaguesubmit" onClick={() => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = getLeagues()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); }}><Trophy size={15} /> Submit to league</button>
+            {lgList().length > 0 && totalThru > 0 && (
+              <button className="leaguesubmit" onClick={openLeagueSheet}><Trophy size={15} /> Submit to league</button>
             )}
 
             {/* PERF8 — panels are CALLED, not mounted as <Panel />: a component defined inside render is a new type on
@@ -1703,7 +1711,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
             <h3>Submit to a league</h3>
             <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
-            {getLeagues().map((l) => (
+            {lgList().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}
             <LeagueReadiness r={leagueReady} compact />{/* LGCID */}

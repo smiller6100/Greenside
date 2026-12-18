@@ -176,13 +176,13 @@ export function refusalMessage(d: any): string {
     return `Not filed yet: the cards are complete on the server, but a phone in the round hasn't checked in, so scores still on it can't be ruled out. Ask its owner to open the round, or file anyway.`;
   return d?.message || "";
 }
-export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now(), opts: { ack?: boolean } = {}): Promise<{ ok: boolean; matched: number; message: string; partial?: boolean; canAck?: boolean; readiness?: any }> {
+export async function submitRoundToLeague(code: string, roundCode: string, date: number = Date.now(), opts: { ack?: boolean; eventId?: string | null } = {}): Promise<{ ok: boolean; matched: number; message: string; partial?: boolean; canAck?: boolean; readiness?: any }> {
   const l = getLeagues().find((x) => x.code === code);
   // WS-LG: this phone's device id, so the league ignores only THIS phone's own unsynced-score report (Round.tsx has
   // just checked this phone's outbox); every other phone's report still blocks filing.
   const dev = myDev();
   // LGCID: `ack` = the golfer chose to file although a phone in the round hasn't checked in (recorded in the history).
-  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}), ...(opts.ack ? { override: ["unverified"] } : {}) });
+  const body = JSON.stringify({ roundCode, localDate: localDateOf(date), idem: idemKey(), ...roundProof(roundCode), ...(dev ? { dev } : {}), ...(opts.ack ? { override: ["unverified"] } : {}), ...(opts.eventId ? { eventId: opts.eventId } : {}) }); // LGDASH9: a league-started round names its week
   const send = () => fetch(`/api/league/${code}/submit`, { method: "POST", headers: lhead(l), body });
   try {
     // One automatic retry on a dropped connection, with the SAME idempotency key (never double-files).
