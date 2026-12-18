@@ -1,6 +1,6 @@
 # CTX9: competition ownership, administrative authority and golfer participation (memo §5 P0, §15A)
 
-Status: see the status line at the end.
+Status: committed in worktree ba1a014 (code + evidence; this status line follows in the next commit); not merged/deployed. No production deploy, no production flag change.
 
 ## The owner's defect
 A league created in Course Management (CM) appeared in **My leagues** for the owner, who was not playing in it.
