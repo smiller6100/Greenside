@@ -67,6 +67,7 @@ ok(man.short_name === "GS2" && man.display === "standalone" && man.start_url ===
 ok(man.icons.some((i) => i.purpose === "maskable" && i.sizes === "512x512") && man.icons.some((i) => i.purpose === "any" && i.sizes === "192x192"), "manifest: any + maskable icons");
 for (const i of man.icons) ok(existsSync(join("public", i.src)), `icon file exists: ${i.src}`);
 const html = readFileSync("index.html", "utf8");
+ok(/navigator\.serviceWorker\.register\("\/sw\.js"\)/.test(html) && /navigator\.onLine/.test(html), "index.html registers the worker early, and only online");
 ok(/rel="manifest"/.test(html) && /rel="apple-touch-icon"/.test(html) && /apple-mobile-web-app-capable/.test(html) && /apple-mobile-web-app-title" content="GS2"/.test(html), "index.html: manifest, apple-touch-icon, apple-mobile-web-app meta");
 const round = readFileSync("src/screens/Round.tsx", "utf8").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");   // JSX comments mention the old form
 ok(!/<(FullCard|ScrambleCard|GamesPanel|TeamsPanel|FieldSkinsPanel|ContestsPanel|FlightsPanel|ResultsPanel|ContestCard) \/>/.test(round), "Round: no inner panel is mounted as <Panel /> (each render would remount it)");

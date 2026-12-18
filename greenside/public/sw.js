@@ -10,7 +10,7 @@
 //  - Cache is VERSIONED; activate clears old versions.
 const VERSION = "gss-gs2-v2";  // PERF8 — manifest + icons in the shell; update now waits for the golfer (gss- scope preserved)
 const CACHE = "gss-shell-" + VERSION;
-const SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
+const SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest"];   // icons are only read at install time
 
 // PERF8 (#32) — a new version installs and then WAITS. It never takes over a running app by itself: the app
 // shows a calm "Update available" prompt only when updating is safe (no active scoring, online, no queued

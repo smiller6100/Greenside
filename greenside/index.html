@@ -23,6 +23,10 @@
       html[data-boot="battery"] #boot { background: #0a0e0c; }
       @keyframes bootpulse { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.07); opacity: 1; } }
     </style>
+    <!-- PERF8 (#32) — register the offline shell worker as early as possible (a tiny script; its install precaches only a
+         few shell files), so its script fetch never races a connection drop right after launch. src/lib/swUpdate.ts
+         picks the registration up and runs the safe update experience. Offline: skipped (the installed worker serves). -->
+    <script>try { if ("serviceWorker" in navigator && navigator.onLine) window.__gsSwReg = navigator.serviceWorker.register("/sw.js"); } catch (e) { /* non-fatal */ }</script>
     <script>try { var a = localStorage.getItem("gs:appearance"); if (a === "daylight" || a === "battery") document.documentElement.setAttribute("data-boot", a); } catch (e) { /* storage blocked */ }</script>
   </head>
   <body>

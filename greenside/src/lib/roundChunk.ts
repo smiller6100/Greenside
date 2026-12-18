@@ -8,5 +8,5 @@ let warmed = false;
 /** Home: warm the round chunk once, when the browser is idle (never during first paint; skipped on Save-Data). */
 export function prefetchRound(): () => void {
   if (warmed) return () => {};
-  return whenIdle(() => { warmed = true; loadRound().catch(() => { warmed = false; }); });
+  return whenIdle(() => { if (!navigator.onLine) return; warmed = true; loadRound().catch(() => { warmed = false; }); });
 }
