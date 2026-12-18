@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import ScorePad from "../components/ScorePad";
 import ScoreEditor, { type OpState, type EditorIssue } from "../components/ScoreEditor";
+import FairwayPick from "../components/FairwayPick";   // STATS9
 import { fairwayOf, firWire, fairwayLabel } from "../lib/fairway";
 import type { OutboxEntry } from "../lib/outbox";
 import { validHoleStat, statIssueOf } from "../lib/statValidity";   // WS-SV
@@ -18,7 +19,7 @@ const roundRejectWhy = (r?: string) => r === "forbidden" ? "you can't change thi
 // MapLibre is heavy, so the satellite view is split into its own chunk and only
 // downloaded when a player actually opens a hole map.
 import { useRound } from "../lib/useRound";
-import { pushRound, getAccount } from "../lib/account";
+import { pushRound, pushRoundNow, getAccount } from "../lib/account";   // STATS9: pushRoundNow
 import { validateFixForShot } from "../lib/useShotTracking";
 import HoleExperience from "../components/hole/HoleExperience";
 import { useFocusReturn } from "../components/hole/useHoleViewport";
@@ -1414,7 +1415,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                     {svNote && svNote.pid === p.id && svNote.hole === hole.num && <p className="sv2-step-note" role="alert">{svNote.text}</p>}
                     {trackStats && (() => {
                       const stc = (state.stats?.[p.id] || {})[hole.num] || {};
-                      const firV = stc.fir as boolean | undefined;
                       const puttsV = stc.putts as number | undefined;
                       const gir = val != null && puttsV != null ? val - puttsV <= hole.par - 2 : null;
                       return (
@@ -1422,8 +1422,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                           {hole.par >= 4 && (
                             <div className="statgrp">
                               <span className="stat-lbl">FW</span>
-                              <button className={`fwb ${firV === true ? "hit" : ""}`} onClick={() => sendStat(p.id, hole.num, "fir", firV === true ? null : true)} aria-label="fairway hit"><Check size={13} strokeWidth={3} /></button>
-                              <button className={`fwb ${firV === false ? "miss" : ""}`} onClick={() => sendStat(p.id, hole.num, "fir", firV === false ? null : false)} aria-label="fairway miss"><X size={13} strokeWidth={3} /></button>
+                              {/* STATS9 — Left · Hit · Right, the same choices + wire value as the map dock and the score editor (was hit / miss only: the direction was lost at the source) */}
+                              <FairwayPick value={fairwayOf(stc)} onChange={(v) => sendStat(p.id, hole.num, "fir", firWire(v))} />
                             </div>
                           )}
                           <div className="statgrp">
@@ -1731,7 +1731,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {/* ROUND8 (PREMIUM §2.6) — the leave choices come first, so they are never scrolled below the share / outing tools. */}
             <p>Leave keeps the round so you can resume it from Home. End it when you’re done for the day.</p>
             <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
-            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
+            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); list[i].savedAt = Math.max(Date.now(), Number(list[i].savedAt) || 0); localStorage.setItem("gs:rounds", JSON.stringify(list)); pushRoundNow(list[i]); /* STATS9 */ } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
             <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
             <div className="r8-leave-sep" aria-hidden="true" />
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>

@@ -5510,3 +5510,75 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+
+/* STATS9 — fairway control (hole view strip) + Stats redesign. Existing tokens only (Coastal/Apex re-skins via DESIGN9). */
+.s9-fwpick { display: inline-flex; gap: 4px; border-radius: 12px; }
+.s9-fwpick button { width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--card); color: var(--mut); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.s9-fwpick button.on.hit { background: var(--under); border-color: var(--under); color: var(--card); }
+.s9-fwpick button.on.miss { background: var(--over); border-color: var(--over); color: var(--card); }
+.s9-fwpick.is-miss button:not(.on):first-child, .s9-fwpick.is-miss button:not(.on):last-child { border-color: var(--over); border-style: dashed; color: var(--ink); }
+.s9-fwpick button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.s9-stats .dash-head .s9-info-btn { min-width: 44px; min-height: 44px; margin: -12px -12px -12px 0; border: none; background: none; color: var(--mut); display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; }
+.s9-stats .dash-head .s9-info-btn:focus-visible { outline: 2px solid var(--primary); }
+.s9-stats .st-section { margin-bottom: 18px; }
+.s9-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 14px 12px; }
+.s9-card .st-h { margin-bottom: 10px; }
+.s9-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+@media (max-width: 420px) { .s9-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.s9-tiles .st-tile { padding: 12px 6px 10px; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.s9-tiles .st-tile b { font-size: 26px; }
+.s9-tiles .st-tile b.over { color: var(--over-text); }
+.s9-tiles .st-tile > span { margin-top: 6px; font-size: 10px; }
+.s9-tile-sub { display: block; margin-top: 3px; font-style: normal; font-size: 11px; line-height: 1.25; color: var(--mut); font-weight: 600; overflow-wrap: anywhere; }
+.s9-partial { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 12.5px; color: var(--mut); line-height: 1.4; margin: 0 2px 12px; }
+.s9-partial b { color: var(--ink); font-weight: 700; }
+.s9-excl { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--even) 8%, var(--card)); }
+.s9-excl-btn { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: none; background: none; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; border-radius: 12px; }
+.s9-excl-btn span { flex: 1; }
+.s9-excl-btn svg { color: var(--gold-text, var(--ink)); flex: 0 0 auto; }
+.s9-excl-btn .s9-rot { transform: rotate(90deg); }
+.s9-excl-list { list-style: none; margin: 0; padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.s9-excl-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; color: var(--ink); }
+.s9-excl-list em { display: block; font-style: normal; color: var(--mut); font-size: 12px; margin-top: 2px; }
+.s9-excl-open { flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.s9-stats .st-fw-lhr .st-fw-sw { display: block; }
+.s9-stats .st-fw-lhr .st-fw-sw svg { display: none; }
+.s9-stats .st-fw-strip span:not(:last-child) { margin-right: 0; }
+.s9-stats .st-fw-n { display: flex; flex-direction: column; gap: 2px; }
+.s9-meter .st-bar-top b { font-size: 17px; }
+.s9-dist { margin-top: 14px; }
+.s9-dist-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.s9-dist-bar span { display: block; height: 100%; min-width: 3px; }
+.s9-stats .sd-eagle { background: color-mix(in srgb, var(--under) 70%, var(--ink)); }
+.s9-stats .sd-birdie { background: var(--under); }
+.s9-stats .sd-par { background: color-mix(in srgb, var(--ink) 30%, var(--card)); }
+.s9-stats .sd-bogey { background: color-mix(in srgb, var(--over) 65%, var(--card)); }
+.s9-stats .sd-dbl { background: var(--over); }
+.s9-dist-key { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.s9-dist-key li { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; color: var(--mut); min-width: 0; }
+.s9-dist-key i { width: 10px; height: 10px; border-radius: 3px; display: block; }
+.s9-dist-key span { font-weight: 700; white-space: nowrap; }
+.s9-dist-key b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.s9-dist-key em { font-style: normal; font-variant-numeric: tabular-nums; }
+.s9-trend { margin: 0; }
+.s9-trend .st-spark { border: none; background: none; padding: 0; }
+.s9-axis { font-size: 10px; fill: var(--mut); font-weight: 600; }
+.s9-last { fill: var(--ink); font-weight: 800; }
+.s9-hit { fill: transparent; }
+.s9-partial-dot { fill-opacity: .35; }
+.s9-hint { text-align: center; margin: 4px 0 18px; }
+.s9-stats .st-source { text-align: center; }
+.s9-sheet { position: relative; max-height: min(82vh, 640px); overflow: auto; padding-top: 0; }
+.s9-sheet-hd { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0 8px; background: inherit; }
+.s9-sheet-hd h3 { margin: 0; font-size: 17px; }
+.s9-close { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; margin-right: -6px; }
+.s9-close:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.s9-method { margin: 0 0 max(14px, env(safe-area-inset-bottom)); }
+.s9-method dt { font-weight: 800; font-size: 13px; color: var(--ink); margin-top: 12px; }
+.s9-method dd { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--mut); }
+@media (min-width: 1024px) {
+  .s9-stats .panel { max-width: 920px; }
+  .s9-stats .st-fw, .s9-stats .s9-card { break-inside: avoid; }
+}
+/* STATS9 end */

@@ -89,7 +89,8 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   ok(head.includes(`${EXP.hit} of ${EXP.opps}`) && head.includes(`${Math.round(EXP.hit / EXP.opps * 100)}%`), `headline = ${Math.round(EXP.hit / EXP.opps * 100)}% (${EXP.hit} of ${EXP.opps}) — got "${head}"`);
   const n = await txt(pg, ".st-fw-n");
   ok(n.includes(`Based on ${EXP.opps} tee shots on par 4s and 5s`), `sample count ${EXP.opps} tee shots shown (got "${n}")`);
-  ok(/6 not recorded \(not counted\)/.test(n), `scored par 4/5 holes with no fairway result (1 everyday + 5 old) are reported as NOT RECORDED, never as misses (got "${n}")`);
+  // STATS9: owner wording — unrecorded results read "Not tracked: N" (was "N not recorded (not counted)").
+  ok(/Not tracked: 6\b/.test(n), `scored par 4/5 holes with no fairway result (1 everyday + 5 old) are reported as NOT RECORDED, never as misses (got "${n}")`);
   ok(/par 3s excluded/.test(n), "par 3s are explicitly excluded");
   // [CLEAN8] corrected: the fairway note no longer repeats the round count ("across 4 rounds"); the page shows it once, in the
   // sample line below (which still proves the league-linked everyday round is counted ONCE: 4 rounds, not 5).
@@ -103,7 +104,8 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   const order = await pg.locator(".st-fw-lhr .st-fw-row").evaluateAll((els) => els.map((e) => [...e.classList].find((c) => c.startsWith("fwr-"))));
   ok(order.join() === "fwr-left,fwr-hit,fwr-right", `STATS-CI: result cards in spatial order left, hit, right (got ${order.join()})`);
   ok(await pg.locator(".st-fw-unk.fwr-miss").count() === 1, "STATS-CI: 'Missed, side unknown' is its own row, distinct from not recorded");
-  ok(n.includes(`every percentage above is a share of these ${EXP.opps}`), "STATS-CI: the shared denominator is stated");
+  // STATS9: the long denominator sentence moved into the methodology sheet (fewer paragraphs); the line still states it.
+  ok(n.includes(`Based on ${EXP.opps} tee shots on par 4s and 5s with a result`), "STATS-CI: the shared denominator is stated");
   const pcts = (await pg.locator(".st-fw-row .st-fw-p").allTextContents()).map((t) => parseInt(t, 10));
   ok(pcts.length === 4 && Math.abs(pcts.reduce((a, b) => a + b, 0) - 100) <= 2, `STATS-CI: the four percentages share one denominator (sum ${pcts.reduce((a, b) => a + b, 0)})`);
   const tend = await txt(pg, ".st-fw-tend");
@@ -116,7 +118,7 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
   await pg.getByLabel("Format").selectOption("tournament"); await pg.waitForTimeout(200);
   ok(await row(pg, "hit") === 6 && await row(pg, "miss") === 1 && await row(pg, "left") === 0, "Format=Tournament narrows fairways to the tournament round (6 hit, 1 side-unknown)");
   ok(/^1 round\b/.test(await txt(pg, ".st-sample")), "sample line reads n=1 round under the tournament filter");
-  ok(/Most common miss appears once 5 misses have a side recorded \(0 so far\)/.test(await txt(pg, ".st-fw-tend")), `STATS-CI: below the threshold the most common miss is withheld and the threshold is stated (got "${await txt(pg, ".st-fw-tend")}")`);
+  ok(/Most common miss appears once 5 misses have a direction \(0 so far\)/.test(  /* STATS9 wording */await txt(pg, ".st-fw-tend")), `STATS-CI: below the threshold the most common miss is withheld and the threshold is stated (got "${await txt(pg, ".st-fw-tend")}")`);
   ok(/of your last 4 eligible/.test(await txt(pg, ".st-hcp-l span")), "the handicap estimate is NOT filtered");
   // Format = League → the league-linked everyday round (its authoritative copy).
   await pg.getByLabel("Format").selectOption("league"); await pg.waitForTimeout(200);
@@ -197,7 +199,8 @@ for (const appearance of ["signature", "daylight", "battery"]) {
   await ctx.addInitScript((rs) => { localStorage.setItem("gs:rounds", JSON.stringify(rs)); }, [bare]);
   const pg = await ctx.newPage(); await pg.goto(base + "/#/stats", { waitUntil: "load" }); await pg.waitForTimeout(1200);
   const none = await txt(pg, ".st-fw-none");
-  ok(/No fairway results recorded/.test(none) && /7 par 4\/5 holes scored without one \(not counted\)/.test(none), `no-data state distinguishes unknown from a miss (got "${none}")`);
+  // STATS9: owner wording "Not tracked" replaces "scored without one (not counted)".
+  ok(/No fairway results yet/.test(none) && /not tracked on 7 par 4\/5 holes/.test(none), `no-data state distinguishes unknown from a miss (got "${none}")`);
   ok(await pg.locator(".st-fw-row").count() === 0, "no 0% fairway rows are fabricated when nothing was recorded");
   await ctx.close();
 }

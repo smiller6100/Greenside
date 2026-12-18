@@ -275,6 +275,9 @@ export class UserProfile implements DurableObject {
         if (bad.length) return Response.json({ ok: false, error: "stats-invalid", reason: "putts-exceed", cells: bad }, { status: 422 });
       }
       if (existing && !shouldReplace(existing, snap)) return Response.json({ ok: true, kept: true });
+      // STATS9 — a finished self-scored round stays finished: a newer client snapshot taken before End round (another
+      // device viewing the live round) keeps its content but inherits the stored endedAt (client tier only).
+      if (existing && existing.endedAt && !snap.endedAt && authTier(existing) === 0 && authTier(snap) === 0) snap.endedAt = existing.endedAt;
       await this.ctx.storage.delete(other);
       await this.ctx.storage.put(ns, snap);
       if (tomb) await this.ctx.storage.delete("tomb:" + code);   // explicit restore consumes the tombstone

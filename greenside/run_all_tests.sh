@@ -137,6 +137,7 @@ bundle worker/fixtures/prestore_0866fa9/worker/index.ts prestore_bundle.mjs   # 
 bundle worker/_tour7_entry.ts       tour7_bundle.mjs   # TOUR7
 bundle worker/_whs8_entry.ts        whs8_bundle.mjs    # WHS8
 bundle worker/_statsci_entry.ts      statsci_bundle.mjs   # STATS-CI
+bundle worker/_stats9_entry.ts       stats9_bundle.mjs   # STATS9
 bundle src/lib/spectDelta.ts         spectdelta_bundle.mjs   # SPECT
 bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
@@ -281,6 +282,7 @@ run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
+run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs
 run "INTEL-NAV intelligence (unit)" "node" worker/intelnav_unit_test.mjs
 run "INTEL-NAV routes (dedup/authz)" "node" worker/intelnav_routes_test.mjs
