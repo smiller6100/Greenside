@@ -135,14 +135,14 @@ async function run() {
   await initRound("R4", { outing: true, adminToken: "T4", players: [{ id: "p1", name: "You", group: "1" }] });
   // the creator holds the admin token and claims its seeded identity
   const creator = await connect("R4");
-  send(creator, { type: "identify", pid: "p1", token: "T4" }); await sleep(50);
-  send(creator, { type: "claim", id: "p1", token: "T4" }); await sleep(60);
+  send(creator, { type: "identify", pid: "p1", token: "T4" }); await until(() => creator.got("state"));
+  send(creator, { type: "claim", id: "p1", token: "T4" }); await until(() => creator.buf.some((m) => m.type === "session" && m.pid === "p1"));
   const pk = creator.buf.find((m) => m.type === "session" && m.pid === "p1")?.sk;
   ok(!!pk, "runtime: the token-holding creator can claim its seeded roster identity");
   send(creator, { type: "identify", pid: "p1", token: "T4", sk: pk }); await sleep(40);
-  send(creator, { type: "shareStart", id: "p1" }); await sleep(40);
-  send(creator, { type: "pos", id: "p1", lat: 44, lng: -89, hole: 1, gen: 1 }); await sleep(80);
-  ok((await positions("R4")).p1?.lat === 44, "runtime: the creator can share GPS after a legitimate claim");
+  send(creator, { type: "shareStart", id: "p1" }); await until(() => creator.got("shareAck"));
+  send(creator, { type: "pos", id: "p1", lat: 44, lng: -89, hole: 1, gen: 1 });
+  ok(await until(async () => (await positions("R4")).p1?.lat === 44), "runtime: the creator can share GPS after a legitimate claim");
   // first-claim ATTACK: a tokenless socket cannot claim the seeded id
   await initRound("R5", { outing: true, adminToken: "T5", players: [{ id: "p1", name: "You", group: "1" }] });
   const atk = await connect("R5");

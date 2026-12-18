@@ -32,6 +32,7 @@ const acct = async (n) => { const d = await J(await mf.dispatchFetch(`${base}/ap
 const rnd = (n) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Buffer.from(b).toString("hex"); };
 async function member(org, A, role) { const m = await acct(role); const inv = await J(await post(`/api/org/${org}/invite`, A, { role })); await post(`/api/org/${org}/accept`, m, { code: inv.code }); return m; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 15)); } return !!(await fn()); };
 async function openWS(code) {
   const res = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } });
   const ws = res.webSocket; const inbox = []; ws.accept();
@@ -257,10 +258,11 @@ async function run() {
     const g = groupIds[0]; const [p1, p2] = groupsMap[g];
     const s1 = await openWS(code), s2 = await openWS(code);
     s1.send({ type: "identify", pid: p1, sk: cred[p1].sk }); s2.send({ type: "identify", pid: p2, sk: cred[p2].sk });
-    await sleep(10);
-    s1.send({ type: "shareStart", id: p1 }); await sleep(8);
+    await until(() => s1.inbox.some((m) => m.type === "state") && s2.inbox.some((m) => m.type === "state"));
+    s1.send({ type: "shareStart", id: p1 }); await until(() => s1.inbox.some((m) => m.type === "shareAck"));
     s2.inbox.length = 0;
-    s1.send({ type: "pos", id: p1, lat: 43.061, lng: -88.101, hole: 1, gen: 1 }); await sleep(20);
+    s1.send({ type: "pos", id: p1, lat: 43.061, lng: -88.101, hole: 1, gen: 1 });
+    await until(() => s2.inbox.some((m) => m.type === "pos" && m.id === p1));
     ok(s2.inbox.some((m) => m.type === "pos" && m.id === p1), "K: a same-group opted-in golfer's GPS reaches group-mates");
     s1.send({ type: "posClear", id: p1 }); await sleep(15);
     s2.inbox.length = 0;
