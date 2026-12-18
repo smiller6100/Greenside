@@ -45,10 +45,10 @@ const roundState = async (code) => { try { return await (await mf.dispatchFetch(
 const nScores = (st) => Object.values(st?.scores || {}).reduce((a, m) => a + Object.keys(m || {}).length, 0);
 
 const browser = await chromium.launch();
-const newCtx = async (w, h, mode = "signature") => {
+const newCtx = async (w, h, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: w < 900 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
-  await ctx.addInitScript((m) => { try { if (m !== "signature") localStorage.setItem("gs:appearance", m); } catch {} }, mode);
+  await ctx.addInitScript((m) => { try { if (m !== "coastal") localStorage.setItem("gs:appearance", m); } catch {} }, mode);
   return ctx;
 };
 const shot = async (pg, name) => { try { await pg.screenshot({ path: join(SHOTS, name), type: "jpeg", quality: 72 }); } catch {} };
@@ -306,7 +306,7 @@ if (await startBtn.count()) {
 // =====================================================================================================
 // 6. Appearances: the X is legible in every appearance (contrast of the glyph against the sheet)
 // =====================================================================================================
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const c3 = await newCtx(390, 844, mode); const p3 = await c3.newPage();
   await p3.goto(`${base}/${roundHash}?nomap=1`, { waitUntil: "load" });
   await p3.evaluate((c) => { sessionStorage.setItem("gs:inviteOnOpen", c); localStorage.setItem("gs:me:" + c, ""); localStorage.setItem("gs:claimed:" + c, "1"); }, code);

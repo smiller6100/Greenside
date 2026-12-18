@@ -78,6 +78,7 @@ const blk = (css.match(/\/\* MODAL9 —[\s\S]*?\/\* MODAL9 end \*\//) || [""])[0
 ok(!!blk, "styles.css: one tagged MODAL9 block");
 ok(/\.m9-x \{[^}]*width: 44px; height: 44px/.test(blk), "CSS: X is 44 x 44");
 ok(/safe-area-inset-top/.test(blk) && /safe-area-inset-bottom/.test(blk), "CSS: safe areas respected");
+ok(/gs-sheet-head/.test(sheet) && /gs-sheet-x/.test(sheet) && /gs-sheet-body/.test(sheet) && /gs-sheet-title/.test(sheet), "Sheet: uses DESIGN9's sheet classes for its look (no duplicate styling)");
 ok(/\.m9-head \{[^}]*flex: none/.test(blk) && /\.m9-body \{[^}]*overflow-y: auto/.test(blk), "CSS: header fixed, body scrolls (X never scrolls away)");
 ok(/orientation: landscape/.test(blk), "CSS: landscape sizing");
 ok(/\.m9-kb/.test(blk), "CSS: keyboard-open sizing");

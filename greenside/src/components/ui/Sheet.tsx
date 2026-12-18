@@ -9,6 +9,9 @@
 //     Discard) instead of silently losing input or trapping the golfer.
 //   - Safe areas, portrait + landscape, and the on-screen keyboard (visualViewport) are handled by the shared CSS
 //     (/* MODAL9 */ block in styles.css) using design-system tokens only.
+//   - The LOOK comes from DESIGN9's sheet classes (gs-sheet-head / -title / -x / -body / -foot and the --sheet-*
+//     tokens, docs/GS2_DESIGN_SYSTEM.md); this component owns the behaviour only. Screens that pass their own
+//     panel classes (migrated sheets) keep them as hooks on top.
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useOverlay, type CloseReason } from "../../lib/overlay9";
@@ -79,14 +82,14 @@ export function Sheet(p: SheetProps) {
       onClick={(e) => { if (p.backdropClose !== false && e.target === e.currentTarget && down.current === e.currentTarget) tryClose("backdrop"); }}>
       <div ref={panel} className={`m9-panel ${p.className ?? "sheet"}`} role={p.role || "dialog"} aria-modal="true"
         aria-labelledby={p.ariaLabel ? undefined : id} aria-label={p.ariaLabel} data-m9="sheet" data-testid={p.testId}>
-        <div className={`m9-head${p.headClassName ? " " + p.headClassName : ""}`}>
+        <div className={`m9-head gs-sheet-head${p.headClassName ? " " + p.headClassName : ""}`}>
           {p.headLeading}
           <div className={`m9-titles${p.hideTitle ? " m9-sr" : ""}${p.titleClassName ? " " + p.titleClassName : ""}`}>
-            <h3 id={id}>{p.title}</h3>
+            <h3 id={id} className="gs-sheet-title">{p.title}</h3>
             {p.subtitle ? <span className="m9-sub">{p.subtitle}</span> : null}
           </div>
           {p.headExtra}
-          <button type="button" className={`m9-x${p.closeClassName ? " " + p.closeClassName : ""}`} aria-label={p.closeLabel || "Close"} onClick={() => tryClose("x")}><X size={22} aria-hidden="true" /></button>
+          <button type="button" className={`m9-x gs-sheet-x${p.closeClassName ? " " + p.closeClassName : ""}`} aria-label={p.closeLabel || "Close"} onClick={() => tryClose("x")}><X size={22} aria-hidden="true" /></button>
         </div>
         {asking && (
           <div className="m9-ask" role="alertdialog" aria-labelledby={id + "q"}>
@@ -97,8 +100,8 @@ export function Sheet(p: SheetProps) {
             </div>
           </div>
         )}
-        <div className={`m9-body${p.bodyClassName ? " " + p.bodyClassName : ""}`}>{p.children}</div>
-        {p.foot ? <div className={`m9-foot${p.footClassName ? " " + p.footClassName : ""}`}>{p.foot}</div> : null}
+        <div className={`m9-body gs-sheet-body${p.bodyClassName ? " " + p.bodyClassName : ""}`}>{p.children}</div>
+        {p.foot ? <div className={`m9-foot gs-sheet-foot${p.footClassName ? " " + p.footClassName : ""}`}>{p.foot}</div> : null}
       </div>
     </div>
   );
