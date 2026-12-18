@@ -52,6 +52,7 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
         <span>Map: {d.map.source}{d.map.holes ? ` · ${d.map.holes} holes` : ""}{d.map.courses != null ? ` · ${d.map.courses} course boundar${d.map.courses === 1 ? "y" : "ies"}` : ""}</span>
       </div>
       {d.course.lat != null && <MapClaimPanel id={id} adminKey={adminKey} onAssigned={() => load()} />}
+      {d.trust && <TrustSection d={d} id={id} adminKey={adminKey} onDone={() => load()} />}{/* PAR9 */}
       <div className="cqa-h">Card checks {d.card.ok ? <span className="cqa-ok"><Check size={12} /> no errors</span> : <span className="cqa-err"><AlertTriangle size={12} /> errors</span>}</div>
       {d.card.issues.length === 0 && <div className="cqa-row cqa-info">Par {d.card.parTotal ?? "?"} · {d.card.composition} holes · all structural checks pass.</div>}
       {d.card.issues.map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}</div>)}
@@ -126,6 +127,45 @@ export default function CourseQAPanel({ id, adminKey }: { id: string; adminKey: 
           ? <button className="ghostbtn sm" onClick={() => setVerified(false)}>Remove verified</button>
           : <button className="ghostbtn sm" disabled={!d.card.ok} onClick={() => setVerified(true)}>Mark card verified</button>}
       </div>
+    </div>
+  );
+}
+
+// PAR9 — scorecard trust (par integrity, swaps, placeholders, conflicts) + the admin correction. A correction needs a
+// reason; it is logged (who / when / from -> to / evidence), bumps the card version and marks the card admin-sourced.
+// It never touches competition snapshots or played rounds (those are reconciled explicitly by their commissioner).
+function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKey: string; onDone: () => void }) {
+  const t = d.trust;
+  const doubt = (t.holes || []).filter((h: any) => h.status === "suspect" || h.status === "unknown");
+  const [hole, setHole] = useState<number>(doubt[0]?.num ?? 0);
+  const [par, setPar] = useState<string>("");
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+  const save = async (verify: boolean) => {
+    setMsg("");
+    const body: any = { id, reason: reason.trim(), verify, holes: par ? [{ num: hole, par: Number(par) }] : [] };
+    const r = await fetch("/api/admin/courses/correct", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json() as Promise<any>).catch(() => null as any);
+    if (!r || !r.ok) { setMsg(r?.error === "reason-required" ? "Add a reason (what you checked)." : r?.error === "no-change" ? "Nothing to change." : "Couldn't save the correction."); return; }
+    setPar(""); setReason(""); onDone();
+  };
+  const sev = (s: string) => (s === "error" ? "cqa-err" : s === "warn" ? "cqa-warn" : "cqa-info");
+  return (
+    <div className="cqa-trust" data-testid="course-trust">
+      <div className="cqa-h">Scorecard trust · {t.status} · confidence {Math.round(t.confidence * 100)}%</div>
+      <div className="cqa-row">{t.summary}</div>
+      {(t.issues || []).filter((i: any) => !["yards-par", "tee-order"].includes(i.code)).slice(0, 8).map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}{i.suggestion ? ` (${i.suggestion})` : ""}</div>)}
+      {(d.yardageAlerts || []).filter((a: any) => a.level === "alert").slice(0, 6).map((a: any) => <div key={a.num} className="cqa-row cqa-warn">Hole {a.num}: card {a.cardYds} yds vs map ≈{a.mapYds} — check the tee or the map line (par is not changed by distance).</div>)}
+      {(d.corrections || []).slice(-3).map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">Corrected {new Date(c.at).toLocaleDateString()}: {c.changes.map((x: any) => `hole ${x.hole} ${x.field}${x.tee ? ` (${x.tee})` : ""} ${x.from ?? "–"}→${x.to}`).join(", ")} — {c.reason}</div>)}
+      <div className="cqa-fix">
+        {doubt.length > 0 && <>
+          <label>Hole <select value={hole} onChange={(e) => setHole(Number(e.target.value))}>{doubt.map((h: any) => <option key={h.num} value={h.num}>{h.num} (par {h.par ?? "?"})</option>)}</select></label>
+          <label>Par <select value={par} onChange={(e) => setPar(e.target.value)}><option value="">keep</option>{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+        </>}
+        <input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="Reason / where you checked the card" aria-label="Correction reason" />
+        {doubt.length > 0 && <button className="editbtn" onClick={() => save(false)} disabled={!par}>Save</button>}
+        {!d.course.verified && <button className="editbtn" onClick={() => save(true)}>{par ? "Save & verify" : "Verify card"}</button>}
+      </div>
+      {msg && <div className="cqa-row cqa-err">{msg}</div>}
     </div>
   );
 }

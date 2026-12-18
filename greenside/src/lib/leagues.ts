@@ -1,4 +1,5 @@
 import { getAccount, authHeaders } from "./account";
+import { currentAcct, isGrant, keepStaffGrant } from "./compContext"; // CTX9
 
 // Standing leagues (P4). A league lives server-side in its League Durable Object (keyed by a short code); the
 // device keeps the list of leagues it belongs to plus its private credentials for each:
@@ -7,11 +8,28 @@ import { getAccount, authHeaders } from "./account";
 // All computation (results, flights, weekly leaderboards, season standings) is done by the server through the
 // pure leagueCore module, so every screen shows the same authoritative numbers.
 
-export type MyLeague = { code: string; name: string; memberId: string; memberToken?: string; adminSecret?: string };
+// CTX9: `acct` = the account this personal entry belongs to (absent = made while signed out: the device's).
+// `_mgmt` is never stored: it marks an in-memory league opened in the Course Management context (lib/compContext).
+export type MyLeague = { code: string; name: string; memberId: string; memberToken?: string; adminSecret?: string; acct?: string; _mgmt?: boolean };
 
-export function getLeagues(): MyLeague[] { try { return JSON.parse(localStorage.getItem("gs:leagues") || "[]"); } catch { return []; } }
-export function saveLeagues(ls: MyLeague[]) { try { localStorage.setItem("gs:leagues", JSON.stringify(ls)); } catch { /* */ } }
-function remember(l: MyLeague) { const prev = getLeagues().find((x) => x.code === l.code); const ls = getLeagues().filter((x) => x.code !== l.code); ls.unshift({ ...prev, ...l }); saveLeagues(ls); }
+// CTX9 — gs:leagues is the PERSONAL list only (participation + leagues the golfer organizes privately). Club staff grants
+// ("fsg_…") never belong here (they live in lib/compContext's account-scoped store); one found here is never returned
+// or written back. Each account sees its own entries plus the device's signed-out ones; other accounts' entries stay
+// stored, untouched, for when they sign back in.
+function rawLeagues(): MyLeague[] { try { const v = JSON.parse(localStorage.getItem("gs:leagues") || "[]"); return Array.isArray(v) ? v.filter((x) => x && x.code) : []; } catch { return []; } }
+const visibleTo = (l: MyLeague, acct: string) => !l.acct || l.acct === acct;
+function clean(l: MyLeague): MyLeague { const { _mgmt, ...o } = l; if (isGrant(o.adminSecret)) delete o.adminSecret; return o; }
+export function getLeagues(): MyLeague[] { migrateStaffLeagues(); const a = currentAcct(); return rawLeagues().filter((l) => visibleTo(l, a)).map(clean); } // CTX9: migrate first (idempotent, a no-op once clean)
+export function saveLeagues(ls: MyLeague[]) {
+  migrateStaffLeagues(); const a = currentAcct();
+  const hidden = rawLeagues().filter((l) => !visibleTo(l, a)); // other accounts' entries are kept as they are
+  try { localStorage.setItem("gs:leagues", JSON.stringify([...ls.map(clean), ...hidden])); } catch { /* */ }
+}
+function remember(l: MyLeague) {
+  const prev = getLeagues().find((x) => x.code === l.code); const ls = getLeagues().filter((x) => x.code !== l.code);
+  const acct = prev ? prev.acct : currentAcct() || undefined; // CTX9: a new entry belongs to the signed-in account
+  ls.unshift(clean({ ...prev, ...l, ...(acct ? { acct } : {}) })); saveLeagues(ls);
+}
 export function forgetLeague(code: string) { saveLeagues(getLeagues().filter((l) => l.code !== code)); }
 
 // `x-league-client: 2` declares this client: the server then REQUIRES the week revision (ifRev) on every week
@@ -22,6 +40,7 @@ const lhead = (l: Partial<MyLeague> | null | undefined): Record<string, string> 
   ...(l?.memberToken ? { "x-league-token": l.memberToken } : {}),
   ...(l?.adminSecret ? { "x-league-admin": l.adminSecret } : {}),
   ...(getAccount() ? authHeaders() : {}), // [COMMISH] league commissioners are accounts (verified per request)
+  "x-gs-ctx": l?._mgmt ? "mgmt" : "golfer", // CTX9: outside Course Management a club league never takes the staff lane
 });
 export const leagueHeaders = lhead; // [COMMISH]
 export const rememberLeague = (l: MyLeague) => remember(l); // [COMMISH]
@@ -197,4 +216,43 @@ export async function submitRoundToLeague(code: string, roundCode: string, date:
 export async function submitToLeague(code: string, roundCode: string, date: number, _entries?: unknown): Promise<number> {
   const r = await submitRoundToLeague(code, roundCode, date);
   return r.ok ? r.matched : -1;
+}
+
+// CTX9 — one-time, idempotent clean-up of the personal list on this device. Before CTX9, Course Management wrote club
+// staff grants into gs:leagues (lib/facilityComp keepLeague), so club leagues showed in "My leagues".
+//   - a grant found here moves to the signed-in account's staff store (signed out: it cannot be used without its
+//     account anyway — the server binds it — so only the stray copy is removed);
+//   - the entry STAYS in the personal list when it carries real participation (a roster position: memberId/memberToken);
+//     otherwise it was a staff-only record and leaves the personal list (Course Management lists the club's leagues
+//     from the server, so nothing is lost and the grant is re-issued there after a live role check).
+// Never touches another account's entries, a private league's own admin secret, or a commissioner-account entry.
+export function migrateStaffLeagues(): { moved: number; removed: number } {
+  const all = rawLeagues(); const a = currentAcct(); let moved = 0, removed = 0, changed = false;
+  const out: MyLeague[] = [];
+  for (const l of all) {
+    if (!isGrant(l.adminSecret) || !visibleTo(l, a)) { out.push(l); continue; }
+    changed = true;
+    if (a && keepStaffGrant("league", l.code, l.name, l.adminSecret!, undefined, a)) moved++;
+    const { adminSecret: _g, ...rest } = l;
+    if (l.memberId || l.memberToken) out.push(rest); else removed++;
+  }
+  if (changed) { try { localStorage.setItem("gs:leagues", JSON.stringify(out)); } catch { /* */ } }
+  return { moved, removed };
+}
+// CTX9 — Package 7 stored a CLUB league's shared organizer secret (now retired by FACSEC8: it grants nothing) in the
+// personal list. An entry with only an admin secret and no roster position is checked once against the league's public
+// owner marker; a club league leaves the personal list (it is in Course Management). Offline / unknown: kept, retried.
+export async function migrateLegacyClubLeagues(): Promise<number> {
+  const KEY = "gs:ctx9:lgchecked";
+  let done: string[] = []; try { done = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { done = []; }
+  const cand = getLeagues().filter((l) => l.adminSecret && !l.memberId && !l.memberToken && !done.includes(l.code)).slice(0, 12);
+  let removed = 0;
+  for (const l of cand) {
+    const info = await leagueInfo(l.code);
+    if (!info || !info.ok) continue;
+    done.push(l.code);
+    if (info.owner?.kind === "facility") { saveLeagues(getLeagues().filter((x) => x.code !== l.code)); removed++; }
+  }
+  try { localStorage.setItem(KEY, JSON.stringify(done.slice(-200))); } catch { /* */ }
+  return removed;
 }

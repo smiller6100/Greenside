@@ -20,7 +20,7 @@ export interface OverviewProps {
 }
 
 export default function LeagueOverview({ l, data, season, comp, events, wide, onOpenWeek, onTab, onReload, onJoin, admin }: OverviewProps) {
-  const m = dashModel(events, comp, data.me || null, data.league?.tz || null, Date.now(), data.myStarts || {});
+  const m = dashModel(events, comp, data.me || null, data.league?.tz || null, Date.now(), data.myStarts || {}, { season }); // LGSCHED9 windows + makeup / advance
   const cur = m.current;
   const nameOf = (id: string) => (data.members || []).find((x: any) => x.id === id)?.name || "Former member";
   const hero = cur ? (

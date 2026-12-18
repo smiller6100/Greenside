@@ -267,7 +267,10 @@ async function run() {
   await post(`/api/league/${code}/admin`, { op: "result.confirm", eventId: ev1, memberId: M["Dee Moss"].id }, ADMIN); // the sub's card is re-proposed; the admin confirms it
   const noSub = await post(`/api/league/${code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid, subsCount: false } }, ADMIN);
   const bB = noSub.computed[sid].boards[ev1].find((b) => b.flight === "B").rows;
-  ok(bB.find((r) => r.name === "Dee Moss").counted === false && bB.find((r) => r.name === "Cy Park").points === 8, "season switched to 'subs don't count': sub unranked, Cy moves up");
+  // LGSCHED9 (memo §10): this assertion used to require that editing the season default ("subs don't count") re-scored
+  // a week that had ALREADY been played — the behaviour the owner rejected ("editing season defaults never changes
+  // played weeks"). A played week now keeps the rules it locked with its first card; the edit applies to weeks not yet played.
+  ok(bB.find((r) => r.name === "Dee Moss").counted === true && noSub.events.find((e) => e.id === ev1).rulesLock?.rules?.subsCount === true, "season switched to 'subs don't count': the played week keeps its locked rules (sub still counted)");
   ok(noSub.seasons.length === 1 && noSub.seasons[0].id === sid, "season edit keeps its id (no duplicate)");
   // Manual flights
   const man = await post(`/api/league/${code}/admin`, { op: "season.save", season: { ...seasonBody.season, id: sid, flightMode: "manual", bands: [{ name: "Gold", max: null }, { name: "Silver", max: null }] } }, ADMIN);

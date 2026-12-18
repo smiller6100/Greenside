@@ -6,6 +6,7 @@ import { MapPin, Flag, Play, Users, ChevronRight, X, Plus, Check, Send, CircleAl
 import type { LeagueEvent, Season } from "../../../lib/leagueCore";
 import type { MyLeague } from "../../../lib/leagues";
 import { cardStatus, eventFormatOf, formatLabel, playWindow, startBlock, ordinal, type MyStart } from "../../../lib/leagueDash";
+import { eventWhen, gameName } from "../EventMeta"; // LGSCHED9 — how an event's dates and game read
 import { startLeagueRound, releaseLeagueRound, openRound, roundProgress, cachedSeat } from "../../../lib/leagueStart";
 
 const dayLong = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
@@ -29,10 +30,19 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
   const [picker, setPicker] = useState(false); const [played, setPlayed] = useState(false);
   useEffect(() => { setErr(null); setProg(null); if (start) roundProgress(start.roundCode, start.playerId).then(setProg); }, [start?.roundCode, ev.id]); // eslint-disable-line
 
-  const w = playWindow(ev, tz, now);
+  const w = playWindow(ev, tz, now, { season, exception: meId ? ev.exceptions?.[meId] || null : null }); // LGSCHED9 window + makeup / advance
   const card = cardStatus(ev, meId, start, prog);
   const block = startBlock({ ev, season, tz, now, member: me ? { ...me, accountId: data.meAcctMismatch ? "spot" : null } : null, acct: data.meAcctMismatch ? "this-phone" : null, started: !!start });
-  const fmt = eventFormatOf(ev, season);
+  const fmt = eventFormatOf(ev, season); // eventRulesOf: the event's locked / own rules, else the season's
+  const rules = (ev.rulesLock?.rules || ev.final?.rules || null) as any;
+  const game = gameName(rules?.gameId || ev.gameId || null);
+  const mult = Number(rules?.multiplier || ev.special?.multiplier || 1);
+  const span = w.from !== w.to;
+  const whenText = w.state === "open"
+    ? (w.timing === "advance" ? "Playing ahead" : w.timing === "makeup" ? "Makeup round" : w.timing === "flex" ? "Playing on another day" : span ? `Play by ${dayShort(w.to)}` : "Play today")
+    : w.state === "before" ? (span ? `Play ${eventWhen(ev)}` : `Play on ${dayLong(ev.date)}`)
+    : w.state === "cancelled" ? "Cancelled" : span ? eventWhen(ev) : dayLong(ev.date);
+  const offDate = w.state === "open" && w.timing && w.timing !== "ontime";
   const c = ev.course;
   const mineRow = meId ? (board || []).find((r: any) => r.memberId === meId) : null;
   const startedIds: string[] = data.startedIds?.[ev.id] || [];
@@ -93,8 +103,8 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     <section className={`lg9-week${compact ? " compact" : ""}`} aria-labelledby={`lg9-w-${ev.id}`} data-testid="lg9-week">
       {!compact && (
         <div className="lg9-eyebrow">
-          <span className={`lg9-when ${w.state}`}>{w.state === "open" ? "Today" : w.state === "final" ? "Final" : w.state === "before" ? "Next" : "Open week"}</span>
-          <span>{dayShort(ev.date)}</span>
+          <span className={`lg9-when ${w.state}`}>{w.state === "open" ? (offDate ? (w.timing === "advance" ? "Ahead" : w.timing === "makeup" ? "Makeup" : "Open") : span ? "This week" : "Today") : w.state === "final" ? "Final" : w.state === "cancelled" ? "Cancelled" : w.state === "before" ? "Next" : "Open week"}</span>
+          <span>{span ? eventWhen(ev) : dayShort(ev.date)}</span>{ev.special ? <span>{ev.special.label}{mult > 1 ? ` · x${mult} points` : ""}</span> : null}
         </div>
       )}
       {!compact && (
@@ -104,10 +114,11 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
       )}
       {!compact && <ul className="lg9-facts" aria-label="This week">
         <li><MapPin size={15} aria-hidden="true" /><span>{c ? c.name : "Course to be set"}{c?.teeName ? <em>{c.teeName} tees</em> : null}</span></li>
-        <li><Flag size={15} aria-hidden="true" /><span>{ev.holes} holes{c?.layout === "front9" ? " · front nine" : c?.layout === "back9" ? " · back nine" : ""}<em>{formatLabel(fmt)}</em></span></li>
-        {!compact && <li><Clock size={15} aria-hidden="true" /><span>{w.state === "open" ? "Play today" : w.state === "before" ? `Play on ${dayLong(ev.date)}` : dayLong(ev.date)}{admin && startedIds.length ? <em>{startedIds.length} on the course</em> : null}</span></li>}
+        <li><Flag size={15} aria-hidden="true" /><span>{ev.holes} holes{c?.layout === "front9" ? " · front nine" : c?.layout === "back9" ? " · back nine" : ""}<em>{game && game !== formatLabel(fmt) ? `${game} · ${formatLabel(fmt)}` : formatLabel(fmt)}{!ev.special && mult > 1 ? ` · x${mult}` : ""}</em></span></li>
+        {!compact && <li><Clock size={15} aria-hidden="true" /><span>{whenText}{admin && startedIds.length ? <em>{startedIds.length} on the course</em> : null}</span></li>}
       </ul>}
       {note}
+      {offDate && !start && card.state === "none" && !block && <p className="lg9-sub" data-testid="lg9-offdate">{w.timing === "advance" ? `You're playing ahead of the event (${eventWhen(ev)}).` : w.timing === "makeup" ? `This is a makeup round for ${eventWhen(ev)}.` : `The event day is ${dayShort(ev.date)}.`}{w.needsApproval ? " The commissioner approves it before it counts." : ""}</p>}
       {err && <div className="lg9-card bad" role="alert"><CircleAlert size={16} aria-hidden="true" /><span><b>{err.message}</b>{err.recover === "commissioner" && !admin ? " Ask your commissioner." : ""}</span>{err.recover === "sign_in" && <a className="lgx-btn" href="#/profile">Switch account</a>}</div>}
       {action}
       {showGroup && (

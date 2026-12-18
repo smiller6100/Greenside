@@ -3,6 +3,7 @@ import { mergeHole } from "./holeMerge";
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
+import { assessCard, cardPrecedence, type CardTrust } from "../src/lib/scorecardTrust"; // PAR9
 
 // Great-circle distance in meters between two lat/lng points.
 function haversineM(la1: number, ln1: number, la2: number, ln2: number): number {
@@ -47,6 +48,10 @@ export class CourseCatalog implements DurableObject {
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN verified INTEGER DEFAULT 0"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
+      // PAR9 — the scorecard trust verdict at last write (status / confidence / holes in doubt / issue codes) and an
+      // append-only admin correction log. In-DO DDL, no migration; rows written before PAR9 are audited on read.
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN audit TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN corrlog TEXT"); } catch {}
       // Lightweight usage counters: one row per (UTC day, event type).
       this.ctx.storage.sql.exec(
         `CREATE TABLE IF NOT EXISTS metrics (day TEXT, type TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (day, type))`
@@ -88,6 +93,7 @@ export class CourseCatalog implements DurableObject {
     let list: any[] = []; try { list = r.candidates ? JSON.parse(r.candidates) : []; } catch { list = []; }
     list.push(cand);
     sql.exec("UPDATE courses SET candidates=? WHERE id=?", JSON.stringify(list.slice(-10)), id);
+    this.stampAudit(id); // PAR9 — a disagreeing card is a source conflict for review
   }
 
   // WS-G — read a saved hole map by its course-scoped key, falling back to the legacy coordinate-only key.
@@ -164,6 +170,20 @@ export class CourseCatalog implements DurableObject {
       return { row: sql.exec(sel, key).toArray()[0], migrated: true, via: src.kind === "scoped" ? "scoped" : "legacy", reason: dec.reason };
     }
     return { row: null, migrated: false, via: "none", reason: lastReason };
+  }
+
+  // PAR9 — trust verdict for a stored row (or an incoming card) and its compact stored form.
+  static trustOf(holes: any, tees: any, provenance: any, verified: any, candidates?: any): CardTrust {
+    const pj = (v: any, d: any) => { if (typeof v !== "string") return v ?? d; try { return JSON.parse(v); } catch { return d; } };
+    return assessCard({ holes: pj(holes, []) || [], tees: pj(tees, null) || [] }, { provenance, verified: !!Number(verified), candidates: pj(candidates, null) });
+  }
+  static auditJson(t: CardTrust): string {
+    return JSON.stringify({ status: t.status, confidence: t.confidence, parErrors: t.parErrors, holes: t.holes.filter((h) => h.status === "suspect" || h.status === "unknown").map((h) => ({ num: h.num, nine: h.nine, par: h.par, why: h.reasons.slice(0, 2) })).slice(0, 27),
+      codes: [...new Set(t.issues.filter((i) => i.severity !== "info").map((i) => i.code))], summary: t.summary.slice(0, 240), at: Date.now() });
+  }
+  stampAudit(id: string) {
+    const r: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified,candidates FROM courses WHERE id = ?", id).toArray()[0];
+    if (r) this.ctx.storage.sql.exec("UPDATE courses SET audit=? WHERE id=?", CourseCatalog.auditJson(CourseCatalog.trustOf(r.holes, r.tees, r.provenance, r.verified, r.candidates)), id);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -544,7 +564,8 @@ export class CourseCatalog implements DurableObject {
       if (!r) return Response.json({ found: false }, { status: 404 });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       return Response.json({ found: true, id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: pj(r.holes, []), tees: pj(r.tees, null), defaultTee: r.default_tee || null,
-        provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays });
+        provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1, candidates: pj(r.candidates, []), plays: r.plays,
+        audit: pj(r.audit, null), corrections: pj(r.corrlog, []) }); // PAR9
     }
 
     // P3 — candidate retrieval for scorecard course identification: distinctive name/town tokens (LIKE),
@@ -577,6 +598,7 @@ export class CourseCatalog implements DurableObject {
       const id = "c_" + crypto.randomUUID().slice(0, 8);
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
         id, key, String(c.name).slice(0, 120), String(c.where || "").slice(0, 80), c.lat ?? null, c.lng ?? null, JSON.stringify(c.holes), card.tees ? JSON.stringify(card.tees) : null, card.defaultTee, Date.now(), prov.source);
+      this.stampAudit(id); // PAR9
       return Response.json({ ok: true, id, status: "created" });
     }
 
@@ -585,9 +607,69 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       if (!b?.id) return Response.json({ ok: false });
       sql.exec("UPDATE courses SET verified=? WHERE id=?", b.verified ? 1 : 0, String(b.id));
+      this.stampAudit(String(b.id)); // PAR9
       return Response.json({ ok: true, verified: !!b.verified });
     }
 
+    // PAR9 — run the scorecard trust validator over the WHOLE catalog (admin audit + review queue). Re-stamps each
+    // row's stored verdict; never changes a card. Bounded output per row.
+    if (url.pathname.endsWith("/auditall")) {
+      const rows = sql.exec("SELECT id,name,where_txt,holes,tees,provenance,verified,candidates,version,lat,lng FROM courses ORDER BY lower(name)").toArray() as any[];
+      const out = rows.map((r) => {
+        const t = CourseCatalog.trustOf(r.holes, r.tees, r.provenance, r.verified, r.candidates);
+        sql.exec("UPDATE courses SET audit=? WHERE id=?", CourseCatalog.auditJson(t), r.id);
+        return { id: r.id, name: r.name, where: r.where_txt, version: Number(r.version) || 1, verified: !!Number(r.verified), provenance: r.provenance || null, located: r.lat != null && r.lng != null,
+          status: t.status, confidence: t.confidence, parTotal: t.parTotal, holes: t.holes.length, parErrors: t.parErrors,
+          suspect: t.holes.filter((h) => h.status === "suspect" || h.status === "unknown").map((h) => ({ num: h.num, nine: h.nine, par: h.par, yards: h.refYards, tee: h.refTee, why: h.reasons.slice(0, 2) })).slice(0, 27),
+          issues: t.issues.filter((i) => i.severity !== "info").slice(0, 30).map((i) => ({ code: i.code, severity: i.severity, msg: i.msg, hole: i.hole ?? null, tee: i.tee ?? null, suggestion: (i as any).suggestion || null })) };
+      });
+      const counts = { courses: out.length, verified: out.filter((x) => x.status === "verified").length, consistent: out.filter((x) => x.status === "consistent").length, review: out.filter((x) => x.status === "review").length, invalid: out.filter((x) => x.status === "invalid").length };
+      return Response.json({ ok: true, at: Date.now(), counts, courses: out });
+    }
+    // PAR9 — admin card correction (course QA): set par / stroke index / per-tee yardage on named holes, with a reason
+    // and evidence. Appends to the correction log (who, when, from -> to), bumps the version, records provenance
+    // "admin" and optionally marks the card verified. Competition snapshots and played rounds are NOT touched here —
+    // they are reconciled explicitly (worker/courseRecon.ts).
+    if (url.pathname.endsWith("/correctcard") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const id = String(b?.id || ""), reason = String(b?.reason || "").trim().slice(0, 200), by = String(b?.by || "admin").slice(0, 60);
+      if (!id || reason.length < 3) return Response.json({ ok: false, error: "reason-required" });
+      const r: any = sql.exec("SELECT holes,tees,provenance,verified,version FROM courses WHERE id = ?", id).toArray()[0];
+      if (!r) return Response.json({ ok: false, error: "not-found" });
+      let holes: any[] = [], tees: any[] = []; try { holes = JSON.parse(r.holes || "[]"); } catch { /* */ } try { tees = JSON.parse(r.tees || "null") || []; } catch { /* */ }
+      const changes: any[] = [];
+      const same = (h: any, e: any) => Number(h.num) === Number(e.num) && String(h.nine || "") === String(e.nine || "");
+      for (const e of (Array.isArray(b.holes) ? b.holes : []).slice(0, 36)) {
+        for (const f of ["par", "si"] as const) {
+          if (e[f] == null) continue;
+          const v = Number(e[f]);
+          if (!Number.isInteger(v) || (f === "par" ? v < 3 || v > 6 : v < 1 || v > 18)) return Response.json({ ok: false, error: "bad-value", hole: e.num, field: f });
+          const tgt = holes.filter((h) => same(h, e));
+          if (!tgt.length) return Response.json({ ok: false, error: "no-such-hole", hole: e.num });
+          for (const h of tgt) if (h[f] !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: null, from: h[f] ?? null, to: v }); h[f] = v; }
+          for (const t of tees) for (const h of (t.holes || [])) if (same(h, e) && h[f] != null && h[f] !== v && !(f === "par" && e.teeParOnly)) h[f] = v;
+        }
+        for (const ty of (Array.isArray(e.yards) ? e.yards : []).slice(0, 12)) {
+          const t = tees.find((x) => x.name === ty.tee); const v = Number(ty.yards);
+          if (!t || !Number.isInteger(v) || v < 40 || v > 900) return Response.json({ ok: false, error: "bad-yards", hole: e.num });
+          const h = (t.holes || []).find((x: any) => same(x, e)); if (!h) return Response.json({ ok: false, error: "no-such-hole", hole: e.num });
+          if (h.yards !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: "yards", tee: t.name, from: h.yards ?? null, to: v }); h.yards = v; t.total = (t.holes || []).reduce((s: number, x: any) => s + (Number(x.yards) || 0), 0); }
+        }
+      }
+      if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-change" });
+      // Keep the top-level holes' yardage in step with the default tee row it mirrors.
+      const def: any = sql.exec("SELECT default_tee FROM courses WHERE id = ?", id).toArray()[0];
+      const dt = tees.find((t) => t.name === def?.default_tee);
+      if (dt) for (const h of holes) { const th = (dt.holes || []).find((x: any) => same(x, h)); if (th && Number(th.yards) > 0) h.yards = th.yards; }
+      let log: any[] = []; try { log = JSON.parse((sql.exec("SELECT corrlog FROM courses WHERE id = ?", id).toArray()[0] as any)?.corrlog || "[]"); } catch { log = []; }
+      const entry = { at: Date.now(), by, reason, evidence: String(b.evidence || "").slice(0, 300) || null, fromVersion: Number(r.version) || 1, changes, verified: !!b.verify };
+      log.push(entry);
+      sql.exec("UPDATE courses SET holes=?, tees=?, version=COALESCE(version,1)+1, provenance='admin', verified=?, corrlog=? WHERE id=?",
+        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, b.verify ? 1 : Number(r.verified) ? 1 : 0, JSON.stringify(log.slice(-50)), id);
+      this.stampAudit(id);
+      const t = CourseCatalog.trustOf(holes, tees, "admin", b.verify ? 1 : r.verified);
+      return Response.json({ ok: true, id, version: (Number(r.version) || 1) + 1, changes, status: t.status, parErrors: t.parErrors, entry });
+    }
     if (url.pathname.endsWith("/upsert") && request.method === "POST") {
       const c = await request.json<any>();
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false });
@@ -635,12 +717,29 @@ export class CourseCatalog implements DurableObject {
           if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
           return Response.json({ id: ex.id, kept: true });
         }
+        // PAR9 — scorecard precedence: a refresh (provider re-bank, scan, round on a par-only card) replaces the stored
+        // card only when it is at least as trustworthy — never with more holes in doubt, never with lower confidence
+        // over a card that has yardage, never from geometry. Otherwise it becomes a reviewable candidate.
+        {
+          const exRow: any = sql.exec("SELECT provenance, verified FROM courses WHERE id = ?", ex.id).toArray()[0] || {};
+          const exTrust = CourseCatalog.trustOf(ex.holes, ex.tees, exRow.provenance, exRow.verified);
+          const inTrust = CourseCatalog.trustOf(c.holes, c.tees || null, source, 0);
+          const dec = cardPrecedence(exYards > 0 ? { trust: exTrust } : { trust: { ...exTrust, confidence: 0 } }, { trust: inTrust, source });
+          if (!dec.replace) {
+            if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() }, refused: dec.reason });
+            if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
+            this.stampAudit(ex.id);
+            return Response.json({ id: ex.id, kept: true, reason: dec.reason });
+          }
+        }
         sql.exec("UPDATE courses SET name=?,where_txt=?,lat=?,lng=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
+        this.stampAudit(ex.id); // PAR9
         return Response.json({ id: ex.id });
       }
       const id = "c_" + crypto.randomUUID().slice(0, 8);
       sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
         id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now(), source);
+      this.stampAudit(id); // PAR9
       return Response.json({ id });
     }
 

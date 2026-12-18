@@ -9,7 +9,7 @@ import { Coins, Medal, Trophy, ClipboardList, Repeat } from "lucide-react";
 import Scorecard from "../Scorecard";
 import { strokesOn } from "../../lib/golf";
 import { fmtHcp, isLive, isOfficial } from "../../lib/tournament";
-import { getSeries, duplicateTournament, rememberTournament, errText, fmtWhen, getTournament, roundHeaders, type TourView, type SeriesView } from "../../lib/tournamentApi";
+import { getSeries, duplicateTournament, errText, fmtWhen, getTournament, roundHeaders, type TourView, type SeriesView } from "../../lib/tournamentApi";
 import { Seg, TnSheet } from "./TourPrimitives";
 
 type BoardKind = "stroke" | "skins" | "series";
@@ -131,7 +131,7 @@ export function PastEventStart({ orgId }: { orgId: string }) {
     const r = await duplicateTournament(orgId, pick, { name: name.trim(), startsAt: at });
     setBusy(false);
     if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
-    rememberTournament({ code: r.code, name: name.trim(), startsAt: at });
+    // CTX9: a club copy is Course Management work; the event screen lists it personally only for an entrant
     location.hash = `#/t/${r.code}`;
   };
   return <>

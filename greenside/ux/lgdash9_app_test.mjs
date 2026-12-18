@@ -265,6 +265,31 @@ try {
   ok(/A substitute is playing for you this week/.test(await z.pg.locator("[data-testid=lg9-week]").first().innerText()), "substitute week: the member is told a substitute is playing for them");
   await shot(z.pg, "block_substitute", ["signature"]);
 
+  // ---- 9b. LGSCHED9: a playing window, makeup play, the event's own game ----
+  {
+    const L9 = await api("/api/league/create", { name: "Window League", tz: TZ, creatorName: "Sam Commish" }, AH(sam));
+    const A9 = { "x-league-admin": L9.adminSecret, "x-league-client": "2", ...AH(sam) };
+    const adm9 = (op, b) => api(`/api/league/${L9.code}/admin`, { op, ...b }, A9);
+    const s9 = (await adm9("season.save", { season: { name: "Summer", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true,
+      play: { makeup: true, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 14, withholdAdvance: true } } })).seasons?.[0]?.id;
+    const e9 = async (name, e) => (await adm9("event.save", { event: { seasonId: s9, holes: 18, name, course: WANAKI, ...e } })).events.find((x) => x.name === name);
+    const WIN = await e9("Window week", { date: addDays(today, -1), playMode: "window", windowStart: addDays(today, -1), windowEnd: addDays(today, 3) });
+    await e9("Missed week", { date: addDays(today, -6) });
+    const rev = (await api(`/api/league/${L9.code}/state`, null, A9)).events.find((x) => x.id === WIN.id).rev;
+    await adm9("event.rules", { eventId: WIN.id, gameId: "stableford", ifRev: rev });
+    const j = await api(`/api/league/${L9.code}/join`, { name: "Pat Lane", hcp: 9 }, {});
+    const pw = await ctxFor(390, 844, [{ code: L9.code, name: "Window League", memberId: j.memberId, memberToken: j.memberToken }]);
+    await pw.pg.goto(`${base}/#/leagues/${L9.code}`, { waitUntil: "load" }); await pw.pg.waitForSelector("[data-testid=lg9-week]", { timeout: 15000 }); await sleep(300);
+    const hero = await pw.pg.locator("[data-testid=lg9-week]").first().innerText();
+    ok(/Window week/.test(hero) && /This week/i.test(hero) && /Play by/.test(hero) && /Stableford/.test(hero) && await pw.pg.locator("[data-testid=lg9-start]").count() === 1, `window: the hero is the event whose window holds today, its game and 'Play by' (${hero.replace(/\s+/g, " ").slice(0, 160)})`);
+    await shot(pw.pg, "window_week", ["signature"]);
+    await pw.pg.getByRole("tab", { name: "Schedule" }).click(); await pw.pg.locator(".lgx-ev", { hasText: "Missed week" }).click(); await sleep(400);
+    const mk = await pw.pg.locator("[data-testid=lg9-offdate]").innerText().catch(() => "");
+    ok(/makeup round/i.test(mk) && /approves/.test(mk) && await pw.pg.locator("[data-testid=lg9-start]").count() === 1, `makeup: a missed week can still be started as a makeup, and says the commissioner approves it (${mk})`);
+    await shot(pw.pg, "makeup_week", ["signature"]);
+    await pw.ctx.close();
+  }
+
   // ---- 10. non-playing commissioner ----
   const cm = await ctxFor(390, 844, [{ code: L.code, name: "Wanaki League", memberId: "", adminSecret: L.adminSecret }], { id: sam.id, secret: sam.secret, name: "Sam Commish" });
   await openLeague(cm.pg);

@@ -1,8 +1,8 @@
 {
-  "overviewMs": 600,
-  "startToRoundMs": 3386,
-  "startApiMs": 3384,
+  "overviewMs": 560,
+  "startToRoundMs": 3406,
+  "startApiMs": 3405,
   "tapsFromHome": 4,
   "tapsToSubmit": 2,
-  "at": "2026-12-18T05:20:18.584Z"
+  "at": "2026-12-18T12:37:30.577Z"
 }

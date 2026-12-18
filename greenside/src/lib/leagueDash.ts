@@ -9,18 +9,29 @@
 //                  submitted / awaiting confirmation / not accepted
 //   dashModel      the Overview: current or next event, my position and points, recent results, nearby standings
 //
-// LGSCHED9 (parallel) owns makeup / advance play, per-event rules and playing windows wider than the event date. The
-// only places that read the window and the event's format are playWindow() and eventFormatOf(); when that
-// workstream adds fields, these are the two functions to connect.
-import { courseHandicap, localDateIn, validTz, SCORING_FORMATS, type LeagueEvent, type Season, type Member, type ScoringFormat, type EventResult, type PendingResult } from "./leagueCore";
+// LGSCHED9 owns playing windows, makeup / advance play and per-event rules. This module only READS them, through
+// the same functions the league files a card with: classifyPlay (leagueSchedule) for "may a round played today
+// count for this event", and eventRulesOf (leagueCore) for the event's locked / own / season rules. So a round is
+// offered exactly when a card from it could be filed, scored by the rules it will be ranked under.
+import { courseHandicap, localDateIn, validTz, eventRulesOf, SCORING_FORMATS, type LeagueEvent, type Season, type Member, type ScoringFormat, type EventResult, type PendingResult } from "./leagueCore";
+import { classifyPlay, onTimeWindow, evWindow, advanceFrom, makeupDeadline, type PlayPolicy, type PlayException, type Timing } from "./leagueSchedule";
 
-export type WindowState = "open" | "before" | "after" | "final";
-export interface PlayWindow { state: WindowState; date: string; today: string }
+export type WindowState = "open" | "before" | "after" | "final" | "cancelled";
+export interface PlayWindow {
+  state: WindowState; date: string; today: string;
+  from: string; to: string;                 // the on-time window (a single date for a one-day event)
+  timing?: Timing; needsApproval?: boolean; // open: how a round played today counts (on time / ahead / makeup / other day)
+  opens?: string;                           // before: the first date a round could count
+  reason?: string;                          // after: classifyPlay's refusal (makeup_off / makeup_late / date_mismatch)
+  deadline?: string | null;                 // after (makeup_late): the makeup deadline that passed
+}
 
-/** The week's scoring format: its frozen rules once final, else the season's. (LGSCHED9: per-event override.) */
-export function eventFormatOf(ev: LeagueEvent, season: Pick<Season, "format">): ScoringFormat {
-  const f = (ev.final?.rules?.format || (ev as any).rules?.format || (ev as any).format || season.format) as ScoringFormat;
-  return SCORING_FORMATS.some((x) => x.id === f) ? f : season.format;
+/** The event's scoring format: its finalized / locked rules, else its own game, else the season default (LGSCHED9). */
+export function eventFormatOf(ev: LeagueEvent, season: Season | Pick<Season, "format">): ScoringFormat {
+  let f: string | undefined;
+  try { f = (season as Season).points ? eventRulesOf(ev, season as Season).format : undefined; } catch { f = undefined; }
+  f = f || ev.final?.rules?.format || ev.rulesLock?.rules?.format || season.format;
+  return (SCORING_FORMATS.some((x) => x.id === f) ? f : season.format) as ScoringFormat;
 }
 export const formatLabel = (f: string) => SCORING_FORMATS.find((x) => x.id === f)?.label || f;
 
@@ -30,20 +41,40 @@ export function leagueToday(tz: string | null | undefined, now: number): string 
   return (z && localDateIn(now, z)) || new Date(now).toISOString().slice(0, 10);
 }
 
-/** Play window of a week. Today the league files a card only when the round was created on the event date (in the
- *  league's zone; leagueCore.checkEligibility), so a start is offered only on that date — a round started on any
- *  other day could never be filed. With no league zone, the date must hold somewhere on earth (same rule). */
-export function playWindow(ev: Pick<LeagueEvent, "date" | "finalizedAt">, tz: string | null | undefined, now: number): PlayWindow {
+// The policy the league files with when a season has none (leagueCore.classifyPlayLocal): no makeup, no advance.
+const NO_OFFDATE: PlayPolicy = { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true };
+export interface PlayCtx { season?: Pick<Season, "start" | "end" | "play"> | null; exception?: PlayException | null }
+
+/** Can a round started now count for this event? Mirrors leagueCore.checkEligibility's date rule exactly: in the
+ *  league's zone, today is classified against the event's window and the season's makeup / advance policy (plus a
+ *  commissioner's per-golfer exception); a league without a zone accepts only the event's on-time dates as they hold
+ *  somewhere on earth. A round started on a day that could never count is never offered. */
+export function playWindow(ev: LeagueEvent, tz: string | null | undefined, now: number, play: PlayCtx = {}): PlayWindow {
   const z = tz ? validTz(tz) : null;
   const today = leagueToday(tz, now);
-  if (ev.finalizedAt) return { state: "final", date: ev.date, today };
-  if (z) return { state: today === ev.date ? "open" : today < ev.date ? "before" : "after", date: ev.date, today };
-  const d0 = Date.parse(ev.date + "T00:00:00Z");
-  if (now >= d0 - 14 * 3600000 && now < d0 + 36 * 3600000) return { state: "open", date: ev.date, today };
-  return { state: now < d0 ? "before" : "after", date: ev.date, today };
+  const on = onTimeWindow(ev), base = { date: ev.date, today, from: on.from, to: on.to };
+  if (ev.finalizedAt) return { ...base, state: "final" };
+  if (ev.status === "cancelled") return { ...base, state: "cancelled" };
+  if (!z) {
+    const w = evWindow(ev); const a = ev.playMode === "window" ? w.windowStart : ev.date, b = ev.playMode === "window" ? w.windowEnd : ev.date;
+    const d0 = Date.parse(a + "T00:00:00Z"), d1 = Date.parse(b + "T00:00:00Z");
+    if (now >= d0 - 14 * 3600000 && now < d1 + 36 * 3600000) return { ...base, state: "open", timing: "ontime", needsApproval: false };
+    return now < d0 ? { ...base, state: "before", opens: a } : { ...base, state: "after", reason: "date_mismatch" };
+  }
+  const pol = (play.season?.play as PlayPolicy | undefined) || NO_OFFDATE;
+  const range = play.season ? { start: play.season.start, end: play.season.end } : { start: "0000-01-01", end: "9999-12-31" };
+  const pc = classifyPlay(today, ev, pol, range, play.exception || null);
+  if (pc.ok) return { ...base, state: "open", timing: pc.timing, needsApproval: !!pc.needsApproval };
+  if (pc.error === "advance_off" || pc.error === "advance_too_early") {
+    const w = evWindow(ev); const ahead = advanceFrom(ev, pol, range.start);
+    const ex = play.exception && play.exception.from > today ? play.exception.from : null;
+    const first = [ahead && ahead < w.windowStart ? ahead : null, ev.playMode === "dayFlex" ? w.windowStart : on.from, ex].filter(Boolean).sort()[0] as string;
+    return { ...base, state: "before", opens: first };
+  }
+  return { ...base, state: "after", reason: pc.error, deadline: pc.error === "makeup_late" ? makeupDeadline(ev, pol, range.end) : null };
 }
 
-export type BlockCode = "not_member" | "no_course" | "course_incomplete" | "holes_mismatch" | "before" | "after" | "final"
+export type BlockCode = "cancelled" | "not_member" | "no_course" | "course_incomplete" | "holes_mismatch" | "before" | "after" | "final"
   | "has_substitute" | "already_filed" | "account_mismatch" | "removed" | "no_season" | "too_many";
 /** Who should act to fix it: the golfer, the commissioner, or nobody (it's simply over). */
 export type Recover = "join" | "commissioner" | "wait" | "sign_in" | "file_elsewhere" | "none";
@@ -78,6 +109,7 @@ export function courseRows(ev: LeagueEvent, fill?: { num: number; par?: number |
 
 export interface StartCtx {
   ev: LeagueEvent; season: Season | null; tz: string | null | undefined; now: number;
+  exception?: PlayException | null;         // LGSCHED9: a commissioner-approved off-date range for this golfer
   member: (Member & { accountId?: string | null }) | null; acct?: string | null;
   started?: boolean; startCount?: number;
 }
@@ -89,12 +121,20 @@ export function startBlock(x: StartCtx): Block | null {
   if (member.accountId && x.acct && member.accountId !== x.acct) return { code: "account_mismatch", message: "This league spot belongs to a different GS2 account than the one signed in on this phone.", recover: "sign_in" };
   if (!x.season) return { code: "no_season", message: "This week isn't part of a season any more.", recover: "commissioner" };
   if (ev.finalizedAt) return { code: "final", message: "This week is final.", recover: "none" };
+  if (ev.status === "cancelled") return { code: "cancelled", message: `This event was cancelled${ev.cancelReason ? `: ${ev.cancelReason}` : ""}. It doesn't count in the standings.`, recover: "none" };
   if (ev.results?.[member.id] && !x.started) return { code: "already_filed", message: "Your card for this week is already in.", recover: "none" };
   if ((ev.subs || []).some((s) => s.memberId === member.id)) return { code: "has_substitute", message: "A substitute is playing for you this week.", recover: "commissioner" };
   if (x.started) return null; // resuming is always allowed while the week is open
-  const w = playWindow(ev, x.tz, x.now);
-  if (w.state === "before") return { code: "before", message: `Play opens ${dayText(ev.date)}.`, recover: "wait" };
-  if (w.state === "after") return { code: "after", message: `This week's play date (${dayText(ev.date)}) has passed.`, recover: "commissioner" };
+  const exception = x.exception !== undefined ? x.exception : (ev.exceptions?.[member.id] || null);
+  const w = playWindow(ev, x.tz, x.now, { season: x.season, exception });
+  if (w.state === "before") return { code: "before", message: `Play opens ${dayText(w.opens || ev.date)}.`, recover: "wait" };
+  if (w.state === "after") {
+    const when = w.from === w.to ? `play date (${dayText(w.from)})` : `playing window (${dayText(w.from)} to ${dayText(w.to)})`;
+    const msg = w.reason === "makeup_late" && w.deadline ? `The makeup deadline for this event (${dayText(w.deadline)}) has passed.`
+      : w.reason === "makeup_off" ? `This event's ${when} has passed, and this league doesn't allow makeup rounds.`
+      : `This event's ${when} has passed.`;
+    return { code: "after", message: msg, recover: "commissioner" };
+  }
   const cr = courseRows(ev);
   if ("error" in cr) {
     if (cr.error === "no_course") return { code: "no_course", message: "The commissioner hasn't set the course for this week yet.", recover: "commissioner" };
@@ -130,6 +170,7 @@ export function roundPlan(ev: LeagueEvent, season: Season, leagueName: string, g
     courseName: c.name, courseWhere: c.where || "", courseId: c.id || null, courseLayout: c.layout || (rows.length === 9 ? "9" : "18"), teeName: tee,
     course: rows, tees: [{ name: tee || "Tees", total: rows.reduce((s, r) => s + r.yards, 0), holes: rows }],
     rating: rated ? c.rating ?? null : null, slope: rated ? c.slope ?? null : null, holesPlayed: rows.length,
+    // the event's locked / own / season rules (eventRulesOf)
     formats: FORMATS[eventFormatOf(ev, season)] || FORMATS.net, handicapMode: "perHole", roundType: "league", outing: false,
     players,
     seats: golfers.slice(0, 8).map((g, i) => ({ playerId: `p${i + 1}`, memberId: g.memberId || null, subFor: g.subFor || null, name: players[i].name })),
@@ -163,16 +204,19 @@ export interface DashModel {
   near: { flight: string; rows: any[] } | null; // a few standings rows around me (or the top)
   scored: number;
 }
-export function dashModel(events: LeagueEvent[], comp: any, meId: string | null, tz: string | null | undefined, now: number, myStarts: Record<string, MyStart> = {}): DashModel {
+export function dashModel(events: LeagueEvent[], comp: any, meId: string | null, tz: string | null | undefined, now: number, myStarts: Record<string, MyStart> = {}, play?: { season?: Season | null }): DashModel {
   const today = leagueToday(tz, now);
   const evs = [...events].sort((a, b) => a.date.localeCompare(b.date));
   const open = evs.filter((e) => !e.finalizedAt);
   // Something of mine still to finish on an earlier open week (a started round not yet filed, or a card waiting for
   // my confirmation) comes first; otherwise today's week, else the next one. A past week I simply didn't play
   // doesn't hold the dashboard hostage.
-  const owed = (e: LeagueEvent) => !!meId && e.date < today && (!!e.pending?.[meId] || (!!myStarts[e.id] && !e.results?.[meId]));
-  const current = open.find(owed) || open.find((e) => e.date === today) || open.find((e) => e.date > today) || null;
-  const upcoming = evs.filter((e) => e.date > today && e !== current && !e.finalizedAt).slice(0, 3);
+  // LGSCHED9: an event spans its on-time window; a cancelled event is never the one to act on.
+  const live = open.filter((e) => e.status !== "cancelled");
+  const endOf = (e: LeagueEvent) => onTimeWindow(e).to, startOf = (e: LeagueEvent) => onTimeWindow(e).from;
+  const owed = (e: LeagueEvent) => !!meId && endOf(e) < today && (!!e.pending?.[meId] || (!!myStarts[e.id] && !e.results?.[meId]));
+  const current = live.find(owed) || live.find((e) => startOf(e) <= today && endOf(e) >= today) || live.find((e) => startOf(e) > today) || null;
+  const upcoming = evs.filter((e) => startOf(e) > today && e !== current && !e.finalizedAt && e.status !== "cancelled").slice(0, 3);
   const boards = comp?.boards || {};
   const recent = evs.filter((e) => e.date <= today && e !== current && (Object.keys(e.results || {}).length > 0)).reverse().slice(0, 3).map((e) => {
     const rows: any[] = (boards[e.id] || []).flatMap((b: any) => b.rows);
@@ -191,7 +235,7 @@ export function dashModel(events: LeagueEvent[], comp: any, meId: string | null,
   } else if (flights.length && st?.scoredEvents?.length) {
     near = { flight: flights[0].flight || "", rows: flights[0].rows.slice(0, 3) };
   }
-  return { current, window: current ? playWindow(current, tz, now) : null, upcoming, recent, me, near, scored: st?.scoredEvents?.length || 0 };
+  return { current, window: current ? playWindow(current, tz, now, { season: play?.season || null, exception: meId ? current.exceptions?.[meId] || null : null }) : null, upcoming, recent, me, near, scored: st?.scoredEvents?.length || 0 };
 }
 
 export const ordinal = (n: number) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };

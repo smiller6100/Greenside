@@ -56,6 +56,31 @@ const D = await load("/src/lib/leagueDash.ts");
   ok(plan.courseName === "Wanaki Golf Course" && plan.teeName === "White" && plan.course.length === 18 && plan.formats.net && plan.roundType === "league", "pure: plan carries course / tees / holes / format");
   ok(plan.players[0].name === "Amy Day" && plan.players[0].hcp === Math.round(10 * 124 / 113 + (70.1 - 72)) && plan.players[1].hcp === 0 && plan.seats[1].memberId === null, "pure: roster name + WHS course handicap; a guest has no member");
   ok(D.roundPlan(ev, { format: "stableford" }, "L", [{ memberId: "m1", name: "A", hcpIndex: 1 }], cr.rows).formats.stableford === true, "pure: the week's format drives the round's format");
+  // LGSCHED9 — windows, makeup / advance play, exceptions, cancellation, the event's own / locked rules
+  const POL = { makeup: true, advance: true, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true };
+  const S9 = { id: "s", format: "net", start: addDays(today, -60), end: addDays(today, 60), play: POL, points: [10, 8], participation: 1, subsCount: true, flightMode: "none", bands: [] };
+  const win = { ...ev, date: addDays(today, -2), playMode: "window", windowStart: addDays(today, -2), windowEnd: addDays(today, 2) };
+  const pw = (e, x = {}) => D.playWindow(e, TZ, now, { season: S9, ...x });
+  ok(pw(win).state === "open" && pw(win).timing === "ontime" && D.startBlock({ ev: win, season: S9, tz: TZ, now, member: m }) === null, "LGSCHED9 pure: any day inside the playing window is on time");
+  const mk = pw({ ...ev, date: addDays(today, -3) });
+  ok(mk.state === "open" && mk.timing === "makeup" && mk.needsApproval === true && D.startBlock({ ev: { ...ev, date: addDays(today, -3) }, season: S9, tz: TZ, now, member: m }) === null, "LGSCHED9 pure: a makeup round is offered inside the makeup period (approval noted)");
+  const late9 = D.startBlock({ ev: { ...ev, date: addDays(today, -20) }, season: S9, tz: TZ, now, member: m });
+  ok(late9?.code === "after" && /makeup deadline/.test(late9.message), `LGSCHED9 pure: past the makeup deadline says so (${late9?.message})`);
+  const off9 = D.startBlock({ ev: { ...ev, date: addDays(today, -3) }, season: { ...S9, play: { ...POL, makeup: false } }, tz: TZ, now, member: m });
+  ok(off9?.code === "after" && /doesn't allow makeup/.test(off9.message), "LGSCHED9 pure: makeup off: the date has passed and makeup isn't allowed");
+  const adv = pw({ ...ev, date: addDays(today, 3) });
+  ok(adv.state === "open" && adv.timing === "advance" && adv.needsApproval === true, "LGSCHED9 pure: playing ahead is offered within the advance period");
+  const early = D.startBlock({ ev: { ...ev, date: addDays(today, 10) }, season: S9, tz: TZ, now, member: m });
+  ok(early?.code === "before" && pw({ ...ev, date: addDays(today, 10) }).opens === addDays(today, 3), `LGSCHED9 pure: too early: play opens when advance play does (${early?.message})`);
+  const exc = { from: addDays(today, -1), to: addDays(today, 1), by: "admin", at: 1, reason: "travel" };
+  const exEv = { ...ev, date: addDays(today, -5), exceptions: { m1: exc } };
+  ok(D.startBlock({ ev: exEv, season: { ...S9, play: { ...POL, makeup: false } }, tz: TZ, now, member: m }) === null && pw(exEv, { season: { ...S9, play: { ...POL, makeup: false } }, exception: exc }).needsApproval === false, "LGSCHED9 pure: a commissioner's exception for me opens my off-date round without approval");
+  ok(D.startBlock({ ev: { ...ev, status: "cancelled", cancelReason: "Rain" }, season: S9, tz: TZ, now, member: m })?.code === "cancelled", "LGSCHED9 pure: a cancelled event can't be started");
+  ok(D.eventFormatOf({ ...ev, gameId: "stableford" }, S9) === "stableford" && D.roundPlan({ ...ev, gameId: "stableford" }, S9, "L", [{ memberId: "m1", name: "A", hcpIndex: 1 }], cr.rows).formats.stableford === true, "LGSCHED9 pure: the event's own game sets the round's format");
+  ok(D.eventFormatOf({ ...ev, gameId: "stableford", rulesLock: { at: 1, by: "x", rules: { format: "gross" } } }, S9) === "gross", "LGSCHED9 pure: the locked rules win over a later edit");
+  const dmW = D.dashModel([{ ...win, id: "w" }, { ...ev, id: "n", date: addDays(today, 7) }], { boards: {}, standings: { flights: [], scoredEvents: [] } }, "m1", TZ, now, {}, { season: S9 });
+  ok(dmW.current?.id === "w" && dmW.window?.state === "open", "LGSCHED9 pure: the Overview's current event is the one whose window holds today");
+  ok(D.dashModel([{ ...ev, id: "c", status: "cancelled" }, { ...ev, id: "n", date: addDays(today, 7) }], { boards: {}, standings: { flights: [], scoredEvents: [] } }, "m1", TZ, now).current?.id === "n", "LGSCHED9 pure: a cancelled event is never the one to act on");
   ok(D.cardStatus(ev, "m1", null).state === "none" && D.cardStatus(ev, "m1", { roundCode: "R" }, { thru: 4, holes: 18 }).state === "playing"
     && D.cardStatus(ev, "m1", { roundCode: "R" }, { thru: 18, holes: 18 }).state === "ready" && D.cardStatus(ev, "m1", { roundCode: "R", outcome: "rejected" }).state === "rejected"
     && D.cardStatus({ ...ev, results: { m1: { complete: true, gross: 80, net: 70 } } }, "m1", { roundCode: "R" }).state === "submitted"
@@ -204,6 +229,49 @@ const fsock = await sock(forged.code, "p1", "f".repeat(32)); ok(!fsock.verified,
 const peek = await start(BEN, { eventId: E8.id }); ok(peek.ok && peek.roundCode !== g2.roundCode && peek.sk !== g2.sk, "isolation: another member gets their own round and keys, never mine");
 const lgHist = (await get(`/api/league/${L.code}/state`, L.A)).leagueHistory || [];
 ok(lgHist.some((a) => a.op === "start.round") && lgHist.some((a) => a.op === "start.release"), "audit: starts and releases are in the league's history (not the week revision)");
+
+// ---- 7. LGSCHED9 on the real backend: windows, makeup / advance, the event's own game, cancellation ----
+{
+  const c9 = await post("/api/league/create", { name: "Window League", tz: TZ });
+  const A9 = { "x-league-admin": c9.adminSecret, ...V2 };
+  const adm9 = (op, body = {}) => post(`/api/league/${c9.code}/admin`, { op, ...body }, A9);
+  const sv = await adm9("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true,
+    play: { makeup: true, advance: true, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true } } });
+  const s9 = sv.seasons[0].id;
+  const ev9 = async (name, e = {}) => (await adm9("event.save", { event: { seasonId: s9, date: today, holes: 18, name, course: WANAKI, ...e } })).events?.find((x) => x.name === name);
+  const W = await ev9("Window", { date: addDays(today, -2), playMode: "window", windowStart: addDays(today, -2), windowEnd: addDays(today, 2) });
+  const MK = await ev9("Makeup", { date: addDays(today, -3) }), AD = await ev9("Ahead", { date: addDays(today, 4) }), FAR = await ev9("Far", { date: addDays(today, 20) });
+  const GM = await ev9("Game"), CX = await ev9("Rained out", { date: addDays(today, 1) });
+  const st9 = async () => get(`/api/league/${c9.code}/state`, A9);
+  const revOf = async (id) => (await st9()).events.find((e) => e.id === id).rev;
+  const gr = await adm9("event.rules", { eventId: GM.id, gameId: "stableford", ifRev: await revOf(GM.id) });
+  const cx = await adm9("event.cancel", { eventId: CX.id, cancel: true, reason: "Course closed", ifRev: await revOf(CX.id) });
+  const j9 = async (name) => { const j = await post(`/api/league/${c9.code}/join`, { name, hcp: 8 }, {}); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2 } }; };
+  const P = await j9("Pat Lane"), Q = await j9("Quinn Hale");
+  const st9m = (M, body) => post(`/api/league/${c9.code}/start`, body, M.H);
+  const fmtOf = async (code) => { const r = await get(`/api/round/${code}`); return (r.state || r).formats || {}; };
+  const w1 = await st9m(P, { eventId: W.id });
+  ok(W && w1.ok && w1.started, `LGSCHED9: a window event starts on any day of its window (${w1.error || ""})`);
+  const m1 = await st9m(P, { eventId: MK.id });
+  ok(m1.ok && m1.started, `LGSCHED9: a makeup round starts within the makeup period (${m1.error || ""})`);
+  const a1 = await st9m(P, { eventId: AD.id });
+  ok(a1.ok && a1.started, `LGSCHED9: playing ahead starts within the advance period (${a1.error || ""})`);
+  const f1 = await st9m(P, { eventId: FAR.id });
+  ok(!f1.ok && f1.error === "before" && /Play opens/.test(f1.message), `LGSCHED9: too far ahead is refused with when it opens (${f1.message})`);
+  const g1 = await st9m(Q, { eventId: GM.id });
+  ok(gr.ok && g1.ok && (await fmtOf(g1.roundCode)).stableford === true, "LGSCHED9: the event's own game (Stableford) is the round's format");
+  const x1 = await st9m(Q, { eventId: CX.id });
+  ok(cx.ok && !x1.ok && x1.error === "cancelled", "LGSCHED9: a cancelled event can't be started");
+  // the makeup card files through the league's own rule: accepted as a makeup, waiting for approval
+  const ms = await sock(m1.roundCode, "p1", m1.sk);
+  for (let h = 1; h <= 18; h++) ms.send({ type: "score", playerId: "p1", hole: h, strokes: PARS[h - 1] });
+  await until(() => get(`/api/round/${m1.roundCode}`), (s) => cnt(s.state || s) >= 18);
+  const mf9 = await post(`/api/league/${c9.code}/submit`, { roundCode: m1.roundCode, eventId: MK.id, asPlayerId: "p1", playerKey: m1.sk, idem: "mk1" }, P.H);
+  const mkAfter = (await st9()).events.find((e) => e.id === MK.id);
+  ok(mf9.ok !== false && (mkAfter.pending?.[P.id] || mkAfter.results?.[P.id]), `LGSCHED9: the makeup card is accepted by the league's makeup rule (${JSON.stringify(mf9).slice(0, 140)})`);
+  ok(!!mkAfter.pending?.[P.id] && !mkAfter.results?.[P.id], "LGSCHED9: with approval on, the makeup card waits for the commissioner");
+  try { ms.ws.close(); } catch {}
+}
 
 for (const s of [amyS, cyWs, bad, bs, fsock]) { try { s.ws.close(); } catch {} }
 await mf.dispose();

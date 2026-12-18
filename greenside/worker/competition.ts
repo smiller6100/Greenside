@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { validateCard } from "../src/lib/courseQA";
+import { competitionParGate } from "../src/lib/scorecardTrust"; // PAR9
 
 // Shared competition primitives — the identity/authorization rules and the immutable course-snapshot
 // helpers that CupEvent already relied on, lifted out verbatim so they can be unit-tested directly
@@ -93,7 +94,14 @@ export function snapshotInputProblems(c: any): string[] {
   const holes = c.holes.map((h: any) => ({ num: Number(h.num), par: h.par, si: h.si }));
   const rep = validateCard({ holes, tees: [{ name: String(c.teeName || "Card"), rating: c.rating ?? null, slope: c.slope ?? null, holes: c.holes.map((h: any) => ({ num: Number(h.num), yards: h.yards })) }] });
   // Hole numbers of a carved-out back nine (10..18) are legitimate identities — only uniqueness matters there.
-  return rep.issues.filter((i) => i.severity === "error" && !(i.code === "hole-numbering" && c.layout === "back9")).map((i) => i.msg);
+  const out = rep.issues.filter((i) => i.severity === "error" && !(i.code === "hole-numbering" && c.layout === "back9")).map((i) => i.msg);
+  // PAR9-GATE-START (par9_routes_test strips this block to reproduce the pre-PAR9 production gate)
+  // PAR9 — par integrity on the chosen tee (judged only when it is a full-length tee, so family/forward tees that
+  // legitimately play a par 5 at 180 yds are never refused): "par 5 at 170 yds" can no longer become a snapshot.
+  const g = competitionParGate(c.holes.map((h: any) => ({ num: Number(h.num), par: h.par, si: h.si, yards: h.yards })));
+  if (!g.parOk) out.push(`Par is in doubt on hole${g.suspectHoles.length > 1 ? "s" : ""} ${g.suspectHoles.join(", ")}: ${g.reasons[0] || "par conflicts with the card yardage"}`);
+  // PAR9-GATE-END
+  return out;
 }
 
 // Build (or reuse) an immutable snapshot for a course. Never deduped by name or coordinates alone —
