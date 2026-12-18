@@ -124,8 +124,11 @@ export class GolfRound implements DurableObject {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
-        const { adminToken, ...rest } = cfg;
+        const { adminToken, seatKeys, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
+        // LGDASH9 — a league start pre-mints each golfer's per-player key (the League DO hands each one only to that
+        // golfer). Only the Worker's league start sends these (the public /api/round strips them); never in `state`.
+        if (seatKeys && typeof seatKeys === "object") for (const [pid, sk] of Object.entries(seatKeys)) if (/^p\d{1,2}$/.test(pid) && typeof sk === "string" && sk.length >= 16 && Array.isArray(rest.players) && rest.players.some((p: any) => p?.id === pid)) await this.ctx.storage.put("sk:" + pid, sk);
         // Every round carries at least one scoring format so the leaderboard has a key and the scorecard
         // never renders without one (org outings are created without formats; default them to net + gross).
         const formats = rest.formats && typeof rest.formats === "object" && Object.values(rest.formats).some(Boolean) ? rest.formats : { net: true, gross: true };

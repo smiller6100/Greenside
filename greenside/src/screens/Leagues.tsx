@@ -20,6 +20,9 @@ import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 import CommishPanel from "../components/CommishPanel"; // [COMMISH]
 import { leagueCommish, leagueCommishUrl } from "../lib/commish"; // [COMMISH]
+import LeagueOverview from "../components/league/dash/LeagueOverview"; // LGDASH9
+import WeekCard from "../components/league/dash/WeekCard"; // LGDASH9
+import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
@@ -218,12 +221,12 @@ function ClaimView({ code, claim, hcp, onDone, onCancel }: { code: string; claim
   );
 }
 
-type Tab = "standings" | "schedule" | "roster";
+type Tab = "overview" | "standings" | "schedule" | "roster"; // LGDASH9: + overview (the landing view)
 
 function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; onLeave: () => void }) {
   const [data, setData] = useState<any>(null);
   const [loadErr, setLoadErr] = useState<string>(""); // FACSEC8: + "staff:<reason>"
-  const [tab, setTab] = useState<Tab>("standings");
+  const [tab, setTab] = useState<Tab>("overview"); // LGDASH9
   const [seasonId, setSeasonId] = useState<string>("");
   const [eventId, setEventId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season; template?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" } | { kind: "pairings"; ev: LeagueEvent } | { kind: "file"; ev: LeagueEvent }>(null);
@@ -300,7 +303,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <div className="gs"><div className="frame home lgx">{head}
         <div className="panel">
           {loadErr === "" && <GsLoading label="Opening league" home onRetry={() => load()} />}{/* LOAD9 */}
-          {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
+          {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p>
+            {cachedSeats(me).slice(0, 1).map((c) => <button key={c.roundCode} className="lg9-cta" onClick={() => openRound(c.roundCode)} data-testid="lg9-offline-resume">Resume My Round</button>)/* LGDASH9: the round works offline */}
+            <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
           {loadErr.startsWith("staff:") && ( /* FACSEC8 — a club league's staff access needs re-checking: say so, offer the way back */
             <div className="lgx-card" role="alert">
               <p className="lgx-empty">{staffMsg || "Reopen this league from Course Management."}</p>
@@ -384,6 +389,10 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   // [CLEAN8] "Remove from my leagues" moved here, into the league's membership settings, from under every tab.
   const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
   const membershipCol = <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
+  // LGDASH9 — the landing view: this week + the one next action, my season, nearby standings, results, what's next.
+  const overviewCol = season && comp ? <LeagueOverview l={me} data={data} season={season} comp={comp} events={events} wide={wide}
+    onOpenWeek={(id) => setEventId(id)} onTab={(t) => setTab(t === "schedule" && wide ? "standings" : t)} onReload={() => load()} onJoin={relink}
+    admin={admin ? { addEvent: () => setSheet({ kind: "event" }), editEvent: (e) => setSheet({ kind: "event", ev: e }), season: () => setSheet({ kind: "season", season }), invite: () => setSheet({ kind: "share" }), file: (e) => setSheet({ kind: "file", ev: e }) } : null} /> : null;
   const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
     onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}{membershipCol}</>;
 
@@ -392,6 +401,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <div className="panel lgx-panel">
         {ev && season ? (
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
+            head={<WeekCard compact l={me} ev={ev} season={season} data={data} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
             onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = (prompt(`Delete the ${fmtDay(ev.date)} event and its ${cards} card${cards === 1 ? "" : "s"}? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; } else if (!confirm(`Delete the ${fmtDay(ev.date)} event?`)) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else alert(e); }}
             onRemoveResult={async (mid) => { const reason = (prompt(`Remove ${nameOf(mid)}'s result for this week? Give the reason (kept in the week's history).`) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
@@ -416,14 +426,14 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               </div>
             )}
             <div className="seg lgx-tabs" role="tablist">
-              {(wide ? [["standings", "Season"], ["roster", "Roster"]] : [["standings", "Standings"], ["schedule", "Schedule"], ["roster", "Roster"]]).map(([k, lab]) => (
+              {(wide ? [["overview", "Overview"], ["standings", "Season"], ["roster", "Roster"]] : [["overview", "Overview"], ["standings", "Standings"], ["schedule", "Schedule"], ["roster", "Roster"]]).map(([k, lab]) => ( /* LGDASH9: + Overview */
                 <button key={k} role="tab" aria-selected={tab === k || (wide && k === "standings" && tab === "schedule")} className={`seg-btn${tab === k || (wide && k === "standings" && tab === "schedule") ? " on" : ""}`} onClick={() => setTab(k as Tab)}>{lab}</button>
               ))}
             </div>
-            {tab === "roster" ? rosterCol : !season ? noSeason : wide ? (
+            {tab === "roster" ? rosterCol : !season ? noSeason : tab === "overview" ? overviewCol : wide ? (
               <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
             ) : tab === "schedule" ? scheduleCol : standingsCol}
-            {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
+            {admin && seasons.length > 0 && tab !== "roster" && tab !== "overview" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
           </>
         )}
       </div>
@@ -559,12 +569,13 @@ const AUDIT_LABEL: Record<string, string> = {
   "event.create": "Week created", "event.save": "Week edited", "result.record": "Card recorded", "result.correct": "Card corrected", "result.propose": "Card awaiting confirmation",
   "result.confirm": "Card confirmed", "result.reject": "Card rejected", "result.remove": "Card removed", "result.replace": "Card replaced", "result.replace.apply": "Replacement recorded",
   "eligibility.override": "Filed despite eligibility", "readiness.override": "Filed a card that wasn't ready", "readiness.unverified": "Filed while a phone hadn't checked in", "sub.set": "Substitute set", "sub.clear": "Substitute removed", "event.relock": "Re-locked from roster",
-  "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set",
+  "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set", "start.round": "Round started", "start.release": "Round released", // LGDASH9
   // LGSCHED9
   "event.cancel": "Cancelled", "event.restore": "Restored", "event.rules": "Event rules set", "rules.lock": "Rules locked", "rules.correct": "Rules corrected", "play.exception": "Other dates allowed", "play.exception.clear": "Other dates removed",
 };
 
-function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
+function EventPanel({ head, ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
+  head?: React.ReactNode; // LGDASH9 — the golfer's action for this week (Start / Resume My Round, card status)
   ev: LeagueEvent; season: Season; comp: any; admin: boolean; meId: string | null; nameOf: (id: string) => string;
   onEdit: () => void; onSubs: () => void; onPairings: () => void; onFile: () => void; onDelete: () => void; onRemoveResult: (memberId: string) => void;
   onRelock: () => void; onFinalize: (finalize: boolean) => void; onPending: (memberId: string, accept: boolean) => void; onMine: (accept: boolean) => void; onAutoPair: () => void;
@@ -588,6 +599,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
         <EventPlayLine ev={ev} season={season} />{/* LGSCHED9 */}
         {(ev as any).withheld > 0 && <p className="lgs-playline">{(ev as any).withheld} card{(ev as any).withheld === 1 ? "" : "s"} played ahead. Results show when the event opens.{(ev as any).mineWithheld ? ` Yours is filed${(ev as any).mineWithheld.pending ? " and waiting for the commissioner" : ""}.` : ""}</p>}
         {ev.subs.length > 0 && <div className="lgx-subs">{ev.subs.map((s) => <span key={s.memberId} className="lgx-subchip">{s.name} subs for {nameOf(s.memberId)}</span>)}</div>}
+        {head}
         {ev.lock && (
           <div className="lgx-lock" data-final={ev.finalizedAt ? "1" : "0"}><Lock size={13} /> {ev.finalizedAt ? "Final" : "Locked"} — handicaps and flights as of {new Date(ev.lock.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
         )}
@@ -662,7 +674,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
         </div>
       )}
       {boards.length === 0 ? (
-        <p className="lgx-empty">No results yet. After the round, open it in GS2 and tap <b>Submit to league</b> on its leaderboard — your card is filed here, and your playing partners confirm theirs.</p>
+        <p className="lgx-empty">No cards in yet.</p>
       ) : boards.map((b: any) => (
         <div className="lgx-board" key={b.flight || "all"} data-flight={b.flight}>
           <div className="lgx-flight">{b.flight ? `${flightName(b.flight)} — weekly leaderboard` : "Weekly leaderboard"}</div>

@@ -11,6 +11,7 @@ import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./com
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
 import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, type StaffActor } from "./facsec8"; // FACSEC8
+import { leagueStartDO, leagueStartView } from "./leagueStart"; // LGDASH9 — Start My Round (league week <-> round)
 import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
 import { eventsOnDate } from "../src/lib/leagueSchedule.ts"; // LGSCHED9
 import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
@@ -196,6 +197,7 @@ export class League implements DurableObject {
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
       ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
+      ...(await leagueStartView(this, member, admin, events, acct)), // LGDASH9 — my started rounds (no keys), who has started
     };
   }
 
@@ -337,6 +339,7 @@ export class League implements DurableObject {
     // FACSEC8 — a refused staff credential gets a clear answer (never silent success, never a member fallback).
     if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr === "staff-account" ? "staff-reauth" : staffErr, ...(staffErr === "staff-account" ? { why: "staff-account" } : {}), message: staffMsg(staffErr) }, staffStatus(staffErr)); // CTX9: wire code stays one an older SPA knows
     const ADM = staff ? `staff:${staff.ref}` : "admin"; // FACSEC8 actor-specific audit (which staff account did it)
+    if (path.endsWith("/start") && request.method === "POST") return leagueStartDO(this, request, meta, { admin, member }); // LGDASH9
     if (staff && request.method === "POST" && path.endsWith("/admin")) { const pb = await request.clone().json<any>().catch(() => ({})); await staffAudit(this.ctx.storage, { op: "league." + String(pb.op || "admin").slice(0, 40), ref: staff.ref, role: staff.role }); }
 
     // Associate the caller's verified GS2 account with their own (already owned) position.

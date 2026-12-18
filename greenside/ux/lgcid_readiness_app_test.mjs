@@ -93,6 +93,7 @@ try {
   const openSheet = async (p) => {
     await p.goto(`${base}/#/leagues/${L.code}`, { waitUntil: "load" }); await p.waitForSelector(".lgx-season-nm", { timeout: 15000 });
     const tab = p.getByRole("tab", { name: "Schedule" }); if (await tab.count()) await tab.click();
+    else { const season = p.getByRole("tab", { name: "Season" }); if (await season.count()) await season.click(); } // LGDASH9 — wide screens open on Overview; the schedule is on Season
     await p.locator(".lgx-ev", { hasText: "Week 1" }).first().click(); await p.getByRole("button", { name: "File a round" }).waitFor({ timeout: 10000 });
     await p.getByRole("button", { name: "File a round" }).click(); await p.waitForSelector(".lgx-sheet");
     return p.locator(".lgx-sheet");
