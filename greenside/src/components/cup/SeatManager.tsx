@@ -7,6 +7,7 @@
 //   • Account seat → "Sign out device" (confirm). The golfer signs in on the new phone; no link needed.
 // The commissioner never sees a scoring credential. The Durable Object enforces all of it (seatRotate/seatList).
 import { useEffect, useRef, useState } from "react";
+import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { X, Smartphone, Link2, MessageSquare, Mail, Copy, Check, Share2, QrCode, ShieldCheck, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -35,6 +36,8 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
     } else setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".csm-x")?.focus(), 60);
   }, [open, focusId]);
   useEffect(() => { if (rotated) setPending(null); }, [rotated]);
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
+  useOverlay({ open, onClose: () => { clearRotated(); onClose(); }, panel: sheetRef, trapFocus: false });
   if (!open) return null;
   const final = !!state.finalizedAt;
 
@@ -90,7 +93,7 @@ export default function SeatManager({ open, onClose, state, code, conn, send, se
       <div className="sheet ag-sheet ci-sheet csm-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Seats and devices" onClick={(e) => e.stopPropagation()}>
         <div className="ag-head">
           <h3>Seats &amp; devices</h3>
-          <button className="ag-x csm-x" onClick={close} aria-label="close"><X size={20} /></button>
+          <button className="ag-x csm-x" onClick={close} aria-label="Close"><X size={20} /></button>
         </div>
         {result || (
           <>

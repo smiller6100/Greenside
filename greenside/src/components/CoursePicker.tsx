@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, MapPin, Star, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
@@ -509,23 +510,13 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   const nineTees = detail?.nines && ninePick.length ? composeNineTees(detail.nines, ninePick).tees : null;
   const teeList: { name: string; rating: number | null; slope: number | null }[] = nineTees ? nineTees.map((t) => ({ name: t.name, rating: null, slope: null })) : (detail?.tees || []);
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); if (detail) setDetail(null); else sheet!.onClose(); return; }
-    if (e.key !== "Tab" || !sheetRef.current) return;
-    const f = Array.from(sheetRef.current.querySelectorAll<HTMLElement>('button,input,[tabindex]:not([tabindex="-1"])')).filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
-    if (!f.length) return;
-    const first = f[0], last = f[f.length - 1], a = document.activeElement;
-    if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
-  };
 
   return (
-    <div className="modal" onClick={sheet!.onClose} onKeyDown={onKeyDown}>
-      <div className="sheet cp-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Select course" onClick={(e) => e.stopPropagation()}>
-        <div className="ag-head">
-          <h3>{detail ? (sheet!.title ? "Confirm course & tees" : "Confirm course") : (sheet!.title || "Select course")}</h3>
-          <button className="ag-x" onClick={sheet!.onClose} aria-label="close"><X size={20} /></button>
-        </div>
+    /* MODAL9 — shared Sheet: X / backdrop close the picker without choosing; Escape / Back step from the course
+       detail to the list first (nothing is picked until "Use this course"). */
+    <Sheet title={detail ? (sheet!.title ? "Confirm course & tees" : "Confirm course") : (sheet!.title || "Select course")}
+      className="sheet cp-sheet" bodyClassName="m9-flex m9-agbody" headClassName="ag-head" closeClassName="ag-x"
+      onClose={(r) => { if (detail && (r === "escape" || r === "back")) { setDetail(null); return false; } sheet!.onClose(); }}>
 
         {!detail ? (
           <>
@@ -633,8 +624,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }
 

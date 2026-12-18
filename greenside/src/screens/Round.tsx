@@ -33,6 +33,8 @@ import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
 import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
 import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { markLeagueFiled } from "../lib/homeResume"; // ROUND8 (#27)
 import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 — the one return path to the event
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
@@ -212,8 +214,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setEdStakes(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])));
     const t = (state.teams as string[]) || [];
     setEdTeams(t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)));
+    edBase.current = JSON.stringify([{ ...(state.formats as any) }, { ...((state.games as any) || {}) }, state.handicapMode || "perHole", Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])), t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id))]); // MODAL9
     setEditing(true);
   };
+  const edBase = useRef(""); // MODAL9 — honest unsaved-changes check for the Edit round sheet
   const toggleEdTeam = (id: string) => setEdTeams((cur) => {
     if (cur.includes(id)) return cur.filter((x) => x !== id);
     if (cur.length >= 2) return [cur[1], id]; // keep last picked + new, drop oldest
@@ -245,6 +249,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
       if (!state.outing) setInviteOpen(true);
     }
   }, [state]);
+  // MODAL9 — explicit exits shared by the invite sheet and the leave sheet (never triggered by a plain close).
+  const [inviteCancel, setInviteCancel] = useState(false);
+  const leaveKeep = () => { location.replace(location.pathname + location.search); };
+  const endRoundAndExit = () => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); };
   // self-join (outings)
   const [joinName, setJoinName] = useState("");
   const [joinHcp, setJoinHcp] = useState("12");
@@ -356,6 +364,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   // that opened it; the gear button when the menu item is gone.
   useFocusReturn(chatOpen, () => document.querySelector(".chatbtn"));
   useFocusReturn(contestOpen, () => document.querySelector(".hx .glmap-gearbtn"));
+  // MODAL9 — the floating contest card is non-modal (the hole stays usable) but follows the same close contract:
+  // 44px X, Escape and Back close it, nothing is posted on close.
+  const contestRef = useRef<HTMLDivElement>(null);
+  useOverlay({ open: contestOpen, onClose: () => setContestOpen(false), panel: contestRef, lockScroll: false, trapFocus: false });
   const myName = () => { const p = state?.players.find((x) => x.id === me); return p ? p.name : "Guest"; };
   const sendChatMsg = () => {
     const t = chatText.trim();
@@ -616,9 +628,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const cur = (state as any).contests?.[kind]?.[hole.num] || null;
     const leaderName = cur ? (state.players.find((p) => p.id === cur.id)?.name || "—") : null;
     return (
-      <div className="contest contest-sheet" role="dialog" aria-label={`${label} — hole ${hole.num}`}>
+      <div className="contest contest-sheet" ref={contestRef} role="dialog" aria-label={`${label} — hole ${hole.num}`}>
         <div className="contest-h"><Target size={14} /> {label} <span className="contest-hole">Hole {hole.num} · Par {hole.par}</span>
-          <button className="contest-x" onClick={() => setContestOpen(false)} aria-label="close"><X size={18} /></button></div>
+          <button className="contest-x" onClick={() => setContestOpen(false)} aria-label="Close"><X size={18} /></button></div>
         {cur ? <div className="contest-lead"><b>{leaderName}{cur.id === me ? " (you)" : ""}</b><span>{cur.dist} {unit}</span></div> : <div className="contest-lead none">No entry yet — post the first</div>}
         <div className="contest-entry">
           <input className="contest-in" inputMode="numeric" placeholder={`Your ${unit}`} value={contestVal} onChange={(e) => setContestVal(e.target.value.replace(/[^0-9]/g, ""))} />
@@ -1062,12 +1074,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           };
           const netSorted = Object.entries(settle.net).sort((a, b) => b[1] - a[1]);
           return (
-            <div className="chatwrap" onClick={() => setSettleOpen(false)}>
-              <div className="settlecard" onClick={(e) => e.stopPropagation()}>
-                <div className="chathead">
-                  <div><h3>Settle up</h3><span className="chatsub">{Object.keys(settle.byGame).length} game{Object.keys(settle.byGame).length === 1 ? "" : "s"} · live as scores come in</span></div>
-                  <button className="xbtn" onClick={() => setSettleOpen(false)}>✕</button>
-                </div>
+            <Sheet title="Settle up" subtitle={`${Object.keys(settle.byGame).length} game${Object.keys(settle.byGame).length === 1 ? "" : "s"} · live as scores come in`} backdropClassName="chatwrap" className="settlecard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setSettleOpen(false)}>
                 <div className="settlebody">
                   <div className="set-h">Who pays whom <span>{settle.tx.length} payment{settle.tx.length === 1 ? "" : "s"}</span></div>
                   {settle.tx.length === 0 ? <div className="set-allsquare">All square — nobody owes anything yet.</div> : settle.tx.map((t, i) => {
@@ -1105,18 +1112,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                   ))}
                   <div className="set-note">Venmo opens prefilled with the amount — pick the person there — or use Mark paid for cash. Updates live; settle once the round's done.</div>
                 </div>
-              </div>
-            </div>
+            </Sheet>
           );
         })()}
 
         {chatOpen && (
-          <div className="chatwrap" onClick={() => setChatOpen(false)}>
-            <div className="chatcard" onClick={(e) => e.stopPropagation()}>
-              <div className="chathead">
-                <div><h3>Group chat</h3><span className="chatsub">Everyone in {code} · keep it quick</span></div>
-                <button className="xbtn" onClick={() => setChatOpen(false)}>✕</button>
-              </div>
+          <Sheet title="Group chat" subtitle={`Everyone in ${code} · keep it quick`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* an unsent message stays as a draft */}
               <div className="chatlog">
                 {chatMsgs.length === 0 && <div className="chatempty">No messages yet. Say hi to the group, share where you are, or wave the foursome behind through.</div>}
                 {chatMsgs.map((m: any) => {
@@ -1137,14 +1138,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <button onClick={sendChatMsg} disabled={!me || !chatText.trim()} aria-label="Send"><Send size={18} /></button>
               </div>
               {!me && <div className="chatclaim">Pick your name on the scorecard to join the chat.</div>}
-            </div>
-          </div>
+          </Sheet>
         )}
 
         {editing && (
-          <div className="editwrap" onClick={() => setEditing(false)}>
-            <div className="editcard" onClick={(e) => e.stopPropagation()}>
-              <div className="edithead"><h3>Edit round</h3><button className="xbtn" onClick={() => setEditing(false)}>✕</button></div>
+          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams]) !== edBase.current} dirtyMessage="Discard your changes to this round?">
               <p className="hint left">Changes apply to everyone in this round, live. The course can't be changed here.</p>
 
               <label className="edlabel">Scoring</label>
@@ -1225,8 +1223,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <button className="ghostbtn" onClick={() => setEditing(false)}>Cancel</button>
                 <button className="primary" onClick={saveEdit} disabled={!Object.values(edFormats).some(Boolean)}>Save changes</button>
               </div>
-            </div>
-          </div>
+          </Sheet>
         )}
 
         {tab === "board" ? (
@@ -1628,10 +1625,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           }} />
         )}
         {!claimed && !(state as any).tournament && (
-          <div className="modal"><div className="sheet">
+          /* MODAL9 — a required step: closing never joins or claims a seat ("Just watching" stays an explicit
+             choice). X / Escape / Back leave to Home with nothing changed; a typed name asks before it is discarded. */
+          <Sheet title={state.outing ? (joinGroup ? `Join Group ${joinGroup}` : "Join the outing") : "Join this round"} onClose={() => { location.hash = "#/"; }} backdropClose={false} dirty={!!joinName.trim()} dirtyMessage="Leave without joining? Your name isn't saved yet." testId="join-sheet">
             {state.outing ? (
               <>
-                <h3>{joinGroup ? `Join Group ${joinGroup}` : "Join the outing"}</h3>
                 <p>{joinGroup ? "Add yourself to this foursome." : "Pick your foursome and add yourself."}</p>
                 {!joinGroup && (
                   <label className="joinrow">Foursome
@@ -1649,7 +1647,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </>
             ) : (
               <>
-                <h3>Join this round</h3><p>Pick your name, or add yourself.</p>
+                <p>Pick your name, or add yourself.</p>
                 {state.players.length > 0 && (
                   <div className="claimlist">{state.players.map((p) => (<button key={p.id} onClick={() => claim(p.id)}>{p.name}<span>Hcp {p.hcp}</span></button>))}</div>
                 )}
@@ -1663,13 +1661,12 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <button className="ghostbtn" onClick={() => claim(null)}>Just watching</button>
               </>
             )}
-          </div></div>
+          </Sheet>
         )}
 
         <input ref={spFileIn} type="file" accept="image/*" onChange={onSpFile} style={{ display: "none" }} />
         {sponsorsOpen && (
-          <div className="modal" onClick={() => setSponsorsOpen(false)}><div className="sheet sponsor-sheet" onClick={(e) => e.stopPropagation()}>
-            <h3>Sponsors</h3>
+          <Sheet title="Sponsors" className="sheet sponsor-sheet" onClose={() => setSponsorsOpen(false)}>
             <div className="spm-sec">
               <label className="spm-lbl">Leaderboard banner</label>
               <input className="admin-pw" style={{ margin: "0 0 8px" }} placeholder="Sponsor name" value={sponsors.banner?.name || ""} onChange={(e) => saveSponsors({ ...sponsors, banner: { ...(sponsors.banner || {}), name: e.target.value } })} />
@@ -1696,12 +1693,11 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               )}
             </div>
             <button className="ghostbtn" onClick={() => setSponsorsOpen(false)}>Done</button>
-          </div></div>
+          </Sheet>
         )}
 
         {leagueSheet && (
-          <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <h3>Submit to a league</h3>
+          <Sheet title="Submit to a league" onClose={() => { setLeagueSheet(false); setLeagueMsg(""); }}>
             <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
             {getLeagues().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
@@ -1710,28 +1706,44 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {leagueMsg && <p className="hint" style={{ textAlign: "center" }}>{leagueMsg}</p>}
             {leagueAck && <button className="lgr-ack" onClick={() => submitLeague(leagueAck, true)}>File anyway: a phone hasn't checked in (noted in the week's history)</button>}
             <button className="ghostbtn" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}>Cancel</button>
-          </div></div>
+          </Sheet>
         )}
 
         {inviteOpen && !state.outing && (
-          <div className="modal"><div className="sheet">
-            <h3>Invite your group</h3>
-            <p>Partners scan this (or use the code) to join and score on the same card — no sign-in needed.</p>
-            <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
-              <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
-            </div>
-            <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
-            <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share join link</button>
-            <button className="primary" onClick={() => setInviteOpen(false)} style={{ marginTop: 10 }}>Start scoring</button>
-          </div></div>
+          /* MODAL9 (owner A5) — "Invite your group" had no way out but "Start scoring"; the owner had to force-close
+             the app. Now: the shared Sheet's X / Escape / Back close it and show the round (nothing is scored or
+             started by closing), plus explicit "Back to Home" (round kept, resumable) and "Cancel round" exits. */
+          <Sheet title="Invite your group" className="sheet m9-invite" onClose={() => setInviteOpen(false)} testId="invite-sheet">
+            {inviteCancel ? (
+              <>
+                <p className="m9-msg">Cancel this round? {Object.values((state as any).scores || {}).some((m: any) => m && Object.keys(m).length > 0) ? "Scores already entered stay in your history as an ended round." : "Nobody has scored yet."} Partners who joined will see it ended.</p>
+                <button className="dangerbtn" onClick={endRoundAndExit}>Cancel round</button>
+                <button className="ghostbtn" onClick={() => setInviteCancel(false)}>Keep the round</button>
+              </>
+            ) : (
+              <>
+                <p>Partners scan this (or use the code) to join and score on the same card — no sign-in needed.</p>
+                <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
+                  <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={150} level="M" title="Scan to join this round" />
+                </div>
+                <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
+                <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share join link</button>
+                <button className="primary" onClick={() => setInviteOpen(false)} style={{ marginTop: 10 }}>Start scoring</button>
+                <div className="m9-invite-row">
+                  <button className="ghostbtn m9-invite-home" onClick={leaveKeep}>Back to Home</button>
+                  <button className="ghostbtn m9-invite-cancel" onClick={() => setInviteCancel(true)}>Cancel round</button>
+                </div>
+                <p className="m9-invite-note">The round is saved — resume it any time from Home.</p>
+              </>
+            )}
+          </Sheet>
         )}
         {leaving && (
-          <div className="modal"><div className="sheet">
-            <h3>{roundTitle}</h3>
+          <Sheet title={roundTitle} onClose={() => setLeaving(false)} testId="leave-sheet">{/* MODAL9 — X / Escape / Back = Stay */}
             {/* ROUND8 (PREMIUM §2.6) — the leave choices come first, so they are never scrolled below the share / outing tools. */}
             <p>Leave keeps the round so you can resume it from Home. End it when you’re done for the day.</p>
-            <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
-            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
+            <button className="primary" onClick={leaveKeep}>Leave — keep it</button>
+            <button className="dangerbtn" onClick={endRoundAndExit}>End round</button>
             <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
             <div className="r8-leave-sep" aria-hidden="true" />
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
@@ -1792,7 +1804,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 )}
               </div>
             )}
-          </div></div>
+          </Sheet>
         )}
       </div>
     </div>

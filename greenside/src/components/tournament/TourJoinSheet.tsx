@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { Eye, Flag, Trophy } from "lucide-react";
 import { playTournament, errText } from "../../lib/tournamentApi";
+import { Sheet } from "../ui/Sheet"; // MODAL9
 
 export default function TourJoinSheet({ code, state, onWatch, onEntered }: {
   code: string;
@@ -28,9 +29,11 @@ export default function TourJoinSheet({ code, state, onWatch, onEntered }: {
     onEntered();
   };
   return (
-    <div className="modal"><div className="sheet tjs" role="dialog" aria-modal="true" aria-labelledby="tjs-h">
-      <div className="tjs-badge"><Trophy size={14} aria-hidden="true" /> Tournament</div>
-      <h3 id="tjs-h">{name}</h3>
+    /* MODAL9 — the X / Escape / Back exit to the event page (or Home) without entering or watching anything:
+       "playing or watching" is a choice, never a side effect of closing. */
+    <Sheet title={name} className="sheet tjs" backdropClose={false}
+      subtitle={<span className="tjs-badge"><Trophy size={14} aria-hidden="true" /> Tournament</span>}
+      onClose={() => { location.hash = state?.tourParent ? `#/t/${parent}` : "#/"; }}>
       <p>The field is set by the committee. Open your own card if you're playing, or follow the event.</p>
       {err && (
         <div className="tjs-err" role="alert">
@@ -40,6 +43,6 @@ export default function TourJoinSheet({ code, state, onWatch, onEntered }: {
       )}
       <button type="button" className="primary tjs-play" disabled={busy} onClick={play}><Flag size={18} aria-hidden="true" /> {busy ? "Opening your card…" : "I'm playing in this event"}</button>
       <button type="button" className="tjs-watch" onClick={onWatch}><Eye size={18} aria-hidden="true" /> Watch</button>
-    </div></div>
+    </Sheet>
   );
 }

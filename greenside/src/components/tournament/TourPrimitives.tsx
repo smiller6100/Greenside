@@ -1,11 +1,12 @@
 // Tournament UI primitives (small, local). Candidates to unify with the shared competition primitives
 // (src/components/competition/: CompetitionHeader, LiveStatus, TeamBadge, MatchCard) once those land — see
 // docs/review/tournament/NOTES.md "Unification".
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { X, Radio, PauseCircle, CheckCircle2, CircleSlash, FileEdit, CalendarClock, ClipboardList } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Radio, PauseCircle, CheckCircle2, CircleSlash, FileEdit, CalendarClock, ClipboardList } from "lucide-react";
 import { STATUS_LABEL, type TourStatus } from "../../lib/tournament";
 import { LiveDot } from "./LiveDot"; import type { LiveStatus } from "../../lib/useSpectLive"; // SPECT
 import { tourSpectStatus } from "../../lib/spectStatus"; // [DESK8] #23
+import { Sheet } from "../ui/Sheet"; // MODAL9
 
 const STATUS_ICON: Record<TourStatus, ReactNode> = {
   draft: <FileEdit size={13} />, published: <CalendarClock size={13} />, registration: <ClipboardList size={13} />,
@@ -35,25 +36,13 @@ export function Seg<T extends string>({ label, value, options, onChange, small }
   );
 }
 
-// Bottom sheet / dialog with focus handling + Escape.
+// Bottom sheet / dialog — MODAL9: now the shared <Sheet> (visible 44px X, Escape, Back, focus restore), keeping
+// the tournament sheet look (tn-modal / tn-sheet).
 export function TnSheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>("input, textarea, select, button:not(.tn-x)");
-    first?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); prev?.focus?.(); };
-  }, [onClose]);
   return (
-    <div className="tn-modal" onClick={onClose}>
-      <div className={"tn-sheet" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-labelledby={id} ref={ref} onClick={(e) => e.stopPropagation()}>
-        <div className="tn-sheet-head"><h3 id={id}>{title}</h3><button className="tn-x" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
-      </div>
-    </div>
+    <Sheet title={title} onClose={() => onClose()} backdropClassName="tn-modal" className={"tn-sheet" + (wide ? " wide" : "")} focusFirst>
+      {children}
+    </Sheet>
   );
 }
 

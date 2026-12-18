@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { getAccount, syncDown } from "../lib/account";
@@ -55,16 +56,9 @@ function seasonSummary(s: Season): string {
   return parts.join(" · ");
 }
 
+// MODAL9 — league sheets are the shared <Sheet> (visible 44px X, Escape, Back, focus restore).
 function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
-  return (
-    <div className="modal" onClick={onClose}>
-      <div className={`sheet lgx-sheet${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>{title}</h3><button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-        {children}
-      </div>
-    </div>
-  );
+  return <M9Sheet title={title} onClose={() => onClose()} className={`sheet lgx-sheet${wide ? " wide" : ""}`}>{children}</M9Sheet>;
 }
 
 // [COMMISH] commissioner link landing: #/leagues/commish/CODE/TOKEN — a signed-in account accepts and the league is

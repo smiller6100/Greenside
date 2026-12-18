@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Users, UserPlus, Shuffle, Printer, AlertTriangle, Flag, Check, Pencil, Ticket, UserCheck, ChevronDown, ChevronRight, X, Search, Ban, RefreshCw, MapPin, Phone, Mail, SlidersHorizontal, Target, QrCode } from "lucide-react";
 import { authHeaders, getAccount } from "../lib/account";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 
 // Stage A.3 — CONSOLIDATED golfer management. One authoritative roster for an outing: registered golfers,
 // auto-formed playing groups (membership), an unassigned pool, check-in, handicaps and scoring-pass status.
@@ -441,19 +442,22 @@ function ClaimCards({ data, groupNames, orgId, code, onClose }: { data: { cards:
     const t = setInterval(check, 8000);
     return () => { alive = false; clearInterval(t); };
   }, [orgId, code, onClose]);
+  // MODAL9 — full-screen print view on the shared contract: 44px X, Escape, Back, focus return.
+  const printRef = useRef<HTMLDivElement>(null);
+  useOverlay({ open: true, onClose: () => onClose(), panel: printRef });
   const base = `${location.origin}${location.pathname}`;
   const url = (c: any) => data.pub ? `${base}#/claim/${orgId}/${data.pub}/${c.golferId}~${c.secret}` : "";
   const byGroup: Record<string, any[]> = {};
   for (const c of data.cards) { const g = c.group || "—"; (byGroup[g] = byGroup[g] || []).push(c); }
   const groups = Object.keys(byGroup).sort((a, b) => (parseInt(a) || 999) - (parseInt(b) || 999));
   return (
-    <div className="sa-print-overlay" role="dialog" aria-modal="true">
+    <div className="sa-print-overlay" role="dialog" aria-modal="true" aria-label="Scoring passes" ref={printRef}>
       <div className="sa-print-bar">
         <div><strong>{data.outingName || "Scoring passes"}</strong> · {data.cards.length} pass{data.cards.length === 1 ? "" : "es"}</div>
         <div className="sa-print-btns">
           {!data.pub && <span className="sa-print-warn"><AlertTriangle size={14} /> Open registration first to generate pass links.</span>}
           <button className="rm-primary" disabled={!data.pub} onClick={() => window.print()}><Printer size={15} /> Print</button>
-          <button className="rm-ghost sm" onClick={onClose}>Close</button>
+          <button className="m9-x sa-print-x" onClick={onClose} aria-label="Close"><X size={22} aria-hidden="true" /></button>
         </div>
       </div>
       <div className="sa-print-sheet">

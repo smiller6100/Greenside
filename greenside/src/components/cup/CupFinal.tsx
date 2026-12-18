@@ -6,6 +6,7 @@
 //     their words, holes played (an early finish says so), their own-ball stats, and the next step.
 // Pure presentation over lib/cupState + lib/matchStatus + lib/golfStats; no writes.
 import { useEffect, useRef, useState } from "react";
+import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { Trophy, Medal, ChevronRight, History as HistoryIcon, X, ClipboardList } from "lucide-react";
 import { sessionSummaries, rosterIndex, namesOf, courseForSession, isTeamBall, type CupStanding } from "../../lib/cupState";
 import { matchStatus, fromSide, formatInfo, formatPoints as fp } from "../../lib/matchStatus";
@@ -87,6 +88,8 @@ export function MatchComplete({ code, state, mt, result, meId, hold, onScorecard
     refreshCupRecords().then(() => setInHist(cupHistoryEnabled())).catch(() => {});
     setOpen(true); setTimeout(() => ref.current?.querySelector<HTMLElement>(".mcomp-primary")?.focus(), 40);
   }, [show0, hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
+  useOverlay({ open: open && !hold, onClose: () => setOpen(false), panel: ref, trapFocus: false });
   if (!open || hold) return null;
   const side: "A" | "B" = mt.sideA.includes(meId) ? "A" : "B";
   const view = fromSide(ms, side);

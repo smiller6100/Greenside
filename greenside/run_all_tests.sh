@@ -296,6 +296,7 @@ run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
+run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
 # RUNNER:SUITES-END
 
 echo ""
