@@ -9,14 +9,16 @@ import {
   leagueHeaders, rememberLeague, getLeagues, saveLeagues, createLeague, joinLeagueByCode, joinLeague, forgetLeague, leagueState, leagueAdmin, localDateOf, claimInfo, joinByClaim, inviteUrl, linkAccount, confirmCard, adminFileRound, fetchReadiness, refusalMessage, submitMessage, type MyLeague, type FileOverride,
 } from "../lib/leagues";
 import { backToCourseMgmt, clearCourseMgmtOrigin } from "../lib/facilityComp"; // COURSE-COMP
-import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand, type EventResult, type PendingResult } from "../lib/leagueCore";
-import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance, type Pairing } from "../lib/leagueMatch";
+import { SCORING_FORMATS, hcpBasisOf, flightBasisOf, eventRulesOf, type Season, type LeagueEvent, type EventResult, type PendingResult } from "../lib/leagueCore";
+import { DEFAULT_MATCH_POINTS, defaultAllowance, type Pairing } from "../lib/leagueMatch";
 import Scorecard from "../components/Scorecard";
 import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
-import CoursePicker, { type CoursePick } from "../components/CoursePicker";
 import AddGolfers, { nameKey, type PickedGolfer } from "../components/AddGolfers";
 import CommishPanel from "../components/CommishPanel"; // [COMMISH]
 import { leagueCommish, leagueCommishUrl } from "../lib/commish"; // [COMMISH]
+import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
+import EventEditor from "../components/league/EventEditor"; // LGSCHED9
+import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -37,7 +39,7 @@ const flightName = (f: string) => (f ? `Flight ${f}` : "");
 // H: a handicap that isn't a league-entered index is always labelled.
 const hcpTag = (r?: { hcpStatus?: string } | null) => (r?.hcpStatus === "estimated" ? " · Est." : r?.hcpStatus === "provisional" ? " · Prov." : "");
 const hcpNote = (r: EventResult) => r.hcpStatus === "provisional" ? " — provisional: no league index, the round card's handicap was used" : r.hcpStatus === "estimated" ? " — estimated index (not entered by the league)" : "";
-const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only", unverified: "Not verified on this round — the league admin confirms" };
+const PENDING_WHY: Record<string, string> = { teammate: "Filed by a playing partner", substitute: "Substitute's card", name_differs: "Scorecard name differs from the roster", suggested: "Matched by name only", unverified: "Not verified on this round — the league admin confirms", offdate: "Played off the scheduled date — the commissioner approves" }; // LGSCHED9 offdate
 const joinError = (e: string, name: string) => e === "claim_required" ? `${name} is already on this league's roster. Ask the league admin for your invite link to take that spot.`
   : e === "name_taken" ? `Someone named ${name} already joined this league. Ask the league admin for an invite link.`
   : e === "claim_invalid" ? "That invite link has expired or was already used. Ask the league admin for a new one."
@@ -207,7 +209,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const [tab, setTab] = useState<Tab>("standings");
   const [seasonId, setSeasonId] = useState<string>("");
   const [eventId, setEventId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" } | { kind: "pairings"; ev: LeagueEvent } | { kind: "file"; ev: LeagueEvent }>(null);
+  const [sheet, setSheet] = useState<null | { kind: "season"; season?: Season; template?: Season } | { kind: "event"; ev?: LeagueEvent } | { kind: "subs"; ev: LeagueEvent } | { kind: "member"; id: string } | { kind: "add" } | { kind: "share" } | { kind: "pairings"; ev: LeagueEvent } | { kind: "file"; ev: LeagueEvent }>(null);
   const [copied, setCopied] = useState(false);
   const wide = useMediaQuery("(min-width: 900px)");
   const [me, setMe] = useState(l);
@@ -337,7 +339,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     </div>
   ) : null;
   const standingsCol = season && comp ? <StandingsPanel season={season} comp={comp} events={events} meId={data.me} /> : null;
-  const scheduleCol = season ? <SchedulePanel events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
+  const scheduleCol = season ? <SchedulePanel season={season} events={events} comp={comp} admin={admin} onOpen={(id) => setEventId(id)} onAdd={() => setSheet({ kind: "event" })} /> : null;
   // [COMMISH] who runs the league (everyone sees it; commissioners manage it) + roster badges.
   const cmList: any[] = data.commissioners || [];
   const cmIds = new Set(cmList.map((c) => c.memberId).filter(Boolean));
@@ -398,8 +400,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <button className="ag-done lgx-full" onClick={copyCode}>{copied ? "Copied" : "Copy code"}</button>
         </Sheet>
       )}
-      {sheet?.kind === "season" && <SeasonSheet season={sheet.season} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} act={act} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} seasonsBefore={seasons.map((s) => s.id)} />}
-      {sheet?.kind === "event" && season && <EventSheet season={season} ev={sheet.ev} onClose={() => setSheet(null)} act={act} />}
+      {/* LGSCHED9: progressive season setup + schedule; event editor with windows, per-event rules, exceptions */}
+      {sheet?.kind === "season" && <SeasonSetup key={(sheet.season?.id || "new") + (sheet.template?.id || "")} season={sheet.season} template={sheet.template} seasons={seasons} events={data.events || []} today={data.league?.today || localDateOf(Date.now())} hasLocked={!!sheet.season && (data.events || []).some((e: LeagueEvent) => e.seasonId === sheet.season!.id && e.lock)} onClose={() => setSheet(null)} actFull={actFull} onSaved={(id) => { setSheet(null); if (id) setSeasonId(id); }} onDuplicate={(s) => setSheet({ kind: "season", template: s })} />}
+      {sheet?.kind === "event" && season && <EventEditor season={season} ev={sheet.ev ? events.find((e) => e.id === sheet.ev!.id) || sheet.ev : undefined} members={members} today={data.league?.today || localDateOf(Date.now())} eventIds={(data.events || []).map((e: LeagueEvent) => e.id)} onClose={() => setSheet(null)} actFull={actFull} />}
       {sheet?.kind === "subs" && season && <SubsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} onClose={() => setSheet(null)} act={act} nameOf={nameOf} />}
       {sheet?.kind === "member" && <MemberSheet m={members.find((x) => x.id === sheet.id)} code={l.code} season={season} curFlight={comp?.flights?.[sheet.id]} onClose={() => setSheet(null)} act={act} actFull={actFull} />}
       {sheet?.kind === "pairings" && season && <PairingsSheet ev={events.find((e) => e.id === sheet.ev.id) || sheet.ev} members={members} team={season.matchFormat === "fourball"} onClose={() => setSheet(null)} act={act} />}
@@ -449,7 +452,7 @@ function StandingsPanel({ season, comp, events, meId }: { season: Season; comp: 
   );
 }
 
-function SchedulePanel({ events, comp, admin, onOpen, onAdd }: { events: LeagueEvent[]; comp: any; admin: boolean; onOpen: (id: string) => void; onAdd: () => void }) {
+function SchedulePanel({ season, events, comp, admin, onOpen, onAdd }: { season: Season; events: LeagueEvent[]; comp: any; admin: boolean; onOpen: (id: string) => void; onAdd: () => void }) {
   const today = localDateOf(Date.now());
   return (
     <section className="lgx-col" aria-labelledby="lgx-sc-h">
@@ -460,16 +463,20 @@ function SchedulePanel({ events, comp, admin, onOpen, onAdd }: { events: LeagueE
           const n = Object.keys(e.results || {}).length;
           const winner = (comp?.boards?.[e.id] || []).map((b: any) => b.rows.find((r: any) => r.place === 1)).filter(Boolean);
           const np = Object.keys(e.pending || {}).length;
-          const status = e.finalizedAt ? "Final" : np ? `${np} to confirm` : n ? `${n} result${n === 1 ? "" : "s"}` : e.date === today ? "Today" : e.date < today ? "No results" : "Upcoming";
+          // LGSCHED9: windows ("this week"), cancelled events, special events and per-event games
+          const wEnd = e.windowEnd || e.date, wStart = e.windowStart || e.date, live = wStart <= today && today <= wEnd;
+          const status = e.status === "cancelled" ? "Cancelled" : e.finalizedAt ? "Final" : np ? `${np} to confirm` : n ? `${n} result${n === 1 ? "" : "s"}` : live ? (wStart === wEnd ? "Today" : "Open now") : wEnd < today ? "No results" : "Upcoming";
+          const badges = eventBadges(e, season);
           return (
-            <button key={e.id} className="lgx-ev" onClick={() => onOpen(e.id)}>
+            <button key={e.id} className={`lgx-ev${e.status === "cancelled" ? " lgs-cancelled" : ""}`} onClick={() => onOpen(e.id)}>
               <span className="lgx-ev-date"><b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { day: "numeric" })}</b>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { month: "short" })}</span>
               <span className="lgx-ev-main">
-                <span className="lgx-ev-nm">{e.name || fmtDay(e.date)}</span>
+                <span className="lgx-ev-nm">{e.name || fmtDay(e.date)}{e.name && <i className="lgs-when"> · {eventWhen(e)}</i>}</span>
+                {badges.length > 0 && <span className="lgs-badges">{badges.map((b) => <span key={b} className="lgs-badge">{b}</span>)}</span>}
                 <span className="lgx-ev-meta">{e.course ? `${e.course.name}${e.course.teeName ? ` · ${e.course.teeName}` : ""}` : "Course to be set"} · {e.holes} holes</span>
                 {winner.length > 0 && <span className="lgx-ev-win">{(comp?.boards?.[e.id] || []).length > 1 ? "Flight winners" : winner.length > 1 ? "Winners" : "Winner"}: {winner.map((w: any) => w.name).join(", ")}</span>}
               </span>
-              <span className={`lgx-ev-st${n ? " has" : e.date === today ? " today" : ""}`}>{status}</span>
+              <span className={`lgx-ev-st${n ? " has" : live ? " today" : ""}`}>{status}</span>
               <ChevronRight size={16} className="lgx-chev" />
             </button>
           );
@@ -518,6 +525,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "result.confirm": "Card confirmed", "result.reject": "Card rejected", "result.remove": "Card removed", "result.replace": "Card replaced", "result.replace.apply": "Replacement recorded",
   "eligibility.override": "Filed despite eligibility", "readiness.override": "Filed a card that wasn't ready", "readiness.unverified": "Filed while a phone hadn't checked in", "sub.set": "Substitute set", "sub.clear": "Substitute removed", "event.relock": "Re-locked from roster",
   "event.finalize": "Finalized", "event.reopen": "Reopened", "pairings.set": "Pairings set",
+  // LGSCHED9
+  "event.cancel": "Cancelled", "event.restore": "Restored", "event.rules": "Event rules set", "rules.lock": "Rules locked", "rules.correct": "Rules corrected", "play.exception": "Other dates allowed", "play.exception.clear": "Other dates removed",
 };
 
 function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onPairings, onFile, onDelete, onRemoveResult, onRelock, onFinalize, onPending, onMine, onAutoPair }: {
@@ -530,17 +539,19 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
   const boards = comp?.boards?.[ev.id] || [];
   const started = !!ev.lock || Object.keys(ev.results || {}).length > 0;
   const pending: [string, PendingResult][] = Object.entries(ev.pending || {});
-  const fmt = ev.final?.rules?.format || season.format;
+  const fmt = eventRulesOf(ev, season).format; // LGSCHED9: the event's own (locked) game
   const isMatch = fmt === "match";
   const matches: any[] = comp?.matches?.[ev.id] || [];
   const final = !!ev.finalizedAt;
   return (
     <section className="lgx-event" aria-labelledby="lgx-ev-h">
       <div className="lgx-evhead">
-        <div className="lgx-season-meta">{season.name} · {fmtLabel(fmt)}</div>
+        <div className="lgx-season-meta">{season.name} · {fmtLabel(fmt)}{(() => { const m = eventRulesOf(ev, season).multiplier || 1; return m > 1 ? ` · ${ev.special?.label || "Special event"} x${m}` : ""; })()}</div>
         <h3 className="lgx-evtitle" id="lgx-ev-h">{ev.name || fmtDay(ev.date, true)}</h3>
-        {ev.name && <div className="lgx-ev-meta">{fmtDay(ev.date, true)}</div>}
+        {ev.name && ev.playMode !== "window" && <div className="lgx-ev-meta">{fmtDay(ev.date, true)}</div>}{/* LGSCHED9: a window event's dates are in the play line */}
         <div className="lgx-ev-meta"><MapPin size={13} /> {ev.course ? `${ev.course.name}${ev.course.teeName ? ` · ${ev.course.teeName} tees` : ""}` : "Course to be set"} · {ev.holes} holes</div>
+        <EventPlayLine ev={ev} season={season} />{/* LGSCHED9 */}
+        {(ev as any).withheld > 0 && <p className="lgs-playline">{(ev as any).withheld} card{(ev as any).withheld === 1 ? "" : "s"} played ahead. Results show when the event opens.{(ev as any).mineWithheld ? ` Yours is filed${(ev as any).mineWithheld.pending ? " and waiting for the commissioner" : ""}.` : ""}</p>}
         {ev.subs.length > 0 && <div className="lgx-subs">{ev.subs.map((s) => <span key={s.memberId} className="lgx-subchip">{s.name} subs for {nameOf(s.memberId)}</span>)}</div>}
         {ev.lock && (
           <div className="lgx-lock" data-final={ev.finalizedAt ? "1" : "0"}><Lock size={13} /> {ev.finalizedAt ? "Final" : "Locked"} — handicaps and flights as of {new Date(ev.lock.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
@@ -583,10 +594,10 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
             const mine = mid === meId && !p.isSub;
             // C: a self-filed card that had no round credential waits for the admin; "It's mine" is offered only
             // for cards filed by someone else (the server still verifies this device's round credential).
-            const canClaim = mine && p.reason !== "unverified" && p.reason !== "name_differs";
+            const canClaim = mine && p.reason !== "unverified" && p.reason !== "name_differs" && p.reason !== "offdate"; // LGSCHED9: off-date cards need the commissioner
             return (
               <div className="lgx-pendrow" key={mid}>
-                <span className="lgx-nm">{p.isSub ? `${p.playedBy} for ${nameOf(mid)}` : nameOf(mid)}<em>{PENDING_WHY[p.reason] || "Needs confirmation"}{p.isSub || p.playedBy === nameOf(mid) ? "" : ` · card name "${p.playedBy}"`} · Gross {p.gross}, thru {p.thru}</em></span>
+                <span className="lgx-nm">{p.isSub ? `${p.playedBy} for ${nameOf(mid)}` : nameOf(mid)}<TimingTag timing={p.timing} playedOn={p.playedOn} /><em>{PENDING_WHY[p.reason] || "Needs confirmation"}{p.isSub || p.playedBy === nameOf(mid) ? "" : ` · card name "${p.playedBy}"`} · Gross {p.gross}, thru {p.thru}</em></span>
                 {canClaim && !final && <span className="lgx-pendact"><button className="lgx-btn sm primary-ish" onClick={() => onMine(true)}>It's mine</button><button className="lgx-btn sm" onClick={() => onMine(false)}>Not mine</button></span>}
                 {admin && !mine && !final && <span className="lgx-pendact"><button className="lgx-btn sm" onClick={() => onPending(mid, true)} aria-label={`Confirm ${nameOf(mid)}'s card`}>Confirm</button><button className="lgx-iconbtn" onClick={() => onPending(mid, false)} aria-label={`Reject ${nameOf(mid)}'s card`}><X size={16} /></button></span>}
               </div>
@@ -627,7 +638,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
               <div key={r.memberId} className="lgx-rowwrap">
                 <button className={`lgx-tr wk${r.memberId === meId ? " me" : ""}${r.place === 1 ? " lead" : ""}${r.counted ? "" : " nc"}`} aria-expanded={openCard === r.memberId} onClick={() => setOpenCard(openCard === r.memberId ? null : r.memberId)}>
                   <span className="lgx-pos">{r.pos}</span>
-                  <span className="lgx-nm">{r.isSub ? r.playedBy : r.name}<em>{r.isSub ? `Sub for ${r.name}` : r.note || `HCP ${res?.courseHcp ?? "–"}${hcpTag(res)}`}{r.isSub && r.note ? ` · ${r.note}` : ""}</em></span>
+                  <span className="lgx-nm">{r.isSub ? r.playedBy : r.name}<TimingTag timing={res?.timing} playedOn={res?.playedOn} /><em>{r.isSub ? `Sub for ${r.name}` : r.note || `HCP ${res?.courseHcp ?? "–"}${hcpTag(res)}`}{r.isSub && r.note ? ` · ${r.note}` : ""}</em></span>
                   <span className="lgx-sc">{r.display}</span>
                   <span className="lgx-gr">{r.thru ? r.gross : "–"}</span>
                   <span className="lgx-pts">{r.counted ? fmtPts(r.points) : "–"}</span>
@@ -650,170 +661,7 @@ function EventPanel({ ev, season, comp, admin, meId, nameOf, onEdit, onSubs, onP
 }
 
 // ---------------- admin sheets ----------------
-function SeasonSheet({ season, hasLocked, onClose, act, onSaved, seasonsBefore }: { season?: Season; hasLocked?: boolean; onClose: () => void; act: (op: string, b: any) => Promise<string>; onSaved: (id?: string) => void; seasonsBefore: string[] }) {
-  const y = new Date().getFullYear();
-  const [f, setF] = useState(() => ({
-    name: season?.name || `${y} Season`, start: season?.start || localDateOf(Date.now()), end: season?.end || `${y}-09-30`,
-    format: season?.format || "net", points: (season?.points || DEFAULT_POINTS).join(", "), participation: String(season?.participation ?? 1),
-    dropWorst: String(season?.dropWorst ?? 0), flightMode: season?.flightMode || "none",
-    bands: (season?.bands?.length ? season.bands : DEFAULT_BANDS).map((b) => ({ name: b.name, max: b.max == null ? "" : String(b.max) })),
-    subsCount: season?.subsCount ?? true,
-    hcpBasis: season ? hcpBasisOf(season) : "day", flightBasis: season?.flightBasis === "weekly" ? "weekly" : "fixed",
-    mpHole: String(season?.matchPoints?.hole ?? DEFAULT_MATCH_POINTS.hole), mpMatch: String(season?.matchPoints?.match ?? DEFAULT_MATCH_POINTS.match),
-    mFormat: season?.matchFormat === "fourball" ? "fourball" : "singles", mAllow: String(season?.matchAllowance ?? defaultAllowance(season?.matchFormat)),
-  }));
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
-  const save = async () => {
-    setBusy(true); setErr("");
-    const bands: FlightBand[] = f.bands.map((b, i) => ({ name: b.name.trim(), max: f.flightMode === "manual" || i === f.bands.length - 1 && b.max === "" ? null : b.max === "" ? null : Number(b.max) }));
-    const e = await act("season.save", { season: { id: season?.id, name: f.name, start: f.start, end: f.end, format: f.format, points: f.points.split(/[,\s-]+/).filter(Boolean).map(Number), participation: Number(f.participation), dropWorst: Number(f.dropWorst), flightMode: f.flightMode, bands, subsCount: f.subsCount, hcpBasis: f.hcpBasis, flightBasis: f.flightBasis, matchPoints: { hole: Number(f.mpHole), match: Number(f.mpMatch) }, matchFormat: f.mFormat, matchAllowance: Number(f.mAllow) } });
-    setBusy(false);
-    if (e) setErr(e); else onSaved(season?.id);
-  };
-  void seasonsBefore;
-  return (
-    <Sheet title={season ? "Edit season" : "New season"} onClose={onClose} wide>
-      <div className="lgx-form">
-        <label className="lgx-f"><span>Season name</span><input className="lgx-in" value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={60} /></label>
-        <div className="lgx-2">
-          <label className="lgx-f"><span>Starts</span><input className="lgx-in" type="date" value={f.start} onChange={(e) => set("start", e.target.value)} /></label>
-          <label className="lgx-f"><span>Ends</span><input className="lgx-in" type="date" value={f.end} onChange={(e) => set("end", e.target.value)} /></label>
-        </div>
-        <div className="lgx-f"><span id="lgx-fmt">Scoring format</span>
-          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-fmt">
-            {SCORING_FORMATS.map((x) => <button key={x.id} role="radio" aria-checked={f.format === x.id} className={f.format === x.id ? "on" : ""} onClick={() => set("format", x.id)}>{x.label}</button>)}
-          </div>
-          <em className="lgx-fhelp">{f.format === "match" && f.mFormat === "fourball" ? "Weekly net matches: points for each hole won plus a bonus for winning the match" : SCORING_FORMATS.find((x) => x.id === f.format)?.help}.</em>
-        </div>
-        {f.format === "match" ? (
-          <>
-            <div className="lgx-2">
-              <label className="lgx-f"><span>Points per hole won</span><input className="lgx-in" type="number" min={0} max={10} step="0.5" value={f.mpHole} onChange={(e) => set("mpHole", e.target.value)} /></label>
-              <label className="lgx-f"><span>Points for winning the match</span><input className="lgx-in" type="number" min={0} max={20} step="0.5" value={f.mpMatch} onChange={(e) => set("mpMatch", e.target.value)} /></label>
-            </div>
-            <div className="lgx-2">
-              <label className="lgx-f"><span>Matches</span>
-                <select className="lgx-in" value={f.mFormat} onChange={(e) => setF((p) => ({ ...p, mFormat: e.target.value, mAllow: String(defaultAllowance(e.target.value as any)) }))}>
-                  <option value="singles">Singles</option><option value="fourball">Better ball</option>
-                </select>
-              </label>
-              <label className="lgx-f"><span>Handicap allowance</span>
-                <select className="lgx-in" value={f.mAllow} onChange={(e) => set("mAllow", e.target.value)}>{MATCH_ALLOWANCES.map((a) => <option key={a} value={String(a)}>{a}%</option>)}</select>
-              </label>
-            </div>
-            <em className="lgx-fhelp">{f.mFormat === "fourball" ? "Better ball: two-man sides; each side's lower net score counts on every hole. Recommended allowance 90%." : "Singles: one golfer against one. Recommended allowance 100%."}</em>
-          </>
-        ) : (
-          <>
-            <label className="lgx-f"><span>Weekly finish points (1st, 2nd, …)</span><input className="lgx-in" value={f.points} onChange={(e) => set("points", e.target.value)} inputMode="numeric" /></label>
-            <label className="lgx-f"><span>Points for other finishes</span><input className="lgx-in" type="number" min={0} step="0.5" value={f.participation} onChange={(e) => set("participation", e.target.value)} /></label>
-          </>
-        )}
-        <label className="lgx-f"><span>Drop worst weeks</span><input className="lgx-in" type="number" min={0} max={20} value={f.dropWorst} onChange={(e) => set("dropWorst", e.target.value)} /></label>
-        <div className="lgx-f"><span id="lgx-flm">Flights</span>
-          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-flm">
-            {([["none", "None"], ["bands", "By handicap"], ["manual", "Manual"]] as const).map(([k, lab]) => <button key={k} role="radio" aria-checked={f.flightMode === k} className={f.flightMode === k ? "on" : ""} onClick={() => set("flightMode", k)}>{lab}</button>)}
-          </div>
-        </div>
-        {f.flightMode !== "none" && (
-          <div className="lgx-bands">
-            {f.bands.map((b, i) => (
-              <div className="lgx-band" key={i}>
-                <input className="lgx-in sm" aria-label={`Flight ${i + 1} name`} value={b.name} maxLength={12} onChange={(e) => set("bands", f.bands.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-                {f.flightMode === "bands" && (i < f.bands.length - 1
-                  ? <label className="lgx-band-max"><span>up to index</span><input className="lgx-in sm" aria-label={`Flight ${b.name} maximum index`} inputMode="decimal" value={b.max} onChange={(e) => set("bands", f.bands.map((x, j) => (j === i ? { ...x, max: e.target.value } : x)))} /></label>
-                  : <span className="lgx-band-max">everyone above</span>)}
-                {f.bands.length > 1 && <button className="lgx-iconbtn" aria-label={`Remove flight ${b.name}`} onClick={() => set("bands", f.bands.filter((_, j) => j !== i))}><X size={16} /></button>}
-              </div>
-            ))}
-            {f.bands.length < 8 && <button className="lgx-link" onClick={() => set("bands", [...f.bands, { name: String.fromCharCode(65 + f.bands.length), max: "" }])}><Plus size={14} /> Add flight</button>}
-          </div>
-        )}
-        <fieldset className="lgx-group">
-          <legend>Handicaps &amp; flights</legend>
-          <Choice id="lgx-hb" label="Handicap used each week" value={f.hcpBasis} onChange={(v) => set("hcpBasis", v)} options={[
-            { id: "day", title: "Index on the day of play", desc: "Each week uses the golfer's index on the day the week is played.", def: true },
-            { id: "season", title: "Locked at season start", desc: "Each golfer plays the whole season off the index they had at their first week." },
-          ]} />
-          {f.flightMode === "bands" && (
-            <Choice id="lgx-fb" label="Flights" value={f.flightBasis} onChange={(v) => set("flightBasis", v)} options={[
-              { id: "fixed", title: "Fixed for the season", desc: "Set from each golfer's index when the first week is played, then they stay put. Move a golfer from the roster.", def: true },
-              { id: "weekly", title: "Re-flight each week", desc: "Flights are redrawn every week from the handicap used that week." },
-            ]} />
-          )}
-          {f.flightMode === "manual" && <em className="lgx-fhelp">Manual flights stay where you put them for the season. Move a golfer from the roster.</em>}
-          {season && hasLocked && season.flightMode === "bands" && flightBasisOf(season) === "fixed" && f.flightMode === "bands" && f.flightBasis === "fixed" && (
-            <button className="lgx-link" onClick={async () => { if (!confirm("Re-flight everyone from their current handicap? Weeks already played keep their flights.")) return; const e = await act("season.reflight", { seasonId: season.id }); if (e) setErr(e); else onSaved(season.id); }}><RefreshCw size={14} /> Re-flight everyone now</button>
-          )}
-          <em className="lgx-fhelp">Weeks already played never change, and a finalized week keeps the scoring rules it was finalized with.</em>
-        </fieldset>
-        <div className="lgx-f"><span id="lgx-subc">Substitute results</span>
-          <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-subc">
-            <button role="radio" aria-checked={f.subsCount} className={f.subsCount ? "on" : ""} onClick={() => set("subsCount", true)}>Count for the member</button>
-            <button role="radio" aria-checked={!f.subsCount} className={!f.subsCount ? "on" : ""} onClick={() => set("subsCount", false)}>Don't count</button>
-          </div>
-        </div>
-        {err && <p className="err" role="alert">{err}</p>}
-        <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>{season ? "Save season" : "Create season"}</button></div>
-        {season && <button className="lgx-link danger" onClick={async () => { const reason = (prompt(`Delete ${season.name} with all its events and results? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; const e = await act("season.delete", { seasonId: season.id, reason }); if (e) setErr(e); else onSaved(); }}><Trash2 size={14} /> Delete season</button>}
-      </div>
-    </Sheet>
-  );
-}
-
-// A compact radio list for settings whose choices need a sentence of explanation.
-function Choice({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: { id: string; title: string; desc: string; def?: boolean }[]; onChange: (v: string) => void }) {
-  return (
-    <div className="lgx-f"><span id={id}>{label}</span>
-      <div className="lgx-opts" role="radiogroup" aria-labelledby={id}>
-        {options.map((o) => (
-          <button key={o.id} role="radio" aria-checked={value === o.id} className={`lgx-opt${value === o.id ? " on" : ""}`} onClick={() => onChange(o.id)} aria-describedby={`${id}-${o.id}`}>
-            <span className="lgx-opt-dot" aria-hidden="true" />
-            <span className="lgx-opt-body"><b>{o.title}{o.def && <i> · Default</i>}</b><em id={`${id}-${o.id}`}>{o.desc}</em></span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function EventSheet({ season, ev, onClose, act }: { season: Season; ev?: LeagueEvent; onClose: () => void; act: (op: string, b: any) => Promise<string> }) {
-  const today = localDateOf(Date.now());
-  const [date, setDate] = useState(ev?.date || (today >= season.start && today <= season.end ? today : season.start));
-  const [holes, setHoles] = useState<9 | 18>(ev?.holes || 18);
-  const [name, setName] = useState(ev?.name || "");
-  const [course, setCourse] = useState<any>(ev?.course || null);
-  const [picker, setPicker] = useState(false);
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const onPick = (p: CoursePick) => { setCourse({ id: p.id, name: p.name, where: p.where, teeName: p.teeName || null, layout: p.layout, holeNums: p.holeNums, pars: p.pars, si: p.si, yards: p.yards, rating: p.rating ?? null, slope: p.slope ?? null }); setHoles(p.holes === 9 ? 9 : 18); };
-  const save = async () => { setBusy(true); setErr(""); const e = await act("event.save", { event: { id: ev?.id, seasonId: season.id, date, holes, name, course }, ...(ev ? { ifRev: ev.rev ?? 0 } : {}) }); setBusy(false); if (e) setErr(e); else onClose(); };
-  return (
-    <>
-      <Sheet title={ev ? "Edit event" : "Add event"} onClose={onClose}>
-        <div className="lgx-form">
-          <label className="lgx-f"><span>Date</span><input className="lgx-in" type="date" min={season.start} max={season.end} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          <div className="lgx-f"><span>Course and tees</span>
-            <button className="lgx-pick" onClick={() => setPicker(true)}>
-              <MapPin size={16} />
-              <span>{course ? <>{course.name}<em>{[course.teeName && `${course.teeName} tees`, course.layout === "front9" ? "Front 9" : course.layout === "back9" ? "Back 9" : null, course.holeNums?.length ? `${course.holeNums.length} holes` : null].filter(Boolean).join(" · ") || "Unmatched course"}</em></> : "Choose course"}</span>
-              <ChevronRight size={16} />
-            </button>
-          </div>
-          <div className="lgx-f"><span id="lgx-hl">Holes</span>
-            <div className="lgx-seg" role="radiogroup" aria-labelledby="lgx-hl">
-              {([18, 9] as const).map((h) => <button key={h} role="radio" aria-checked={holes === h} className={holes === h ? "on" : ""} onClick={() => setHoles(h)}>{h} holes</button>)}
-            </div>
-          </div>
-          <label className="lgx-f"><span>Name (optional)</span><input className="lgx-in" value={name} maxLength={60} placeholder="e.g. Week 4" onChange={(e) => setName(e.target.value)} /></label>
-          {err && <p className="err" role="alert">{err}</p>}
-          <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" disabled={busy} onClick={save}>{ev ? "Save event" : "Add event"}</button></div>
-        </div>
-      </Sheet>
-      <CoursePicker open={picker} onClose={() => setPicker(false)} onPick={onPick} defaultHoles={holes} initialQuery={course?.name || ""} />
-    </>
-  );
-}
+// LGSCHED9: SeasonSheet / Choice / EventSheet moved to components/league (SeasonSetup, EventEditor).
 
 // Admin: file a round into a week by its round code. Same server path as every submission (authoritative round,
 // eligibility, identity rules, audit): unverified cards land in "Awaiting confirmation" for the admin to confirm.
