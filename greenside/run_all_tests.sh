@@ -143,6 +143,7 @@ bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
+bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
 bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 # RUNNER:BUNDLES-END
@@ -303,6 +304,7 @@ run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "LOAD9 loading: 4404 socket, durable push skip, loader contract" "node" worker/load9_unit_test.mjs
+run "GAMES9 game catalog fixtures (pure)" "node" worker/games9_test.mjs
 run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
 run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
 run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs

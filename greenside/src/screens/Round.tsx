@@ -41,6 +41,9 @@ import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (
 import { markLeagueFiled } from "../lib/homeResume"; // ROUND8 (#27)
 import LeagueRoundLink from "../components/league/dash/LeagueRoundLink"; // LGDASH9
 import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 — the one return path to the event
+import GameBoard from "../components/games/GameBoard"; // GAMES9
+import GamesField from "../components/games/GamesField"; // GAMES9
+import { roundBoards, gamesFromRound, payloadFromGames, type RoundGames } from "../lib/games/round"; // GAMES9
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -221,6 +224,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [edHcp, setEdHcp] = useState("perHole");
   const [edStakes, setEdStakes] = useState<Record<string, string>>({});
   const [edTeams, setEdTeams] = useState<string[]>([]);
+  const [edG, setEdG] = useState<RoundGames | null>(null); // GAMES9 — Edit round's format + side games
   const openEdit = () => {
     if (!state) return;
     setEdFormats({ ...(state.formats as any) });
@@ -230,6 +234,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setEdStakes(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])));
     const t = (state.teams as string[]) || [];
     setEdTeams(t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)));
+    setEdG(state.outing ? null : gamesFromRound(state)); // GAMES9
     setEditing(true);
   };
   const toggleEdTeam = (id: string) => setEdTeams((cur) => {
@@ -241,7 +246,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     if (!Object.values(edFormats).some(Boolean)) return; // keep at least one format
     const stakes: Record<string, number> = {};
     for (const [k, v] of Object.entries(edStakes)) { const num = parseFloat(v); if (isFinite(num) && num > 0) stakes[k] = num; }
-    sendSetRules(adminToken, { handicapMode: edHcp, formats: edFormats, games: state?.outing ? undefined : edGames, stakes, teams: edTeams.length === 2 ? edTeams : [] });
+    const g9 = edG && !state?.outing ? payloadFromGames(edG, (state as any) || {}) : null; // GAMES9
+    sendSetRules(adminToken, { handicapMode: edHcp, formats: g9 ? g9.formats : edFormats, games: state?.outing ? undefined : (g9 ? g9.games : edGames), stakes, teams: edTeams.length === 2 ? edTeams : [],
+      ...(g9 ? { gameId: g9.gameId, gameConfig: g9.gameConfig, sideGames: g9.sideGames } : {}) } as any);
     setEditing(false);
   };
   const editFlag = useRef(false);
@@ -454,6 +461,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     return () => { alive = false; clearInterval(id); };
   }, [(state as any)?.lat, (state as any)?.lng]);
 
+  const boards = useMemo(() => (state && !(state as any).tournament ? roundBoards(state) : []), [state]); // GAMES9 — catalog game boards
   const enabledFormats = useMemo(
     () => (state ? Object.keys(state.formats || {}).filter((k) => (state.formats as any)[k]) : []),
     [state]
@@ -463,6 +471,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   useEffect(() => {
     if (state && !didInit.current) {
       didInit.current = true; if (state.outing && !(state as any).tournament) setView("teams");
+      else if ((state as any).gameId && !(state as any).tournament) setView(`g:${(state as any).gameId}`); // GAMES9 — open on the round's own format
       // WS-C T3 — a tournament golfer in a split-tee / shotgun group opens on their group's starting hole (first visit).
       const st: any = state; const myG = me ? st.players?.find((p: any) => p.id === me)?.group : null;
       const lbl = st.tournament && myG != null ? String(st.groupStarts?.[myG] || "") : "";
@@ -485,15 +494,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   }, [me, tourStartIdx, state]);
 
   useEffect(() => {
+    if (view.startsWith("g:") && boards.some((b) => b.key === view)) return; // GAMES9 — a catalog board tab
+    if (view.startsWith("g:") && boards.length) { setView(boards[0].key); return; } // GAMES9 — a removed / changed board falls back to the round's first board
     if (enabledFormats.length && view !== "teams" && !enabledFormats.includes(view)) setView(enabledFormats[0]);
-  }, [enabledFormats, view]);
+  }, [enabledFormats, view, boards]);
 
   // remember this round so Home can offer to resume it
   useEffect(() => {
     if (state) { localStorage.setItem("gs:lastRound", code); localStorage.setItem("gs:lastRoundName", state.name || code); }
   }, [state, code]);
 
-  const standings = useMemo(() => (state && !["card", "teams", "fieldskins", "contests", "flights", "results"].includes(view) ? computeStandings(state, view) : []), [state, view]);
+  const standings = useMemo(() => (state && !["card", "teams", "fieldskins", "contests", "flights", "results"].includes(view) ? computeStandings(state, view.startsWith("g:") ? "net" : view) : []), [state, view]); // GAMES9: a catalog view never reaches computeStandings as a format
   const games = useMemo(() => (state ? computeGames(state) : null), [state]);
   const settle = useMemo(() => {
     if (!state) return null;
@@ -1175,19 +1186,16 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <div className="edithead"><h3>Edit round</h3><button className="xbtn" onClick={() => setEditing(false)}>✕</button></div>
               <p className="hint left">Changes apply to everyone in this round, live. The course can't be changed here.</p>
 
-              <label className="edlabel">Scoring</label>
-              <div className="chiprow">
-                {FORMAT_DEFS.map((f) => (
-                  <button key={f.id} className={`chip ${edFormats[f.id] ? "on" : ""}`} onClick={() => setEdFormats({ ...edFormats, [f.id]: !edFormats[f.id] })}>{f.label}</button>
-                ))}
-              </div>
-
-              {!state.outing && (
+              {edG && !state.outing ? (
+                /* GAMES9 — the same Format + Side games fields as round setup (searchable picker, rules & settings). */
+                <GamesField value={edG} players={state.players.map((p) => ({ id: p.id, name: p.name }))}
+                  onChange={(v) => { setEdG(v); const gp = payloadFromGames(v, state as any); setEdFormats(gp.formats); setEdGames(gp.games); }} />
+              ) : (
                 <>
-                  <label className="edlabel">Side games</label>
+                  <label className="edlabel">Scoring</label>
                   <div className="chiprow">
-                    {GAME_DEFS.map((f) => (
-                      <button key={f.id} className={`chip ${edGames[f.id] ? "on" : ""}`} onClick={() => setEdGames({ ...edGames, [f.id]: !edGames[f.id] })}>{f.label}</button>
+                    {FORMAT_DEFS.map((f) => (
+                      <button key={f.id} className={`chip ${edFormats[f.id] ? "on" : ""}`} onClick={() => setEdFormats({ ...edFormats, [f.id]: !edFormats[f.id] })}>{f.label}</button>
                     ))}
                   </div>
                 </>
@@ -1273,6 +1281,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               </button>
             )}
             <div className="seg wrap">
+              {boards.filter((b) => b.gameId === (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 */}
               {enabledFormats.map((f) => (
                 <button key={f} className={`seg-btn ${view === f ? "on" : ""}`} onClick={() => setView(f)}>{FORMAT_LABELS[f]}</button>
               ))}
@@ -1281,6 +1290,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "contests" ? "on" : ""}`} onClick={() => setView("contests")}>Contests</button>}
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "flights" ? "on" : ""}`} onClick={() => setView("flights")}>Flights</button>}
               {state.outing && !(state as any).tournament && <button className={`seg-btn ${view === "results" ? "on" : ""}`} onClick={() => setView("results")}>Results</button>}
+              {boards.filter((b) => b.gameId !== (state as any).gameId).map((b) => <button key={b.key} className={`seg-btn ${view === b.key ? "on" : ""}`} onClick={() => setView(b.key)}>{b.name}</button>)}{/* GAMES9 side games */}
             </div>
 
             {lgList().length > 0 && totalThru > 0 && (
@@ -1289,7 +1299,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
             {/* PERF8 — panels are CALLED, not mounted as <Panel />: a component defined inside render is a new type on
                 every render, so each score/socket update tore the whole panel down and rebuilt it. */}
-            {view === "teams" ? TeamsPanel() : view === "fieldskins" ? FieldSkinsPanel() : view === "contests" ? ContestsPanel() : view === "flights" ? FlightsPanel() : view === "results" ? ResultsPanel() : (
+            {view.startsWith("g:") && boards.some((b) => b.key === view) ? <GameBoard board={boards.find((b) => b.key === view)!} me={me} /> /* GAMES9 */ : view === "teams" ? TeamsPanel() : view === "fieldskins" ? FieldSkinsPanel() : view === "contests" ? ContestsPanel() : view === "flights" ? FlightsPanel() : view === "results" ? ResultsPanel() : (
               <>
                 <div className="board">
                   {/* R2-F7 — a net-based view with an UNSET handicap shows the net as PROVISIONAL. */}
