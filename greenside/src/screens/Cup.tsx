@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -693,9 +695,7 @@ function CupBoard({ code }: { code: string }) {
       {!isAdmin && <CupShareSheet open={shareOpen} onClose={() => setShareOpen(false)} code={code} name={state.name} member={!!mePlayer} />}{/* [CLEAN8] code + board link live in the share sheet (was a footer line) */}
 
       {chatOpen && (
-        <div className="chatwrap" onClick={() => setChatOpen(false)}>
-          <div className="chatcard" onClick={(e) => e.stopPropagation()}>
-            <div className="chathead"><div><h3>Cup chat</h3><span className="chatsub">Everyone in {code}</span></div><button className="xbtn" onClick={() => setChatOpen(false)}>✕</button></div>
+        <Sheet title="Cup chat" subtitle={`Everyone in ${code}`} backdropClassName="chatwrap" className="chatcard" bodyClassName="m9-flex" headClassName="chathead" closeClassName="xbtn" onClose={() => setChatOpen(false)}>{/* MODAL9 */}
             <div className="chatlog">
               {chatMsgs.length === 0 && <div className="chatempty">No messages yet. Trash talk, pairings, tee times — go.</div>}
               {chatMsgs.map((m: any) => {
@@ -716,8 +716,7 @@ function CupBoard({ code }: { code: string }) {
               <button onClick={sendChatMsg} disabled={!canChat || !chatText.trim()} aria-label="Send"><Send size={18} /></button>
             </div>
             {!canChat && <div className="chatclaim">Join the Cup above to chat.</div>}
-          </div>
-        </div>
+        </Sheet>
       )}
     </div></div>
   );
@@ -1020,6 +1019,8 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
       setTimeout(() => sheetRef.current?.querySelector<HTMLElement>(".ci-app")?.focus(), 60);
     }
   }, [open]);
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only).
+  useOverlay({ open: open && !pickerOpen, onClose: () => onClose(), panel: sheetRef, trapFocus: false });
 
   const draftLive = state.teamMode === "draft" && !!state.draft?.turn;
   const existingKeys = useMemo(() => {
@@ -1058,7 +1059,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
           <div className="sheet ag-sheet ci-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Invite and share" onClick={(e) => e.stopPropagation()}>
             <div className="ag-head">
               <h3>Invite &amp; share</h3>
-              <button className="ag-x" onClick={onClose} aria-label="close"><X size={20} /></button>
+              <button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button>
             </div>
             <p className="ci-lead">Only golfers you invite can join this Cup.</p>
 

@@ -16,6 +16,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { autoAnswerAsk } from "./m9_ask.mjs";
 
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -114,6 +115,7 @@ try {
   const admCtx = await mkCtx(390, 844, { fn: ([ls]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", ls); } }, arg: [adminLs] });
   const adm = await admCtx.newPage(); adm.on("pageerror", (e) => errs.push(String(e)));
   adm.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Ben's phone was off; card checked with him") : d.accept()));
+  await autoAnswerAsk(adm, "Ben's phone was off; card checked with him"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   let sh = await openSheet(adm);
   let r = await readyFor(sh, R.code, "confirmed");
   ok(r.state === "confirmed" && /Ready to file/.test(r.text) && /Cards complete on the server · the other phone has checked in with nothing unsent \(latest \d{1,2}:\d\d (am|pm)\)/.test(r.text) && /1 of 1 other phone checked in/.test(r.text), `confirmed: ${r.text}`);

@@ -6,10 +6,11 @@
 //     current par (when the catalog is not itself in doubt), a par choice, the impact on this Cup (scores on the hole,
 //     scores that equal the wrong par, results that would change), a required reason and optional evidence.
 //   * The snapshot is never edited: "Apply correction" sends the append-only "courseCorrect" (worker/courseCorrect.ts).
-// Sheet rules (MODAL9): visible 44x44 X close labelled "Close", Escape closes, focus returns to the opener, closing
-// never applies anything.
+// Sheet rules (MODAL9): built on the shared <Sheet> — visible 44x44 X close labelled "Close", Escape / Back close,
+// focus returns to the opener, closing never applies anything; a started correction asks before it is discarded.
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
+import { Sheet } from "../ui/Sheet";
 import { applyCorrections, correctionImpact, type CorrHole } from "../../lib/courseRecon";
 import { assessCard, competitionParGate } from "../../lib/scorecardTrust";
 import { matchResultFor } from "../../lib/cupState";
@@ -41,7 +42,6 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
   const [reason, setReason] = useState("");
   const [evidence, setEvidence] = useState("");
   const [catalogPar, setCatalogPar] = useState<Record<number, number>>({});
-  const sheetRef = useRef<HTMLDivElement | null>(null);
   const catId = state.courses?.[snapshotId]?.catalogCourseId || null;
   // The catalog card's CURRENT par for these holes — offered as evidence only when the catalog isn't in doubt itself.
   useEffect(() => {
@@ -56,7 +56,6 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
     }).catch(() => { /* offline: the commissioner decides from the published card */ });
     return () => { alive = false; };
   }, [catId, holes.join(",")]);
-  useEffect(() => { sheetRef.current?.querySelector<HTMLElement>("button")?.focus(); }, []);
   const changes: CorrHole[] = holes.filter((n) => pick[n] != null).map((n) => ({ num: n, field: "par", from: eff.holes.find((h: any) => h.num === n)?.par ?? null, to: pick[n] }));
   const impact = changes.length ? correctionImpact(state, snapshotId, changes, (st, mt) => matchResultFor(st, mt)) : null;
   const can = changes.length > 0 && reason.trim().length >= 3;
@@ -65,15 +64,17 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
     send({ type: "courseCorrect", snapshotId, holes: changes.map((c) => ({ num: c.num, field: "par", to: c.to })), reason: reason.trim(), evidence: evidence.trim() || undefined });
     onClose();
   };
-  const onKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+  const dirty = changes.length > 0 || reason.trim().length > 0 || evidence.trim().length > 0;
   return (
-    <div className="modal" onClick={onClose} onKeyDown={onKeyDown}>
-      <div className="sheet ccc-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-labelledby="ccc-title" onClick={(e) => e.stopPropagation()}>
-        <div className="ag-head">
-          <h3 id="ccc-title">Correct the course card</h3>
-          <button className="ag-x ccc-x" onClick={onClose} aria-label="Close"><X size={20} /></button>
+    <Sheet title="Correct the course card" onClose={() => { onClose(); }} dirty={dirty} dirtyMessage="Discard this correction? Nothing has been applied."
+      className="sheet ccc-sheet" headClassName="ag-head" closeClassName="ag-x ccc-x" bodyClassName="ag-scroll ccc-body"
+      foot={<>
+        <div className="ccc-acts">
+          <button className="ghostbtn" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!can} onClick={apply}>Apply correction</button>
         </div>
-        <div className="ag-scroll ccc-body">
+        {!can && <p className="ccc-need">{changes.length ? "Add a reason to apply." : "Choose the correct par."}</p>}
+      </>}>
           <p className="ccc-lead">{eff.name}{eff.teeName ? ` · ${eff.teeName} tees` : ""}. Scores already entered stay as they are; the original card is kept in the audit trail.</p>
           {holes.map((n) => {
             const h = eff.holes.find((x: any) => x.num === n) || {};
@@ -98,13 +99,6 @@ function CorrectionSheet({ state, snapshotId, eff, holes, send, onClose }: { sta
           )}
           <label className="ccc-f">Reason (required)<input value={reason} onChange={(e) => setReason(e.target.value.slice(0, 200))} placeholder="e.g. Published scorecard shows par 3" /></label>
           <label className="ccc-f">Evidence (optional)<input value={evidence} onChange={(e) => setEvidence(e.target.value.slice(0, 300))} placeholder="Where you checked it" /></label>
-        </div>
-        <div className="ccc-acts">
-          <button className="ghostbtn" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!can} onClick={apply}>Apply correction</button>
-        </div>
-        {!can && <p className="ccc-need">{changes.length ? "Add a reason to apply." : "Choose the correct par."}</p>}
-      </div>
-    </div>
+    </Sheet>
   );
 }

@@ -152,6 +152,25 @@ try {
   await p.waitForFunction(() => !!document.activeElement?.closest(".cp-sheet"), null, { timeout: 5000 }); // the picker focuses its search
   await p.keyboard.press("Escape"); await p.locator(".cp-sheet").waitFor({ state: "detached", timeout: 5000 });
   ok(await ed.isVisible(), "Escape in the course picker leaves the event editor open");
+  // MODAL9: the reason prompt is an in-app dialog (askText), stacked above the editor; X / Escape / Back cancel and send nothing
+  {
+    const cancelBtn = p.locator(".lgs-sheet button", { hasText: "Cancel this event" });
+    const ask = p.locator("[data-testid='m9-ask-text']");
+    const before = JSON.stringify((await state()).events.map((e) => [e.id, e.status || "", e.rev || 0]));
+    await cancelBtn.click(); await ask.waitFor();
+    const ax = await p.evaluate(() => { const x = document.querySelector("[data-testid='m9-ask-text'] .m9-x"); const r = x?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, name: x.getAttribute("aria-label"), vis: r.top >= 0 && r.bottom <= innerHeight } : null; });
+    ok(ax && ax.w >= 44 && ax.h >= 44 && ax.name === "Close" && ax.vis, "MODAL9: reason dialog has a visible 44px X named Close");
+    ok(await p.evaluate(() => !!document.activeElement?.closest("[data-testid='m9-ask-text']")), "MODAL9: focus moves into the reason dialog");
+    if (SHOT) { await p.screenshot({ path: join(ROOT, "docs", "review", "modal9", "after_reason_dialog_390.png") }); }
+    await p.keyboard.press("Escape"); await ask.waitFor({ state: "detached" });
+    ok(await ed.isVisible(), "MODAL9: Escape closes only the reason dialog; the event editor stays open");
+    await cancelBtn.click(); await ask.waitFor(); await p.locator("[data-testid='m9-ask-text'] .m9-x").click(); await ask.waitFor({ state: "detached" });
+    await cancelBtn.click(); await ask.waitFor(); await p.goBack(); await ask.waitFor({ state: "detached" });
+    ok(await ed.isVisible(), "MODAL9: Back closes only the reason dialog");
+    await p.waitForTimeout(300);
+    ok(JSON.stringify((await state()).events.map((e) => [e.id, e.status || "", e.rev || 0])) === before, "MODAL9: closing the reason dialog (Escape, X, Back) cancels nothing");
+    ok(await p.evaluate(() => document.activeElement?.textContent?.includes("Cancel this event")), "MODAL9: focus returns to the Cancel this event button");
+  }
   await p.locator(".lgs-sheet select").first().selectOption("stableford");
   await p.getByRole("switch", { name: /Special event/ }).click();
   await p.getByRole("radio", { name: "x2" }).click();

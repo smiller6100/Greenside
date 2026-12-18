@@ -4,8 +4,9 @@ import { NavDrawer } from "../components/NavDrawer";
 import {
   LayoutGrid, Flag, Trophy, Activity, Building2, BarChart3, Users, Settings as SettingsIcon,
   ChevronLeft, Menu, Plus, MapPin, Copy, Check, KeyRound, LogOut, Maximize2, Crosshair, RotateCcw,
-  AlertTriangle, Tv, Timer, Medal, Swords,
+  AlertTriangle, Tv, Timer, Medal, Swords, X as M9X,
 } from "lucide-react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { getAccount, authHeaders, generateRecoveryCodes, rotateSecret } from "../lib/account";
 import {
   createOrg, getOrg, inviteStaff, acceptInvite, setRole, revokeStaff, setBranding,
@@ -207,6 +208,8 @@ export default function CourseMgmt() {
   const [sel, setSel] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lng: number; key?: string } | null>(null);
   const [fs, setFs] = useState(false);
+  const fsRef = useRef<HTMLDivElement>(null); // MODAL9 — full-screen map: visible X, Escape and Back exit full screen
+  useOverlay({ open: fs, onClose: () => setFs(false), panel: fsRef, lockScroll: false, trapFocus: false });
   const [selCourse, setSelCourse] = useState<string>(""); // selected physical course (when events span several)
   const [markerMode, setMarkerMode] = useState<"group" | "individual">("group");
 
@@ -652,9 +655,9 @@ export default function CourseMgmt() {
       {lcTab === "map" && (
         <div className="cm-lcgrid">
           <div>
-            <div className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
+            <div ref={fsRef} className={"cm-mapwrap" + (fs ? " fsmap" : "")} style={fs ? { position: "fixed", inset: 12, zIndex: 80, minHeight: 0 } : {}}>
               <div className="cm-maptools">
-                <button title="Full screen" onClick={() => setFs(!fs)}><Maximize2 size={16} /></button>
+                <button title={fs ? "Close full screen" : "Full screen"} aria-label={fs ? "Close" : "Full screen"} className={fs ? "m9-x" : undefined} onClick={() => setFs(!fs)}>{fs ? <M9X size={20} /> : <Maximize2 size={16} />}</button>
                 {selG && selG.lat != null && <button title="Center on selected group" onClick={() => setFocus({ lat: selG.lat, lng: selG.lng, key: selG.key })}><Crosshair size={16} /></button>}
               </div>
               {course ? (
@@ -873,7 +876,7 @@ export default function CourseMgmt() {
       <div className="cm-shell">
         {isDesktop
           ? <aside className="cm-side" role="navigation" aria-label="Course management menu">{navContent}</aside>
-          : <NavDrawer open={drawer} onClose={() => setDrawer(false)} label="Course management menu" panelClassName="cm-drawer-panel">{navContent}</NavDrawer>}
+          : <NavDrawer open={drawer} onClose={() => setDrawer(false)} label="Course management menu" panelClassName="cm-drawer-panel" showClose /* MODAL9 */>{navContent}</NavDrawer>}
 
         <div className="cm-main">
           <div className="cm-top">

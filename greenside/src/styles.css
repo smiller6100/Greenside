@@ -5536,6 +5536,82 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
 
+/* MODAL9 — shared popup / sheet / dialog contract (Package 9 A5/A6). Token-based only, so the Coastal / Apex
+   design system re-skins it. Every overlay built on <Sheet>/<Dialog> (src/components/ui) gets: a fixed header
+   with the X at top-right (44 x 44, never scrolls away), a scrolling body, iPhone safe areas, portrait +
+   landscape sizing, and a keyboard-aware backdrop (visualViewport -> --m9-vvh / --m9-vvtop). */
+.m9-backdrop { position: fixed; inset: 0; z-index: 75;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overscroll-behavior: contain; }
+.m9-backdrop.m9-kb { top: var(--m9-vvtop, 0px); bottom: auto; height: var(--m9-vvh, 100%); align-items: flex-start; }
+.m9-panel { display: flex !important; flex-direction: column; overflow: hidden !important; padding: 0 !important;
+  max-height: min(var(--m9-maxh, 92dvh), 100%) !important; min-height: 0; position: relative; }
+.m9-panel:focus { outline: none; }
+/* the header / title / X / body / foot LOOK is DESIGN9's (.gs-sheet-head, -title, -x, -body, -foot); MODAL9 keeps
+   only the behaviour-critical layout: the header never scrolls away and the X stays at the top-right at 44 x 44. */
+.m9-head { flex: none; position: relative; }
+.m9-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.m9-titles h3 { margin: 0; line-height: 1.2; overflow-wrap: anywhere; }
+.m9-sub { font-size: 12.5px; color: var(--mut); font-weight: 600; }
+.m9-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.m9-x, .m9-head > .m9-x { opacity: 1; font-size: inherit; flex: none; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; -webkit-tap-highlight-color: transparent; }
+/* stand-alone X (drawer, full-screen map, TV preview, print view) — not inside a DESIGN9 sheet header */
+.m9-x:not(.gs-sheet-x) { border: 1px solid var(--line); border-radius: 999px; background: var(--sheet-close-bg); color: var(--sheet-close-ink); }
+.m9-x:active { transform: scale(.94); }
+.m9-x:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.m9-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; } /* behaviour: the body scrolls, never the header */
+.m9-panel.sheet .m9-body > p { font-size: 13.5px; color: var(--mut); margin: 0 0 16px; font-weight: 500; }
+.m9-body.m9-flex { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.m9-body.m9-agbody { padding: 0 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
+.m9-panel.ag-sheet .m9-head, .m9-panel.cp-sheet .m9-head { padding-left: 16px; margin-bottom: 0; }
+.m9-ask { flex: none; margin: 0 16px 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
+.m9-ask p { margin: 0 0 10px; font-weight: 700; color: var(--ink); font-size: 14.5px; }
+.m9-ask-row { display: flex; gap: 8px; }
+.m9-ask-row > button { flex: 1; min-height: 44px; width: auto; margin: 0; }
+.m9-dialog { max-width: 400px; }
+.m9-msg { font-size: 14.5px !important; color: var(--ink) !important; }
+/* bespoke panels migrated onto the shared header: their own close glyphs are retired in favour of .m9-x */
+.m9-panel.chatcard .m9-head, .m9-panel.settlecard .m9-head { border-bottom-color: var(--line); padding-left: 16px; }
+.m9-panel.chatcard, .m9-panel.settlecard { max-height: min(86dvh, 100%) !important; }
+.m9-panel.rm-modal .m9-head, .m9-panel.editcard .m9-head, .m9-panel.tn-sheet .m9-head { padding-left: 18px; }
+.m9-panel.tn-sheet .m9-body { padding: 2px 18px calc(18px + env(safe-area-inset-bottom)); }
+.m9-panel.tn-sheet .m9-titles h3 { font-family: var(--font-display); font-size: 18px; font-weight: 800; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .m9-backdrop { align-items: center !important; }
+  .m9-head.gs-sheet-head { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
+  .m9-panel { --m9-maxh: 96dvh; }
+  .m9-invite .rd-qr { padding: 8px; }
+  .m9-invite .rd-qr svg { width: 112px; height: 112px; }
+}
+/* the invite sheet (owner A5): the X is the obvious way back; secondary exits are quiet text rows */
+.m9-invite .rd-qr { margin: 4px auto 10px; }
+.m9-invite-row { display: flex; gap: 8px; margin-top: 8px; }
+.m9-invite-row > button { flex: 1; min-height: 44px; }
+.m9-invite-note { font-size: 12.5px; color: var(--mut); text-align: center; margin: 8px 0 0; }
+/* non-modal popovers / toasts that keep their own markup: same 44px close target */
+.ag-x { width: 44px; height: 44px; min-width: 44px; }
+.contest-x, .cupcel-x, .shots-sheet-hd button, .perf8-update-x { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.drawer { position: relative; }
+.m9-drawer-x { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; z-index: 3; color: var(--drawer-ink); background: transparent; border-color: color-mix(in srgb, var(--drawer-ink) 22%, transparent); }
+.cm-drawer-panel .cm-brand { padding-right: 56px; }
+/* shared fixed footer (primary actions stay put while the body scrolls) and the in-app reason / confirm dialog (ask9) */
+.m9-foot:not(.gp-foot) { flex-direction: column; align-items: stretch; }
+.m9-panel .ccc-acts { margin-top: 0; }
+.m9-ask-lab { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.m9-ask-lab .m9-msg { margin: 0; line-height: 1.4; }
+.m9-ask-in { width: 100%; min-height: 88px; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); resize: vertical; }
+.m9-ask-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+[data-testid="m9-ask-text"] .m9-body > form > button, [data-testid="m9-ask-confirm"] .m9-body > button { width: 100%; min-height: 48px; margin-top: 8px; }
+/* league icon buttons (remove substitute / guest, panel close) were 40 px: raised to the 44 px close-target rule */
+.lgx-iconbtn { width: 44px; height: 44px; min-width: 44px; }
+/* GAMES9 picker sheet on the shared header: keep its centred title + leading Back / spacer */
+.m9-panel.gp-sheet .m9-head { min-height: 56px; padding: 8px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+.m9-panel.gp-sheet .m9-titles { align-items: center; }
+.m9-panel.s9-sheet .m9-head { padding-left: 18px; }
+/* a migrated panel with its own surface (cream / card) keeps one continuous surface under the DESIGN9 header + footer */
+.m9-panel > .m9-head.gs-sheet-head, .m9-panel > .m9-foot.gs-sheet-foot { background: inherit; }
+/* MODAL9 end */
 /* DESIGN9 — one segmented-control language app-wide. Every "pick one view/mode" control uses the quiet track and
    the raised selection pill (Coastal: white pill on #E6EAF1; Apex: #3A4A6B pill on #1B263A), never a solid
    navy/white slab. Choice chips (pick from a set) keep a solid fill, now the primary colour (navy / cobalt) so

@@ -25,6 +25,7 @@ import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
 import { createRequire } from "node:module"; const qreq = createRequire("/tmp/qrtools/");
+import { autoAnswerAsk } from "./m9_ask.mjs";
 const jsQR = qreq("jsqr"); const { PNG } = qreq("pngjs");
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,6 +94,7 @@ async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null }
   await ctx.addInitScript(([a, apx, ls]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); if (ls) localStorage.setItem("gs:leagues", ls); } }, [{ id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username }, ap, leagues]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(8000);
   pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Late card correction") : d.accept()));
+  await autoAnswerAsk(pg, "Late card correction"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }

@@ -39,6 +39,8 @@ import { gameDef } from "../lib/games/catalog"; // GAMES9
 import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import { Dialog } from "../components/ui/Dialog"; // MODAL9
 
 // [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
@@ -678,7 +680,7 @@ export default function Home() {
 
         {menuOpen && (
           <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
-              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+              <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={20} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
               {/* [CLEAN8] version moved to Settings › About (shown once) */}
@@ -995,22 +997,23 @@ export default function Home() {
         )}
 
         {confirmNew && (
-          <div className="modal"><div className="sheet">
-            <h3>Start a new round?</h3>
+          /* MODAL9 — closing = Cancel: the old round is kept and no new round is created */
+          <Dialog title="Start a new round?" onClose={() => { pendingPayload.current = null; setConfirmNew(false); }}>
             <p>You've still got <strong>{(last.name || last.code).split(" · ")[0]}</strong> going. End it and start a new round, or go back to it? {/* ROUND8 */}</p>
             <button className="primary" onClick={deleteOldAndCreate}>End it &amp; start new</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); location.hash = `#/r/${last.code}`; }}>Go back to that round</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); }}>Cancel</button>
-          </div></div>
+          </Dialog>
         )}
 
 
         {roundsOpen && (
-          <div className="roundswrap" onClick={() => { setRoundsOpen(false); setViewRound(null); setDelCode(""); }}>
-            <div className="roundscard" onClick={(e) => e.stopPropagation()}>
+          /* MODAL9 — one sheet, one X; the in-sheet round view has a Back arrow to the list */
+          <Sheet title={viewRound ? (viewRound.name || viewRound.code) : "My rounds"} backdropClassName="roundswrap" className="roundscard"
+            headLeading={viewRound ? <button className="backbtn" aria-label="Back to my rounds" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button> : undefined}
+            onClose={() => { setRoundsOpen(false); setViewRound(null); setDelCode(""); }}>
               {!viewRound ? (
                 <>
-                  <div className="rounds-head"><h3>My rounds</h3><button className="xbtn" onClick={() => setRoundsOpen(false)}>✕</button></div>
                   <p className="hint left">Saved on this device — no account. Clearing your browser data removes them.</p>
                   <div className="rounds-list">
                     {myRounds.length === 0 && <p className="hint left">No rounds yet.</p>}
@@ -1044,11 +1047,6 @@ export default function Home() {
                 const snap = viewRound;
                 return (
                   <>
-                    <div className="rounds-head">
-                      <button className="backbtn" aria-label="Back" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
-                      <h3 className="rd-title">{snap.name || snap.code}</h3>
-                      <button className="xbtn" onClick={() => { setRoundsOpen(false); setViewRound(null); }}>✕</button>
-                    </div>
                     <p className="hint left">{snap.courseName || "Course"} · {new Date(snap.savedAt).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>
 
                     {/* One authoritative read-only history card (shared with History) — no duplicate grid here. */}
@@ -1058,15 +1056,13 @@ export default function Home() {
                   </>
                 );
               })()}
-            </div>
-          </div>
+          </Sheet>
         )}
 
         {adminOpen && (
-          <div className="modal"><div className="sheet">
+          <Sheet title={adminAuthed ? "Course admin" : "Admin"} onClose={closeAdmin}>
             {!adminAuthed ? (
               <>
-                <h3>Admin</h3>
                 <p>Enter the admin password to manage saved courses.</p>
                 <input className="admin-pw" type="password" placeholder="Password" value={adminKey}
                   onChange={(e) => setAdminKey(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") adminLogin(); }} />
@@ -1196,7 +1192,7 @@ export default function Home() {
                 <button className="ghostbtn" onClick={closeAdmin}>Done</button>
               </>
             )}
-          </div></div>
+          </Sheet>
         )}
       </div>
     </div>

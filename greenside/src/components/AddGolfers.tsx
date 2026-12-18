@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Sheet } from "./ui/Sheet"; // MODAL9
 import { Search, X, Plus, Check, UserPlus, AtSign } from "lucide-react";
 import { findGolfer, getAccount, authHeaders } from "../lib/account";
 
@@ -76,7 +77,6 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
   const [hit, setHit] = useState<PickedGolfer | "none" | "rate" | "error" | null>(null);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<Element | null>(null);
   const lookupSeq = useRef(0); // bumped per lookup so a stale async response is ignored
 
@@ -166,16 +166,6 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
     if (q.trim()) addGuest();
   };
 
-  // Keep Tab focus inside the sheet, and let Escape close it.
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
-    if (e.key !== "Tab" || !sheetRef.current) return;
-    const f = Array.from(sheetRef.current.querySelectorAll<HTMLElement>('button,input,[tabindex]:not([tabindex="-1"])')).filter((el) => !el.hasAttribute("disabled") && el.offsetParent !== null);
-    if (!f.length) return;
-    const first = f[0], last = f[f.length - 1], a = document.activeElement;
-    if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
-  };
 
   const Row = ({ p, sub }: { p: PickedGolfer; sub?: string }) => {
     const on = stagedKeys.has(p.key);
@@ -193,12 +183,9 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
   };
 
   return (
-    <div className="modal ag-modal" onClick={onClose} onKeyDown={onKeyDown}>
-      <div className={`sheet ag-sheet${editable ? " ag-wide" : ""}`} ref={sheetRef} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="ag-head">
-          <h3>{title}</h3>
-          <button className="ag-x" onClick={onClose} aria-label="close"><X size={20} /></button>
-        </div>
+    /* MODAL9 — shared Sheet; golfers picked but not yet added are an unsaved change: closing asks first. */
+    <Sheet title={title} backdropClassName="modal ag-modal" className={`sheet ag-sheet${editable ? " ag-wide" : ""}`} bodyClassName="m9-flex m9-agbody" headClassName="ag-head" closeClassName="ag-x"
+      onClose={() => onClose()} dirty={staged.length > 0 && !saving} dirtyMessage={`Discard ${staged.length} golfer${staged.length === 1 ? "" : "s"} you picked?`}>
 
         {top}
         {sides && sides.length > 1 && (
@@ -316,8 +303,7 @@ export default function AddGolfers({ open, onClose, onConfirm, friends, recent, 
             {saving ? "Saving…" : staged.length ? `Add ${staged.length} golfer${staged.length > 1 ? "s" : ""}` : "Add golfers"}
           </button>
         </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 

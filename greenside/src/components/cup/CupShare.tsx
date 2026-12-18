@@ -7,6 +7,7 @@
 // "Invite golfers" icon (a second door to Setup › Players & teams › Invite golfers) and the "Cup code … share it"
 // footer line.
 import { useEffect, useRef, useState } from "react";
+import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { X, MessageSquare, Copy, Check, Share2, Eye } from "lucide-react";
 
 export function cupBoardUrl(code: string) { return `${location.origin}${location.pathname}#/cup/${code}`; }
@@ -48,13 +49,15 @@ export function CupShareSheet({ open, onClose, code, name, member }: { open: boo
       if (el) setTimeout(() => { if (document.contains(el)) el.focus(); }, 0);
     }
   }, [open]);
+  // MODAL9 — shared overlay contract (Back closes, Escape for the topmost overlay only, focus returns to the opener).
+  useOverlay({ open, onClose: () => onClose(), panel: sheetRef, trapFocus: false });
   if (!open) return null;
   return (
     <div className="modal ag-modal" onClick={onClose} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
       <div className="sheet ag-sheet csh-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="Share this Cup" onClick={(e) => e.stopPropagation()}>
         <div className="ag-head">
           <h3>Share this Cup</h3>
-          <button className="ag-x csh-x" onClick={onClose} aria-label="close"><X size={20} /></button>
+          <button className="ag-x csh-x" onClick={onClose} aria-label="Close"><X size={20} /></button>
         </div>
         <BoardShare code={code} name={name} />
         <p className="csh-note">{member ? "Anyone with the link sees the live board. To add golfers, ask the commissioner — they send invitations." : "Golfers join by invitation from the commissioner."}</p>

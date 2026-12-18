@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Sheet as M9Sheet } from "../components/ui/Sheet"; // MODAL9
 import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, Trophy, Plus, LogIn, Calendar, Users, Settings2, MapPin, UserPlus, Trash2, X, RefreshCw, Share2, Lock, MoreHorizontal, Link2, Check, Swords, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -26,6 +27,7 @@ import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 import SeasonSetup from "../components/league/SeasonSetup"; // LGSCHED9
 import EventEditor from "../components/league/EventEditor"; // LGSCHED9
 import { EventPlayLine, TimingTag, eventWhen, eventBadges } from "../components/league/EventMeta"; // LGSCHED9
+import { askConfirm, askText } from "../components/ui/ask9";
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -64,16 +66,9 @@ function seasonSummary(s: Season): string {
   return parts.join(" · ");
 }
 
+// MODAL9 — league sheets are the shared <Sheet> (visible 44px X, Escape, Back, focus restore).
 function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
-  return (
-    <div className="modal" onClick={onClose}>
-      <div className={`sheet lgx-sheet${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>{title}</h3><button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-        {children}
-      </div>
-    </div>
-  );
+  return <M9Sheet title={title} onClose={() => onClose()} className={`sheet lgx-sheet${wide ? " wide" : ""}`}>{children}</M9Sheet>;
 }
 
 // [COMMISH] commissioner link landing: #/leagues/commish/CODE/TOKEN — a signed-in account accepts and the league is
@@ -403,12 +398,12 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
           <EventPanel ev={ev} season={season} comp={comp} admin={admin} meId={data.me} nameOf={nameOf}
             head={<WeekCard compact l={me} ev={ev} season={season} data={data} board={(comp?.boards?.[ev.id] || []).flatMap((b: any) => b.rows)} onReload={() => load()} onJoin={relink} onEditWeek={admin ? () => setSheet({ kind: "event", ev }) : undefined} />}
             onEdit={() => setSheet({ kind: "event", ev })} onSubs={() => setSheet({ kind: "subs", ev })} onPairings={() => setSheet({ kind: "pairings", ev })} onFile={() => setSheet({ kind: "file", ev })}
-            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = (prompt(`Delete the ${fmtDay(ev.date)} event and its ${cards} card${cards === 1 ? "" : "s"}? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; } else if (!confirm(`Delete the ${fmtDay(ev.date)} event?`)) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else alert(e); }}
-            onRemoveResult={async (mid) => { const reason = (prompt(`Remove ${nameOf(mid)}'s result for this week? Give the reason (kept in the week's history).`) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
-            onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = (prompt(msg + " Give the reason (kept in the week's history).") || "").trim(); if (!reason) return; } else if (!confirm(msg)) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
+            onDelete={async () => { const cards = Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length; let reason = ""; if (cards) { reason = ((await askText(`Its ${cards} card${cards === 1 ? "" : "s"} are deleted too. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm("This can't be undone.", { danger: true, title: `Delete the ${fmtDay(ev.date)} event?`, confirmLabel: "Delete event" }))) return; const e = await act("event.delete", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (!e) setEventId(null); else alert(e); }}
+            onRemoveResult={async (mid) => { const reason = ((await askText("Give the reason (kept in the week's history).", { required: true, danger: true, title: `Remove ${nameOf(mid)}'s result?`, confirmLabel: "Remove result" })) || "").trim(); if (!reason) return; const e = await act("result.remove", { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
+            onRelock={async () => { const msg = "Re-lock this week from the current roster? Every member's index and flight for this week will be replaced with today's roster values and the week re-scored."; let reason = ""; if (Object.keys(ev.results || {}).length + Object.keys(ev.pending || {}).length) { reason = ((await askText(msg + " Give the reason (kept in the week's history).", { required: true, title: "Re-lock this week?", confirmLabel: "Re-lock" })) || "").trim(); if (!reason) return; } else if (!(await askConfirm(msg, { title: "Re-lock this week?", confirmLabel: "Re-lock" }))) return; const e = await act("event.relock", { eventId: ev.id, ifRev: ev.rev ?? 0, reason }); if (e) alert(e); }}
             onFinalize={async (fin) => {
-              if (fin) { if (!confirm("Finalize this week? Results, handicaps, flights and scoring rules are frozen. Changes after this need the week reopened.")) return; const e = await act("event.finalize", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); return; }
-              const reason = prompt("Why are you reopening this week? (kept in the week's history)"); if (!reason) return;
+              if (fin) { if (!(await askConfirm("Results, handicaps, flights and scoring rules are frozen. Changes after this need the week reopened.", { title: "Finalize this week?", confirmLabel: "Finalize week" }))) return; const e = await act("event.finalize", { eventId: ev.id, ifRev: ev.rev ?? 0 }); if (e) alert(e); return; }
+              const reason = ((await askText("Why are you reopening this week? (kept in the week's history)", { required: true, title: "Reopen this week?", confirmLabel: "Reopen week" })) || "").trim(); if (!reason) return;
               const e = await act("event.reopen", { eventId: ev.id, reason, ifRev: ev.rev ?? 0 }); if (e) alert(e);
             }}
             onPending={async (mid, accept) => { const e = await act(accept ? "result.confirm" : "result.reject", mid === "*" ? { eventId: ev.id, all: true, ifRev: ev.rev ?? 0 } : { eventId: ev.id, memberId: mid, ifRev: ev.rev ?? 0 }); if (e) alert(e); }}
@@ -735,7 +730,7 @@ function FileRoundSheet({ l, events, initial, onClose, onFiled }: { l: MyLeague;
     setBusy(true); setErr(""); setMsg("");
     const ovr = [...new Set([...(add ? used : []), ...(add || [])])];
     let reason = "";
-    if (add?.length) { reason = (prompt(`File this card anyway (${add.map(ovLabel).join(", ")})? Give the reason (kept in the week's history).`) || "").trim(); if (!reason) { setBusy(false); return; } }
+    if (add?.length) { reason = ((await askText(`${add.map(ovLabel).join(", ")}. Give the reason (kept in the week's history).`, { required: true, title: "File this card anyway?", confirmLabel: "File card" })) || "").trim(); if (!reason) { setBusy(false); return; } }
     const r = await adminFileRound(l, code, ev.id, ev.rev ?? 0, ovr.length ? ovr : undefined, reason || undefined);
     setBusy(false);
     setUsed(ovr);
@@ -777,7 +772,7 @@ function SubsSheet({ ev, members, onClose, act, nameOf }: { ev: LeagueEvent; mem
           {ev.subs.map((s) => (
             <div className="lgx-subrow" key={s.memberId}>
               <span><b>{s.name}</b> for {nameOf(s.memberId)}<em>Index {fmtHcp(s.hcp)}</em></span>
-              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { let reason = ""; if (ev.results?.[s.memberId]?.isSub || (ev as any).pending?.[s.memberId]?.isSub) { reason = (prompt(`${s.name} already has a card this week. Give the reason for removing them (kept in the week's history).`) || "").trim(); if (!reason) return; } const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId, ifRev: ev.rev ?? 0, reason }); if (e) setErr(e); }}><X size={16} /></button>
+              <button className="lgx-iconbtn" aria-label={`Remove substitute ${s.name}`} onClick={async () => { let reason = ""; if (ev.results?.[s.memberId]?.isSub || (ev as any).pending?.[s.memberId]?.isSub) { reason = ((await askText(`${s.name} already has a card this week. Give the reason for removing them (kept in the week's history).`, { required: true, danger: true, title: `Remove ${s.name}?`, confirmLabel: "Remove substitute" })) || "").trim(); if (!reason) return; } const e = await act("sub.clear", { eventId: ev.id, memberId: s.memberId, ifRev: ev.rev ?? 0, reason }); if (e) setErr(e); }}><X size={16} /></button>
             </div>
           ))}
         </div>
@@ -836,9 +831,9 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
               <button className="lgx-btn" onClick={async () => { const r = await actFull("member.invite", { memberId: m.id }); if (r?.ok && r.claim) setInvite(r.claim); else setErr(r?.error || "Couldn't create the invite."); }}><Link2 size={15} /> {m.linked ? "New invite link" : "Create invite link"}</button>
             </>
           )}
-          {m.linked && <button className="lgx-link" onClick={async () => { if (!confirm(`Sign ${m.name}'s device out of this league? They can rejoin with a new invite link.`)) return; const e = await act("member.unlink", { memberId: m.id }); if (e) setErr(e); }}>Sign out their device</button>}
+          {m.linked && <button className="lgx-link" onClick={async () => { if (!(await askConfirm("They can rejoin with a new invite link.", { title: `Sign ${m.name}'s device out of this league?`, confirmLabel: "Sign out device" }))) return; const e = await act("member.unlink", { memberId: m.id }); if (e) setErr(e); }}>Sign out their device</button>}
         </div>
-        <button className="lgx-link danger" onClick={async () => { if (!confirm(`Remove ${m.name} from the roster? Their past results stay in the standings.`)) return; const e = await act("member.remove", { memberId: m.id }); if (e) setErr(e); else onClose(); }}><Trash2 size={14} /> Remove from roster</button>
+        <button className="lgx-link danger" onClick={async () => { if (!(await askConfirm("Their past results stay in the standings.", { danger: true, title: `Remove ${m.name} from the roster?`, confirmLabel: "Remove from roster" }))) return; const e = await act("member.remove", { memberId: m.id }); if (e) setErr(e); else onClose(); }}><Trash2 size={14} /> Remove from roster</button>
       </div>
     </Sheet>
   );

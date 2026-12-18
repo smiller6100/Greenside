@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
 import { recommendClub } from "../lib/clubrec";
 import type { Club } from "../lib/bag";
@@ -109,6 +110,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const [menuOpen, setMenuOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(menuOpen, () => gearRef.current);
+  // MODAL9 — the map-tools menu is a non-modal popover: Escape and Back close it (never leaving the round).
+  const gearMenuRef = useRef<HTMLDivElement>(null);
+  useOverlay({ open: menuOpen, onClose: () => setMenuOpen(false), panel: gearMenuRef, lockScroll: false, trapFocus: false });
   // OWNER5-HOLE — the playing view (tee at the bottom, green at the top) for the current hole, and whether the golfer
   // has moved the camera since it was applied. Untouched, the view is re-solved whenever the map changes size;
   // touched, the golfer's camera is left alone until Recenter or the next hole. Score entry and GPS never move it.
@@ -685,7 +689,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
           {menuOpen && (
             <>
               <div className="glmap-gearback" onClick={() => setMenuOpen(false)} />
-              <div className="glmap-menu" role="menu" onClick={() => setMenuOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(false); }}>
+              <div className="glmap-menu" role="menu" ref={gearMenuRef} onClick={() => setMenuOpen(false)}>
                 <button className="glmenu-item" onClick={recenter}><Crosshair size={16} /> Recenter hole</button>
                 {menu}
               </div>

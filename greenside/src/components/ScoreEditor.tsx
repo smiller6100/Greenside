@@ -35,6 +35,7 @@
 //     scorer's to change (`puttsLocked`), the prompt says so and offers only correcting the strokes.
 //   • fairway: Left · Hit · Right · Missed (direction not tracked — STATS9 wording) — the existing wire format (fir + optional fwMiss).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { X, Check, ArrowLeft, ArrowRight, Minus, Plus, ChevronRight, Lock, CloudOff, AlertTriangle, RefreshCw } from "lucide-react";
 import ScorePad from "./ScorePad";
 import type { CellStatus } from "../lib/useRound";
@@ -112,6 +113,10 @@ export default function ScoreEditor(p: ScoreEditorProps) {
     const first = el.querySelector<HTMLElement>(".sp-num, .se-done");
     first?.focus();
   }, [p.cellId]);
+  // MODAL9 — shared overlay contract: browser/PWA Back closes the editor (never the round), Escape closes the
+  // topmost overlay only. Closing still only calls onClose: every stroke was already sent when it was tapped and
+  // pending operations stay in the outbox. The editor keeps its own focus order / trap and focus return.
+  useOverlay({ open: true, onClose: () => p.onClose(), panel: rootRef as React.RefObject<HTMLElement>, lockScroll: false, trapFocus: false });
   const parKnown = hole.par != null;
   const par = hole.par ?? 4;               // stepping base only when par is unknown — never displayed or recorded as par
   const isPar3 = parKnown && par <= 3;

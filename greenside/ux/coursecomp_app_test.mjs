@@ -23,6 +23,7 @@ import { readFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromium } = pw;
 import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketServer } = wspkg;
+import { autoAnswerAsk } from "./m9_ask.mjs";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CC_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
@@ -95,6 +96,7 @@ async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
     [a ? { id: a.id, secret: a.secret, name: a.name, username: "u" + a.id.slice(0, 6) } : null, ap, init]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(9000);
   pg.on("dialog", (d) => (d.type() === "prompt" ? d.accept("Committee correction") : d.accept()));
+  await autoAnswerAsk(pg, "Committee correction"); // MODAL9: league reason / confirm prompts are in-app dialogs now
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }
