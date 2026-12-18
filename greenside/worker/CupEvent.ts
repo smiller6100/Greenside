@@ -29,6 +29,7 @@ import { cupCommishAction, cupCommishRecover } from "./cupCommish"; // [COMMISH]
 import { normOwner, ownerOf, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, issueGrant, dropGrants, staffAudit, verifyStaff, staffMsg, isGrantToken, type StaffActor, type StaffCheck } from "./facsec8"; // FACSEC8
 import { cupBoardSummary } from "./facilitySummary.ts"; // COURSE-COMP
+import { cupCourseCorrect } from "./courseCorrect"; // PAR9
 
 interface Env { CUP_EVENT: DurableObjectNamespace; USER_PROFILE?: DurableObjectNamespace; CUP_SEAT_TTL_MS?: string; }
 
@@ -65,6 +66,7 @@ type CupState = {
   finalizedAt?: number | null;    // commissioner finalized the Cup: results locked (corrections audited)
   // A1 — `key` is present for a STATISTIC correction ("putts" | "fir"); absent for a score.
   audit?: { ts: number; matchId: string; slot: string; hole: number; from: any; to: any; reason: string; key?: "putts" | "fir" }[];
+  courseCorrections?: any[];      // PAR9 — append-only audited corrections overlaid on immutable snapshots (src/lib/courseRecon.ts)
   // [COMMISH] account commissioners (public: cid/acct/name/role) + the permission-change audit. Credentials never here.
   commissioners?: import("./commissioners").Commissioner[];
   roleAudit?: import("./commissioners").RoleAuditEntry[];
@@ -260,7 +262,8 @@ export class CupEvent implements DurableObject {
           ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
-        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
+        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && snapshotInputProblems(cfg.course).length) state.course = null; // PAR9: same card gate as addCourse
+        else if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
           const snap = makeSnapshot(state.courses,cfg.course);
           state.courses![snap.id] = snap;
           state.defaultCourseId = snap.id;
@@ -645,6 +648,7 @@ export class CupEvent implements DurableObject {
         // Legacy single-course message (older clients): set the Cup default from the given course.
         if (!isAdmin) return;
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
+        if (snapshotInputProblems(data.course).length) return; // PAR9 — the legacy path had NO card gate
         const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
@@ -666,6 +670,12 @@ export class CupEvent implements DurableObject {
           if (sess && !sess.courseLockedAt) sess.courseId = snap.id;
         }
         return this.save(state);
+      }
+      case "courseCorrect": { // PAR9 — audited par / SI correction overlaid on an immutable snapshot (worker/courseCorrect.ts)
+        if (!isAdmin) return deny("courseCorrect", "Only the commissioner can correct the course card.");
+        const r = cupCourseCorrect(state, data, fs8.staff ? fs8.staff.acct : "commissioner");
+        try { ws.send(JSON.stringify({ type: "courseCorrected", ok: r.ok, error: r.ok ? null : r.error, correction: r.ok ? r.correction : null, reqId: data.reqId || null })); } catch { /* */ }
+        return r.ok ? this.save(state) : undefined;
       }
       case "setDefaultCourse": {
         if (!isAdmin) return;

@@ -6,6 +6,7 @@
 // worker/cup_matchstatus_test.mjs.
 import { computeMatch, clinch, type MatchResult, type Side } from "./cup";
 import { matchStatus, fromSide, formatInfo, type MatchStatus } from "./matchStatus";
+import { applyCorrections } from "./courseRecon"; // PAR9
 
 // Demo course (par 72, SI 1–18) so a Cup can be created and tested instantly.
 export const DEMO_COURSE = {
@@ -25,7 +26,8 @@ export function courseForSession(state: any, sessionId: string): any {
   const sess = (state.sessions || []).find((s: any) => s.id === sessionId);
   const id = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
   const reg = state.courses || {};
-  if (id && reg[id]) return reg[id];
+  // PAR9 — the immutable snapshot with the commissioner's audited corrections overlaid (original kept in storage).
+  if (id && reg[id]) return applyCorrections(reg[id], state.courseCorrections, id);
   return state.course || DEMO_COURSE;
 }
 // The effective course snapshot id a session resolves to (for the stale-scorecard guard).

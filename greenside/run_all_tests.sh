@@ -296,6 +296,8 @@ run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
+run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""
