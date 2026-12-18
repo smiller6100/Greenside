@@ -2,7 +2,7 @@
 
 Memo section: §6. I read §7, §8 and §10 only to stay compatible with them.
 
-Status: STATUS_LINE
+Status: committed in worktree 07ab198 (work through this commit; this line is set in the commit after it); not merged/deployed.
 
 ## 1. Root cause of the owner's report
 
