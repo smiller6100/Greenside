@@ -110,7 +110,9 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (!map || !a) return;
     const el = wrapRef.current?.parentElement as HTMLElement | null;
     const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
-    if (w < 20 || h < 20) return;
+    // PERF8 — no size yet (map parked off screen, or not laid out): remember that this hole's playing view is still
+    // owed; the resize observer applies it the moment the map is back on screen.
+    if (w < 20 || h < 20) { userMovedRef.current = false; appliedSizeRef.current = ""; return; }
     const cam = solvePlayingCamera(a, w, h, measurePlayingPad(el), { maxZoom: 18.5, minSpanM: a.basis === "tee" ? 60 : 150 });
     userMovedRef.current = false;
     appliedSizeRef.current = `${w}x${h}`;

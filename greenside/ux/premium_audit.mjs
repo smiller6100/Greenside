@@ -266,7 +266,9 @@ async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   const t0 = Date.now();
   await pg.goto(base + "/" + fill(route.hash), { waitUntil: "domcontentloaded", timeout: 20000 }).catch((e) => errs.push({ kind: "page-error", text: "navigation: " + String(e).slice(0, 120) }));
   let actErr = null;
-  if (route.offline != null) { await waitReady(pg, route); await ctx.setOffline(true); if (route.offline) await pg.evaluate((hh) => { location.hash = hh; }, route.offline); await sleep(900); await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
+  // PERF8 — an offline state is only meaningful once the offline shell worker is installed (as the b1 offline gates
+  // do): going offline while its script was still being fetched logged a racy "unknown error fetching the script".
+  if (route.offline != null) { await waitReady(pg, route); await Promise.race([pg.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => {}), sleep(3000)]); await ctx.setOffline(true); if (route.offline) await pg.evaluate((hh) => { location.hash = hh; }, route.offline); await sleep(900); await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
   if (route.act) { await waitReady(pg, { ...route, ready: route.preReady || null }); try { await route.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 160); } await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
   const ready = await waitReady(pg, route);
   const readyMs = ready ? await pg.evaluate(() => window.__pa.readyAt).catch(() => null) : null;

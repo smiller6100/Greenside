@@ -97,7 +97,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [spImg, setSpImg] = useState("");
   const spFileIn = useRef<HTMLInputElement>(null);
   const spTarget = useRef<"banner" | "hole">("hole");
-  useEffect(() => { fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code]);
+  // PERF8 — sponsors exist only on outings (the only place they can be managed), so an everyday round no longer
+  // spends a request on them: fetched once the round state says it is an outing.
+  const isOuting = !!state?.outing;
+  useEffect(() => { if (!isOuting) return; fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code, isOuting]);
 
   // ---- Desktop keyboard map (C): fast, mouse-free score entry on the Hole view. It mirrors the on-screen
   // ScorePad exactly — it never does anything the buttons can't, and it defers to the SAME durable send path
@@ -1252,7 +1255,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <button className="leaguesubmit" onClick={() => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = getLeagues()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); }}><Trophy size={15} /> Submit to league</button>
             )}
 
-            {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
+            {/* PERF8 — panels are CALLED, not mounted as <Panel />: a component defined inside render is a new type on
+                every render, so each score/socket update tore the whole panel down and rebuilt it. */}
+            {view === "teams" ? TeamsPanel() : view === "fieldskins" ? FieldSkinsPanel() : view === "contests" ? ContestsPanel() : view === "flights" ? FlightsPanel() : view === "results" ? ResultsPanel() : (
               <>
                 <div className="board">
                   {/* R2-F7 — a net-based view with an UNSET handicap shows the net as PROVISIONAL. */}
@@ -1283,8 +1288,13 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Scorecard</button>{/* ROUND8 (#11): was "Full Card" */}
               {enabledGames.length > 0 && <button className={`seg-btn ${scView === "games" ? "on" : ""}`} onClick={() => setScView("games")}>Games</button>}
             </div>
-            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? <ScrambleCard /> : <FullCard />) : scView === "games" ? <GamesPanel /> : (
-              <>
+            {/* PERF8 — (1) the Full Card / Games are CALLED, not mounted (see the leaderboard note): opening the score
+                editor or any live update used to remount the whole card. (2) The hole view stays MOUNTED while the Full
+                Card or Games show (parked, display:none): switching back no longer rebuilds the satellite map, and
+                its camera (a golfer's pan) and the selected golfer survive the switch. */}
+            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? ScrambleCard() : FullCard()) : scView === "games" ? GamesPanel() : null}
+            {(
+              <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
             {(!satView || !holeMap?.available) && (<>
@@ -1510,7 +1520,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
-                  others={groupOthers} weather={weather} />
+                  others={groupOthers} weather={weather} parked={scView !== "hole" /* PERF8 */} />
               );
             })()}
             </div>
@@ -1598,7 +1608,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               );
             })()}
             {!satView && <p className="foot">Tap the number to log par · everyone sees it immediately</p>}
-              </>
+              </div>
             )}
           </main>
         )}

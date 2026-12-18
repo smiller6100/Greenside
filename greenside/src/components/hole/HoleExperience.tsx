@@ -38,6 +38,10 @@ export interface HoleExperienceProps {
   allTees?: { name: string; yards: number | null }[] | null; // WS-G: every card tee's yardage for THIS hole, when known
   others?: { lat: number; lng: number; name: string; color: string }[];  // diagram: partners sharing position
   weather?: any;
+  // PERF8 — kept mounted but off screen (the Round's Scorecard sub-view is showing). The map, its camera and the
+  // selected golfer survive the Hole <-> Scorecard switch instead of being torn down and rebuilt; while parked the
+  // root drops the .hx class so the full-height playing-view layout (:has(.hx .glmap)) doesn't apply.
+  parked?: boolean;
 }
 
 export default function HoleExperience(p: HoleExperienceProps) {
@@ -49,7 +53,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // menu item is gone); the fixed-height playing view snaps back after the keyboard / rotation / toolbar changes.
   const gearBtn = () => document.querySelector(".hx .glmap-gearbtn");
   useFocusReturn(infoOpen, gearBtn);
-  useFillViewportGuard(satView);
+  useFillViewportGuard(satView && !p.parked);
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
@@ -62,7 +66,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const lat = geo.lat, lng = geo.lng;
   const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext };
   const wrap = (body: React.ReactNode, extra?: React.ReactNode) => (
-    <div className="hx" data-format={a.kind}>
+    <div className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} hidden={p.parked || undefined}>
       {a.statusSlot}
       {body}
       {extra}

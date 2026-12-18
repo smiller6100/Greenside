@@ -5470,3 +5470,43 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .t5-pub-h > div { min-width: 0; flex: 1 1 200px; }
 .t5-pub-h > .t5-pub-st { max-width: 100%; }
 /* P8-INTEG end */
+
+/* PERF8 — route chunk fallback, chunk-error card, the safe "Update available" prompt, and the parked hole view.
+   The fallback IS the shell + frame every screen uses (no layout shift when the screen replaces it); its quiet
+   skeleton fades in only after 150 ms, so a fast/warm chunk never flashes anything. */
+.perf8-fb .frame { padding-top: env(safe-area-inset-top, 0px); }
+.perf8-fb-top { display: flex; align-items: center; gap: 7px; padding: 12px 20px 6px; color: var(--pine); font-weight: 700; letter-spacing: .18em; font-size: 12px; }
+.perf8-fb-top svg { color: var(--brass); }
+.perf8-fb-sk { display: grid; gap: 12px; padding: 16px 16px 0; opacity: 0; animation: perf8-in .25s ease 150ms forwards; }
+.perf8-fb-sk i { display: block; height: 76px; border-radius: 16px; background: linear-gradient(90deg, color-mix(in srgb, var(--card) 70%, transparent), color-mix(in srgb, var(--card) 95%, transparent), color-mix(in srgb, var(--card) 70%, transparent)); background-size: 200% 100%; animation: perf8-sheen 1.4s ease-in-out infinite; }
+.perf8-fb-sk i.s { height: 44px; width: 62%; }
+@keyframes perf8-in { to { opacity: 1; } }
+@keyframes perf8-sheen { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.perf8-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.perf8-chunkerr { margin: 24px 16px; padding: 20px; border-radius: 18px; background: var(--card-grad, var(--card)); box-shadow: var(--elev-1); }
+.perf8-chunkerr h2 { margin: 0 0 8px; font-size: 19px; color: var(--ink); }
+.perf8-chunkerr p { margin: 0 0 16px; color: var(--mut); font-size: 14.5px; line-height: 1.45; }
+.perf8-chunkerr-acts { display: grid; gap: 6px; }
+.perf8-chunkerr-acts .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 12px; }
+.perf8-chunkerr-acts .ghostbtn { min-height: 44px; color: var(--ink); }
+.perf8-update { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  width: min(408px, calc(100vw - 24px)); display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 14px; border-radius: 16px;
+  background: var(--ivory); color: var(--ivory-ink); box-shadow: 0 10px 28px rgba(0,0,0,.35); animation: perf8-up .28s ease both; }
+.perf8-update-ic { flex: 0 0 auto; color: var(--ivory-ink); }
+.perf8-update-tx { flex: 1 1 auto; min-width: 0; display: grid; line-height: 1.25; }
+.perf8-update-tx b { font-size: 14.5px; }
+.perf8-update-tx span { font-size: 13px; color: var(--ivory-mut); }
+.perf8-update-go { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; font-size: 14px; background: var(--pine2); color: #f4f2e8; cursor: pointer; }
+.perf8-update-go:disabled { opacity: .7; }
+.perf8-update-x { flex: 0 0 auto; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--ivory-mut); cursor: pointer; border-radius: 12px; }
+:root[data-appearance="battery"] .perf8-update { background: #161b18; color: #f4f2e8; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+:root[data-appearance="battery"] .perf8-update-ic, :root[data-appearance="battery"] .perf8-update-tx span { color: #c9d3cd; }
+:root[data-appearance="battery"] .perf8-update-x { color: #c9d3cd; }
+:root[data-appearance="battery"] .perf8-update-go { background: #c4f34b; color: #10281b; }
+@keyframes perf8-up { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .perf8-update, .perf8-fb-sk, .perf8-fb-sk i { animation: none; opacity: 1; } }
+/* The hole view's wrapper is layout-neutral (display: contents) so the OWNER-4 full-height rules still see the same
+   flex children; the direct-child rule they relied on is mirrored for the wrapper's children. */
+.perf8-holekeep { display: contents; }
+.frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
+/* PERF8 end */

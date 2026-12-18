@@ -97,7 +97,16 @@ export default function History() {
     syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setRev((v) => v + 1); });
   }, []);
   // WS-CUPSTATS — the golfer's Ryder Cup matches (seat or account), merged through the same record pipeline.
-  useEffect(() => { refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}); }, []);
+  // PERF8 (CLS) — the first time this device fetches its Ryder Cup records (it knows a Cup but has none cached yet),
+  // the newest card can arrive just after first paint and push every round down (CLS 0.101). Keep the list laid out
+  // but invisible until that first answer, for at most 350 ms: nothing moves, and later visits (records cached, or
+  // the server says Cup history is off) never wait.
+  const [cupHold, setCupHold] = useState(() => { try { return JSON.parse(localStorage.getItem("gs:cups") || "[]").length > 0 && localStorage.getItem("gs:cuprec:on") !== "0" && withCupRecords([]).length === 0; } catch { return false; } });
+  useEffect(() => {
+    const t = setTimeout(() => setCupHold(false), 350);
+    refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}).finally(() => { if (mounted.current) setCupHold(false); });
+    return () => clearTimeout(t);
+  }, []);
 
   // PREMIUM (PA-13) — the list showed PLAY dates but was ordered by sync revision, so a round synced later read
   // out of date order ("Dec 16" above "Dec 17"). Unfinished rounds stay on top (the natural next action is to
@@ -202,7 +211,7 @@ export default function History() {
         ) : rounds.length === 0 ? (
           <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet — play a round and it shows up here." : "No rounds of this type yet."}</p></div>
         ) : (
-          <div className="hist-list">
+          <div className="hist-list" style={cupHold ? { visibility: "hidden" } : undefined} aria-busy={cupHold || undefined}>
             {pageRounds.map((r) => {
               const res = rowResult(r);
               const s = sourceOf(r);
