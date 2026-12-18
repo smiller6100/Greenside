@@ -18,6 +18,7 @@ import { computeField, groupKey, cupFieldRounds, paceOnlyState, resolveFacilitie
 import { tvPayload, normPaceSettings, TV_KEEP_MS, PACE_SOURCES, type PaceSource } from "../src/lib/pace";
 import { buildPaceReport, buildScoringStats } from "../src/lib/paceReport";
 import { validateCard, geometryVsCard } from "../src/lib/courseQA";
+import { assessCard, yardageAlerts } from "../src/lib/scorecardTrust"; // PAR9
 import { sanitizePrinted, rankCandidates, decide, candidateTokens } from "../src/lib/courseIdentify";
 import { visionReplyToScan } from "../src/lib/scorecardImport";
 import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCourseName } from "../src/lib/teeAssoc";
@@ -1595,7 +1596,11 @@ export default {
         // WS-G — tee-box association per hole for every card tee (confidence + reasons; verified ones marked).
         const layoutOk = !(geo && geo.facility.some((f: any) => f.code === "boundary-par" && f.severity === "error"));
         const teeAssoc = map && map.available !== false ? associateCourse(card, map, { layoutOk }) : null;
-        return Response.json({ ok: true, teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        // PAR9 — scorecard trust (par integrity, swaps, placeholders, conflicts incl. map par tags as evidence) + yardage alerts.
+        const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
+        const tRow = (rec.tees || []).find((t: any) => t.name === tee);
+        const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(tRow.holes || [], map.holes) : [];
+        return Response.json({ ok: true, trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -1668,6 +1673,17 @@ export default {
         const key = idMapKey({ cid: rec.id, layout });
         const r: any = await (await catalog(env).fetch("https://do/mapcandidates", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: layout ? 18 : (rec.holes || []).length }) })).json();
         return Response.json({ ...r, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, holes: (rec.holes || []).length }, layouts, layout, layoutLabel: lay.label, confirmText: claimConfirmText(String(rec.name || ""), lay.label) });
+      }
+      // PAR9 — whole-catalog scorecard audit (the admin review queue): every stored card through the trust validator.
+      if (path === "/api/admin/courses/audit" && request.method === "GET") {
+        const r = await catalog(env).fetch("https://do/auditall");
+        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+      }
+      // PAR9 — admin card correction with reason + evidence (append-only log, version bump, provenance "admin").
+      if (path === "/api/admin/courses/correct" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
         const body = await request.text();

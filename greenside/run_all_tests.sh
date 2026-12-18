@@ -305,6 +305,8 @@ run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test
 run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
 run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
 run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
+run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

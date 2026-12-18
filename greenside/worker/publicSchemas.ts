@@ -266,6 +266,10 @@ export const CUP_PUBLIC: Sch = o({
   })),
   chat: a(o(vs("id", "name", "by", "text", "ts"))),
   audit: a(o(vs("ts", "matchId", "slot", "hole", "from", "to", "reason", "key"))),
+  // [P9-INTEG] PAR9 audited course-card corrections: players' screens overlay them on the immutable snapshot
+  // (src/lib/courseRecon.ts applyCorrections), so the corrected par/SI must reach non-staff readers. Who corrected it
+  // (`by`) and the commissioner-facing impact analysis stay staff-only.
+  courseCorrections: a(o({ ...vs("id", "at", "reason", "evidence", "snapshotId"), holes: a(o(vs("num", "field", "from", "to"))) })),
   commissioners: a(o(vs("cid", "acct", "name", "role", "since"))),
   roleAudit: a(o(vs("ts", "op", "byName", "cid", "name", "detail"))),
 });

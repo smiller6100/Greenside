@@ -37,6 +37,7 @@ import { CupShareSheet, BoardShare } from "../components/cup/CupShare"; // [CLEA
 import { useCupCommishSync, cupIsCommish, cupCommish, cupCommishUrl, parseCupCommishInvite, claimLegacyCup } from "../lib/commish"; // [COMMISH]
 import { SetupProgress, StartMonitor, FinalizeCup, HolderPicker } from "../components/cup/CupLifecycle";
 import SeatManager, { type SeatInfo, type SeatRotated } from "../components/cup/SeatManager";
+import CourseCardCheck from "../components/cup/CourseCardCheck"; // PAR9
 import { DEMO_COURSE, isTeamBall, courseForSession, effCourseId, matchInputs, cupStanding, matchResultFor, setupSteps, matchStrokes } from "../lib/cupState"; // CUP9 matchStrokes
 import { backToCourseMgmt, clearCourseMgmtOrigin, createClubCup, markFromCourseMgmt, consoleErr } from "../lib/facilityComp"; // COURSE-COMP
 
@@ -1169,6 +1170,7 @@ function CoursePicker({ state, send }: any) {
         </div>
         <button className="linkbtn" onClick={() => setEditing(true)}>{isDemo ? "Choose" : "Change"}</button>
       </div>
+      {!isDemo && <CourseCardCheck state={state} snapshotId={state.defaultCourseId || null} send={send} isAdmin /> /* PAR9 */}
     </div>
   );
 }
@@ -1188,6 +1190,7 @@ function SessionCourseRow({ s, state, send }: any) {
         {inherited ? <em className="csc-tag">default</em> : <em className="csc-tag override">override</em>}
         {locked && <em className="csc-tag locked">locked · scores in</em>}
       </div>
+      {!inherited && <CourseCardCheck state={state} snapshotId={s.courseId} send={send} isAdmin />} {/* PAR9 — inherited sessions show it on the Cup default */}
       {!locked && (
         <div className="csc-btns">
           <button className="linkbtn" onClick={() => setEditing(true)}>Change course &amp; tees</button>

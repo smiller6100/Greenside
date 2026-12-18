@@ -213,7 +213,7 @@ function AuditTrail({ state }: { state: any }) {
         {items.map((e: any, i: number) => (
           <li key={i}>
             <span className="cupl-at">{new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : e.slot === "concede-match" ? `${concLine(state, e)} the match` : e.slot === "concede-hole" ? `${concLine(state, e)} hole ${e.hole + 1}` : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
+            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : e.slot === "concede-match" ? `${concLine(state, e)} the match` : e.slot === "concede-hole" ? `${concLine(state, e)} hole ${e.hole + 1}` : /^course:/.test(String(e.slot)) ? `Course card · hole ${e.hole} ${e.slot === "course:si" ? "stroke index" : "par"}: ${e.from ?? "–"} → ${e.to}` /* PAR9 */ : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
           </li>
         ))}
       </ul>
