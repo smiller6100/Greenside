@@ -168,13 +168,24 @@ function supersedes(r: RoundRecord, cur: RoundRecord): boolean {
   // Both client (casual): newer savedAt wins; a finalized copy breaks a tie over an in-progress one.
   return (r.savedAt || 0) > (cur.savedAt || 0) || ((r.savedAt || 0) === (cur.savedAt || 0) && (r.endedAt || 0) > (cur.endedAt || 0));
 }
+// STATS9 — ending a self-scored round is MONOTONIC. A client (non-authoritative) copy that wins on a newer savedAt but
+// was taken before the golfer pressed End round (e.g. another device viewing the live round, or a throttled earlier
+// upload) must not un-finish it: the finished time carries forward. Before this, ending a round and then syncing
+// could drop endedAt, so the round never reached Stats ("team or scramble play" on every device).
+function carryEnded(win: RoundRecord, lose: RoundRecord): RoundRecord {
+  if (win === lose || authorityTier(win) !== 0 || authorityTier(lose) !== 0) return win;
+  if (win.endedAt || !lose.endedAt) return win;
+  return { ...win, endedAt: lose.endedAt };
+}
 export function mergeRecords(a: RoundRecord[], b: RoundRecord[], cap = 200): RoundRecord[] {
   const map = new Map<string, RoundRecord>();
   for (const r of [...(a || []), ...(b || [])]) {
     if (!r || !r.code) continue;
     const id = recordId(r);
     const cur = map.get(id);
-    if (!cur || supersedes(r, cur)) map.set(id, r);
+    if (!cur) map.set(id, r);
+    else if (supersedes(r, cur)) map.set(id, carryEnded(r, cur));
+    else map.set(id, carryEnded(cur, r));
   }
   return Array.from(map.values()).sort((x, y) => revisionOf(y) - revisionOf(x)).slice(0, cap);
 }
@@ -190,7 +201,7 @@ export function dedupeRecords(rounds: RoundRecord[]): RoundRecord[] {
     if (!r || !r.code) { if (r) out.push(r); continue; }
     const id = recordId(r); const i = slot.get(id);
     if (i === undefined) { slot.set(id, out.length); out.push(r); continue; }
-    if (supersedes(r, out[i])) out[i] = r;
+    out[i] = supersedes(r, out[i]) ? carryEnded(r, out[i]) : carryEnded(out[i], r);
   }
   return out;
 }

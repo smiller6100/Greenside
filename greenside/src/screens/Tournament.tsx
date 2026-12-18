@@ -5,6 +5,7 @@
 //                                 leaderboard (live provisional / official), groups, and Manage for staff.
 // Play happens in the everyday Round screen (#/r/<CODE>) — the tournament round IS a GolfRound round.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, Trophy, Plus, ChevronRight, Flag, Clock, Users, MapPin, Play, RotateCcw, CheckCircle2, AlertTriangle, LogIn, Hash, Building2, PauseCircle, CircleSlash, ShieldCheck, UserCheck, Lock } from "lucide-react";
 import { getAccount, authHeaders, golfName } from "../lib/account";
 import { useHandicap } from "../lib/handicap";
@@ -192,7 +193,7 @@ function EventScreen({ code }: { code: string }) {
   const cur = tab || defaultTab;
   const myPid = v?.me?.pid || null;
 
-  if (!v) return (<><Head title="Tournament" back={goTourBack} /><div className="panel">{err ? <p className="tn-empty center"><AlertTriangle size={22} /><br />{err}</p> : <p className="tn-empty center">Loading…</p>}</div></>);
+  if (!v) return (<><Head title="Tournament" back={goTourBack} /><div className="panel">{err ? <p className="tn-empty center"><AlertTriangle size={22} /><br />{err}</p> : <GsLoading label="Opening tournament" home onRetry={() => load()} />}</div></>); /* LOAD9 */
   const course = v.frozen?.course || v.cfg.course;
   const fmt = v.frozen?.format || v.cfg.format;
   const allowance = v.frozen?.allowance ?? v.cfg.allowance;

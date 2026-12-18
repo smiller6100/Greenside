@@ -147,6 +147,13 @@ export default function History() {
     const id = lastOpened.current; if (!id) return;
     setTimeout(() => (document.querySelector(`[data-rid="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus(), 0);
   }, [detail]);
+  // STATS9 — deep link #/history/<code>: Stats' "Open round" (the correction path for a left-out entry) opens that
+  // round's review directly. The hash is reset to #/history so Back from the review shows the list.
+  useEffect(() => {
+    const m = /^#\/history\/([^/?]+)/.exec(location.hash); if (!m) return;
+    const code = decodeURIComponent(m[1]); const r = all.find((x) => x.code === code);
+    if (r) { open(r); try { history.replaceState(null, "", location.pathname + location.search + "#/history"); } catch { /* */ } }
+  }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
   const resume = (r: RoundRecord) => { try { localStorage.removeItem(`gs:ended:${r.code}`); } catch { /* */ } location.hash = `#/r/${r.code}`; };
   const openLive = (r: RoundRecord) => { location.hash = `#/r/${r.code}`; };
   const goHome = () => { location.hash = ""; };

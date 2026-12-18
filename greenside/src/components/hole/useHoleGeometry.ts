@@ -79,7 +79,6 @@ export function useHoleGeometry(opts: {
   useEffect(() => {
     if (!enabled) return;
     if (lat == null || lng == null) { setHoleMap({ available: false, counts: null }); return; }
-    setHoleMap(null);
     let alive = true; // a superseded (aborted/slow) fetch must never overwrite a newer map
     let done = false;
     const ctrl = new AbortController();
@@ -87,6 +86,14 @@ export function useHoleGeometry(opts: {
     const card = opts.card.map((h) => ({ num: h.num, par: h.par, yards: h.yards }));
     const scope = mapScope(opts.courseName);
     const ident = courseMapIdent({ courseId: opts.courseId, layout: opts.courseLayout, nines: opts.nines });
+    // LOAD9 — stale-while-revalidate. The course's saved geometry (the same identity-checked offline cache: this course,
+    // this layout, this hole count) is shown AT ONCE, and the network copy replaces it when it lands. Opening a course
+    // played before no longer waits on /api/holemap (a server round trip, and an OSM lookup on a cold catalog). A
+    // changed map re-frames when it arrives; an identical one changes nothing (HoleMapGL keys on a content hash).
+    // Only course geometry is cached (GS2's own catalog + OpenStreetMap data, ODbL: storing it is permitted with the
+    // attribution the map shows); satellite imagery is never stored (see HoleMapGL ESRI_TILES).
+    const early: any = nonce === 0 ? readCachedHoleMap(lat, lng, n, scope, ident) : null;
+    setHoleMap(early && early.available ? { ...early, offline: false, cached: true } : null);
     // The server echoes the identity it accepted (map.cid); a map it served under the name scope is cached there.
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
     fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
@@ -95,7 +102,7 @@ export function useHoleGeometry(opts: {
       .catch(() => {
         if (!alive) return;
         done = true;
-        const cached: any = readCachedHoleMap(lat, lng, n, scope, ident);
+        const cached: any = early || readCachedHoleMap(lat, lng, n, scope, ident);
         if (cached && cached.available) setHoleMap({ ...cached, offline: true });
         else setHoleMap({ available: false, error: "timeout", retry: true });
       })

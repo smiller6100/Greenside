@@ -142,6 +142,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
     const hosts = location.host === FALLBACK_HOST ? [location.host] : [location.host, FALLBACK_HOST];
     let hostIdx = 0;
     let fails = 0;
+    let opened = false, probed = false;   // LOAD9 — the one-time existence check for a server without 4404
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -153,7 +154,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       wsRef.current = sock;
       // B1-C05/D03 — identify (authenticate) on open; the outbox is replayed ONLY after the server's positive
       // `identified` ack, never on the pre-auth initial state broadcast.
-      sock.onopen = () => { if (alive) { fails = 0; setConnected(true); readyRef.current = null; identify(sock); } };
+      sock.onopen = () => { if (alive) { opened = true; fails = 0; setConnected(true); readyRef.current = null; identify(sock); } };
       sock.onmessage = (e) => {
         try {
           const d = JSON.parse(e.data);
@@ -218,6 +219,7 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
         setConnected(false);
         if (wantRef.current) setShareStatus("pending"); // sharing is not confirmed while disconnected
         if (e.code === 4404) { setMissing(true); return; }
+        if (!opened && !probed) { probed = true; fetch(`/api/round/${code}`).then((r) => { if (alive && r.status === 404) { alive = false; clearTimeout(retry); setMissing(true); } }).catch(() => { /* offline: keep retrying */ }); }   // LOAD9 safety net
         fails++;
         if (fails >= 3 && hosts.length > 1) { hostIdx = (hostIdx + 1) % hosts.length; fails = 0; } // switch hosts
         retry = setTimeout(connect, 1200);
@@ -225,12 +227,12 @@ export function useRound(code: string, me?: string | null, adminToken?: string) 
       sock.onerror = () => { try { sock.close(); } catch { /* */ } };
     };
 
-    // verify the round exists before opening a socket
-    fetch(`/api/round/${code}`).then((r) => {
-      if (!alive) return;
-      if (r.status === 404) { setMissing(true); return; }
-      connect();
-    }).catch(() => { if (alive) connect(); });
+    // LOAD9 — connect AT ONCE. The socket itself reports a missing round (GolfRound closes it with 4404, handled in
+    // onclose), so the serial existence GET that used to precede every round open (one full round trip, ~150-300 ms on
+    // a phone network) is gone. Safety net for a server that predates 4404 (it refuses the upgrade with HTTP 404,
+    // which the browser reports as a plain failed handshake): after the first socket that never opened, the old
+    // existence check runs once, so a missing round still ends on "Round not found", never an endless retry.
+    connect();
 
     return () => { alive = false; clearTimeout(retry); if (stopTimerRef.current) { clearInterval(stopTimerRef.current); stopTimerRef.current = null; } wsRef.current?.close(); };
   }, [code]);

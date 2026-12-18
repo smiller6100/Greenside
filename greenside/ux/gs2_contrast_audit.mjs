@@ -18,14 +18,32 @@ function block(selector) {
   const out = {}; for (const m of body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b/g)) out[m[1]] = m[2].toLowerCase();
   return out;
 }
-const coastal = block(":root");
-const apex = { ...coastal, ...block(':root[data-appearance^="apex"]') };
+// DESIGN9 chart palette lives in its own tagged block (after the screen blocks it re-colours).
+function chartBlock(selector) {
+  const k = css.indexOf("/* DESIGN9 — chart palette"); if (k < 0) throw new Error("chart palette block not found");
+  const i = css.indexOf(selector + " {", k); const body = css.slice(i, css.indexOf("\n}", i));
+  const out = {}; for (const m of body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b/g)) out[m[1]] = m[2].toLowerCase();
+  return out;
+}
+const coastal = { ...block(":root"), ...chartBlock(":root") };
+const apex = { ...coastal, ...block(':root[data-appearance^="apex"]'), ...chartBlock(':root[data-appearance^="apex"]') };
 const low = { ...apex, ...block(':root[data-appearance="apex-low"]') };
 const modes = { coastal, apex, lowpower: low };
 const need = (m, k) => { if (!m[k]) throw new Error("missing token --" + k); return m[k]; };
 // [label, fg, bg, threshold, critical]
 const pairs = (m) => [
   ['body text (ink on surface)', need(m,'ink'), need(m,'card'), 4.5, true],
+  ['chart chart-1 (graphic on surface)', need(m,'chart-1'), m.card, 3.0, true],
+  ['chart chart-2 (graphic on surface)', need(m,'chart-2'), m.card, 3.0, true],
+  ['chart chart-3 (graphic on surface)', need(m,'chart-3'), m.card, 3.0, true],
+  ['chart chart-4 (graphic on surface)', need(m,'chart-4'), m.card, 3.0, true],
+  ['chart chart-5 (graphic on surface)', need(m,'chart-5'), m.card, 3.0, true],
+  ['chart chart-6 (graphic on surface)', need(m,'chart-6'), m.card, 3.0, true],
+  ['chart chart-div-1 (graphic on surface)', need(m,'chart-div-1'), m.card, 3.0, true],
+  ['chart chart-div-2 (graphic on surface)', need(m,'chart-div-2'), m.card, 3.0, true],
+  ['chart chart-div-3 (graphic on surface)', need(m,'chart-div-3'), m.card, 3.0, true],
+  ['chart chart-div-4 (graphic on surface)', need(m,'chart-div-4'), m.card, 3.0, true],
+  ['chart chart-div-5 (graphic on surface)', need(m,'chart-div-5'), m.card, 3.0, true],
   ['body text (ink on background)', m.ink, need(m,'cream'), 4.5, true],
   ['body text (ink on secondary surface)', m.ink, need(m,'card-2'), 4.5, true],
   ['secondary text (mut on surface)', need(m,'mut'), m.card, 4.5, true],

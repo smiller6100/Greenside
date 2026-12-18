@@ -363,6 +363,7 @@ try {
   await shot(B.pg, "claim_390_signature");
   await B.pg.getByRole("button", { name: "Join as Bo Lee" }).click();
   await B.pg.waitForSelector(".lgx-season-nm");
+  await B.pg.getByRole("tab", { name: "Standings" }).click(); // LGDASH9 — the league now opens on Overview; standings are one tap away
   ok(await B.pg.locator(".lgx-tr.st.me").count() === 1 && (await B.pg.locator(".lgx-tr.st.me").innerText()).includes("Bo Lee"), "Bo takes his roster spot with the invite and sees himself highlighted");
   await B.pg.waitForTimeout(400);
   ok((await api(`/api/league/${CODE}/state`, null, { "x-league-token": JSON.parse(await B.pg.evaluate(() => localStorage.getItem("gs:leagues")))[0].memberToken })).meAccount === true, "Bo's signed-in account is associated with his spot");
@@ -411,8 +412,10 @@ try {
       const p = C.pg;
       await p.goto(`${base}/#/leagues/${CODE}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lgx-season-nm"); await p.waitForTimeout(250);
       const audit = async (label, root = ".lgx") => { const r = await p.evaluate(CONTRAST, root); ok(r.n > 5 && r.bad.length === 0, `${ap} ${w} ${label}: small text ≥ 4.5:1 (${r.n} checked) ${r.bad.slice(0, 4).join(" | ")}`); };
-      await audit("standings");
       const wideLayout = w >= 900;
+      await audit("overview"); // LGDASH9 — the league opens on Overview; audit it, then the standings tab as before
+      await p.getByRole("tab", { name: wideLayout ? "Season" : "Standings" }).click(); await p.waitForTimeout(150);
+      await audit("standings");
       ok(wideLayout ? await p.locator(".lgx-cols").count() === 1 : await p.locator(".lgx-cols").count() === 0, `${ap} ${w}: ${wideLayout ? "standings + schedule side by side" : "single column with tabs"}`);
       const noHScroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
       ok(noHScroll, `${ap} ${w}: no horizontal page scroll`);

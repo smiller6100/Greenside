@@ -3,6 +3,7 @@ import App from "./App";
 import "./styles.css";
 import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./lib/prefs";
 import { loadRound } from "./lib/roundChunk";
+import { preconnectImagery } from "./lib/mapWarm"; // LOAD9 — DNS + TLS to the imagery CDN while the round boots
 import { initSwUpdates } from "./lib/swUpdate";
 
 // Apply the saved GS2 appearance before first paint so there's no flash of the default theme.
@@ -13,7 +14,7 @@ installAppearanceNormalizer(); // DESIGN9: legacy data-appearance values (daylig
 // with React's first render, so the split never adds a round trip to opening a round.
 // (The hole map's chunk is NOT started here: evaluating maplibre before the round's first render delayed that render
 // by ~100 ms at 4x CPU. HoleExperience requests it when the hole view renders, as before the split.)
-if (/^#\/r\/[A-Za-z0-9]/.test(location.hash)) loadRound().catch(() => { /* the route boundary retries and explains */ });
+if (/^#\/r\/[A-Za-z0-9]/.test(location.hash)) { loadRound().catch(() => { /* the route boundary retries and explains */ }); preconnectImagery(); /* LOAD9 */ }
 
 createRoot(document.getElementById("root")!).render(<App />);
 

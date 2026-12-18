@@ -13,7 +13,7 @@
 // CUP9 — concessions and stopped matches (Rules of Golf 3.2a): a hole conceded by a side is won by the other side
 // whatever was entered; a conceded match is final for the other side; a match the Cup was finalized without (rain,
 // darkness) is decided by the committee's recorded policy (`stop`: halved, or the result as it stood).
-import { roundWHS, teamHandicapU, HCP_CALC } from "./whs";
+import { roundWHS, teamHandicapU, HCP_CALC } from "./whs.ts"; // GAMES9: explicit extension (GolfRound -> games -> cup loads under node type-stripping)
 
 export type HcpMethod = "low" | "full" | "gross";
 export type Format = "singles" | "fourball" | "foursomes" | "scramble";
