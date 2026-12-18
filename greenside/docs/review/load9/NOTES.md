@@ -132,15 +132,20 @@ Signature, Daylight and Battery Saver. Reviewed visually.
 
 ## 5. Tests run (final)
 
-- Full suite `bash run_all_tests.sh`: see hand-off report for the final count (all 0 failed).
-- Gates touching changed screens/worker paths, all 0 failed: load9_app 67/0, load9_shots 38/0, owner5_hole_app
+- Merged with origin/claude/cool-gates-flb7v7 (43a56db: CTX9, LGSCHED9, CUP9, PAR9); conflicts in styles.css and
+  run_all_tests.sh resolved keeping both sides. On the MERGED tree (all bundles rebuilt, dist rebuilt):
+  full suite `bash run_all_tests.sh` 6988 passed, 0 failed, 160 suites green; load9_app 67/0, load9_shots 38/0,
+  perf8_pwa 33/0, perf8_shots 24/0, hole_parity 2099/0, owner5_hole_app 1578/0, owner5b_round_app 79/0,
+  round8_round_home 167/0, coursecomp_app 196/0, desk8_app 234/0, premium_audit --gate 1775/0, a2f_a11y 111/0.
+- Before the merge: full suite 6573/0 (151 suites) and the wider gate batch below.
+- Pre-merge gates touching changed screens/worker paths, all 0 failed: load9_app 67/0, load9_shots 38/0, owner5_hole_app
   1578/0, owner5b_round_app 79/0, live_scorecard_app 107/0, scorecard_visual 84/0, round8_round_home 167/0,
   score_ops_integrity 70/0, cupops_recovery 125/0, perf8_pwa 33/0, perf8_shots 24/0, coursecomp_app 194/0,
   intelnav_app 77/0, desk8_app 234/0 (see below), cup_hub 101/0, cup_commish 155/0, p4_leagues 179/0, tournament
   186/0, tournament_t5 120/0, tournament_t6 169/0, b1/b2/b3 journeys (9 gates, 88/0), b4_hole_experience 9/0, rshared_hole_experience 4/0,
   spect_app 67/0, intel8_app 51/0, clean8_app 378/0, lgcid_readiness_app 20/0, commish_app 92/0, sv2_correction_app 46/0,
-  score_validity_app 42/0, stats_fairway 57/0, p3b_course_geometry 39/0, hole_parity, premium_audit --gate,
-  a2f_a11y (final counts in the hand-off report).
+  score_validity_app 42/0, stats_fairway 57/0, p3b_course_geometry 39/0, hole_parity 2099/0, premium_audit
+  --gate 1775/0, a2f_a11y 111/0.
 - `ux/perf8_shots.mjs` assertion updated: RouteFallback's skeleton is now the branded loader (`.gsl.on`).
 
 **Once-failing check (recorded as required):** `ux/desk8_app_test.mjs` failed ONCE in the gate batch, then passed
