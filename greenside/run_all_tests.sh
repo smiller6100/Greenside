@@ -296,6 +296,8 @@ run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
+run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
+run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

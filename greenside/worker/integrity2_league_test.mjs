@@ -243,6 +243,11 @@ async function run() {
   const nineL = await adm(L4, "event.save", { event: { seasonId: sid4, date: today, holes: 9, name: "Nine" } });
   const evNine = nineL.events.find((e) => e.name === "Nine");
   ok((await post(`/api/league/${L4.code}/submit`, { roundCode: short.code, eventId: evNine.id, ifRev: evNine.rev }, { ...L4.A, ...V2 })).error === "hole_count", "file-by-code: an 18-hole round can't fill a 9-hole week (never overridable)");
+  // LGSCHED9: while that round's card waits in the other week it can't ALSO be filed into this week (no double credit);
+  // the commissioner rejects it there first, then the original check below (name-only never official) still applies.
+  const dc = await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code, eventId: evToday.id }, { "x-league-token": q.memberToken, ...V2 });
+  ok(dc.status === 409 && dc.error === "double_credit", "LGSCHED9: a round awaiting confirmation in another week can't be credited to a second week");
+  { const E4b = (await get(`/api/league/${L4.code}/state`, L4.A)).events.find((e) => e.id === evLast.id); await adm(L4, "result.reject", { eventId: evLast.id, memberId: q.memberId, ifRev: E4b.rev }, V2); }
   const qm = await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code, eventId: evToday.id }, { "x-league-token": q.memberToken, ...V2 });
   ok(qm.ok && qm.matched === 0 && qm.pending.includes("Quinn"), "a member choosing a week can't make a name-only card official either");
   ok((await post(`/api/league/${L4.code}/submit`, { roundCode: R4.code, eventId: evLast.id, override: ["date"] }, { "x-league-token": q.memberToken })).error === "date_mismatch", "members can't override eligibility");
