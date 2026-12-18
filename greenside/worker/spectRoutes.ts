@@ -21,6 +21,8 @@ import { rateLimited, rateOver } from "./ratelimit";
 import { sha256Hex } from "./registration";
 import { hash53 } from "../src/lib/spectDelta.ts";
 import { SPECT_PROTO } from "./spectHub.ts";
+import { tvTourBoards, tvCodes, tvSid } from "./tourShareRoutes.ts"; // CUP9 — clubhouse display boards + live sockets
+import { publicTvTour } from "./publicSchemas.ts"; // CUP9
 
 const H = { "cache-control": "no-store" } as const;
 const J = (d: any, status = 200) => Response.json(d, { status, headers: H });
@@ -134,10 +136,33 @@ export async function spectFront(request: Request, env: Env, ctx: ExecutionConte
   const mWatch = path.match(/^\/api\/tournament\/watch\/([A-Za-z0-9_-]+)$/);
   const mEvent = path.match(/^\/api\/tournament\/([A-Za-z0-9]{3,12})$/);
   const mTv = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/tv-tour$/);
-  if (!mLive && !mWatchLive && !(request.method === "GET" && (mWatch || mEvent || mTv))) return next();
+  const mTvLive = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/tv-live$/); // CUP9
+  if (!mLive && !mWatchLive && !mTvLive && !(request.method === "GET" && (mWatch || mEvent || mTv))) return next();
   if (!env.ORG || !(env.COURSE_MGMT === "pilot" || env.COURSE_MGMT === "ga")) return next();
   const gr = (code: string) => env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
   const ipk = ip(request);
+
+  // ---- CUP9: clubhouse display — one live socket per displayed tournament board (subprotocols "gs2-spect.1", "k.<display
+  // key>", "s.<sid>"). The key is checked at the club on every connect; the socket lives on the tournament's own object
+  // (kind "tv"), carries the key hash and a 30-minute expiry (then it reconnects through here, re-checking the key), and
+  // is closed at once when the club rotates or disables the key (worker/index.ts tv-key -> /spect/tv-revoke).
+  if (mTvLive) {
+    if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return J({ ok: false, error: "upgrade-required" }, 426);
+    const prot = protocols(request);
+    if (!prot.includes(SPECT_PROTO)) return J({ ok: false, error: "protocol" }, 400);
+    if (localLimited("tvc:" + ipk, 20, 60000)) return J({ ok: false, error: "rate_limited" }, 429);
+    const orgId = mTvLive[1];
+    const key = (prot.find((p) => p.startsWith("k.")) || "").slice(2), sid = (prot.find((p) => p.startsWith("s.")) || "").slice(2);
+    if (!key || key.length > 100 || !/^[A-Za-z0-9]+$/.test(key) || !/^[0-9a-f]{20}$/.test(sid)) return J({ ok: false, error: "forbidden" }, 403);
+    const bad = buckets.get("tvbad:" + ipk); if (bad && Date.now() - bad.w < 600000 && bad.n >= 10) return J({ ok: false, error: "rate_limited" }, 429); // wrong keys: 10 / 10 min per IP
+    const hash = await sha256Hex("tv:" + key);
+    const d: any = await (await env.ORG.get(env.ORG.idFromName(orgId)).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash }) })).json().catch(() => ({}));
+    if (!d.ok) { localLimited("tvbad:" + ipk, 10, 600000); await rateLimited(env, [{ key: "tvbad:ip:" + ipk, windowMs: 600000, max: 10 }]).catch(() => null); return J({ ok: false, error: "forbidden" }, 403); }
+    let code = "";
+    for (const c of tvCodes({ env: String(d.env || "prod"), events: d.events || [] })) if ((await tvSid(orgId, c)) === sid) { code = c; break; }
+    if (!code) return J({ ok: false, error: "off" }, 404);
+    return gr(code).fetch("https://do/spect/connect", { headers: { Upgrade: "websocket", "x-spect-kind": "tv", "x-spect-hash": hash, "x-spect-org": orgId, "x-spect-exp": String(Date.now() + 30 * 60000) } });
+  }
 
   // ---- sockets
   if (mLive || mWatchLive) {
@@ -189,7 +214,9 @@ export async function spectFront(request: Request, env: Env, ctx: ExecutionConte
     const h = await sha256Hex("tv:" + key);
     const d: any = await (await env.ORG.get(env.ORG.idFromName(mTv[1])).fetch("https://do/tv-key-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hash: h }) })).json().catch(() => ({}));
     if (!d.ok) return next();
-    return cachedPublic(request, ctx, `tv/${mTv[1]}/${h}`, 0, next);
+    // CUP9 — the key is verified above, so the boards are built here (the original route would rate-limit through the
+    // RateLimit object and check the key a second time: 6 DO requests per read become 1 + one per displayed event).
+    return cachedPublic(request, ctx, `tv/${mTv[1]}/${h}`, 0, async () => J(publicTvTour({ ok: true, club: d.club || "", boards: await tvTourBoards(env, mTv[1], { env: String(d.env || "prod"), events: d.events || [] }) })));
   }
   if (mEvent && mEvent[1].toLowerCase() !== "watch") {
     // Not cached, even for anonymous readers: organiser actions (DQ, penalties, hidden names, status) must show on the

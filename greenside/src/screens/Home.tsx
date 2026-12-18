@@ -31,6 +31,7 @@ import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8
 import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
 import CourseQAPanel from "../components/CourseQAPanel";
+import CourseReviewQueue from "../components/CourseReviewQueue"; // PAR9
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
 import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
@@ -1150,6 +1151,7 @@ export default function Home() {
                     ? <button className="delbtn" onClick={stopImport}>Stop import</button>
                     : <button className="primary" onClick={startImport}>{osmDry ? "Start dry run (Wisconsin)" : "Import Wisconsin — save for everyone"}</button>}
                 </div>
+                <CourseReviewQueue adminKey={adminKey} onReview={(id) => setQaId(id)} /> {/* PAR9 */}
                 <h3>Manage courses</h3>
                 <p className="hint left">Tap Delete to remove a bad saved card. This can't be undone.</p>
                 {adminMsg && <p className="err">{adminMsg}</p>}

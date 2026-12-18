@@ -142,6 +142,8 @@ bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
+bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
+bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -295,8 +297,17 @@ run "DESK8 public status + desktop shell routing" "node" worker/desk8_status_tes
 run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
+run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "MODAL9 popup dismissal contract (static)" "node" worker/modal9_static_test.mjs
+run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
+run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
+run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs
+run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
+run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
+run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
+run "PAR9 scorecard trust (pure)" "node" worker/par9_scorecard_test.mjs
+run "PAR9 scorecard-first routes (worker+DOs)" "node" worker/par9_routes_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

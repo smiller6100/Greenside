@@ -19,6 +19,7 @@
 //                        made before the seat was bound has no credential to mismatch)
 import * as outbox from "./outbox";
 import type { OutboxEntry } from "./outbox";
+import { mgmtGrant, isGrant } from "./compContext"; // CTX9
 import { rebindCupSeat } from "./cupSeatBinding";   // CUP3
 
 export type CupOpOutcome =
@@ -52,7 +53,8 @@ export function cupIdentity(code: string): CupIdentity {
   rebindCupSeat(C);   // CUP3 — another account's seat/credential/commissioner token is never read as this account's
   const acct = currentAccount();
   const seat = ls(`gs:cup:${C}:me`) || (acct !== "guest" ? "acct_" + acct : "");
-  const ptoken = ls(`gs:cup:${C}:ptoken`), token = ls(`gs:cup:${C}:token`);
+  const own = ls(`gs:cup:${C}:token`);
+  const ptoken = ls(`gs:cup:${C}:ptoken`), token = mgmtGrant("cup", C) || (isGrant(own) ? "" : own); // CTX9: same rule as the Cup screen
   return { acct, seat, cred: fp(ptoken), adm: fp(token), cup: C, ptoken, token };
 }
 export const ctxOf = (id: CupIdentity): OpCtx => ({ acct: id.acct, seat: id.seat, cred: id.cred, adm: id.adm, cup: id.cup });

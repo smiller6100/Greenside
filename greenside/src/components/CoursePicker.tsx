@@ -4,6 +4,7 @@ import { Search, X, MapPin, Star, ChevronRight, Check, Bookmark, RotateCcw } fro
 import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
+import { assessCard } from "../lib/scorecardTrust"; // PAR9
 
 // R-SHARED-3 — ONE shared course picker for every place a golfer chooses a course:
 //   * everyday play (Home → Start): `variant="inline"` renders the discovery list in place on the setup
@@ -332,6 +333,12 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (lh.some((h) => h.si == null)) return "This course's card is missing the stroke index on some holes — handicap strokes can't be allocated.";
     const errs = detail.qa.issues.filter((i) => i.severity === "error");
     if (errs.length) return `This card failed a data check: ${errs[0].msg}`;
+    // PAR9 — par integrity on the full card (judged on the longest tee, so family tees never trip it): a match can't
+    // be played on a par that conflicts with the scorecard. The course is already in the admin review queue.
+    const t = assessCard({ holes: detail.raw?.holes || [], tees: detail.raw?.tees || [] }, { provenance: detail.raw?.provenance, verified: detail.raw?.verified });
+    const nums = new Set(lh.map((h) => `${h.nine || ""}#${h.num}`));
+    const bad = t.holes.filter((h) => h.status === "suspect" && nums.has(`${h.nine || ""}#${h.num}`) && h.reasons.some((r) => !/^(map tags|another card)/.test(r)));
+    if (bad.length) return `Par is in doubt on hole${bad.length > 1 ? "s" : ""} ${bad.slice(0, 4).map((h) => h.num).join(", ")} (${bad[0].reasons[0]}). This card is queued for course-data review and can't be used for a match yet.`;
     return "";
   };
   // Per-tee facts for the chosen layout: total yardage (only when every hole is known), par, rating/slope

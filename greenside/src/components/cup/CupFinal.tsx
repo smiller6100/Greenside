@@ -17,9 +17,11 @@ import { markColor } from "../competition";
 import { decidingHoleIndex } from "../../lib/cupRecords";
 
 export type PlayerLine = { id: string; name: string; team: "A" | "B"; W: number; L: number; H: number; pts: number; played: number };
-// Per-golfer record. CUPSTATS2: points are credited PER MATCH — a match's points for a side are shared between the
-// golfers on that side (a four-ball win is ½ each), so the list always adds up to the board and a pair never shows
-// twice the point it won. W–L–H counts each match a golfer played.
+// Per-golfer record. CUP9 (owner decision, Package 9 §13): a golfer's PERSONAL contribution is the full result of every
+// match they played — a won four-ball credits each partner 1 point, a halved one ½ each — the convention of Ryder Cup
+// player records ("points won"). This is individual statistics only: the team standing is computed from MATCHES
+// (cupStanding), never from this list, so nothing is double counted on the board. (CUPSTATS2 split a pairs point
+// between partners; that understated each partner's record.) W–L–H counts each match a golfer played.
 export function playerRecords(state: any, resOf: Map<string, MatchResult>): PlayerLine[] {
   const byId = rosterIndex(state); const lines = new Map<string, PlayerLine>();
   for (const mt of state.matches || []) {
@@ -27,8 +29,7 @@ export function playerRecords(state: any, resOf: Map<string, MatchResult>): Play
     for (const side of ["A", "B"] as const) for (const id of side === "A" ? mt.sideA : mt.sideB) {
       const p = byId[id]; if (!p) continue;
       const l = lines.get(id) || { id, name: p.name, team: side, W: 0, L: 0, H: 0, pts: 0, played: 0 };
-      const n = (side === "A" ? mt.sideA : mt.sideB).length || 1;
-      l.played++; l.pts += (r.points[side] || 0) / n;
+      l.played++; l.pts += r.points[side] || 0; // CUP9: full match result for each participating golfer
       if (ms.outcome === "halved") l.H++; else if (ms.outcome === side) l.W++; else l.L++;
       lines.set(id, l);
     }
@@ -54,7 +55,7 @@ export function CupFinalSummary({ code, state, st, resOf, meId }: { code: string
       {/* [CLEAN8] per-session results are on the session strip, not repeated here */}
       {top.length > 0 && (
         <div className="cupfin-top">
-          <span className="cupfin-lbl"><Medal size={13} aria-hidden="true" /> Top points<em className="cupfin-note"> · partners share a pairs match's point</em></span>
+          <span className="cupfin-lbl"><Medal size={13} aria-hidden="true" /> Top points<em className="cupfin-note"> · a pairs result counts for both partners</em></span>
           {top.map((l) => (
             <div key={l.id} className={`cupfin-p ${l.id === meId ? "is-me" : ""}`}>
               <i style={{ background: markColor(state.teams[l.team].color) }} aria-hidden="true" />
