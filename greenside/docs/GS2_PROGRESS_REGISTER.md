@@ -307,7 +307,7 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: fu
 | §11 Fairway stats / Cup History policy retained | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | — | clean8_test 18/0; CUP_HISTORY off |
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
 
-## Package 9 / OWNER-6 workstreams (memo9; code 98809f1, CI run 50370029413 success; NOT deployed — production stays 2ae0589)
+## Package 9 / OWNER-6 workstreams (memo9; code 98809f1, CI run 50370029413 success; DEPLOYED as `2442a6d` = dev `17d3467`, owner: "Deploy", Deploy run 50389240742 success (CI suite 7,990/0); attempts 1d3551d and ef0f1b1 were blocked by CI test-timing flakes before deploy, fixed in tests only, see docs/review/p9_integ/DEPLOY9_CI_FLAKES.md; STORE_JOURNAL and CUP_HISTORY unset)
 Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: suite 7,992/0 (164 suites); 75 running-app gates 0 failed; premium gate 2,130/0 (P0 0 · P1 1); a11y 118/0.
 
 | Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
@@ -351,7 +351,7 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: su
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | PAR9 × CUP9 allowlist in `43a56db`; merges listed in §1 |
 
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
-1. Independent review (ChatGPT) of package 9 at 98809f1. Deploy only on the owner's explicit words; prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
+1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).
 3. Owner decisions: report §18.1 (Cup full credit, concession undo, stopped-match choices, par-in-doubt block vs flag, thresholds, Appendix C figures, Quota/Chicago, Net+Gross, stakes screens, Esri caching).
 4. Commissioner applies the hole 9 par correction in the owner's Ryder Cup; review the 7 catalog courses queued by PAR9.
