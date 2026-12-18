@@ -1,6 +1,6 @@
 # PERF8 (Package 8): performance and PWA: notes
 
-**Status: committed in worktree __SHA__; not merged/deployed.** Nothing was pushed. stage-a-live-course was not touched. No production flag was changed.
+**Status: committed in worktree 92048b1 (code, evidence and NOTES; this status line was filled in by the following NOTES-only commit); not merged/deployed.** Nothing was pushed. stage-a-live-course was not touched. No production flag was changed.
 
 Scope: reviewer memo §9 (performance) and §7 #32 (PWA install and update), and premium audit §3 (slow renders) and §4.17 (PWA).
 
