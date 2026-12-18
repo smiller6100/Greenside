@@ -27,7 +27,7 @@ known limitations and deferred scope §22 · explicit release recommendation §2
 | **Production** (`stage-a-live-course`) | `2ae0589` | = Package 8 dev `4c44a4e` (tree identical). Deploy run 50212957332: success. See reconciliation below. |
 | Package 9 base (dev at the start of this package) | `0c6ecd5` | = `4c44a4e` plus a docs-only commit recording the Package 8 deploy |
 | **Development tip (this package)** | `17fe648` (local, branch `claude/cool-gates-flb7v7`) | last merge (MODAL9); this document and the gate log follow as docs-only commits |
-| **Exact remote SHA** | <<REMOTE-SHA>> | pushed only with the owner's OK |
+| **Exact remote SHA** | `98809f1` code (pushed; this report and its register are docs-only commits on top). GitHub "Regression (no deploy)" run 50370029413 on 98809f1: **success** | development pushes are regular per memo §15; no deploy |
 | Production rollback target | `2ae0589` (then `921e9b8`) | see §19; both reopen security fixes made in Package 9 |
 
 **Reconciliation.** The reviewer's memo states that Package 8 was not deployed and that production is `921e9b8`. That
@@ -64,9 +64,9 @@ Aerial mapping, ML, LiDAR and bulk OSM extraction were not started.
 
 ## 2. Final-tip regression (memo §15) — exact logs
 
-**Full suite on the final tip:** <<FINAL-TIP-SUITE>>
+**Full suite on the final tip:** **7,992 passed, 0 failed, 164 suites green** on `c137b85` (exact log `docs/review/p9_final/full_suite_c137b85.log`). The only later code change, `98809f1`, is test-only (stage_a runtime waits instead of fixed sleeps).
 
-**Running-app gates, premium gate and accessibility on the final tip:** <<FINAL-TIP-GATES>>
+**Running-app gates, premium gate and accessibility on the final tip:** **75 running-app gates on `c137b85`: 11,207 checks, 0 failed** (raw `docs/review/p9_final/gates_c137b85.txt`; the run was split by a container restart and resumed, skipping gates already recorded) — `premium_audit --gate` 2,130 passed / 0 failed (426 states; grouped findings P0 0 · P1 1 · P2 88); `a2f_a11y` 118 passed / 0 failed, 0 material violations.
 
 Growth during the package (each workstream's own last merged-tree run; superseded by the final-tip numbers above):
 6,528 passed / 150 suites at the base → 7,992 passed / 0 failed / 164 suites on the MODAL9 merged tree (dev `27f32c6`
@@ -97,7 +97,7 @@ New running-app gates (Playwright on the real worker and built SPA): `ux/ctx9_ap
 `ux/cup9_app_test` 113, `ux/par9_app_test` 48, `ux/load9_app_test` 67, `ux/load9_shots` 38, `ux/lgdash9_app_test` 49,
 `ux/stats9_app_test` 64, `ux/games9_app_test` 75, `ux/design9_appearance_test` 87, `ux/modal9_app_test` 102, plus the
 rewritten token contrast gate `ux/gs2_contrast_audit` 126 (42 pairs × 3 modes, chart palette included). Each 0 failed
-on its workstream's final merged build; final-tip results are in <<FINAL-TIP-GATES>>.
+on its workstream's final merged build; final-tip results are in §2.
 
 ---
 
@@ -141,6 +141,18 @@ Defects one workstream found in another's work (fixed):
   linked GolfRound → games → cup; fixed with an explicit `.ts` extension.
 
 ---
+
+### Final-tip verification findings (coordinator)
+7. **Ryder Cup queued-score replay race (real defect, fixed `c137b85`).** `cupops_recovery` section M failed 2 of 3 full
+   runs on the merged tip, with the machine idle; a diagnostic poll showed the score was never sent. Bisect: PAR9 merge
+   0/6, LOAD9 merge 5/6. Root cause: a pre-existing race between the app-level Cup flusher's requeue of an
+   upgrade-required op and the open Cup screen's mount-time replay; LOAD9's route preload made the losing order common.
+   Fix: requeue raises a same-page event and the open screen replays. Section M 0/8 failures after; full gate 125/0
+   twice. Write-up: `docs/review/p9_integ/CUPOPS_REPLAY_RACE.md`.
+8. **CI-only `stage_a runtime` failure (test timing, fixed `98809f1`).** GitHub run 50363491381 on `c137b85` failed 4
+   checks that read results after fixed 40–90 ms sleeps (also seen in Package 7 run 50163438580). Not reproducible
+   locally (18/18 parallel runs pass on the old file); the four failing checks are exactly the fixed-sleep reads. They
+   now wait for the condition (up to 3 s) and still fail if it never happens. Same write-up file.
 
 ## 4. A — P0 personal vs facility isolation (memo §5) — CTX9, `docs/review/ctx9/`
 
@@ -710,7 +722,7 @@ table; GAMES9 fixed a label-content-name mismatch; Home brand given `role="img"`
 ## 19. Release and security-aware rollback plan
 
 **Release (only on the owner's explicit authorization; not self-authorized):**
-1. Push the review branch with the owner's OK; record <<REMOTE-SHA>> and a green non-deploy CI run on it.
+1. Push the review branch with the owner's OK; record the remote SHA and a green non-deploy CI run on it (done: 98809f1, run 50370029413 success).
 2. Promote to `stage-a-live-course` with a `--no-ff` merge; verify the tree equals dev; the deploy workflow runs the
    full suite first.
 3. Leave `STORE_JOURNAL` and `CUP_HISTORY` unset; the owner's `store-status` check with the admin key.
@@ -854,7 +866,7 @@ The coordinator will carry these rows into `docs/GS2_PROGRESS_REGISTER.md`.
 **Package 9 is ready for the owner's physical acceptance on a deploy the owner explicitly authorizes.** It is not
 self-authorized: the directive does not authorize production promotion, and nothing in Package 9 was deployed or
 flag-changed. Conditions before any promotion:
-1. Final-tip suite and gates green: <<FINAL-TIP-SUITE>>; <<FINAL-TIP-GATES>>; pushed as <<REMOTE-SHA>> with a green
+1. Final-tip suite and gates green: 7,992/0 suite and 75 gates 0 failed on c137b85; pushed as 98809f1 with CI run 50370029413 success with a green
    non-deploy CI run.
 2. The owner's explicit, per-action authorization to deploy.
 3. `STORE_JOURNAL` and `CUP_HISTORY` left off; the owner's `store-status` check with the admin key (secure workflow).

@@ -307,7 +307,58 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: fu
 | §11 Fairway stats / Cup History policy retained | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | — | clean8_test 18/0; CUP_HISTORY off |
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
 
-## Top outstanding items (priority order) — updated 2026-12-18 (review package 8)
+## Package 9 / OWNER-6 workstreams (memo9; code 98809f1, CI run 50370029413 success; NOT deployed — production stays 2ae0589)
+Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: suite 7,992/0 (164 suites); 75 running-app gates 0 failed; premium gate 2,130/0 (P0 0 · P1 1); a11y 118/0.
+
+| Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
+|---|---|---|---|---|---|---|---|---|
+| §1 Package 8 deployed (reconciliation) | n/a | ✓ | ✓ | ✓ | — | ✓ `2ae0589` | — | Deploy run 50212957332 success |
+| §1 desk8 flake root cause | ✓ | ✓ | ✓ | ✓ | — | n/a | n/a | History focus race; 2/6 → 0/6; second one-off not reproduced |
+| §5 P0 ownership / authority / participation split (CTX9) | ✓ | ✓ | ✓ | ◐ | — | — | — | ctx9_test 73/0 (mutation 15 fail), ctx9_app 55/0 |
+| §5 Account-bound staff grants (server) | ✓ | ✓ | ✓ | ◐ | — | — | — | legacy unproven Cup socket ≤24 h |
+| §5 Safe migration of existing phones | ✓ | ✓ | ✓ | ◐ | — | — | — | ctx9_app §7, idempotent |
+| §6 League Overview dashboard | ✓ | ✓ | ✓ | ◐ | — | — | — | lgdash9_app 49/0 |
+| §6 Start / Resume My Round, server-authorized | ✓ | ✓ | ✓ | ◐ | — | — | — | lgdash9_start 87/0; 1 tap |
+| §6 Home "Today's league round" | ◐ | — | — | — | — | — | — | owner decision |
+| §7 Automated scheduling (event series) | ✓ | ✓ | ✓ | ◐ | — | — | — | lgsched9_core 84/0, league 45/0 |
+| §8 Makeup / advance play / exceptions | ✓ | ✓ | ✓ | ◐ | — | — | — | approval, no self-approval, no cherry-picking |
+| §9 Game catalog (38; 30 playable) | ✓ | ◐ | ✓ | ◐ | — | — | — | games9_test 210/0, games9_app 75/0; 8 not playable |
+| §9 Catalog in league / outing setup | ◐ | — | — | — | — | — | — | Phase 2; API ready |
+| §10 Per-event rules, lock, unified season points | ✓ | ✓ | ✓ | ◐ | — | — | — | rules lock with first card; audited correction |
+| §11 Points editor, season setup, iPhone date overlap | ✓ | ✓ | ✓ | ◐ | — | — | — | ~106 → ~4 taps; WebKit not run |
+| §12 Fairway direction integrity | ✓ | ✓ | ✓ | ◐ | — | — | — | stats9 49/0, stats9_app 64/0 (owner sequence) |
+| §12 Honest complete vs partial figures; Stats redesign | ✓ | ✓ | ✓ | ◐ | — | — | — | best 18 never partial; CVD-safe charts |
+| §2/§3 Coastal / Apex design system app-wide | ✓ | ✓ | ✓ | ◐ | — | — | — | design9_appearance 87/0; contrast 126/0; 297 final shots |
+| §3 System-follow, low power, appearance migration | ✓ | ✓ | ✓ | ◐ | — | — | — | rollback maps to Signature (§19) |
+| §13 CSS split per screen | ◐ | — | — | — | — | — | — | assessed, deferred |
+| §4 First usable hole frame / tiles / CLS | ✓ | ✓ | ✓ | ◐ | — | — | — | mobile 7.1 → 3.7 s; CLS → 0–0.015 |
+| §4 Map kept across Leaderboard / Play | ✓ | ✓ | ✓ | ◐ | — | — | — | 2.4 s → 33 ms mobile |
+| §4 Branded GS2 loader | ✓ | ✓ | ✓ | ◐ | — | — | — | load9_app 67/0, load9_shots 38/0 |
+| §13 4404, push skip, parallel CM, route preload | ✓ | ✓ | ✓ | ◐ | — | — | — | load9_unit 44/0 |
+| §13 Ryder Cup public allowlist | ✓ | ✓ | ✓ | ◐ | — | — | — | cup9_test V1–V8 |
+| §13 Ryder Cup versioned WHS strokes | ✓ | ✓ | ✓ | ◐ | — | — | — | locked matches unchanged |
+| §13 Full-credit contribution | ✓ | ✓ | ✓ | ◐ | — | — | — | owner confirmation (§18.1 #3) |
+| §13 Concessions, stopped vs scheduled short matches | ✓ | ✓ | ✓ | ◐ | — | — | — | owner decisions #4, #5 |
+| §13 Clubhouse sockets | ✓ | ✓ | ✓ | ◐ | — | — | — | cup9_tv 31/0; 48,960 → 3,360–11,424 req/day |
+| §13 Private tournament children in intelligence | ✓ | ✓ | ✓ | ◐ | — | — | — | cup9_intel 20/0; eval precision 1.000 |
+| A1 Hole 9 par root cause | ✓ | ✓ | ✓ | ◐ | — | — | — | snapshot, not catalog; owner's Cup code unknown |
+| A2 Scorecard-first precedence | ✓ | ✓ | ✓ | ◐ | — | — | — | geometry never writes par / yardage |
+| A3 Automatic validation and trust status | ✓ | ✓ | ✓ | ◐ | — | — | — | par9_scorecard 68/0; retrieval investigated, not automated |
+| A4 Catalog audit and audited Cup correction | ✓ | ◐ | ✓ | ◐ | — | — | — | 17 of N records; leagues / tournaments gating not wired |
+| A5 Invite your group dismissal | ✓ | ✓ | ✓ | ◐ | — | — | — | modal9_app 102/0 |
+| A6 Shared Sheet / Dialog, app-wide audit, permanent gate | ✓ | ◐ | ✓ | ◐ | — | — | — | 53 rows; 7 native confirms remain; static 654/0 |
+| §14 Premium gate P1 19 → 1 | ✓ | ✓ | ✓ | ◐ | — | — | — | premium 2,130/0 |
+| Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | PAR9 × CUP9 allowlist in `43a56db`; merges listed in §1 |
+
+## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
+1. Independent review (ChatGPT) of package 9 at 98809f1. Deploy only on the owner's explicit words; prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
+2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).
+3. Owner decisions: report §18.1 (Cup full credit, concession undo, stopped-match choices, par-in-doubt block vs flag, thresholds, Appendix C figures, Quota/Chicago, Net+Gross, stakes screens, Esri caching).
+4. Commissioner applies the hole 9 par correction in the owner's Ryder Cup; review the 7 catalog courses queued by PAR9.
+5. Production store-status check via a secure admin workflow (STORE_JOURNAL and CUP_HISTORY stay off).
+
+## Previous outstanding list (review package 8)
+<!-- package 8 list -->
 1. Independent review (ChatGPT) of package 8 at `627093b`; deployed on the owner's explicit words as `2ae0589`. Rolling back to `921e9b8` after a Package 8 deploy reopens the shared facility credentials (FACSEC8 P0) and the PRIV8 organizer-id leak: prefer forward fixes.
 2. On-device acceptance (`docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md`) including Play tab / Resume round, PWA install and safe update on iPhone standalone, desktop rail on a real laptop.
 3. Owner decisions (report §14): Cup pairs points split vs full; shortened match-play stroke allocation; Ryder Cup rounding (`cup.ts`) and Ryder Cup allowlists; INTEL8 thresholds; clubhouse display cost (move to socket); round-open layout shift; PERF8 proposals.
