@@ -5510,3 +5510,21 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .perf8-holekeep { display: contents; }
 .frame:has(.hx .glmap) > main.body > .perf8-holekeep > :not(.hole-body) { flex: 0 0 auto; margin-top: 0; margin-bottom: 4px; }
 /* PERF8 end */
+/* CUP9 — Ryder Cup: stopped-match decision at finalize, concessions (existing tokens only) */
+.cup9-pol { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 2px; flex: 1 1 100%; }
+.cup9-pol-h { grid-column: 1 / -1; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.cup9-pol-opt { min-height: 48px; text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
+.cup9-pol-opt.on { border-color: var(--select, var(--pine)); box-shadow: inset 0 0 0 1px var(--select, var(--pine)); }
+.cup9-pol-opt b { font-size: 14px; }
+.cup9-pol-opt em { font-style: normal; font-size: 12px; color: var(--mut); }
+.cupl-state .cup9-pol-note { color: var(--ink); font-weight: 600; }
+.cup9-conc { margin: 8px 2px 4px; }
+.cup9-conc-list { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cup9-conc-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 13.5px; color: var(--ink); }
+.cup9-conc-list .linkbtn, .cup9-conc-open { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.cup9-conc-acts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.cup9-conc-acts > button { min-height: 48px; }
+.cup9-conc-foot { margin: 10px 2px 0; font-size: 12.5px; color: var(--mut); }
+.cup9-sheet .cup9-x { width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px; }
+.cup9-conc-intro { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: var(--mut); }
+/* CUP9 end */
