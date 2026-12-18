@@ -188,7 +188,7 @@ export class League implements DurableObject {
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
       ...(admin ? { leagueHistory: ((await this.ctx.storage.get<any[]>("audit")) || []).slice(-100) } : {}),
       ...leagueCommishView(await this.ctx.storage.get<any>("commish"), members, acct, admin, meta), // [COMMISH] (+ club mode)
-      ...(await leagueStartView(this, member, admin, events)), // LGDASH9 — my started rounds (no keys), who has started
+      ...(await leagueStartView(this, member, admin, events, acct)), // LGDASH9 — my started rounds (no keys), who has started
     };
   }
 

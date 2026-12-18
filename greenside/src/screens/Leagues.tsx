@@ -19,6 +19,7 @@ import CommishPanel from "../components/CommishPanel"; // [COMMISH]
 import { leagueCommish, leagueCommishUrl } from "../lib/commish"; // [COMMISH]
 import LeagueOverview from "../components/league/dash/LeagueOverview"; // LGDASH9
 import WeekCard from "../components/league/dash/WeekCard"; // LGDASH9
+import { cachedSeats, openRound } from "../lib/leagueStart"; // LGDASH9
 
 // P4 leagues — one screen for the whole league journey: list/create/join, then a league home with season
 // standings, the weekly schedule (event leaderboards per flight + each member's read-only card), and the roster.
@@ -272,7 +273,9 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
       <div className="gs"><div className="frame home lgx">{head}
         <div className="panel">
           {loadErr === "" && <p className="lgx-empty">Loading league…</p>}
-          {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
+          {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p>
+            {cachedSeats(me).slice(0, 1).map((c) => <button key={c.roundCode} className="lg9-cta" onClick={() => openRound(c.roundCode)} data-testid="lg9-offline-resume">Resume My Round</button>)/* LGDASH9: the round works offline */}
+            <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
           {loadErr.startsWith("staff:") && ( /* FACSEC8 — a club league's staff access needs re-checking: say so, offer the way back */
             <div className="lgx-card" role="alert">
               <p className="lgx-empty">{staffMsg || "Reopen this league from Course Management."}</p>

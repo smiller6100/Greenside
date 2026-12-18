@@ -14,6 +14,20 @@ export function cachedSeat(l: MyLeague, eventId: string): { roundCode: string; p
   try { const v = JSON.parse(localStorage.getItem(cacheKey(l.code, l.memberId || "-", eventId)) || "null"); return v && v.roundCode && localStorage.getItem(`gs:sk:${v.roundCode}:${v.playerId}`) ? v : null; } catch { return null; }
 }
 
+/** Every week's cached seat for this golfer in this league (offline: the dashboard can't load, the round can). */
+export function cachedSeats(l: MyLeague): { eventId: string; roundCode: string; playerId: string }[] {
+  const out: { eventId: string; roundCode: string; playerId: string }[] = [];
+  try {
+    const pre = `gs:lgStart:${l.code}:${l.memberId || "-"}:`;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || ""; if (!k.startsWith(pre)) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      if (v?.roundCode && localStorage.getItem(`gs:sk:${v.roundCode}:${v.playerId}`) && localStorage.getItem(`gs:ended:${v.roundCode}`) !== "1") out.push({ eventId: k.slice(pre.length), ...v });
+    }
+  } catch { /* */ }
+  return out;
+}
+
 export function installSeat(l: MyLeague, eventId: string, d: { roundCode: string; playerId: string; sk: string; host?: string }) {
   try {
     const c = d.roundCode;

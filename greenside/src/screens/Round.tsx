@@ -1709,8 +1709,8 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
         {leagueSheet && (
           <div className="modal" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }}><div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <h3>Submit to a league</h3>
-            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>Files this round as the league result for its date. Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
+            <div className="lgx-sheet-head"><h3>{lgStart ? `Submit to ${(state as any).lgStart.league || "the league"}` : "Submit to a league"}</h3><button className="ag-x lg9-x" onClick={() => { setLeagueSheet(false); setLeagueMsg(""); }} aria-label="Close"><X size={20} /></button></div>{/* LGDASH9: visible X; closing files nothing */}
+            <p style={{ fontSize: 13.5, color: "var(--mut)", margin: "0 0 10px" }}>{lgStart ? `Files your card for ${(state as any).lgStart.eventName || "this league week"}. ` : "Files this round as the league result for its date. "} Your card is recorded; playing partners and substitutes confirm theirs in Leagues. A card is filed once every hole is scored and synced.</p>{/* WS-LG: names never attribute a card */}
             {lgList().map((l) => (
               <button className="sharebig" key={l.code} onClick={() => submitLeague(l.code)} style={{ marginBottom: 8 }}><Trophy size={16} /> {l.name}</button>
             ))}

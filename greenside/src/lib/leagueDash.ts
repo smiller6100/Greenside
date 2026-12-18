@@ -84,7 +84,7 @@ export interface StartCtx {
 /** Why this golfer can't start the week's round now (null = they can). Order: identity first, then the week. */
 export function startBlock(x: StartCtx): Block | null {
   const { ev, member } = x;
-  if (!member) return { code: "not_member", message: "You run this league but aren't on its roster, so there's no league round to start for you.", recover: "join" };
+  if (!member) return { code: "not_member", message: "You run this league but aren't playing in it. Join the roster to play its rounds.", recover: "join" };
   if (member.removedAt) return { code: "removed", message: "You're no longer on this league's roster.", recover: "commissioner" };
   if (member.accountId && x.acct && member.accountId !== x.acct) return { code: "account_mismatch", message: "This league spot belongs to a different GS2 account than the one signed in on this phone.", recover: "sign_in" };
   if (!x.season) return { code: "no_season", message: "This week isn't part of a season any more.", recover: "commissioner" };

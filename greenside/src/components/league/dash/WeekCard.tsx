@@ -31,7 +31,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
 
   const w = playWindow(ev, tz, now);
   const card = cardStatus(ev, meId, start, prog);
-  const block = startBlock({ ev, season, tz, now, member: me ? { ...me, accountId: null } : null, started: !!start });
+  const block = startBlock({ ev, season, tz, now, member: me ? { ...me, accountId: data.meAcctMismatch ? "spot" : null } : null, acct: data.meAcctMismatch ? "this-phone" : null, started: !!start });
   const fmt = eventFormatOf(ev, season);
   const c = ev.course;
   const mineRow = meId ? (board || []).find((r: any) => r.memberId === meId) : null;
@@ -56,7 +56,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     <button className="lg9-cta" onClick={onClick} disabled={busy} data-testid={testid}>{icon}<span>{busy ? "Opening your round…" : label}</span></button>
   );
   if (card.state === "submitted") {
-    note = <div className="lg9-card ok" data-testid="lg9-card-state"><Check size={16} aria-hidden="true" /><span><b>Card submitted</b>{card.detail}{mineRow && mineRow.counted ? ` · ${mineRow.place ? ordinal(mineRow.place) : mineRow.pos} · ${mineRow.points} pts` : ""}</span></div>;
+    note = <div className="lg9-card ok" data-testid="lg9-card-state"><Check size={16} aria-hidden="true" /><span><b>Card submitted</b>{card.detail}{mineRow && mineRow.counted ? ` · ${/^T/.test(String(mineRow.pos)) || !mineRow.place ? mineRow.pos : ordinal(mineRow.place)} · ${mineRow.points} pts` : ""}</span></div>;
   } else if (card.state === "pending") {
     note = <div className="lg9-card wait" data-testid="lg9-card-state"><Clock size={16} aria-hidden="true" /><span><b>{card.label}</b>{card.detail}</span></div>;
     const mineToConfirm = card.pending && card.pending.proposedBy !== meId && card.pending.reason !== "unverified" && card.pending.reason !== "name_differs";
@@ -79,7 +79,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
       : block.code === "account_mismatch" ? <a className="lgx-btn" href="#/profile">Switch account</a>
       : null;
     const ask = block.recover === "commissioner" && !admin ? " Ask your commissioner." : block.code === "after" && admin ? " File cards for it from the week's page." : "";
-    note = <div className={`lg9-card ${block.recover === "wait" ? "" : "bad"}`} role="status" data-testid="lg9-block" data-code={block.code}>{block.recover === "wait" ? <Clock size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}<span><b>{block.message}</b>{ask}</span>{fix}</div>;
+    note = <div className={`lg9-card ${block.recover === "wait" || block.recover === "join" ? "" : "bad"}`} role="status" data-testid="lg9-block" data-code={block.code}>{block.recover === "wait" ? <Clock size={16} aria-hidden="true" /> : block.recover === "join" ? <Users size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}<span><b>{block.message}</b>{ask}</span>{fix}</div>;
   }
 
   // ---- the group (only before the round exists) ----
@@ -93,8 +93,8 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     <section className={`lg9-week${compact ? " compact" : ""}`} aria-labelledby={`lg9-w-${ev.id}`} data-testid="lg9-week">
       {!compact && (
         <div className="lg9-eyebrow">
-          <span className={`lg9-when ${w.state}`}>{w.state === "open" ? "Today" : w.state === "final" ? "Final" : w.state === "after" ? dayShort(ev.date) : dayShort(ev.date)}</span>
-          <span>{season.name}</span>
+          <span className={`lg9-when ${w.state}`}>{w.state === "open" ? "Today" : w.state === "final" ? "Final" : w.state === "before" ? "Next" : "Open week"}</span>
+          <span>{dayShort(ev.date)}</span>
         </div>
       )}
       {!compact && (
@@ -108,7 +108,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
         {!compact && <li><Clock size={15} aria-hidden="true" /><span>{w.state === "open" ? "Play today" : w.state === "before" ? `Play on ${dayLong(ev.date)}` : dayLong(ev.date)}{admin && startedIds.length ? <em>{startedIds.length} on the course</em> : null}</span></li>}
       </ul>}
       {note}
-      {err && <div className="lg9-card bad" role="alert"><CircleAlert size={16} aria-hidden="true" /><span><b>{err.message}</b>{err.recover === "commissioner" && !admin ? " Ask your commissioner." : ""}</span></div>}
+      {err && <div className="lg9-card bad" role="alert"><CircleAlert size={16} aria-hidden="true" /><span><b>{err.message}</b>{err.recover === "commissioner" && !admin ? " Ask your commissioner." : ""}</span>{err.recover === "sign_in" && <a className="lgx-btn" href="#/profile">Switch account</a>}</div>}
       {action}
       {showGroup && (
         <button className="lg9-group" onClick={() => setPicker(true)} data-testid="lg9-group">
@@ -143,7 +143,7 @@ function PartnersSheet({ ev, data, startedIds, value, onClose, onDone }: { ev: L
   return (
     <div className="modal" onClick={onClose}>
       <div className="sheet lgx-sheet" role="dialog" aria-modal="true" aria-label="Playing partners" onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>Playing partners</h3><button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+        <div className="lgx-sheet-head"><h3>Playing partners</h3><button className="ag-x lg9-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
         <p className="lgx-help left">Everyone scores in one round. Partners open the league on their phone and tap Start My Round to join it with their own card.</p>
         <div className="lg9-pick" role="group" aria-label="League members">
           {roster.map((m: any) => {
@@ -179,7 +179,7 @@ function PlayedSheet({ ev, onClose }: { ev: LeagueEvent; onClose: () => void }) 
   return (
     <div className="modal" onClick={onClose}>
       <div className="sheet lgx-sheet" role="dialog" aria-modal="true" aria-label="Submit a round you played" onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>Submit a round you played</h3><button className="ag-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+        <div className="lgx-sheet-head"><h3>Submit a round you played</h3><button className="ag-x lg9-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
         {list.length ? list.map((r) => (
           <button key={r.code} className="lg9-pickrow" onClick={() => openRound(r.code, { submit: true })}><span className="lg9-tick" aria-hidden="true"><Send size={14} /></span><span>{r.courseName || r.name || r.code}</span><em>{r.code}</em></button>
         )) : <p className="lgx-help left">No rounds from {dayLong(ev.date)} on this phone. Open the round you played (History, or its code), then tap Submit to league on its Leaderboard.</p>}

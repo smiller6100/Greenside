@@ -35,12 +35,13 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
     </section>
   );
 
-  const mine = m.me ? (
+  const tied = !!m.me && /^T/.test(m.me.pos);
+  const mine = m.me && m.me.played === 0 ? <p className="lg9-quiet" data-testid="lg9-season">No weeks played yet this season{m.me.of ? ` · ${m.me.of} golfers in the standings` : ""}.</p> : m.me ? (
     <section className="lg9-season" aria-label="Your season" data-testid="lg9-season">
-      <div className="lg9-stat big"><b>{m.me.place ? ordinal(m.me.place) : m.me.pos}</b><span>of {m.me.of}{m.me.flight ? ` · Flight ${m.me.flight}` : ""}</span></div>
+      <div className="lg9-stat big"><b>{tied || !m.me.place ? m.me.pos : ordinal(m.me.place)}</b><span>of {m.me.of}{m.me.flight ? ` · Flight ${m.me.flight}` : ""}</span></div>
       <div className="lg9-stat"><b>{pts(m.me.total)}</b><span>points</span></div>
       <div className="lg9-stat"><b>{m.me.played}</b><span>{m.me.played === 1 ? "week" : "weeks"}</span></div>
-      <div className="lg9-stat"><b>{m.me.behind == null ? "Lead" : pts(m.me.behind)}</b><span>{m.me.behind == null ? "you're first" : "behind 1st"}</span></div>
+      <div className="lg9-stat"><b>{m.me.behind == null ? (tied ? "Tied" : "Lead") : pts(m.me.behind)}</b><span>{m.me.behind == null ? (tied ? "for first" : "you're first") : "behind 1st"}</span></div>
     </section>
   ) : null;
 
@@ -73,7 +74,8 @@ export default function LeagueOverview({ l, data, season, comp, events, wide, on
       {m.upcoming.map((e) => (
         <button key={e.id} className="lg9-evrow" onClick={() => onOpenWeek(e.id)}>
           <span className="lg9-evd">{dayShort(e.date)}</span>
-          <span className="lg9-evm"><b>{e.name || "League week"}</b><em>{e.course ? `${e.course.name}${e.course.teeName ? ` · ${e.course.teeName}` : ""}` : "Course to be set"} · {e.holes}</em></span>
+          <span className="lg9-evm"><b>{e.name || "League week"}</b><em>{e.course ? `${e.course.name}${e.course.teeName ? ` · ${e.course.teeName}` : ""}` : "Course to be set"} · {e.holes} holes</em></span>
+          <span className="lg9-evr" />
           <ChevronRight size={16} aria-hidden="true" />
         </button>
       ))}

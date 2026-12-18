@@ -971,7 +971,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{
     const ci = courseMapIdent({ courseId: cfg.courseId, layout: cfg.courseLayout, nines: cfg.nines });
     ctx.waitUntil((async () => holeMapPersist(env, lat, lng, cfg.course.length, cfg.courseName || null, ci ? await mapIdentFor(env, lat, lng, ci.cid, ci.layout) : (cfg.courseLayout === "nines" || (Array.isArray(cfg.nines) && cfg.nines.length) ? null : await mapIdentFor(env, lat, lng, null, null, cfg.courseName || null))))().catch(() => {}));
   }
-  return { code, adminToken };
+  return { code, adminToken, lat, lng }; // LGDASH9 — lat/lng let a league start remember where its course is
 }
 
 export default {

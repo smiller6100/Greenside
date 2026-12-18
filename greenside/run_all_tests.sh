@@ -279,6 +279,7 @@ run "STORE2 rollback (real old build vs new)" "node" worker/store_rollback_test.
 run "LGCID league readiness states" "node" worker/lgcid_readiness_test.mjs
 run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
+run "LGDASH9 league start + dashboard" "node" worker/lgdash9_start_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "COMMISH multiple commissioners" "node" worker/commish_test.mjs

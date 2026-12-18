@@ -97,7 +97,9 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     res[me.id] = { nonce, at: now };
     for (const s of plan.seats) if (s.memberId && s.memberId !== me.id) res[s.memberId] = { nonce, at: now };
     await store.put(resKey, res);
-    return J({ ok: true, plan, seatKeys, nonce, skipped, lgStart: { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "" } });
+    // Where the course is (from an earlier start at the same course): saves a geocoding call on every later start.
+    const geo = ((await store.get<Record<string, { lat: number; lng: number }>>("lgsgeo")) || {})[normName(plan.courseName)] || null;
+    return J({ ok: true, plan, seatKeys, nonce, skipped, geo, lgStart: { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "" } });
   }
 
   if (phase === "commit" || phase === "abort") {
@@ -116,6 +118,10 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     }
     for (const k of Object.keys(res)) if (res[k].nonce === r0.nonce) delete res[k];
     await store.put(recsKey, recs); await store.put(resKey, res);
+    if (b.geo && Number.isFinite(Number(b.geo.lat)) && Number.isFinite(Number(b.geo.lng)) && ev.course?.name) {
+      const g = (await store.get<Record<string, { lat: number; lng: number }>>("lgsgeo")) || {};
+      g[normName(ev.course.name)] = { lat: Number(b.geo.lat), lng: Number(b.geo.lng) }; await store.put("lgsgeo", Object.fromEntries(Object.entries(g).slice(-40)));
+    }
     await lg.leagueAudit({ at: now, by: me.id, op: "start.round", memberId: me.id, roundCode, detail: `${ev.id} · ${seats.length} golfer${seats.length === 1 ? "" : "s"}` });
     return J({ ok: true, started: true, ...seat(recs[me.id], true) });
   }
@@ -124,11 +130,15 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
 
 /** /state addition: this member's own starts (no keys), which members have started each week (so the partner
  *  picker can say so), and for the commissioner every week's started rounds (who is on the course). */
-export async function leagueStartView(lg: any, member: any | null, admin: boolean, events: LeagueEvent[]): Promise<Record<string, any>> {
+export async function leagueStartView(lg: any, member: any | null, admin: boolean, events: LeagueEvent[], acct = ""): Promise<Record<string, any>> {
   const store = lg.ctx.storage as DurableObjectStorage;
-  const all = await store.list<Record<string, StartRec>>({ prefix: "lgs:" });
-  if (!all.size) return {};
   const members: any[] = await lg.members();
+  // The signed-in account on this phone isn't the one this league spot belongs to (stale storage after an account
+  // switch): the golfer is told before they tap Start, not after.
+  const full = member ? members.find((m) => m.id === member.id) : null;
+  const mismatch = !!(full?.accountId && acct && full.accountId !== acct);
+  const all = await store.list<Record<string, StartRec>>({ prefix: "lgs:" });
+  if (!all.size) return mismatch ? { meAcctMismatch: true } : {};
   const nm = (id: string) => members.find((m) => m.id === id)?.name || null;
   const myStarts: Record<string, MyStart> = {}, startedIds: Record<string, string[]> = {}, starts: Record<string, Record<string, { roundCode: string; at: number }>> = {};
   for (const [k, recs] of all) {
@@ -143,12 +153,12 @@ export async function leagueStartView(lg: any, member: any | null, admin: boolea
       myStarts[evId] = { roundCode: r.roundCode, playerId: r.playerId, at: r.at, by: r.by, byName: r.by === member.id ? null : nm(r.by), group: r.group.filter((g) => g !== member.id).map((g) => nm(g) || "A member"), outcome };
     }
   }
-  return { myStarts, startedIds, ...(admin ? { starts } : {}) };
+  return { myStarts, startedIds, ...(admin ? { starts } : {}), ...(mismatch ? { meAcctMismatch: true } : {}) };
 }
 
 // ---------------- Worker side ----------------
 export interface StartDeps {
-  createRound: (env: any, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
+  createRound: (env: any, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string; lat?: number | null; lng?: number | null }>;
   catalogGet?: (id: string) => Promise<any | null>;
 }
 export async function handleLeagueStart(request: Request, env: any, ctx: ExecutionContext, stub: DurableObjectStub, fwdHeaders: Record<string, string>, deps: StartDeps): Promise<Response> {
@@ -171,14 +181,15 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   if (!d.ok || d.resume) return J(d, r.status);
   const plan = d.plan;
   if (!catalog && plan.courseId && deps.catalogGet) catalog = await deps.catalogGet(String(plan.courseId)).catch(() => null);
-  let created: { code: string; adminToken: string };
+  const ll = Number.isFinite(Number(catalog?.lat)) && Number.isFinite(Number(catalog?.lng)) ? { lat: Number(catalog.lat), lng: Number(catalog.lng) } : d.geo || null;
+  let created: { code: string; adminToken: string; lat?: number | null; lng?: number | null };
   try {
     created = await deps.createRound(env, ctx, {
       name: plan.name, formats: plan.formats, games: { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false },
       outing: false, roundType: "league", groupCount: 4, handicapMode: plan.handicapMode,
       course: plan.course, tees: plan.tees, defaultTee: plan.teeName, teeName: plan.teeName,
       courseName: plan.courseName, courseWhere: plan.courseWhere, courseId: plan.courseId, courseLayout: plan.courseLayout,
-      lat: Number.isFinite(Number(catalog?.lat)) ? Number(catalog.lat) : undefined, lng: Number.isFinite(Number(catalog?.lng)) ? Number(catalog.lng) : undefined,
+      lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
       rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed,
       players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart,
       env: "prod", orgId: null, owner: null,
@@ -187,7 +198,8 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
     await call({ phase: "abort", nonce: d.nonce }).catch(() => null);
     return J({ ok: false, error: "create_failed", message: "Couldn't set up the round. Try again." }, 503);
   }
-  const c = await call({ phase: "commit", nonce: d.nonce, roundCode: created.code, host: created.adminToken, seats: plan.seats, seatKeys: d.seatKeys });
+  const geo = ll || (Number.isFinite(Number(created.lat)) && Number.isFinite(Number(created.lng)) ? { lat: Number(created.lat), lng: Number(created.lng) } : null);
+  const c = await call({ phase: "commit", nonce: d.nonce, roundCode: created.code, host: created.adminToken, seats: plan.seats, seatKeys: d.seatKeys, geo });
   const cd: any = await c.json().catch(() => ({}));
   return J({ ...cd, skipped: d.skipped || [], group: plan.seats.map((s: any) => s.name) }, c.status);
 }
