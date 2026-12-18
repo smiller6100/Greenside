@@ -11,7 +11,7 @@ import { useHandicap } from "../lib/handicap";
 import { isPreStart, isOfficial, isLive, fmtRelPar, fmtHcp, parseIndex, HCP_SOURCE_LABEL, ROUND_STATUS_LABEL, type TourConfig } from "../lib/tournament";
 import { fmtToPar } from "../lib/golf";
 import { CompetitionHeader } from "../components/competition";
-import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, type TourView, type KnownTour } from "../lib/tournamentApi";
+import { getTournament, registerTournament, playTournament, tourSelf, createTournament, tourAdmin, rememberTournament, knownTournaments, errText, fmtWhen, staffOnlyView, forgetTournament, type TourView, type KnownTour } from "../lib/tournamentApi";
 import { StatusChip, TnSheet, Seg } from "../components/tournament/TourPrimitives";
 import TourLeaderboard, { useMyRow } from "../components/tournament/TourLeaderboard";
 // TOUR7b — the organizer's tools (setup form, Manage console and its pairing/share/bracket-setup sheets) load as their
@@ -64,8 +64,8 @@ function Hub() {
     (async () => {
       // refresh status of remembered tournaments
       const list = knownTournaments().slice(0, 12);
-      const upd = await Promise.all(list.map(async (k) => { const v = await getTournament(k.code); return v.ok ? { ...k, name: (v as TourView).cfg.name, startsAt: (v as TourView).cfg.startsAt, status: (v as TourView).status } : k; }));
-      if (live) setMine(upd);
+      const upd = await Promise.all(list.map(async (k) => { const v = await getTournament(k.code); if (v.ok && staffOnlyView(v as TourView)) { forgetTournament(k.code); return null; } /* CTX9: staff-only club view leaves My tournaments */ return v.ok ? { ...k, name: (v as TourView).cfg.name, startsAt: (v as TourView).cfg.startsAt, status: (v as TourView).status } : k; }));
+      if (live) setMine(upd.filter(Boolean) as KnownTour[]);
       if (!signedIn) return;
       try {
         const me: any = await (await fetch("/api/account/me", { headers: authHeaders() })).json();
@@ -73,7 +73,7 @@ function Hub() {
           const g: any = await (await fetch(`/api/org/${encodeURIComponent(o.orgId)}/get`, { headers: authHeaders() })).json().catch(() => ({}));
           if (!g.ok) return null;
           const evs = (g.events || []).filter((e: any) => e.type === "tournament").slice(0, 12);
-          const withStatus = await Promise.all(evs.map(async (e: any) => { const v = await getTournament(e.code); return { code: e.code, name: e.name, startsAt: e.startsAt, status: v.ok ? (v as TourView).status : undefined }; }));
+          const withStatus = evs.map((e: any) => ({ code: e.code, name: e.name, startsAt: e.startsAt })); // CTX9: counted only; listed in Course Management
           return { orgId: o.orgId, name: g.org?.name || o.name, role: g.role, events: withStatus };
         }));
         if (live) setOrgs(os.filter(Boolean).filter((o: any) => ["owner", "admin", "manager", "proshop", "viewer"].includes(o.role)) as any);
@@ -111,8 +111,10 @@ function Hub() {
             <div className="tn-card-head"><h3><Building2 size={17} /> {o.name}</h3>
               {["owner", "admin", "manager"].includes(o.role) && <button className="tn-btn primary sm" onClick={() => { location.hash = `#/tournaments/new/${o.orgId}`; }}><Plus size={15} /> New tournament</button>}
             </div>
-            {o.events.length ? <ul className="tn-list">{o.events.map((e) => <TourLink key={e.code} code={e.code} name={e.name} startsAt={e.startsAt ?? null} status={e.status as any} />)}</ul>
-              : <p className="tn-empty">No tournaments yet. A one-day event takes three decisions: name, date and course.</p>}
+            {/* CTX9 — club events are run (and listed) in Course Management, not in this personal hub */}
+            <button className="tn-li ctx9-cmlink" onClick={() => { try { sessionStorage.setItem("gs:cm:return", "tournaments"); } catch { /* */ } location.hash = "#/org"; }}>
+              <span><b>Club tournaments</b><small>{o.events.length ? `${o.events.length} in Course Management` : "Run in Course Management"}</small></span><ChevronRight size={18} />
+            </button>
           </section>
         ))}
         {!mine.length && !orgs.length && <p className="tn-empty center"><Trophy size={22} /><br />Your organizer shares a code or link. {signedIn ? "" : "Sign in to keep results in your history."}</p>}
@@ -148,7 +150,7 @@ function NewScreen({ orgId }: { orgId: string }) {
             const r = await createTournament(orgId, cfg);
             if (!r.ok || !r.code) return errText(r.error);
             if (publish) { const p = await tourAdmin(orgId, r.code, { action: "publish" }); if (!p.ok) { location.hash = `#/t/${r.code}`; return null; } }
-            rememberTournament({ code: r.code, name: cfg.name, startsAt: cfg.startsAt });
+            if (priv) rememberTournament({ code: r.code, name: cfg.name, startsAt: cfg.startsAt }); // CTX9: a club event is listed in Course Management
             location.hash = `#/t/${r.code}`; return null;
           }} /></Suspense>
       </div>
@@ -172,7 +174,7 @@ function EventScreen({ code }: { code: string }) {
     // A round code (e.g. CODER2 from the Round screen) resolves server-side to its parent: show the parent's URL.
     if (tv.code && tv.code !== code) { location.replace(`#/t/${tv.code}`); return; }
     setErr(""); setV(tv);
-    rememberTournament({ code, name: tv.cfg.name, startsAt: tv.cfg.startsAt, status: tv.status });
+    if (staffOnlyView(tv)) forgetTournament(code); else rememberTournament({ code, name: tv.cfg.name, startsAt: tv.cfg.startsAt, status: tv.status }); // CTX9
   }, [code]);
   useEffect(() => { load(); }, [load]);
   // SPECT — live refresh while play is on or registration is open: one socket pushes the board when it changes

@@ -80,9 +80,15 @@ export class League implements DurableObject {
     // "fsg_…", issued by the console) or the Worker-verified account (x-league-acct), each re-verified against the
     // Organization DO on THIS request (fail closed). The league's shared secret grants nothing on a club league.
     let staff: StaffActor | undefined, staffErr: string | undefined;
-    if (facility) {
+    // CTX9 — explicit context. A golfer-context request (x-gs-ctx: golfer, sent by the CTX9 SPA from My Leagues) never
+    // takes the club staff lane: a staff member who also plays sees the golfer view there and manages the league only
+    // from Course Management. Absent header (older SPA) = unchanged behaviour.
+    const golferCtx = request.headers.get("x-gs-ctx") === "golfer";
+    if (facility && !golferCtx) {
       const owner = ownerOf("league", meta), envL = meta.env === "test" ? "test" : "prod";
-      let v = await useGrant(this.ctx.storage, this.env, owner, envL, a);
+      // CTX9 — the grant must be presented by its OWN account (the Worker-verified x-league-acct; "" = signed out).
+      // Evaluating the stored grant first let a different signed-in account (or a signed-out device) act as its owner.
+      let v = await useGrant(this.ctx.storage, this.env, owner, envL, a, { acct: vAcct });
       if (!v && vAcct) v = await verifyStaff(this.env, owner, envL, vAcct, null);
       if (v && v.ok) staff = v.actor;
       else if (v && !v.ok && (a || v.reason === "auth-unavailable")) staffErr = v.reason;
@@ -246,7 +252,7 @@ export class League implements DurableObject {
       if (ownerOf("league", meta).kind !== "facility") return J({ ok: false, error: "private-event" }, 403);
       if (!b.acct) return J({ ok: false, error: "bad" }, 400);
       await this.retireLegacy(meta);
-      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0);
+      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0, Date.now(), !!b.bind); // CTX9 bind
       const v = await verifyStaff(this.env, ownerOf("league", meta), meta.env === "test" ? "test" : "prod", String(b.acct), null);
       if (v.ok) await staffAudit(this.ctx.storage, { op: String(b.op || "console.open"), ref: v.actor.ref, role: v.actor.role });
       return J({ ok: true, token, audit: ((await this.ctx.storage.get<any[]>("staffAudit")) || []).slice(-40) });
@@ -326,7 +332,7 @@ export class League implements DurableObject {
 
     const { admin, member, strict, staffErr, staff } = await this.role(request, meta);
     // FACSEC8 — a refused staff credential gets a clear answer (never silent success, never a member fallback).
-    if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr, message: staffMsg(staffErr) }, staffStatus(staffErr));
+    if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr === "staff-account" ? "staff-reauth" : staffErr, ...(staffErr === "staff-account" ? { why: "staff-account" } : {}), message: staffMsg(staffErr) }, staffStatus(staffErr)); // CTX9: wire code stays one an older SPA knows
     const ADM = staff ? `staff:${staff.ref}` : "admin"; // FACSEC8 actor-specific audit (which staff account did it)
     if (staff && request.method === "POST" && path.endsWith("/admin")) { const pb = await request.clone().json<any>().catch(() => ({})); await staffAudit(this.ctx.storage, { op: "league." + String(pb.op || "admin").slice(0, 40), ref: staff.ref, role: staff.role }); }
 

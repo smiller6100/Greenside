@@ -362,11 +362,11 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   const ls1 = await lget(cl.code, { ...oa(MG2), "x-league-admin": KL });
   ok(ls1.role === "admin" && ls1.commishMode === "club" && !ls1.commissioners.length, "club league: staff credential is admin; mode club, no commissioner accounts");
   const lclm = await pj(`/api/league/${cl.code}/commish`, { action: "claim" }, { ...oa(MG2), "x-league-admin": KL });
-  ok(lclm.status === 409 && lclm.error === "club-event" && (await lget(cl.code, { "x-league-admin": KL })).role === "admin", "club league: claim refused; the staff credential still organizes it");
+  ok(lclm.status === 409 && lclm.error === "club-event" && (await lget(cl.code, { ...oa(MG2), "x-league-admin": KL })).role === "admin", "club league: claim refused; the staff credential still organizes it"); // CTX9: the grant is presented by its own account
   await pj(`/api/org/${LAKE}/setrole`, { accountId: MG2.accountId, newRole: "proshop" }, oa(OWN));
   ok((await lget(cl.code, { ...oa(MG2), "x-league-admin": KL })).role !== "admin", "club league: demoted manager's grant stops working at once");
   const KL2 = (await pj(`/api/org/${LAKE}/league/${cl.code}/console`, {}, oa(OWN))).adminSecret;
-  ok(KL2 && KL2 !== KL && (await lget(cl.code, { "x-league-admin": KL2 })).role === "admin", "club league: the owner reopens it with the new credential");
+  ok(KL2 && KL2 !== KL && (await lget(cl.code, { ...oa(OWN), "x-league-admin": KL2 })).role === "admin", "club league: the owner reopens it with the new credential"); // CTX9: presented by its own account
   // private league created by a staff member: accounts-governed; the club has no lane
   const pl = await pj("/api/league/create", { name: "Owner's Friday", creatorName: "Olive", owner: { kind: "facility", facilityId: LAKE } }, oa(OWN));
   const pls = await lget(pl.code, oa(OWN));
