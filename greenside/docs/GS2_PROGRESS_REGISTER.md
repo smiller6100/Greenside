@@ -273,7 +273,7 @@ miniflare + running app, not yet on the owner's device. Details: `docs/review/GS
 | PREMIUM front-to-back audit + gate (71 routes × 10 combinations) + fixes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | premium_audit --gate; docs/review/premium/PREMIUM_AUDIT.md |
 | OWNER5B resume on next hole; tournament entry sheet; 44 px round targets; pending-ack fix after mid-session join | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | ux/owner5b_round_app 79/0; owner5b_resume 13/0 |
 
-## Package 8 workstreams (memo §2–§11; code tip `780515f`, pushed `627093b`, CI run 50204895485 success; NOT deployed — production stays `921e9b8`)
+## Package 8 workstreams (memo §2–§11; code tip `780515f`, pushed `627093b`, CI run 50204895485 success; DEPLOYED as `2ae0589` = dev `4c44a4e`, owner: "Deploy so I can see and wait for next instructions", Deploy run 50212957332 success; STORE_JOURNAL and CUP_HISTORY unset)
 Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: full suite 6,528/0 (150 suites); 64 running-app gates 0 failed (one DESK8 load flake passed on two reruns); premium gate 1,775/0 (P0 0); a11y 111/0.
 
 | Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
@@ -308,7 +308,7 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: fu
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
 
 ## Top outstanding items (priority order) — updated 2026-12-18 (review package 8)
-1. Independent review (ChatGPT) of package 8 at `627093b`. Production promotion is not authorized by the review; deploy only on the owner's explicit words. Rolling back to `921e9b8` after a Package 8 deploy reopens the shared facility credentials (FACSEC8 P0) and the PRIV8 organizer-id leak: prefer forward fixes.
+1. Independent review (ChatGPT) of package 8 at `627093b`; deployed on the owner's explicit words as `2ae0589`. Rolling back to `921e9b8` after a Package 8 deploy reopens the shared facility credentials (FACSEC8 P0) and the PRIV8 organizer-id leak: prefer forward fixes.
 2. On-device acceptance (`docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md`) including Play tab / Resume round, PWA install and safe update on iPhone standalone, desktop rail on a real laptop.
 3. Owner decisions (report §14): Cup pairs points split vs full; shortened match-play stroke allocation; Ryder Cup rounding (`cup.ts`) and Ryder Cup allowlists; INTEL8 thresholds; clubhouse display cost (move to socket); round-open layout shift; PERF8 proposals.
 4. Owner verification of production `store-status` (needs the admin key; owner will supply later). `STORE_JOURNAL` and `CUP_HISTORY` stay off.
