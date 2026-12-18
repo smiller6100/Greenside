@@ -166,6 +166,8 @@ export function useCupOps(code: string, meId: string, rawSend: (o: any) => boole
   }, [refresh, replay, identKey]);
   // Other tabs / the background flusher changed the outbox.
   useEffect(() => core.onCupOps(() => { void refresh(); }), [refresh]);
+  // [P9-INTEG] Requeued upgrade-required ops (possibly by the app-level flusher, after our mount replay) are replayed now.
+  useEffect(() => core.onCupRequeued(() => { void replay(); }), [replay]);
 
   const argsFor = (op: CupOpInput, id: core.CupIdentity) => {
     const extra: Record<string, unknown> = {};

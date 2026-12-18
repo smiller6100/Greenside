@@ -173,7 +173,18 @@ export async function requeueUpgrades(list: OutboxEntry[]): Promise<boolean> {
     requeuedThisLoad.add(e.opId);
     try { if (await outbox.requeueOp(e.opId)) any = true; } catch { requeuedThisLoad.delete(e.opId); }
   }
+  // [P9-INTEG] Whoever requeues (the app-level flusher or the open Cup screen) tells the open Cup screen to REPLAY.
+  // Without this, the app-level flusher could requeue AFTER the open screen's mount-time replay had already run (it
+  // skips an open Cup, and requeuedThisLoad stops the screen requeueing again): the score then sat unsent until some
+  // unrelated reconnect. LOAD9's route preload mounted the Cup screen sooner and exposed the race (cupops_recovery M).
+  if (any) { try { window.dispatchEvent(new Event("gs-cupops-requeued")); } catch { /* */ } }
   return any;
+}
+// [P9-INTEG] Same-page notification that upgrade-required ops were requeued (see requeueUpgrades).
+export function onCupRequeued(fn: () => void): () => void {
+  const h = () => fn();
+  try { window.addEventListener("gs-cupops-requeued", h); } catch { /* */ }
+  return () => { try { window.removeEventListener("gs-cupops-requeued", h); } catch { /* */ } };
 }
 
 // ---- change notification (same tab: event; other tabs: BroadcastChannel) ----
