@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Activity } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Minus, Plus, Check, X, ChevronLeft, ChevronRight, MapPin, Settings, Crosshair, ArrowLeft, ArrowRight } from "lucide-react";
+import { recommendClub } from "../lib/clubrec";
+import type { Club } from "../lib/bag";
+import { dispDist, dispUnit } from "../lib/prefs";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import distance from "@turf/distance";
-import { point } from "@turf/helpers";
+import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/useTargetDistance";
+import { useFocusReturn } from "./hole/useHoleViewport";
+import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
+import { playingAnchor, solvePlayingCamera, measurePlayingPad, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
+
+// WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
+// unmounts) for the same group on the same hole. Keyed by the score entities + hole; in memory only, never stored.
+const selMemo = new Map<string, string>();
 
 // The parsed hole from /api/holemap. All coordinates are [lat, lon] (OSM order).
 type Hole = {
@@ -23,22 +32,20 @@ const ring = (poly: number[][]): LL[] => {
   return r;
 };
 // Yards between two [lon,lat] points, computed on real geographic coordinates (not pixels).
-const yds = (a: LL, b: LL) => Math.round(distance(point(a), point(b), { units: "kilometers" }) * 1093.6133);
+const yds = ydsBetween;
+// A usable map coordinate: finite and in range. Guards against garbage/NaN coords snapping the camera to
+// the default world view (center [0,0], zoom 0) — a bad coordinate is treated as "no coordinate" instead.
+const okLL = (p: LL | null | undefined): p is LL =>
+  !!p && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
 
-function initialBearing(a: LL, b: LL): number {
-  const toR = Math.PI / 180, toD = 180 / Math.PI;
-  const dL = (b[0] - a[0]) * toR;
-  const y = Math.sin(dL) * Math.cos(b[1] * toR);
-  const x = Math.cos(a[1] * toR) * Math.sin(b[1] * toR) - Math.sin(a[1] * toR) * Math.cos(b[1] * toR) * Math.cos(dL);
-  return (Math.atan2(y, x) * toD + 360) % 360;
-}
 
-type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string };
+type PlayerScore = { id: string; name: string; isMe: boolean; val: number | null; toParTxt: string; toParCls: string; color?: string; putts?: number | null };
 
-export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, cupLayout, gps, expectedYards }: {
+export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onScorePar, capture, center, onSaveHole, onSkip, saving, selectableScoreTarget, expectedYards, bag, clubRecOn, distLabel, distReliable, menu, pops, trackFor, distApprox, teeCaption, scorePending, totalsHead }: {
+  totalsHead?: { label: string; value: string; detail?: string; tone?: string };
   hole: Hole; me?: { lat: number; lng: number; acc?: number } | null;
   nav?: { num: number; par: number; yards: number; si: number; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean };
-  track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void };
+  track?: { on: boolean; strokes: number; fir?: boolean | null; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null };
   players?: PlayerScore[];
   onAdjust?: (id: string, d: number) => void;
   onScorePar?: (id: string) => void;
@@ -48,15 +55,31 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   onSaveHole?: (ends: { tee?: { lat: number; lng: number; src: "tap" | "gps" }; green?: { lat: number; lng: number; src: "tap" | "gps" } }) => void;
   onSkip?: () => void;
   expectedYards?: number | null; // the hole's scorecard yardage (selected tee), for a warn-only capture check
-  // Opt-in (Cup group scoring): make the right-rail chips selectable so the on-map stepper edits the
+  // Opt-in (Cup group scoring): make the rows of the top-right totals card selectable so the dock edits the
   // chosen player. Off for regular rounds. The authenticated actor is unchanged — this only picks the
   // score target, which the parent already authorizes via onAdjust/onScorePar.
   selectableScoreTarget?: boolean;
-  // Opt-in Cup facelift (Cup-only for now; rounds keep the default layout): compact caddie panel,
-  // one scoring surface (expandable right-rail chips, no left score stepper), on-demand stats sheet,
-  // and an in-map GPS icon. Reuses the same props/callbacks — purely a presentation gate.
-  cupLayout?: boolean;
-  gps?: { state: "off" | "locating" | "on" | "error" | "unavailable"; onToggle: () => void };
+  // R-SHARED-1 (S4) — ONE layout for every format (the former Cup-only compact layout fork is retired).
+  // Handicap strokes received on this hole per score entity (adapter-computed); the dock caption shows the
+  // active entity's pops.
+  pops?: Record<string, number>;
+  // OWNER-3 — per-entity stat capture for the dock (group/match scoring: the stats follow the selected ball).
+  trackFor?: (id: string) => { on: boolean; strokes: number; fir?: boolean | null; fairway?: string | null; onFairway?: (v: any) => void; onFir: (v: boolean | null) => void; putts?: number | null; onPutts: (v: number | null) => void; puttsLocked?: string | null } | undefined;
+  distApprox?: boolean;               // the mapped tee disagrees materially with the card: distances are approximate
+  teeCaption?: string | null;         // WS-G: tee-specific origin caption ("From White tee" / "≈ White tee") when associated
+  // WS-A2 — a score/stat write for this match is still in flight: switching the score target needs a second tap.
+  scorePending?: boolean;
+  // B5 My Bag — personalized club suggestion for THIS golfer. `bag` is the viewer's own clubs; `clubRecOn`
+  // is off when a competition disables club assistance or the golfer turned it off. `distLabel` conveys GPS
+  // reliability (current/approximate/last-known/tee-reference) so a suggestion is never shown as confident
+  // from stale/absent GPS.
+  bag?: Club[];
+  clubRecOn?: boolean;
+  distLabel?: string;
+  distReliable?: boolean;
+  // §4 — extra controls (GPS, share, club tips, shots) live behind a gear menu ON the map so nothing scrolls
+  // below it. The parent supplies the menu items; the gear + dropdown + recenter are provided here.
+  menu?: ReactNode;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -65,6 +88,37 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const panelRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  // True once the camera has been framed to the first hole. Until then a localized loading overlay covers
+  // the canvas so the default world view is never shown while the style/tiles load. Set once, never reset —
+  // subsequent hole switches re-fit instantly (tiles + WebGL context are reused), so no per-hole flicker.
+  const [framed, setFramed] = useState(false);
+  // Honest unavailable/failure states (§2C/§2E): no usable hole geometry at all, or a style/tile/WebGL
+  // failure. Either shows a localized overlay (never world-scale imagery); scoring overlays stay usable.
+  const [unavailable, setUnavailable] = useState(false);
+  const [mapFail, setMapFail] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  useFocusReturn(menuOpen, () => gearRef.current);
+  // OWNER5-HOLE — the playing view (tee at the bottom, green at the top) for the current hole, and whether the golfer
+  // has moved the camera since it was applied. Untouched, the view is re-solved whenever the map changes size;
+  // touched, the golfer's camera is left alone until Recenter or the next hole. Score entry and GPS never move it.
+  const playRef = useRef<PlayingAnchor | null>(null);
+  const userMovedRef = useRef(false);
+  const appliedSizeRef = useRef("");   // the map size the playing view was solved for (a transient flicker back to it is not a resize)
+  const applyPlaying = (animate: boolean) => {
+    const map = mapRef.current, a = playRef.current;
+    if (!map || !a) return;
+    const el = wrapRef.current?.parentElement as HTMLElement | null;
+    const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+    // PERF8 — no size yet (map parked off screen, or not laid out): remember that this hole's playing view is still
+    // owed; the resize observer applies it the moment the map is back on screen.
+    if (w < 20 || h < 20) { userMovedRef.current = false; appliedSizeRef.current = ""; return; }
+    const cam = solvePlayingCamera(a, w, h, measurePlayingPad(el), { maxZoom: 18.5, minSpanM: a.basis === "tee" ? 60 : 150 });
+    userMovedRef.current = false;
+    appliedSizeRef.current = `${w}x${h}`;
+    if (animate) map.easeTo({ ...cam, pitch: 0, duration: 450 });
+    else map.jumpTo({ ...cam, pitch: 0 });
+  };
   const [target, setTarget] = useState<LL | null>(null);
   // Two-point capture: each endpoint carries its position, how it was placed, and whether the golfer
   // has actually confirmed it (a placeholder pin the golfer never touched is never saved). Which pin a
@@ -77,37 +131,121 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   const [capActive, setCapActive] = useState<"tee" | "green">("tee");
   const capActiveRef = useRef<"tee" | "green">("tee");
   capActiveRef.current = capActive;
+  // The single persistent map click handler branches on this (capture places a pin; otherwise moves the aim
+  // target). Kept in a ref so the create-once handler always reads the current mode.
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
 
-  // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe.
-  const teeLL: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
-  const greenCLL: LL | null = Array.isArray(hole.greenC) ? toLL(hole.greenC) : null;
-  // Distances are measured from the golfer when we have GPS, otherwise from the tee (or the green
-  // center if the hole has no tee yet). originLL is always a valid point for the readouts below.
-  const originLL: LL = me ? [me.lng, me.lat] : (teeLL || greenCLL || [0, 0]);
+  // A hole can now be partial (endpoint-derived): tee or green may not exist yet. Keep both null-safe, and
+  // reject any non-finite/out-of-range coordinate so it can never frame the camera to the world.
+  const teeRaw: LL | null = Array.isArray(hole.tee) ? toLL(hole.tee) : null;
+  const greenRaw: LL | null = Array.isArray(hole.greenC) ? toLL(hole.greenC) : null;
+  const teeLL: LL | null = okLL(teeRaw) ? teeRaw : null;
+  const greenCLL: LL | null = okLL(greenRaw) ? greenRaw : null;
+  // The golfer's GPS is only a valid camera/origin point when its coordinates are finite and in range.
+  const meLL: LL | null = me && okLL([me.lng, me.lat]) ? [me.lng, me.lat] : null;
+  // A parent-supplied course center [lat,lon], validated the same way (used only to frame, never to measure).
+  const centerLL: LL | null = Array.isArray(center) && center.length >= 2 && okLL([center[1], center[0]]) ? [center[1], center[0]] : null;
+  // Distances are measured from a REAL reference only: the golfer's GPS when we have it, otherwise the tee.
+  // Never the green itself (that would read as 0 to the green) and never [0,0]. Null = no valid reference,
+  // so the readouts honestly show "—" instead of a fabricated distance.
+  const originLL: LL | null = meLL || teeLL || null;
 
-  // Front / center / back of the green, relative to the current origin. Null until a green exists.
+  // A CONTENT signature of THIS hole's identity + geometry. The per-hole update keys on this (not just
+  // hole.ref) so an in-place geometry correction, OR a different course/layout that happens to reuse a ref,
+  // still forces a full re-frame — previous-hole geometry can never linger. Unlike a length/count signature,
+  // this folds every coordinate into a hash, so a same-ref edit that keeps the same vertex count (e.g. a
+  // nudged fairway/green/centerline/hazard point) is still detected (§4).
+  const holeSig = useMemo(() => {
+    let h = 2166136261 >>> 0; // FNV-1a style rolling hash over identity + ALL geometry + feature metadata
+    const mix = (n: number) => { h ^= (Math.round((Number.isFinite(n) ? n : 0) * 1e5) | 0) >>> 0; h = Math.imul(h, 16777619) >>> 0; };
+    const mixStr = (s: string) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } };
+    const sep = (tag: number) => { h ^= (0xA5000000 | tag) >>> 0; h = Math.imul(h, 16777619) >>> 0; }; // structural boundary token
+    const eat = (poly?: number[][]) => { (poly || []).forEach((p) => { if (Array.isArray(p)) { mix(p[0]); mix(p[1]); } }); sep(1); };
+    mix(hole.ref ?? -1); mix(hole.par ?? -1); sep(0);
+    if (Array.isArray(hole.tee)) { mix(hole.tee[0]); mix(hole.tee[1]); } sep(2);
+    if (Array.isArray(hole.greenC)) { mix(hole.greenC[0]); mix(hole.greenC[1]); } sep(3);
+    eat(hole.line); sep(4); eat(hole.green || undefined); sep(5);
+    (hole.fairways || []).forEach(eat); sep(6);
+    (hole.tees || []).forEach(eat); sep(7);
+    // Hazards carry a kind (water/bunker/…) — fold the type in, with separators, so a kind change or a
+    // feature moved between arrays (same coords) still changes the signature.
+    (hole.hazards || []).forEach((hz) => { mixStr(String(hz?.kind || "")); eat(hz?.poly); });
+    sep(8);
+    return h >>> 0;
+  }, [hole]);
+
+  // Front / center / back of the green, relative to the current origin. Null unless BOTH a green and a
+  // valid measuring origin exist — green-only geometry with no golfer position or tee stays unknown.
   const gd = useMemo(() => {
-    if (!greenCLL) return { front: null as number | null, center: null as number | null, back: null as number | null };
+    const none = { front: null as number | null, center: null as number | null, back: null as number | null };
+    if (!greenCLL || !originLL) return none;
     const center = yds(originLL, greenCLL);
     let front = center, back = center;
     // Endpoint-derived holes only know the green CENTER — don't present the synthetic patch as a
     // measured front/back. Detailed (OSM/surveyed) greens keep their real front/center/back spread.
     if (hole.green && hole.green.length && !hole.derived) {
       let mn = Infinity, mx = -Infinity;
-      for (const v of hole.green) { const d = yds(originLL, toLL(v)); if (d < mn) mn = d; if (d > mx) mx = d; }
-      front = mn; back = mx;
+      for (const v of hole.green) { const vl = toLL(v); if (!okLL(vl)) continue; const d = yds(originLL, vl); if (d < mn) mn = d; if (d > mx) mx = d; }
+      if (mn !== Infinity) { front = mn; back = mx; }
     }
     return { front, center, back };
-  }, [originLL[0], originLL[1], hole]);
+  }, [originLL?.[0], originLL?.[1], hole]);
 
-  // Build the map once per hole.
+  // Build the hole's GeoJSON (fairways, green, tees, hazards + the center line of play) for the "hole"
+  // source. Rebuilt per hole and pushed via setData — no map teardown.
+  const buildHoleFeatures = (): any => {
+    const feats: any[] = [];
+    // Drop non-finite/out-of-range vertices and skip degenerate polygons (fewer than 3 valid points), so a
+    // single bad coordinate can't throw off rendering or stretch the map. Returns a closed ring or null.
+    const safeRing = (poly: number[][] | undefined): LL[] | null => {
+      const r = (poly || []).map(toLL).filter(okLL);
+      if (r.length < 3) return null;
+      if (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1]) r.push(r[0]);
+      return r;
+    };
+    const addPolys = (polys: number[][][] | undefined, kind: string) =>
+      (polys || []).forEach((poly) => { const r = safeRing(poly); if (r) feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [r] } }); });
+    addPolys(hole.fairways, "fairway");
+    if (hole.green) { const r = safeRing(hole.green); if (r) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [r] } }); }
+    addPolys(hole.tees, "tee");
+    (hole.hazards || []).forEach((h) => { const r = safeRing(h.poly); if (r) feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [r] } }); });
+    const line = (hole.line || []).map(toLL).filter(okLL);
+    if (line.length >= 2) feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: line } });
+    return { type: "FeatureCollection", features: feats };
+  };
+
+  // Create/position the draggable aim target (normal view). Lazy: holes with no green have no target.
+  const ensureTarget = (ll: LL) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!targetMk.current) {
+      const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(ll).addTo(map);
+      targetMk.current = t;
+      const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
+      t.on("drag", sync); t.on("dragend", sync);
+    } else {
+      targetMk.current.setLngLat(ll);
+    }
+  };
+
+  // Create the MapLibre instance ONCE and reuse it across holes. Previously the map was rebuilt on every
+  // hole change (new WebGL context, fresh style load, re-fetched satellite tiles), which made switching
+  // holes slow. Now the base style, sources, layers and click handler are set up once; hole changes only
+  // swap the GeoJSON and re-frame the camera (per-hole effects below).
   useEffect(() => {
     if (!wrapRef.current) return;
+    // ROOT-CAUSE FIX (satellite "whole world" flash): initialize the camera with VALID hole coordinates at
+    // creation, so the map never renders the default world view (center [0,0], zoom 0) while the style/tiles
+    // load. Prefer the HOLE geometry (green, then tee) over GPS — a fix can be anywhere, even far from the
+    // selected course, whereas the hole is where we want the camera. GPS/course center are last-resort only.
+    const initCenter: LL | null = greenCLL || teeLL || meLL || centerLL;
     const map = new maplibregl.Map({
       container: wrapRef.current,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
+      ...(initCenter ? { center: initCenter, zoom: 15.5 } : {}),
       style: {
         version: 8,
         sources: {
@@ -122,20 +260,29 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       },
     });
     mapRef.current = map;
-    map.addControl(new maplibregl.AttributionControl({ compact: true }));
+    (wrapRef.current as any).__gsMap = map;   // OWNER5-HOLE — read-only handle for the running-app camera gate
+    // Attribution is rendered as a dedicated React strip (.glmap-attrib) in a reserved band at the bottom of
+    // the map that no overlay may cover — the compact MapLibre control sat under the scoring dock / club chip.
     // No zoom buttons — pinch to zoom keeps the hole view clean and large.
 
-    map.on("load", () => {
-      const feats: any[] = [];
-      const addPolys = (polys: number[][][] | undefined, kind: string) =>
-        (polys || []).forEach((poly) => feats.push({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [ring(poly)] } }));
-      addPolys(hole.fairways, "fairway");
-      if (hole.green) feats.push({ type: "Feature", properties: { kind: "green" }, geometry: { type: "Polygon", coordinates: [ring(hole.green)] } });
-      addPolys(hole.tees, "tee");
-      (hole.hazards || []).forEach((h) => feats.push({ type: "Feature", properties: { kind: h.kind }, geometry: { type: "Polygon", coordinates: [ring(h.poly)] } }));
-      feats.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "LineString", coordinates: hole.line.map(toLL) } });
-      map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
+    // §2E — localized failure handling. A watchdog surfaces a retry if the style never finishes loading
+    // (dead network / tile stall); WebGL context loss shows the same honest overlay and clears when the
+    // context is restored. Scoring stays usable throughout (the dock/chips are React overlays, not WebGL).
+    let loadTimer: any = setTimeout(() => { if (!mapRef.current?.isStyleLoaded()) setMapFail(true); }, 12000);
+    const canvas = map.getCanvas();
+    const onLost = (e: Event) => { e.preventDefault(); setMapFail(true); };
+    const onRestored = () => { setMapFail(false); if (!userMovedRef.current) applyPlaying(false); };
+    canvas.addEventListener("webglcontextlost", onLost as EventListener);
+    canvas.addEventListener("webglcontextrestored", onRestored as EventListener);
 
+    // OWNER5-HOLE — a camera move that carries an input event is the golfer's own (drag, pinch, two-finger rotate,
+    // wheel); programmatic moves (playing view, Recenter) carry none.
+    map.on("movestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
+    map.on("rotatestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
+    map.on("load", () => {
+      clearTimeout(loadTimer); setMapFail(false);
+      // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
+      map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const fill = (id: string, kind: string, color: string, opacity: number) => {
         map.addLayer({ id, type: "fill", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "fill-color": color, "fill-opacity": opacity } });
         map.addLayer({ id: id + "-o", type: "line", source: "hole", filter: ["==", ["get", "kind"], kind], paint: { "line-color": color, "line-width": 1.3, "line-opacity": 0.9 } });
@@ -147,90 +294,201 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       fill("green", "green", "#2ecc71", 0.42);
       map.addLayer({ id: "center", type: "line", source: "hole", filter: ["==", ["get", "kind"], "center"], paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.5 } });
 
-      // Aim line from the golfer (or tee) to the movable target.
+      // Aim line (golfer/tee → movable target) and capture reference line — both start empty.
       map.addSource("aim", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "aim", type: "line", source: "aim", paint: { "line-color": "#ffd60a", "line-width": 2.5 } });
+      map.addSource("caplink", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "caplink", type: "line", source: "caplink", paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 } });
 
-      if (capture) {
-        // "Map this hole" — a Tee pin and a Green pin the golfer drags into place. Seed the tee from a
-        // trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED placeholders
-        // that are never saved until the golfer moves or GPS-confirms them. Course/GPS only frame the camera.
-        const cLL: LL = center ? [center[1], center[0]] : me ? [me.lng, me.lat] : greenCLL || teeLL || [0, 0];
-        map.jumpTo({ center: cLL, zoom: 16.2 });
-
-        map.addSource("caplink", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-        map.addLayer({ id: "caplink", type: "line", source: "caplink", paint: { "line-color": "#ffffff", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.85 } });
-
-        const tSet = !!teeLL;
-        const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
-        const teeStart: LL = teeLL || [cLL[0] - 0.0012, cLL[1]];
-        setCapGreen({ ll: greenStart, src: "tap", set: false });
-        setCapTee({ ll: teeStart, src: "tap", set: tSet });
-        setCapActive("green");
-        capActiveRef.current = "green";
-
-        const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
-        const gEl = mkEl("green"), tEl = mkEl("tee");
-        if (tSet) tEl.classList.add("set");
-        const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
-        const tm = new maplibregl.Marker({ element: tEl, draggable: true, anchor: "bottom" }).setLngLat(teeStart).addTo(map);
-        greenMk.current = gm; teeMk.current = tm;
-
-        const syncG = () => { const l = gm.getLngLat(); gEl.classList.add("set"); setCapGreen({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("green"); };
-        const syncT = () => { const l = tm.getLngLat(); tEl.classList.add("set"); setCapTee({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("tee"); };
-        gm.on("drag", syncG); gm.on("dragend", syncG); gEl.addEventListener("pointerdown", () => setCapActive("green"));
-        tm.on("drag", syncT); tm.on("dragend", syncT); tEl.addEventListener("pointerdown", () => setCapActive("tee"));
-
-        // A tap on the imagery moves whichever pin is active and confirms it.
-        map.on("click", (e) => {
-          const ll: LL = [e.lngLat.lng, e.lngLat.lat];
-          if (capActiveRef.current === "tee") { tm.setLngLat(e.lngLat); tEl.classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
-          else { gm.setLngLat(e.lngLat); gEl.classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
-        });
-      } else {
-        // Frame and orient the hole so it plays bottom-to-top. Hug the tee→green line of play
-        // (plus the green itself) rather than the full fairway, so the hole fills the view.
-        const pts: LL[] = [greenCLL!];
-        if (teeLL) pts.unshift(teeLL);
-        if (hole.green) hole.green.forEach((v) => pts.push(toLL(v)));
-        const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-        // Pad by the actual panel widths so the hole always centers in the clear gap between them.
-        const lw = panelRef.current?.offsetWidth ?? 150;
-        const rw = rightRef.current?.offsetWidth ?? 110;
-        map.fitBounds(bounds, { bearing: teeLL ? initialBearing(teeLL, greenCLL!) : 0, padding: { top: 58, bottom: 26, left: lw + 12, right: rw + 12 }, maxZoom: 19, animate: false });
-
-        // Draggable target, starting at the green center. Tap anywhere to move it too.
-        const t = new maplibregl.Marker({ draggable: true, color: "#ffd60a" }).setLngLat(greenCLL!).addTo(map);
-        targetMk.current = t;
-        setTarget(greenCLL!);
-        const sync = () => { const l = t.getLngLat(); setTarget([l.lng, l.lat]); };
-        t.on("drag", sync); t.on("dragend", sync);
-        map.on("click", (e) => { t.setLngLat(e.lngLat); setTarget([e.lngLat.lng, e.lngLat.lat]); });
-      }
+      // ONE persistent click handler: in capture mode it moves/confirms the active pin; otherwise it moves
+      // the aim target. It reads the current mode from refs, so it stays correct across hole changes.
+      map.on("click", (e) => {
+        const ll: LL = [e.lngLat.lng, e.lngLat.lat];
+        if (captureRef.current) {
+          if (capActiveRef.current === "tee") { teeMk.current?.setLngLat(e.lngLat); teeMk.current?.getElement().classList.add("set"); setCapTee({ ll, src: "tap", set: true }); }
+          else { greenMk.current?.setLngLat(e.lngLat); greenMk.current?.getElement().classList.add("set"); setCapGreen({ ll, src: "tap", set: true }); }
+        } else {
+          ensureTarget(ll); setTarget(ll);
+        }
+      });
 
       map.resize();
       setReady(true);
     });
 
-    return () => { map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null; };
+    return () => {
+      clearTimeout(loadTimer);
+      canvas.removeEventListener("webglcontextlost", onLost as EventListener);
+      canvas.removeEventListener("webglcontextrestored", onRestored as EventListener);
+      map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hole.ref]);
+  }, []);
 
-  // Keep the aim line and the golfer dot in sync as GPS / target move.
+  // §2E — retry after a failure: clear the overlay and re-frame. If the failure was transient (tile stall,
+  // context restored) the map repaints; the style/tiles re-request on demand. No world-scale flash.
+  const retryMap = () => {
+    setMapFail(false);
+    const map = mapRef.current;
+    if (!map) return;
+    try { map.triggerRepaint(); } catch { /* ignore */ }
+    applyPlaying(false);
+  };
+
+  // PER-HOLE UPDATE (normal view). Cheap: swap the GeoJSON, re-frame + orient the camera, reposition the
+  // aim target. No map teardown, so satellite tiles and the WebGL context are reused between holes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || capture) return;
+    (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
+
+    // OWNER5-HOLE — every hole opens in the playing view (see hole/playingCamera.ts for why fitBounds was replaced).
+    const anchor = playingAnchor(hole);
+    playRef.current = anchor;
+    if (greenCLL && anchor) {
+      setUnavailable(false);
+      applyPlaying(false);
+      ensureTarget(greenCLL);
+      setTarget(greenCLL);
+      setFramed(true);
+    } else if (teeLL && anchor) {
+      // Tee-only / partial hole: clear any stale target + aim line and frame on the tee with an EXPLICIT bearing (it
+      // used to inherit the previous hole's rotation). Recenter uses this hole's anchor, never the previous hole's.
+      targetMk.current?.remove(); targetMk.current = null; setTarget(null);
+      (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+      userMovedRef.current = false;
+      map.jumpTo({ center: teeLL, zoom: 15.5, bearing: anchor.bearing, pitch: 0 });
+      setUnavailable(false);
+      setFramed(true);
+    } else {
+      // No usable geometry at all: don't leave the previous hole's camera/target behind, and don't expose
+      // world-scale imagery — show the honest unavailable overlay instead (§2C). Scoring still works.
+      targetMk.current?.remove(); targetMk.current = null; setTarget(null);
+      (map.getSource("aim") as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+      playRef.current = null;
+      setUnavailable(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holeSig, ready, capture]);
+
+  // OWNER5-HOLE — the map box changes size after the first frame (100dvh layout settling, the Cup header filling in,
+  // rotating the phone, larger text): re-solve the playing view while the golfer hasn't moved the camera.
+  useEffect(() => {
+    const map = mapRef.current, el = wrapRef.current;
+    if (!map || !ready || capture || !el || typeof ResizeObserver === "undefined") return;
+    // Settled sizes only: a transient flicker (a status pill appearing and going, GPS "Locating…") that returns to
+    // the size the view was solved for never re-frames, so GPS and score entry can't nudge the camera.
+    let last = `${el.clientWidth}x${el.clientHeight}`, raf = 0, settle: any = 0;
+    const ro = new ResizeObserver(() => {
+      const now = `${el.clientWidth}x${el.clientHeight}`;
+      if (now === last) return;
+      last = now;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { try { map.resize(); } catch { /* removed */ } });
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const c = map.getContainer();
+        if (`${c.clientWidth}x${c.clientHeight}` === appliedSizeRef.current) return;
+        if (!userMovedRef.current && playRef.current && playRef.current.basis !== "tee-only") applyPlaying(false);
+      }, 220);
+    });
+    ro.observe(el);
+    return () => { cancelAnimationFrame(raf); clearTimeout(settle); ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, capture]);
+
+  // OWNER5-HOLE — the B/C/F panel and the totals card sit just below the hole header. The header grows with larger
+  // text (and its meta can wrap), so their offset follows its real height instead of a fixed 70px that let them
+  // slide under it. Exposed as --gm-top-b on the map root; CSS keeps 70px as the floor.
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Likewise the totals card may not run under the B/C/F panel (--gm-panel-r caps its width) and, in landscape, the
+  // dock keeps clear of the card's real width (--gm-tot-w) instead of an assumed 170px.
+  const hasTot = !!(players && players.length > 0 && !capture);
+  const panelFullH = useRef(0);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const q = (s: string) => root.querySelector(s) as HTMLElement | null;
+    const set = () => {
+      const top = q(".glmap-top"), panel = q(".glmap-panel"), tot = q(".glmap-tot"), dock = q(".glmap-dock") || q(".glmap-attrib");
+      // A short map (small phone, larger text, landscape) drops the panel's secondary rows (club tip, origin caption)
+      // rather than letting the panel run into the dock. The full height is remembered while it's shown, so hiding
+      // the rows can't flip the decision back (no flicker).
+      if (panel && dock) {
+        const tight = root.classList.contains("gm-tight");
+        if (!tight) panelFullH.current = panel.offsetHeight;
+        const need = panel.offsetTop + panelFullH.current + 8 > dock.offsetTop;
+        if (need !== tight) root.classList.toggle("gm-tight", need);
+      }
+      if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
+      if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
+      if (tot) root.style.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    [root, q(".glmap-top"), q(".glmap-panel"), q(".glmap-tot"), q(".glmap-dock")].forEach((e) => { if (e) ro.observe(e); });
+    return () => ro.disconnect();
+  }, [!!nav, hasTot, capture]);
+
+  // CAPTURE setup ("Map this hole"). The capture mount remounts per hole (its React key includes the hole),
+  // so this runs once per mount once the map is ready: show the hole geometry, frame it, and drop the two
+  // draggable Tee/Green pins. The map click handler (above) confirms whichever pin is active.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !capture) return;
+    (map.getSource("hole") as maplibregl.GeoJSONSource | undefined)?.setData(buildHoleFeatures());
+
+    // Seed the tee from a trusted stored endpoint when we have one; otherwise both pins start as UNCONFIRMED
+    // placeholders that are never saved until moved or GPS-confirmed. Course/GPS only frame the camera.
+    const cLL: LL = centerLL || greenCLL || teeLL || meLL || [0, 0];
+    map.jumpTo({ center: cLL, zoom: 16.2 });
+    setFramed(true);
+
+    const tSet = !!teeLL;
+    const greenStart: LL = [cLL[0] + 0.0004, cLL[1]];
+    const teeStart: LL = teeLL || [cLL[0] - 0.0012, cLL[1]];
+    setCapGreen({ ll: greenStart, src: "tap", set: false });
+    setCapTee({ ll: teeStart, src: "tap", set: tSet });
+    setCapActive("green");
+    capActiveRef.current = "green";
+
+    const mkEl = (kind: "tee" | "green") => { const el = document.createElement("div"); el.className = `cap-pin ${kind}`; el.innerHTML = `<span class="cap-lbl">${kind === "tee" ? "Tee" : "Green"}</span><span class="cap-dot"></span>`; return el; };
+    const gEl = mkEl("green"), tEl = mkEl("tee");
+    if (tSet) tEl.classList.add("set");
+    const gm = new maplibregl.Marker({ element: gEl, draggable: true, anchor: "bottom" }).setLngLat(greenStart).addTo(map);
+    const tm = new maplibregl.Marker({ element: tEl, draggable: true, anchor: "bottom" }).setLngLat(teeStart).addTo(map);
+    greenMk.current = gm; teeMk.current = tm;
+
+    const syncG = () => { const l = gm.getLngLat(); gEl.classList.add("set"); setCapGreen({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("green"); };
+    const syncT = () => { const l = tm.getLngLat(); tEl.classList.add("set"); setCapTee({ ll: [l.lng, l.lat], src: "tap", set: true }); setCapActive("tee"); };
+    gm.on("drag", syncG); gm.on("dragend", syncG); gEl.addEventListener("pointerdown", () => setCapActive("green"));
+    tm.on("drag", syncT); tm.on("dragend", syncT); tEl.addEventListener("pointerdown", () => setCapActive("tee"));
+
+    return () => { gm.remove(); tm.remove(); greenMk.current = null; teeMk.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, capture, holeSig]);
+
+  // Keep the aim line and the golfer dot in sync as GPS / target move. §2B: the golfer dot tracks the
+  // VALIDATED position (meLL) and is removed when there's no valid current fix, so a stale dot can't linger
+  // on a persistent map after GPS is turned off or lost. The aim line needs a real origin to be meaningful.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     const src = map.getSource("aim") as maplibregl.GeoJSONSource | undefined;
-    if (src && target) src.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [originLL, target] } }] });
-    if (me) {
+    if (src) src.setData(originLL && target
+      ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [originLL, target] } }] }
+      : { type: "FeatureCollection", features: [] });
+    if (meLL) {
       if (!meMk.current) {
         const el = document.createElement("div");
         el.className = "gl-me";
-        meMk.current = new maplibregl.Marker({ element: el }).setLngLat([me.lng, me.lat]).addTo(map);
-      } else meMk.current.setLngLat([me.lng, me.lat]);
+        meMk.current = new maplibregl.Marker({ element: el }).setLngLat(meLL).addTo(map);
+      } else meMk.current.setLngLat(meLL);
+    } else if (meMk.current) {
+      meMk.current.remove(); meMk.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [originLL[0], originLL[1], target, ready, me]);
+  }, [originLL?.[0], originLL?.[1], target, ready, meLL?.[0], meLL?.[1]]);
 
   // Capture: draw a faint dashed reference line only once BOTH endpoints are confirmed, and mark the
   // active pin so a map tap is unambiguous. Never a verified line of play — just a visual reference.
@@ -259,6 +517,16 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (which === "tee") setCapTee(e); else setCapGreen(e);
     setCapActive(which);
   };
+  // §4 — recenter/fit the hole (used by the gear menu). Re-applies the stored fit so the golfer can snap
+  // back after panning/zooming. Does not fight manual interaction — it only runs when tapped.
+  const recenter = () => {
+    const map = mapRef.current;
+    if (map && playRef.current) {
+      if (playRef.current.basis === "tee-only") { userMovedRef.current = false; map.easeTo({ center: playRef.current.focus, zoom: 15.5, bearing: playRef.current.bearing, pitch: 0, duration: 450 }); }
+      else applyPlaying(true);
+    }
+    setMenuOpen(false);
+  };
   const saveHole = () => {
     const ends: any = {};
     if (capTee?.set) ends.tee = { lat: capTee.ll[1], lng: capTee.ll[0], src: capTee.src, acc: capTee.acc };
@@ -266,165 +534,239 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     if (ends.tee || ends.green) onSaveHole?.(ends);
   };
 
-  const toTarget = target ? yds(originLL, target) : null;
-  const targetToGreen = target && greenCLL ? yds(target, greenCLL) : null;
+  const td = useTargetDistance(originLL, target, greenCLL, !!capture);
+  const toTarget = td.toTarget;
+  const targetToGreen = td.targetToGreen;
+  // Honest distance display: "—" when there is no valid reference, never a fabricated number. The caption
+  // says what the distance is measured from (your GPS, the tee), or that there's no reference yet.
+  // On-course distances are stored/computed in yards; DISPLAY honors the golfer's chosen unit (My Bag / Account
+  // Golf preferences). dShow converts the B/C/F GPS distances; U is the matching unit label.
+  const U = dispUnit();
+  const dShow = (n: number | null) => (n == null ? "—" : dispDist(n));
+  // Say what the numbers are measured FROM: the golfer's GPS, or the mapped tee point (the start of the mapped
+  // hole line — usually the back tee, which can differ from the scorecard's selected tee set).
+  const distCap = meLL ? "From you" : teeLL ? (teeCaption || (distApprox ? "≈ mapped tee" : "From mapped tee")) : "No reference yet";
 
   // Only surface the target readout once the golfer has actually dragged it off the green.
-  const showTarget = !capture && target != null && targetToGreen != null && targetToGreen > 12;
+  const showTarget = td.show;
+
+  // B5 — personalized club suggestion. Default to the green-center distance; when the golfer drags the aim
+  // target, recommend for THAT distance instead (memo §2). Suggestion belongs to the viewer (their own bag).
+  const [recOpen, setRecOpen] = useState(false);
+  const recDist = recommendationDistance(td, gd.center);
+  const rec = !capture && clubRecOn && bag && bag.length && recDist != null ? recommendClub(bag, recDist) : null;
 
   const par = nav?.par ?? hole.par ?? null;
   const myP = players?.find((p) => p.isMe) || null;
   // The on-map stepper edits the "active" player — the viewer by default; when score-target selection
   // is enabled, whichever rail chip is tapped. In the Cup facelift the viewer's own chip opens by
   // default on a new hole; the plain selectable mode resets to no explicit selection (falls to viewer).
-  const [selId, setSelId] = useState<string | null>(null);
-  useEffect(() => { setSelId(cupLayout ? (myP?.id ?? null) : null); }, [nav?.num]);
-  const selectable = selectableScoreTarget || cupLayout;
+  const selKey = `${(players || []).map((p) => p.id).sort().join(",")}#${nav?.num ?? ""}`;
+  const [selId, setSelIdRaw] = useState<string | null>(() => selMemo.get(selKey) ?? null);
+  useEffect(() => { setSelIdRaw(selMemo.get(selKey) ?? null); setSwitchAsk(null); }, [selKey]);
+  const setSelId = (id: string) => { selMemo.set(selKey, id); setSelIdRaw(id); };
+  // WS-A2 — while a score/stat write is in flight the selected golfer can't change by accident: the first tap on
+  // another row only asks ("tap again to switch"); a second tap on the same row switches. Never a dead lock —
+  // a write that never acknowledges (dropped connection) still lets the scorer move on deliberately.
+  const [switchAsk, setSwitchAsk] = useState<string | null>(null);
+  useEffect(() => { if (!scorePending) setSwitchAsk(null); }, [scorePending]);
+  useEffect(() => { if (!switchAsk) return; const t = setTimeout(() => setSwitchAsk(null), 4000); return () => clearTimeout(t); }, [switchAsk]);
+  const selectable = !!selectableScoreTarget;
   const canScoreAny = !!(onAdjust || onScorePar); // a watcher/commissioner-not-in-match gets read-only chips
-  const activeP = selectable ? (players?.find((p) => p.id === selId) || myP) : myP;
-  // On-demand stats sheet (Cup facelift) + a subtle "already recorded" indicator on its trigger.
-  const [statsOpen, setStatsOpen] = useState(false);
-  useEffect(() => { setStatsOpen(false); }, [nav?.num]);
-  const hasStat = !!track && (track.fir != null || track.putts != null);
+  // Group scoring defaults to the viewer's own ball; a commissioner not in the match defaults to the first ball.
+  const activeP = selectable ? (players?.find((p) => p.id === selId) || myP || (canScoreAny ? players?.[0] || null : null)) : myP;
+  const activePops = activeP && pops ? (pops[activeP.id] || 0) : (track?.on ? track.strokes : 0);
+  // OWNER-3 — the dock's putts/fairway belong to the ACTIVE ball when the format supplies per-entity stats.
+  const dockTrack: any = trackFor ? (activeP ? trackFor(activeP.id) : undefined) : track;
+  const fwNow: string | null = dockTrack ? (dockTrack.fairway !== undefined ? dockTrack.fairway : dockTrack.fir === true ? "hit" : dockTrack.fir === false ? "miss" : null) : null;
+  const setFwDock = (v: "left" | "hit" | "right") => { if (!dockTrack) return; const next = fwNow === v ? null : v; if (dockTrack.onFairway) dockTrack.onFairway(next); else dockTrack.onFir(next == null ? null : next === "hit"); };
+  // Viewer's handicap strokes on this hole (hole header): own ball / team ball pops, else the stat track's.
+  const myPops = myP && pops && pops[myP.id] != null ? pops[myP.id] : (track?.strokes || 0);
+  // The map instance persists across holes now, so transient on-map UI must be reset on hole change
+  // (previously the remount did this for free): close the gear menu and the club popover.
+  useEffect(() => { setMenuOpen(false); setRecOpen(false); }, [nav?.num]);
+  // SV2 — the putts/strokes rule on the dock (OWNER-4: the dock never opens the editor). A change the rule would
+  // refuse is not sent: the putts + stops at the strokes, a score below the recorded putts is not recorded, and
+  // the reason shows inline in the dock caption. The full fix lives in the editor, from a Scorecard cell.
+  const [dockNote, setDockNote] = useState<string | null>(null);
+  useEffect(() => { setDockNote(null); }, [nav?.num, activeP?.id]);
+  useEffect(() => { if (!dockNote) return; const t = setTimeout(() => setDockNote(null), 6000); return () => clearTimeout(t); }, [dockNote]);
+  const dockPutts: number | null = activeP ? (activeP.putts !== undefined ? activeP.putts ?? null : dockTrack?.putts ?? null) : null;
+  const canFixPutts = !!dockTrack?.on && !dockTrack?.puttsLocked;
+  const strokesOk = (target: number | null) => { const m = strokesBlock(target, dockPutts, canFixPutts); setDockNote(m); return !m; };
+  const pCap = puttsCap(activeP?.val);
+  const puttsCapped = dockTrack?.putts != null && activeP?.val != null && (dockTrack.putts as number) >= pCap;
   const aRel = activeP && activeP.val != null && par != null ? activeP.val - par : null;
   const aRelCls = aRel == null ? "" : aRel < 0 ? "under" : aRel > 0 ? "over" : "even";
   const aRelTxt = aRel == null ? "" : aRel === 0 ? "E" : aRel > 0 ? `+${aRel}` : `${aRel}`;
 
   return (
-    <div className="glmap">
+    <div className="glmap" ref={rootRef}>
       <div ref={wrapRef} className="glmap-canvas" />
+
+      {/* Localized loading/failure/unavailable states — each covers the canvas so the default world view is
+          never shown. Scoring overlays below stay interactive throughout (they're React, not WebGL). */}
+      {(() => {
+        const base: any = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b3d2e", color: "#eafaf1", fontWeight: 600, textAlign: "center", padding: 20, zIndex: 5 };
+        if (mapFail) return (
+          <div className="glmap-fail" role="alert" style={base}>
+            <span>Couldn’t load the satellite map.</span>
+            <button onClick={retryMap} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid #eafaf1", background: "transparent", color: "#eafaf1", fontWeight: 700, minHeight: 44 }}>Retry</button>
+            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>Scoring still works below.</span>
+          </div>
+        );
+        if (unavailable && !capture) return (
+          <div className="glmap-unavail" role="status" style={base}>
+            <span>This hole isn’t mapped yet.</span>
+            <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>You can still score below or on the Scorecard.</span>
+          </div>
+        );
+        if (!framed) return (
+          <div className="glmap-framing" role="status" aria-live="polite" style={{ ...base, flexDirection: "row" }}>
+            <span className="spin sm" /> Loading hole…
+          </div>
+        );
+        return null;
+      })()}
+
+      {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
+      {!capture && (
+        <div className="glmap-gear">
+          <button ref={gearRef} className="glmap-gearbtn" onClick={() => setMenuOpen((o) => !o)} aria-label="map tools" aria-expanded={menuOpen}><Settings size={18} strokeWidth={2.2} /></button>
+          {menuOpen && (
+            <>
+              <div className="glmap-gearback" onClick={() => setMenuOpen(false)} />
+              <div className="glmap-menu" role="menu" onClick={() => setMenuOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(false); }}>
+                <button className="glmenu-item" onClick={recenter}><Crosshair size={16} /> Recenter hole</button>
+                {menu}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Hole selector + par/yards/SI across the top. */}
       {nav && (
-        <div className="glmap-top">
-          <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={20} /></button>
-          <div className="gm-navmid"><b>Hole {nav.num}</b><span>Par {nav.par} · {nav.yards} yds · SI {nav.si}</span>{cupLayout && track?.on && track.strokes > 0 && <span className="gm-strokes">You get {track.strokes} stroke{track.strokes > 1 ? "s" : ""} here</span>}</div>
-          <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={20} /></button>
+        <div className="glmap-top" role="group" aria-label={`Hole ${nav.num}, par ${nav.par}`}>
+          <button className="gm-navbtn" disabled={!nav.canPrev} onClick={nav.onPrev} aria-label="previous hole"><ChevronLeft size={24} strokeWidth={2.6} /></button>
+          <div className="gm-navmid">
+            <div className="gm-hn"><span>Hole </span><b>{nav.num}</b></div>
+            <div className="gm-hmeta">
+              <span className="gm-hm1"><em>Par</em> {nav.par}{nav.yards ? <> · {dispDist(nav.yards)} {U}</> : null}</span>
+              <span className="gm-hm2"><em>SI</em> {nav.si}{myPops > 0 && <i className="gm-hpop" aria-label={`you get ${myPops} stroke${myPops > 1 ? "s" : ""}`}>{"•".repeat(Math.min(3, myPops))} +{myPops}</i>}</span>
+            </div>
+          </div>
+          <button className="gm-navbtn" disabled={!nav.canNext} onClick={nav.onNext} aria-label="next hole"><ChevronRight size={24} strokeWidth={2.6} /></button>
         </div>
       )}
 
-      {/* LEFT (Cup facelift): slim panel — one distance row, a GPS icon, and an on-demand stats trigger.
-          No permanent score stepper (the chips are the one scoring surface) and no always-on stat rows. */}
-      {cupLayout ? (
-        <div className="glmap-panel compact" ref={panelRef} style={capture ? { display: "none" } : undefined}>
-          <div className="gpc-dist">
-            <b>{gd.center}</b>
-            <span className="gpc-cap">yds {me ? "you" : "tee"}</span>
-            <div className="gpc-bf"><span>B {gd.back}</span><span>F {gd.front}</span></div>
-          </div>
-          <div className="gpc-tools">
-            {gps && (
-              <button className={`gpc-icon gps ${gps.state}`} onClick={gps.onToggle} disabled={gps.state === "unavailable"}
-                aria-label="show my distance"
-                title={gps.state === "unavailable" ? "Location isn't available on this device" : gps.state === "error" ? "Couldn't get your location — tap to retry" : gps.state === "on" ? "Tracking your distance — tap to stop" : gps.state === "locating" ? "Locating…" : "Show my distance"}>
-                {gps.state === "locating" ? <span className="spin xs" /> : <MapPin size={16} strokeWidth={2.4} />}
-              </button>
-            )}
-            {track?.on && (
-              <button className={`gpc-icon stat ${statsOpen ? "on" : ""} ${hasStat ? "logged" : ""}`} onClick={() => setStatsOpen((o) => !o)} aria-label="putts and fairway">
-                <Activity size={16} strokeWidth={2.4} />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
+      {/* §2 layout (per owner-approved mockup) — narrow upper-left: B/C/F distances, then a Suggested club
+          block. Total sits upper-right; score/fairway/putts live in the full-width bottom dock. */}
       <div className="glmap-panel" ref={panelRef} style={capture ? { display: "none" } : undefined}>
         <div className="gp-dist">
-          <div className="dist-row"><span>Back</span><b>{gd.back}</b></div>
-          <div className="dist-row hi"><span>Center</span><b>{gd.center}</b></div>
-          <div className="dist-row"><span>Front</span><b>{gd.front}</b></div>
-          <div className="dist-cap">yards {me ? "from you" : "from tee"}</div>
+          <div className="dist-row"><span>B</span><b>{dShow(gd.back)}</b></div>
+          <div className="dist-row hi"><span>C</span><b>{dShow(gd.center)}</b></div>
+          <div className="dist-row"><span>F</span><b>{dShow(gd.front)}</b></div>
+          <div className="dist-cap">{distCap}</div>
         </div>
-        {track?.on && (
-          <div className="gp-sec">
-            {track.strokes > 0 && <div className="gp-strokes">{track.strokes} handicap stroke{track.strokes > 1 ? "s" : ""}</div>}
-            {par != null && par >= 4 && (
-              <div className="gp-row"><span className="gp-lbl">Fairway</span>
-                <div className="gp-ctrl">
-                  <button className={`fwb ${track.fir === true ? "hit" : ""}`} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={15} strokeWidth={3} /></button>
-                  <button className={`fwb ${track.fir === false ? "miss" : ""}`} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={15} strokeWidth={3} /></button>
-                </div>
-              </div>
-            )}
-            <div className="gp-row"><span className="gp-lbl">Putts</span>
-              <div className="gp-ctrl">
-                <button className="pbtn" onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={15} strokeWidth={2.6} /></button>
-                <span className="pnum">{track.putts ?? ""}</span>
-                <button className="pbtn" onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={15} strokeWidth={2.6} /></button>
-              </div>
-            </div>
+        {/* Target distance — shown whenever a target is dragged, INDEPENDENT of My Bag / club advice (its
+            removal had hidden it for golfers without a bag). Big yardage to the target + remaining-to-green. */}
+        {showTarget && toTarget != null && (
+          <div className="gp-tgt">
+            <span className="gpcl-d">{dispDist(toTarget)}<em>{U}{distReliable ? "" : " ≈"}</em></span>
+            {targetToGreen != null && <span className="gp-tgt-sub">{dispDist(targetToGreen)} to green</span>}
           </div>
         )}
-        {activeP && (
-          <div className="gp-sec gp-row gp-scorerow"><span className="gp-lbl">{selectableScoreTarget ? (activeP.isMe ? "Your score" : `${activeP.name.split(" ")[0]}'s score`) : "Score"}</span>
-            <div className="gp-ctrl">
-              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, -1)} aria-label="score down"><Minus size={16} strokeWidth={2.6} /></button>
-              <button className="ghs-num" onClick={() => onScorePar?.(activeP.id)}><b className={activeP.val == null ? "ghost" : ""}>{activeP.val ?? par ?? "–"}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</button>
-              <button className="ghs-b" onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={16} strokeWidth={2.6} /></button>
-            </div>
+        {/* Suggested club — when advice is available. The yardage is NOT repeated here: it's the target
+            distance above when a target is set, otherwise the center-green distance already shown as C. */}
+        {rec && rec.club && (
+          <div className="gp-club">
+            <span className="gpcl-hdr">Suggested</span>
+            <span className="gpcl-name">{rec.club.name}</span>
           </div>
         )}
       </div>
-      )}
-
-      {/* On-demand stats sheet (Cup facelift) — anchored over the map, never reflows it. Personal to
-          the viewer; par-3-aware; zero putts stays distinct from unknown ("–"); everything clearable. */}
-      {cupLayout && statsOpen && track?.on && !capture && (
-        <div className="glmap-stats" role="dialog" aria-label="putts and fairway">
-          <div className="gst-hd"><span>Your stats{nav ? ` · Hole ${nav.num}` : ""}</span><button className="gst-x" onClick={() => setStatsOpen(false)} aria-label="close stats"><X size={15} /></button></div>
-          <div className="gst-row"><span className="gst-lbl">Fairway</span>
-            {par != null && par >= 4 ? (
-              <div className="gst-fir">
-                <button className={track.fir === true ? "hit" : ""} onClick={() => track.onFir(track.fir === true ? null : true)} aria-label="fairway hit"><Check size={15} strokeWidth={3} /></button>
-                <button className={track.fir === false ? "miss" : ""} onClick={() => track.onFir(track.fir === false ? null : false)} aria-label="fairway miss"><X size={15} strokeWidth={3} /></button>
-              </div>
-            ) : <span className="gst-na">n/a on a par 3</span>}
-          </div>
-          <div className="gst-row"><span className="gst-lbl">Putts</span>
-            <div className="gst-putts">
-              <button onClick={() => { if (track.putts == null) return; const n = (track.putts as number) - 1; track.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={15} strokeWidth={2.6} /></button>
-              <span className="gst-num">{track.putts ?? "–"}</span>
-              <button onClick={() => track.onPutts(Math.min(10, (track.putts ?? 0) + 1))} aria-label="putts plus"><Plus size={15} strokeWidth={2.6} /></button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* RIGHT: running totals (to par), you first. In the Cup facelift each chip is the one scoring
-          surface — tap to select, and it expands inline to the current-hole gross stepper. */}
+      {/* OWNER-4 — ONE totals card, upper-right, in EVERY format (everyday · outing · league · tournament · Cup).
+          Where one phone scores the whole group/match (selectableScoreTarget), each row is also the tap-to-pick
+          score target for the dock: the selected row gets a subtle IN-BOUNDS highlight (inset, never an outer
+          ring that the screen edge could clip). Team colours ride on a small swatch. */}
       {players && players.length > 0 && !capture && (
-        <div className={`glmap-right ${cupLayout ? "cup" : ""}`} ref={rightRef}>
-          <div className="gm-ttl-hdr">{selectable && canScoreAny ? "Tap to score" : "Total"}</div>
-          {players.map((p) => {
-            const sel = selectable && canScoreAny && activeP?.id === p.id;
-            if (cupLayout) {
-              const name = <span className="gmc-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span>;
-              const parv = <span className={`gmc-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span>;
-              return (
-                <div key={p.id} className={`gm-chip ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${canScoreAny ? "" : "ro"}`}>
-                  {canScoreAny
-                    ? <button className="gmc-pick" onClick={() => setSelId(p.id)} aria-pressed={!!sel}>{name}{parv}</button>
-                    : <div className="gmc-pick">{name}{parv}</div>}
-                  {sel && (
-                    <div className="gmc-step">
-                      <button className="gmc-b" onClick={() => onAdjust?.(p.id, -1)} aria-label="score down"><Minus size={17} strokeWidth={2.6} /></button>
-                      <button className="gmc-num" onClick={() => onScorePar?.(p.id)} aria-label="set to par">{p.val != null ? <b>{p.val}</b> : <b className="ghost">–</b>}</button>
-                      <button className="gmc-b" onClick={() => onAdjust?.(p.id, 1)} aria-label="score up"><Plus size={17} strokeWidth={2.6} /></button>
-                    </div>
-                  )}
-                </div>
-              );
-            }
-            const cls = `gm-total ${p.isMe ? "self" : ""}${selectableScoreTarget ? " tap" : ""}${sel ? " sel" : ""}`;
-            const inner = <><span className="gmt-name">{p.isMe ? "You" : p.name.split(" ")[0]}</span><span className={`gmt-par ${p.toParTxt ? p.toParCls : "even"}`}>{p.toParTxt || "E"}</span></>;
-            return selectableScoreTarget
-              ? <button key={p.id} className={cls} onClick={() => setSelId(p.id)} aria-pressed={!!sel}>{inner}</button>
-              : <div key={p.id} className={cls}>{inner}</div>;
-          })}
+        <div className={`glmap-tot ${selectable ? "pick" : ""}`} ref={rightRef} role={selectable && canScoreAny ? "group" : undefined} aria-label={selectable && canScoreAny ? "Choose whose score to enter" : "Totals"}>
+          {totalsHead && <div className={`gmt-match t6-${totalsHead.tone || "even"}`} role="status" aria-label={`${totalsHead.label}: ${totalsHead.value}${totalsHead.detail ? `, ${totalsHead.detail}` : ""}`}><span className="gmt-hdr">{totalsHead.label}</span><b>{totalsHead.value}</b>{totalsHead.detail && <small>{totalsHead.detail}</small>}</div>}{/* T6 */}
+          {players.length === 1 && !selectable
+            ? <><span className="gmt-hdr">Total</span><b className={players[0].toParTxt ? players[0].toParCls : "even"}>{players[0].toParTxt || "E"}</b></>
+            : players.map((p) => {
+              const nm = p.isMe ? "You" : p.name.split(" ")[0];
+              const pp = selectable && pops ? pops[p.id] || 0 : 0;
+              const inner = <>{p.color && <i className="gmt-sw" style={{ background: p.color }} aria-hidden="true" />}<span><span className="gmt-nm">{nm}</span>{pp > 0 && <i className="gmt-pop" aria-hidden="true">{"•".repeat(Math.min(pp, 3))}</i>}</span><b className={p.toParTxt ? p.toParCls : "even"}>{p.toParTxt || "E"}</b></>;
+              if (selectable && canScoreAny) {
+                const sel = activeP?.id === p.id;
+                const locked = !!scorePending && !sel;
+                const pick = () => {
+                  if (sel) return;
+                  if (scorePending && switchAsk !== p.id) { setSwitchAsk(p.id); return; }
+                  setSwitchAsk(null); setSelId(p.id);
+                };
+                return <button key={p.id} className={`gmt-row tap ${p.isMe ? "self" : ""} ${sel ? "sel" : ""} ${locked ? "locked" : ""} ${switchAsk === p.id ? "ask" : ""}`} onClick={pick} aria-pressed={sel} aria-label={`Score for ${nm}${pp > 0 ? `, gets ${pp} stroke${pp > 1 ? "s" : ""}` : ""}, total ${p.toParTxt || "E"}${locked ? (switchAsk === p.id ? ". Saving — tap again to switch" : ". Saving") : ""}`}>{inner}</button>;
+              }
+              return <div key={p.id} className={`gmt-row ${p.isMe ? "self" : ""}`}>{inner}</div>;
+            })}
         </div>
       )}
-
-      {showTarget && <div className="glmap-tgt"><b>{toTarget}</b> yds<small>{targetToGreen} to green</small></div>}
+      {/* Full-width bottom scoring dock — one-handed; tap the number to enter par / open the pad. */}
+      {activeP && canScoreAny && (
+        <div className="glmap-dock" style={capture ? { display: "none" } : undefined}>
+          <div className="gdk-row">
+            <div className="gdk-grp gdk-scoregrp" role="group" aria-label={`Score for ${activeP.isMe ? "you" : activeP.name}`}>
+              {/* WS-A2 — whose score the dock enters is always visible: in group/match scoring the label is the
+                  selected ball ("You" or the golfer / team), with its team swatch, matching the highlighted row. */}
+              {selectable && (players?.length || 0) > 1
+                ? <span className="gdk-lbl gdk-who">{activeP.color && <i className="gmt-sw" style={{ background: activeP.color }} aria-hidden="true" />}{activeP.isMe ? "You" : activeP.name.split(" ")[0]}</span>
+                : <span className="gdk-lbl">Score</span>}
+              <div className="gdk-score">
+                <button onClick={() => { if (activeP.val != null && !strokesOk(activeP.val - 1)) return; onAdjust?.(activeP.id, -1); }} aria-label="score down"><Minus size={18} strokeWidth={2.6} /></button>
+                {/* OWNER-4 — the number never opens the editor. Empty: one tap RECORDS the shown par suggestion. Scored:
+                    it is a plain readout (− / + change it; the full editor lives on the Scorecard cells). */}
+                {activeP.val == null
+                  ? <button className="gdk-num" aria-label={par != null ? `record par ${par}` : "no score"} disabled={par == null} onClick={() => { if (!strokesOk(par)) return; onScorePar?.(activeP.id); }}><b className="ghost">{par ?? "–"}</b></button>
+                  : <span className="gdk-num" role="status" aria-label={`score ${activeP.val}${aRelTxt ? ` (${aRelTxt})` : ""}`}><b>{activeP.val}</b>{aRel != null && <small className={aRelCls}>{aRelTxt}</small>}</span>}
+                <button onClick={() => onAdjust?.(activeP.id, 1)} aria-label="score up"><Plus size={18} strokeWidth={2.6} /></button>
+              </div>
+            </div>
+            {dockTrack?.on && par != null && par >= 4 && (
+              <div className="gdk-grp"><span className="gdk-lbl">Fairway</span>
+                <div className="gdk-fir">
+                  <button className={fwNow === "left" ? "miss" : ""} onClick={() => setFwDock("left")} aria-label="fairway missed left" aria-pressed={fwNow === "left"}><ArrowLeft size={16} strokeWidth={2.8} /></button>
+                  <button className={fwNow === "hit" ? "hit" : fwNow === "miss" ? "miss-any" : ""} onClick={() => setFwDock("hit")} aria-label="fairway hit" aria-pressed={fwNow === "hit"}><Check size={16} strokeWidth={3} /></button>
+                  <button className={fwNow === "right" ? "miss" : ""} onClick={() => setFwDock("right")} aria-label="fairway missed right" aria-pressed={fwNow === "right"}><ArrowRight size={16} strokeWidth={2.8} /></button>
+                </div>
+              </div>
+            )}
+            {dockTrack?.on && (
+              <div className="gdk-grp"><span className="gdk-lbl">Putts</span>
+                <div className="gdk-putts">
+                  <button onClick={() => { if (dockTrack.putts == null) return; if (dockTrack.puttsLocked) { setDockNote(dockTrack.puttsLocked); return; } setDockNote(null); const n = (dockTrack.putts as number) - 1; dockTrack.onPutts(n < 0 ? null : n); }} aria-label="putts minus"><Minus size={16} strokeWidth={2.6} /></button>
+                  <span className="gdk-pn">{dockTrack.putts ?? "–"}</span>
+                  <button className={puttsCapped ? "sv2-capped" : ""} aria-disabled={puttsCapped || undefined} onClick={() => { const t = Math.min(pCap, (dockTrack.putts ?? 0) + 1); const m = puttsCapped ? puttsBlock((dockTrack.putts ?? 0) + 1, activeP.val) : dockTrack.putts != null && dockTrack.puttsLocked ? dockTrack.puttsLocked : null; if (m) { setDockNote(m); return; } setDockNote(null); dockTrack.onPutts(t); }} aria-label="putts plus"><Plus size={16} strokeWidth={2.6} /></button>
+                </div>
+              </div>
+            )}
+          </div>
+          {(() => {
+            const who = selectable && !activeP.isMe ? activeP.name.split(" ")[0] : null;
+            const strokes = activePops > 0 ? `${who ? `${who} gets` : "You get"} ${activePops} stroke${activePops > 1 ? "s" : ""} here`
+              : activePops < 0 ? `${who ? `${who} gives` : "Gives"} back ${-activePops} stroke${activePops < -1 ? "s" : ""} here` : "";
+            const act = activeP.val == null ? (par != null ? "Tap the number to record par" : "") : (strokes ? "" : "Use − / + to change");
+            const askP = switchAsk ? players?.find((p) => p.id === switchAsk) : null;
+            const txt = askP ? `Saving ${who ? `${who}'s` : "your"} score · tap ${askP.isMe ? "You" : askP.name.split(" ")[0]} again to switch`
+              : [strokes, act].filter(Boolean).join(" · ");
+            if (dockNote && !askP) return <div className="gdk-cap sv2-dock-note" role="alert">{dockNote}</div>;   // SV2 — inline refusal
+            return txt ? <div className={`gdk-cap${askP ? " ask" : ""}`} aria-live="polite">{txt}</div> : null;
+          })()}
+        </div>
+      )}
+      {/* Map attribution — a reserved band along the bottom edge; overlays are laid out above it, never on it. */}
+      <div className="glmap-attrib">Imagery © Esri, Maxar, Earthstar Geographics · © OpenStreetMap</div>
 
       {capture && (
         <div className="cap-ui">
@@ -439,7 +781,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             if (!(capTee?.set && capGreen?.set) || !expectedYards || expectedYards < 50) return null;
             const d = yds(capTee.ll, capGreen.ll);
             if (d <= expectedYards * 1.15 && d >= expectedYards * 0.55) return null;
-            return <div className="cap-warn">Measured ~{d} yds, but the card lists {expectedYards}. Double-check the right tee and green — you can still save.</div>;
+            return <div className="cap-warn">Measured ~{dispDist(d)} {U}, but the card lists {dispDist(expectedYards)} {U}. Double-check the right tee and green — you can still save.</div>;
           })()}
           <div className="cap-seg">
             <button className={capActive === "tee" ? "on" : ""} onClick={() => setCapActive("tee")}><span className="cap-sw tee" />Tee{capTee?.set ? <Check size={12} strokeWidth={3.2} /> : null}</button>

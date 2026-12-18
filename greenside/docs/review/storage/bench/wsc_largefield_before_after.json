@@ -1,0 +1,5 @@
+{
+  "test": "worker/t3_tournament_largefield_test.mjs (WS-C): 36 LEGACY sockets (no delta capability), closed-loop scoring of all 2,592 scores with no pacing, board sampled every 50 ms",
+  "before_aff8c17": {"load_avg_start": 9.44, "registration_144_ms":1171,"draw_ms":6,"start_freeze_ms":7,"scoring_ms":137048,"scoring_ops_per_s":19,"board_during_play_p50_ms":2511,"board_during_play_p95_ms":3913,"board_samples_during":58,"board_public_p50_ms":15,"board_public_p95_ms":17,"staff_view_p50_ms":21,"staff_view_p95_ms":35,"finalize_ms":94,"public_view_kb":105.4,"staff_view_kb":173.7,"official_view_kb":177.5,"round_state_kb":84.8, "result": "12 passed, 0 failed"},
+  "after_store": {"load_avg_start": 9.70, "registration_144_ms":1448,"draw_ms":7,"start_freeze_ms":9,"scoring_ms":131841,"scoring_ops_per_s":20,"board_during_play_p50_ms":2399,"board_during_play_p95_ms":3453,"board_samples_during":59,"board_public_p50_ms":20,"board_public_p95_ms":36,"staff_view_p50_ms":20,"staff_view_p95_ms":42,"finalize_ms":101,"public_view_kb":105.4,"staff_view_kb":174.7,"official_view_kb":177.4,"round_state_kb":84.8, "result": "12 passed, 0 failed"}
+}

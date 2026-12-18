@@ -1,0 +1,291 @@
+// Package B B-1 — the durable scoring OUTBOX (B1-C01/C02/C06 hardened).
+//
+// Every scoring mutation is persisted here FIRST (before it is presented as locally saved), so a weak-signal
+// / offline edit is never lost across reload, app termination, or multiple tabs. The outbox drives the
+// WebSocket `op` protocol. Each entry carries: a globally-unique `opId` (idempotent server apply); an
+// authorship `scorer` (stable per-device id, for deterministic conflict resolution); a per-cell monotonic
+// `seq`; a `basis` (the server revision last observed); and an `authId` (the account+player identity the
+// edit was authorized under) so a pending op is NEVER replayed under a different identity.
+//
+// Storage: IndexedDB. Writes resolve ONLY on transaction COMMIT (`oncomplete`) — not on request success —
+// and aborts/errors/blocked opens/unavailable storage are surfaced, never treated as durable (B1-C01).
+// Sequence allocation and op persistence happen in ONE transaction (B1-C02), so concurrent tabs cannot
+// allocate the same sequence. Cell metadata is keyed by round + env + authId + scorer + target cell.
+
+export type OutboxEntry = {
+  opId: string; code: string; env: string; scorer: string; authId: string;
+  kind: "score" | "clear" | "stat" | "teamScore"; player: string; hole: number; key?: string; group?: string;
+  value: any; seq: number; basis: number; savedAt: number;
+  acked?: boolean; conflict?: boolean; serverRev?: number; serverValue?: any;
+  rejected?: string;   // Obligation 3 — a TERMINAL server rejection (e.g. forbidden/bad-strokes): kept, never replayed, surfaced for discard
+  // A1 — format-specific wire fields that must travel with the op on replay (e.g. a Ryder Cup op's
+  // expectedCourseId and a finalized-Cup correction reason). Opaque to the outbox.
+  extra?: Record<string, unknown>;
+  // P0-CUP — the exact authorization context the op was made under (account, seat, credential FINGERPRINTS,
+  // Cup code — never a secret). A transport re-verifies it immediately before every transmission; an op is never
+  // sent under a different account, seat, credential or Cup. Absent on ops queued before P0-CUP.
+  ctx?: Record<string, string>;
+};
+
+// A1 — the outbox is SHARED by every scoring entity. Round ops use the bare round code; a Ryder Cup's ops use
+// "cup:<code>" (the CupEvent socket replays them — see lib/cupOps). `group` scopes a Cup op to its match.
+export const CUP_PREFIX = "cup:";
+export const isCupCode = (code: string) => String(code || "").startsWith(CUP_PREFIX);
+
+// A backend runs a unit of work inside a single durable transaction and resolves on COMMIT.
+export interface Backend {
+  durable: boolean;
+  // Run fn with a simple key/value store inside ONE transaction; resolves after the transaction commits.
+  tx<T>(mode: "readonly" | "readwrite", fn: (s: KV) => Promise<T>): Promise<T>;
+}
+export interface KV {
+  get(key: string): Promise<any>;
+  getAll(): Promise<{ key: string; val: any }[]>;
+  put(key: string, val: any): void;   // queued in the transaction; durability is on commit
+  del(key: string): void;
+}
+
+// ---- in-memory backend (fallback + tests). Not durable across reload. ----
+function memBackend(): Backend {
+  const m = new Map<string, any>();
+  return {
+    durable: false,
+    async tx(_mode, fn) {
+      // Snapshot so a thrown fn rolls back (approximates transaction abort semantics).
+      const snap = new Map(m);
+      const kv: KV = {
+        async get(k) { return m.has(k) ? JSON.parse(JSON.stringify(m.get(k))) : null; },
+        async getAll() { return [...m.entries()].map(([key, val]) => ({ key, val: JSON.parse(JSON.stringify(val)) })); },
+        put(k, v) { m.set(k, JSON.parse(JSON.stringify(v))); },
+        del(k) { m.delete(k); },
+      };
+      try { return await fn(kv); } catch (e) { m.clear(); for (const [k, v] of snap) m.set(k, v); throw e; }
+    },
+  };
+}
+
+// ---- IndexedDB backend (browser). Resolves on COMMIT; surfaces abort/error/blocked. ----
+function idbBackend(): Backend {
+  const DB = "gss-outbox", STORE = "kv";
+  let dbp: Promise<IDBDatabase> | null = null;
+  let broken = false;   // P0-CUP — IndexedDB can't be opened here (private mode / disabled): report NOT durable
+  const open = () => (dbp ||= new Promise<IDBDatabase>((resolve, reject) => {
+    let req: IDBOpenDBRequest;
+    try { req = indexedDB.open(DB, 1); } catch (e) { broken = true; reject(e); return; }
+    req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { broken = true; reject(req.error || new Error("idb-open-error")); };
+    req.onblocked = () => reject(new Error("idb-blocked"));
+  }));
+  return {
+    get durable() { return !broken; },
+    async tx(mode, fn) {
+      const db = await open();
+      // Collect pending writes and apply them within the transaction; resolve on oncomplete (COMMIT).
+      return new Promise<any>((resolve, reject) => {
+        let t: IDBTransaction;
+        try { t = db.transaction(STORE, mode); } catch (e) { reject(e); return; }
+        const store = t.objectStore(STORE);
+        let result: any; let failed = false;
+        const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        const kv: KV = {
+          get: (k) => req(store.get(k)).then((v) => (v ?? null)),
+          getAll: async () => { const keys = await req(store.getAllKeys() as IDBRequest<IDBValidKey[]>); const vals = await req(store.getAll() as IDBRequest<any[]>); return keys.map((key, i) => ({ key: String(key), val: vals[i] })); },
+          put: (k, v) => { store.put(v, k); },
+          del: (k) => { store.delete(k); },
+        };
+        // Run the work, THEN let the transaction commit; resolve only on oncomplete.
+        Promise.resolve(fn(kv)).then((r) => { result = r; }).catch((e) => { failed = true; try { t.abort(); } catch { /* */ } reject(e); });
+        t.oncomplete = () => { if (!failed) resolve(result); };
+        t.onabort = () => { if (!failed) reject(t.error || new Error("idb-abort")); };
+        t.onerror = () => { if (!failed) reject(t.error || new Error("idb-error")); };
+      });
+    },
+  };
+}
+
+let backend: Backend = (() => { try { return typeof indexedDB !== "undefined" ? idbBackend() : memBackend(); } catch { return memBackend(); } })();
+// Test seam: inject a backend. Pass a Backend implementing tx(); its `durable` flag states reload-survival.
+export function __setBackend(b: Backend) { backend = b; }
+export function durable(): boolean { return backend.durable; }
+
+const opKey = (id: string) => "op:" + id;
+// Cell metadata is scoped by round + env + authId + scorer + target cell (B1-C02/C06).
+function cellMetaKey(code: string, env: string, authId: string, scorer: string, ck: string): string {
+  return `cell:${code}:${env}:${authId}:${scorer}:${ck}`;
+}
+export function cellKeyFor(kind: string, player: string, hole: number, key?: string, group?: string): string {
+  if (kind === "teamScore") return `team:${group || ""}:${hole}`;
+  // A1 — a group-scoped (Ryder Cup match) score/stat cell carries the match id so the same golfer in two
+  // matches (or the "A"/"B" team-ball slot in every match) never shares a cell. Round cells have no group here.
+  const g = group ? `@${group}` : "";
+  if (kind === "stat") return `stat:${key || ""}:${player}:${hole}${g}`;
+  return `score:${player}:${hole}${g}`;
+}
+
+// B1-C01/C02 — allocate the per-cell SEQUENCE and persist the op ATOMICALLY in one transaction, resolving on
+// COMMIT. `basis` is supplied by the caller — the authoritative server revision last observed for this cell
+// (from broadcast state.cellMeta), so an incoming broadcast naturally updates the basis of the next edit
+// (B1-C04). The cell record here tracks ONLY the monotonic seq, so concurrent tabs cannot reuse a sequence.
+// Returns the entry on durable success; THROWS on storage failure (caller must surface it, never show saved).
+export type EnqueueArgs = { code: string; env: string; scorer: string; authId: string; kind: OutboxEntry["kind"]; player: string; hole: number; value: any; key?: string; group?: string; basis: number; extra?: Record<string, unknown>; ctx?: Record<string, string> };
+async function putNewOp(s: KV, args: EnqueueArgs): Promise<OutboxEntry> {
+  const ck = cellKeyFor(args.kind, args.player, args.hole, args.key, args.group);
+  const mk = cellMetaKey(args.code, args.env, args.authId, args.scorer, ck);
+  const cell = (await s.get(mk)) || { seq: 0 };
+  const seq = cell.seq + 1;
+  const opId = `${args.code}:${args.env}:${args.authId}:${ck}:${args.scorer}:${seq}:${Math.random().toString(36).slice(2, 8)}`;
+  const entry: OutboxEntry = { opId, code: args.code, env: args.env, scorer: args.scorer, authId: args.authId, kind: args.kind, player: args.player, hole: args.hole, key: args.key, group: args.group, value: args.value, seq, basis: Math.max(0, Number(args.basis) || 0), savedAt: Date.now(), ...(args.extra ? { extra: args.extra } : {}), ...(args.ctx ? { ctx: args.ctx } : {}) };
+  s.put(opKey(opId), entry);
+  s.put(mk, { seq });
+  return entry;
+}
+export async function enqueueOp(args: EnqueueArgs): Promise<OutboxEntry> {
+  return backend.tx("readwrite", (s) => putNewOp(s, args));
+}
+
+// P0-CUP — retry a refused op as a NEW op ATOMICALLY: the replacement is persisted and the original refusal is
+// removed in ONE transaction, so the original is dropped only if the replacement is durable. A storage failure
+// (unavailable, quota, abort) leaves the original refusal exactly as it was. THROWS on storage failure.
+export async function replaceOp(oldOpId: string, args: EnqueueArgs): Promise<OutboxEntry> {
+  return backend.tx("readwrite", async (s) => {
+    const e = await putNewOp(s, args);
+    if (await s.get(opKey(oldOpId))) s.del(opKey(oldOpId));
+    return e;
+  });
+}
+
+// P0-CUP — the server refused an op as SUPERSEDED (a newer accepted write exists for that cell). Kept, flagged
+// like a terminal refusal (never replayed) with the authoritative value, so the golfer can keep theirs (retry with
+// a fresh basis) or accept the stored value (discard).
+export async function markSuperseded(opId: string, serverValue: any, serverRev?: number): Promise<void> {
+  await backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return;
+    e.acked = true; e.rejected = "superseded"; e.serverValue = serverValue ?? null; if (serverRev != null) e.serverRev = serverRev;
+    s.put(opKey(opId), e);
+  });
+}
+
+// P0-CUP — every op of one outbox code (all identities), or of every Ryder Cup on this device (code omitted).
+// Used by the identity-checking Cup transport and the app-level "unsaved Cup changes" indicator.
+export async function entriesFor(code: string): Promise<OutboxEntry[]> { return entries(code); }
+export async function cupEntries(): Promise<OutboxEntry[]> {
+  return backend.tx("readonly", async (s) => (await s.getAll()).filter((r) => r.key.startsWith("op:") && r.val && isCupCode(r.val.code)).map((r) => r.val as OutboxEntry));
+}
+
+// A durable server ACK: drop the op from the outbox — ATOMICALLY (B1-C02).
+export async function markAcked(opId: string): Promise<void> {
+  await backend.tx("readwrite", async (s) => { if (await s.get(opKey(opId))) s.del(opKey(opId)); });
+}
+
+// A server CONFLICT (terminal): keep the op as acked+conflict for a recovery path — ATOMICALLY. Never drop
+// it as a plain ack (that would lose the golfer's rejected value).
+export async function markConflict(opId: string, serverRev: number, serverValue?: any): Promise<void> {
+  await backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return;
+    e.acked = true; e.conflict = true; e.serverRev = serverRev; e.serverValue = serverValue;
+    s.put(opKey(opId), e);
+  });
+}
+
+// Obligation 3 — a TERMINAL server rejection (forbidden, bad-strokes, opid-mismatch, wrong-round/env): the op
+// can never succeed, so stop replaying it (acked) but KEEP it, flagged, so the UI surfaces it for the golfer to
+// discard. Never silently dropped (that would hide a lost score) and never left perpetually "Saving".
+export async function markRejected(opId: string, error: string): Promise<void> {
+  await backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return;
+    e.acked = true; e.rejected = error || "rejected";
+    s.put(opKey(opId), e);
+  });
+}
+
+async function entries(code: string): Promise<OutboxEntry[]> {
+  return backend.tx("readonly", async (s) => (await s.getAll()).filter((r) => r.key.startsWith("op:") && r.val && r.val.code === code).map((r) => r.val as OutboxEntry));
+}
+
+// Unacknowledged ops to REPLAY, ordered, SCOPED to the authorization identity (B1-C06 — authId is required;
+// no empty wildcard). An op made under a different account/player is never returned here.
+export async function pending(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => !e.acked && e.authId === authId).sort((a, b) => a.savedAt - b.savedAt || a.seq - b.seq);
+}
+
+// Unresolved conflicts for this round AND identity (B1-C06 — authorization-scoped, for the recovery UI).
+export async function conflicts(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => e.conflict && e.serverRev != null && e.authId === authId);
+}
+
+export async function pendingCount(code: string, authId: string): Promise<number> {
+  return (await pending(code, authId)).length;
+}
+
+// Correction 1 — every (round, identity) that still has UN-SENT ops (not acked, not a conflict awaiting the
+// golfer, not terminally rejected). Used by the app-level reconciler to flush a round's durable outbox to the
+// authoritative GolfRound after the golfer has left/finished it, WITHOUT reopening it manually. Conflicts and
+// rejections are excluded here (they need the golfer and are surfaced in History/Stats, never auto-promoted).
+export async function pendingRoundCodes(): Promise<{ code: string; authId: string }[]> {
+  return backend.tx("readonly", async (s) => {
+    const seen = new Set<string>(); const out: { code: string; authId: string }[] = [];
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      // A1 — Ryder Cup ops replay over the CupEvent socket (lib/cupOps), never through a GolfRound worker.
+      if (r.key.startsWith("op:") && e && !e.acked && !e.conflict && !e.rejected && e.code && e.authId && !isCupCode(e.code)) {
+        const k = e.code + "|" + e.authId;
+        if (!seen.has(k)) { seen.add(k); out.push({ code: String(e.code), authId: String(e.authId) }); }
+      }
+    }
+    return out;
+  });
+}
+
+// Correction 1 (completion-integrity hardening) — every round code that is NOT fully SETTLED for ANY identity:
+// it still has an un-sent op, OR an UNRESOLVED CONFLICT, OR a terminally REJECTED op. Unlike pendingRoundCodes
+// (un-sent only, which drives the auto-reconciler), this is the stricter gate for statistical eligibility and
+// "confirmed" promotion: an unresolved conflict or a rejected score is NOT authoritative, so the round must not
+// count in stats/handicap or be treated as confirmed until the golfer resolves it.
+export async function unsettledRoundCodes(): Promise<string[]> {
+  return backend.tx("readonly", async (s) => {
+    const codes = new Set<string>();
+    for (const r of await s.getAll()) {
+      const e = r.val as OutboxEntry;
+      if (r.key.startsWith("op:") && e && e.code && (!e.acked || e.conflict || e.rejected != null)) codes.add(String(e.code));
+    }
+    return [...codes];
+  });
+}
+
+// Terminally-rejected ops for this round AND identity (Obligation 3 — surfaced for discard; never replayed).
+export async function rejections(code: string, authId: string): Promise<OutboxEntry[]> {
+  if (!authId) return [];
+  return (await entries(code)).filter((e) => e.rejected != null && e.authId === authId);
+}
+// Discard a terminally-rejected op (the golfer acknowledged it can't be saved).
+export async function discardRejected(opId: string): Promise<void> {
+  try { await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); }); } catch { /* */ }
+}
+
+// Resolve a conflict: the golfer accepted the authoritative value — drop the losing op.
+export async function resolveConflict(opId: string): Promise<void> {
+  try { await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); }); } catch { /* */ }
+}
+
+// CUP3 — read ONE op (all identities) straight from storage, so a retry/discard re-validates the op as it is stored,
+// never a UI copy captured earlier. THROWS on storage failure.
+export async function getOp(opId: string): Promise<OutboxEntry | null> {
+  return backend.tx("readonly", async (s) => ((await s.get(opKey(opId))) as OutboxEntry) || null);
+}
+// CUP3 — delete one op; THROWS on storage failure (unlike discardRejected, so the caller can keep a deletion intent).
+export async function deleteOp(opId: string): Promise<void> {
+  await backend.tx("readwrite", async (s) => { s.del(opKey(opId)); });
+}
+// CUP3 — put a refused op back in the queue (an "upgrade-required" refusal, once the updated app is running): it is
+// replayed WITH its recorded basis through the server's revision gate. THROWS on storage failure.
+export async function requeueOp(opId: string): Promise<boolean> {
+  return backend.tx("readwrite", async (s) => {
+    const e: OutboxEntry = await s.get(opKey(opId)); if (!e) return false;
+    delete e.acked; delete e.rejected; delete e.serverValue; delete e.serverRev;
+    s.put(opKey(opId), e);
+    return true;
+  });
+}

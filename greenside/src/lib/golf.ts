@@ -1,6 +1,6 @@
 // ---- Types ----
 export interface Hole { num: number; par: number; yards: number; si: number; nine?: string }
-export interface Player { id: string; name: string; hcp: number; group?: string }
+export interface Player { id: string; name: string; hcp: number; hcpSet?: boolean; group?: string }
 export interface Formats { net: boolean; gross: boolean; stableford: boolean; chicago: boolean; skins: boolean }
 export interface Games { sixes: boolean; wolf: boolean; vegas: boolean; nassau: boolean; nines: boolean; bbb: boolean; bestball: boolean }
 export type HcpMode = "perHole" | "course" | "gross";
@@ -44,6 +44,7 @@ export interface Standing {
   points: number;
   chicago: number;
   skins: number;
+  hcpSet: boolean; // R2-F7 — false means the handicap is UNSET, so any net value for this player is PROVISIONAL
 }
 
 // ---- Default course (par 72) ----
@@ -68,9 +69,15 @@ export const DEFAULT_COURSE: Hole[] = [
   { num: 18, par: 5, yards: 535, si: 4 },
 ];
 
-// strokes a player receives on a hole given course handicap + stroke index
-export const strokesOn = (hcp: number, si: number) =>
-  Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
+// strokes a player receives on a hole given course handicap + stroke index. A PLUS handicap (negative number,
+// e.g. -2 for "+2") GIVES strokes back per WHS: starting at the hole ranked stroke index 18 (the least difficult),
+// then 17, and so on, so the result is negative (net = gross + 1 on those holes). Casual rounds clamp handicaps
+// at 0, so their behaviour is unchanged; tournaments carry plus handicaps through.
+export const strokesOn = (hcp: number, si: number) => {
+  if (hcp >= 0) return Math.floor(hcp / 18) + (si <= hcp % 18 ? 1 : 0);
+  const give = -hcp;
+  return -(Math.floor(give / 18) + (si > 18 - (give % 18) ? 1 : 0));
+};
 
 export const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 export const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
@@ -89,10 +96,15 @@ function chicagoPts(toPar: number): number {
 
 export function computeStandings(state: RoundState, format: string): Standing[] {
   const useHcp = state.handicapMode !== "gross";
-  const course = state.course;
+  // Defensive: a fresh outing has no course/scores yet (and sometimes no players). Treat missing
+  // collections as empty so the leaderboard renders "no scores" instead of throwing and blanking the
+  // whole dashboard that embeds it.
+  const course = state.course || [];
+  const players = state.players || [];
+  const scores = state.scores || {};
 
-  const rows: Standing[] = state.players.map((p) => {
-    const sc = state.scores[p.id] || {};
+  const rows: Standing[] = players.map((p) => {
+    const sc = scores[p.id] || {};
     const played = course.filter((h) => sc[h.num] != null);
     let gross = 0, net = 0, par = 0, points = 0, chi = 0;
     played.forEach((h) => {
@@ -106,18 +118,19 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
       id: p.id, name: p.name, hcp: p.hcp, thru: played.length,
       gross, net, toParGross: gross - par, toParNet: net - par, points,
       chicago: p.hcp - 39 + chi, skins: 0,
+      hcpSet: p.hcpSet !== false, // undefined (legacy) counts as set; only an explicit false is provisional
     };
   });
 
   // skins (net, no-carry simplification): unique lowest net wins the hole
   course.forEach((h) => {
-    const entries = state.players
-      .filter((p) => (state.scores[p.id] || {})[h.num] != null)
+    const entries = players
+      .filter((p) => (scores[p.id] || {})[h.num] != null)
       .map((p) => ({
         id: p.id,
-        net: (state.scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si) : 0),
+        net: (scores[p.id] || {})[h.num] - (useHcp ? strokesOn(p.hcp, h.si) : 0),
       }));
-    if (entries.length !== state.players.length || entries.length === 0) return;
+    if (entries.length !== players.length || entries.length === 0) return;
     const min = Math.min(...entries.map((e) => e.net));
     const low = entries.filter((e) => e.net === min);
     if (low.length === 1) {
@@ -130,7 +143,10 @@ export function computeStandings(state: RoundState, format: string): Standing[] 
     format as "net" | "gross" | "stableford" | "chicago" | "skins"
   ] || "toParNet";
   const asc = format === "net" || format === "gross";
-  return [...rows].sort((a: any, b: any) => (asc ? a[key] - b[key] : b[key] - a[key]));
+  // TOUR7b: golfers who have not started (thru 0) list after everyone who has, as on any leaderboard
+  // (a 0 to par before the first hole is not "level", and must not sit above a golfer at +1).
+  const started = (r: Standing) => (r.thru > 0 ? 0 : 1);
+  return [...rows].sort((a: any, b: any) => started(a) - started(b) || (asc ? a[key] - b[key] : b[key] - a[key]));
 }
 
 // ---- In-round games ----
@@ -346,13 +362,13 @@ export const GAME_DEFS = [
   { id: "bbb", label: "Bingo Bango Bongo" },
 ] as const;
 export const GAME_HELP: Record<string, string> = {
-  wolf: "3\u20134 players. A different \u201cwolf\u201d each hole picks a partner after the tee shots, or goes solo for triple. Set the pick on the Scorecard tab.",
+  wolf: "3\u20134 players. A different \u201cwolf\u201d each hole picks a partner after the tee shots, or goes solo for triple. Set the pick on the Play tab.",
   nines: "3 players. Each hole splits 9 points: 5 to the low score, 3 to the middle, 1 to the high (ties split). Most points wins.",
   sixes: "4 players. Teams of two, partners rotate every 6 holes. Low team score wins the hole \u2014 1 point per win.",
   vegas: "4 players. Two fixed teams. Each hole your pair\u2019s two scores make a number (low one first); the lower number wins the difference.",
   nassau: "4 players. Two fixed teams, best-ball match play. Three bets in one: front 9, back 9, and the overall 18.",
   bestball: "4 players. Two fixed teams; each hole counts only the better score of the pair. Lowest team total over 18 wins.",
-  bbb: "Any size. 3 points a hole \u2014 Bingo (first on the green), Bango (closest once everyone\u2019s on), Bongo (first in the hole). You award them on the Scorecard tab. Most points wins.",
+  bbb: "Any size. 3 points a hole \u2014 Bingo (first on the green), Bango (closest once everyone\u2019s on), Bongo (first in the hole). You award them on the Play tab. Most points wins.",
 };
 
 // ---- Multi-nine (27-hole / three-nines) composition ----
@@ -538,6 +554,35 @@ export function estimateHandicap(diffs: RoundDiff[]): { index: number; n: number
   return { index: Math.round(index * 10) / 10, n, used: cnt };
 }
 export const fmtIndex = (i: number) => (i < 0 ? `+${Math.abs(i).toFixed(1)}` : i.toFixed(1));
+
+// B3 basic course-data integrity (golfer-facing). Flags LIKELY scorecard errors so a data defect is obvious
+// and one tap from a fix — WITHOUT auto-correcting or fabricating. It uses only the scorecard itself (par +
+// the selected tee's yardage): a par that is out of range, OR a par that is grossly inconsistent with its
+// yardage (e.g. a 145-yard hole labeled par 5 — the owner's actual defect), OR an unusual total par. It never
+// changes par from distance alone; it only reports. Geometry/cross-source/catalog-wide QA/QC is B4/Package C
+// (docs/GSS_COURSE_DATA_QA.md). A hole with no yardage yet is not yardage-flagged (unknown, not conflicting).
+export type ParIssue = { num: number; reason: string };
+export function courseIntegrityReport(course: any[]): { issues: ParIssue[]; totalNote: string } {
+  const issues: ParIssue[] = [];
+  for (const h of course || []) {
+    const par = Number(h.par) || 0; const yds = Number(h.yards) || 0; const num = h.num;
+    if (par < 3 || par > 6) { issues.push({ num, reason: `par ${par || "—"} is out of range (3–6)` }); continue; }
+    if (yds > 0) {
+      // Yardage grossly inconsistent with par. Thresholds are deliberately conservative — they catch a
+      // mislabeled hole (a short "par 5", a long "par 3") without false-flagging legitimate short/long holes.
+      if (par === 5 && yds < 350) issues.push({ num, reason: `par 5 but only ${yds} yds — looks like a par 3/4` });
+      else if (par === 4 && yds < 200) issues.push({ num, reason: `par 4 but only ${yds} yds — check the par` });
+      else if (par === 3 && yds > 300) issues.push({ num, reason: `par 3 but ${yds} yds — looks like a par 4/5` });
+      else if (par === 6 && yds < 550) issues.push({ num, reason: `par 6 but only ${yds} yds — check the par` });
+    }
+  }
+  const n = (course || []).length;
+  const total = (course || []).reduce((s: number, h: any) => s + (Number(h.par) || 0), 0);
+  let totalNote = "";
+  if (n === 18 && (total < 66 || total > 76)) totalNote = `Total par ${total} is unusual for 18 holes (typically 68–73) — double-check the pars.`;
+  else if (n === 9 && (total < 32 || total > 38)) totalNote = `Total par ${total} is unusual for 9 holes (typically 34–37) — double-check the pars.`;
+  return { issues, totalNote };
+}
 
 // --- Field skins: lowest score on a hole wins across the WHOLE field; ties carry over. ---
 // Settles a hole only once every current player has a score on it (so live results are correct

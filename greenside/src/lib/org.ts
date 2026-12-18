@@ -1,0 +1,137 @@
+// Organization (course-account) client. Every call carries the account id+secret headers; the server
+// delegates to the authoritative Organization DO, which enforces the acting account's role. There is
+// no client-side authority here — the UI only hides controls the server would refuse anyway.
+
+import { authHeaders } from "./account";
+
+const hj = () => ({ ...authHeaders(), "content-type": "application/json" });
+
+export type OrgRole = "owner" | "admin" | "manager" | "proshop" | "viewer";
+export type OrgView = {
+  org: { orgId: string; name: string; env: "test" | "prod"; plan: string; branding: any };
+  members: Record<string, OrgRole>;
+  events: { type: string; code: string; name: string; env: string; createdAt: number }[];
+  role: OrgRole;
+  pace?: any;                                            // P5 — org pace targets (normalized server-side)
+  ranger?: Record<string, { at: number; by: string }>;   // P5 — ranger contact marks
+  seen?: Record<string, { hole: number; at: number; by?: string }>; // WS-F — ranger sightings (observed)
+  tvDisplay?: { enabled: boolean; at?: number };         // F-D — public clubhouse display link state (never the key)
+  paceLinks?: { type: "round" | "cup"; code: string; at: number }[]; // F2 — rounds shared with the club for pace
+  paceOpen?: boolean;                                    // F2 — whether the club accepts shared rounds
+  staffRev?: { status: "complete" | "pending"; pending: { type: string; code: string; tries: number }[] }; // FACSEC8 — staff revocation clean-up
+};
+
+// Platform-owner only (server-enforced): provision/open the permanent GSS Test Golf Club sandbox.
+export async function ensureTestClub(): Promise<{ ok: boolean; orgId?: string; created?: boolean; error?: string }> {
+  try { return await (await fetch("/api/org/test-club", { method: "POST", headers: hj() })).json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
+export async function createOrg(name: string): Promise<{ ok: boolean; orgId?: string; error?: string }> {
+  try { const r = await fetch("/api/org/create", { method: "POST", headers: hj(), body: JSON.stringify({ name }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function getOrg(orgId: string): Promise<OrgView | null> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/get`, { headers: authHeaders() }); if (!r.ok) return null; const d: any = await r.json(); return d.ok ? d : null; }
+  catch { return null; }
+}
+export async function inviteStaff(orgId: string, role: OrgRole): Promise<{ ok: boolean; code?: string; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/invite`, { method: "POST", headers: hj(), body: JSON.stringify({ role }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function acceptInvite(orgId: string, code: string): Promise<{ ok: boolean; role?: OrgRole; name?: string; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/accept`, { method: "POST", headers: hj(), body: JSON.stringify({ code }) }); return await r.json(); }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+export async function setRole(orgId: string, accountId: string, newRole: OrgRole): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/setrole`, { method: "POST", headers: hj(), body: JSON.stringify({ accountId, newRole }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function revokeStaff(orgId: string, accountId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/revoke`, { method: "POST", headers: hj(), body: JSON.stringify({ accountId }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function setBranding(orgId: string, branding: { displayName?: string; colors?: string[] }): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/branding`, { method: "POST", headers: hj(), body: JSON.stringify(branding) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferInitiate(orgId: string, toAccountId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-initiate`, { method: "POST", headers: hj(), body: JSON.stringify({ toAccountId }) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferAccept(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-accept`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function transferApply(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/transfer-apply`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}
+export async function resetTestOrg(orgId: string): Promise<any> {
+  try { return await (await fetch(`/api/org/${encodeURIComponent(orgId)}/reset`, { method: "POST", headers: hj(), body: JSON.stringify({}) })).json(); }
+  catch { return { ok: false }; }
+}
+
+// Stage A.1 — scoped outing detail (staff-visible fields + aggregate GPS counts; never coordinates).
+export async function getOutingDetail(orgId: string, code: string): Promise<any> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/outing/${encodeURIComponent(code)}/detail`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  catch { return { ok: false, status: 0 }; }
+}
+// Stage A.1 — set/edit an outing's schedule (authorized: manageEvents). Pass startsAt=null to clear.
+export async function setOutingSchedule(orgId: string, code: string, startsAt: number | null, tz: string): Promise<any> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/outing/${encodeURIComponent(code)}/schedule`, { method: "POST", headers: hj(), body: JSON.stringify({ startsAt, tz }) }); const d: any = await r.json().catch(() => ({})); return { status: r.status, ...d }; }
+  catch { return { ok: false, status: 0 }; }
+}
+
+// P5 — ranger action: mark an on-course group as contacted (or clear it). The Organization DO enforces the
+// runBoard permission (owner/admin/manager/pro-shop) and records the server time + acting account.
+// WS-F — action "seen" + hole records a physical sighting (staff saw the group on that hole).
+export async function markRanger(orgId: string, code: string, group: string, action: "contacted" | "clear" | "seen", hole?: number): Promise<{ ok: boolean; key?: string; mark?: { at: number; by: string } | null; seen?: { hole: number; at: number; by: string }; error?: string; status?: number }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/ranger`, { method: "POST", headers: hj(), body: JSON.stringify(action === "seen" ? { code, group, action, hole } : { code, group, action }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// P5 — org pace targets (manageEvents). Server clamps with the shared normalizer in src/lib/pace.ts.
+export async function savePaceSettings(orgId: string, pace: any): Promise<{ ok: boolean; pace?: any; error?: string }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/pace-settings`, { method: "POST", headers: hj(), body: JSON.stringify(pace) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+
+// F-D — the public clubhouse TV payload (minimal by construction, built server-side). Staff preview passes
+// their account headers; a clubhouse display passes its display key instead.
+export async function fetchTv(orgId: string, key?: string): Promise<{ ok: boolean; data?: any; status?: number }> {
+  try {
+    const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tv`, { headers: key ? { "x-tv-key": key } : authHeaders(), cache: "no-store" });
+    const d: any = await r.json().catch(() => ({}));
+    return { ok: !!d.ok, data: d.ok ? d : undefined, status: r.status };
+  } catch { return { ok: false }; }
+}
+// F-D — create/rotate (returns the key ONCE) or disable the display link (runBoard).
+export async function setTvKey(orgId: string, action: "create" | "disable"): Promise<{ ok: boolean; key?: string; error?: string; status?: number }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/tv-key`, { method: "POST", headers: hj(), body: JSON.stringify({ action }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// F-E — historical pace report.
+export async function fetchPaceReport(orgId: string, days: number, src?: string[]): Promise<{ ok: boolean; report?: any; scoring?: any; sources?: string[]; error?: string }> {
+  try { const q = src && src.length ? `&src=${encodeURIComponent(src.join(","))}` : ""; const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/reports?days=${days}${q}`, { headers: authHeaders(), cache: "no-store" }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// F2 — staff remove a shared round from the club's pace board (runBoard).
+export async function removePaceLink(orgId: string, code: string): Promise<{ ok: boolean; error?: string; status?: number; paceLinks?: any[] }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/pace-links`, { method: "POST", headers: hj(), body: JSON.stringify({ code }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}
+// F2 — golfer / commissioner side: does this club accept shared rounds (and its display name)?
+export async function paceShareInfo(orgId: string): Promise<{ ok: boolean; open?: boolean; club?: string | null }> {
+  try { const r = await fetch(`/api/org/${encodeURIComponent(orgId)}/pace-share-info`, { cache: "no-store" }); return await r.json(); }
+  catch { return { ok: false }; }
+}
+// F2 — share (or stop sharing) a round's pace with a club. `token` is the round's host token or the Cup's
+// commissioner token; it is verified at the round's / Cup's own server object, never trusted here.
+export async function sharePace(kind: "round" | "cup", code: string, orgId: string, token: string, on: boolean): Promise<{ ok: boolean; error?: string; message?: string; club?: string | null; status?: number }> {
+  // [INTEL-NAV] a signed-in sharer also proves their account and (when this device holds it) their player key, so the
+  // club can count the group once when the same golfers are also in a Cup match / outing it already sees.
+  let extra: any = {}, hdr: any = {};
+  try { if (kind === "round") { const pid = localStorage.getItem(`gs:me:${code}`) || ""; const sk = pid ? localStorage.getItem(`gs:sk:${code}:${pid}`) || "" : ""; if (pid && sk) extra = { pid, sk }; } hdr = authHeaders(); } catch { /* */ }
+  try { const r = await fetch(`/api/${kind}/${encodeURIComponent(code)}/pace-share`, { method: "POST", headers: { "content-type": "application/json", ...(on ? hdr : {}) }, body: JSON.stringify({ orgId, token, on, ...(on ? extra : {}) }) }); const d: any = await r.json().catch(() => ({})); return { ...d, ok: !!d.ok, status: r.status }; }
+  catch { return { ok: false, error: "Couldn't reach the server." }; }
+}

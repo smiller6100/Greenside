@@ -1,0 +1,38 @@
+{
+  "live_uncertain_390_signature": {
+    "ms": 509,
+    "longTasks": 0
+  },
+  "live_uncertain_390_daylight": {
+    "ms": 319,
+    "longTasks": 0
+  },
+  "live_uncertain_390_battery": {
+    "ms": 329,
+    "longTasks": 0
+  },
+  "live_uncertain_1280_signature": {
+    "ms": 356,
+    "longTasks": 0
+  },
+  "live_uncertain_1280_daylight": {
+    "ms": 392,
+    "longTasks": 0
+  },
+  "live_uncertain_1280_battery": {
+    "ms": 262,
+    "longTasks": 0
+  },
+  "live_uncertain320_320_signature": {
+    "ms": 509,
+    "longTasks": 0
+  },
+  "live_proven_390_signature": {
+    "ms": 586,
+    "longTasks": 0
+  },
+  "live_proven_390_daylight": {
+    "ms": 469,
+    "longTasks": 0
+  }
+}

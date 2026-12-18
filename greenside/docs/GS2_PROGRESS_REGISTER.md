@@ -1,0 +1,332 @@
+# GS2 — Consolidated Progress Report (outstanding requirements register)
+
+Owner/ChatGPT status snapshot across the whole app. Companion to `docs/GSS_REQUIREMENTS_REGISTER.md`
+(requirement detail) and `docs/GSS_QUALITY_GAPS.md`.
+
+## Baseline (reconciled 2026-12-16 against GitHub Actions + git; see `docs/GS2_DEPLOY_ROLLBACK.md`)
+| | SHA | Notes |
+|---|---|---|
+| **Production** (`stage-a-live-course`) | `921e9b8` | promotes dev `d9a13b8` (review packages 6-7); Actions run 50160853690 success; previous `0866fa9` |
+| Rollback target | `0c42f26` | run 49841288988 success (then `6031c64`) |
+| Earlier production builds | `02dd0e4`, `66f18bb`, `94b20ed`, `fcf7044` | in that order (newest first); `fcf7044` was the pre-review GS2 nav + theme build |
+| **Development** (`claude/cool-gates-flb7v7`) | code tip `cf73318` (review package 7; docs commit on top) | review packages 3–7 merged; packages 3–5 deployed in `0866fa9`; packages 6-7 deployed in `921e9b8` |
+
+Earlier revisions of this report named `fcf7044` as the live production baseline. That has been stale since the
+2026-12-16 promotions and is corrected here.
+
+## Status: the seven-state register (authoritative)
+Every capability is tracked across seven states, always in this order — `✓` met, `—` not yet, `◐` partly met (see
+the note), `✗` failed / reopened by the owner, `n/a` not applicable:
+**Des** designed · **Imp** implemented · **FV** functionally verified (automated, including running-app tests and
+screenshots) · **IV** integration verified (real endpoints / end-to-end journey) · **IR** independently reviewed
+(ChatGPT) · **Dep** deployed to production (with the production SHA) · **PA** physically accepted by the owner on
+his own device.
+
+**Physical acceptance stays separate from automated testing.** No automated gate (Playwright, miniflare, axe,
+screenshots, real-backend parity) ever sets PA; only the owner's on-device acceptance with
+`docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` does. A capability is not complete while any applicable state is `—`,
+`◐` or `✗`; this report does not use "Complete". The section summaries below give each area's states in short
+form; the tables further down are the per-capability register.
+
+---
+
+## 1. Everyday golf
+- **Dep ✓, PA —:** implicit signed-in golfer + single Add Golfers control; "Playing partners" setup; solo start;
+  self handicap under Advanced (R-PLAYERS-1). Grouped main menu + My Bag destination (R-NAV-1).
+- **Dep ✓ (`6031c64`, fixes `0c42f26`), PA ✗ re-test:** shared personal hole experience across every format
+  (R-SHARED-1; everyday is the reference). WS-A2 physical readiness is in dev (Dep —).
+- **PA —:** on-device acceptance of the full setup → round → scorecard journey.
+
+## 2. GPS & satellite hole views
+- **Dep ✓, PA —:** one persistent MapLibre instance, hole change updates data+camera only, no world flash
+  (R-SAT-1); coord validation + localized loading/failure/retry + structural hole-signature reframe (R-SAT-2);
+  single big target yardage independent of My Bag, no duplicated center-green readout (R-SAT-3).
+- **PA —:** raw hole-switch speed + yardage layout (WebGL isn't headless-renderable, so only a phone can sign it off).
+- **Dep ✓ (since `94b20ed`):** distance-unit preference flows to on-course GPS/club-rec displays (R-PREF-1;
+  `worker/unit_display_test.mjs`). The published scorecard table + closest-to-pin (feet) remain as-is.
+
+## 3. Course discovery & mapping quality
+- **Dep ✓ (since `94b20ed`), IV —, PA —:** manual/scanned import with real course-catalog association
+  (R-IMPORT-1; `ux/b8_import_course_test.mjs`).
+- **Dep ✓ (`66f18bb`), PA —:** one shared CoursePicker used by everyday Home AND import (R-SHARED-3;
+  `ux/rshared3_coursepicker_test.mjs`).
+- **Dep ✓ (`6031c64`), PA —:** P3 safe catalog contribution of an imported card (confirmed, provenance, never
+  overwriting a verified course), scanner identification, course QA/QC (`docs/review/p3/NOTES.md`).
+- **Dev only (Dep —):** WS-G tee-box association, course-scoped map keys, scorecard corpus (`docs/review/p3b/`).
+
+## 4. Historical scorecard entry & scanning
+- **Dep ✓, PA —:** historical self-entry UX and no-horizontal-scroll entry (since `94b20ed`); historical entry on the
+  shared scorecard (R-HIST-ENTRY-3, `66f18bb`).
+- **Dep ✓ (`6031c64`), PA —:** scanner automatic course identification (R-IMPORT-2) and later association of an
+  unmatched round (R-IMPORT-3). WS-G's identity-preserving later association is in dev (Dep —).
+- **Des —:** rating/slope capture into the unofficial handicap.
+
+## 5. My Bag & club recommendations
+- **Dep ✓, PA —:** My Bag is its own destination (R-NAV-1); shared distance-unit store (R-PREF-1); drag reorder +
+  per-club Edit (`66f18bb`).
+- **Dep ✓ (`6031c64`), PA ✗ re-test:** club recommendation inside the shared hole experience (R-SHARED-1).
+
+## 6. Account, History, Stats & handicap integration
+- **Dep ✓, PA —:** username vs golf display name (R-IDENT-1); History data correctness + unified card
+  (R-HIST-1/2); one authoritative handicap service (R-HCP-1); shared played-date presentation (R-DATE-1).
+- **Dep ✓ (since `94b20ed`), IR —, IV —, PA —:** Account landing + subpages, Friends destination (R-ACCT-1);
+  handicap starting-index integrity.
+- **Dev only (Dep —):** WS-H fairway Stats, `dedupeRecords`, History contrast (`docs/review/stats/`).
+- **IV — / PA —:** cross-device integration verification + on-device acceptance for account + handicap.
+
+## 7. Outings
+- **Dep ✓, PA —:** outing dashboard + live course flows in the course-management module (shared GS2 drawer);
+  AddGolfers reuse in outing registration (R-SHARED-2, `66f18bb`).
+
+## 8. Leagues
+- **Dep ✓ (`94b20ed` / `66f18bb`), IR —, PA —:** P4 phase 1 on the existing `League` DO (KV storage only; no new DO
+  class, no migration). Seasons (net / gross / Stableford), weekly events (date, course + tee/layout via the shared
+  CoursePicker, 9/18), roster with handicap index, flights (none / bands / manual), per-event substitutes, weekly
+  leaderboards per flight, season standings (points table, ties split, drop-worst-N). Results are computed
+  server-side from the round's authoritative GolfRound state (`src/lib/leagueCore.ts`).
+  - *Per-event lock of handicaps + flights:* an event locks when its first result is recorded (`ev.lock`); later
+    roster edits never change a past week. Admin: Re-lock from current roster (not once finalized), Finalize week,
+    Reopen week.
+  - *Round submission restricted* to a golfer in the round or the league admin.
+  - *Handicaps & flights* options (`hcpBasis` / `flightBasis`; defaults: index on the day of play, flights fixed
+    for the season).
+- **Dep ✓ (`02dd0e4` / `6031c64`), PA —:** league integrity A–H (verified roster ownership, participation,
+  proof-only attribution, one lifecycle policy + audit, eligibility, history snapshots, concurrency) and league
+  match play (singles + better ball, allowances), File a round by code.
+- **Dev only (Dep —):** WS-D audited league recovery + week history (`13ed32d`).
+- **Dev only (Dep —), merged `8231892` (WS-LG):** server-side per-golfer card readiness for league filing (every hole recorded
+  on the authoritative card, no unresolved cross-device conflict, no other phone reporting unsynced scores),
+  audited admin override; `docs/review/leagues3/NOTES.md`.
+- **Declined by owner:** a course-management (staff) "Leagues" entry point — leagues stay golfer-run.
+- **Des —:** plus-handicap stroke giving; in-app confirm sheets (native confirm/prompt today); AddGolfers in the
+  league roster.
+
+## 9. Ryder Cup
+- **Dep ✓ (`02dd0e4` / `6031c64` / `0c42f26`), PA ◐ / ✗ re-test:** Cup hub, match status, commissioner lifecycle,
+  roster security, invite-only roster, Cup on the shared personal hole experience (R-SHARED-1), Scorecard-tab
+  editing, OWNER-4 totals card.
+- **Dev only (Dep —):** WS-A1 durable Cup outbox + idempotent ops; WS-B seat rotation + finalized lockdown.
+- **Des —:** Cup matches into personal Stats / History (needs a server-side design decision).
+
+## 10. Course management & course intelligence
+- **Dep ✓, PA —:** course-management dashboard (overview, outings, live course, staff, settings), org/role/
+  permissions, GSS Test Golf Club sandbox isolation, on the shared GS2 nav drawer.
+- **Dep ✓ (`66f18bb` / `02dd0e4` / `6031c64`), PA —:** P5 pace vs an org target, gaps, bottleneck callout, ranger
+  list with audited "Mark contacted", Clubhouse pace board / TV (anonymous numbers), F2 phase 2 and WS-F reports.
+- **Dev only (Dep —):** WS-F pace provenance, consent-withdrawal purge (`cf61054`).
+- **Des —:** historical pace analytics (`docs/GSS_COURSE_INTELLIGENCE.md` §B).
+
+## 11. Shared application components
+- **Dep ✓, PA —:** shared NavDrawer + scroll-lock/keyboard-focus hooks + `useMediaQuery`; shared handicap
+  service (R-HCP-1), distance-unit store (R-PREF-1), played-date presentation (R-DATE-1); AddGolfers in everyday,
+  Cup and outing registration (R-PLAYERS-2, R-SHARED-2); shared CoursePicker (R-SHARED-3); one `<Scorecard>`;
+  shared ScoreEditor.
+- **Dep ✓ (`6031c64`), PA ✗ re-test:** shared personal hole experience (R-SHARED-1).
+- **Des ✓, Imp —:** remaining R-SHARED-1 units (hole-nav / stats / settings).
+
+## 12. Competitive benchmarking & outstanding QA/QC
+- **Standing gates (FV):** cross-screen consistency (`worker/xscreen_consistency_test.mjs`), drawer parity + a11y
+  (`ux/gs2_drawer_parity.mjs`), drawer overlay, handicap integrity, hole parity, axe runner (`a2f_a11y.mjs`),
+  merge-marker check. Competitive benchmark + quality-gaps docs maintained.
+- **PA — (standing):** on-device (iPhone/PWA) physical acceptance across journeys — the recurring PA gap.
+
+---
+
+## GS2 rebrand status
+- **GS2-A audit/plan** — Des ✓ · IR ✓.
+- **GS2-B/C/D theme + components + app-wide nav** — Des ✓ · Imp ✓ · FV ✓ · IV ✓ · IR ✓ · Dep ✓ (first in `fcf7044`;
+  in production `0c42f26`) · PA —: forest/ivory design tokens, 3 appearance modes (Signature/Daylight/Battery),
+  real GS2 logo, warm-ivory raised surfaces, unified shared-component nav drawers, contrast fixes, GSS→GS2 branding.
+- **Handicap integrity** — Dep ✓ since `94b20ed` (the earlier "in review, not deployed" note is superseded); IR —; PA —.
+- **GS2-E physical acceptance** — PA —: on-device iPhone/PWA sign-off by the owner.
+
+## Milestone distinction (per owner directive)
+The seven states and symbols are defined at the top of this report (Des · Imp · FV · IV · IR · Dep · PA; `✓` `—`
+`◐` `✗` `n/a`). PA is set only by the owner on device (`docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md`), never by an
+automated gate. A SHA in the Dep column names a production build that contains the item (not necessarily the
+first one); every such SHA is an ancestor of production `0c42f26`. "Build" names where the work was built.
+Reconciled 2026-12-16 by WS-LG against git ancestry: rows that said Dep — for work that was in fact promoted in
+`94b20ed` (handicap starting-index integrity, R-IMPORT-1, R-ACCT-1, R-HIST-ENTRY, the `gs2-design` R-SHARED-1
+units) now show Dep ✓.
+
+| Capability | Des | Imp | FV | IV | IR | Dep | PA | Build | Blockers / next |
+|---|---|---|---|---|---|---|---|---|---|
+| GS2 theme + logo + appearance modes | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (Journey A) |
+| Shared NavDrawer + responsive + a11y | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (Journeys B/C) |
+| GSS→GS2 branding | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fcf7044 | PA (C3) |
+| GPS/satellite hole view (R-SAT-1/2/3) | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | fcf7044 | IV+PA (Journey D; WebGL not headless) |
+| Account/History/Stats/handicap display | ✓ | ✓ | ✓ | — | ✓ | ✓ | — | fcf7044 | IV+PA (Journey E) |
+| Handicap starting-index integrity | ✓ | ✓ | ✓ | — | — | ✓ 94b20ed | — | f7e9489 (gs2-design) | IR, IV, PA |
+| Import + course association (R-IMPORT-1) | ✓ | ✓ | ✓ | — | — | ✓ 94b20ed | — | (pre-GS2 branch) | IR, IV, PA |
+| Account IA subpages + Friends (R-ACCT-1) | ✓ | ✓ | ✓ | — | — | ✓ 94b20ed | — | (pre-GS2 branch) | IR, IV, PA |
+| Historical scorecard entry (R-HIST-ENTRY) | ✓ | ✓ | ✓ | — | — | ✓ 94b20ed | — | (pre-GS2 branch) | IR, IV, PA; superseded by the full-scorecard entry row below |
+| R-SHARED-1: Cup club rec + shared eligibility rule | ✓ | ✓ | ✓ | ◐ | — | ✓ 94b20ed | — | gs2-design | running-app gate asserts it (ux/rshared_hole_experience_test) |
+| R-SHARED-1: shared useHoleExperience (reactive store) | ✓ | ✓ | ✓ | — | — | ✓ 94b20ed | — | gs2-design | useSyncExternalStore; immediate same-doc + cross-tab sync |
+| R-SHARED-1: shared GPS lifecycle (useGps) | ✓ | ✓ | ✓ | ◐ | — | ✓ 94b20ed | — | gs2-design | Round+Cup centralized; fixes cached-fix-as-fresh; policy unit+logic tested; in-app readout = PA |
+| R-SHARED-1: running-app hole-view gate (SW-WebGL) | ✓ | ✓ | ✓ | ✓ | — | ✓ 94b20ed | — | gs2-design | ux/rshared_hole_experience_test — GL mounts + shared overlays |
+| R-SHARED-1 P2: shared shot tracking (useShotTracking + ShotTracker) | ✓ | ✓ | ✓ | ◐ | — | ✓ 94b20ed | — | gs2-design | Round + Cup share it; cup golfers gained it; shots never affect match score |
+| R-SHARED-1 P2: shot integrity (identity scope + point-of-record validate + stable club id) | ✓ | ✓ | ✓ | ◐ | — | ✓ 94b20ed | — | gs2-design | shots scoped per golfer; re-validated at record; clubId+name snapshot; sharing freshness at point of use |
+| R-SHARED-3: one shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | ✓ 94b20ed | — | gs2-design | running-app gate ux/rshared3_coursepicker_test (86/0); IR, PA |
+| R-SHARED-1 remaining: hole-nav / stats / settings into shared units | ✓ | — | — | — | — | — | — | — | continuing P2 |
+
+## Owner UX requirements — physical iPhone testing (authorized 2026-12-15)
+From the owner's device testing; explicit per-interface changes, NOT a wholesale redesign. Seven-state tracked.
+| Requirement | Des | Imp | FV | IV | IR | Dep | PA | Notes |
+|---|---|---|---|---|---|---|---|---|
+| One authoritative scorecard component (editable + read-only) | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | Round (everyday + managed/outing + scramble), Ryder Cup match card, history detail (RoundSnapshot; Home's duplicate grid removed) and historical entry all render `<Scorecard>`; leagues have no scorecard surface yet (shell) |
+| Scorecard visual redesign (GS2 forest/ivory; no white stripes; name overflow + contrast fixed; circle/square indicators + legend; Signature/Daylight/Battery) | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | ux/live_scorecard_app_test 107/0 on the real route; share/chat/settings icons fixed (token-driven) |
+| Historical score entry as a full scorecard (direct cell entry, numeric auto-advance, F9/B9/gross/±par, blanks stay unknown, preserve selections/numbering/ownership/dedup/sync/handicap) | ✓ | ✓ | ✓ | ◐ | — | ✓ 66f18bb | — | ux/hist_entry_app_test 77/0 (real keyboard input + persisted record); imports now finalize and count toward handicap (bug fixed) |
+| My Bag: drag reorder (handle, touch, scroll, no accidental, persist, a11y alt) + per-club Edit (reuse add form, stable id, delete-in-edit w/ confirm, preserve data+shot history, reflect in rec+shot selectors) | ✓ | ✓ | ✓ | ◐ | — | ✓ 66f18bb | — | ux/mybag_dnd_edit_test 107/0; touch via emulation; orderAt merge so a stale reorder can't resurrect a removed club |
+| Permanent visual QA/QC (contrast + overflow + screenshots; scorecards, history, My Bag, date/form controls, nav icons, name overflow, numeric alignment; 3 appearances; Safari/Android/tablet/desktop; populated data) | ✓ | ✓ | ✓ | ◐ | — | ✓ 66f18bb | — | real-route gates for live card, entry, My Bag (Chromium; Safari/Android = PA); screenshots in docs/review/ |
+| R-SHARED-1 HoleFormatAdapter + shared HoleExperience — reopened after owner iPhone test, corrected | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | ✗ (re-test) | full playing surface identical in everyday/Cup/outing/league/tournament; real-backend full-screen parity test 476/0 at 375/390/820/1280 × 3 appearances; awaiting owner re-test |
+| R-SHARED-1 outings & leagues & tournaments integration | ✓ | ✓ | ✓ | ◐ | — | — | — | all play through Round.tsx → shared HoleExperience; tournament adapter kind keyed on `state.tournament`; league/Cup rounds don't yet record pace progress (F limitation) |
+| Leagues full system — phase 1 (seasons, events, roster, flights, subs, weekly + season standings, admin/member permissions) | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | ux/p4_leagues_test 142/0, DO 99/0, core 83/0; per-event lock + player-only submission + handicaps & flights options (defaults: index on the day, flights fixed for the season) built; match play = authorized next phase; staff entry point declined; tournaments NOT built |
+| R-SHARED-2 AddGolfers in Ryder Cup + outing registration | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | ux/rshared2_addgolfers_test 125/0; new commissioner-only Cup `rosterAdd` message — **owner-approved 2026-12-16** |
+| R-SHARED-2b Ryder Cup invite-only roster (app / text / email / QR) | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | Owner decision "Commissioner only by invite through the app, text, email, or scanning QR code". One reusable per-Cup invite token (DO storage key `invite`, never broadcast; commissioner `inviteGet`/`inviteReset` revokes old links); `join` of a NEW seat needs the invite or commissioner token else 403 `joindenied`; non-commissioner `rosterAdd`/invite → 403 `denied`; `GET /api/cup/:code/invite?i=` 200/403; public `/init` closed. Commissioner "Invite golfers" sheet: shared AddGolfers picker, sms:, mailto:, QR (existing qrcode.react), copy link, reset. Existing rosters unaffected (claim). worker/cup_invite_test 30/0; ux/rshared2_invite_test 72/0; rshared2 125/0; run_all_tests 1979/0 |
+| R-SHARED-3 shared CoursePicker (Home + import) | ✓ | ✓ | ✓ | ◐ | — | ✓ 66f18bb | — | ux/rshared3_coursepicker_test 86/0 (catalog endpoints canned); Home rounds now carry courseId |
+| P5 pace / group spacing / bottlenecks / ranger list / clubhouse pace board | ✓ | ✓ | ✓ | ✓ | — | ✓ 66f18bb | — | ux/p5_pace_test 57/0, unit 57/0, routes 22/0; default thresholds **owner-approved 2026-12-16**; clubhouse TV shows anonymous 3-digit tracking numbers only (no names, no group numbers), staff views show the matching "TV #" |
+| WS-B Ryder Cup hub + player journey + match status + commissioner lifecycle | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | ◐ | CupHub/CupScoreboard/CupLifecycle; `src/lib/matchStatus.ts` (AS/UP/DOWN/dormie/3&2/halved/Nassau) worker/cup_matchstatus_test 59/0; ux/cup_hub_test 101/0; shared `src/components/competition/` primitives; one-shot celebrations (none in Battery / reduced motion) |
+| WS-B Ryder Cup roster security (account seat claims, guest seats, finalize lock, audit) | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | — | 12 issues fixed; worker/cup_roster_security_test 59/0 adversarial; cup_invite_test 32/0 |
+| WS-C Tournaments T0 (single-round gross/net, registration, check-in, lifecycle, authoritative scoring, finalize/correct, history once) | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | — | worker/t0_tournament_test 117/0 (adversarial); ux/tournament_test 139/0; record in the round's GolfRound DO (deviation from design doc → owner acceptance item); test-env gated |
+| WS-C Tournaments T1 (flights, card-off tie-break, parallel gross+net, allowance/max hcp) | ✓ | ✓ | ✓ | ◐ | — | ✓ 02dd0e4 | — | worker/t1_tournament_core_test 39/0 |
+| Tournaments T2–T5 (multi-round/day/course, cuts, playoffs; pairings/waves/waitlists/templates; match play/brackets; spectator/clubhouse) | ✓ | ◐ | ◐ | — | — | ◐ T2 6031c64 (test-env) | — | T2 deployed test-env; T3 built (WS-C row); T4 partial; T5 not started |
+| WS-D League integrity A–H (verified roster ownership, participation, attribution, one lifecycle policy + audit, eligibility, history snapshots, concurrency, rating/slope) | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | — | worker/p4_league_integrity_test 101/0 + integrity core 60/0; DO 104/0; ux/p4_leagues_test 170/0 |
+| WS-D League match play (I) | ✓ | ✓ | ✓ | ◐ | — | ✓ 02dd0e4 | — | `src/lib/leagueMatch.ts` (to unify with matchStatus.ts); 100% allowance, individual only |
+| F2 Course intelligence phase 2 (consented progress for leagues/Cup/tournaments/everyday groups, provenance labels, facility identity, TV registry robustness + key protection, scoring-by-hole reports) | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | p5_intel2_routes 51/0; intel unit 117/0 |
+| WS-F Course intelligence: progression timestamps, GPS validity, attribution confidence, persisted TV numbers + minimal public TV payload + display link, Reports | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | — | worker/p5_intel_test 73/0, p5_intel_routes_test 39/0 (TV payload leak checks); ux/p5_pace_test 79/0; outings only for progress |
+| Stale b3 browser tests restored | ✓ | ✓ | ✓ | ✓ | — | ✓ 02dd0e4 | — | ux/b3_entry_test 9/0, ux/b3_selection_test 8/0 |
+| OWNER-3 Cup scorecard tab direct editing ("I can only edit a card in Ryder cup on the hole view not the score card itself") | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | shared ScoreEditor from Cup Scorecard tab; spectators/finalized read-only; commissioner finalized correction needs reason (server-audited); ux/hole_parity_test 476/0 real backend |
+| OWNER-3 Site-wide score editor with putts + fairway | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | `ScoreEditor` from every editable card (everyday, outing/tournament own row, Cup, historical); fairway Left/Hit/Right (`fir` + optional `fwMiss`, backward compatible), hidden on par 3; team ball no individual stats; blank = unknown; Save & next; worker/owner3_fairway_test 23/0 |
+| OWNER-3 Remove yardage disclaimer + legacy stats panel below Cup map; compact Cup header; prominent hole header | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | nothing below the map in any format; "Approx. · mapped tee" tag + gear → About these yardages; Cup header ≤80px two rows, labelled Cup score, Nassau in disclosure; 32px hole number + SI stroke dots |
+| League attribution: remove `proven \|\| sameName` fallback; admin submit-by-code; unify leagueMatch with matchStatus | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | official = proven only; conflicts exposed + refused; ifRev mandatory for current client; DO POSTs serialized; File a round; one match engine + better ball + allowances; integrity2 tests 44/55; Cup seat security 2 36/0 |
+| Tournament parent/child architecture; plus handicaps; check-in enforcement; score-vs-lifecycle atomicity; T2 | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 (test-env) | — | parent in GolfRound(code), rounds 2–4 in GolfRound(code+Rn), seq-numbered idempotent projections; gate under withWriteLock; multi-round, cut, playoffs, shortened; t2 test 86/0; ux/tournament_test 185/0; T3 templates not started |
+| P3 course & scorecard intelligence; Cup per-session tee picker; Legends Hole 8 geometry QA | ✓ | ✓ | ✓ | ✓ | — | ✓ 6031c64 | — | root cause: rounds overwrote the catalog's default tee → catalog no longer overwritten (candidates + verified lock); Hole 8 Black 410 ≈ map 409 → map line starts at back tee, card 343 = White; Cup course/layout/tee picker with checks; scorecard course-ID + attach later + course QA panel; p3 tests 65/29/43 |
+| WS-A1 Score-op integrity: durable Cup outbox + idempotent op ids, per-field Saved/Saving/On this device/Not saved, retry/discard, putts ≤ strokes fix path, "missed, side unknown", Cup score-vs-stat permission split, audited finalized stat corrections | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/a1_score_ops_test 41/0; ux/score_ops_integrity_test 60/0 (failure injection: lost ack, reload, offline, WS cut, rejected score/stat, account switch); docs/review/scoreops/ |
+| WS-A2 Hole view physical readiness: 44px 2-col totals grid, pending-save selection guard, safe-area vars, landscape layout, keyboard/rotation guard, 320px attribution, league-linked parity journey, focus restoration | ✓ | ✓ | ✓ | ◐ | — | — | ✗ (iPhone) | ux/hole_parity_test 2099/0; docs/review/hole2/ |
+| WS-B Cup seat rotation UI (show-once link/QR, old code dead, lost phone cut off), seatList, one-screen create, balance/pair by handicap, finalized lockdown (23 msg types), chat sender = seat credential, CSPRNG ids | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/cup_commish_security_test 72/0; ux/cup_commish_test 155/0; docs/review/cup2/ |
+| WS-C Tournaments T3 (templates/duplication, pairings, waves/two-tee/shotgun + start holes, waitlist, eligibility, audited substitutions, split-start shortening) + T2 carry-overs + T4 skins/series; 144-golfer test | ✓ | ◐ | ✓ | ◐ | — | — | — | T3 done except manual pairing editor; T4 match play/brackets engine only, team formats not started; T5 not started; t3 suites 52/67/12; docs/review/tournament2/ |
+| WS-D Tournament gate revocation (durable versioned intents, exact-version acks, alarm retry, 20 s lease, restrictive-wins, strict reads, pending/confirmed UI) + audited league recovery + league flake root cause | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/integrity3_tour_gate_test 83/0, integrity3_league_test 39/0; flake = test helper fixed sleeps (36/36 + 120/120 under load); docs/review/integrity3/ |
+| WS-LG League filing readiness, server-side per golfer: every hole recorded on the round's authoritative card, no unresolved cross-device conflict, no other phone reporting unsynced scores (new per-device `syncReport`); refused with a per-golfer reason; admin "file anyway" (unfinished / unsynced) needs an audited reason; conflicts never overridable | ✓ | ✓ | ✓ | ◐ | — | — | — | merged into dev `8231892`, not deployed; worker/wslg_league_readiness_test 36/0; ux/wslg_sync_report_test 10/0; ux/p4_leagues_test 179/0; docs/review/leagues3/ |
+| WS-F Pace provenance (ranger "Seen here" sightings, tags + legend, nothing labelled measured unless it is), consent-withdrawal purge, TV number robustness, report sample counts + confidence | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/p5_intel3 47/0 + routes 50/0; ux/p5_pace_test 105/0; docs/review/pace2/ |
+| WS-G Tee-box association (admin-confirmed only), course-scoped map keys (collision fix, read-old/write-new), synthetic scorecard corpus, later association without duplication, discovery research | ✓ | ✓ | ✓ | ◐ | — | — | — | p3b suites 56/40/27/72; ux/p3b_course_geometry_test 39/0; Legends hole 8 NOT resolved (needs admin confirm on real map); real-photo acceptance outstanding; docs/review/p3b/ |
+| WS-H Fairway Stats (hit/L/R/unknown, par-3 excluded, n counts, filters), dedupeRecords (History/Stats/handicap), History contrast, axe a11y runner restored (42→0 serious), focus restoration, merge-marker guard in tests + deploy workflow, notes reconciled | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/ws_h_stats_test 31/0; ux/stats_fairway_test 41/0; a2f_a11y 47/0; docs/review/stats/ |
+| OWNER-4 quick fixes (Cup totals top right, dock tap records par, editor only from Scorecard, full-height map, no clipped rims) | ✓ | ✓ | ✓ | ✓ | — | ✓ 0c42f26 | ✗ (re-test) | hole_parity 820/0 at deploy; docs/review/owner4/ |
+| P0-CUP Cup op recovery: atomic replace (original kept until replacement durable/acked), identity context checked before every send and after IndexedDB await, explicit outcomes, permanent per-cell revisions (`crev:`, `superseded`), seat-retired / credential-revoked refusals, app-wide unresolved-ops indicator + background sender | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `5ac7371`; worker/p0cup_ops_test 34/0; ux/cupops_recovery_test 71/0; docs/review/cupops2/ |
+| P0-TOUR Tournament distributed state: atomic projection apply (never ack persisted:false), gate-then-reload scoring with re-authorization, lease from issue time, alarm-healed orphan completion, idempotent recoverable commissioner corrections | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `608516e`; worker/p0_tour_integrity_test 76/0 (8 fail on old GolfRound); ux/p0_tour_shots 22/0; docs/review/integrity4/ |
+| WS-SV Score/stat validity: putts ≤ strokes on every server path (GolfRound all formats, Cup, league filing, tournament corrections, historical/import); unresolved legacy data flagged + excluded from derived stats; fix workflow; stat-owner split outside the Cup | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `acfc2f3`; worker/ws_sv_integrity 43/0, ws_sv_stats 26/0; ux/score_validity_app_test 42/0; docs/review/scorevalid/ |
+| WS-DELTA GolfRound versioned delta broadcasts (gap detection, reconnect snapshot, full-state fallback, old-client compatibility, 15 ms coalescing) + 144/36 benchmark | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `f0fb8d3`; board p95 84 → 15 ms, burst 13 → 127 ops/s; burst still 1.3–1.9 s (write path); docs/review/delta/ |
+| WS-T5 Tournaments T3–T5: manual pairing board, shotgun wrap, match play knockout format + bracket, team formats + allowances, flight series, revocable spectator link, clubhouse display, course-mgmt panel | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `2df90cf`; worker/t5 suites 45/113; ux/tournament_t5_test 120/0; test-env only; docs/review/tournament3/ |
+| WS-CUPSTATS Ryder Cup into personal History/Stats (singles/four-ball individual; foursomes/scramble History only; played holes only; never handicap); match-complete + Cup final screens | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `80627cc`; behind `CUP_HISTORY` (off by default) pending owner acceptance; worker/ws_cupstats_test 59/0; ux/cupstats_app_test 137/0; docs/review/cupstats/ |
+| WS-CID Stable course/layout id map keys (`cid:`; nines), validated claims, unambiguous-only legacy migration + admin claimmap; consent-withdrawal hardening (atomic counter, stamps re-checked under lock, resumable purge, club tombstones) | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `22f1c7d`; worker/cid suites 44/52/8/70; Legends hole 8 still unconfirmed; docs/review/courseid/ |
+| RUNNER Fail-fast regression runner (exit codes, strict summaries, stale-bundle removal, per-suite timeout, self-test 181/0) + full-suite deploy gate before Build | ✓ | ✓ | ✓ | ◐ | — | — | n/a | merged `cd60122`; Actions run of the gate pending the next authorized promotion; docs/review/runner/ |
+| CUP3 Cup identity hardening: identity-filtered display, re-validated retry/discard, account-switch rebind, queued commissioner corrections, unstorable refusals kept, unsaved state, superseded both-values choice, upgrade-required protocol path | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `c667e48`; p0cup_ops 48/0; ux/cupops_recovery 125/0; docs/review/cupops3/ |
+| TOUR4 Tournament integrity under eviction, hung/absent parent or child, duplicate/late acks, concurrent restrictions + corrections; alarm-finished corrections; Discard | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `ca016e3` + `56e6c04`; tour4_integrity 101/0; p0_tour_integrity 76/0 unchanged; docs/review/integrity5/ |
+| SV2 Correction workflow both ways in every format; Save & next waits for the answer; dock putts cap; committee putts field | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `9045d95`; ws_sv2_corrections 84/0; ux/sv2_correction_app 46/0; docs/review/scorevalid2/ |
+| STORE Journaled bounded-write round storage (checkpoint + 128-slot journal, per-op ledger keys, lazy migration, kill switch) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | merged `4ec0586`; burst 21 s → 7 s, 184 KB → 4.5 KB written/op; store_unit 38/0, store_round 26/0; docs/review/storage/ |
+| T6 Tournament completion: name privacy, golfer concessions, pairs brackets (32), multi-round teams, match line, spectator series, course-mgmt next steps, WHS table | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `6918274`; t6 96/0; ux/tournament_t6 169/0; WHS values need owner confirmation; test-env only; docs/review/tournament4/ |
+| CUPSTATS2 Cup History/Stats integrity (deciding hole, pickups, content revisions, deleted matches, seat/account ownership, per-match points) | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `7f54d39`; ws_cupstats2 51/0; ux/cupstats2_app 59/0; behind CUP_HISTORY (off); docs/review/cupstats2/ |
+| LGCID League readiness states (confirmed/unsynced/unknown/incomplete/conflict) with device check-ins; admin map-claim UI; consent epoch fix | ✓ | ✓ | ✓ | ◐ | — | — | — | merged `1406d2d`; lgcid suites 50/29/28; ux readiness 20/0, claimmap 13/0; docs/review/lgcid/ |
+
+## OWNER-5 requirements (review package 7; dev `cf73318`; deployed `921e9b8`)
+Each row individually, seven states. FV = automated incl. running-app gates and screenshots; IV ◐ = real worker under
+miniflare + running app, not yet on the owner's device. Details: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-17g.md` §3.
+| ID | Requirement | Des | Imp | FV | IV | IR | Dep | PA | Evidence / next |
+|---|---|---|---|---|---|---|---|---|---|
+| O5-01 | Cup scoring banner: no overlap (long names, 2/4 players, appearances, 320, landscape, safe areas, larger text) | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | ux/owner5_hole_app 1578/0; safe areas/larger text emulated → PA |
+| O5-02 | Cup creator = lead commissioner; can appoint more | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | worker/commish_test 130/0; ux/commish_app 92/0 |
+| O5-03 | Leagues: multiple commissioners; only they edit settings | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same suites |
+| O5-04 | Roles separated; account-bound, server-checked, immediate revocation, last commissioner protected, audited; no stat editing during play | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same; a1_score_ops §3, statsci + cupstats tests aligned |
+| O5-05 | Tee-at-bottom, green-at-top default view, doglegs framed, full height | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | playingCamera.ts; owner5_holemap_orient 7/0; stored maps keep old orientation until refreshed |
+| O5-06 | Golfer-organized vs course-organized events distinct | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | owner marker; worker/coursecomp_test 105/0 |
+| O5-07 | Choosing a course never makes an event course-managed | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | coursecomp_test |
+| O5-08 | Course Management sections: Outings, Tournaments, Leagues, Ryder Cup | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | ux/coursecomp_app 174/0 |
+| O5-09 | Staff create and run their own Ryder Cups | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | coursecomp_app |
+| O5-10 | Same engines for course-managed and private events | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | facilityRoutes.ts → existing engines |
+| O5-11 | Server-authorized facility ownership and staff roles; private ownership preserved | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | organizerAuthorized; club events refuse legacy claim (409) |
+| FACSEC8 | Facility staff authority (memo 8 §2, P0; replaces O5-11's shared-credential rotation that the review found insufficient): per-staff account-bound grants re-verified at the Org DO on every use, fail closed, atomic generation-bump revocation, durable alarm-retried clean-up with honest status, revoked sockets closed, actor audit, P7 shared secrets retired | ✓ | ✓ | ✓ | ◐ | — | — | — | worker/facsec8_test (failure injection) + coursecomp/commish corrected; ux/coursecomp_app_test §8; docs/review/facsec8/ (not deployed) |
+| O5-12 | Course intelligence from every format, any organizer | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | worker/intelUnify.ts; ux/intelnav_app 77/0 |
+| O5-13 | Administration separate from intelligence participation | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | staff see pace/progress, not private rosters |
+| O5-14 | Consent, privacy, provenance consistent; per-club alias instead of round codes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | intelnav routes suites |
+| O5-15 | Multi-course, split starts, nine-hole layouts, course changes | ✓ | ✓ | ◐ | ◐ | — | ✓ 921e9b8 | — | child rounds beyond R8 not loaded |
+| O5-16 | No double counting; anonymous TV numbers kept | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | src/lib/intelDedup.ts |
+| O5-17 | Outing Dashboard out of the golfer menu | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | #/outing → #/org/new-outing |
+| O5-18 | Clubhouse Dashboard out of the golfer menu | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | Clubhouse.tsx removed; #/clubhouse → #/org/live |
+| O5-19 | Golfer menu: Everyday golf, Ryder Cup, Tournaments, Leagues, History, Stats, My Bag, Settings | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | exact-order gate assertion |
+| O5-20 | Facility dashboards consolidated in Course Management | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | Events / On the course / Club |
+| O5-21 | Server-side authorization, not hidden menu entries | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | navRoutes.ts + worker checks |
+| O5-22 | Golfer participation, invites, QR, spectator + display links, deep links kept | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | redirect tests |
+| O5-23 | Fairway hit / missed left / right / direction unknown | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | FairwaySection refined in place; statsci_fairway_test |
+| O5-24 | Counts, percentages, most common miss, sample sizes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same |
+| O5-25 | Date, course and format filters | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same |
+| O5-26 | Consistent denominators and exclusions; recorded-unknown ≠ unrecorded | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same |
+| O5-27 | Verified across completed rounds, corrections, imports, leagues, competitions | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | same; Cup stats behind CUP_HISTORY (off) |
+
+## Package 7 workstreams (memo §3–§7; dev `cf73318`; deployed `921e9b8`)
+| Workstream | Des | Imp | FV | IV | IR | Dep | PA | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| STORE2 rollback-safe storage (journal off by default, base-checked replay, quarantine, drain + admin status) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | store_rollback 42/0 against the real 0866fa9 build; 5-step scenario ends 6/rev3 |
+| TOUR7 tournament live-socket privacy (no state before identify; staff/entrant/visitor projections) | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | tour7_live_privacy 68/0 |
+| TOUR7 WHS Appendix C allowances + calculation order (unrounded CH, versioned) | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | tour7_whs 44/0; table needs owner confirmation |
+| TOUR7 foursomes match-play knockout | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | tour7_formats 37/0 |
+| SPECT spectator sockets (no polling; ETag/304; revoke disconnects) | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | spect 31/78; ux/spect_app 67/0; ~189k → ~4–5.6k DO requests per round at 40 viewers |
+| STATS-CI non-deploy regression CI + pinned toolchain + exact RUNNER_LOG | ✓ | ✓ | ✓ | ✓ | — | n/a | n/a | GitHub run 50110425020 success on adedfde |
+| PREMIUM front-to-back audit + gate (71 routes × 10 combinations) + fixes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | premium_audit --gate; docs/review/premium/PREMIUM_AUDIT.md |
+| OWNER5B resume on next hole; tournament entry sheet; 44 px round targets; pending-ack fix after mid-session join | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | ux/owner5b_round_app 79/0; owner5b_resume 13/0 |
+
+## Package 8 workstreams (memo §2–§11; code tip `780515f`, pushed `627093b`, CI run 50204895485 success; DEPLOYED as `2ae0589` = dev `4c44a4e`, owner: "Deploy so I can see and wait for next instructions", Deploy run 50212957332 success; STORE_JOURNAL and CUP_HISTORY unset)
+Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: full suite 6,528/0 (150 suites); 64 running-app gates 0 failed (one DESK8 load flake passed on two reruns); premium gate 1,775/0 (P0 0); a11y 111/0.
+
+| Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
+|---|---|---|---|---|---|---|---|---|
+| §2 P0 facility authorization (FACSEC8) | ✓ | ✓ | ✓ | ◐ | — | — | — | facsec8_test 76/0 with failure injection; coursecomp_app revocation journey |
+| §3 WHS defaults 95% / 100% casual | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_formats, t0 |
+| §3 Team allowance single rounding, versioned | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_fixtures 57/0; calcRev 2 |
+| §3 Foursomes conflicts and officialization block | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_formats; whs8_shots 261/0 |
+| §3 Appendix C fixtures, plus / nine-hole / mixed tees | ✓ | ✓ | ✓ | ◐ | — | — | — | fixtures F1–F13; source not fetchable here |
+| §3 Shortened match-play allocation | ◐ | ◐ | ✓ | ◐ | — | — | — | current rule recorded; owner decision |
+| §3 Ryder Cup handicap rounding | — | — | — | — | — | — | — | `cup.ts` Math.round; owner decision |
+| §5 Evidence-based group association | ✓ | ✓ | ✓ | ◐ | — | — | — | intel8 55/0, routes 23/0, 11 mutations fail |
+| §5 Multi-course, split starts | ✓ | ✓ | ✓ | ◐ | — | — | — | per-course keys; start inference |
+| §5 Child rounds beyond R8 | ✓ | ◐ | ✓ | ◐ | — | — | — | club tournaments all children; shared golfer-organized children not yet |
+| §5 Protected per-club aliases | ✓ | ✓ | ✓ | ◐ | — | — | — | HMAC per-club key; aliases change once on ship |
+| §6 Public allowlists (tournament, watch, TV, series) | ✓ | ✓ | ✓ | ◐ | — | — | — | priv8_test 93/0 (base fails 25) |
+| §6 Ryder Cup state allowlist | ◐ | — | — | — | — | — | — | follow-up after FACSEC8 |
+| §7 #11 Play / Hole \| Scorecard | ✓ | ✓ | ✓ | ◐ | — | — | — | round8 gate 167/0 |
+| §7 #23 Spectator statuses | ✓ | ✓ | ✓ | ◐ | — | — | — | desk8_status 62/0 |
+| §7 #24 Desktop layout | ✓ | ◐ | ✓ | ◐ | — | — | — | rail + History split; no split panels for leagues / tournaments |
+| §7 #27 Home Resume round | ✓ | ✓ | ✓ | ◐ | — | — | — | round8_resume 31/0 + gate |
+| §7 #28 Outings defaults / disabled CTA | ✓ | ✓ | ✓ | ◐ | — | — | — | desk8_app |
+| §7 #29 Contrast | ✓ | ✓ | ✓ | ◐ | — | — | — | sweep 3 appearances, 0 failures |
+| §7 #32 PWA manifest / icons / safe update | ✓ | ✓ | ✓ | ◐ | — | — | — | perf8_pwa 33/0; audit row not yet updated |
+| §8 20 redundancies | ✓ | ✓ | ✓ | ◐ | — | — | — | all 20 addressed; "1 rounds" on the tournament hero fixed at integration |
+| §9 Code splitting and entry size | ✓ | ✓ | ✓ | ◐ | — | — | — | entry 351 → 130 kB gzip after merges |
+| §9 Parked hole view (map kept) | ✓ | ✓ | ✓ | ◐ | — | — | — | card → hole 198 → 25 ms at 4x CPU; pan kept 5/5 |
+| §9 Fewer requests, History CLS | ✓ | ✓ | ✓ | ◐ | — | — | — | round open 5 → 4; CLS 0.101 → 0.009 |
+| §9 Round-open CLS 0.08 | ◐ | — | — | — | — | — | — | owner decision (changes approved loading look) |
+| §10 STORE_JOURNAL off, deployed config | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | n/a | owner `store-status` check outstanding |
+| §11 Fairway stats / Cup History policy retained | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | — | clean8_test 18/0; CUP_HISTORY off |
+| Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
+
+## Top outstanding items (priority order) — updated 2026-12-18 (review package 8)
+1. Independent review (ChatGPT) of package 8 at `627093b`; deployed on the owner's explicit words as `2ae0589`. Rolling back to `921e9b8` after a Package 8 deploy reopens the shared facility credentials (FACSEC8 P0) and the PRIV8 organizer-id leak: prefer forward fixes.
+2. On-device acceptance (`docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md`) including Play tab / Resume round, PWA install and safe update on iPhone standalone, desktop rail on a real laptop.
+3. Owner decisions (report §14): Cup pairs points split vs full; shortened match-play stroke allocation; Ryder Cup rounding (`cup.ts`) and Ryder Cup allowlists; INTEL8 thresholds; clubhouse display cost (move to socket); round-open layout shift; PERF8 proposals.
+4. Owner verification of production `store-status` (needs the admin key; owner will supply later). `STORE_JOURNAL` and `CUP_HISTORY` stay off.
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes.
+
+## Previous outstanding list (review package 7)
+<!-- package 7 list -->
+1. Independent review (ChatGPT) of package 7, now live as `921e9b8` (`STORE_JOURNAL` unset).
+2. On-device acceptance with `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (now includes Journey O — OWNER-5).
+3. Owner decisions: WHS rounding split and 95%/100% default; Round naming (#11); redundancy removals (review 7 §8.1); route code-splitting; PWA install/update prompt.
+4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes.
+6. Cup concession marker; foursomes disagreement flag; commissioner recovery UI.
+
+## Previous outstanding list (review package 6)
+1. On-device iPhone acceptance of production `0866fa9`: `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (H0a–H0e, Journey M, Journey N).
+2. Owner decision: promote the review-package-6 candidate (dev `3c3fbb2`); its first run exercises the new full-suite deploy gate.
+3. Owner confirmation of the WHS allowance table (docs/review/tournament4/NOTES.md) before "WHS recommended" labels go live.
+4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes (the claim UI now exists).
+6. Live round socket roster privacy (needs a socket credential); Cup concession marker; `cmv:` revision-shard re-sharding.

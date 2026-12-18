@@ -1,0 +1,249 @@
+{
+  "config": {
+    "mode": "poll",
+    "bundle": "worker_bundle.mjs",
+    "spectators": 200,
+    "signed": 0.5,
+    "link_viewers": 10,
+    "poll_ms": 15000,
+    "sustained_holes": 6,
+    "pace_ms": 1500,
+    "idle_ms": 20000
+  },
+  "phase_ms": {
+    "join": 0,
+    "sustained": 37471,
+    "burst": 11566,
+    "paced": 42159,
+    "idle": 20000
+  },
+  "ack": {
+    "sustained": {
+      "n": 864,
+      "p50": 13,
+      "p95": 60,
+      "p99": 214,
+      "max": 431
+    },
+    "burst": {
+      "n": 1718,
+      "p50": 810,
+      "p95": 1274,
+      "p99": 1518,
+      "max": 1707
+    }
+  },
+  "freshness": {
+    "sustained": {
+      "n": 172800,
+      "p50": 7615,
+      "p95": 14532,
+      "p99": 15322,
+      "max": 16550
+    },
+    "burst": {
+      "n": 343600,
+      "p50": 7718,
+      "p95": 14434,
+      "p99": 14950,
+      "max": 15188
+    },
+    "paced": {
+      "n": 2000,
+      "p50": 7541,
+      "p95": 13994,
+      "p99": 15002,
+      "max": 15066
+    }
+  },
+  "paced_wire": {
+    "bytes_per_spectator": 278894,
+    "frames": 0
+  },
+  "ack_paced": {
+    "n": 10,
+    "p50": 12,
+    "p95": 41,
+    "p99": 41,
+    "max": 41
+  },
+  "do_requests": {
+    "join": 0,
+    "sustained": 2039,
+    "burst": 1577,
+    "paced": 2310,
+    "idle": 1094
+  },
+  "do_requests_by_path": {
+    "join": {},
+    "sustained": {
+      "RATE_LIMIT /hit": 503,
+      "GOLF_ROUND /": 503,
+      "USER_PROFILE /auth": 247,
+      "ORG /meta": 247,
+      "GOLF_ROUND /tour/view": 491,
+      "ORG /tour-spec-get": 24,
+      "RATE_LIMIT /peek": 12,
+      "GOLF_ROUND /tour/x/spectate": 12
+    },
+    "burst": {
+      "GOLF_ROUND /": 390,
+      "USER_PROFILE /auth": 191,
+      "ORG /meta": 191,
+      "GOLF_ROUND /tour/view": 382,
+      "RATE_LIMIT /hit": 389,
+      "ORG /tour-spec-get": 18,
+      "RATE_LIMIT /peek": 8,
+      "GOLF_ROUND /tour/x/spectate": 8
+    },
+    "paced": {
+      "RATE_LIMIT /hit": 574,
+      "GOLF_ROUND /": 573,
+      "GOLF_ROUND /tour/view": 559,
+      "USER_PROFILE /auth": 274,
+      "ORG /meta": 274,
+      "ORG /tour-spec-get": 28,
+      "RATE_LIMIT /peek": 14,
+      "GOLF_ROUND /tour/x/spectate": 14
+    },
+    "idle": {
+      "RATE_LIMIT /hit": 268,
+      "GOLF_ROUND /": 268,
+      "USER_PROFILE /auth": 136,
+      "ORG /meta": 136,
+      "GOLF_ROUND /tour/view": 262,
+      "ORG /tour-spec-get": 12,
+      "RATE_LIMIT /peek": 6,
+      "GOLF_ROUND /tour/x/spectate": 6
+    }
+  },
+  "http": {
+    "sustained": {
+      "event-view": 494,
+      "watch-view": 12
+    },
+    "burst": {
+      "event-view": 380,
+      "watch-view": 10
+    },
+    "paced": {
+      "event-view": 560,
+      "watch-view": 14
+    },
+    "idle": {
+      "event-view": 262,
+      "watch-view": 6
+    }
+  },
+  "spectator_bytes": {
+    "spect": 178147891,
+    "frames": 0,
+    "snaps": 0,
+    "deltas": 0
+  },
+  "hub": {
+    "join": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "sustained": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "burst": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "paced": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    },
+    "idle": {
+      "flushes": 0,
+      "projections": 0,
+      "projMs": 0,
+      "snaps": 0,
+      "deltas": 0,
+      "bytes": 0,
+      "byes": 0,
+      "skipped": 0,
+      "adopted": 0,
+      "bumps": 0,
+      "inbound": 0
+    }
+  },
+  "storage": {
+    "join": {
+      "getKeys": 0,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "sustained": {
+      "getKeys": 6553,
+      "putKeys": 3024,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "burst": {
+      "getKeys": 12415,
+      "putKeys": 6008,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "paced": {
+      "getKeys": 644,
+      "putKeys": 40,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    },
+    "idle": {
+      "getKeys": 268,
+      "putKeys": 0,
+      "deleteKeys": 0,
+      "listRows": 0,
+      "alarmSets": 0
+    }
+  },
+  "reconnect": null
+}

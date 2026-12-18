@@ -1,5 +1,8 @@
-import { useState, useEffect, useRef } from "react";
-import { Plus, X, Search, Camera, MapPin, ChevronDown, Bookmark, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle } from "lucide-react";
+import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
+import { useState, useEffect, useRef, useMemo } from "react";
+import { NavDrawer } from "../components/NavDrawer";
+import { GolferNavItems } from "../components/intelnav/GolferNav"; // [INTEL-NAV]
+import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
 
 // Stroke index must be a complete 1..N set (1..18 for 18 holes, 1..9 per nine). Report any gaps or
 // repeats so a bad scan is obvious and quick to correct.
@@ -20,16 +23,23 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
   }
   return out;
 }
-import { getAccount, syncDown, deleteRound } from "../lib/account";
-import { computeStandings, fmtToPar, roundDiffs, estimateHandicap } from "../lib/golf";
-import { FullLogo } from "../components/Logo";
-import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, composeNines, ninesFromHoles } from "../lib/golf";
+import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/account";
+import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
+import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
+import HomeResume from "../components/home/HomeResume"; // ROUND8 (#27)
+import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8 (#27)
+import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
+import RoundSnapshot from "../components/RoundSnapshot";
+import CourseQAPanel from "../components/CourseQAPanel";
+import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
+import { recordCourse } from "../lib/courses";
+import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
+import { QrCode, Briefcase, Users } from "lucide-react";
 
-const VERSION = "v168";
+// [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
-interface CourseHit { id: string; name: string; where: string; lat: number | null; lng: number | null; saved?: boolean; }
 
 async function fileToJpeg(file: File, max = 2200, q = 0.85): Promise<Blob> {
   // Decode to something drawable. createImageBitmap is fastest but throws on some iPhone HEIC photos,
@@ -62,13 +72,20 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [roundName, setRoundName] = useState("Saturday Round");
   const [nameTouched, setNameTouched] = useState(false);
-  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string }[]>([{ name: "", hcp: "12", group: "A" }]);
+  // `players` now holds ONLY the ADDED partners — the signed-in golfer is included implicitly from their
+  // account identity at round creation, so they never type their own name (and a solo round needs no entry).
+  const [players, setPlayers] = useState<{ name: string; hcp: string; group: string; acctId?: string }[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [selfHcp, setSelfHcp] = useState("");        // self round handicap; blank = none (never fabricated)
+  const [selfNameGuest, setSelfNameGuest] = useState(""); // guests only (no account): their own name
   const [roundType, setRoundType] = useState<"casual" | "league" | "outing">("casual");
   const outing = roundType === "outing";
   const [advOpen, setAdvOpen] = useState(false);
   const [gamesOpen, setGamesOpen] = useState(false);
   const [groupCount, setGroupCount] = useState(4);
-  const [formats, setFormats] = useState<Record<string, boolean>>({ net: true, gross: true, stableford: false, chicago: false, skins: false });
+  // B3 (J3) — a single unambiguous default: Net on, Gross a one-tap add. (Was Net+Gross both pre-selected,
+  // which read as an ambiguous default.) A returning golfer's saved formats still override this below.
+  const [formats, setFormats] = useState<Record<string, boolean>>({ net: true, gross: false, stableford: false, chicago: false, skins: false });
   const [games, setGames] = useState<Record<string, boolean>>({ wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false });
   const [hcpMode, setHcpMode] = useState<"perHole" | "course" | "gross">("perHole");
   const [joinCode, setJoinCode] = useState((location.hash.match(/#\/r\/([A-Za-z0-9-]+)/) || [])[1] || "");
@@ -77,27 +94,32 @@ export default function Home() {
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // [DESK8] the desktop rail's "Course data admin" opens this same sheet (Home owns it); flag survives the hop to Home.
+  useEffect(() => { const f = () => { try { if (sessionStorage.getItem("gs:open-course-admin")) { sessionStorage.removeItem("gs:open-course-admin"); setAdminOpen(true); } } catch { /* */ } }; f(); window.addEventListener("gs:course-admin", f); return () => window.removeEventListener("gs:course-admin", f); }, []);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [myRounds, setMyRounds] = useState<any[]>([]);
   const [viewRound, setViewRound] = useState<any | null>(null);
   const [delCode, setDelCode] = useState<string>("");
   const loadMyRounds = () => { try { setMyRounds(JSON.parse(localStorage.getItem("gs:rounds") || "[]")); } catch { setMyRounds([]); } };
   useEffect(() => { loadMyRounds(); }, []);
+  // ROUND8 (#27) — every round in progress (this device's AND the account's synced history), not only gs:lastRound.
+  const resumeItems = useMemo(() => resumableRounds(readResumeInputs(getLeagues().length > 0)), [myRounds]);
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
+  const inviteOnStartRef = useRef(false);   // B3 — set when the host starts via "Start & invite" (opens the invite sheet on the round)
   const [recent, setRecent] = useState<{ name: string; hcp: any }[]>([]);
   type QState = "idle" | "locating" | "found" | "none" | "denied" | "error";
   const [qState, setQState] = useState<QState>("idle");
   const [qHit, setQHit] = useState<any>(null); // nearest course the GPS fix resolved to (Quick)
   const [qDist, setQDist] = useState(0);
-  const [nearby, setNearby] = useState<CourseHit[]>([]); // closest courses for the Start tab
-  const [nearState, setNearState] = useState<"idle" | "locating" | "ok" | "off">("idle");
-  const [searchOpen, setSearchOpen] = useState(false); // only surface nearby courses after tapping search
   const [autoHcp, setAutoHcp] = useState<number | null>(null); // estimated handicap from round history
   const posRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
-  const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem("gs:profile") || "{}"); } catch { return {}; } };
-  const miTxt = (m: number) => Math.max(0.1, Math.round(m / 160.9) / 10);
+  // B3 (1A) — the device profile (recent partners, default formats, last course) is scoped PER ACCOUNT when
+  // signed in, so one golfer's recent players / preferences never leak to another account on a shared device.
+  // Guests use the shared key; a returning golfer's synced prefs land in their scoped profile via syncDown.
+  const profileKey = (): string => { try { const a = JSON.parse(localStorage.getItem("gs:account") || "null"); return a && a.id ? `gs:profile:${a.id}` : "gs:profile"; } catch { return "gs:profile"; } };
+  const loadProfile = (): any => { try { return JSON.parse(localStorage.getItem(profileKey()) || "{}"); } catch { return {}; } };
   // One shared location fix, cached briefly, so Quick and the Start suggestions share a single prompt.
   function getPos(): Promise<{ lat: number; lng: number }> {
     return new Promise((resolve, reject) => {
@@ -111,28 +133,43 @@ export default function Home() {
       );
     });
   }
-  async function findNearby() {
-    if (nearState === "locating") return;
-    setNearState("locating");
-    try {
-      const p = await getPos();
-      const r = await fetch(`/api/courses/nearby?lat=${p.lat}&lng=${p.lng}`);
-      const d = await r.json();
-      setNearby(d.courses || []); setNearState("ok");
-    } catch { setNearby([]); setNearState("off"); }
-  }
   useEffect(() => {
     const prof = loadProfile();
     let auto: number | null = null;
     try { const raw = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const h = estimateHandicap(roundDiffs(raw)); if (h) auto = Math.max(0, Math.round(h.index)); } catch { /* */ }
     setAutoHcp(auto);
     if (Array.isArray(prof.recent)) setRecent(prof.recent);
-    // Prefill so a repeat visit needs no typing: your name, your estimated handicap, and last choices.
-    if (prof.recent && prof.recent[0]?.name) setPlayers([{ name: prof.recent[0].name, hcp: String(auto ?? prof.recent[0].hcp ?? "12"), group: "A" }]);
+    // §2 — the signed-in golfer is automatically included as player 1 from their ACCOUNT (name + saved
+    // handicap), so they never type their own name. A guest falls back to their last-used name. Their saved
+    // handicap is the history estimate or the entered index (hcpSeed). Non-playing scorekeeper stays a choice.
+    let seedTop: any = null; try { seedTop = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
+    // Self handicap default from history estimate → entered seed → last remembered — but NEVER fabricated:
+    // a golfer with no handicap starts blank, and a blank handicap plays as scratch rather than a made-up 12.
+    // ONLY the golfer's OWN handicap: the account/history estimate or their explicitly entered seed. Never
+    // prof.recent (those are now playing partners — using them could assign a partner's handicap to the
+    // golfer). Unknown stays blank — distinct from an explicitly entered 0, and never a fabricated scratch.
+    const selfHcpDefault = auto != null ? String(auto)
+      : (seedTop && Number(seedTop.index) >= 0 ? String(Math.round(Number(seedTop.index))) : "");
+    setSelfHcp(selfHcpDefault);
+    // A guest (no account) still needs a name for themselves. Pre-fill from a DEDICATED remembered key —
+    // not from recent partners (which no longer include the golfer themselves), so a partner's name is
+    // never mistaken for the golfer's own.
+    if (!getAccount()) { try { setSelfNameGuest(localStorage.getItem("gs:selfName") || ""); } catch { /* */ } }
     if (prof.formats && Object.values(prof.formats).some(Boolean)) setFormats((f) => ({ ...f, ...prof.formats }));
+    else {
+      // B3 (J3) — intelligent default: Net needs a usable handicap. A golfer with an estimated handicap (from
+      // history), an entered handicap seed, or a remembered handicap defaults to Net; a golfer with none
+      // defaults to Gross (which needs no handicap). An explicit saved preference (above) always wins, and
+      // every other format/side game stays one tap away under Advanced.
+      let seed: any = null; try { seed = JSON.parse(localStorage.getItem("gs:hcpSeed") || "null"); } catch { /* */ }
+      // The net/gross default keys off the GOLFER'S OWN handicap only — never prof.recent (playing partners).
+      const hasHcp = (auto != null && auto > 0) || (seed && Number(seed.index) > 0);
+      setFormats((f) => (hasHcp ? { ...f, net: true, gross: false } : { ...f, net: false, gross: true }));
+    }
     if (prof.hcpMode) setHcpMode(prof.hcpMode);
-    if (getAccount()) syncDown().then((d) => { if (d) loadMyRounds(); }); // pull cloud rounds if signed in
+    if (getAccount()) syncDown().then((d) => { if (d) { loadMyRounds(); setFriends(Array.isArray(d.friends) ? d.friends : []); } }); // pull cloud rounds + friends if signed in
   }, []);
+  const [friends, setFriends] = useState<{ id: string; name: string; hcp?: any }[]>([]); // B3 — account friends for one-tap adds
   const deleteMyRound = (code: string) => {
     deleteRound(code); // removes locally, tombstones it so sync can't resurrect it, deletes in cloud
     setMyRounds((rs) => rs.filter((r) => r.code !== code)); setDelCode(""); if (viewRound?.code === code) setViewRound(null);
@@ -151,6 +188,7 @@ export default function Home() {
   const [adminAuthed, setAdminAuthed] = useState(false);
   const [adminCourses, setAdminCourses] = useState<{ id: string; name: string; where: string; plays: number }[]>([]);
   const [adminMsg, setAdminMsg] = useState("");
+  const [qaId, setQaId] = useState("");           // P3 — course QA panel open for this catalog course
   const [osmJob, setOsmJob] = useState<any>(null);
   const [osmDry, setOsmDry] = useState(true);
   const [engineBuild, setEngineBuild] = useState("");
@@ -163,16 +201,16 @@ export default function Home() {
   const [editWhere, setEditWhere] = useState("");
 
   // course
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CourseHit[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [courseId, setCourseId] = useState<string | null>(null); // R-SHARED-3 — stable catalog id of the picked course
   const [scanning, setScanning] = useState(false);
   const [msg, setMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [course, setCourse] = useState<Hole[]>(DEFAULT_COURSE);
-  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[] }[]>([]);
+  const [tees, setTees] = useState<{ name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null }[]>([]);
   const [teeName, setTeeName] = useState("");
+  const [playNine, setPlayNine] = useState<"18" | "front" | "back">("18"); // B3 — front/back/full-18 play
+  useEffect(() => { if (course.length !== 18) setPlayNine("18"); }, [course.length]); // reset when a new course loads/clears
   const [courseName, setCourseName] = useState("");
   const [courseWhere, setCourseWhere] = useState("");
   const [courseSrc, setCourseSrc] = useState<{ source: string; url: string | null } | null>(null);
@@ -184,26 +222,14 @@ export default function Home() {
     scanModeRef.current = mode; nines3Ref.current = mode === "27"; setNines3(mode === "27"); setScanChoose(false);
     setTimeout(() => fileIn.current?.click(), 0);
   };
-  const [ninesRaw, setNinesRaw] = useState<{ name: string; par: number[]; si: number[]; tees: { name: string; yards: number[] }[] }[] | null>(null);
+  const [ninesRaw, setNinesRaw] = useState<NineRaw[] | null>(null);
   const [ninePick, setNinePick] = useState<number[]>([]);
+  // Shared multi-nine composition (CoursePicker.composeNineTees): chosen nines → per-tee round course.
   const composeFromPick = (raw: typeof ninesRaw, pick: number[]) => {
     if (!raw || !pick.length) return;
-    const structNines = pick.map((i) => ({ name: raw[i].name, holes: raw[i].par.map((p, k) => ({ num: k + 1, par: Number(p) || 4, yards: 0, si: Number(raw[i].si[k]) || 0 })) }));
-    const composed = composeNines(structNines);
-    const lists = pick.map((i) => raw[i].tees.map((t) => t.name));
-    let names = lists[0] || [];
-    for (const a of lists.slice(1)) names = names.filter((nm) => a.includes(nm));
-    if (!names.length) names = lists[0] || ["Tees"];
-    const composedTees = names.map((tn) => {
-      const holes = composed.map((h, k) => {
-        const ni = Math.floor(k / 9), hi = k % 9;
-        const tee = raw[pick[ni]].tees.find((t) => t.name === tn);
-        return { ...h, yards: tee ? (Number(tee.yards[hi]) || 0) : 0 };
-      });
-      return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
-    });
-    setTees(composedTees.length ? composedTees : [{ name: "Tees", total: 0, holes: composed }]);
-    setTeeName(composedTees[0]?.name || "Tees");
+    const c = composeNineTees(raw, pick);
+    setTees(c.tees);
+    setTeeName(c.teeName);
   };
   const pickNines = (next: number[]) => { setNinePick(next); composeFromPick(ninesRaw, next); };
   const toggleNine = (i: number) => {
@@ -217,74 +243,39 @@ export default function Home() {
   const debounce = useRef<ReturnType<typeof setTimeout>>();
   const fileIn = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    clearTimeout(debounce.current);
-    const q = query.trim();
-    if (q.length < 2 || loaded) { setResults([]); setMsg(""); return; }
-    debounce.current = setTimeout(async () => {
-      setSearching(true); setMsg("");
-      try {
-        const r = await fetch(`/api/courses/search?q=${encodeURIComponent(q)}`);
-        const data = await r.json();
-        if (data.unconfigured && !data.courses?.length) setMsg("Not finding it? Scan the scorecard instead.");
-        else if (!data.courses?.length) setMsg("No match yet — scan the scorecard to add it.");
-        setResults(data.courses || []);
-      } catch { setMsg("Search unavailable. Scan the scorecard or use the demo course."); }
-      setSearching(false);
-    }, 350);
-  }, [query, loaded]);
-
-  async function pickCourse(hit: CourseHit) {
-    setSearching(true); setMsg(""); setResults([]); setQuery("");
-    try {
-      let r = await fetch(`/api/courses/${hit.id}`);
-      if (!r.ok && (r.status === 429 || r.status >= 500)) { await new Promise((res) => setTimeout(res, 700)); r = await fetch(`/api/courses/${hit.id}`); }
-      if (!r.ok) {
-        let status = r.status; try { const e = await r.json(); if (e && e.status) status = e.status; } catch { /* */ }
-        if (status === 429) setMsg(`"${hit.name}" couldn't load — the course database is at its daily limit. Scan the scorecard and it'll save permanently for everyone.`);
-        else if (status === 404) setMsg(`No scorecard on file for "${hit.name}" yet. Scan it once and it saves for everyone.`);
-        else setMsg("Couldn't load that course. Try again in a moment, or scan it.");
-        // Keep the course identity + location even without a scorecard, so a scan (or starting anyway)
-        // still gets a satellite hole map instead of a dead end.
-        setCourseName(hit.name); setCourseWhere(hit.where || "");
-        if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
-        setSearching(false); return;
-      }
-      const data = await r.json();
-      const rawHoles: any[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, nine: h.nine }));
-      if (!rawHoles.length) { setMsg("That course had no scorecard data. Try another or scan it."); setSearching(false); return; }
-      // A saved 27-hole / three-nines course: rebuild the nine picker instead of a flat load.
-      const labels = new Set(rawHoles.map((h) => h.nine).filter(Boolean));
-      if (labels.size >= 2) {
-        const grouped = ninesFromHoles(rawHoles as any);
-        const teesIn = (data.tees || []).map((t: any) => ({ name: t.name, holes: (t.holes || []).map((h: any) => ({ ...h })) }));
-        const raw = grouped.map((g) => ({
-          name: g.name,
-          par: g.holes.map((h) => h.par),
-          si: g.holes.map((h) => (h as any).si),
-          tees: teesIn.map((t: any) => ({ name: t.name, yards: t.holes.filter((h: any) => h.nine === g.name).map((h: any) => h.yards) })).filter((t: any) => t.yards.length === g.holes.length),
-        }));
-        const pick = raw.length >= 2 ? [0, 1] : raw.map((_, i) => i);
-        setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
-        setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
-        setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-        setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
-        setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
-        if (!nameTouched) setRoundName(data.name || hit.name);
-        setSearching(false);
-        return;
-      }
-      const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-      const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
-      const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
-      setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-      setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || "");
-      setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
+  // R-SHARED-3 — course search / favorites / recents / nearby live in the shared CoursePicker (inline variant).
+  // It hands back the catalog scorecard; Home applies it to its course card exactly as before.
+  function applyCatalogCourse(data: any, hit: CourseHit) {
+    setMsg("");
+    const rawHoles: any[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si, nine: h.nine }));
+    const cid = data.id != null && String(data.id) ? String(data.id) : (hit.id ? String(hit.id) : null);
+    // A saved 27-hole / three-nines course: rebuild the nine picker instead of a flat load.
+    const raw = ninesRawFromCatalog(data);
+    if (raw) {
+      const pick = raw.length >= 2 ? [0, 1] : raw.map((_, i) => i);
+      setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
+      setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
       setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
-      setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
+      setSiEstimated(false); setScanned(false); setLoaded(true); setEditing(false);
+      setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
       if (!nameTouched) setRoundName(data.name || hit.name);
-    } catch { setMsg("Couldn't load that course. Try another or scan it."); }
-    setSearching(false);
+      return;
+    }
+    const holes: Hole[] = rawHoles.map((h) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
+    const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+    const tfinal = tlist.length ? tlist : [{ name: "Tees", total: holes.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes }];
+    setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
+    setCourse(holes); setCourseName(data.name || hit.name); setCourseWhere(data.where || hit.where || ""); setCourseId(cid);
+    setCourseSrc(data.source ? { source: data.source, url: data.sourceUrl || null } : null);
+    setLoc({ lat: data.lat ?? hit.lat, lng: data.lng ?? hit.lng });
+    setSiEstimated(!!data.siEstimated); setScanned(false); setLoaded(true);
+    if (!nameTouched) setRoundName(data.name || hit.name);
+  }
+  // No scorecard on file: keep the course identity + location, so a scan (or starting anyway) still gets a
+  // satellite hole map instead of a dead end.
+  function keepCourseIdentity(hit: CourseHit) {
+    setCourseName(hit.name); setCourseWhere(hit.where || "");
+    if (hit.lat != null && hit.lng != null) setLoc({ lat: hit.lat, lng: hit.lng });
   }
 
   async function onScan(e: React.ChangeEvent<HTMLInputElement>) {
@@ -296,7 +287,7 @@ export default function Home() {
       setMsg(why);
       const blank = DEFAULT_COURSE.map((h) => ({ ...h, yards: 0, si: 0 }));
       setTees([{ name: "Tees", total: 0, holes: blank }]); setTeeName("Tees");
-      setCourse(blank); setCourseName(""); setCourseWhere("");
+      setCourse(blank); setCourseName(""); setCourseWhere(""); setCourseId(null);
       setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(true);
     };
     try {
@@ -314,16 +305,16 @@ export default function Home() {
           const raw = data.nines.map((n: any) => ({ name: String(n.name || "Nine"), par: n.par || [], si: n.si || [], tees: (n.tees || []).map((t: any) => ({ name: t.name, yards: t.yards || [] })) }));
           const pick = raw.length >= 2 ? [0, 1] : raw.map((_: any, i: number) => i);
           setNinesRaw(raw); setNinePick(pick); composeFromPick(raw, pick);
-          setCourseName(data.name || ""); setCourseWhere("");
+          setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
           setLoc({ lat: null, lng: null }); setSiEstimated(false); setScanned(true); setLoaded(true); setEditing(false);
           if (!nameTouched && data.name) setRoundName(data.name);
         } else {
         const holes: Hole[] = (data.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si }));
-        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
+        const tlist = (data.tees || []).map((t: any) => ({ name: t.name, total: t.total, rating: t.rating ?? null, slope: t.slope ?? null, holes: (t.holes || []).map((h: any) => ({ num: h.num, par: h.par, yards: h.yards, si: h.si })) }));
         const base = holes.length ? holes : DEFAULT_COURSE;
         const tfinal = tlist.length ? tlist : [{ name: "Tees", total: base.reduce((s: number, h: Hole) => s + (h.yards || 0), 0), holes: base }];
         setTees(tfinal); setTeeName(data.defaultTee || tfinal[0]?.name || "");
-        setCourse(base); setCourseName(data.name || ""); setCourseWhere("");
+        setCourse(base); setCourseName(data.name || ""); setCourseWhere(""); setCourseId(null);
         setLoc({ lat: null, lng: null }); setSiEstimated(!!data.siEstimated); setScanned(true); setLoaded(true); setEditing(true);
         if (!nameTouched && data.name) setRoundName(data.name);
         }
@@ -336,7 +327,7 @@ export default function Home() {
   }
 
   function clearCourse() {
-    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null);
+    setLoaded(false); setScanned(false); setCourse(DEFAULT_COURSE); setCourseName(""); setCourseWhere(""); setCourseSrc(null); setCourseId(null);
     setTees([]); setTeeName(""); setNinesRaw(null); setNinePick([]);
     setLoc({ lat: null, lng: null }); setSiEstimated(false); setEditing(false); setMsg("");
   }
@@ -370,8 +361,24 @@ export default function Home() {
 
   const GL = (n: number) => String.fromCharCode(65 + n);
   const cap = outing ? 32 : 8;
-  const addP = () => players.length < cap && setPlayers([...players, { name: "", hcp: "12", group: GL(Math.floor(players.length / 4) % Math.max(1, groupCount)) }]);
-  const addNamed = (name: string, hcp: any) => { if (players.length >= cap) return; setPlayers([...players, { name, hcp: String(hcp ?? "12"), group: GL(Math.floor(players.length / 4) % Math.max(1, groupCount)) }]); };
+  // The signed-in golfer's identity for this round: stable account id + golf display name. A guest has no
+  // account, so they use the name they typed (falling back to "You"). This is who gets added implicitly.
+  const acct = getAccount();
+  const selfDisplay = (signedIn ? golfName() : selfNameGuest.trim() || "You");
+  const selfKey = acct ? acctKey(acct.id) : nameKey(selfDisplay);
+  // Keys already in the round (self + added partners) so the picker never adds a duplicate or the self.
+  const existingKeys = new Set<string>([selfKey, ...players.map((p) => (p.acctId ? acctKey(p.acctId) : nameKey(p.name)))]);
+  const maxAdd = Math.max(0, cap - 1 - players.length); // one slot is the implicit self
+  // The final roster for creation: self first (account identity), then the added partners. For an outing the
+  // creator is still p1, with partners coming from registration rather than this screen.
+  const buildRoster = () => [{ name: selfDisplay, hcp: selfHcp, group: "A" as string }, ...players];
+  const onPickGolfers = (picks: PickedGolfer[]) => {
+    setPlayers((ps) => {
+      const room = Math.max(0, cap - 1 - ps.length);
+      const add = picks.slice(0, room).map((p) => ({ name: p.name, hcp: p.hcp ?? "", group: "A", acctId: p.acctId }));
+      return [...ps, ...add];
+    });
+  };
   const rmP = (i: number) => setPlayers(players.filter((_, k) => k !== i));
   const setP = (i: number, key: "name" | "hcp", v: string) => setPlayers(players.map((p, k) => (k === i ? { ...p, [key]: v } : p)));
   const cycleGroup = (i: number) => setPlayers(players.map((p, k) => (k === i ? { ...p, group: GL((p.group.charCodeAt(0) - 65 + 1) % Math.max(1, groupCount)) } : p)));
@@ -474,21 +481,27 @@ export default function Home() {
 
   function onCreatePress() {
     setErr("");
-    const named = players.map((p) => p.name.trim()).filter(Boolean);
-    if (!outing && !named.length) { setErr("Add at least one player."); return; }
+    // The signed-in golfer (or the guest's own entry) is always in the roster, so a solo round is valid with
+    // no players added — the golfer never has to enter their own name to start.
+    const named = buildRoster().map((p) => p.name.trim()).filter(Boolean);
+    if (!named.length) { setErr("Add a name for your round first."); return; }
     if (!Object.values(formats).some(Boolean)) { setErr("Pick at least one format."); return; }
     pendingPayload.current = null;
     if (last.code) { setConfirmNew(true); return; }
     doCreate();
   }
   function deleteOldAndCreate() {
+    // ROUND8 (#27) — "End it & start new" ends the old round on this device exactly like the round's own End round
+    // (it was never deleted: the copy said "Delete" but only forgot gs:lastRound). Ended, it is not offered by Resume;
+    // History still has it and can reopen it.
+    if (last.code) { try { localStorage.setItem(`gs:ended:${last.code}`, "1"); const list = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const i = list.findIndex((r: any) => r.code === last.code); if (i >= 0 && !list[i].endedAt) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } }
     localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName");
     setConfirmNew(false);
     if (pendingPayload.current) { const p = pendingPayload.current; pendingPayload.current = null; submitPayload(p); } else doCreate();
   }
   async function doCreate() {
     setConfirmNew(false); setBusy(true);
-    const named = players.map((p) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group })).filter((p) => p.name);
+    const named = buildRoster().map((p) => ({ name: p.name.trim(), hcp: p.hcp, group: p.group })).filter((p) => p.name);
     // For a three-nines course, save ALL nines to the catalog (raw, per-nine SI) so it stays a
     // 27-hole course on future searches — the round itself still uses the composed selection.
     let catalogHoles: any = null, catalogTees: any = null;
@@ -502,15 +515,32 @@ export default function Home() {
         return { name: tn, total: holes.reduce((s, h) => s + h.yards, 0), holes };
       });
     }
+    // B3 — front-nine / back-nine play on a standard 18-hole course. The round uses the chosen 9 holes
+    // (keeping their real hole numbers, e.g. 10–18 for the back); multi-nine courses use the nine picker
+    // instead, and the saved catalog is never sliced (above).
+    const canSplit = loaded && course.length === 18 && !(ninesRaw && ninesRaw.length);
+    const range = canSplit && playNine === "front" ? [0, 9] : canSplit && playNine === "back" ? [9, 18] : null;
+    const playedCourse = range ? course.slice(range[0], range[1]) : course;
+    const playedTees = range && tees.length ? tees.map((t) => { const h = t.holes.slice(range[0], range[1]); return { ...t, holes: h, total: h.reduce((s, x) => s + (x.yards || 0), 0) }; }) : (loaded && tees.length ? tees : null);
     const typeLabel = roundType === "outing" ? "Outing" : roundType === "league" ? "League" : "Casual";
     const dateStr = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"} · ${dateStr} · ${typeLabel}`;
+    const nineLabel = range ? (playNine === "front" ? " · Front 9" : " · Back 9") : "";
+    const autoName = `${loaded && courseName.trim() ? courseName.trim() : "Round"}${nineLabel} · ${dateStr} · ${typeLabel}`;
     const payload = {
       name: autoName, formats, games: outing ? { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false } : games,
       outing, roundType, groupCount, handicapMode: hcpMode,
-      course, lat: loc.lat, lng: loc.lng,
+      course: playedCourse, lat: loc.lat, lng: loc.lng,
       courseName: loaded ? courseName.trim() : "", courseWhere, teeName: loaded ? teeName : "",
-      tees: loaded && tees.length ? tees : null, defaultTee: loaded ? teeName : "",
+      // R-SHARED-3 — the stable catalog id of the course picked through the shared CoursePicker (null for a
+      // scanned/custom card or the demo course), plus the played layout, so the round snapshot is traceable.
+      courseId: loaded && !scanned ? courseId : null,
+      courseLayout: range ? (playNine === "front" ? "front9" : "back9") : (ninesRaw && ninesRaw.length ? "nines" : (loaded ? (playedCourse.length === 9 ? "9" : "18") : null)),
+      ...(ninesRaw && ninesRaw.length && ninePick.length ? { nines: ninePick.map((i) => ninesRaw[i]?.name).filter(Boolean) } : {}),
+      tees: playedTees, defaultTee: loaded ? teeName : "",
+      // B3 — the selected tee's published COURSE RATING / SLOPE travel with the round (for a future
+      // rating-based handicap). NEVER attach the full-18 rating/slope to a front/back-9 round — a 9-hole
+      // course rating is a separate published value we don't have, so a 9-hole round carries none.
+      rating: range ? null : (selTee?.rating ?? null), slope: range ? null : (selTee?.slope ?? null), holesPlayed: playedCourse.length,
       catalogHoles, catalogTees,
       players: named.map((p, i) => ({ id: `p${i + 1}`, name: p.name.trim(), hcp: Math.max(0, Math.min(54, parseInt(p.hcp) || 0)), ...(outing ? { group: p.group } : {}) })),
     };
@@ -521,7 +551,11 @@ export default function Home() {
   function saveProfileFromPayload(payload: any) {
     try {
       const prof = loadProfile();
-      const incoming = (payload.players || []).map((p: any) => ({ name: String(p.name || "").trim(), hcp: p.hcp })).filter((p: any) => p.name);
+      // Remember a guest's OWN name for next time in a dedicated key (not in recent partners).
+      if (!getAccount()) { try { const self = String((payload.players || [])[0]?.name || "").trim(); if (self) localStorage.setItem("gs:selfName", self); } catch { /* */ } }
+      // Recent PARTNERS only — the roster's first entry is the golfer themselves, so skip it (you're not your
+      // own recent partner).
+      const incoming = (payload.players || []).slice(1).map((p: any) => ({ name: String(p.name || "").trim(), hcp: p.hcp })).filter((p: any) => p.name);
       const seen = new Set<string>(); const recentNext: { name: string; hcp: any }[] = [];
       for (const p of [...incoming, ...((prof.recent as any[]) || [])]) {
         const k = p.name.toLowerCase(); if (!p.name || seen.has(k)) continue; seen.add(k);
@@ -530,7 +564,9 @@ export default function Home() {
       const next: any = { recent: recentNext, formats: payload.formats, hcpMode: payload.handicapMode };
       if (payload.courseName) next.course = { name: payload.courseName, where: payload.courseWhere || "", lat: payload.lat ?? null, lng: payload.lng ?? null, holes: payload.course, tees: payload.tees || null, teeName: payload.defaultTee || "" };
       else if (prof.course) next.course = prof.course; // keep the last real course, don't overwrite with the demo
-      localStorage.setItem("gs:profile", JSON.stringify(next));
+      localStorage.setItem(profileKey(), JSON.stringify(next));
+      // B3 — a signed-in golfer's defaults (format, handicap mode, recent partners) follow them across devices.
+      if (getAccount()) pushPrefs({ formats: payload.formats, hcpMode: payload.handicapMode, recentPlayers: recentNext });
     } catch { /* */ }
   }
   async function submitPayload(payload: any) {
@@ -538,7 +574,13 @@ export default function Home() {
     try {
       const r = await fetch("/api/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const { code, adminToken } = await r.json();
+      // B3 — invite-at-setup: if the host chose to invite, the round opens its invite sheet (QR + code + link)
+      // first thing, so partners can join (via the tested QR/code journey) as part of starting the round.
+      if (inviteOnStartRef.current && !payload.outing) { try { sessionStorage.setItem("gs:inviteOnOpen", code); } catch { /* */ } }
+      inviteOnStartRef.current = false;
       saveProfileFromPayload(payload);
+      // B3 — a real course the golfer actually started gets bumped as most-recently-played (one-tap re-pick).
+      if (payload.courseName) recordCourse({ name: payload.courseName, where: payload.courseWhere, lat: payload.lat, lng: payload.lng }, { played: true });
       localStorage.removeItem(`gs:ended:${code}`);
       if (adminToken) localStorage.setItem(`gs:admin:${code}`, adminToken);
       if (payload.outing) {
@@ -596,47 +638,37 @@ export default function Home() {
     const c = joinCode.trim().toUpperCase();
     if (c.length < 3) { setErr("Enter the round code."); return; }
     localStorage.removeItem(`gs:ended:${c.split("-")[0]}`); // explicit re-entry clears the ended block
-    location.hash = `#/r/${c}`;
+    // D-entry — one front door. A bare outing code goes through the unified Join flow (which routes a
+    // managed outing to the account-aware identify step, or redirects a plain round to its scorecard). A
+    // group-specific link (CODE-1) is a direct scorecard link and opens straight away.
+    location.hash = c.includes("-") ? `#/r/${c}` : `#/join/${c}`;
   }
 
   return (
     <div className="gs">
-      <div className="frame home">
-        <button className="menubtn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
-        <header className="hero logo-hero">
-          <FullLogo />
+      <div className="frame home gs2home">
+        {/* GS2 top bar — forest-green brand band with safe-area handling; menu no longer floats over the tabs. */}
+        <header className="gs-topbar">
+          <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
+          <div className="gs-brand" aria-label="GS2 — Green Side Strokes">
+            <img className="gs2mark" src="/gs2-logo.png" width="2144" height="724" alt="GS2" decoding="async" />
+          </div>
+          <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
         </header>
 
         {menuOpen && (
-          <div className="drawer-wrap" onClick={() => setMenuOpen(false)}>
-            <div className="drawer" onClick={(e) => e.stopPropagation()}>
+          <NavDrawer open={menuOpen} onClose={() => setMenuOpen(false)} label="Menu">
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
-              <nav className="drawer-nav">
-                <button onClick={() => { setMenuOpen(false); location.hash = "#/profile"; }}><User size={18} /> {signedIn ? (getAccount()!.name || "Profile") : "Sign in / Profile"}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/stats"; }}><BarChart3 size={18} /> My stats{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/leagues"; }}><Trophy size={18} /> Leagues{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/cup"; }}><Flag size={18} /> Ryder Cup{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } loadMyRounds(); setRoundsOpen(true); }}><ListChecks size={18} /> My rounds{signedIn && myRounds.length ? <span className="dn-n">{myRounds.length}</span> : null}{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <div className="drawer-sep">Organizers &amp; courses</div>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/outing"; }}><Flag size={18} /> Outing dashboard{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } location.hash = "#/clubhouse"; }}><Building2 size={18} /> Clubhouse board{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-                <button className={signedIn ? "" : "locked"} onClick={() => { setMenuOpen(false); if (!signedIn) { location.hash = "#/profile"; return; } setAdminOpen(true); }}><Settings size={18} /> Admin{!signedIn && <Lock size={14} className="dn-lock" />}</button>
-              </nav>
-              <div className="drawer-ver">Greenside {VERSION}</div>
-            </div>
-          </div>
+              {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
+              <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
+              {/* [CLEAN8] version moved to Settings › About (shown once) */}
+          </NavDrawer>
         )}
 
-        {last.code && (
-          <div className="resume-wrap">
-            <button className="resume" onClick={() => { location.hash = `#/r/${last.code}`; }}>
-              <RotateCcw size={16} />
-              <span className="rs-txt">Resume your round<em>{last.name || last.code}</em></span>
-              <span className="rs-code">{last.code}</span>
-            </button>
-            <button className="resume-edit" onClick={() => { sessionStorage.setItem("gs:editOnOpen", last.code); location.hash = `#/r/${last.code}`; }}>Edit round settings</button>
-          </div>
-        )}
+        {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
+        <HomeResume items={resumeItems} editCode={last.code} />
+
+        <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 
         <div className="seg big">
           <button className={`seg-btn ${mode === "create" ? "on" : ""}`} onClick={() => { setMode("create"); setErr(""); }}>Start</button>
@@ -650,63 +682,35 @@ export default function Home() {
               <span>Course</span>
               {!loaded ? (
                 <>
-                  <div className="searchbox">
-                    <Search size={16} className="si" />
-                    <input value={query} onChange={(e) => setQuery(e.target.value)} onFocus={() => { setSearchOpen(true); if (nearState === "idle") findNearby(); }} placeholder="Search for a course…" />
-                  </div>
-                  {searching && <div className="srow muted">Searching…</div>}
-                  {results.map((c) => (
-                    <button className="srow" key={c.id} onClick={() => pickCourse(c)}>
-                      <MapPin size={14} />
-                      <span className="sr-name">{c.name}<em>{c.where}</em></span>
-                      {c.saved && <span className="badge"><Bookmark size={10} /> Saved</span>}
-                    </button>
-                  ))}
-                  {msg && (
-                    <div className="srow muted" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-                      <span>{msg}</span>
-                      {!scanning && !scanChoose && (
-                        <button onClick={() => setScanChoose(true)} style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#1f7a3d", color: "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700 }}>
-                          <Camera size={14} /> Scan the scorecard now
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {searchOpen && !query.trim() && !results.length && (
-                    <div className="nearby">
-                      {nearState === "locating" && <div className="srow muted"><span className="spin sm" /> Finding courses near you…</div>}
-                      {nearState === "ok" && nearby.length > 0 && (
-                        <>
-                          <div className="nearby-h">Near you</div>
-                          {nearby.map((c) => (
-                            <button className="srow" key={c.id} onClick={() => pickCourse(c)}>
-                              <MapPin size={14} />
-                              <span className="sr-name">{c.name}<em>{c.where}{(c as any).distance ? ` · ${miTxt((c as any).distance)} mi` : ""}</em></span>
-                            </button>
-                          ))}
-                        </>
-                      )}
-                      {nearState === "ok" && nearby.length === 0 && (
-                        <div className="srow muted">No saved courses near you yet — search by name above, or scan a card to add one.</div>
-                      )}
-                      {nearState === "off" && <button className="srow muted nearby-on" onClick={findNearby}><MapPin size={14} /> Turn on location to see courses near you</button>}
-                    </div>
-                  )}
-                  <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
-                  {!scanChoose ? (
-                    <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
-                      <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan a scorecard"}
-                    </button>
-                  ) : (
-                    <div className="scanchoose">
-                      <div className="scanchoose-h">How many holes on the card?</div>
-                      <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
-                      <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
-                      <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
-                      <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
-                    </div>
-                  )}
-                  <p className="hint left">No course? Snap the scorecard and we'll read it — and save it for everyone. Or leave blank for the demo Par 72.</p>
+                  <CoursePicker
+                    variant="inline"
+                    onLoaded={applyCatalogCourse}
+                    onLoadError={(hit) => keepCourseIdentity(hit)}
+                    getPosition={getPos}
+                    signedIn={signedIn}
+                    msgAction={!scanning && !scanChoose ? (
+                      <button className="cpi-scannow" onClick={() => setScanChoose(true)}>
+                        <Camera size={14} /> Scan the course scorecard
+                      </button>
+                    ) : null}
+                  >
+                    <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
+                    {!scanChoose ? (
+                      <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
+                        <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan course scorecard"}
+                      </button>
+                    ) : (
+                      <div className="scanchoose">
+                        <div className="scanchoose-h">How many holes on the card?</div>
+                        <button className="scanopt" onClick={() => chooseScan("9")}><b>9-hole course</b><small>holes 1–9 only</small></button>
+                        <button className="scanopt" onClick={() => chooseScan("18")}><b>18-hole course</b><small>standard front & back nine</small></button>
+                        <button className="scanopt" onClick={() => chooseScan("27")}><b>27-hole course</b><small>three nines on one card</small></button>
+                        <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
+                      </div>
+                    )}
+                    {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
+                    <p className="hint left">{signedIn ? "Course not listed? Scan its scorecard and we'll add it for everyone." : "Course not listed? Scan its scorecard and we'll add it for everyone, or leave it blank for a standard par 72."}</p>
+                  </CoursePicker>
                 </>
               ) : (
                 <>
@@ -714,6 +718,15 @@ export default function Home() {
                     <div className="cc-info">
                       <input className="cc-nameinput" value={courseName} onChange={(e) => setCourseName(e.target.value)} placeholder="Course name" />
                       <div className="cc-meta">{course.length} holes · Par {parTotal}{teeName ? ` · ${teeName}` : ""}{selTee?.total ? ` · ${selTee.total.toLocaleString()} yds` : ""}</div>
+                      {(selTee?.rating != null || selTee?.slope != null) && (
+                        // B3 — surface the published COURSE RATING / SLOPE for the selected tee. These are the
+                        // full-18 figures; for a front/back-9 round we say so rather than halving them (a 9-hole
+                        // course rating is a separate published value we don't fabricate).
+                        <div className="cc-meta cc-rs">
+                          {selTee?.rating != null ? `CR ${selTee.rating}` : ""}{selTee?.rating != null && selTee?.slope != null ? " · " : ""}{selTee?.slope != null ? `Slope ${selTee.slope}` : ""}
+                          {playNine !== "18" && course.length === 18 ? <em> · 18-hole rating (playing 9)</em> : null}
+                        </div>
+                      )}
                       {!scanned && courseSrc?.source === "golfcore" && (
                         <div className="cc-meta" style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
                           Scorecard from {courseSrc.url ? <a href={courseSrc.url} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>GolfCore</a> : "GolfCore"}
@@ -728,28 +741,37 @@ export default function Home() {
                       <input className="cc-where-in" value={courseWhere} onChange={(e) => setCourseWhere(e.target.value)} placeholder="City, State (e.g. Pewaukee, WI)" />
                     </div>
                   )}
-                  {ninesRaw && ninesRaw.length >= 2 && (
-                    <div className="ninepick">
-                      <div className="ninepick-h">Which nines are you playing? <span>tap in the order you'll play</span></div>
-                      <div className="ninechips">
-                        {ninesRaw.map((nine, i) => {
-                          const pos = ninePick.indexOf(i);
-                          return (
-                            <button key={i} className={`ninechip ${pos >= 0 ? "on" : ""}`} onClick={() => toggleNine(i)}>
-                              {pos >= 0 && <span className="ninechip-n">{pos + 1}</span>}{nine.name}
-                            </button>
-                          );
-                        })}
+                  {ninesRaw && ninesRaw.length >= 2 && <NineChips nines={ninesRaw} pick={ninePick} onToggle={toggleNine} />}
+                  {scanned && <p className="hint left warn">Scanned — tap a tee name to use it, and double-check the numbers (especially the S.I. row).</p>}
+                  {siEstimated && !scanned && <p className="hint left warn">Stroke index was estimated — fine-tune below if needed.</p>}
+                  {course.length === 18 && !(ninesRaw && ninesRaw.length) && (
+                    <div className="holesel">
+                      <span className="holesel-l">Holes</span>
+                      <div className="seg holeseg">
+                        <button className={`seg-btn ${playNine === "18" ? "on" : ""}`} onClick={() => setPlayNine("18")}>Full 18</button>
+                        <button className={`seg-btn ${playNine === "front" ? "on" : ""}`} onClick={() => setPlayNine("front")}>Front 9</button>
+                        <button className={`seg-btn ${playNine === "back" ? "on" : ""}`} onClick={() => setPlayNine("back")}>Back 9</button>
                       </div>
                     </div>
                   )}
-                  {scanned && <p className="hint left warn">Scanned — tap a tee name to use it, and double-check the numbers (especially the S.I. row).</p>}
-                  {siEstimated && !scanned && <p className="hint left warn">Stroke index was estimated — fine-tune below if needed.</p>}
                   <button className="addp" onClick={() => setEditing(!editing)}>
                     <ChevronDown size={15} style={{ transform: editing ? "rotate(180deg)" : "none", transition: ".2s" }} /> {editing ? "Hide scorecard" : "Select Tee / Edit Scorecard"}
                   </button>
                   {editing && (
                     <div className="cardgrid">
+                      {(() => {
+                        const pr = courseIntegrityReport(course);
+                        if (!pr.issues.length && !pr.totalNote) return null;
+                        return (
+                          <div className="si-check bad">
+                            <div className="si-check-h"><AlertTriangle size={14} /> Par looks off — please verify</div>
+                            {pr.issues.map((h, i) => (
+                              <div key={i} className="si-check-line">Hole {h.num}: {h.reason} — fix it below if the card differs.</div>
+                            ))}
+                            {pr.totalNote && <div className="si-check-line">{pr.totalNote}</div>}
+                          </div>
+                        );
+                      })()}
                       {(() => {
                         const issues = siReport(course);
                         if (!issues.length) return <div className="si-check ok"><Check size={14} /> Stroke index complete — every rank is there once.</div>;
@@ -823,33 +845,35 @@ export default function Home() {
 
             {!outing && (
             <div className="field">
-              <span>Players</span>
-              <div className="players">
-                {players.map((p, i) => (
-                  <div className="prow" key={i}>
-                    {outing && <button className="grppill" onClick={() => cycleGroup(i)} aria-label="group">{p.group}</button>}
-                    <input className="pname" value={p.name} onChange={(e) => setP(i, "name", e.target.value)} placeholder={i === 0 ? "You" : `Player ${i + 1}`} />
-                    <div className="hcpbox">
-                      <input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, ""))} />
-                      <em>hcp</em>
-                    </div>
-                    {players.length > 1 && <button className="rm" onClick={() => rmP(i)} aria-label="remove"><X size={15} /></button>}
-                  </div>
-                ))}
-              </div>
-              {(() => {
-                const chips = recent.filter((r) => !players.some((p) => p.name.trim().toLowerCase() === r.name.toLowerCase()));
-                return chips.length > 0 && players.length < cap ? (
-                  <div className="recentchips">
-                    <span className="rc-lbl">Recent</span>
-                    {chips.slice(0, 8).map((r) => (
-                      <button key={r.name} className="rc-chip" onClick={() => addNamed(r.name, r.hcp)}><Plus size={12} strokeWidth={2.6} />{r.name}</button>
-                    ))}
-                  </div>
-                ) : null;
-              })()}
-              {players.length < cap && <button className="addp" onClick={addP}><Plus size={15} strokeWidth={2.4} /> Add player</button>}
+              <span>Playing partners</span>
+              {/* The signed-in golfer is in the round IMPLICITLY — no self card, chip, row, label or name
+                  confirmation on this screen (their handicap adjusts under Advanced). A guest has no account
+                  identity, so they still type their own name here. */}
+              {!signedIn && (
+                <div className="self-chip guest">
+                  <span className="ag-av">{(selfNameGuest.trim() || "Y").slice(0, 1).toUpperCase()}</span>
+                  <input className="sc-inp" value={selfNameGuest} onChange={(e) => setSelfNameGuest(e.target.value.slice(0, 40))} placeholder="Your name" aria-label="your name" />
+                </div>
+              )}
+              {players.map((p, i) => (
+                <div className="selp" key={i}>
+                  <span className="ag-av sm">{(p.name || "?").slice(0, 1).toUpperCase()}</span>
+                  <span className="selp-nm">{p.name}</span>
+                  <div className="hcpbox"><input className="phcp" inputMode="numeric" value={p.hcp} onChange={(e) => setP(i, "hcp", e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label={`${p.name} handicap`} /><em>hcp</em></div>
+                  <button className="rm" onClick={() => rmP(i)} aria-label={`remove ${p.name}`}><X size={15} /></button>
+                </div>
+              ))}
+              {maxAdd > 0 && (
+                <button className="addgolfers" onClick={() => setPickerOpen(true)}><Search size={16} strokeWidth={2.2} /> Add golfers</button>
+              )}
+              <button className="invitebtn" onClick={() => { inviteOnStartRef.current = true; onCreatePress(); }}>
+                <QrCode size={15} /> Start &amp; invite others by QR / code
+              </button>
             </div>
+            )}
+            {!outing && (
+              <AddGolfers open={pickerOpen} onClose={() => setPickerOpen(false)} onConfirm={onPickGolfers}
+                friends={friends} recent={recent} existingKeys={existingKeys} maxAdd={maxAdd} signedIn={signedIn} />
             )}
 
             <div className="field">
@@ -868,10 +892,18 @@ export default function Home() {
                       <span>Advanced</span><span className="dl-r">{n ? `${n} on` : ""}<ChevronDown size={16} /></span>
                     </button>
                     {advOpen && (
-                      <div className="chips discl-body">
-                        {adv.map((f) => (
-                          <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
-                        ))}
+                      <div className="discl-body">
+                        {/* §1 — the golfer's own round handicap lives here, out of the main setup. Optional:
+                            left blank, the golfer plays scratch (no fabricated number). */}
+                        <div className="adv-self-hcp">
+                          <label>Your handicap <em className="opt">optional</em></label>
+                          <div className="hcpbox"><input className="phcp" inputMode="numeric" value={selfHcp} onChange={(e) => setSelfHcp(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} placeholder="—" aria-label="your handicap" /><em>hcp</em></div>
+                        </div>
+                        <div className="chips">
+                          {adv.map((f) => (
+                            <button key={f.id} className={`chip ${formats[f.id] ? "on" : ""}`} onClick={() => setFormats({ ...formats, [f.id]: !formats[f.id] })}>{f.label}</button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </>
@@ -985,8 +1017,8 @@ export default function Home() {
         {confirmNew && (
           <div className="modal"><div className="sheet">
             <h3>Start a new round?</h3>
-            <p>You've still got <strong>{last.name || last.code}</strong> ({last.code}) going. Delete it and start fresh, or keep it?</p>
-            <button className="primary" onClick={deleteOldAndCreate}>Delete old round &amp; start new</button>
+            <p>You've still got <strong>{(last.name || last.code).split(" · ")[0]}</strong> going. End it and start a new round, or go back to it? {/* ROUND8 */}</p>
+            <button className="primary" onClick={deleteOldAndCreate}>End it &amp; start new</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); location.hash = `#/r/${last.code}`; }}>Go back to that round</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); }}>Cancel</button>
           </div></div>
@@ -1030,93 +1062,17 @@ export default function Home() {
                 </>
               ) : (() => {
                 const snap = viewRound;
-                const res = roundResult(snap);
-                const useHcp = snap.handicapMode !== "gross";
-                const course = snap.course || [];
-                const labeled = course.some((h: any) => h.nine);
-                let chunks: { label: string; holes: any[] }[] = [];
-                if (labeled) {
-                  let s = 0; for (let i = 1; i <= course.length; i++) { if (i === course.length || course[i].nine !== course[s].nine) { chunks.push({ label: course[s].nine || "", holes: course.slice(s, i) }); s = i; } }
-                } else { for (let i = 0; i < course.length; i += 9) chunks.push({ label: course.length <= 9 ? "Out" : ["Out", "In", "Third"][i / 9] || "", holes: course.slice(i, i + 9) }); }
-                const sumSc = (pid: string, hs: any[]) => hs.reduce((t, h) => t + ((snap.scores[pid] || {})[h.num] || 0), 0);
-                const rstats = snap.stats || {};
-                const anyStats = snap.players.some((p: any) => Object.keys(rstats[p.id] || {}).length);
-                const pStat = (pid: string) => {
-                  const st = rstats[pid] || {}; let fwHit = 0, fwAtt = 0, girC = 0, girElig = 0, pt = 0, ph = 0;
-                  for (const h of course) { const cl = st[h.num] || {}; const sc = (snap.scores[pid] || {})[h.num];
-                    if (h.par >= 4 && (cl.fir === true || cl.fir === false)) { fwAtt++; if (cl.fir === true) fwHit++; }
-                    if (sc != null && cl.putts != null) { girElig++; if (sc - cl.putts <= h.par - 2) girC++; }
-                    if (cl.putts != null) { pt += cl.putts; ph++; } }
-                  return { fwHit, fwAtt, girC, girElig, pt, ph };
-                };
                 return (
                   <>
                     <div className="rounds-head">
-                      <button className="backbtn" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
+                      <button className="backbtn" aria-label="Back" onClick={() => setViewRound(null)}><ChevronLeft size={18} /></button>
                       <h3 className="rd-title">{snap.name || snap.code}</h3>
                       <button className="xbtn" onClick={() => { setRoundsOpen(false); setViewRound(null); }}>✕</button>
                     </div>
                     <p className="hint left">{snap.courseName || "Course"} · {new Date(snap.savedAt).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" })}</p>
 
-                    {res && (
-                      <div className="rd-board">
-                        {res.st.map((s: any, i: number) => (
-                          <div className={`rd-brow ${snap.me && s.id === snap.me ? "me" : ""}`} key={s.id}>
-                            <span className="rd-rank">{i + 1}</span>
-                            <span className="rd-name">{s.name}</span>
-                            <span className="rd-score">{s.gross || "–"}{useHcp ? <em> ({fmtToPar(s.toParNet)})</em> : <em> ({fmtToPar(s.toParGross)})</em>}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="rd-cards">
-                      {chunks.map((c, ci) => (
-                        <div className="rd-chunk" key={ci}>
-                          {c.label && <div className="rd-ninelabel">{c.label}</div>}
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead>
-                                <tr><th>Hole</th>{c.holes.map((h) => <th key={h.num}>{h.num}</th>)}<th className="tot">Tot</th></tr>
-                                <tr className="rd-par"><th>Par</th>{c.holes.map((h) => <th key={h.num}>{h.par}</th>)}<th className="tot">{c.holes.reduce((t, h) => t + h.par, 0)}</th></tr>
-                              </thead>
-                              <tbody>
-                                {snap.players.map((p: any) => (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    {c.holes.map((h) => <td key={h.num}>{(snap.scores[p.id] || {})[h.num] || "·"}</td>)}
-                                    <td className="tot">{sumSc(p.id, c.holes) || "–"}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {anyStats && (
-                      <div className="rd-cards">
-                        <div className="rd-chunk">
-                          <div className="rd-ninelabel">Stats</div>
-                          <div className="rd-scroll">
-                            <table className="rd-grid">
-                              <thead><tr><th>Player</th><th>Fairways</th><th>GIR</th><th className="tot">Putts</th></tr></thead>
-                              <tbody>
-                                {snap.players.map((p: any) => { const s = pStat(p.id); return (
-                                  <tr key={p.id} className={snap.me && p.id === snap.me ? "me" : ""}>
-                                    <th>{p.name.split(" ")[0]}</th>
-                                    <td>{s.fwAtt ? `${s.fwHit}/${s.fwAtt}` : "–"}</td>
-                                    <td>{s.girElig ? `${s.girC}/${s.girElig}` : "–"}</td>
-                                    <td className="tot">{s.ph ? s.pt : "–"}</td>
-                                  </tr>
-                                ); })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    {/* One authoritative read-only history card (shared with History) — no duplicate grid here. */}
+                    <RoundSnapshot snap={snap} />
 
                     <button className="ghostbtn" onClick={() => { localStorage.removeItem(`gs:ended:${snap.code}`); location.hash = `#/r/${snap.code}`; }}>Open round</button>
                   </>
@@ -1218,10 +1174,12 @@ export default function Home() {
                         <>
                           <input type="checkbox" className="covpick" checked={covSel.includes(c.id)} onChange={() => toggleCovSel(c.id)} aria-label="select for coverage" />
                           <div className="adminrow-info"><b>{c.name}</b>{c.where ? <span> · {c.where}</span> : null}<span className="dim"> · {c.plays}×</span></div>
+                          <button className="editbtn" onClick={() => setQaId(qaId === c.id ? "" : c.id)} aria-expanded={qaId === c.id}>QA</button>
                           <button className="editbtn" onClick={() => startEdit(c)}>Edit</button>
                           <button className="delbtn" onClick={() => deleteAdminCourse(c.id)}>Delete</button>
                         </>
                       )}
+                      {qaId === c.id && <CourseQAPanel id={c.id} adminKey={adminKey} />}
                     </div>
                   ))}
                 </div>
