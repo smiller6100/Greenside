@@ -92,6 +92,10 @@ const newToken = () => { const b = new Uint8Array(32); crypto.getRandomValues(b)
 // Tournaments this device has opened (for the hub's "My tournaments").
 export type KnownTour = { code: string; name: string; startsAt: number | null; status?: TourStatus };
 export function knownTournaments(): KnownTour[] { try { return JSON.parse(localStorage.getItem("gs:tournaments") || "[]"); } catch { return []; } }
+// CTX9 — a club tournament viewed by staff who are not entered in it is Course Management work, not "My tournaments".
+// (A golfer-organized private event, an entry, or a plain code/link view by a golfer stays personal.)
+export const staffOnlyView = (v: { owner?: { kind: string } | null; role?: string | null; me?: unknown }) => v.owner?.kind !== "golfer" && !!v.role && !v.me;
+export function forgetTournament(code: string) { try { localStorage.setItem("gs:tournaments", JSON.stringify(knownTournaments().filter((x) => x.code !== code))); } catch { /* */ } }
 export function rememberTournament(t: KnownTour) {
   try { const list = knownTournaments().filter((x) => x.code !== t.code); list.unshift(t); localStorage.setItem("gs:tournaments", JSON.stringify(list.slice(0, 30))); } catch { /* */ }
 }

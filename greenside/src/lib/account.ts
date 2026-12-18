@@ -5,6 +5,7 @@
 import { mergeRecords, revisionOf, authorityTier, recordId, isolateForAccount, guestRoundsOnly, unassociatedGuestCasual, isFinalized } from "./history";
 import { applyRemoteCourses, setCoursePusher } from "./courses";
 import { applyRemoteBag, setBagPusher, notifyBagChange } from "./bag";
+import { clearStaffGrants } from "./compContext"; // CTX9
 
 // B3/B5 — cross-device golfer preferences (favorite/recent courses, default formats, handicap mode, recent
 // partners, My Bag). Reuses the account auth + UserProfile store; a convenience blob the golfer owns.
@@ -99,6 +100,7 @@ export function clearAccount() {
     saveLocalRounds(guestRoundsOnly(all));                    // visible list = untagged guest play only
   } catch { /* */ }
   try { localStorage.removeItem("gs:hcpSeed"); } catch { /* */ } // the seed is account data — don't leak it
+  if (a) clearStaffGrants(a.id); // CTX9: club staff grants never outlive the session (Course Management re-issues them)
   try { localStorage.removeItem("gs:account"); } catch { /* */ }
   bumpSessionGen();
   notifyBagChange(); // sign-out changes the effective bag (account bag -> guest) — refresh mounted hole views

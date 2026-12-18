@@ -104,6 +104,14 @@ dc.close(); lc.close();
   ok(pub.stats?.p1?.[2]?.fwMiss === "L" && pub.stats?.p1?.[5]?.fwMiss === "R", "C: ROUND_PUBLIC keeps fwMiss (a stripped field would read as 'direction not tracked')");
   const ops = S.shapeOps([[["stats", "p1", "2", "fwMiss"], "L"]], S.ROUND_PUBLIC);
   ok(Array.isArray(ops) && ops.length === 1 && ops[0][1] === "L", "C: a public delta op setting fwMiss is allowed through"); }
+// CUP9 added a Ryder Cup public allowlist (CUP_PUBLIC): the non-staff Cup view must keep the fairway direction too.
+{ const cup = { code: "CUPX", name: "Cup", statsOn: true, matches: [{ id: "m1", sessionId: "s1", format: "singles", sideA: ["a"], sideB: ["b"],
+    stats: { a: { 2: { putts: 2, fir: false, fwMiss: "L" }, 5: { fir: false, fwMiss: "R" }, 6: { fir: true } } },
+    statBy: { a: { 2: { putts: "acct-x", fir: "acct-x" } } } }] };
+  const pub = S.shape(cup, S.CUP_PUBLIC); const st = pub.matches?.[0]?.stats?.a || {};
+  ok(st[2]?.fwMiss === "L" && st[5]?.fwMiss === "R" && st[6]?.fir === true && st[2]?.putts === 2, `C: CUP_PUBLIC keeps fwMiss on Cup match stats (${JSON.stringify(st)})`);
+  const cops = S.shapeOps([[["matches", 0, "stats", "a", "5", "fwMiss"], "R"]], S.CUP_PUBLIC);
+  ok(Array.isArray(cops) && cops.length === 1 && cops[0][1] === "R", "C: a Cup public delta op setting fwMiss is allowed through"); }
 
 // ---- D. account sync ----
 const acct = await post("/api/account/signup", { username: "stats9sam", password: "secret123", name: "Sam" });

@@ -2,7 +2,7 @@
 import {
   cleanSeason, cleanHcp, cleanCourse, normName, DATE_RE, resultFromRound, assignFlights,
   eventLeaderboard, eventMatches, seasonStandings, takeLock, lockedMember, rescoreResult, seedFlights, reflightAll, weekBasis, seasonIndexes, flightBasisOf,
-  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, validTz, proofEstablishes, storedCardEligible, isCorrection,
+  lifecycleCheck, revCheck, checkEligibility, associate, rulesOf, eventRulesOf, seasonForEvent, validTz, proofEstablishes, storedCardEligible, isCorrection,
   type Season, type Member, type LeagueEvent, type EventSub, type EventResult, type PendingResult, type EventOp, type EligOverride, type AuditEntry,
 } from "../src/lib/leagueCore.ts";
 import { cleanPairings, autoPairs, type Pairing } from "../src/lib/leagueMatch.ts";
@@ -11,6 +11,8 @@ import { accountsGovern, isCommissioner as isCommishAcct, seedLead } from "./com
 import { leagueCommishAction, leagueCommishRecover, leagueCommishView } from "./leagueCommish"; // [COMMISH]
 import { normOwner, ownerOf, publicOwner, organizerAuthorized } from "./facilityAuth.ts"; // COURSE-COMP ([COMMISH] organizerAuthorized)
 import { useGrant, verifyStaff, issueGrant, dropGrants, staffAudit, staffMsg, staffStatus, type StaffActor } from "./facsec8"; // FACSEC8
+import { leagueSchedOp, carrySeasonFields, freezePlayedRules, lockRules, applyEventSched, withholdView, creditedElsewhere, leagueToday } from "./leagueSched"; // LGSCHED9
+import { eventsOnDate } from "../src/lib/leagueSchedule.ts"; // LGSCHED9
 import { cardReadiness, overrideFor, overridesAllowed, notReadyMessage, roundReadiness, type ReadinessOverride, type GolferNotReady } from "../src/lib/leagueReadiness.ts";
 
 // One Durable Object per league (keyed by a league code). Seasons -> weekly events -> results, roster with
@@ -80,9 +82,15 @@ export class League implements DurableObject {
     // "fsg_…", issued by the console) or the Worker-verified account (x-league-acct), each re-verified against the
     // Organization DO on THIS request (fail closed). The league's shared secret grants nothing on a club league.
     let staff: StaffActor | undefined, staffErr: string | undefined;
-    if (facility) {
+    // CTX9 — explicit context. A golfer-context request (x-gs-ctx: golfer, sent by the CTX9 SPA from My Leagues) never
+    // takes the club staff lane: a staff member who also plays sees the golfer view there and manages the league only
+    // from Course Management. Absent header (older SPA) = unchanged behaviour.
+    const golferCtx = request.headers.get("x-gs-ctx") === "golfer";
+    if (facility && !golferCtx) {
       const owner = ownerOf("league", meta), envL = meta.env === "test" ? "test" : "prod";
-      let v = await useGrant(this.ctx.storage, this.env, owner, envL, a);
+      // CTX9 — the grant must be presented by its OWN account (the Worker-verified x-league-acct; "" = signed out).
+      // Evaluating the stored grant first let a different signed-in account (or a signed-out device) act as its owner.
+      let v = await useGrant(this.ctx.storage, this.env, owner, envL, a, { acct: vAcct });
       if (!v && vAcct) v = await verifyStaff(this.env, owner, envL, vAcct, null);
       if (v && v.ok) staff = v.actor;
       else if (v && !v.ok && (a || v.reason === "auth-unavailable")) staffErr = v.reason;
@@ -167,21 +175,22 @@ export class League implements DurableObject {
 
   async fullState(meta: any, admin: boolean, member: any | null, acct = "") {
     const members = await this.members();
-    const events = (await this.events()).sort((a, b) => a.date.localeCompare(b.date));
-    const all = this.computeMembers(members, events);
-    const seasons = await this.readySeasons(all.filter((m) => !m.removedAt), events);
+    const events0 = (await this.events()).sort((a, b) => a.date.localeCompare(b.date));
+    const all = this.computeMembers(members, events0);
+    const seasons = await this.readySeasons(all.filter((m) => !m.removedAt), events0);
+    const events = admin ? events0 : withholdView(events0, seasons, leagueToday(meta.tz), member?.id || null); // LGSCHED9
     const computed: Record<string, any> = {};
     for (const s of seasons) {
       const flights = assignFlights(all, s, seasonIndexes(s, events, all));
       const evs = events.filter((e) => e.seasonId === s.id);
       const boards: Record<string, any> = {}; const matches: Record<string, any> = {};
-      evs.forEach((e) => { boards[e.id] = eventLeaderboard(e, s, all, flights); if (s.format === "match" || e.final?.rules?.format === "match") matches[e.id] = eventMatches(e, s); });
+      evs.forEach((e) => { boards[e.id] = eventLeaderboard(e, s, all, flights); if (seasonForEvent(e, s).format === "match") matches[e.id] = eventMatches(e, s); }); // LGSCHED9: per-event game
       computed[s.id] = { flights, standings: seasonStandings(s, evs, all, flights), boards, matches };
     }
     const outEvents = admin ? events : events.map(({ audit: _a, ...e }) => e);
     return {
       ok: true, role: admin ? "admin" : "member", me: member?.id || null, meAccount: !!member?.accountId,
-      league: { name: meta.name, code: meta.code, env: meta.env || "prod", tz: meta.tz || null },
+      league: { name: meta.name, code: meta.code, env: meta.env || "prod", tz: meta.tz || null, today: leagueToday(meta.tz) }, // LGSCHED9 today
       members: all.map((m: any) => ({ ...m, ...(admin ? this.publicMember(members.find((x) => x.id === m.id) || m, true) : {}) })),
       seasons, events: outEvents, computed,
       // Integrity 3: the league-level history (identity events, deleted weeks/seasons with what they held) — admin only.
@@ -246,7 +255,7 @@ export class League implements DurableObject {
       if (ownerOf("league", meta).kind !== "facility") return J({ ok: false, error: "private-event" }, 403);
       if (!b.acct) return J({ ok: false, error: "bad" }, 400);
       await this.retireLegacy(meta);
-      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0);
+      const token = await issueGrant(this.ctx.storage, String(b.acct), String(b.role || ""), Number(b.gen) || 0, Date.now(), !!b.bind); // CTX9 bind
       const v = await verifyStaff(this.env, ownerOf("league", meta), meta.env === "test" ? "test" : "prod", String(b.acct), null);
       if (v.ok) await staffAudit(this.ctx.storage, { op: String(b.op || "console.open"), ref: v.actor.ref, role: v.actor.role });
       return J({ ok: true, token, audit: ((await this.ctx.storage.get<any[]>("staffAudit")) || []).slice(-40) });
@@ -326,7 +335,7 @@ export class League implements DurableObject {
 
     const { admin, member, strict, staffErr, staff } = await this.role(request, meta);
     // FACSEC8 — a refused staff credential gets a clear answer (never silent success, never a member fallback).
-    if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr, message: staffMsg(staffErr) }, staffStatus(staffErr));
+    if (staffErr && !admin && !member && /\/(state|admin|readiness|submit-round|submit)$/.test(path)) return J({ ok: false, error: staffErr === "staff-account" ? "staff-reauth" : staffErr, ...(staffErr === "staff-account" ? { why: "staff-account" } : {}), message: staffMsg(staffErr) }, staffStatus(staffErr)); // CTX9: wire code stays one an older SPA knows
     const ADM = staff ? `staff:${staff.ref}` : "admin"; // FACSEC8 actor-specific audit (which staff account did it)
     if (staff && request.method === "POST" && path.endsWith("/admin")) { const pb = await request.clone().json<any>().catch(() => ({})); await staffAudit(this.ctx.storage, { op: "league." + String(pb.op || "admin").slice(0, 40), ref: staff.ref, role: staff.role }); }
 
@@ -362,6 +371,7 @@ export class League implements DurableObject {
       const rc = revCheck(ev, b.ifRev, strict); if (rc) return J({ ok: false, ...rc }, 409);
       const p = ev.pending?.[member.id]; if (!p) return J({ ok: false, error: "nothing_pending", message: "There's no card waiting for you this week." }, 404);
       if (p.isSub) return J({ ok: false, error: "admin_only", message: "A substitute's card is confirmed by the league admin." }, 403);
+      if (accept && p.reason === "offdate") return J({ ok: false, error: "admin_only", message: "This card was played off the scheduled date. The commissioner approves it." }, 403); // LGSCHED9
       let method: "player-key" | "round-host" | "account" = "player-key";
       if (accept) {
         // C: "It's mine" counts only with a Worker-verified round credential for THIS card's round player (the
@@ -415,6 +425,7 @@ export class League implements DurableObject {
         const id = b.season?.id && seasons.some((s) => s.id === b.season.id) ? b.season.id : rid("s_");
         const s = cleanSeason(b.season, id); if ("error" in s) return err(s.error);
         const i = seasons.findIndex((x) => x.id === id); const prev = i >= 0 ? seasons[i] : null;
+        carrySeasonFields(s, prev, b.season); await freezePlayedRules(this, prev, ADM); // LGSCHED9
         // Fixed flights by handicap: the season keeps the flights it has unless the flight set-up changes. A change
         // re-flights everyone from current indexes once a week is locked (before that, flights follow each index).
         // Finalized weeks are unaffected either way: they are scored by their frozen rules + lock.
@@ -465,6 +476,7 @@ export class League implements DurableObject {
           }
         }
         const ev: LeagueEvent = { ...(prev || {}), id: prev?.id || rid("e_"), seasonId: season.id, date, name: String(e.name || "").slice(0, 60) || undefined, holes, course, subs: prev?.subs || [], results: prev?.results || {}, lock: prev?.lock || null, finalizedAt: prev?.finalizedAt || null } as LeagueEvent;
+        { const se = applyEventSched(ev, e, prev || null, season, !!prev && (Object.keys(prev.results || {}).length + Object.keys(prev.pending || {}).length) > 0); if (se) return J({ ok: false, error: se, code: "window" }, se.includes("already has cards") ? 409 : 400); } // LGSCHED9
         this.touch(ev, { by: ADM, op: prev ? "event.save" : "event.create" });
         await this.ctx.storage.put("ev:" + ev.id, ev);
       } else if (op === "event.delete") {
@@ -537,7 +549,7 @@ export class League implements DurableObject {
           if (n) return J({ ok: false, error: `Confirm or reject the ${n} card${n === 1 ? "" : "s"} awaiting confirmation before finalizing.`, code: "pending" }, 409);
           if (!ev.lock) ev.lock = takeLock(pub, season, "admin", Date.now(), events, ev);
           ev.finalizedAt = Date.now();
-          ev.final = { at: ev.finalizedAt, by: ADM, rules: rulesOf(season) };
+          ev.final = { at: ev.finalizedAt, by: ADM, rules: eventRulesOf(ev, season) }; // LGSCHED9: the event's own (locked) rules
           this.touch(ev, { by: ADM, op });
         } else {
           const reason = String(b.reason || "").trim().slice(0, 200);
@@ -608,6 +620,11 @@ export class League implements DurableObject {
           this.touch(ev, { by: ADM, op: "pairings.set", detail: `${pairs.length} matches` });
         }
         await this.ctx.storage.put("ev:" + ev.id, ev);
+      } else if (op.startsWith("schedule.") || op === "event.cancel" || op === "event.rules" || op === "play.exception") { // LGSCHED9
+        const r = await leagueSchedOp(this, op, b, { meta, members, why, strict, ADM });
+        if (r instanceof Response) return r; if (!r) return err("Unknown action");
+        if (op === "schedule.preview") return r as any;
+        extra = r.extra;
       } else if (op === "league.rename") {
         const name = String(b.name || "").trim().slice(0, 60); if (!name) return err("League name is required");
         meta.name = name; await this.ctx.storage.put("meta", meta);
@@ -647,7 +664,7 @@ export class League implements DurableObject {
       if (b.eventId) ev = events.find((e) => e.id === b.eventId);
       else {
         const day = String(b.localDate || "");
-        const same = events.filter((e) => e.date === day);
+        const same = eventsOnDate(events, day); // LGSCHED9: an event whose on-time window holds that date (makeup/advance: named explicitly)
         if (same.length > 1) return fail(409, { error: "choose_event", message: "More than one league week is on this date. Submit it from the league's event page.", events: same.map((e) => ({ id: e.id, name: e.name || null, date: e.date })) });
         ev = same[0];
       }
@@ -661,7 +678,7 @@ export class League implements DurableObject {
       // E: eligibility (only the admin may knowingly override the date or tee check; recorded in the audit).
       const overrides: EligOverride[] = admin && Array.isArray(b.override) ? b.override.filter((x: any) => x === "date" || x === "tee") : [];
       const why = String(b.reason || "").trim().slice(0, 200);
-      const el = checkEligibility(st, ev, meta, overrides);
+      const el = checkEligibility(st, ev, meta, overrides, { policy: season.play || null, season, exception: member ? ev.exceptions?.[member.id] || null : null }); // LGSCHED9
       if (!el.ok) return fail(409, { error: el.error, message: el.message });
       // Integrity 3: knowingly filing an ineligible card (date/tee override) or replacing a recorded card is an admin
       // recovery action: it needs a reason, kept in the week's history.
@@ -725,18 +742,25 @@ export class League implements DurableObject {
       const cur = weekBasis(season, events, activePub, ev);
       const hadLock = !!ev.lock;
       if (!ev.lock) ev.lock = takeLock(activePub, season, "auto", Date.now(), events, ev);
+      const rulesLocked = lockRules(ev, season, actor); // LGSCHED9: the event's rules lock with its first card (advance play included)
+      const doubled: string[] = []; // LGSCHED9: round players already counting for another event
       ev.pending = ev.pending || {};
       const recorded: string[] = [], updated: string[] = [], unchanged: string[] = [], pending: string[] = [], kept: string[] = [], incomplete: string[] = [];
       const replace = admin ? (b.replace === true ? true : Array.isArray(b.replace) ? new Set(b.replace.map(String)) : null) : null;
       const now = Date.now(); const auditLater: Omit<AuditEntry, "rev">[] = [];
       for (const a of as.assocs) {
         if (notReadyIds.has(a.playerId)) continue; // WS-LG: reported in notReady, nothing filed for this golfer
+        { const other = creditedElsewhere(events, ev.id, roundCode, a.playerId); if (other) { doubled.push(`${a.playedBy} (${other.name || other.date})`); continue; } } // LGSCHED9: never double credit
         const m = activePub.find((x) => x.id === a.memberId)!;
         const sub = a.isSub ? ev.subs.find((s) => s.memberId === a.memberId) : null;
         if (!ev.lock.members[m.id]) ev.lock.members[m.id] = lockedMember(m, cur.flights, cur.hcps); // joined after the lock
         const r = resultFromRound(st, a.playerId, { memberId: a.memberId, playedBy: a.playedBy, isSub: a.isSub, hcpIndex: a.isSub ? (sub?.hcp ?? null) : ev.lock.members[m.id].hcp, eventHoles: ev.holes, event: ev, submittedBy: actor, now,
           hcpSource: m.hcpSource ?? null, subId: a.subId, assoc: a.official ? { method: a.method!, by: actor, at: now, playerId: a.playerId } : undefined });
         if (!r) continue;
+        if (el.playedOn) r.playedOn = el.playedOn; if (el.timing) r.timing = el.timing; // LGSCHED9: real play date kept
+        // LGSCHED9: an advance / makeup / flexible-day card waits for the commissioner when the league requires approval
+        // (the commissioner filing it IS the approval). A correction of an already-official card stays a correction.
+        if (el.needsApproval && !admin && !isCorrection(ev.results[a.memberId], roundCode, a)) { a.official = false; a.reason = "offdate"; delete (r as any).assoc; }
         const prev = ev.results[a.memberId];
         // An official card already holds this player from THIS round: any later submission of the round is a score
         // correction to that card (association unchanged).
@@ -777,12 +801,13 @@ export class League implements DurableObject {
         if (usedUnk.length) auditLater.unshift({ at: now, by: actor, op: "readiness.unverified", roundCode, ...(why ? { reason: why } : {}), detail: (readiness.unknownPhones.length ? readiness.summary + ". " : "") + usedUnk.map((g) => g.name).join(", ").slice(0, 300) });
         for (const e of auditLater) this.touch(ev, e);
         await this.ctx.storage.put("ev:" + ev.id, ev);
-      } else if (!hadLock) ev.lock = null;
+      } else { if (!hadLock) ev.lock = null; if (rulesLocked) ev.rulesLock = null; } // LGSCHED9
       const matched = recorded.length + updated.length + unchanged.length;
       const notReadyOut = notReady.map(({ playerId, name, reason, holes, count, message, lastSeen }) => ({ playerId, name, reason, holes, count, message, lastSeen }));
       const canOv = offerOv();
       const unverified = overriddenReady.filter((g) => g.reason === "device_unknown" && as.assocs.some((a) => a.playerId === g.playerId)).map((g) => g.name);
-      const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
+      if (doubled.length && !auditLater.length && !kept.length && !pending.length && !unchanged.length) return fail(409, { error: "double_credit", message: `This round already counts for another event: ${doubled.join(", ")}. A round counts for one event only.`, doubled });
+      const body = { ok: true, eventId: ev.id, eventDate: ev.date, rev: ev.rev || 0, matched, doubled, timing: el.timing || null, playedOn: el.playedOn || null, names: [...recorded, ...updated, ...unchanged], recorded, updated, unchanged, pending, kept, conflicts, incomplete, unmatched: as.unmatched,
         notReady: notReadyOut, readiness, unverified, ...(canOv ? { canOverride: canOv } : {}) };
       await this.idemPut(idem, 200, body);
       return J(body);

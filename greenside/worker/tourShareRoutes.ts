@@ -23,6 +23,22 @@ const ALNUM = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 function mintKey(n = 24): string { const b = new Uint8Array(n); crypto.getRandomValues(b); let s = ""; for (const x of b) s += ALNUM[x % ALNUM.length]; return s; }
 type Auth = (env: Env, request: Request) => Promise<{ id: string } | null>;
 
+// CUP9 — the club's displayed tournament boards (at most 4), each with `sid`: an opaque per-club id of the event for the
+// display's live socket (/api/org/:org/tv-live). Not the event code (the display never receives codes); one-way.
+export const tvSid = async (orgId: string, code: string) => (await sha256Hex(`tvsid:${orgId}:${String(code).toUpperCase()}`)).slice(0, 20);
+export function tvCodes(info: { env: string; events: any[] }): string[] {
+  return (info.events || []).filter((e: any) => e.type === "tournament" && String(e.env || info.env) === info.env).map((e: any) => String(e.code).toUpperCase()).slice(0, 12);
+}
+export async function tvTourBoards(env: Env, orgId: string, info: { env: string; events: any[] }): Promise<any[]> {
+  const boards: any[] = [];
+  for (const c of tvCodes(info)) {
+    if (boards.length >= 4) break;
+    const r = await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(c)).fetch("https://do/tour/x/display", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orgId }) }).catch(() => null);
+    if (r && r.ok) { const d: any = await r.json().catch(() => null); if (d?.ok) boards.push({ ...d, sid: await tvSid(orgId, c) }); }
+  }
+  return boards;
+}
+
 export async function handleTourShareApi(request: Request, env: Env, path: string, accountAuth: Auth): Promise<Response | null> {
   const mShare = path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/tournament\/([A-Za-z0-9]{3,12})\/share$/);
   const mWatch = path.match(/^\/api\/tournament\/watch\/([A-Za-z0-9_-]+)$/);
@@ -107,14 +123,7 @@ export async function handleTourShareApi(request: Request, env: Env, path: strin
       if (!view.ok) return J({ ok: false, error: "forbidden" }, 403);
       info = { env: String(view.org?.env || "prod"), club: view.org?.branding?.displayName || view.org?.name || "", events: view.events || [] };
     }
-    const codes = info.events.filter((e: any) => e.type === "tournament" && String(e.env || info!.env) === info!.env).map((e: any) => String(e.code).toUpperCase()).slice(0, 12);
-    const boards: any[] = [];
-    for (const c of codes) {
-      if (boards.length >= 4) break;
-      const r = await tour(c, "x/display", { orgId }).catch(() => null);
-      if (r && r.ok) { const d: any = await r.json().catch(() => null); if (d?.ok) boards.push(d); }
-    }
-    return J(publicTvTour({ ok: true, club: info.club, boards })); // PRIV8
+    return J(publicTvTour({ ok: true, club: info.club, boards: await tvTourBoards(env, orgId, info) })); // PRIV8; CUP9 boards carry an opaque socket id
   }
 
   // ---- golfer: name consent, device series pass
