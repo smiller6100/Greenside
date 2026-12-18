@@ -77,6 +77,19 @@ no X at all or an X with no accessible name, none supported Back, several silent
 - **LOAD9 `GsLoading`** is an in-content loader, not an overlay: no change (its timeout / offline state already
   offers Retry and Home).
 
+### After merging DESIGN9 (Coastal / Apex — @ 27f32c6)
+- The shared `<Sheet>` now renders DESIGN9's sheet classes: `gs-sheet-head`, `gs-sheet-title`, `gs-sheet-x`
+  (44 x 44, `--sheet-close-bg` / `--sheet-close-ink`), `gs-sheet-body`, `gs-sheet-foot`. The MODAL9 CSS block no
+  longer styles the header / X / body / footer look (removed: its own paddings, X border / background, body
+  padding, footer border); it keeps only behaviour-critical layout (header never scrolls, body scrolls, X 44 px
+  top-right, keyboard / landscape / safe areas) plus hooks for migrated panels. A migrated panel with its own
+  surface keeps one continuous surface under the DESIGN9 header (`background: inherit`). Stand-alone X buttons
+  (drawer, full-screen map, TV preview, print view) use the same `--sheet-close-*` tokens.
+- Panels that pass their legacy class (`.modal` / `.sheet`) are already tokenised by DESIGN9 (`--sheet-bg`,
+  `--sheet-scrim`, `--sheet-radius`); the `.gs-sheet` / `.gs-sheet-scrim` panel + scrim classes are not applied
+  wholesale (each migrated screen keeps its panel class as a hook) — see Limitations.
+- The running-app gate uses the new appearance names (coastal / apex / lowpower).
+
 OWNER-3/4/5 scoring behaviour is untouched: ScoreEditor still opens only from Scorecard cells, the dock never
 opens it, every stroke is sent on tap and pending operations stay in the outbox — closing (now also via Back)
 discards nothing.
@@ -91,7 +104,7 @@ discards nothing.
 
 ## Evidence
 - Running app (real worker, miniflare): `node ux/modal9_app_test.mjs` → **97 passed, 0 failed** (invite in
-  390x844 / 844x390 / 1280x800 and signature / daylight / battery; leave; edit round dirty guard incl. Back;
+  390x844 / 844x390 / 1280x800 and Coastal / Apex / Low power (DESIGN9 names); leave; edit round dirty guard incl. Back;
   partner join; add golfers; start-new dialog; menu drawer). Server state is read back to prove closing records
   no score, adds no player and saves no rules.
 - Static gate: `node worker/modal9_static_test.mjs` → **371 passed, 0 failed**; verified to FAIL on an injected
@@ -100,7 +113,7 @@ discards nothing.
   `before_invite_390x844.jpg` / `after_invite_390x844.jpg`, `before_invite_844x390.jpg` /
   `after_invite_844x390.jpg`, `before_invite_1280x800.jpg` / `after_invite_1280x800.jpg`,
   `before_leave_390x844.jpg` / `after_leave_390x844.jpg`, `before_join_390x844.jpg` / `after_join_390x844.jpg`,
-  plus `after_invite_{signature,daylight,battery}_390x844.jpg`, `after_invite_cancel_confirm_390x844.jpg`,
+  plus `after_invite_{coastal,apex,lowpower}_390x844.jpg`, `after_invite_cancel_confirm_390x844.jpg`,
   `after_invite_back_home_390x844.jpg`, `after_edit_discard_ask_390x844.jpg`, `after_addgolfers_390x844.jpg`,
   `after_start_new_dialog_390x844.jpg`. Before-run measurement: the invite sheet exposed **0** dialogs / close
   controls and stayed open after Escape.
@@ -137,6 +150,9 @@ discards nothing.
 - `askText` / `askConfirm` are exercised in the running app only through their confirm path (p4_leagues
   finalize / reopen, lgcid file-anyway). Their cancel path (X / Escape resolves null, nothing sent) is asserted
   statically, not yet driven by a running-app check; no screenshot of the reason dialog was captured.
+- DESIGN9's `.gs-sheet` panel / `.gs-sheet-scrim` classes are not yet the default panel of every migrated sheet:
+  migrated screens keep their own panel class (`sheet`, `lgs-sheet`, `gp-sheet`, `tn-sheet`, ...) so their
+  existing gates and layout stay stable. The header / title / X / body / footer are DESIGN9's everywhere.
 - A reload while a sheet is open leaves one same-URL history entry; the next Back press there is a no-op.
 
 ## For review
@@ -152,7 +168,39 @@ discards nothing.
   Back — you are asked before anything is discarded; (6) with the keyboard up in Add golfers, the X and the
   Add button stay reachable.
 
-## Final regression
-(filled below)
+## Final regression (merged tree: dev @ 27f32c6 + MODAL9)
+- Full suite `bash run_all_tests.sh`: **7992 passed, 0 failed, 164 suites, RESULT: PASS** (bundles rebuilt by the run;
+  `npx vite build` + worker bundle rebuilt before it).
+- Static gate `worker/modal9_static_test.mjs`: **654 passed, 0 failed** (verified to fail on an injected `prompt()` and
+  on an injected hand-written dialog).
+- `node ux/premium_audit.mjs --gate`: **2130 passed, 0 failed** (P0 0 · P1 1 · P2 86, 426 states).
+- `node a2f_a11y.mjs`: **118 passed, 0 failed**, material violations 0.
+- Running-app gates, all 0 failed on the final build: modal9 102 · games9 75 · lgdash9 49 · stats9 64 · load9 67 ·
+  lgsched9 59 (incl. 6 new MODAL9 reason-dialog checks) · cup9 113 · par9 48 · p4_leagues 188 · lgcid_readiness 20 ·
+  ctx9 55 · coursecomp 196 · mybag_dnd_edit 107 · sv2_correction 46 · rshared2_addgolfers 125 · b3_entry 9 ·
+  owner5b_round 79 · rshared2_invite 72 · rshared3_coursepicker 86 · b5_mybag 10 · rshared_hole_experience 4 ·
+  gs2_drawer_overlay 72 · gs2_drawer_parity 150 · b2_desktop_keyboard 16 · live_scorecard 107 · cupstats 148 ·
+  tournament_t6 169 · tournament_t5 120 · tournament 186 · b6_players 30 · b3_qr_join 7 · b4_hole_experience 9 ·
+  b5_import 11 · score_ops_integrity 70 · desk8 234 · clean8 378 · commish 92 · perf8_pwa 33 · hist_entry 77 ·
+  intelnav 77 · b1_journey 10 · cup_hub 101 · b9_account_friends 26 · p5_pace 105 · round8_round_home 167 ·
+  cup_commish 155 · hole_parity 2099 · owner5_hole 1578.
 
-Status: committed in worktree (see SHA in the final report); not merged/deployed.
+### Failed once, passed on rerun (recorded, not dismissed)
+- `sv2_correction_app_test` — **twice** across this work (pre-merge build and the first merged build), each time
+  45/1: `E5: on reconnect the queue replays in order (putts, then strokes): 3 / 3 (6 / 4)`. The server still held
+  the pre-offline values 5 s after `goOnline`, i.e. the offline queue had not replayed yet (the check is a fixed
+  5 s wait). Passed 46/0 on the next runs, including the final build. MODAL9 does not touch the outbox / socket
+  path (the score editor's close only calls its own `onClose`; nothing is discarded), but the root cause is
+  not proven: flagged for the SV2 / outbox owner as a timing-sensitive check (reconnect backoff vs a fixed wait).
+- `perf8_pwa_test` — once 32/1: `new worker active, old gss- cache removed (gss-shell-gss-gs2-v2,
+  gss-shell-gss-gs2-v2-t1)` (old cache still present at the check). 33/0 on every later run.
+- `owner5_hole_app_test` — once under load average ~22 (several agents' gates at once): 8, then 57 failures of
+  "map camera readable" / "tee inside visible band" with a timeout. 1578/0 alone and on the final build.
+- `mybag_dnd_edit_test` — once EADDRINUSE on its fixed port 8931 (another gate's server still releasing it);
+  not a test failure; 107/0 on rerun.
+- `modal9_app_test` — on the first LGDASH9/GAMES9 merge it failed because GAMES9 replaced Edit round's format chips
+  with a picker (the gate clicked `.editcard .chiprow .chip`). Real finding fixed at the same time: the Edit
+  round unsaved-change check did not include the GAMES9 picker state; it now does, and the gate makes a real
+  change (handicap mode) and also asserts that merely opening Edit round is not a change.
+
+Status: committed in worktree (SHA in the next line); not merged/deployed.
