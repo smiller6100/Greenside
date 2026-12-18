@@ -63,6 +63,14 @@ uses the shared `useOverlay` contract. **Native** = browser dialog. **N/A** = no
 | 43 | Cup concede hole / match (CUP9) | `components/cup/CupConcede.tsx` | Own sheet: 44 px X, Escape, backdrop; no Back | `<Sheet>` (keeps `.cup9-sheet` / `.cup9-x`); closing concedes nothing | Sheet |
 | 44 | Cup course card correction (PAR9) | `components/cup/CourseCardCheck.tsx` | Own sheet: 44 px X, Escape only when focus inside; no Back; started correction lost silently on close | `<Sheet>` (keeps `.ccc-sheet` / `.ccc-x`), actions in the fixed footer; a started correction asks "Discard this correction? Nothing has been applied." | Sheet |
 | 45 | Course review queue (PAR9) | `components/CourseReviewQueue.tsx` | Inline panel — no overlay | Unchanged | N/A |
+| 46 | League round — Submit to the league (LGDASH9 copy) | `screens/Round.tsx` | Hand-written sheet: X but **no Escape, no Back** | Shared `<Sheet>` (testId `league-submit-sheet`); closing files nothing | Sheet |
+| 47 | League week — Playing partners (LGDASH9) | `components/league/dash/WeekCard.tsx` | Own sheet: X, window Escape (closed every sheet at once), no Back / focus trap | `<Sheet>` (keeps `.lgx-sheet` / `.lg9-x`); closing keeps the previous group, starts nothing | Sheet |
+| 48 | League week — Submit a round you played (LGDASH9) | `components/league/dash/WeekCard.tsx` | Same as #47 | `<Sheet>` | Sheet |
+| 49 | League week — Release round confirm (LGDASH9) | `components/league/dash/WeekCard.tsx` | Native `confirm()` | `askConfirm` ("Release round"); close = keep | Dialog |
+| 50 | Stats — How your stats are counted (STATS9) | `screens/Stats.tsx` | Own sheet: 44 px X, document Escape; no Back, no focus trap | `<Sheet>` (keeps `.s9-sheet` / `.s9-close`) | Sheet |
+| 51 | Format picker + game settings (GAMES9 `GameSheet`) | `components/games/GameSheet.tsx` | Own portalled sheet: 44 px X, Escape when focus inside, Tab trap; no Back | `<Sheet>` inside the portal (keeps `gp-*`, in-sheet Back, fixed footer); a picker closed without a choice changes nothing | Sheet |
+| 52 | Branded loading state (LOAD9 `GsLoading`) | `components/GsLoading.tsx` | In-content loader, not an overlay; timeout / offline offer Retry + Home | Unchanged — not a trap (route Back works; Home offered) | N/A |
+| 53 | League icon buttons (remove substitute / guest) | `styles.css` `.lgx-iconbtn` | 40 x 40 | 44 x 44 | CSS |
 
 ## Permanent regression checks
 - `worker/modal9_static_test.mjs` (registered in `run_all_tests.sh`): fails when any file renders dialog/overlay

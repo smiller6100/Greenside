@@ -6,6 +6,8 @@ import { MapPin, Flag, Play, Users, ChevronRight, X, Plus, Check, Send, CircleAl
 import type { LeagueEvent, Season } from "../../../lib/leagueCore";
 import type { MyLeague } from "../../../lib/leagues";
 import { cardStatus, eventFormatOf, formatLabel, playWindow, startBlock, ordinal, type MyStart } from "../../../lib/leagueDash";
+import { Sheet } from "../../ui/Sheet"; // MODAL9
+import { askConfirm } from "../../ui/ask9"; // MODAL9
 import { eventWhen, gameName } from "../EventMeta"; // LGSCHED9 — how an event's dates and game read
 import { startLeagueRound, releaseLeagueRound, openRound, roundProgress, cachedSeat } from "../../../lib/leagueStart";
 
@@ -55,7 +57,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
     setErr({ message: r.message, recover: (r as any).recover }); onReload();
   };
   const release = async () => {
-    if (!start || !confirm("Release this round from the league week? The round itself stays in your History; you can start this week's round again.")) return;
+    if (!start || !(await askConfirm("The round itself stays in your History; you can start this week's round again.", { title: "Release this round from the league week?", confirmLabel: "Release round" }))) return;
     const r = await releaseLeagueRound(l, ev.id); if (!r.ok) alert(r.message || "Couldn't release it. Try again."); onReload();
   };
   const offlineSeat = start ? null : cachedSeat(l, ev.id);
@@ -140,9 +142,7 @@ export default function WeekCard({ l, ev, season, data, compact, now = Date.now(
 }
 
 // ---- playing partners: roster members, this week's substitutes, guests. Closing changes nothing. ----
-function useEsc(onClose: () => void) { useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]); }
 function PartnersSheet({ ev, data, startedIds, value, onClose, onDone }: { ev: LeagueEvent; data: any; startedIds: string[]; value: { partners: string[]; subs: string[]; guests: { name: string }[] }; onClose: () => void; onDone: (v: { partners: string[]; subs: string[]; guests: { name: string }[] }) => void }) {
-  useEsc(onClose);
   const [v, setV] = useState(value); const [guest, setGuest] = useState("");
   const meId = data.me;
   const subbed = new Set((ev.subs || []).map((s) => s.memberId));
@@ -152,9 +152,7 @@ function PartnersSheet({ ev, data, startedIds, value, onClose, onDone }: { ev: L
   const count = 1 + v.partners.length + v.subs.length + v.guests.length;
   const addGuest = () => { const n = guest.trim().replace(/\s+/g, " "); if (!n || count >= 8) return; setV((x) => ({ ...x, guests: [...x.guests, { name: n }] })); setGuest(""); };
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="sheet lgx-sheet" role="dialog" aria-modal="true" aria-label="Playing partners" onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>Playing partners</h3><button className="ag-x lg9-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+    <Sheet title="Playing partners" onClose={() => { onClose(); }} className="sheet lgx-sheet" headClassName="lgx-sheet-head" closeClassName="ag-x lg9-x">{/* a quick picker: closing keeps the previous group (LGDASH9 design), nothing is started */}
         <p className="lgx-help left">Everyone scores in one round. Partners open the league on their phone and tap Start My Round to join it with their own card.</p>
         <div className="lg9-pick" role="group" aria-label="League members">
           {roster.map((m: any) => {
@@ -175,27 +173,22 @@ function PartnersSheet({ ev, data, startedIds, value, onClose, onDone }: { ev: L
           <button className="lgx-go" onClick={addGuest} disabled={!guest.trim() || count >= 8} aria-label="Add guest"><Plus size={20} /></button>
         </div>
         <div className="cp-foot"><button className="ag-cancel" onClick={onClose}>Cancel</button><button className="ag-done" onClick={() => onDone(v)} data-testid="lg9-partners-done">{count === 1 ? "Just me" : `Group of ${count}`}</button></div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
 // ---- a round I already played (secondary path): this phone's rounds from the event date ----
 function PlayedSheet({ ev, onClose }: { ev: LeagueEvent; onClose: () => void }) {
-  useEsc(onClose);
   let rounds: any[] = [];
   try { rounds = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); } catch { rounds = []; }
   const day = (t: number) => { const d = new Date(t); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   const list = rounds.filter((r) => r && r.code && !r.imported && r.savedAt && day(Number(r.savedAt)) === ev.date).slice(0, 8);
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="sheet lgx-sheet" role="dialog" aria-modal="true" aria-label="Submit a round you played" onClick={(e) => e.stopPropagation()}>
-        <div className="lgx-sheet-head"><h3>Submit a round you played</h3><button className="ag-x lg9-x" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+    <Sheet title="Submit a round you played" onClose={() => { onClose(); }} className="sheet lgx-sheet" headClassName="lgx-sheet-head" closeClassName="ag-x lg9-x">
         {list.length ? list.map((r) => (
           <button key={r.code} className="lg9-pickrow" onClick={() => openRound(r.code, { submit: true })}><span className="lg9-tick" aria-hidden="true"><Send size={14} /></span><span>{r.courseName || r.name || r.code}</span><em>{r.code}</em></button>
         )) : <p className="lgx-help left">No rounds from {dayLong(ev.date)} on this phone. Open the round you played (History, or its code), then tap Submit to league on its Leaderboard.</p>}
         <div className="cp-foot"><button className="ag-cancel lgx-full" onClick={onClose}>Close</button></div>
-      </div>
-    </div>
+    </Sheet>
   );
 }

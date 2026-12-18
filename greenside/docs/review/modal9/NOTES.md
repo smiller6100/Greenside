@@ -65,6 +65,18 @@ no X at all or an X with no accessible name, none supported Back, several silent
   lgcid_readiness, ctx9, coursecomp) answer the in-app dialog through `ux/m9_ask.mjs` with the same reason
   text; their assertions are unchanged.
 
+### After merging dev again (LGDASH9, STATS9, GAMES9, LOAD9 — @ de52d97)
+- **Round "Submit to the league"** (LGDASH9 rewrote it as a hand-written sheet with no Escape / Back): resolved
+  into the shared `<Sheet>` with LGDASH9's title and copy. STATS9's End-round push is folded into MODAL9's shared
+  `endRoundAndExit` helper (one End-round path for the leave sheet and the invite sheet's Cancel round).
+- **LGDASH9 Playing partners / Submit a round you played** → `<Sheet>` (the window-wide Escape that closed every
+  sheet at once is gone; Escape now closes the topmost only). **Release round** native confirm → `askConfirm`.
+  League icon buttons 40 → 44 px.
+- **STATS9 method sheet** and **GAMES9 `GameSheet`** (format picker, game settings) → `<Sheet>`; GameSheet stays
+  portalled to `<body>` (so it is never clipped inside Edit round) and keeps its in-sheet Back and footer.
+- **LOAD9 `GsLoading`** is an in-content loader, not an overlay: no change (its timeout / offline state already
+  offers Retry and Home).
+
 OWNER-3/4/5 scoring behaviour is untouched: ScoreEditor still opens only from Scorecard cells, the dock never
 opens it, every stroke is sent on tap and pending operations stay in the outbox — closing (now also via Back)
 discards nothing.

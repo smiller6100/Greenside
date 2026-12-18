@@ -5578,6 +5578,12 @@ main.body .hx { --hx-sb: 0px; }                 /* Round: the bottom nav pads th
 .m9-ask-in { width: 100%; min-height: 88px; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); resize: vertical; }
 .m9-ask-in:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 [data-testid="m9-ask-text"] .m9-body > form > button, [data-testid="m9-ask-confirm"] .m9-body > button { width: 100%; min-height: 48px; margin-top: 8px; }
+/* league icon buttons (remove substitute / guest, panel close) were 40 px: raised to the 44 px close-target rule */
+.lgx-iconbtn { width: 44px; height: 44px; min-width: 44px; }
+/* GAMES9 picker sheet on the shared header: keep its centred title + leading Back / spacer */
+.m9-panel.gp-sheet .m9-head { min-height: 56px; padding: 8px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+.m9-panel.gp-sheet .m9-titles { align-items: center; }
+.m9-panel.s9-sheet .m9-head { padding-left: 18px; }
 /* MODAL9 end */
 /* LOAD9 — branded GS2 loading (components/GsLoading.tsx), the hole map's imagery chip, and round-open layout
    stability. Existing tokens only, so the Coastal / Apex design system re-skins it. */

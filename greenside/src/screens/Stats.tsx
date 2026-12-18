@@ -6,6 +6,7 @@ import { eligibleForIndividualStats, historyForDisplay, isFinalized, isIndividua
 import { personalBests } from "../lib/highlights";
 import { getAccount, unassociatedGuestCount } from "../lib/account";
 import { dataSourceNote } from "../lib/dataSource"; // [CLEAN8]
+import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, fairwaySummary, scoringSummary, SMALL_SAMPLE, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
   MISS_NO_DIR, NOT_TRACKED, EXCLUSION_TEXT, type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally, type Exclusion } from "../lib/personalStats";
 
@@ -483,21 +484,8 @@ function FairwaySection({ fw }: { fw: FairwayTally }) {
 // ---- Methodology, behind the info control (MODAL9 rules: visible 44px X labelled "Close", Escape, focus returns to
 // the opener, closing performs no action) ---------------------------------------------------------------------
 function MethodSheet({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>(".s9-close")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); setTimeout(() => opener?.focus(), 0); };
-  }, [onClose]);
   return (
-    <div className="modal s9-modal" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="sheet s9-sheet" role="dialog" aria-modal="true" aria-labelledby="s9-m-h" ref={ref}>
-        <div className="s9-sheet-hd">
-          <h3 id="s9-m-h">How your stats are counted</h3>
-          <button className="s9-close" onClick={onClose} aria-label="Close"><X size={20} /></button>
-        </div>
+    <Sheet title="How your stats are counted" onClose={() => { onClose(); }} backdropClassName="modal s9-modal" className="sheet s9-sheet" headClassName="s9-sheet-hd" closeClassName="s9-close">
         <dl className="s9-method">
           <dt>Which rounds</dt><dd>Finished rounds you played with your own ball. Team-ball formats (scramble, foursomes), provisional and hidden rounds are left out.</dd>
           <dt>Actual vs estimate</dt><dd>Averages and bests come only from complete 18- or 9-hole rounds. A partial round counts per hole and is never shown as a round result. A figure marked "estimate" is a per-hole average × 18.</dd>
@@ -505,7 +493,6 @@ function MethodSheet({ onClose }: { onClose: () => void }) {
           <dt>Greens &amp; putting</dt><dd>Holes with putts recorded. A green in regulation is strokes minus putts at or below par minus two.</dd>
           <dt>Left-out entries</dt><dd>Putts above strokes, or a fairway result on an unscored hole. The score still counts; open the round from the list to fix it.</dd>
         </dl>
-      </div>
-    </div>
+    </Sheet>
   );
 }
