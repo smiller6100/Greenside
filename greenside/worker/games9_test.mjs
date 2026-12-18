@@ -228,7 +228,8 @@ const order = (r) => r.rows.map((x) => `${x.posLabel}:${x.key}`).join(" ");
   eq(G.payloadFromGames({ main: { gameId: "stroke-net", gameConfig: { allowance: [95] } }, sides: [] }).gameId, "stroke-net", "R4 a non-default net (95%) is stored as a catalog game");
   // server cleaning
   const cl = G.cleanRoundGames({ gameId: "skins-net", sideGames: [{ gameId: "stableford" }, { gameId: "skins-gross" }, { gameId: "skins-gross" }, { gameId: "wolf" }, { gameId: "nope" }] });
-  eq([cl.gameId, cl.sideGames.map((s) => s.gameId)], [null, ["skins-gross"]], "R5 server drops a side game as main, a main game as side, duplicates, legacy and unknown ids");
+  eq([cl.gameId, cl.sideGames.map((s) => s.gameId)], [null, ["stableford", "skins-gross"]], "R5 server drops a side-only game as main, duplicates, Wolf (travels as games.wolf) and unknown ids");
+  eq(G.cleanRoundGames({ gameId: "stableford", sideGames: [{ gameId: "stableford" }, { gameId: "stroke-net" }, { gameId: "nassau" }] }).sideGames.map((s) => s.gameId), ["nassau"], "R5 a side game never repeats the main format or the classic Net tab; Nassau can ride alongside");
   eq(G.cleanRoundGames({ gameId: "match-foursomes" }).gameId, null, "R5 server refuses a format not playable in everyday rounds");
   eq(G.cleanRoundGames({ gameId: "quota", gameConfig: { base: "39", evil: "<x>" } }).gameConfig, { base: "39", table: { eagle: 8, birdie: 4, par: 2, bogey: 1, double: 0 }, tieBreak: "share" }, "R5 config cleaned on the server");
   // round boards from a stored round
@@ -241,6 +242,15 @@ const order = (r) => r.rows.map((x) => `${x.posLabel}:${x.key}`).join(" ");
   const back = G.gamesFromRound({ formats: { net: true }, games: { wolf: true, vegas: true } });
   eq([back.main.gameId, back.sides.map((s) => s.gameId)], ["stroke-net", ["wolf", "legacy:vegas"]], "R8 a pre-GAMES9 round reads back as Net + Wolf + classic Vegas (kept as it was)");
   eq(G.payloadFromGames(back).games.vegas, true, "R8 saving it again keeps the classic Vegas");
+  const prevSt = { formats: { net: true, gross: true, stableford: true }, games: { vegas: true } };
+  const keep = G.payloadFromGames(G.gamesFromRound(prevSt), prevSt);
+  eq([keep.formats.net, keep.formats.gross, keep.formats.stableford, keep.gameId], [true, true, true, null], "R9 editing an old Net + Gross + Stableford round keeps all three tabs");
+  const dropV = G.payloadFromGames({ ...G.gamesFromRound(prevSt), sides: [] }, prevSt);
+  eq(dropV.games.vegas, false, "R9 removing the classic Vegas in Edit round really removes it");
+  const toQ = G.payloadFromGames({ main: { gameId: "quota", gameConfig: {} }, sides: [] }, prevSt);
+  eq([toQ.formats.net, toQ.formats.gross, toQ.formats.stableford, toQ.gameId], [true, false, false, "quota"], "R9 switching to a catalog game replaces the old tabs with its own board (Net kept for old clients)");
+  const toG = G.payloadFromGames({ main: { gameId: "stroke-gross", gameConfig: {} }, sides: [] }, { formats: { net: true } });
+  eq([toG.formats.net, toG.formats.gross], [false, true], "R9 switching Net to Gross does not leave Net as the primary tab");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

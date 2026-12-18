@@ -4,6 +4,7 @@ import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, de
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
+import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
 import { applySyncReport, readDevicePending, noteJoin, noteScore, deviceStatuses, cleanDevId, type DevSync } from "./roundSync.ts"; // WS-LG / LGCID
 import { RoundBroadcaster } from "./roundDelta.ts"; // WS-DELTA
@@ -124,7 +125,12 @@ export class GolfRound implements DurableObject {
         // individual. Casual/cup rounds are never defaulted to a team mode.
         const teamMode = rest.outing ? (rest.teamMode ?? "scramble") : (rest.teamMode ?? null);
         // WS-SV — a round starts with no statistics: a creation payload can't inject stats or their provenance.
-        await this.ctx.storage.put("state", { ...rest, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
+        // GAMES9 — the catalog selection is cleaned (unknown / unplayable ids and unknown settings dropped); an
+        // outing or tournament never carries one (their formats live in teamMode / the tournament config).
+        delete rest.gameId; delete rest.gameConfig; delete rest.sideGames;
+        const g9c = rest.outing || rest.tournament ? null : cleanRoundGames(cfg);
+        const g9 = g9c && (g9c.gameId || g9c.sideGames.length) ? g9c : {};
+        await this.ctx.storage.put("state", { ...rest, ...g9, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
       }
       return Response.json({ ok: true });
     }
@@ -1966,6 +1972,7 @@ export class GolfRound implements DurableObject {
         const s: any = {}; for (const k of ["skins", "nassau", "wolf", "nines", "vegas", "sixes", "bestball"]) { const v = Number(data.stakes[k]); if (isFinite(v) && v >= 0) s[k] = v; }
         state.stakes = s;
       }
+      if (("gameId" in data || "sideGames" in data) && !state.outing) { const g9 = cleanRoundGames(data); state.gameId = g9.gameId; state.gameConfig = g9.gameConfig; state.sideGames = g9.sideGames; } // GAMES9
       if ("teams" in data) {
         const ids = Array.isArray(data.teams) ? data.teams.filter((x: any) => typeof x === "string") : [];
         const valid = ids.length === 2 && ids.every((id: string) => state.players.some((p: any) => p.id === id));

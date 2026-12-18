@@ -20,13 +20,13 @@
 // 35/15 and 25/20/15/10, all four 100). The rest (Stableford / Par-Bogey / Maximum Score 95, best 1 of 4 75%, best
 // 2 of 4 85%, best 3 of 4 100%, greensomes and Chapman 60/40) are from Appendix C as published in 2024 but were not
 // re-verified here: `confirmed: false`, listed for the reviewer in GAME_CATALOG.md.
-import { type GameCards, type Handicaps, type GameResult, type Family, type Context, failed } from "./core";
-import { scoreIndividual, MOD_TABLE_DEFAULT, QUOTA_TABLE_DEFAULT } from "./individual";
-import { scoreMatch, scoreNassau, scoreRoundRobin, scoreSixes, scoreNinePoints, scoreVegas } from "./match";
-import { scoreBestN, scoreScramble } from "./team";
-import { scoreSkins, scoreLegacyGame, scoreContest } from "./side";
+import { type GameCards, type Handicaps, type GameResult, type Family, type Context, failed } from "./core.ts";
+import { scoreIndividual, MOD_TABLE_DEFAULT, QUOTA_TABLE_DEFAULT } from "./individual.ts";
+import { scoreMatch, scoreNassau, scoreRoundRobin, scoreSixes, scoreNinePoints, scoreVegas } from "./match.ts";
+import { scoreBestN, scoreScramble } from "./team.ts";
+import { scoreSkins, scoreLegacyGame, scoreContest } from "./side.ts";
 
-export type { GameCards, Handicaps, GameResult, Family, Context } from "./core";
+export type { GameCards, Handicaps, GameResult, Family, Context } from "./core.ts";
 
 export type VariantDef =
   | { key: string; label: string; kind: "choice"; options: { value: string; label: string }[]; default: string; help?: string }
@@ -94,13 +94,13 @@ export const GAMES: GameDef[] = [
     variants: [NET_GROSS, { key: "table", label: "Points", kind: "table", rows: [{ key: "albatross", label: "Albatross or better" }, { key: "eagle", label: "Eagle" }, { key: "birdie", label: "Birdie" }, { key: "par", label: "Par" }, { key: "bogey", label: "Bogey" }, { key: "double", label: "Double bogey or worse" }], default: MOD_TABLE_DEFAULT,
       presets: [{ label: "Tour (8/5/2/0/−1/−3)", value: MOD_TABLE_DEFAULT }, { label: "Simple (5/4/2/0/−1/−2)", value: { albatross: 5, eagle: 4, birdie: 2, par: 0, bogey: -1, double: -2 } }] }, ALLOW([100, 95, 90, 85, 80]), TIE],
     keywords: "points barracuda", pillars: { everyday: EVERYDAY("games/individual.ts") } },
-  { id: "quota", family: "individual", name: "Quota", short: "Beat your points quota: 36 minus your handicap.", rules: ["Gross points: bogey 1, par 2, birdie 4, eagle 8.", "Quota = 36 (or 39) − Playing Handicap; 9 holes use half.", "Result is points above or below quota."],
+  { id: "quota", family: "individual", name: "Quota", short: "Score points per hole and beat your quota.", rules: ["Gross points: bogey 1, par 2, birdie 4, eagle 8.", "Quota = 36 (or 39) − Playing Handicap; 9 holes use half.", "Result is points above or below quota."],
     players: { min: 1, max: 99, label: "Any number" }, inputs: ["strokes"], better: "high", tie: "Shared, or card-off",
     allowance: { pct: [100], source: "custom", confirmed: true, label: "GS2 custom: full Course Handicap sets the quota" },
     variants: [{ key: "base", label: "Quota base", kind: "choice", options: [{ value: "36", label: "36" }, { value: "39", label: "39" }], default: "36" },
       { key: "table", label: "Points", kind: "table", rows: [{ key: "eagle", label: "Eagle or better" }, { key: "birdie", label: "Birdie" }, { key: "par", label: "Par" }, { key: "bogey", label: "Bogey" }, { key: "double", label: "Double bogey or worse" }], default: QUOTA_TABLE_DEFAULT }, TIE],
     keywords: "points plus minus", pillars: { everyday: EVERYDAY("games/individual.ts") } },
-  { id: "chicago", family: "individual", name: "Chicago", short: "Quota game off 39 minus your handicap.", rules: ["Gross points: bogey 1, par 2, birdie 4, eagle 8.", "Quota = 39 − Playing Handicap; most points over quota wins."],
+  { id: "chicago", family: "individual", name: "Chicago", short: "Quota points against 39 minus your handicap.", rules: ["Gross points: bogey 1, par 2, birdie 4, eagle 8.", "Quota = 39 − Playing Handicap; most points over quota wins."],
     players: { min: 1, max: 99, label: "Any number" }, inputs: ["strokes"], better: "high", tie: "Shared, or card-off",
     allowance: { pct: [100], source: "custom", confirmed: true, label: "GS2 custom: full Course Handicap sets the quota" }, variants: [TIE],
     keywords: "quota points", pillars: { everyday: EVERYDAY("games/individual.ts (same table as golf.ts chicagoPts)") } },

@@ -9,8 +9,8 @@
 //   formats      always carries net (or gross for a gross format) so an old leaderboard has a tab to show.
 //   games        wolf / bbb picked in the picker set games.wolf / games.bbb, so their existing Hole-view input
 //                (wolf picks, BBB awards) and Games panel are reused — one engine, one input path.
-import { gameDef, gamesFor, cleanConfig, defaultConfig, scoreGame, type GameConfig } from "./catalog";
-import type { GameCards, GameResult, Handicaps } from "./core";
+import { gameDef, gamesFor, cleanConfig, defaultConfig, scoreGame, type GameConfig } from "./catalog.ts";
+import type { GameCards, GameResult, Handicaps } from "./core.ts";
 
 export interface GameSel { gameId: string; gameConfig: GameConfig }
 export interface RoundGames { main: GameSel; sides: GameSel[] }
@@ -23,14 +23,21 @@ export const DEFAULT_GAMES = (): RoundGames => ({ main: { gameId: "stroke-net", 
 const isDefault = (s: GameSel) => JSON.stringify(cleanConfig(s.gameId, s.gameConfig)) === JSON.stringify(defaultConfig(s.gameId));
 
 // What the round stores for a picker selection (create payload / setRules).
-export function payloadFromGames(sel: RoundGames, keepLegacy: Record<string, boolean> = {}): { formats: Record<string, boolean>; games: Record<string, boolean>; gameId: string | null; gameConfig: GameConfig | null; sideGames: GameSel[] } {
+// prev = the round's stored state (Edit round). A classic Net/Gross round keeps the extra legacy tabs it already
+// had (Net + Gross together, Stableford, Chicago, field Skins) so an edit never silently drops one. Legacy-only side
+// games travel as "legacy:<k>" sides, so removing one in Edit round really removes it.
+export function payloadFromGames(sel: RoundGames, prev: { formats?: any } = {}): { formats: Record<string, boolean>; games: Record<string, boolean>; gameId: string | null; gameConfig: GameConfig | null; sideGames: GameSel[] } {
   const main = sel.main;
   const mcfg = cleanConfig(main.gameId, main.gameConfig);
   const gross = main.gameId === "stroke-gross" || mcfg.competition === "gross";
   const formats = { net: !gross, gross, stableford: false, chicago: false, skins: false };
   const classic = (main.gameId === "stroke-net" || main.gameId === "stroke-gross") && isDefault(main);
+  const pf = prev?.formats || {};
+  if (classic) {
+    if (pf.net && pf.gross) { formats.net = true; formats.gross = true; }
+    for (const k of ["stableford", "chicago", "skins"] as const) if (pf[k]) formats[k] = true;
+  }
   const games: Record<string, boolean> = { wolf: false, nines: false, sixes: false, vegas: false, nassau: false, bbb: false, bestball: false };
-  for (const k of LEGACY_ONLY) if (keepLegacy[k]) games[k] = true;
   const sideGames: GameSel[] = [];
   for (const s of sel.sides) {
     if (s.gameId.startsWith("legacy:")) { const k = s.gameId.slice(7); if ((LEGACY_ONLY as readonly string[]).includes(k)) games[k] = true; continue; }
@@ -55,15 +62,17 @@ export function gamesFromRound(st: any): RoundGames {
   return { main, sides };
 }
 
-// Server-side cleaning of what a client sends (create / setRules). Unknown, unplayable or wrong-family ids are
-// dropped; at most four side games; no duplicates.
+// Server-side cleaning of what a client sends (create / setRules). Unknown or unplayable ids are dropped; the main
+// format cannot be a pure side game (skins, Wolf, BBB, contests); side games exclude the main format and the classic
+// Net / Gross tabs; at most four; no duplicates. Wolf / BBB travel as games.wolf / games.bbb, never here.
+export const SIDE_ONLY = ["skins-gross", "skins-net", "wolf", "bbb", "ctp", "longest-drive"];
 export function cleanRoundGames(raw: { gameId?: any; gameConfig?: any; sideGames?: any }): { gameId: string | null; gameConfig: GameConfig | null; sideGames: GameSel[] } {
   const ok = new Set(gamesFor("everyday").map((g) => g.id));
-  const id = typeof raw?.gameId === "string" && ok.has(raw.gameId) && gameDef(raw.gameId)!.family !== "side" ? raw.gameId : null;
-  const sides: GameSel[] = []; const seen = new Set<string>();
+  const id = typeof raw?.gameId === "string" && ok.has(raw.gameId) && !SIDE_ONLY.includes(raw.gameId) ? raw.gameId : null;
+  const sides: GameSel[] = []; const seen = new Set<string>([id || "", "stroke-net", "stroke-gross"]);
   for (const s of Array.isArray(raw?.sideGames) ? raw.sideGames.slice(0, 8) : []) {
     const sid = typeof s?.gameId === "string" ? s.gameId : "";
-    if (!ok.has(sid) || gameDef(sid)!.family !== "side" || LEGACY_SIDE[sid] || seen.has(sid) || sides.length >= 4) continue;
+    if (!ok.has(sid) || LEGACY_SIDE[sid] || seen.has(sid) || sides.length >= 4) continue;
     seen.add(sid); sides.push({ gameId: sid, gameConfig: cleanConfig(sid, s.gameConfig) });
   }
   return { gameId: id, gameConfig: id ? cleanConfig(id, raw.gameConfig) : null, sideGames: sides };

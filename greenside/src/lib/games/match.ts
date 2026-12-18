@@ -10,9 +10,9 @@
 //   6-6-6           four-ball match allowance (90%, off the lowest of the four) applied for the whole round.
 //   round robin     every pairing is a singles match (difference of 100% Playing Handicaps).
 //   Nine Points, Vegas  GS2 custom: each golfer plays off their full Playing Handicap (allowance configurable).
-import { computeMatch, type MatchResult } from "../cup";
-import { roundWHS } from "../whs";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, holeVal, playingHcp, strokeMap, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core";
+import { computeMatch, type MatchResult } from "../cup.ts";
+import { roundWHS } from "../whs.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, type ResultLine, holeVal, playingHcp, strokeMap, rankRows, fmtPts, failed, teamLabel, nameOf } from "./core.ts";
 
 const pctOf = (cfg: any, d: number) => (Array.isArray(cfg.allowance) && cfg.allowance.length ? Number(cfg.allowance[0]) : d);
 

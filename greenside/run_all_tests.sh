@@ -142,6 +142,7 @@ bundle worker/spectRoutes.ts        spectroutes_bundle.mjs   # SPECT
 bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
+bundle worker/_games9_entry.ts        games9_bundle.mjs   # GAMES9
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -296,6 +297,7 @@ run "PRIV8 public allowlists (raw wire)" "node" worker/priv8_test.mjs
 run "ROUND8 home resume" "node" worker/round8_resume_test.mjs
 run "FACSEC8 facility staff authority" "node" worker/facsec8_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
+run "GAMES9 game catalog fixtures (pure)" "node" worker/games9_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

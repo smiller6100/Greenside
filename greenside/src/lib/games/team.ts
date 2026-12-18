@@ -8,8 +8,8 @@
 //                 over the team, lowest CH first, rounded once (Appendix C; src/lib/whs.ts teamHandicapU + roundWHS).
 // Handicaps: each golfer's Playing Handicap = round(CH x allowance) (Appendix C: four-ball 85%, best 1 of 4 75%,
 // best 2 of 4 85%, best 3 of 4 100%, all four 100%; two-person aggregate 95% is a GS2 committee default).
-import { teamHandicapU, roundWHS } from "../whs";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, failed, teamLabel, teamsOf, pctText } from "./core";
+import { teamHandicapU, roundWHS } from "../whs.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, failed, teamLabel, teamsOf, pctText } from "./core.ts";
 
 export function scoreBestN(gameId: string, cfg: any, cards: GameCards, hcps: Handicaps, size: number, count: number, metric: "strokes" | "stableford"): GameResult {
   const holes = cards.holes;

@@ -20,7 +20,7 @@
 // Ties: "share" (tied golfers share the position) or "cardoff" (compare the last 9, 6, 3 and final hole of the card
 // on the same hole metric; still tied -> shared). Card-off uses per-hole net values (the strokes received on those
 // holes), not the 1/2, 1/3, 1/6 handicap fractions some committees use — stated with the result.
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, fmtSigned, pctText, failed } from "./core";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, fmtToPar, fmtPts, fmtSigned, pctText, failed } from "./core.ts";
 
 export type IndividualKind = "stroke" | "stableford" | "modified" | "quota" | "chicago" | "par-bogey" | "max-score";
 export const MOD_TABLE_DEFAULT = { albatross: 8, eagle: 5, birdie: 2, par: 0, bogey: -1, double: -3 };

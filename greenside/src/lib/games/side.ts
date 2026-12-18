@@ -10,8 +10,8 @@
 //   wolf / bbb  The everyday Round engines (golf.ts computeGames) with their in-round input (wolf picks, BBB awards).
 //   ctp / long  The outing field contests (GolfRound "contest"): the shortest closest-to-the-pin / longest drive
 //               posted on a hole wins that hole.
-import { computeGames, type RoundState } from "../golf";
-import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, failed, nameOf } from "./core";
+import { computeGames, type RoundState } from "../golf.ts";
+import { type GameCards, type Handicaps, type GameResult, type ResultRow, holeVal, playingHcp, strokeMap, rankRows, failed, nameOf } from "./core.ts";
 
 export function scoreSkins(gameId: string, cfg: any, cards: GameCards, hcps: Handicaps, net: boolean): GameResult {
   const holes = cards.holes, P = cards.players.map((p) => p.id);

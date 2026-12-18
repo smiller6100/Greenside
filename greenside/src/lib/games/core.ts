@@ -13,8 +13,8 @@
 //   WHS 9-hole convention), and plus handicaps give strokes back from the highest-ranked hole.
 // and returns one GameResult shape (rows ranked best first, optional match lines / per-hole notes) so a single
 // GameBoard renders every game.
-import { allocateStrokes } from "../cup";
-import { roundWHS } from "../whs";
+import { allocateStrokes } from "../cup.ts";
+import { roundWHS } from "../whs.ts";
 
 export type Family = "individual" | "match" | "team" | "side";
 export type Context = "everyday" | "outing" | "league" | "tournament" | "cup";
