@@ -209,7 +209,11 @@ const gear = pg.locator('button[aria-label="Edit round"]').first();
 if (await gear.count()) {
   await gear.click(); await pg.waitForTimeout(400);
   await contract(pg, "edit round");
-  await pg.locator(".editcard .chiprow .chip").first().click(); await pg.waitForTimeout(150);
+  ok(await count(pg, ".m9-ask") === 0, "edit round: opening it is not a change (no false Discard question)");
+  await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
+  ok(await count(pg, ".editcard") === 0, "edit round: Escape with no change closes at once");
+  await gear.click(); await pg.waitForTimeout(400);
+  await pg.locator(".editcard .segmented .seg-btn:not(.on)").first().click(); await pg.waitForTimeout(150); // a real change (handicap mode)
   await pg.keyboard.press("Escape"); await pg.waitForTimeout(300);
   ok(await count(pg, ".m9-ask") === 1 && await count(pg, ".editcard") === 1, "edit round: Escape with a change asks before discarding");
   await shot(pg, "after_edit_discard_ask_390x844.jpg");

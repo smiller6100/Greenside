@@ -236,8 +236,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     setEdStakes(Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])));
     const t = (state.teams as string[]) || [];
     setEdTeams(t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)));
-    edBase.current = JSON.stringify([{ ...(state.formats as any) }, { ...((state.games as any) || {}) }, state.handicapMode || "perHole", Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])), t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id))]); // MODAL9
-    setEdG(state.outing ? null : gamesFromRound(state)); // GAMES9
+    const g0 = state.outing ? null : gamesFromRound(state);
+    edBase.current = JSON.stringify([{ ...(state.formats as any) }, { ...((state.games as any) || {}) }, state.handicapMode || "perHole", Object.fromEntries(Object.entries(st).map(([k, v]) => [k, String(v)])), t.length === 2 ? t : (state.players.slice(0, 2).map((p) => p.id)), g0]); // MODAL9 (+ GAMES9 picker state)
+    setEdG(g0); // GAMES9
     setEditing(true);
   };
   const edBase = useRef(""); // MODAL9 — honest unsaved-changes check for the Edit round sheet
@@ -1181,7 +1182,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         )}
 
         {editing && (
-          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams]) !== edBase.current} dirtyMessage="Discard your changes to this round?">
+          <Sheet title="Edit round" backdropClassName="editwrap" className="editcard" onClose={() => setEditing(false)} dirty={JSON.stringify([edFormats, edGames, edHcp, edStakes, edTeams, edG]) !== edBase.current} dirtyMessage="Discard your changes to this round?">
               <p className="hint left">Changes apply to everyone in this round, live. The course can't be changed here.</p>
 
               {edG && !state.outing ? (
