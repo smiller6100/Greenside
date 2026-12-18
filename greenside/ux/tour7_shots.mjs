@@ -91,7 +91,7 @@ const ps = []; for (let i = 0; i < 4; i++) ps[i] = (await post(`/api/tournament/
 await adm(SP)({ action: "drawGroups", order: "registration" }); await adm(SP)({ action: "start" });
 for (let i = 0; i < 2; i++) await playCard(SP, G[i], ps[i], (h) => (h <= 5 ? PARS[h - 1] + (h === 4 ? 1 : 0) : null));
 const browser = await chromium.launch();
-async function ctxFor(acctX, w = 390, appearance = "signature") {
+async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : 900;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather/, (x) => x.abort());
@@ -126,7 +126,7 @@ const checkSurface = async (pg, sel, label) => {
   ok(await noHScroll(pg), `${label}: no horizontal scroll`);
   const bad = await lowContrast(pg, sel); ok(bad.length === 0, `${label}: small text >= 4.5:1 ${bad.slice(0, 4).join(" | ")}`);
 };
-const AP = ["signature", "daylight", "battery"];
+const AP = ["coastal", "apex", "lowpower"];
 const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
 
 const TIMES = [];
@@ -176,7 +176,7 @@ try {
   // 4. live round: the entrant's own scorecard (full names in the group) vs a code holder (initials only)
   const rc = (await post(`/api/tournament/${SP}/play`, G[0], {})).code;
   ok(!!rc, "round code for the entrant");
-  for (const ap of ["signature", "daylight"]) for (const w of [390, 1280]) {
+  for (const ap of ["coastal", "apex"]) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     { const P = await ctxFor(G[0], w, ap); const pg = P.pg;
       await timed(`event home entrant (${sfx})`, async () => { await evOpen(pg, SP); await pg.waitForSelector(".tn-me"); }); await settle(pg, 400);
@@ -205,7 +205,7 @@ try {
   for (const [lbl, w, h, big, zoom] of [["320", 320, 640, false, 1], ["375", 375, 667, false, 1], ["landscape", 844, 390, false, 1], ["390_largetext", 390, 844, true, 1], ["390_zoom130", 390, 844, false, 1.3], ["320_organizer", 320, 640, false, 1]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: true });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather/, (x) => x.abort());
-    await ctx.addInitScript(([a, big]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "signature"); } if (big) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "125%"; }); }, (() => { const A = lbl.includes("organizer") || zoom !== 1 ? OWN : G[0]; return [{ id: A.id, secret: A.secret, name: A.name, username: "u" + A.id.slice(0, 6) }, big]; })());
+    await ctx.addInitScript(([a, big]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "coastal"); } if (big) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = "125%"; }); }, (() => { const A = lbl.includes("organizer") || zoom !== 1 ? OWN : G[0]; return [{ id: A.id, secret: A.secret, name: A.name, username: "u" + A.id.slice(0, 6) }, big]; })());
     if (zoom !== 1) await ctx.addInitScript((z) => { const f = () => { document.documentElement.style.zoom = String(z); }; if (document.documentElement) f(); document.addEventListener("DOMContentLoaded", f); }, zoom);
     const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
     await evPage(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".t5-bracket"); await settle(pg, 300);

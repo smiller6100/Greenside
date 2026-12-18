@@ -651,7 +651,7 @@ export default function Home() {
         <header className="gs-topbar">
           <button className="gs-topbar-btn" onClick={() => setMenuOpen(true)} aria-label="Menu"><Menu size={22} /></button>
           <div className="gs-brand" aria-label="GS2 — Green Side Strokes">
-            <img className="gs2mark" src="/gs2-logo.png" width="2144" height="724" alt="GS2" decoding="async" />
+            <img className="gs2mark gs2mark-coastal" src="/gs2-logo-coastal.png" width="720" height="257" alt="GS2" decoding="async" /><img className="gs2mark gs2mark-apex" src="/gs2-logo-apex.png" width="720" height="257" alt="" aria-hidden="true" decoding="async" />{/* DESIGN9: palette-matched wordmarks; CSS shows the one for the appearance */}
           </div>
           <button className="gs-topbar-acct" onClick={() => { location.hash = "#/profile"; }} aria-label="Account">{signedIn ? (getAccount()!.name || "G").slice(0, 1).toUpperCase() : <User size={18} />}</button>
         </header>

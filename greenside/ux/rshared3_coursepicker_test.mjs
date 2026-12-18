@@ -67,7 +67,7 @@ const acc = await (await mf.dispatchFetch(`${base}/api/account/signup`, { method
 const ACCOUNT = { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username };
 
 const browser = await chromium.launch();
-async function newPage({ w = 390, h = 844, appearance = "signature", seed = null, geo = false } = {}) {
+async function newPage({ w = 390, h = 844, appearance = "coastal", seed = null, geo = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2,
     ...(geo ? { permissions: ["geolocation"], geolocation: { latitude: 43.10, longitude: -88.34, accuracy: 10 } } : {}) });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
@@ -294,16 +294,16 @@ const CONTRAST = () => {
   return out;
 };
 const VIEWS = [["mobile", 390, 844], ["tablet", 820, 1180], ["desktop", 1280, 900]];
-for (const ap of ["signature", "daylight", "battery"]) {
+for (const ap of ["coastal", "apex", "lowpower"]) {
   const lows = []; let sampled = 0;
   for (const [vn, w, h] of VIEWS) {
-    const shoot = ap === "signature" || vn === "mobile";
+    const shoot = ap === "coastal" || vn === "mobile";
     const recent = [{ id: "wanaki1", name: "Wanaki Golf Course", where: "Menomonee Falls, WI", lat: 43.17, lng: -88.17, played: Date.now(), fav: true, favAt: 1 },
                     { id: "triple1", name: "Three Nines Club", where: "Delafield, WI", played: Date.now() - 5 }];
     const guest = [{ id: "g::1", name: "Old Guest Course", where: "Somewhere, WI", played: 1 }];
     const { ctx, pg } = await newPage({ w, h, appearance: ap, geo: true, seed: { [`gs:courses:${ACCOUNT.id}`]: JSON.stringify(recent), "gs:courses": JSON.stringify(guest) } });
-    const appAttr = await pg.evaluate(() => document.documentElement.getAttribute("data-appearance") || "signature");
-    ok(appAttr === ap, `G ${ap}/${vn}: appearance applied (${appAttr})`);
+    const appAttr = await pg.evaluate(() => document.documentElement.getAttribute("data-appearance") || "coastal");
+    ok(appAttr === ({ coastal: "coastal", apex: "apex", lowpower: "apex-low" }[ap] || ap), `G ${ap}/${vn}: appearance applied (${appAttr})`); // DESIGN9: low-power renders as data-appearance="apex-low"
     // 1) search open: migration banner, favorites, recents, nearby
     await pg.locator(".cpi .searchbox input").click(); await pg.waitForTimeout(900);
     let res = await pg.evaluate(CONTRAST); sampled += res.length; lows.push(...res.filter((x) => x.cr < 4.5).map((x) => ({ ...x, at: `${vn}/lists` })));

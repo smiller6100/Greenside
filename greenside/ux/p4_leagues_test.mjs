@@ -87,7 +87,7 @@ const TODAY = iso(new Date()), WEEK1 = iso(new Date(Date.now() - 7 * 86400000)),
 const sam = await api("/api/account/signup", { username: "p4sam", password: "secret123", name: "Sam Host" });
 const bo = await api("/api/account/signup", { username: "p4bo", password: "secret123", name: "Bo Lee" });
 const browser = await chromium.launch();
-async function ctxFor(acct, { w = 390, h = 900, ap = "signature", leagues = null } = {}) {
+async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", leagues = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx, ls]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); if (ls) localStorage.setItem("gs:leagues", ls); } }, [{ id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username }, ap, leagues]);
@@ -395,7 +395,7 @@ try {
   // ---- 10. contrast in all 3 appearances + screenshots at 390 / 820 / 1280 ----
   const LS = await pg.evaluate(() => localStorage.getItem("gs:leagues"));
   const CONTRAST = CONTRAST_FN;
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const w of [390, 820, 1280]) {
       const C = await ctxFor(sam, { w, h: w < 800 ? 900 : 900, ap, leagues: LS });
       const p = C.pg;
@@ -406,18 +406,18 @@ try {
       ok(wideLayout ? await p.locator(".lgx-cols").count() === 1 : await p.locator(".lgx-cols").count() === 0, `${ap} ${w}: ${wideLayout ? "standings + schedule side by side" : "single column with tabs"}`);
       const noHScroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
       ok(noHScroll, `${ap} ${w}: no horizontal page scroll`);
-      if (ap === "signature" || w === 390) await shot(p, `standings_${w}_${ap}`);
+      if (ap === "coastal" || w === 390) await shot(p, `standings_${w}_${ap}`);
       if (!wideLayout) await p.getByRole("tab", { name: "Schedule" }).click();
-      if (ap === "signature" && !wideLayout) await shot(p, `schedule_${w}_${ap}`);
+      if (ap === "coastal" && !wideLayout) await shot(p, `schedule_${w}_${ap}`);
       await p.locator(".lgx-ev", { hasText: "Week 2" }).click(); await p.waitForSelector(".lgx-board");
       await p.locator(".lgx-tr.wk", { hasText: "Sid Sub" }).click(); await p.waitForSelector(".lgx-card-wrap .scard");
       await audit("event + card");
       const clipped = await p.evaluate(() => [...document.querySelectorAll(".lgx-tr")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
       ok(clipped === 0, `${ap} ${w}: leaderboard rows not clipped`);
-      if (ap === "signature" || w === 390) await shot(p, `event_card_${w}_${ap}`);
+      if (ap === "coastal" || w === 390) await shot(p, `event_card_${w}_${ap}`);
       await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Roster" }).click();
       await audit("roster");
-      if (ap === "signature" && w !== 390) await shot(p, `roster_${w}_${ap}`);
+      if (ap === "coastal" && w !== 390) await shot(p, `roster_${w}_${ap}`);
       await p.getByRole("button", { name: "Edit Dee Moss" }).click(); await p.waitForSelector(".lgx-sheet");
       await audit("member sheet", ".lgx-sheet");
       await p.keyboard.press("Escape");
@@ -426,7 +426,7 @@ try {
       await audit("season settings", ".lgx-sheet");
       const grpClip = await p.evaluate(() => [...document.querySelectorAll(".lgx-opt")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
       ok(grpClip === 0, `${ap} ${w}: handicaps & flights options not clipped`);
-      if (SHOT && ap === "signature" && (w === 390 || w === 1280)) { await p.locator(".lgx-sheet .lgx-group").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
+      if (SHOT && ap === "coastal" && (w === 390 || w === 1280)) { await p.locator(".lgx-sheet .lgx-group").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
       await p.keyboard.press("Escape");
       if (w === 390) { await p.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lg-item"); await audit("league list"); await shot(p, `list_390_${ap}`); }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
@@ -447,13 +447,13 @@ try {
     const mr2 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }, { id: "d", name: "Dot Ward", hcp: 14 }], [88, 90]);
     const mr3 = await makeRound([{ id: "c", name: "Cal Diaz", hcp: 12 }], [88], 9); // WS-LG: front nine only
     const mls = JSON.stringify([{ code: ml.code, name: "Tuesday Match Play", memberId: "", adminSecret: ml.adminSecret }]);
-    for (const ap of ["signature", "daylight", "battery"]) {
+    for (const ap of ["coastal", "apex", "lowpower"]) {
       const C = await ctxFor(sam, { w: 390, ap, leagues: mls }); const p = C.pg;
       await p.goto(`${base}/#/leagues/${ml.code}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lgx-season-nm");
-      if (ap === "signature") ok((await p.locator(".lgx-season-meta").first().innerText()).includes("Match play") && (await p.locator(".lgx-season-meta").first().innerText()).includes("1 per hole + 2 per match"), "match season summary shows the points rule");
+      if (ap === "coastal") ok((await p.locator(".lgx-season-meta").first().innerText()).includes("Match play") && (await p.locator(".lgx-season-meta").first().innerText()).includes("1 per hole + 2 per match"), "match season summary shows the points rule");
       await p.getByRole("tab", { name: "Schedule" }).click(); await p.locator(".lgx-ev", { hasText: "Week 1" }).click(); await p.waitForSelector(".lgx-matches");
       const mt = await p.locator(".lgx-match").allInnerTexts();
-      if (ap === "signature") {
+      if (ap === "coastal") {
         ok(mt.length === 2 && mt[0].includes("Al Hart") && /·\s\d+(\.5)?–\d+(\.5)?/.test(mt[0]) && mt[1].includes("Awaiting cards"), `matches list: result + points, and a pending match (${mt.join(" | ")})`);
         ok((await p.locator(".lgx-tr.wk:not(.lgx-th)").first().innerText()).match(/^1\s/) !== null, "weekly board ranks match points");
         ok(await p.getByRole("button", { name: "Pairings" }).count() === 1, "admin row: Pairings");
@@ -461,7 +461,7 @@ try {
       const r = await p.evaluate(CONTRAST_FN, ".lgx"); ok(r.n > 5 && r.bad.length === 0, `${ap} 390 match play: small text ≥ 4.5:1 (${r.bad.slice(0, 4).join(" | ")})`);
       ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${ap} 390 match play: no horizontal scroll`);
       await shot(p, `match_event_390_${ap}`);
-      if (ap === "signature") {
+      if (ap === "coastal") {
         await p.getByRole("button", { name: "Pairings" }).click(); await p.waitForSelector(".lgx-pair");
         ok(await p.locator(".lgx-pair").count() === 2, "pairings sheet lists this week's matches");
         await shot(p, "match_pairings_390_signature"); await p.keyboard.press("Escape");
@@ -489,9 +489,9 @@ try {
         const nrTxt = await fsh.locator("[role=alert]").innerText();
         ok(/Not filed yet: Cal Diaz: no score on holes 10-18\./.test(nrTxt) && await fsh.getByRole("button", { name: /File anyway — unfinished card/ }).count() === 1, `file by code: an unfinished card is refused per golfer, with an audited override for the commissioner (${nrTxt})`);
         await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_signature.png") });
-        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
         await p.screenshot({ path: join(EVID3, "file_round_not_ready_390_daylight.png") });
-        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+        await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
         await fsh.getByLabel("Round code").fill(mr2);
         ok(await fsh.getByRole("button", { name: /File anyway/ }).count() === 0, "…changing the round code withdraws the override");
         await fsh.getByRole("button", { name: "File round" }).click(); await p.waitForSelector(".lgx-sheet [role=status]");

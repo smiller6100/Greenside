@@ -120,9 +120,9 @@ async function newPage(ctx) { const pg = await ctx.newPage(); pg.setDefaultTimeo
 const settle = async (pg) => { await pg.waitForSelector(".cuph, .cup-panel", { timeout: 12000 }).catch(() => {}); await pg.waitForSelector(".cup-conn", { state: "detached", timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400); };
 async function goOffline(ctx, pg) { INJ.blockWs = true; await ctx.setOffline(true); killSockets(); if (pg) { await pg.waitForSelector(".cup-conn", { timeout: 6000 }).catch(() => {}); await pg.waitForTimeout(300); } }
 async function goOnline(ctx) { INJ.blockWs = false; await ctx.setOffline(false); }
-const shot = async (pg, name, modes = ["signature", "daylight"]) => {
+const shot = async (pg, name, modes = ["coastal", "apex"]) => {
   for (const ap of modes) { await pg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await pg.waitForTimeout(150); await pg.screenshot({ path: join(SHOTS, `${name}_${ap}.png`) }); }
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 };
 const contrast = (pg, sel) => pg.evaluate((sel) => {
   const lum = (c) => { const m = c.match(/[\d.]+/g); if (!m) return 1; const [r, g, b] = m.slice(0, 3).map((x) => { const v = Number(x) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -279,16 +279,16 @@ ok(lr.s === 409 && /always needs a commissioner|Hand over/i.test(lr.message || "
 await dpg.locator(".cmx-hist .cmx-link").click(); await dpg.waitForTimeout(200);
 const hist = await dpg.locator(".cmx-hist ol").innerText();
 ok(/Dana Price became lead commissioner/.test(hist) && /Dana Price added Alex Reed/.test(hist) && /Dana Price removed Alex Reed/.test(hist), "8 audit: the change history shows migration, appointment and removal");
-await shot(dpg, "cup_commish_history_390", ["signature", "daylight", "battery"]);
-for (const ap of ["signature", "daylight", "battery"]) {
+await shot(dpg, "cup_commish_history_390", ["coastal", "apex", "lowpower"]);
+for (const ap of ["coastal", "apex", "lowpower"]) {
   await dpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await dpg.waitForTimeout(120);
   for (const sel of [".cmx-nm b", ".cmx-role", ".cmx-note", ".cmx-hist li span", ".cmx-hist time", ".cmx-nm em"]) { const c = await contrast(dpg, sel); ok(c.worst >= 4.5, `10 contrast ${ap} ${sel} ${c.worst.toFixed(2)} (${c.which})`); }
 }
-await dpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+await dpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 const small = await dpg.evaluate(() => [...document.querySelectorAll(".cmx button, .cmx a")].filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return { h: r.height, t: b.textContent.trim().slice(0, 20) }; }).filter((x) => x.h < 44));
 ok(!small.length, `10 tap targets >= 44px (${JSON.stringify(small)})`);
 await dpg.setViewportSize({ width: 320, height: 640 }); await dpg.waitForTimeout(250);
-ok(await noHScroll(dpg), "10 320: no horizontal overflow"); await shot(dpg, "cup_commish_320", ["signature"]);
+ok(await noHScroll(dpg), "10 320: no horizontal overflow"); await shot(dpg, "cup_commish_320", ["coastal"]);
 await dpg.setViewportSize({ width: 390, height: 844 });
 ok(dpg.errs.length === 0, `no page errors on Dana's phone (${dpg.errs.join("|")})`);
 
@@ -328,13 +328,13 @@ const al = await get(`/api/league/${lg.code}/state`, { ...authH(ALEX), "x-league
 ok(al.role === "admin", "9 league: Alex's account is now admin (server)");
 await shot(lpg, "league_commish_390");
 await lpg.setViewportSize({ width: 1280, height: 860 }); await lpg.waitForTimeout(300); await shot(lpg, "league_commish_1280"); ok(await noHScroll(lpg), "9 league 1280: no horizontal overflow");
-for (const ap of ["signature", "daylight", "battery"]) { await lpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await lpg.waitForTimeout(120); for (const sel of [".cmx-nm b", ".cmx-role"]) { const c = await contrast(lpg, sel); ok(c.worst >= 4.5, `10 league contrast ${ap} ${sel} ${c.worst.toFixed(2)} (${c.which})`); } }
+for (const ap of ["coastal", "apex", "lowpower"]) { await lpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await lpg.waitForTimeout(120); for (const sel of [".cmx-nm b", ".cmx-role"]) { const c = await contrast(lpg, sel); ok(c.worst >= 4.5, `10 league contrast ${ap} ${sel} ${c.worst.toFixed(2)} (${c.which})`); } }
 const gm = await newCtx(null); await gm.addInitScript(([l]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: lg.code, name: "Tuesday Twilight", memberId: jg.memberId, memberToken: jg.memberToken }]);
 const gmp = await newPage(gm);
 await gmp.goto(`${base}/#/leagues/${lg.code}`, { waitUntil: "domcontentloaded" }); await gmp.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
 await gmp.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click(); await gmp.waitForTimeout(300);
 ok(await gmp.locator(".cmx-card .cmx-row").count() === 2 && await gmp.locator(".cmx-card .cmx-add").count() === 0 && await gmp.locator(".cmx-hist").count() === 0, "9 league member view: sees the commissioners, no management, no audit");
-await shot(gmp, "league_member_view_390", ["signature"]);
+await shot(gmp, "league_member_view_390", ["coastal"]);
 ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg.errs, ...gmp.errs].join("|")})`);
 
 // ===== 11. COMMISH x COURSE-COMP: a club Cup / league is run by the club's staff =====
@@ -362,8 +362,8 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   ok(await mpg.locator('[data-testid="commish-club"]').isVisible() && await mpg.locator('[data-testid="commish-claim"]').count() === 0 && await mpg.locator(".cmx-add").count() === 0, "11 club: staff note shown; no 'Use my account', no 'Add a commissioner'");
   await mpg.waitForTimeout(1200);
   ok(!!(await lsGet(mpg, `gs:cup:${CC}:token`)) && await mpg.locator('button[aria-label="Setup"]').count() === 1, "11 club: the staff credential stays on the device (commissioner sync never drops it)");
-  for (const ap of ["signature", "daylight", "battery"]) { await mpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await mpg.waitForTimeout(120); const c = await contrast(mpg, ".cmx-club .cmx-note"); ok(c.worst >= 4.5, `11 club contrast ${ap} ${c.worst.toFixed(2)} (${c.which})`); }
-  await mpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  for (const ap of ["coastal", "apex", "lowpower"]) { await mpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await mpg.waitForTimeout(120); const c = await contrast(mpg, ".cmx-club .cmx-note"); ok(c.worst >= 4.5, `11 club contrast ${ap} ${c.worst.toFixed(2)} (${c.which})`); }
+  await mpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   ok(await noHScroll(mpg), "11 club Commissioners 390: no horizontal overflow");
   await shot(mpg, "cup_club_commish_390");
   await mpg.setViewportSize({ width: 1280, height: 860 }); await mpg.waitForTimeout(300); ok(await noHScroll(mpg), "11 club 1280: no horizontal overflow"); await shot(mpg, "cup_club_commish_1280");
@@ -374,7 +374,7 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   await lp2.goto(`${base}/#/leagues/${cl.code}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
   await lp2.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click().catch(() => {}); await lp2.waitForTimeout(300);
   ok(await lp2.locator('.cmx-card [data-testid="commish-club"]').isVisible() && await lp2.locator(".cmx-card .cmx-add").count() === 0, "11 club league: the Commissioners card says the club's staff run it");
-  await shot(lp2, "league_club_commish_390", ["signature"]);
+  await shot(lp2, "league_club_commish_390", ["coastal"]);
   ok(mpg.errs.length === 0 && lp2.errs.length === 0, `11: no page errors (${[...mpg.errs, ...lp2.errs].join("|")})`);
 }
 

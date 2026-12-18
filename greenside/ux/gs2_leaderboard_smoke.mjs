@@ -52,12 +52,12 @@ let sent = 0, acked = 0;
 ok(sent === 36 && acked === sent, `all ${sent} seeded score ops were accepted by the server (acked ${acked})`);
 
 const browser = await chromium.launch();
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\./, (r) => r.abort());
   await ctx.addInitScript(([c, tok, m]) => {
     localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); localStorage.setItem(`gs:claimed:${c}`, "1");
-    if (m === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", m);
+    if (m === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", m);
   }, [made.code, made.adminToken, mode]);
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${made.code}?nomap=1`, { waitUntil: "load", timeout: 20000 });

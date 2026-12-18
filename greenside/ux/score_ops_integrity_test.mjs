@@ -127,12 +127,12 @@ const cellTd = (pg, h, who = "Sam") => pg.locator(`td:has(> button.scard-tap[ari
 const ED = ".score-editor";
 const chip = (pg, what) => pg.locator(`${ED} .se-op[aria-label^="${what}:"]`).first().getAttribute("data-op").catch(() => null);
 async function shot(pg, name) {
-  for (const ap of ["signature", "daylight"]) {
+  for (const ap of ["coastal", "apex"]) {
     await pg.evaluate((a) => { document.documentElement.setAttribute("data-appearance", a); }, ap);
     await pg.waitForTimeout(150);
     await pg.screenshot({ path: join(SHOTS, `${name}_${ap}.png`) });
   }
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 }
 async function goOffline(ctx, pg) { INJ.blockWs = true; await ctx.setOffline(true); killSockets(); await pg.waitForSelector(".cup-conn, .live:not(.on)", { timeout: 6000 }).catch(() => {}); await pg.waitForTimeout(400); }
 async function goOnline(ctx) { INJ.blockWs = false; await ctx.setOffline(false); }
@@ -232,10 +232,10 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await shot(pg, "cup_editor_rejected");
   const cst3 = await smallTextContrast(pg);
   ok(cst3.worst >= 4.5, `3: small status text contrast >= 4.5:1 in signature (${cst3.worst.toFixed(2)} ${cst3.which})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await pg.waitForTimeout(150);
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await pg.waitForTimeout(150);
   const cst3d = await smallTextContrast(pg);
   ok(cst3d.worst >= 4.5, `3: small status text contrast >= 4.5:1 in daylight (${cst3d.worst.toFixed(2)} ${cst3d.which})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(300);
   ok(await pg.locator(".scard-cell.attn").count() === 1, "3: after closing, the card cell keeps its needs-attention badge (read-only card, finalized)");
   ok(/Fix 2 changes/.test(await pg.locator(".cup-opsbar").innerText().catch(() => "")), "3: the match banner keeps both refusals visible");

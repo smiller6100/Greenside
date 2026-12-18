@@ -87,7 +87,7 @@ log("seeded", Object.values(R).map((r) => r.code).join(","), TCODE);
 const browser = await chromium.launch();
 const TIMES = { home: [], resume: [] }; const med = (a) => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null;
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), type: "jpeg", quality: 62 }); };
-async function ctxFor({ width = 390, height = 844, appearance = "signature", scale = 1, init = {} } = {}) {
+async function ctxFor({ width = 390, height = 844, appearance = "coastal", scale = 1, init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"available":false}' }));
@@ -95,7 +95,7 @@ async function ctxFor({ width = 390, height = 844, appearance = "signature", sca
   await ctx.addInitScript(([ap, kv, sc]) => {
     if (sc !== 1) { const z = () => { document.documentElement.style.zoom = String(sc); }; if (document.documentElement) z(); document.addEventListener("DOMContentLoaded", z); } // same 1.3x method as premium_audit
     if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1");
-    if (ap !== "signature") localStorage.setItem("gs:appearance", ap);
+    if (ap !== "coastal") localStorage.setItem("gs:appearance", ap);
     for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v);
   }, [appearance, init, scale]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(10000);
@@ -147,7 +147,7 @@ for (const [label, code, o] of [["everyday", R.taps.code, { who: "p1" }], ["outi
 // owner5_hole_app (unchanged code path); here only the labels changed.
 
 // =============== Leave sheet: leave choices first; tournament round: one return path to the event ===============
-for (const ap of ["signature", "daylight", "battery"]) {
+for (const ap of ["coastal", "apex", "lowpower"]) {
   const { ctx, pg } = await openRound(R.taps.code, { who: "p1", appearance: ap });
   await pg.locator("nav.tabs button", { hasText: "Leave" }).click(); await pg.waitForSelector(".modal .sheet .dangerbtn", { timeout: 5000 }).catch(() => {});
   const o = await pg.evaluate(() => { const sh = document.querySelector(".modal .sheet"); const els = [...sh.querySelectorAll("button, .rd-qr")]; const idx = (f) => els.findIndex(f);
@@ -200,7 +200,7 @@ const items = (pg) => pg.evaluate(() => ({ primary: (document.querySelector(".r8
   const bb = await pg.locator(".r8-res-primary").boundingBox();
   ok(bb && bb.height >= 56 && bb.y < 300, `#27 single: the action is prominent and above the fold (${JSON.stringify(bb)})`);
   ok(await pg.locator(".resume-edit").count() === 1, "#27 single: 'Edit round settings' kept for the round last opened here");
-  for (const ap of ["signature"]) await shot(pg, `home_resume_single_${ap}_390x844.jpg`);
+  for (const ap of ["coastal"]) await shot(pg, `home_resume_single_${ap}_390x844.jpg`);
   const posts = []; pg.on("request", (r) => { if (r.method() === "POST" && /\/api\/round(\?|$)/.test(r.url())) posts.push(r.url()); });
   const t0 = Date.now();
   await pg.locator(".r8-res-primary").click();
@@ -287,7 +287,7 @@ const multiInit = (extra = {}) => ({
 
 // =============== layout matrix (Home chooser + round Play tab) ===============
 const MATRIX = [[390, 844, 1], [320, 568, 1], [844, 390, 1], [1280, 900, 1], [390, 844, 1.3]];
-for (const ap of ["signature", "daylight", "battery"]) for (const [w, h, sc] of MATRIX) {
+for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h, sc] of MATRIX) {
   const tag = `${ap}_${w}x${h}${sc !== 1 ? "_x13" : ""}`;
   const { ctx, pg, errs } = await home({ width: w, height: h, appearance: ap, scale: sc, init: multiInit() });
   const m = await pg.evaluate(() => { const p = document.querySelector(".r8-res-primary"); const r = p?.getBoundingClientRect(); const rows = [...document.querySelectorAll(".r8-res-row")].map((b) => b.getBoundingClientRect());

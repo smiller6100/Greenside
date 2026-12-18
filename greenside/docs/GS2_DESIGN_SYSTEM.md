@@ -1,97 +1,113 @@
-# GS2 Design System (draft — for GS2-A review)
+# GS2 Design System — Coastal / Apex (DESIGN9, Package 9, OWNER-6)
 
-The single source of truth for GS2 visual language. **Draft** pending GS2-A review; values are finalized in
-GS2-B against the approved mockup and WCAG AA validation. One design system, one source of truth (§739);
-prefer shared components + tokens over screen-specific CSS (§731); separate presentation from authoritative
-business logic (§735).
+The single source of truth for GS2 visual language. Owner direction (OWNER-6, permanent): *"Premium, productive,
+clean, efficient. I want it to feel like the best iPhone app out there."* The green Signature/Daylight/Battery
+system (GS2-A..C) is **retired**; the owner released the green constraint and approved two palettes. One design
+language, two palettes, plus a low-power *variant* of the dark palette (not a third look).
 
-Business name: **Green Side Strokes**. User-facing brand: **GS2** (abbreviation, not a version). Do **not**
-render "Green Side Strokes 2" under the logo (§234). Internal identifiers/keys/domains/endpoints/the `gss-`
-cache scope are **unchanged** (§69, §763).
+Business name: **Green Side Strokes**. User-facing brand: **GS2**. Internal identifiers, storage keys, domains,
+endpoints and the `gss-` service-worker cache scope are unchanged.
 
-## 1. Brand palette → semantic tokens
+## 1. Appearances
 
-Approved palette (starting point; shades may be tuned for AA, §292):
+| Choice (Settings > Appearance) | Stored `gs:appearance` | Rendered `<html data-appearance>` | Notes |
+|---|---|---|---|
+| **Normal** (default) | `coastal` (or absent) | `coastal` | light; best outdoors |
+| **Dark** | `apex` | `apex` | |
+| **Match system** | `system` | `coastal` or `apex`, live with `prefers-color-scheme` | |
+| **Low power** | `lowpower` | `apex-low` | Apex on true black; no gradients, shadows, blur, animation. Appearance only — never changes GPS sampling or scoring |
 
-| Name | Hex | Role |
-|---|---|---|
-| Deep Forest | `#062E24` | Signature background |
-| Evergreen | `#145440` | Secondary surfaces / cards |
-| Fairway Green | `#39843C` | Secondary accent |
-| Electric Lime | `#A3E635` | Primary action |
-| Flag Yellow | `#FFD43B` | Select / highlight |
-| Warm Ivory | `#F5F5ED` | Light surfaces / text |
-| Carbon Black | `#101412` | Battery Saver surfaces |
+Migration (read-time, written back once): `signature` -> `coastal` (the old default becomes the new default),
+`daylight` -> `coastal`, `battery` -> `lowpower`. Old values set directly on `<html>` (tooling, cached code) are
+normalized by `installAppearanceNormalizer()` (`battery` renders `apex-low`). Code: `src/lib/prefs.ts`.
 
-**Rule:** components reference **semantic tokens**, never raw palette hexes (§273). Raw hexes live only in the
-token definitions.
+CSS selector conventions (same specificity as the retired daylight/battery selectors):
+- light-only component overrides: `:root:not([data-appearance^="apex"]) …`
+- dark-only (Apex + low power): `:root[data-appearance^="apex"] …`
+- Apex only: `:root[data-appearance="apex"] …`; low-power only: `:root[data-appearance="apex-low"] …`
 
-### Semantic token set (names stable across modes; values swap per appearance)
+`meta[name=theme-color]` follows the resolved appearance (`#F5F6F9` / `#101624` / `#000000`); the launch screen
+(`index.html #boot`) reads the stored choice before first paint. iOS standalone status bar: `default` (light,
+matching the Coastal default).
 
-Text: `--text`, `--text-muted`, `--text-subtle`, `--text-on-primary`.
-Surfaces: `--bg`, `--surface`, `--surface-2`, `--surface-raised`.
-Lines/elevation: `--border`, `--shadow-1`, `--shadow-2`, `--highlight-edge`.
-Interaction: `--primary`, `--primary-press`, `--select`, `--accent`, `--pressed`, `--disabled`,
-`--disabled-text`, `--focus-ring`.
-State: `--error`, `--warn`, `--success` (+ `-bg` surfaces).
-Score tones: `--score-under` (birdie/eagle), `--score-even` (par), `--score-over` (bogey+) — map existing
-`--under/--even/--over`; never color-only (pair with shape/label, §654).
-Domain: `--map-overlay-bg`, `--map-overlay-text`, `--input-bg`, `--input-border`, `--modal-bg`,
-`--modal-scrim`, `--nav-bg`, `--nav-active`, `--skeleton`, `--skeleton-sheen`.
+## 2. Palettes (owner-approved) -> semantic tokens
 
-### Appearance modes (one `data-appearance` on `<html>`; three value sets)
+| Role | Coastal | Apex | Apex low-power |
+|---|---|---|---|
+| Background `--cream` | **#F5F6F9** | **#101624** | #000000 |
+| Surface `--card` | **#FFFFFF** | **#222F47** | #111723 |
+| Secondary surface `--card-2` | #EEF1F6 | **#1B263A** | #0A0E16 |
+| Input / raised control `--ivory` | #FFFFFF | #2A3854 | #182031 |
+| Primary text `--ink` | **#142640** (navy) | **#FFFFFF** | = Apex |
+| Secondary text `--mut` | #56647A | **#BCCAE4** | = Apex |
+| Headings `--pine` | #142640 | #EAF0FB | = Apex |
+| Eyebrow / small accent `--brass` | **#3769A0** | **#91AAFF** | = Apex |
+| Primary action `--primary` / `--on-primary` | #142640 / #FFFFFF | **#4169E1** (cobalt) / #FFFFFF | = Apex |
+| Selection `--select`, `--accent` | #3769A0 | #91AAFF / #4169E1 | = Apex |
+| Decorative accent `--sky` | **#77B6FF** (never small text on white) | #91AAFF | |
+| Info / selected tint `--sky-soft` | #E3EEFC | rgba(145,170,255,.16) | |
+| Score under / over / even | #0E7A4C / #C0342A / #56647A | #5FD39A / #FF8F80 / #BCCAE4 | |
+| Status success / warn / error | #0E7A4C / #8A5A00 / #B42318 | #5FD39A / #F0C75E / #FF8F80 | |
+| Trophy `--gold` | #996000 | #F0C75E | |
+| Lines `--line` | rgba(20,38,64,.12) | rgba(188,202,228,.16) | |
 
-- **Signature (default):** `--bg` Deep Forest, `--surface` Warm Ivory on forest / Evergreen cards,
-  `--primary` Electric Lime, `--select` Flag Yellow, `--accent` Fairway; subtle gradients + tasteful imagery;
-  elevated tactile controls. Closely follows the approved mockup (§308).
-- **Daylight:** `--bg`/`--surface` ivory/light-neutral, `--text` Deep Forest, high contrast, large yardages,
-  minimal transparency/imagery, clearly defined buttons + map controls (§310-323).
-- **Battery Saver:** `--bg` Carbon Black / true black, high-contrast text, no gradients/shadows/imagery/
-  animation (§326-334). Appearance-only; does **not** touch GPS/scoring (§342).
+Rules: components reference **semantic tokens only**; raw hexes live in the token blocks at the top of
+`src/styles.css` (plus the three appearance swatches in the picker and the logo assets). Historic variable names
+(`--cream`, `--card`, `--ivory`, `--pine`, `--brass` …) are kept so every screen and every parallel workstream
+re-skins without edits. Green appears only where golf meaning requires it (under-par / success status, the map's
+fairway/green fills on satellite imagery) — never as branding.
 
-All three validated for AA contrast on every token pair before sign-off.
+Contrast: `node ux/gs2_contrast_audit.mjs` parses the real token blocks and checks 31 pairs per appearance
+(text >= 4.5:1, large text/UI >= 3:1); `ux/gs2_rendered_contrast.mjs`, `a2f_a11y.mjs` (axe) and
+`ux/premium_audit.mjs` measure the rendered app.
 
-## 2. Elevation (3D tactile) — §12
+## 3. Scales
 
-Interactive surfaces: soft directional shadow (`--shadow-1/2`), subtle upper-edge highlight
-(`--highlight-edge`), gentle surface gradient, rounded corners, slightly darker lower edge; on press, depress
-slightly via a lightweight transform/shadow transition. **Informational** cards stay visually flatter and are
-never styled to look tappable (§384, §386). No excessive gloss/bevel/heavy animation (§382). Disable pressed/
-shadow effects under Battery Saver and `prefers-reduced-motion` (§700, §698).
+- **Type** (system font stack, no web-font requests): `--fs-cap 12` · `--fs-foot 13` · `--fs-sm 14` · `--fs-body 15`
+  · `--fs-callout 16` · `--fs-head 17` · `--fs-t3 20` · `--fs-t2 22` · `--fs-t1 28` · `--fs-display 34`. Weights:
+  400 body, 600 labels/controls, 700 titles and the selected state, 800 only for numerals (scores, yardages).
+- **Spacing** (4-pt): `--sp-1 4` · `--sp-2 8` · `--sp-3 12` · `--sp-4 16` · `--sp-5 20` · `--sp-6 24` · `--sp-8 32`.
+- **Radii**: `--r-sm 8` · `--r-md 12` · `--r-lg 16` · `--r-xl 20` · `--r-pill`.
+- **Touch**: `--tap 44px` minimum target everywhere (controls may *look* smaller; the hit area may not).
 
-## 3. Typography & accessibility — §20
+## 4. Surfaces and elevation
 
-Modern approachable sans-serif; recommend a **system font stack** (zero load cost, no external dependency —
-§658/§660) unless a licensed face is approved. Clear hierarchy; large GPS yardages; readable score values;
-consistent weights. ≥44×44px targets; WCAG AA; increased text sizes; reduced-motion; visible keyboard focus
-(`--focus-ring`); labels accompany icons where needed; never color alone (§654).
+Subtle, Apple-like. `--elev-1` = hairline + 1-2 px soft shadow (cards, raised controls); `--elev-2` = a soft
+lifted shadow for floating layers (sheets, popovers). Informational cards are flat (`--card` + `--line`), never
+gradient slabs; only tappable things lift. Low power replaces every shadow with a hairline and removes blur.
 
-## 4. Shared components (replace ad-hoc screen CSS — §23)
+## 5. Components (tokens they consume)
 
-Button (primary/secondary/ghost/danger, elevated) · Card (interactive vs informational variants) ·
-Field/Input · Selector/Segmented · Modal/Sheet · Nav shell (same shell across everyday/competition/management,
-§473) · Tabs · Badge/status · **ScoreStepper** (the ONE stepper used by live scoring + import — §179, §525) ·
-LeaderboardRow (interactive only when it truly is — §594) · MapOverlay (elevated compact controls — §488) ·
-EmptyState · Loading/Skeleton · ErrorState. Each component consumes tokens only; each has defined disabled/
-selected/focused/loading states (§388).
+| Component | Spec |
+|---|---|
+| Primary button `.primary` | solid `--primary`, `--on-primary` text, 50 px, radius 14, no gloss |
+| Secondary button | `--ivory` fill, `--ivory-line`/hairline, `--ink` text |
+| Tertiary / link | text in `--pine`/`--brass`, no fill |
+| Segmented control `.seg` | `--seg-track` track; selection = raised `--seg-on` pill with `--seg-on-ink` + `--seg-on-shadow`; labels `--seg-ink` (>=4.5:1) |
+| Section label `.field > span` | 12 px, 700, uppercase, `--mut` (quiet; no gold) |
+| Form field | `--ivory` fill, hairline, `--ivory-ink` text, `--ivory-mut` hint |
+| Selection state | `--sky-soft` tint + `--select` edge or check; never colour alone |
+| Sheet / modal (MODAL9 shared component) | `--sheet-bg`, `--sheet-scrim`, `--sheet-radius`, handle `--sheet-handle`; X close `--sheet-close-bg`/`--sheet-close-ink`, 44x44 |
+| Navigation | Home top bar: translucent page colour + blur, plain icon buttons, navy avatar. Drawer / DESK8 rail / Course Management side: the one solid navy brand surface (`--drawer-*`, Apex `#1B263A`). Bottom tabs: `--nav-ink` / `--nav-active` |
+| Leaderboard | rows on `--card`; leader row `--lead-bg` / `--lead-text`; score tones paired with symbols |
+| Charts | series in `--select`/`--sky`, axes `--mut`, grid `--line` |
+| Status chip | tinted `color-mix(status 12-16%)` + status text colour |
+| Loading | skeleton `--skeleton`/`--skeleton-sheen`; branded launch = G mark on the page colour |
+| Empty / error states | icon in `--brass`, one short sentence in `--mut`, one action |
+| Map overlays | always dark navy glass (`--map-overlay*`) + white text on satellite imagery in every appearance; target highlight stays yellow `--map-select` (most legible on grass) |
 
-## 5. Business-logic consumption (presentation ≠ data) — §27, §735
+## 6. Brand assets
 
-Screens must consume the one authoritative source for shared values — never recompute/store per screen:
-handicap (`src/lib/handicap.ts`), played dates (`history.ts` `playedAtOf`/`fmtPlayedDate`), distance unit
-(`src/lib/prefs.ts`), scores/eligibility (`history.ts`), course metadata, competition results. Cross-screen
-consistency is a permanent gate with **real running-app** tests (not just same-pure-function calls — §861).
+- **Wordmark**: `public/gs2-logo-coastal.png` (navy GS, secondary-blue 2, sky flag) and `public/gs2-logo-apex.png`
+  (white GS, periwinkle 2/flag), derived from the approved `public/gs2-logo.png` shape by `scripts/design9_logo.py`;
+  CSS shows the one matching the appearance (`.gs2mark-coastal` / `.gs2mark-apex`). The original file is kept for
+  clients still on the old build.
+- **G mark** (`src/components/Logo.tsx`): ring `--logo-ink`, green `--logo-accent`, flag `--logo-flag`.
+- **Favicon** `public/favicon.svg`: navy ring / blue green, light ring in dark browser chrome.
+- **PWA icons** `public/icons/*`: white G + sky green/flag on a navy tile (`scripts/design9_icons.mjs`); manifest
+  `theme_color`/`background_color` `#142640`. SW cache version bumped to `gss-gs2-v3` (scope `gss-` unchanged).
 
-## 6. Branding assets & PWA — §9, §4 of the plan
+## 7. Business-logic consumption (presentation != data)
 
-- Use the **actual approved GS2 logo** asset (white "GS", electric-lime "2", fairway, yellow flag); if
-  unavailable it is a **design dependency**, not to be approximated as approved (§256, §258, §977).
-- Update user-facing brand everywhere (home, auth, splash, PWA icon/name, favicon, browser metadata,
-  scorecards, leaderboards, clubhouse/TV, QR, empty states — §236-250); keep "unofficial estimate" labeling.
-- Preserve install identity, deep/QR links, SW scope and the `gss-` cache prefix; bump SW cache version
-  deliberately; don't create a second installed PWA (§252-254).
-
-## 7. Open decisions (owner) — see plan §7
-
-Approved logo asset · add `manifest.webmanifest`? · appearance default = Signature? · system font vs webface ·
-imagery source (recommend inline-SVG silhouettes + CSS gradients; no active-round image requests).
+Unchanged: screens consume the one authoritative source for shared values (handicap `src/lib/handicap.ts`,
+played dates `history.ts`, distance unit `src/lib/prefs.ts`, scores/eligibility, course metadata, results).

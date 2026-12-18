@@ -103,7 +103,7 @@ r = await admSG({ action: "start" });
 ok(r.ok, "shotgun event started");
 
 const browser = await chromium.launch();
-async function ctxFor(acctX, w = 390, appearance = "signature") {
+async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : 900;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/holemap|\/api\/weather/, (x) => x.abort());
@@ -295,7 +295,7 @@ try {
   }
 
   // ======================================================== 4. screenshots: 390 + 1280, signature + daylight
-  for (const ap of ["signature", "daylight"]) for (const w of [390, 1280]) {
+  for (const ap of ["coastal", "apex"]) for (const w of [390, 1280]) {
     const sfx = `${w}_${ap}`;
     const O = await ctxFor(OWN, w, ap); let pg = O.pg;
     await pg.goto(`${base}/#/t/${PA}`, { waitUntil: "domcontentloaded" }); await tab(pg, "Manage"); await pg.waitForSelector(".t5-pair");
@@ -349,7 +349,7 @@ try {
     await pg.getByRole("button", { name: /Turn off/ }).click();
     await pg.waitForSelector(".t5-share >> text=Create link");
     await O.ctx.close();
-    for (const ap of ["signature", "daylight"]) for (const w of [390, 1280]) {
+    for (const ap of ["coastal", "apex"]) for (const w of [390, 1280]) {
       const V = await ctxFor(null, w, ap);
       await V.pg.goto(watchLink, { waitUntil: "domcontentloaded" });
       await V.pg.waitForFunction(() => /no longer active/.test(document.querySelector(".t5-watch-msg")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});

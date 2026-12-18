@@ -930,7 +930,7 @@ function MemberSheet({ m, code, season, curFlight, onClose, act, actFull }: { m:
           <div className="lgx-f"><span>{m.linked ? "On GS2" : "Invite to this spot"}</span></div>
           {invite ? (
             <div className="lgx-invite-box">
-              <div className="qrwrap lgx-qr" role="img" aria-label="Invite QR code"><QRCodeSVG value={inviteUrl(code, invite.code)} size={152} bgColor="#ffffff" fgColor="#0f5a37" level="M" marginSize={2} /></div>
+              <div className="qrwrap lgx-qr" role="img" aria-label="Invite QR code"><QRCodeSVG value={inviteUrl(code, invite.code)} size={152} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
               <div className="lgx-invite-code" aria-label={`Invite code ${invite.code}`}>{invite.code.replace(/(.{4})(?=.)/g, "$1 ")}</div>
               <button className="ag-done lgx-full" onClick={() => { navigator.clipboard?.writeText(inviteUrl(code, invite.code)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {}); }}><Link2 size={15} /> {copied ? "Copied" : "Copy invite link"}</button>
               <p className="lgx-help left">Works once, for {m.name} only, until {new Date(invite.expires).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.{m.linked ? " Using it signs out the device currently linked." : ""}</p>

@@ -108,12 +108,12 @@ st = await cupState(C);
 ok(st.matches[0].scores[JANE]?.[15] === 3 || st.matches[0].scores[JANE]?.[15] === 4, "seed: scores persisted");
 
 const browser = await chromium.launch();
-const newCtx = async (w, h, { acc = null, admin = false, mode = "signature", reduced = false } = {}) => {
+const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal", reduced = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); else localStorage.removeItem("gs:account");
-    if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode);
+    if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode);
     if (a.admin) localStorage.setItem("gs:cup:" + a.code + ":token", a.admin);
   } catch {} }, { acc, mode, admin: admin ? ADM : "", code: C });
   return ctx;
@@ -187,12 +187,12 @@ const HUB_SELS = [".cx-sbname", ".cx-sbscore", ".cupsb-legend", ".cupsb-need", "
   await ctx.close();
 }
 // =============== 2. Appearances (phone) ===============
-for (const mode of ["daylight", "battery"]) {
+for (const mode of ["apex", "lowpower"]) {
   const ctx = await newCtx(390, 844, { acc: JACC, mode });
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
   for (const s of await pg.evaluate(SAMPLE, HUB_SELS)) { if (s.missing) { ok(false, `contrast ${mode}: ${s.sel} missing`); continue; } ok(s.r >= 4.5, `contrast ${mode} ${s.sel} ${s.r.toFixed(2)}:1`); }
-  if (mode === "battery") {
+  if (mode === "lowpower") {
     const anim = await pg.evaluate(() => getComputedStyle(document.querySelector(".cx-pulse")).animationName);
     ok(anim === "none", "Battery Saver: live pulse not animated");
   }
@@ -289,7 +289,7 @@ st = await cupState(C);
   await p2.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(p2);
   ok(await p2.locator(".cupcel.is-quiet").isVisible() && !(await p2.locator(".cupcel-burst").count()), "reduced motion: still banner, no particles");
   await c2.close();
-  const c3 = await newCtx(390, 844, { acc: JACC, mode: "battery" });
+  const c3 = await newCtx(390, 844, { acc: JACC, mode: "lowpower" });
   const p3 = await c3.newPage();
   await p3.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(p3);
   ok(!(await p3.locator(".cupcel-burst").count()), "Battery Saver: no particle animation");

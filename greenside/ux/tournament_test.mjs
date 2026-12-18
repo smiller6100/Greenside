@@ -83,7 +83,7 @@ const ORG = (await api("/api/org/create", SAM, { name: "Riverside Golf Club" }))
 ok(!!ORG, "organizer's club exists");
 
 const browser = await chromium.launch();
-async function ctxFor(acct, { w = 390, h = 900, ap = "signature", init = {} } = {}) {
+async function ctxFor(acct, { w = 390, h = 900, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx, extra]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (a) localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(extra || {})) localStorage.setItem(k, v); } }, [acct ? { id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username } : null, ap, init]);
@@ -389,7 +389,7 @@ try {
   await A2.ctx.close();
 
   // ---- 7. appearances × widths: contrast, layout, screenshots ----
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const w of [390, 820, 1280]) {
       const golfer = await ctxFor(AVA, { w, h: 900, ap });
       const p = golfer.pg;
@@ -399,9 +399,9 @@ try {
       ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${ap} ${w}: no horizontal page scroll`);
       ok(await p.evaluate(() => [...document.querySelectorAll(".tn-lb-row")].filter((r) => r.scrollWidth > r.clientWidth + 1).length) === 0, `${ap} ${w}: leaderboard rows not clipped`);
       if (w >= 1100) ok(await p.evaluate(() => getComputedStyle(document.querySelector(".tn-cols")).display === "grid"), `${ap} ${w}: my entry beside the boards`);
-      if (ap === "signature" || w === 390) await shot(p, `results_${w}_${ap}`);
+      if (ap === "coastal" || w === 390) await shot(p, `results_${w}_${ap}`);
       await p.getByRole("tab", { name: "Groups" }).click(); await audit("groups");
-      if (ap === "signature" && w !== 390) await shot(p, `groups_${w}_${ap}`, false);
+      if (ap === "coastal" && w !== 390) await shot(p, `groups_${w}_${ap}`, false);
       ok(golfer.errs.length === 0, `${ap} ${w}: no page errors ${golfer.errs[0] || ""}`);
       await golfer.ctx.close();
 
@@ -411,8 +411,8 @@ try {
       await q.getByRole("tab", { name: "Manage" }).click(); await q.waitForSelector(".tn-roster");
       const r = await q.evaluate(CONTRAST, ".tn-frame"); ok(r.n > 5 && r.bad.length === 0, `${ap} ${w} manage: small text ≥ 4.5:1 (${r.n}) ${r.bad.slice(0, 4).join(" | ")}`);
       if (w === 1280) await q.getByRole("button", { name: /Event history/ }).click();
-      if (ap === "signature" && w !== 390) await shot(q, `manage_${w}_${ap}`, w === 1280);
-      if (w === 390 && ap !== "signature") await shot(q, `manage_390_${ap}`);
+      if (ap === "coastal" && w !== 390) await shot(q, `manage_${w}_${ap}`, w === 1280);
+      if (w === 390 && ap !== "coastal") await shot(q, `manage_390_${ap}`);
       await q.getByRole("button", { name: "Manage Ben Cole" }).click(); await q.waitForSelector(".tn-sheet");
       const rs = await q.evaluate(CONTRAST, ".tn-sheet"); ok(rs.n > 3 && rs.bad.length === 0, `${ap} ${w} golfer sheet: small text ≥ 4.5:1 ${rs.bad.slice(0, 4).join(" | ")}`);
       await q.keyboard.press("Escape");
@@ -420,10 +420,10 @@ try {
         await q.goto(`${base}/#/tournaments/new/${ORG}`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-setup");
         await q.getByRole("button", { name: /More options/ }).click();
         const rr = await q.evaluate(CONTRAST, ".tn-frame"); ok(rr.n > 5 && rr.bad.length === 0, `${ap} ${w} setup: small text ≥ 4.5:1 ${rr.bad.slice(0, 4).join(" | ")}`);
-        if (ap === "signature" && w === 1280) await shot(q, `setup_1280_${ap}`);
+        if (ap === "coastal" && w === 1280) await shot(q, `setup_1280_${ap}`);
         await q.goto(`${base}/#/tournaments`, { waitUntil: "domcontentloaded" }); await q.waitForSelector(".tn-li");
         const rh = await q.evaluate(CONTRAST, ".tn-frame"); ok(rh.n > 3 && rh.bad.length === 0, `${ap} ${w} hub: small text ≥ 4.5:1 ${rh.bad.slice(0, 4).join(" | ")}`);
-        if (w === 390 && ap !== "signature") await shot(q, `hub_390_${ap}`);
+        if (w === 390 && ap !== "coastal") await shot(q, `hub_390_${ap}`);
       }
       ok(org.errs.length === 0, `${ap} ${w} organizer: no page errors ${org.errs[0] || ""}`);
       await org.ctx.close();

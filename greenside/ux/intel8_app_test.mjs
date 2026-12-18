@@ -69,10 +69,10 @@ ok(b0.ok && b0.intel?.dedup?.uncertain === 1 && b0.intel.dedup.groups === 0, `af
 
 // ---------------- browser ----------------
 const browser = await chromium.launch();
-const ctxFor = async (acc, width, height, mode = "signature") => {
+const ctxFor = async (acc, width, height, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: acc ? { id: acc.accountId, secret: acc.secret, name: acc.name || "Golfer", username: acc.username } : null, mode });
+  await ctx.addInitScript((a) => { try { if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: acc ? { id: acc.accountId, secret: acc.secret, name: acc.name || "Golfer", username: acc.username } : null, mode });
   return ctx;
 };
 const CONTRAST = (sels) => {
@@ -110,7 +110,7 @@ const live = async (w, h, mode, tag) => {
   return { ctx, pg };
 };
 // ===== 1. Uncertain: both groups shown, the note explains =====
-for (const [w, h] of [[390, 844], [1280, 860]]) for (const mode of ["signature", "daylight", "battery"]) {
+for (const [w, h] of [[390, 844], [1280, 860]]) for (const mode of ["coastal", "apex", "lowpower"]) {
   const { ctx, pg } = await live(w, h, mode, "uncertain");
   const note = pg.locator(".inav-unsure");
   ok(await note.count() === 1, `[${w}/${mode}] the possible-duplicate note is shown`);
@@ -126,11 +126,11 @@ for (const [w, h] of [[390, 844], [1280, 860]]) for (const mode of ["signature",
   const body = await pg.evaluate(() => document.body.innerText);
   ok(!body.includes(cc.code) && !body.includes(ev.code), `[${w}/${mode}] no shared code on screen`);
   await pg.locator(".inav-sum").screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_summary_uncertain.png`) }).catch(() => {});
-  if (mode !== "battery") await pg.screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_uncertain.png`) });
+  if (mode !== "lowpower") await pg.screenshot({ path: join(SHOTS, `${w === 1280 ? "desktop_1280" : "mobile_390"}_${mode}_live_uncertain.png`) });
   await ctx.close();
 }
 { // 320 px + larger text
-  const { ctx, pg } = await live(320, 700, "signature", "uncertain320");
+  const { ctx, pg } = await live(320, 700, "coastal", "uncertain320");
   // larger text: the summary's 12-12.5 px text at 16 px (~130%), applied once (not compounded per nesting level)
   await pg.addStyleTag({ content: ".inav-sum .inav-unsure, .inav-sum .inav-unsure *{font-size:16px !important}" }); await sleep(200);
   ok(await pg.evaluate(() => { const s = document.querySelector(".inav-unsure"); return !!s && s.getBoundingClientRect().right <= window.innerWidth + 1 && s.scrollWidth <= s.clientWidth + 1; }), "320 px + larger text: the note wraps, nothing clipped");
@@ -141,7 +141,7 @@ for (const [w, h] of [[390, 844], [1280, 860]]) for (const mode of ["signature",
 await scoreHole(1); await scoreHole(2);
 const b1 = await get(`/api/org/${orgId}/board`, owner);
 ok(b1.intel?.dedup?.groups === 1 && !b1.intel.dedup.uncertain, `after three aligned holes: proven and folded (${JSON.stringify(b1.intel?.dedup)})`);
-for (const mode of ["signature", "daylight"]) {
+for (const mode of ["coastal", "apex"]) {
   const { ctx, pg } = await live(390, 844, mode, "proven");
   ok(await pg.locator(".inav-unsure").count() === 0 && await pg.locator(".inav-note", { hasText: "counted once" }).count() === 1, `[390/${mode}] proven: 'counted once', no possible-duplicate note`);
   const chips = await pg.$$eval(".inav-chip", (xs) => Object.fromEntries(xs.map((x) => [x.getAttribute("data-src"), Number(x.querySelector("b")?.textContent)])));

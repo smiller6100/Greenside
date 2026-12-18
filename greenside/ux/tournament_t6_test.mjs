@@ -114,7 +114,7 @@ const spec = await post(`/api/org/${ORG}/tournament/${S2}/share`, OWN, { action:
 ok(spec.ok && spec.key, "spectator link for the live series event");
 
 const browser = await chromium.launch();
-async function ctxFor(acctX, w = 390, appearance = "signature") {
+async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : 900;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather/, (x) => x.abort());
@@ -149,7 +149,7 @@ const checkSurface = async (pg, sel, label) => {
   ok(await noHScroll(pg), `${label}: no horizontal scroll`);
   const bad = await lowContrast(pg, sel); ok(bad.length === 0, `${label}: small text >= 4.5:1 ${bad.slice(0, 4).join(" | ")}`);
 };
-const AP = ["signature", "daylight", "battery"];
+const AP = ["coastal", "apex", "lowpower"];
 const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
 const watchUrl = `${base}/#/watch/${ORG}/${spec.key}`;
 try {

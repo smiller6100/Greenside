@@ -64,11 +64,11 @@ const EXP = { hit: 3 + 2 + 6 + 1, left: 1 + 3 + 0 + 0, right: 1 + 2 + 0 + 1, mis
 EXP.opps = EXP.hit + EXP.left + EXP.right + EXP.miss;
 
 const browser = await chromium.launch();
-async function open(hash, { w = 390, h = 844, appearance = "signature" } = {}) {
+async function open(hash, { w = 390, h = 844, appearance = "coastal" } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   await ctx.addInitScript(([rs, a]) => { try { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("gs:rounds", JSON.stringify(rs)); sessionStorage.setItem("seeded", "1"); }
-    if (a === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a); } catch {} }, [ROUNDS, appearance]);
+    if (a === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a); } catch {} }, [ROUNDS, appearance]);
   const pg = await ctx.newPage();
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   await pg.goto(base + "/" + hash, { waitUntil: "load" }); await pg.waitForTimeout(1300);
@@ -148,10 +148,10 @@ const row = async (pg, k) => { const c = await txt(pg, `.st-fw-row.fwr-${k} .st-
 
 // ---- 2. History: one card per played round; titles readable in every appearance ------------------
 const lum = `(c)=>{const m=c.match(/[\\d.]+/g).map(Number);const f=(v)=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*f(m[0])+0.7152*f(m[1])+0.0722*f(m[2])}`;
-for (const appearance of ["signature", "daylight", "battery"]) {
+for (const appearance of ["coastal", "apex", "lowpower"]) {
   const { ctx, pg } = await open("#/history", { appearance });
   const cards = await pg.locator(".hist-card").count();
-  if (appearance === "signature") {
+  if (appearance === "coastal") {
     ok(cards === 6, `History lists 6 records (everyday/league ONCE, import, tournament, old, scramble + provisional participation) — got ${cards}`);
     ok(await pg.locator(".hist-badge.t-league").count() === 1 && await pg.locator(".hist-card", { hasText: "Casual" }).filter({ hasText: "Wanaki" }).count() === 2, "the league-linked everyday round appears ONCE (as its league record), never also as a casual duplicate");
     ok(await pg.locator(".hist-badge.t-import", { hasText: "Imported" }).count() === 1 && await pg.locator(".hist-chip", { hasText: "Imported" }).count() === 1, "an imported round is labelled Imported (not Casual) and has its own History filter");

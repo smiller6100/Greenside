@@ -33,7 +33,7 @@ export function lighten(color: string, amt: number): string {
  * card). Lightens (or darkens) the team colour until it clears 4.5:1, so "USA" in its own colour is
  * always legible. Pass the surface hex for Daylight (#ffffff) etc.
  */
-export function readableOn(color: string, surface = "#1c4230"): string {
+export function readableOn(color: string, surface = "#222f47"): string {
   if (!parseHex(color)) return color;
   if (contrast(color, surface) >= 4.5) return color;
   const surfDark = contrast(surface, "#ffffff") > contrast(surface, "#000000");
@@ -51,17 +51,18 @@ export function darken(color: string, amt: number): string {
 /** Surface hex for the current appearance (for readableOn). */
 export function surfaceFor(appearance: string | undefined): string {
   // the LIGHTEST card surface in each appearance (worst case for light-on-dark, darkest for daylight)
-  return appearance === "daylight" ? "#eceadd" : appearance === "battery" ? "#1a211c" : "#2a5c43";
+  // DESIGN9: Coastal (light) — secondary surface #EEF1F6; Apex — raised #2A3854; Apex low-power — #182031.
+  return isLight(appearance) ? "#eef1f6" : appearance === "apex-low" || appearance === "battery" ? "#182031" : "#2a3854";
 }
 export function currentAppearance(): string {
-  try { return document.documentElement.getAttribute("data-appearance") || "signature"; } catch { return "signature"; }
+  try { return document.documentElement.getAttribute("data-appearance") || "coastal"; } catch { return "coastal"; }
 }
 
 /**
  * Fill for a big team panel. A team colour that nearly disappears into the canvas (e.g. forest green on
  * the forest Signature board) is nudged away from it until the panel reads as its own block (>= 1.6:1).
  */
-export function panelFill(color: string, canvas = "#102a21", min = 1.6): string {
+export function panelFill(color: string, canvas = "#101624", min = 1.6): string {
   if (!parseHex(color)) return color;
   if (contrast(color, canvas) >= min) return color;
   const canvasDark = contrast(canvas, "#ffffff") > contrast(canvas, "#000000");
@@ -76,5 +77,9 @@ export function panelFill(color: string, canvas = "#102a21", min = 1.6): string 
 // nearly matches the forest canvas is nudged). Dots/bars also get a hairline ring in CSS.
 export function markColor(color: string): string { return panelFill(color, canvasFor(currentAppearance()), 1.6); }
 export function canvasFor(appearance: string | undefined): string {
-  return appearance === "daylight" ? "#f4f2e8" : appearance === "battery" ? "#070a08" : "#102a21";
+  return isLight(appearance) ? "#f5f6f9" : appearance === "apex-low" || appearance === "battery" ? "#000000" : "#101624";
+}
+/** DESIGN9: Coastal (and the legacy light names) are light canvases; Apex + low-power are dark. */
+function isLight(appearance: string | undefined): boolean {
+  return !appearance || appearance === "coastal" || appearance === "daylight" || appearance === "signature";
 }

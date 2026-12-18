@@ -164,12 +164,12 @@ const waitOutcome = async (pg, kind, n, ms = 6000) => { const t0 = Date.now(); w
 async function goOffline(ctx, pg) { INJ.blockWs = true; await ctx.setOffline(true); killSockets(); if (pg) { await pg.waitForSelector(".cup-conn", { timeout: 6000 }).catch(() => {}); await pg.waitForTimeout(300); } }
 async function goOnline(ctx) { INJ.blockWs = false; await ctx.setOffline(false); }
 async function shot(pg, name) {
-  for (const ap of ["signature", "daylight"]) {
+  for (const ap of ["coastal", "apex"]) {
     await pg.evaluate((a) => { document.documentElement.setAttribute("data-appearance", a); }, ap);
     await pg.waitForTimeout(150);
     await pg.screenshot({ path: join(SHOTS, `${name}_${ap}.png`) });
   }
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 }
 const contrast = (pg, sel) => pg.evaluate((sel) => {
   const lum = (c) => { const unit = /^color\(srgb/.test(c); const m = c.replace(/^color\(srgb/, "").match(/[\d.]+/g); if (!m) return 1; const [r, g, b] = m.slice(0, 3).map((x) => { const v = unit ? Number(x) : Number(x) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -354,13 +354,13 @@ if (run("H")) {
   await shot(pg, "home_indicator_390");
   const ci = await contrast(pg, ".cupops-ind .cupops-h, .cupops-ind b, .cupops-ind em");
   ok(ci.worst >= 4.5, `H: indicator text contrast >= 4.5:1 (${ci.worst.toFixed(2)} ${ci.which})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
   const cid = await contrast(pg, ".cupops-ind .cupops-h, .cupops-ind b, .cupops-ind em");
   ok(cid.worst >= 4.5, `H: indicator contrast >= 4.5:1 in daylight (${cid.worst.toFixed(2)})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "battery"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "lowpower"));
   const cib = await contrast(pg, ".cupops-ind .cupops-h, .cupops-ind b, .cupops-ind em");
   ok(cib.worst >= 4.5, `H: indicator contrast >= 4.5:1 in battery saver (${cib.worst.toFixed(2)})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   const rowBox = await pg.locator(".cupops-row").first().boundingBox();
   ok(rowBox && rowBox.height >= 44, "H: the row is a >= 44px touch target");
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "H: no horizontal overflow at 390");
@@ -562,9 +562,9 @@ if (run("M")) {
   await shot2(pg, "upgrade_required");
   const cu = await contrast(pg, ".cup-upgrade b, .cup-upgrade em, .cup-upgrade button");
   ok(cu.worst >= 4.5, `M: notice contrast >= 4.5:1 (${cu.worst.toFixed(2)} ${cu.which})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
   const cud = await contrast(pg, ".cup-upgrade b, .cup-upgrade em, .cup-upgrade button");
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   ok(cud.worst >= 4.5, `M: notice contrast >= 4.5:1 in daylight (${cud.worst.toFixed(2)})`);
   // Home indicator explains it too
   await pg.evaluate(() => { location.hash = ""; }); await pg.waitForTimeout(1500);

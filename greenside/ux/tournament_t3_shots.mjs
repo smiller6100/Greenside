@@ -79,7 +79,7 @@ const browser = await chromium.launch();
 async function ctxFor(acct, w = 390, h = 844) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (x) => x.abort());
-  await ctx.addInitScript(([a]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (a) localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "signature"); } }, [acct ? { id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username } : null]);
+  await ctx.addInitScript(([a]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (a) localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", "coastal"); } }, [acct ? { id: acct.accountId, secret: acct.secret, name: acct.name, username: acct.username } : null]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(9000); pg.on("dialog", (d) => d.accept());
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };

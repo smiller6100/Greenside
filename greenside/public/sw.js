@@ -8,7 +8,7 @@
 //    when online (and Vite's content-hashed asset URLs invalidate old assets automatically).
 //  - Static assets are cache-first with runtime caching, so the shell works offline after one online visit.
 //  - Cache is VERSIONED; activate clears old versions.
-const VERSION = "gss-gs2-v2";  // PERF8 — manifest + icons in the shell; update now waits for the golfer (gss- scope preserved)
+const VERSION = "gss-gs2-v3";  // DESIGN9 — Coastal/Apex favicon + manifest colours. PERF8 — manifest + icons in the shell; update now waits for the golfer (gss- scope preserved)
 const CACHE = "gss-shell-" + VERSION;
 const SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest"];   // icons are only read at install time
 

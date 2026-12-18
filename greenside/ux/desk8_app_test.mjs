@@ -84,7 +84,7 @@ const CONTRAST_FN = (root) => {
 };
 
 const browser = await chromium.launch();
-async function ctxFor(a, { w = 390, h = 844, ap = "signature", init = {}, zoom = 1 } = {}) {
+async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {}, zoom = 1 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 720 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini, z]) => {
@@ -318,7 +318,7 @@ try {
   }
 
   // ================================================================ 5. contrast, all three appearances; 1.3x text
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const [w, h] of [[390, 844], [1280, 860]]) {
       const C = await ctxFor(OWN, { w, h, ap, init: INIT });
       const sweep = async (label, url, ready, root) => {
@@ -333,7 +333,7 @@ try {
       await sweep("CM leagues (empty + rows)", "#/org/leagues", ".cc-panel", ".cm-main");
       await sweep("CM outing builder", "#/org/new-outing", ".d8-cta", ".cm-main");
       if (w === 1280) { await sweep("desktop rail + History", "#/history", ".dk-rail", "body"); await sweep("desktop Stats", "#/stats", ".dk-rail", ".dk-main"); }
-      if (w === 390 || ap !== "signature") {
+      if (w === 390 || ap !== "coastal") {
         await C.pg.goto(`${base}/#/org/overview`); await C.pg.waitForSelector(".cm-hero"); await sleep(400); await shot(C.pg, `cm_overview_${w}_${ap}`);
         await C.pg.goto(`${base}/#/org/staff`); await sleep(700); await shot(C.pg, `cm_staff_${w}_${ap}`);
         if (w === 1280) { await C.pg.goto(`${base}/#/history`); await C.pg.waitForSelector(".hist-card"); await C.pg.locator(".hist-open").first().click(); await sleep(400); await shot(C.pg, `history_split_${w}_${ap}`); await C.pg.goto(`${base}/`); await sleep(700); await shot(C.pg, `golfer_home_${w}_${ap}`); }

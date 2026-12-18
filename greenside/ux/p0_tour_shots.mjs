@@ -113,7 +113,7 @@ const c = await adm({ action: "correct", correctionId: "cor_shots_0001", pid: pi
 ok(c.s === 500, "correction interrupted after the card write");
 
 const browser = await chromium.launch();
-const runs = [["signature", 390, 844], ["daylight", 390, 844], ["battery", 390, 844], ["signature", 1280, 900]];
+const runs = [["coastal", 390, 844], ["apex", 390, 844], ["lowpower", 390, 844], ["coastal", 1280, 900]];
 for (const [ap, w, h] of runs) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
@@ -128,8 +128,8 @@ for (const [ap, w, h] of runs) {
   ok(c1.bad.length === 0, `${ap} ${w}: step card text >= 4.5:1 (${c1.n} checked) ${c1.bad.join(" | ")}`);
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${ap} ${w}: no sideways scroll`);
   await pg.locator(".tn-step-card").scrollIntoViewIfNeeded();
-  if (ap !== "battery") await shot(pg, `correction_pending_${w}_${ap}`, false);
-  if (ap === "signature" && w === 390) {
+  if (ap !== "lowpower") await shot(pg, `correction_pending_${w}_${ap}`, false);
+  if (ap === "coastal" && w === 390) {
     await pg.locator(".tn-gate.pending").getByRole("button", { name: /Finish now/ }).click();
     await pg.waitForSelector(".tn-gate.pending", { state: "detached" });
     const card = await pg.locator(".tn-step-card").innerText();
@@ -159,7 +159,7 @@ ok(corr.length === 1 && corr[0].detail.from === PARS[3] && corr[0].detail.to ===
   ok(d.s === 500, "TOUR4: a correction interrupted before its card write");
   const blk = await adm({ action: "status", pid: pids[2], status: "dq", reason: "Wrong card" });
   ok(blk.s === 409 && blk.error === "correction-pending", "TOUR4: another official change is refused while it is unfinished");
-  for (const [ap, w, h] of [["daylight", 390, 844], ["signature", 1280, 900], ["signature", 390, 844]]) {
+  for (const [ap, w, h] of [["apex", 390, 844], ["coastal", 1280, 900], ["coastal", 390, 844]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
     await ctx.addInitScript(([a, apx]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); } }, [{ id: SAM.accountId, secret: SAM.secret, name: SAM.name, username: SAM.username }, ap]);
@@ -174,7 +174,7 @@ ok(corr.length === 1 && corr[0].detail.from === PARS[3] && corr[0].detail.to ===
     ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `TOUR4 ${ap} ${w}: no sideways scroll`);
     await pg.locator(".tn-step-card").scrollIntoViewIfNeeded();
     await s5(pg, `discard_pending_${w}_${ap}`);
-    if (ap === "signature" && w === 390) {
+    if (ap === "coastal" && w === 390) {
       await row.getByRole("button", { name: /Discard/ }).click();
       await pg.waitForSelector(".tn-gate.pending", { state: "detached" });
       await pg.getByRole("button", { name: /Event history/ }).click();

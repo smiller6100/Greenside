@@ -97,7 +97,7 @@ const browser = await chromium.launch();
 const ctxFor = async (acc, width, height, mode) => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: { id: acc.accountId, secret: acc.secret, name: acc.name || "Staff", username: acc.username }, mode });
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: { id: acc.accountId, secret: acc.secret, name: acc.name || "Staff", username: acc.username }, mode });
   return ctx;
 };
 const openSection = async (pg, label) => {
@@ -148,7 +148,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
 
 // ===== Owner, desktop: callout, table, ranger list, mark contacted =====
 {
-  const ctx = await ctxFor(owner, 1280, 900, "signature");
+  const ctx = await ctxFor(owner, 1280, 900, "coastal");
   const pg = await ctx.newPage();
   await load(pg);
   await openSection(pg, "Live Course");
@@ -237,7 +237,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
   // WS-F — the same display in Daylight appearance (TV evidence, both appearances)
   const tvCtxD = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   await tvCtxD.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
-  await tvCtxD.addInitScript(() => { try { localStorage.setItem("gs:appearance", "daylight"); } catch { /* */ } });
+  await tvCtxD.addInitScript(() => { try { localStorage.setItem("gs:appearance", "apex"); } catch { /* */ } });
   const tvPgD = await tvCtxD.newPage();
   await tvPgD.goto(link.replace(/^https?:\/\/[^/]+/, base), { waitUntil: "load" }); await tvPgD.waitForSelector(".pz-tv-table", { timeout: 10000 });
   const tvSamples = await tvPgD.evaluate(CONTRAST, [".pz-tv-table td", ".pz-tv-table th", ".pz-tv-foot", ".pz-tv-sub", ".pz-chip"]);
@@ -261,7 +261,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
 
 // ===== Viewer (non-staff role): can read, cannot act =====
 {
-  const ctx = await ctxFor(viewer, 390, 844, "signature");
+  const ctx = await ctxFor(viewer, 390, 844, "coastal");
   const pg = await ctx.newPage();
   await load(pg);
   await openSection(pg, "Live Course");
@@ -277,7 +277,7 @@ const SMALL = [".pv-tag", ".pv-legend-t", ".pv-legend-h", ".pz-basis", ".pz-bloc
 }
 
 // ===== Screenshots: mobile 390 / tablet 820 / desktop 1280, + contrast in all appearances =====
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   for (const [w, h, name] of [[390, 844, "mobile_390"], [820, 1180, "tablet_820"], [1280, 900, "desktop_1280"]]) {
     const ctx = await ctxFor(owner, w, h, mode);
     const pg = await ctx.newPage();
@@ -286,7 +286,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
     await openTab(pg, "Needs attention");
     const hOverflow = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(hOverflow <= 1, `[${mode}/${name}] no horizontal page overflow on the ranger view (${hOverflow}px)`);
-    if ((mode === "signature" || mode === "daylight") && (w === 390 || w === 1280)) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: w === 390 });
+    if ((mode === "coastal" || mode === "apex") && (w === 390 || w === 1280)) await pg.screenshot({ path: join(SHOTS, `${name}_${mode}_ranger.png`), fullPage: w === 390 });
     let samples = await pg.evaluate(CONTRAST, SMALL);
     await openTab(pg, "Groups & pace");
     samples = samples.concat(await pg.evaluate(CONTRAST, [".pz-chip", ".pz-cause", ".pz-gap"]));
@@ -322,7 +322,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
     for (let i = 0; i < 100 && !got.some((m) => m.type === "__test_prog_ok"); i++) await sleep(20);
     try { ws.close(); } catch { /* */ }
   }
-  for (const mode of ["signature", "daylight", "battery"]) {
+  for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await ctxFor(owner, 1280, 900, mode);
   const pg = await ctx.newPage();
   await load(pg);
@@ -339,12 +339,12 @@ for (const mode of ["signature", "daylight", "battery"]) {
   ok(await pg.locator(".pr .pv-legend").count() === 1 && /Est\. wait/.test(await pg.locator(".pr .pv-legend").innerText()), "reports carry one provenance legend");
   ok(!/measured/i.test(await pg.locator(".pr").innerText()), "reports never call score timing measured");
   ok(/Middle half/i.test(await pg.locator(".pr-table thead").innerText()), "hole table shows the distribution (middle half)");
-  if (mode === "signature" || mode === "daylight") await pg.screenshot({ path: join(SHOTS, `desktop_1280_${mode}_reports.png`), fullPage: true });
+  if (mode === "coastal" || mode === "apex") await pg.screenshot({ path: join(SHOTS, `desktop_1280_${mode}_reports.png`), fullPage: true });
   const rs = await pg.evaluate(CONTRAST, [".pr-conf", ".pr-tag", ".pr-over", ".pr-table td", ".cm-stat .lab", ".cm-stat .h", ".cm-help", ".pr-srcbtn", ".pv-tag", ".pv-conf", ".pv-legend-t", ".pv-legend-h"]);
   const badR = rs.filter((x) => x.r < 4.5);
   ok(rs.length >= 8 && badR.length === 0, `[${mode}] reports small text >= 4.5:1 (n=${rs.length}; failing: ${badR.map((b) => `${b.sel} "${b.text}" ${b.r}`).join(" | ")})`);
   await ctx.close();
-  if (mode === "signature" || mode === "daylight") {
+  if (mode === "coastal" || mode === "apex") {
     const mctx = await ctxFor(owner, 390, 844, mode);
     const mp = await mctx.newPage();
     await load(mp);

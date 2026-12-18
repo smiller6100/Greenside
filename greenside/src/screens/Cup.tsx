@@ -1042,7 +1042,7 @@ function CupInvite({ open, onClose, state, send, code, token, conn, denied }: an
               : (
                 <>
                   <div className="ci-qr">
-                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG value={url} size={168} bgColor="#ffffff" fgColor="#0f5a37" level="M" marginSize={2} /></div>
+                    <div className="qrwrap ci-qrbox" aria-label="Invite QR code" role="img"><QRCodeSVG value={url} size={168} bgColor="#ffffff" fgColor="#142640" level="M" marginSize={2} /></div>
                     <span className="ci-qrcap"><QrCode size={14} /> Scan to join — great on the first tee</span>
                   </div>
                   <div className={`ci-acts ${canShare ? "four" : ""}`}>

@@ -88,10 +88,10 @@ const tvKey = (await post(`/api/org/${orgId}/tv-key`, owner, {})).key;
 
 // ---------------- browser ----------------
 const browser = await chromium.launch();
-const ctxFor = async (acc, width, height, mode = "signature") => {
+const ctxFor = async (acc, width, height, mode = "coastal") => {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|maptiler|mapbox/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: acc ? { id: acc.accountId, secret: acc.secret, name: acc.name || "Golfer", username: acc.username } : null, mode });
+  await ctx.addInitScript((a) => { try { if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); } catch { /* */ } }, { acc: acc ? { id: acc.accountId, secret: acc.secret, name: acc.name || "Golfer", username: acc.username } : null, mode });
   return ctx;
 };
 const CONTRAST = (sels) => {
@@ -126,7 +126,7 @@ const openMenu = async (pg) => { await pg.locator(".gs-topbar-btn").first().clic
 const GOLFER_MENU = ["Everyday golf", "Ryder Cup", "Tournaments", "Leagues", "History", "Stats", "My Bag", "Settings"];
 
 // ===== 1. Golfer menu (signed in, no club) in three appearances =====
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await ctxFor(golfer, 390, 844, mode); const pg = await ctx.newPage();
   await timed(`home_${mode}`, pg, "#/", ".gs-topbar-btn");
   await sleep(600);
@@ -145,7 +145,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
   const bad = cr.filter((x) => x.r < 4.5);
   ok(cr.length >= 8 && !bad.length, `[${mode}] menu text contrast >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   await pg.screenshot({ path: join(SHOTS, `mobile_390_${mode}_golfer_menu.png`) });
-  if (mode === "signature") {
+  if (mode === "coastal") {
     await pg.locator(".drawer-nav button", { hasText: "Settings" }).click(); await sleep(500);
     ok(/#\/profile/.test(pg.url()), "Settings opens the account settings");
     ok(await pg.locator(".pf-link", { hasText: "Friends" }).count() === 1, "Friends lives in Settings now (not lost)");
@@ -229,14 +229,14 @@ for (const mode of ["signature", "daylight", "battery"]) {
 
 // ===== 4. Course Management dashboards: unified summary + clubhouse parity across formats =====
 const EXPECT_KINDS = { Outing: 2, Tournament: 2, "Ryder Cup": 1 };
-for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["signature", "daylight", "battery"]) {
-  if (w === 390 && mode === "battery") continue;
+for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["coastal", "apex", "lowpower"]) {
+  if (w === 390 && mode === "lowpower") continue;
   const ctx = await ctxFor(owner, w, h, mode); const pg = await ctx.newPage();
   await timed(`live_${w}_${mode}`, pg, "#/org/live", ".inav-sum");
   await sleep(600);
   const kpi = await pg.$$eval(".inav-kpi", (xs) => xs.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
   const chips = await pg.$$eval(".inav-chip", (xs) => Object.fromEntries(xs.map((x) => [x.getAttribute("data-src"), Number(x.querySelector("b")?.textContent)])));
-  if (mode === "signature" && w === 1280) {
+  if (mode === "coastal" && w === 1280) {
     ok(kpi.length === 3 && /group/.test(kpi[0]) && /golfer/.test(kpi[1]) && /event/.test(kpi[2]), `summary: groups / golfers / events (${kpi.join(" · ")})`);
     ok(chips.cup === 1 && !chips.everyday && chips.outing >= 1, `summary by format: the Cup match once, its everyday duplicate not listed (${JSON.stringify(chips)})`);
     ok(await pg.locator(".inav-note", { hasText: "counted once" }).count() === 1, "summary explains the fold (counted once)");
@@ -256,7 +256,7 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["signature",
     await sleep(800);
     const kinds = await pg.$$eval(".pz-tv-table tbody tr", (xs) => xs.map((x) => x.textContent));
     const count = (k) => kinds.filter((t) => t.includes(k)).length;
-    if (mode === "signature") {
+    if (mode === "coastal") {
       ok(Object.entries(EXPECT_KINDS).every(([k, n]) => count(k) === n) && count("Everyday") === 0, `clubhouse parity: Outing ${count("Outing")}, Tournament ${count("Tournament")}, Ryder Cup ${count("Ryder Cup")}, Everyday ${count("Everyday")} (the Cup's everyday duplicate is not a second row)`);
       const t = await pg.evaluate(() => document.querySelector(".cm-content")?.innerText || "");
       ok(!/Vera|Hal Hunt|Kim Kerr|Amy Lee|Cara Chu/.test(t), "clubhouse board: no golfer names in any format");
@@ -277,7 +277,7 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["signature",
 }
 // builder at 390 (daylight)
 {
-  const ctx = await ctxFor(owner, 390, 844, "daylight"); const pg = await ctx.newPage();
+  const ctx = await ctxFor(owner, 390, 844, "apex"); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/org/new-outing`, { waitUntil: "load" }); await pg.waitForSelector(".inav-builder", { timeout: 15000 }); await sleep(800);
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), "390 builder: no horizontal overflow");
   const bh = await pg.locator(".inav-back").evaluate((b) => b.getBoundingClientRect().height);
@@ -306,7 +306,7 @@ for (const [w, h] of [[1280, 860], [390, 844]]) for (const mode of ["signature",
   await pg.screenshot({ path: join(SHOTS, "landscape_844x390_signature_cm_staff.png") });
   await ctx.close();
 }
-for (const mode of ["signature", "daylight"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once
+for (const mode of ["coastal", "apex"]) { // #29 / #4: Overview text contrast; redundancy #2: the actions appear once
   const ctx = await ctxFor(owner, 390, 844, mode); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/org/overview`, { waitUntil: "load" }); await pg.waitForSelector(".cm-hero", { timeout: 15000 }); await sleep(900);
   ok(await pg.locator(".cm-hero button").count() === 0 && await pg.locator(".cm-qacard", { hasText: "View Live Course" }).count() === 1, `[${mode}] Overview: Live Course / Invite staff offered once (cards), not again in the header`);
@@ -314,7 +314,7 @@ for (const mode of ["signature", "daylight"]) { // #29 / #4: Overview text contr
   ok(cr.length >= 2 && !bad.length, `[${mode}] Overview role tag / helper text >= 4.5:1 (${bad.map((x) => x.text + " " + x.r).join("; ") || "min " + Math.min(...cr.map((x) => x.r))})`);
   const tiny = await pg.$$eval(".cm-hamb, .cm-top .cm-btn.ghost, .cm-botnav button, .cm-panel h3 .r", (bs) => bs.filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44).map((b) => (b.textContent || b.className).trim().slice(0, 20) + " " + Math.round(b.getBoundingClientRect().height)));
   ok(tiny.length === 0, `[${mode}] Course Management header / tab / panel actions are 44 px targets (${tiny.join(", ") || "all"})`);
-  if (mode === "daylight") await pg.screenshot({ path: join(SHOTS, "mobile_390_daylight_cm_overview.png") });
+  if (mode === "apex") await pg.screenshot({ path: join(SHOTS, "mobile_390_daylight_cm_overview.png") });
   await ctx.close();
 }
 { // #8: the Home landscape art never shows through the Handicaps control

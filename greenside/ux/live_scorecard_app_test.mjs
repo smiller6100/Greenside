@@ -59,7 +59,7 @@ await seedScores(done.code, [["p1", S3], ["p2", S3.map((v) => v + 1)]]);
 console.log("Live scorecard running-app gate — rounds", live.code, done.code);
 
 const browser = await chromium.launch();
-async function openCard(code, { w = 390, h = 900, ap = "signature", admin = null, me = "p1", outing = false } = {}) {
+async function openCard(code, { w = 390, h = 900, ap = "coastal", admin = null, me = "p1", outing = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap/, (r) => r.abort());
   await ctx.addInitScript(([c, tok, a, m]) => {
@@ -174,7 +174,7 @@ const GEOM = () => {
 }
 
 // ---- 4. appearance × viewport sweep: contrast + geometry + icons + screenshots ----
-for (const ap of ["signature", "daylight", "battery"]) {
+for (const ap of ["coastal", "apex", "lowpower"]) {
   for (const [w, label] of [[320, "mobile320"], [390, "mobile"], [768, "tablet"], [1280, "desktop"]]) {
     const { ctx, pg, errs } = await openCard(live.code, { w, ap, admin: live.adminToken });
     ok(errs.length === 0, `${ap}@${w}: no page errors`);
@@ -185,14 +185,14 @@ for (const ap of ["signature", "daylight", "battery"]) {
     ok(c.worst.length === 0, `${ap}@${w}: all scorecard text ≥ 4.5:1 ${c.worst.slice(0, 4).join(" | ")}`);
     ok(c.icon >= 3, `${ap}@${w}: share/chat/settings icons ≥ 3:1 (${c.icon.toFixed(2)})`);
     // zebra regression: no cell in the score grid is near-white in Signature/Battery
-    if (ap !== "daylight") {
+    if (ap !== "apex") {
       const white = await pg.evaluate(() => [...document.querySelectorAll(".scard-grid td, .scard-grid th")].filter((el) => { const m = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) || []).map(Number); return m.length >= 3 && (m[3] ?? 1) > 0.5 && m[0] > 200 && m[1] > 200 && m[2] > 200; }).length);
       ok(white === 0, `${ap}@${w}: no white/near-white cells on the dark card (${white})`);
     }
     // tap targets for editable cells are practical (≥ 28px wide on the narrowest phone, ≥ 34px tall)
     const tgt = await pg.evaluate(() => { let mw = 99, mh = 99; document.querySelectorAll(".scard-tap").forEach((b) => { const r = b.getBoundingClientRect(); mw = Math.min(mw, r.width); mh = Math.min(mh, r.height); }); return { mw, mh }; });
     ok(tgt.mw >= (w <= 320 ? 22 : 26) && tgt.mh >= 34, `${ap}@${w}: score cells are practical targets (${tgt.mw.toFixed(0)}×${tgt.mh.toFixed(0)})`);
-    if (SHOT && (w !== 320 || ap === "signature")) {
+    if (SHOT && (w !== 320 || ap === "coastal")) {
       await pg.screenshot({ path: join(EVID, `live_${label}_${ap}.png`), fullPage: true });
     }
     await ctx.close();

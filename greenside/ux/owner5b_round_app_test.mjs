@@ -84,14 +84,14 @@ log("seeded", Object.values(R).map((r) => r.code).join(","), TCODE);
 const browser = await chromium.launch();
 const TIMES = { open: [], sheet: [], entrant: [] }; const med = (a) => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null;
 // who: "p1" (golfer), "spectator" (claimed, no identity), "none" (first visit), "account" (signed in, no round identity)
-async function open(code, { width = 390, height = 844, appearance = "signature", who = "p1", acct = null, admin = "" } = {}) {
+async function open(code, { width = 390, height = 844, appearance = "coastal", who = "p1", acct = null, admin = "" } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"available":false}' }));
   await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false}' }));
   await ctx.addInitScript(([c, w, ap, acc, tok]) => {
     if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1");
-    if (ap !== "signature") localStorage.setItem("gs:appearance", ap);
+    if (ap !== "coastal") localStorage.setItem("gs:appearance", ap);
     if (acc) localStorage.setItem("gs:account", JSON.stringify(acc));
     if (w === "p1") { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); }
     if (w === "spectator") localStorage.setItem(`gs:claimed:${c}`, "1");
@@ -113,7 +113,7 @@ const landing = (pg) => pg.evaluate(() => ({
   seg: [...document.querySelectorAll(".seg-btn.on, .seg button.on")].map((b) => (b.textContent || "").trim()).join("|"),
 }));
 const shot = async (pg, name) => { if (SHOT) await pg.screenshot({ path: join(SHOTS, name), type: "jpeg", quality: 62 }); };
-const COMBOS = [[390, 844, "signature"], [390, 844, "daylight"], [320, 568, "signature"], [320, 568, "daylight"]];
+const COMBOS = [[390, 844, "coastal"], [390, 844, "apex"], [320, 568, "coastal"], [320, 568, "apex"]];
 
 // ---------- PREMIUM #10 — resume lands on the golfer's next hole ----------
 for (const [key, want] of [["thru6", "Hole 7"], ["gap7", "Hole 7"]]) {
@@ -182,7 +182,7 @@ for (const [w, h, ap] of COMBOS) {
   const e = await pg.evaluate(() => ({ err: (document.querySelector(".tjs-err")?.textContent || "").trim(), link: document.querySelector(".tjs-err .tjs-link")?.getBoundingClientRect().height || 0 }));
   ok(/not entered/i.test(e.err) && /Open the event page/.test(e.err) && e.link >= 44, `TOUR7 ${tag}: an unknown device gets the reason + a 44 px "Open the event page" (${e.err.slice(0, 90)})`);
   await shot(pg, `tour_sheet_not_entered_${ap}_${w}x${h}.jpg`);
-  if (w === 390 && ap === "signature") {
+  if (w === 390 && ap === "coastal") {
     await pg.locator(".tjs-link").click(); await pg.waitForTimeout(500);
     ok(pg.url().endsWith(`#/t/${TCODE}`), `TOUR7: "Open the event page" goes to the tournament (${pg.url().split("#")[1]})`);
   }
@@ -249,7 +249,7 @@ for (const [w, h, ap] of COMBOS) {
   ok(m.sw38 && m.sw38.role === "switch" && m.sw38.checked === "true" && m.sw38.text === "Track fairways & putts" && m.sw38.left < 2, `#38 ${tag}: tracking is a left-aligned switch with a constant label (${JSON.stringify(m.sw38)})`);
   ok(!m.phs.includes("scratch here") && m.phs.includes("no stroke here") && m.phs.includes("scratch"), `#38 ${tag}: "scratch" only for the 0-handicap golfer (${m.phs.join(" / ")})`);
   await shot(pg, `hole_controls_${ap}_${w}x${h}.jpg`);
-  if (w === 390 && ap === "signature") {
+  if (w === 390 && ap === "coastal") {
     await pg.locator(".statstoggle").evaluate((b) => b.click()); await pg.waitForTimeout(200);
     const off = await pg.evaluate(() => ({ c: document.querySelector(".statstoggle")?.getAttribute("aria-checked"), strip: document.querySelectorAll(".statstrip").length }));
     ok(off.c === "false" && off.strip === 0, `#38 switch off hides the stat rows (${JSON.stringify(off)})`);
