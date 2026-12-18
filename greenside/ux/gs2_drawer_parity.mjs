@@ -73,10 +73,10 @@ async function overlayAtScroll(pg, label, mode, kind, panelSel, triggerSel, back
 }
 
 const samples = {};
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
 
   // Golf drawer — sample + multi-scroll.
   const g = await ctx.newPage();
@@ -115,8 +115,8 @@ for (const mode of ["signature", "daylight", "battery"]) {
   } else ok(false, `[${mode}] both drawers sampled`);
 
   // Battery: the drawer surface must be FLAT (no gradient).
-  if (mode === "battery" && G) ok(G.surfaceImg === "none", `[battery] golf drawer surface has no gradient (${G.surfaceImg})`);
-  if (mode === "battery" && C) ok(C.surfaceImg === "none", `[battery] cm drawer surface has no gradient (${C.surfaceImg})`);
+  if (mode === "lowpower" && G) ok(G.surfaceImg === "none", `[battery] golf drawer surface has no gradient (${G.surfaceImg})`);
+  if (mode === "lowpower" && C) ok(C.surfaceImg === "none", `[battery] cm drawer surface has no gradient (${C.surfaceImg})`);
 
   await ctx.close();
 }

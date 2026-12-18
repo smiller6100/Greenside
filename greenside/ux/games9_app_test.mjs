@@ -46,7 +46,7 @@ const errors = [];
 async function newPage(w, h, appearance) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());
-  await ctx.addInitScript((ap) => { try { localStorage.setItem("gs:selfName", "Sam"); if (ap && ap !== "signature") localStorage.setItem("gs:appearance", ap); } catch {} }, appearance);
+  await ctx.addInitScript((ap) => { try { localStorage.setItem("gs:selfName", "Sam"); if (ap && ap !== "coastal") localStorage.setItem("gs:appearance", ap); } catch {} }, appearance);
   const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errors.push(String(e)));
   return { ctx, pg };
@@ -66,7 +66,7 @@ async function checkSheet(pg, label, opener) {
 }
 
 // ======================================================================== A + B: setup at 390
-const { ctx, pg } = await newPage(390, 844, "signature");
+const { ctx, pg } = await newPage(390, 844, "coastal");
 await pg.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await sleep(1500);
 const fmt = pg.locator('[data-games9="format"]');
 await fmt.scrollIntoViewIfNeeded().catch(() => {});
@@ -198,7 +198,7 @@ try { ws.close(); } catch {}
 await ctx.close();
 
 // ======================================================================== E: 320 and 1280, daylight
-for (const [w, h, ap] of [[320, 640, "signature"], [1280, 900, "signature"], [390, 844, "daylight"]]) {
+for (const [w, h, ap] of [[320, 640, "coastal"], [1280, 900, "coastal"], [390, 844, "apex"]]) {
   const { ctx: c2, pg: p2 } = await newPage(w, h, ap);
   await p2.goto(`${base}/#/`, { waitUntil: "load", timeout: 20000 }); await sleep(1400);
   await p2.locator('[data-games9="format"]').scrollIntoViewIfNeeded().catch(() => {});

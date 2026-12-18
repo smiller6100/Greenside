@@ -219,7 +219,7 @@ function OutingDetailBody(p: any) {
         <div className="od-flag"><Flag size={22} /></div>
         <div style={{ minWidth: 0, flex: 1 }}><h2 style={{ margin: 0 }}>{o.name}</h2>
           <div className="cm-help" style={{ marginTop: 2 }}>{o.courseName || "Course not set"} · {p.fmtNames} · Code {o.code}</div></div>
-        <div className="od-qr"><QRCodeSVG value={p.joinLink} size={84} bgColor="#ffffff" fgColor="#0f5a37" level="M" title="Scan to join this outing" /><div className="cm-help" style={{ textAlign: "center", marginTop: 4, fontSize: 11 }}><QrCode size={11} /> Scan to join</div></div>
+        <div className="od-qr"><QRCodeSVG value={p.joinLink} size={84} bgColor="#ffffff" fgColor="#142640" level="M" title="Scan to join this outing" /><div className="cm-help" style={{ textAlign: "center", marginTop: 4, fontSize: 11 }}><QrCode size={11} /> Scan to join</div></div>
       </div></div>
 
       <div className="od-grid">

@@ -42,10 +42,10 @@ async function page(w, h, ap, opts = {}) {
   await ctx.route(/\/api\/holemap/, (x) => x.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(HOLEMAP) }));
   if (opts.slow) await ctx.route(opts.slow, async (x) => { await sleep(2500); await x.continue(); });
   if (opts.fail) await ctx.route(opts.fail, (x) => x.abort());
-  await ctx.addInitScript(([c, t, a, os]) => { if (sessionStorage.getItem("__ps")) return; sessionStorage.setItem("__ps", "1"); localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); if (a !== "signature") localStorage.setItem("gs:appearance", a); if (os) sessionStorage.setItem(`gs:openScore:${c}`, "1"); }, [r.code, r.adminToken, ap, !!opts.openScore]);
+  await ctx.addInitScript(([c, t, a, os]) => { if (sessionStorage.getItem("__ps")) return; sessionStorage.setItem("__ps", "1"); localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, t); if (a !== "coastal") localStorage.setItem("gs:appearance", a); if (os) sessionStorage.setItem(`gs:openScore:${c}`, "1"); }, [r.code, r.adminToken, ap, !!opts.openScore]);
   const pg = await ctx.newPage(); return { ctx, pg };
 }
-for (const ap of ["signature", "daylight", "battery"]) for (const [w, h] of [[390, 844], [1280, 800]]) {
+for (const ap of ["coastal", "apex", "lowpower"]) for (const [w, h] of [[390, 844], [1280, 800]]) {
   const tag = `${w}_${ap}`;
   // route fallback: the Stats chunk takes 2.5 s
   { const { ctx, pg } = await page(w, h, ap, { slow: /\/assets\/Stats-[^/]+\.js$/ }); await pg.goto(base + "/#/stats"); await sleep(700);
@@ -53,7 +53,7 @@ for (const ap of ["signature", "daylight", "battery"]) for (const [w, h] of [[39
   // chunk error: the Cup chunk cannot load
   { const { ctx, pg } = await page(w, h, ap, { fail: /\/assets\/Cup-[^/]+\.js$/ }); await pg.goto(base + "/#/cup"); await pg.locator(".perf8-chunkerr").waitFor({ timeout: 8000 }).catch(() => {});
     ok(await pg.locator(".perf8-chunkerr").isVisible(), `chunk-error card when a screen can't load (${tag})`); await pg.screenshot({ path: join(OUT, `chunkerror_${tag}.png`) }); await ctx.close(); }
-  if (ap === "battery") continue;
+  if (ap === "lowpower") continue;
   // round: hole map -> Full Card -> hole map (same map instance)
   { const { ctx, pg } = await page(w, h, ap, { openScore: true }); await pg.goto(base + `/#/r/${r.code}`); await pg.locator(".glmap-dock").waitFor({ timeout: 15000 }).catch(() => {}); await sleep(1500);
     await pg.screenshot({ path: join(OUT, `round_hole_${tag}.png`) });

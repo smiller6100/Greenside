@@ -53,13 +53,13 @@ const code = R.code;
 ok(!!code && SAM.ok, "setup: account + everyday round");
 const browser = await chromium.launch();
 const mapMode = { on: false };
-async function device({ round = true, w = 390, h = 844, appearance = "signature", rounds = null, signedIn = true } = {}) {
+async function device({ round = true, w = 390, h = 844, appearance = "coastal", rounds = null, signedIn = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, permissions: ["geolocation"], geolocation: { latitude: LAT0, longitude: LNG0, accuracy: 5 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: mapMode.on ? JSON.stringify(holemap) : '{"available":false}' }));
   await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false}' }));
   await ctx.addInitScript(([c, tok, a, round, ap, rs]) => { if (sessionStorage.getItem("__s9")) return; sessionStorage.setItem("__s9", "1");
-    if (a) localStorage.setItem("gs:account", JSON.stringify(a)); if (ap !== "signature") localStorage.setItem("gs:appearance", ap); if (rs) localStorage.setItem("gs:rounds", JSON.stringify(rs));
+    if (a) localStorage.setItem("gs:account", JSON.stringify(a)); if (ap !== "coastal") localStorage.setItem("gs:appearance", ap); if (rs) localStorage.setItem("gs:rounds", JSON.stringify(rs));
     if (round) { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); } }, [code, R.adminToken, signedIn ? acc : null, round, appearance, rounds]);
   const pg = await ctx.newPage(); pg.setDefaultTimeout(9000);
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
@@ -169,8 +169,8 @@ const C = await device({ round: false }); await C.pg.goto(`${base}/`, { waitUnti
 await statsCheck(C.pg, "fresh device (account sync)"); await C.ctx.close();
 
 // ---- 3. seeded history: left-out entry, methodology sheet, targets, overflow, screenshots ----
-for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["signature", "daylight", "battery"]) {
-  if (w === 320 && ap !== "signature") continue;
+for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["coastal", "apex", "lowpower"]) {
+  if (w === 320 && ap !== "coastal") continue;
   const D = await device({ round: false, signedIn: false, w, h, appearance: ap, rounds: seedRounds() });
   const p = D.pg; await p.goto(`${base}/#/stats`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".st-fw-row"); await sleep(400);
   const tag = `${w} ${ap}`;
@@ -180,7 +180,7 @@ for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["s
   const small = await p.evaluate(() => [...document.querySelectorAll(".s9-stats button, .s9-stats select")].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { t: (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 24), h: Math.round(r.height), w: Math.round(r.width) }; }).filter((x) => x.h < 44 || x.w < 44));
   ok(small.length === 0, `3 ${tag}: every Stats control >= 44 px (${JSON.stringify(small)})`);
   if (SHOTS) await p.screenshot({ path: join(SHOTS, `after_stats_${w}_${ap}.png`), fullPage: true });
-  if (w === 390 && ap === "signature") {
+  if (w === 390 && ap === "coastal") {
     await p.locator(".s9-excl-btn").click(); await sleep(200);
     const li = ((await p.locator(".s9-excl-list li").first().textContent()) || "").replace(/\s+/g, " ");
     ok(/Hole 7/.test(li) && /more putts than strokes/.test(li), `3: the left-out entry is named — hole and reason (${li})`);

@@ -89,12 +89,12 @@ score(MX, ANN, 0, 4); score(MX, GIL, 0, 5); score(MX, ANN, 1, 4); score(MX, GIL,
 await sleep(900);
 
 const browser = await chromium.launch();
-const newCtx = async (w, h, { mode = "signature", seat = false, adminTok = false } = {}) => {
+const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler|virtualearth|google/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     localStorage.removeItem("gs:account");
-    if (a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
+    if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
     if (a.seat) { localStorage.setItem("gs:cup:" + a.C + ":ptoken", a.tok); localStorage.setItem("gs:cup:" + a.C + ":me", a.me); }
     if (a.adminTok) localStorage.setItem("gs:cup:" + a.C + ":token", a.adminTok);
     if (!localStorage.getItem("gs:cups")) localStorage.setItem("gs:cups", JSON.stringify([{ code: a.C, name: "Harbour Cup", ts: Date.now() }]));
@@ -133,7 +133,7 @@ const openHistory = async (pg, n) => { await pg.goto(`${base}/#/history`, { wait
 }
 
 // ===== 2. History: 5&4 lists 14 holes; four-ball shows the no-score holes; screenshots =====
-for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [1280, 860, "signature"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [390, 844, "apex"], [1280, 860, "coastal"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   await openHistory(pg, 2);
@@ -193,7 +193,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
 
 // ===== 5. Cup final: Top points credited per match ([CUP9] corrected: each partner gets the full pairs result; the
 // earlier ½-per-partner assertions validated the split rule the owner rejected in Package 9) =====
-for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg); await pg.waitForTimeout(500);
   const fin = pg.locator('[data-testid="cup-final"]');

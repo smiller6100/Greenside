@@ -46,7 +46,7 @@ const mkCtx = async (opts, ls) => {
 const shot = async (p, name, both = false) => {
   if (!SHOT) return;
   await p.screenshot({ path: join(EVID, `${name}.png`) });
-  if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await p.screenshot({ path: join(EVID, `${name}_daylight.png`) }); await p.evaluate(() => document.documentElement.removeAttribute("data-appearance")); }
+  if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await p.screenshot({ path: join(EVID, `${name}_apex.png`) }); await p.evaluate(() => document.documentElement.removeAttribute("data-appearance")); }
 };
 // Geometry of the two season date controls: never overlapping, both inside the sheet, readable width.
 const dateGeom = (p) => p.evaluate(() => {

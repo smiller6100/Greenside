@@ -109,7 +109,7 @@ const wd = await adm({ action: "status", pid: pids[2], status: "wd", reason: "In
 ok(wd.ok && wd.gate?.pending?.includes(2), "WD committed; delivery to round 2 pending");
 
 const browser = await chromium.launch();
-for (const ap of ["signature", "daylight", "battery"]) {
+for (const ap of ["coastal", "apex", "lowpower"]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([a, apx]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); localStorage.setItem("gs:appearance", apx); } }, [{ id: SAM.accountId, secret: SAM.secret, name: SAM.name, username: SAM.username }, ap]);
@@ -122,7 +122,7 @@ for (const ap of ["signature", "daylight", "battery"]) {
   const c1 = await pg.evaluate(CONTRAST, ".tn-step-card");
   ok(c1.bad.length === 0, `${ap}: step card text >= 4.5:1 while pending (${c1.n} checked) ${c1.bad.join(" | ")}`);
   ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${ap}: no sideways scroll`);
-  if (ap === "signature") {
+  if (ap === "coastal") {
     await pg.locator(".tn-step-card").scrollIntoViewIfNeeded();
     await shot(pg, "gate_pending_390_signature", false);
     await adm({ action: "__failChild", n: 2, on: false });

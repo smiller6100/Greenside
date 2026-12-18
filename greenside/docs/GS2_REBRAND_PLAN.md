@@ -1,5 +1,9 @@
 # GS2-A — Application Audit & Design Plan
 
+> **Superseded palette (Package 9, DESIGN9, OWNER-6):** the owner released the green constraint and approved the
+> COASTAL (light, default) / APEX (dark) palettes; Signature / Daylight / Battery Saver are retired (stored values migrate
+> forward). The current system is `docs/GS2_DESIGN_SYSTEM.md`. The audit and phasing below remain as history.
+
 **Status:** GS2-A deliverable, submitted for independent ChatGPT review. **No application-wide redesign
 implementation begins until this plan is reviewed and authorized** (per master directive §30, §40, §1217).
 This phase changed **no** product code — it is an audit + plan only. Business name remains **Green Side

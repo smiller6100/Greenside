@@ -1,13 +1,14 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
-import { getAppearance, applyAppearance } from "./lib/prefs";
+import { getAppearance, applyAppearance, installAppearanceNormalizer } from "./lib/prefs";
 import { loadRound } from "./lib/roundChunk";
 import { preconnectImagery } from "./lib/mapWarm"; // LOAD9 — DNS + TLS to the imagery CDN while the round boots
 import { initSwUpdates } from "./lib/swUpdate";
 
 // Apply the saved GS2 appearance before first paint so there's no flash of the default theme.
 applyAppearance(getAppearance());
+installAppearanceNormalizer(); // DESIGN9: legacy data-appearance values (daylight/battery/signature) map to Coastal/Apex
 
 // PERF8 — a round deep link (or an iOS relaunch that restores #/r/...) starts the round chunk NOW, in parallel
 // with React's first render, so the split never adds a round trip to opening a round.

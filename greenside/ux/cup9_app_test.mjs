@@ -98,11 +98,11 @@ await sleep(300);
 A({ type: "concedeMatch", matchId: MF, side: "B", reqId: "cm1" }); await sleep(300);
 
 const errs = [];
-const newCtx = async (b, w, h, { mode = "signature", seat = false, adminTok = false } = {}) => {
+const newCtx = async (b, w, h, { mode = "coastal", seat = false, adminTok = false } = {}) => {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.addInitScript((a) => { try {
     localStorage.removeItem("gs:account");
-    if (a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
+    if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
     if (a.seat) { localStorage.setItem("gs:cup:" + a.C + ":ptoken", a.tok); localStorage.setItem("gs:cup:" + a.C + ":me", a.me); }
     if (a.adminTok) localStorage.setItem("gs:cup:" + a.C + ":token", a.adminTok);
     localStorage.setItem("gs:cups", JSON.stringify([{ code: a.C, name: "Harbour Cup", ts: Date.now() }]));
@@ -123,13 +123,13 @@ const SAMPLE = (sels) => {
 const contrast = async (pg, sels, tag) => { for (const s of await pg.evaluate(SAMPLE, sels)) { if (s.missing) { ok(false, `contrast ${tag}: ${s.sel} missing`); continue; } ok(s.r >= 4.5, `contrast ${tag} ${s.sel} ${s.r.toFixed(2)}:1`); } };
 
 const browser = await chromium.launch();
-const MODES = ["signature", "daylight", "battery"];
+const MODES = ["coastal", "apex", "lowpower"];
 const SIZES = [[390, 844], [320, 700], [1280, 860]];
 
 // ===== G1 golfer concession =====
 console.log("G1 golfer concession");
 let first = true;
-for (const [w, h] of SIZES) for (const mode of (w === 390 ? MODES : ["signature"])) {
+for (const [w, h] of SIZES) for (const mode of (w === 390 ? MODES : ["coastal"])) {
   const tag = `${w} ${mode}`;
   const ctx = await newCtx(browser, w, h, { mode, seat: true }); const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(`${tag}: ${e.message}`));
@@ -172,7 +172,7 @@ for (const [w, h] of SIZES) for (const mode of (w === 390 ? MODES : ["signature"
 
 // ===== G2 commissioner: WHS line + finalize policy =====
 console.log("G2 commissioner");
-for (const [w, h] of SIZES) for (const mode of (w === 390 ? MODES : ["signature"])) {
+for (const [w, h] of SIZES) for (const mode of (w === 390 ? MODES : ["coastal"])) {
   const tag = `${w} ${mode}`;
   const ctx = await newCtx(browser, w, h, { mode, adminTok: true }); const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(`${tag}: ${e.message}`));
@@ -247,7 +247,7 @@ let tvk = (await J(await api(`/api/org/${org}/tv-key`, {}, auth(OWN)))).key;
 const pl = await J(await api(`/api/tournament/${TC}/play`, {}, auth(lead)));
 const scorer = (await mf.dispatchFetch(`${base}/api/round/${TC}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; scorer.accept();
 scorer.send(JSON.stringify({ type: "identify", pid: pl.pid, sk: pl.sk, rid: 1 })); await sleep(300);
-for (const [w, h, mode] of [[1280, 720, "signature"], [1280, 720, "daylight"], [1280, 720, "battery"], [390, 844, "signature"]]) {
+for (const [w, h, mode] of [[1280, 720, "coastal"], [1280, 720, "apex"], [1280, 720, "lowpower"], [390, 844, "coastal"]]) {
   const tag = `tv ${w} ${mode}`;
   const ctx = await newCtx(browser, w, h, { mode }); const pg = await ctx.newPage();
   pg.on("pageerror", (e) => errs.push(`${tag}: ${e.message}`));

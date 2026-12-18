@@ -54,11 +54,11 @@ const SAMPLE = (sel) => {
   return { fg, bg };
 };
 
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   console.log(`\n== ${mode.toUpperCase()} (rendered) ==`);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {} try { if (a.mode === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {} }, { acc: { id: acc.accountId, secret: acc.secret, name: "Sam", username: acc.username }, mode });
   for (const c of COMPONENTS) {
     // A FRESH page per component (a reused page carries entry-screen state that can blank the account gate).
     const pg = await ctx.newPage();

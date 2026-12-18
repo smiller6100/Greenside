@@ -661,7 +661,7 @@ export default function CourseMgmt() {
                 <Suspense fallback={<div className="cm-gl-load"><GsLoading inline label="Loading course map" timeoutMs={0} /></div>}>
                   <CourseMapGL center={course} greens={greens} groups={fDots} holes={holesGeo} focus={focus} />
                 </Suspense>
-              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dceae1", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
+              ) : <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", minHeight: 300, color: "#dbe3f0", textAlign: "center", padding: 20 }}>No live event with coordinates yet. The map appears once a group is out and sharing, or an outing's course has a saved hole map.</div>}
             </div>
             <div className="cm-legend">
               <span><span className="cm-lg1" /> Measured GPS (sharing)</span>

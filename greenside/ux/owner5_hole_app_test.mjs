@@ -154,7 +154,7 @@ log("seeded", made.code, outing.code, lround.code, TCODE, FORMATS.map((f) => CUP
 
 const browser = await chromium.launch();
 const framed = (pg) => pg.waitForFunction(() => !document.querySelector(".glmap-framing"), null, { timeout: 25000 }).catch(() => {});
-async function open(kind, { width = 390, height = 844, appearance = "signature", format = "singles", hole = 8, gpsAt = TEE8 } = {}) {
+async function open(kind, { width = 390, height = 844, appearance = "coastal", format = "singles", hole = 8, gpsAt = TEE8 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, timezoneId: "UTC", permissions: ["geolocation"], geolocation: { latitude: gpsAt[0], longitude: gpsAt[1], accuracy: 5 } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis/, (r) => r.abort());
   await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(holemap) }));
@@ -164,7 +164,7 @@ async function open(kind, { width = 390, height = 844, appearance = "signature",
   await ctx.addInitScript(([k, c, tok, b, ap, acc, tp]) => {
     if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1");
     localStorage.setItem("gs:bag", JSON.stringify(b)); localStorage.setItem("gs:clubrec", "on");
-    if (ap !== "signature") localStorage.setItem("gs:appearance", ap);
+    if (ap !== "coastal") localStorage.setItem("gs:appearance", ap);
     if (acc) { localStorage.setItem("gs:account", JSON.stringify(acc)); localStorage.setItem("gs:bag:" + acc.id, JSON.stringify(b)); }
     if (k === "tournament") { localStorage.setItem(`gs:me:${c}`, tp.pid); localStorage.setItem(`gs:claimed:${c}`, "1"); localStorage.setItem(`gs:sk:${c}:${tp.pid}`, tp.sk); }
     else if (k !== "cup") { localStorage.setItem(`gs:me:${c}`, "p1"); localStorage.setItem(`gs:claimed:${c}`, "1"); if (k === "everyday" || k === "league") { localStorage.setItem(`gs:creator:${c}`, "1"); localStorage.setItem(`gs:admin:${c}`, tok); } }
@@ -431,12 +431,12 @@ async function bannerSuite(format, appearance) {
     await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(350);
     // 1.6x text on a 320x568 phone leaves no map at all (header + tabs + hole header + dock exceed the screen), so the
     // 1.6x step runs from 375 up; 320 is checked at 1.3x.
-    for (const k of (appearance === "signature" ? [1, 1.3, 1.6] : [1, 1.6]).filter((k) => !(k === 1.6 && w < 375))) {
+    for (const k of (appearance === "coastal" ? [1, 1.3, 1.6] : [1, 1.6]).filter((k) => !(k === 1.6 && w < 375))) {
       await setText(pg, k);
       await check(`banner ${format} ${appearance} ${w}x${h} text ${k}x`, { big: k > 1 });
-      if (SHOT && appearance === "signature" && k === 1 && (w === 390 || w === 320)) await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_signature.jpg`), type: "jpeg", quality: 62 });
-      if (SHOT && w === 390 && k === 1 && appearance === "daylight") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_daylight.jpg`), type: "jpeg", quality: 62 });
-      if (SHOT && ((w === 320 && k === 1.3) || (w === 375 && k === 1.6)) && appearance === "signature") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_text${Math.round(k * 100)}.jpg`), type: "jpeg", quality: 62 });
+      if (SHOT && appearance === "coastal" && k === 1 && (w === 390 || w === 320)) await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_signature.jpg`), type: "jpeg", quality: 62 });
+      if (SHOT && w === 390 && k === 1 && appearance === "apex") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_daylight.jpg`), type: "jpeg", quality: 62 });
+      if (SHOT && ((w === 320 && k === 1.3) || (w === 375 && k === 1.6)) && appearance === "coastal") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_${w}x${h}_text${Math.round(k * 100)}.jpg`), type: "jpeg", quality: 62 });
     }
     await setText(pg, 1);
   }
@@ -446,7 +446,7 @@ async function bannerSuite(format, appearance) {
   await pg.click(".hx-ms-tap").catch(() => {});
   // notch safe areas: portrait (47 top, 34 home indicator) and landscape (47 sides, 21 bottom)
   await setInsets(pg, { t: 47, r: 0, b: 34, l: 0 }); await check(`banner ${format} ${appearance} 390x844 notch insets`);
-  if (appearance === "signature") {
+  if (appearance === "coastal") {
     await pg.setViewportSize({ width: 844, height: 390 }); await setInsets(pg, { t: 0, r: 47, b: 21, l: 47 }); await pg.waitForTimeout(400);
     await check(`banner ${format} ${appearance} landscape 844x390 notch insets`);
     if (SHOT) await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_844x390_landscape.jpg`), type: "jpeg", quality: 62 });
@@ -456,7 +456,7 @@ async function bannerSuite(format, appearance) {
   // desktop 1280: the same surface, overlap-free
   await pg.setViewportSize({ width: 1280, height: 860 }); await pg.waitForTimeout(450);
   { const bad = await overlaps(pg); ok(bad.length === 0, `banner ${format} ${appearance} 1280x860: no overlap (${bad.slice(0, 5).join(" | ")})`); }
-  if (SHOT && appearance !== "battery" && format === "fourball") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_1280_${appearance}.jpg`), type: "jpeg", quality: 60 });
+  if (SHOT && appearance !== "lowpower" && format === "fourball") await pg.screenshot({ path: join(SHOTS, `banner_${SHOT_TAG}_${format}_1280_${appearance}.jpg`), type: "jpeg", quality: 60 });
   // OWNER-4 dock rules still hold here: tapping the number records par for the selected ball, never opens the editor
   await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(300);
   ok(errs.length === 0, `banner ${format} ${appearance}: no page errors (${errs.slice(0, 2).join(" | ")})`);
@@ -471,7 +471,7 @@ const want = (k) => !ONLY || ONLY.split(",").some((o) => k.startsWith(o));
 for (const kind of ["everyday", "outing", "league", "tournament"]) if (want("orient:" + kind)) { log("orientation", kind); perf[kind] = await orientationSuite(kind); }
 for (const f of FORMATS) if (want("orient:cup-" + f)) { log("orientation cup", f); perf["cup " + f] = await orientationSuite("cup", f); }
 const bannerFails = [];
-for (const f of FORMATS) for (const ap of ["signature", "daylight", "battery"]) if (want(`banner:${f}:${ap}`)) { log("banner", f, ap); bannerFails.push(...await bannerSuite(f, ap)); }
+for (const f of FORMATS) for (const ap of ["coastal", "apex", "lowpower"]) if (want(`banner:${f}:${ap}`)) { log("banner", f, ap); bannerFails.push(...await bannerSuite(f, ap)); }
 // OWNER-4 permanence in the Cup: dock tap records par for the viewer's ball (CupEvent DO), no editor
 if (want("owner4")) {
   const { ctx, pg } = await open("cup", { format: "fourball" });
@@ -519,7 +519,7 @@ if (want("audit")) {
   const ws = (await mf.dispatchFetch(`${base}/api/round/${made.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(60);
   for (const pid of ["p1", "p2"]) for (const c of card.slice(0, 6)) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: c.num, strokes: c.par + (pid === "p2" ? 1 : 0) }));
   await sleep(500); try { ws.close(); } catch {}
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     const { ctx, pg } = await open("everyday", { appearance: ap, hole: 1 });
     await pg.locator("nav.tabs button", { hasText: "Leaderboard" }).click().catch(() => {});
     await pg.waitForSelector(".row.lead", { timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(400);
@@ -536,7 +536,7 @@ if (want("audit")) {
     });
     ok(!!cr && cr.mt >= 4.5, `${ap}: leader card sub-line contrast >= 4.5:1 (${cr?.mt?.toFixed(2)})`);
     if (cr && cr.you != null) ok(cr.you >= 4.5, `${ap}: leader card "You" tag contrast >= 4.5:1 (${cr.you.toFixed(2)})`);
-    if (SHOT && ap !== "battery") await pg.screenshot({ path: join(SHOTS, `round_leader_${ap}_390x844.jpg`), type: "jpeg", quality: 62, clip: { x: 0, y: 0, width: 390, height: 420 } });
+    if (SHOT && ap !== "lowpower") await pg.screenshot({ path: join(SHOTS, `round_leader_${ap}_390x844.jpg`), type: "jpeg", quality: 62, clip: { x: 0, y: 0, width: 390, height: 420 } });
     await ctx.close();
   }
 }

@@ -101,11 +101,11 @@ const chip = (pg, what) => pg.locator(`${ED} .se-op[aria-label^="${what}:"]`).fi
 const goOffline = async (ctx) => { INJ.blockWs = true; await ctx.setOffline(true); killSockets(); await sleep(600); };
 const goOnline = async (ctx) => { INJ.blockWs = false; await ctx.setOffline(false); };
 async function shot(pg, name, wide = false) {
-  for (const ap of ["signature", "daylight"]) {
+  for (const ap of ["coastal", "apex"]) {
     await pg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await pg.waitForTimeout(150);
     await pg.screenshot({ path: join(SHOTS, `${name}_${ap}${wide ? "_1280" : ""}.png`) });
   }
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 }
 // Small-text contrast of the fix prompt in the current appearance (>= 4.5:1).
 const fixContrast = (pg) => pg.evaluate(() => {
@@ -133,9 +133,9 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   ok(await pg.locator(`${ED} .se-fix button`, { hasText: "Set putts to 2" }).count() === 1 && await pg.locator(`${ED} .se-fix button`, { hasText: "Clear putts" }).count() === 1 && await pg.locator(`${ED} .se-fix button`, { hasText: "Keep 5 strokes" }).count() === 1, "E1: fix: Set putts to 2 / Clear putts / Keep 5 strokes");
   ok(await fixContrast(pg) >= 4.5, `E1: fix prompt text >= 4.5:1 in Signature (${(await fixContrast(pg)).toFixed(2)})`);
   await shot(pg, "everyday_staged_fix");
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
   ok(await fixContrast(pg) >= 4.5, `E1: fix prompt text >= 4.5:1 in Daylight (${(await fixContrast(pg)).toFixed(2)})`);
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   // correct the putts with the putts control: 2 putts fits -> the staged strokes go
   await pg.locator(`${ED} .se-pq button[aria-label='2 putts']`).click(); await pg.waitForTimeout(1200);
   s = await rstate(code);
