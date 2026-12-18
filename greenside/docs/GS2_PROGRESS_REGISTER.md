@@ -273,7 +273,49 @@ miniflare + running app, not yet on the owner's device. Details: `docs/review/GS
 | PREMIUM front-to-back audit + gate (71 routes × 10 combinations) + fixes | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | premium_audit --gate; docs/review/premium/PREMIUM_AUDIT.md |
 | OWNER5B resume on next hole; tournament entry sheet; 44 px round targets; pending-ack fix after mid-session join | ✓ | ✓ | ✓ | ◐ | — | ✓ 921e9b8 | — | ux/owner5b_round_app 79/0; owner5b_resume 13/0 |
 
-## Top outstanding items (priority order) — updated 2026-12-17 (review package 7)
+## Package 8 workstreams (memo §2–§11; code tip `780515f`, pushed `627093b`, CI run 50204895485 success; NOT deployed — production stays `921e9b8`)
+Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-18h.md`. Final tip: full suite 6,528/0 (150 suites); 64 running-app gates 0 failed (one DESK8 load flake passed on two reruns); premium gate 1,775/0 (P0 0); a11y 111/0.
+
+| Item | Des | Imp | FV | IV | IR | Dep | PA | Evidence / note |
+|---|---|---|---|---|---|---|---|---|
+| §2 P0 facility authorization (FACSEC8) | ✓ | ✓ | ✓ | ◐ | — | — | — | facsec8_test 76/0 with failure injection; coursecomp_app revocation journey |
+| §3 WHS defaults 95% / 100% casual | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_formats, t0 |
+| §3 Team allowance single rounding, versioned | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_fixtures 57/0; calcRev 2 |
+| §3 Foursomes conflicts and officialization block | ✓ | ✓ | ✓ | ◐ | — | — | — | whs8_formats; whs8_shots 261/0 |
+| §3 Appendix C fixtures, plus / nine-hole / mixed tees | ✓ | ✓ | ✓ | ◐ | — | — | — | fixtures F1–F13; source not fetchable here |
+| §3 Shortened match-play allocation | ◐ | ◐ | ✓ | ◐ | — | — | — | current rule recorded; owner decision |
+| §3 Ryder Cup handicap rounding | — | — | — | — | — | — | — | `cup.ts` Math.round; owner decision |
+| §5 Evidence-based group association | ✓ | ✓ | ✓ | ◐ | — | — | — | intel8 55/0, routes 23/0, 11 mutations fail |
+| §5 Multi-course, split starts | ✓ | ✓ | ✓ | ◐ | — | — | — | per-course keys; start inference |
+| §5 Child rounds beyond R8 | ✓ | ◐ | ✓ | ◐ | — | — | — | club tournaments all children; shared golfer-organized children not yet |
+| §5 Protected per-club aliases | ✓ | ✓ | ✓ | ◐ | — | — | — | HMAC per-club key; aliases change once on ship |
+| §6 Public allowlists (tournament, watch, TV, series) | ✓ | ✓ | ✓ | ◐ | — | — | — | priv8_test 93/0 (base fails 25) |
+| §6 Ryder Cup state allowlist | ◐ | — | — | — | — | — | — | follow-up after FACSEC8 |
+| §7 #11 Play / Hole \| Scorecard | ✓ | ✓ | ✓ | ◐ | — | — | — | round8 gate 167/0 |
+| §7 #23 Spectator statuses | ✓ | ✓ | ✓ | ◐ | — | — | — | desk8_status 62/0 |
+| §7 #24 Desktop layout | ✓ | ◐ | ✓ | ◐ | — | — | — | rail + History split; no split panels for leagues / tournaments |
+| §7 #27 Home Resume round | ✓ | ✓ | ✓ | ◐ | — | — | — | round8_resume 31/0 + gate |
+| §7 #28 Outings defaults / disabled CTA | ✓ | ✓ | ✓ | ◐ | — | — | — | desk8_app |
+| §7 #29 Contrast | ✓ | ✓ | ✓ | ◐ | — | — | — | sweep 3 appearances, 0 failures |
+| §7 #32 PWA manifest / icons / safe update | ✓ | ✓ | ✓ | ◐ | — | — | — | perf8_pwa 33/0; audit row not yet updated |
+| §8 20 redundancies | ✓ | ✓ | ✓ | ◐ | — | — | — | all 20 addressed; "1 rounds" on the tournament hero fixed at integration |
+| §9 Code splitting and entry size | ✓ | ✓ | ✓ | ◐ | — | — | — | entry 351 → 130 kB gzip after merges |
+| §9 Parked hole view (map kept) | ✓ | ✓ | ✓ | ◐ | — | — | — | card → hole 198 → 25 ms at 4x CPU; pan kept 5/5 |
+| §9 Fewer requests, History CLS | ✓ | ✓ | ✓ | ◐ | — | — | — | round open 5 → 4; CLS 0.101 → 0.009 |
+| §9 Round-open CLS 0.08 | ◐ | — | — | — | — | — | — | owner decision (changes approved loading look) |
+| §10 STORE_JOURNAL off, deployed config | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | n/a | owner `store-status` check outstanding |
+| §11 Fairway stats / Cup History policy retained | ✓ | ✓ | ✓ | ◐ | — | ✓ (`921e9b8`, unchanged) | — | clean8_test 18/0; CUP_HISTORY off |
+| Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | `63db22b`, `59129f2`, `1d98148`, `9c5c931` |
+
+## Top outstanding items (priority order) — updated 2026-12-18 (review package 8)
+1. Independent review (ChatGPT) of package 8 at `627093b`. Production promotion is not authorized by the review; deploy only on the owner's explicit words. Rolling back to `921e9b8` after a Package 8 deploy reopens the shared facility credentials (FACSEC8 P0) and the PRIV8 organizer-id leak: prefer forward fixes.
+2. On-device acceptance (`docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md`) including Play tab / Resume round, PWA install and safe update on iPhone standalone, desktop rail on a real laptop.
+3. Owner decisions (report §14): Cup pairs points split vs full; shortened match-play stroke allocation; Ryder Cup rounding (`cup.ts`) and Ryder Cup allowlists; INTEL8 thresholds; clubhouse display cost (move to socket); round-open layout shift; PERF8 proposals.
+4. Owner verification of production `store-status` (needs the admin key; owner will supply later). `STORE_JOURNAL` and `CUP_HISTORY` stay off.
+5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes.
+
+## Previous outstanding list (review package 7)
+<!-- package 7 list -->
 1. Independent review (ChatGPT) of package 7, now live as `921e9b8` (`STORE_JOURNAL` unset).
 2. On-device acceptance with `docs/GS2_IPHONE_ACCEPTANCE_PACKAGE.md` (now includes Journey O — OWNER-5).
 3. Owner decisions: WHS rounding split and 95%/100% default; Round naming (#11); redundancy removals (review 7 §8.1); route code-splitting; PWA install/update prompt.

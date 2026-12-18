@@ -22,7 +22,7 @@ partly met, `✗` failed or reopened, `n/a` not applicable. No automated gate ev
 | **Production** (`stage-a-live-course`) | `921e9b8` | = Package 7 dev `d9a13b8` (tree identical); deployed by Actions run 50160853690 (success). Unchanged by this package. |
 | Package 7 dev tip (start of this package) | `75da8c4` | Package 7 docs commit on code `cf73318`; baseline suite 5,997 passed / 0 failed, 140 suites |
 | **Development tip (this package)** | `9c5c931` (local) | branch `claude/cool-gates-flb7v7`; a docs-only commit (this file) follows on top |
-| **Exact remote SHA** | `<<REMOTE-SHA>>` | the SHA on the remote review branch once the owner-approved push is made |
+| **Exact remote SHA** | `627093b` (pushed with owner OK, "Push and chat will review"; code tip `780515f` + its suite log). GitHub "Regression (no deploy)" run 50204895485 on 627093b: **success**. This document and the gate log are a docs-only commit on top |
 | Production rollback target | `921e9b8` (then `0866fa9`) | see §15; both reopen security fixes |
 
 **Production configuration.** `wrangler.jsonc` declares no `vars` (`keep_vars: true`); runtime variables live in the
@@ -54,12 +54,12 @@ recurring cost. Tournaments stay test-environment gated (GSS Test Golf Club).
 
 ## 2. Final-tip regression (memo §13) — exact logs
 
-**Full suite on the final tip:** `<<FINAL-TIP-SUITE>>`
-(exact log: `docs/review/p8_final/full_suite_<sha>.log`, written with `RUNNER_LOG`: SHA, branch, every suite's counts,
+**Full suite on the final tip:** **6,528 passed, 0 failed, 150 suites green** on `780515f` (the code tip)
+(exact log: `docs/review/p8_final/full_suite_780515f.log`, written with `RUNNER_LOG`: SHA, branch, every suite's counts,
 totals).
 
-**Running-app gates on the final tip:** `<<FINAL-TIP-GATES>>`
-(raw: `docs/review/p8_final/gates_<sha>.txt`; includes `premium_audit --gate` and `a2f_a11y`).
+**Running-app gates on the final tip:** **64 running-app gates on `780515f`: 10,076 checks, 0 failed after one rerun** — `premium_audit --gate` 1,775 passed / 0 failed (355 states; grouped findings P0 0 · P1 19 · P2 88); `a2f_a11y` 111 passed / 0 failed, 0 material violations; `desk8_app_test` had 1 failure in the batch run (under load; the batch output did not record which check) and passed 234/0 on two standalone reruns of the same build, so it is listed as a timing flake
+(raw: `docs/review/p8_final/gates_780515f.txt`; includes `premium_audit --gate` and `a2f_a11y`).
 
 Growth: 5,997 passed / 140 suites at `75da8c4`. The merged WHS8 x PRIV8 tree measured 6,385 passed / 0 failed / 148
 suites before PERF8 and the LGCID test fix.
@@ -274,7 +274,7 @@ credentials are in separate storage and asserted absent). Everyday rounds are un
 | 32 | PWA | Branded manifest, any / maskable / Apple icons, Apple meta tags; new versions wait; calm "Update available" prompt only when safe (not during a round / Cup / tournament screen, offline, queued ops, in-flight writes); never reloads by itself; queued score survives an update (failure injection) | PERF8; `perf8_pwa_test` 33/0, `perf8_unit_test` 62/0 |
 
 `docs/review/premium/PREMIUM_AUDIT.md` was updated by the workstreams for #11, #23, #24, #27, #28 and #29. Row #32
-(PWA) was updated at integration to "fixed (PERF8)", with physical iPhone acceptance outstanding. Final premium-gate counts (P0 / P1 / P2 grouped findings) are in `<<FINAL-TIP-GATES>>`; P0 must be 0.
+(PWA) was updated at integration to "fixed (PERF8)", with physical iPhone acceptance outstanding. Final premium-gate counts (P0 / P1 / P2 grouped findings) at the final tip: P0 0 · P1 19 · P2 88 (gate 1,775/0).
 
 **Unresolved premium findings (collected from workstream "For review"):** see §14.2.
 
@@ -406,7 +406,7 @@ gates regenerate them on their next run.
 - PWA: service worker never caches `/api`; cache scope stays `gss-`; update never forced.
 - Not converted yet: Ryder Cup state allowlist; everyday rounds (by design).
 
-**Accessibility:** `a2f_a11y` (axe, Signature / Daylight / Battery) in `<<FINAL-TIP-GATES>>`; each workstream ran it at
+**Accessibility:** `a2f_a11y` (axe, Signature / Daylight / Battery) at the final tip: 111 passed / 0 failed, 0 material violations; each workstream ran it at
 111/0 with zero material violations. New controls are 44 px targets (Resume pills, Resolve, Cup device buttons,
 update prompt); new text ≥4.5:1 in all three appearances; update prompt is `role=status` and reduced-motion aware; the
 desktop rail marks `aria-current`; the History split moves focus to the detail heading; the lazy-route fallback has a
@@ -464,7 +464,7 @@ screen-reader status.
 ## 15. Release and security-aware rollback plan
 
 **Release (only on the owner's explicit authorization; not self-authorized):**
-1. Push the review branch (owner OK), confirm `<<REMOTE-SHA>>` and a green non-deploy CI run on it.
+1. Push the review branch (owner OK), confirm the remote SHA and a green non-deploy CI run on it (done: 627093b, run 50204895485 success).
 2. Promote to `stage-a-live-course` with a `--no-ff` merge; verify the tree equals dev; the deploy workflow runs the
    full suite first.
 3. Leave `STORE_JOURNAL` and `CUP_HISTORY` unset. After deploy, `GET /api/admin/store-status` must read
@@ -589,7 +589,7 @@ The coordinator will carry these rows into `docs/GS2_PROGRESS_REGISTER.md`.
 **Package 8 is ready for the owner's physical acceptance on a deploy the owner authorizes.** It is not
 self-authorized: the review directive explicitly does not authorize production promotion, and nothing was deployed or
 flag-changed. Conditions before any promotion:
-1. Final-tip suite and gates green (`<<FINAL-TIP-SUITE>>`, `<<FINAL-TIP-GATES>>`) on the pushed SHA `<<REMOTE-SHA>>`.
+1. Final-tip suite and gates green (6,528/0 suite; 64 gates 0 failed after one flake rerun) on code tip 780515f, pushed as 627093b with CI green. Done.
 2. The owner's explicit, per-action authorization to deploy.
 3. `STORE_JOURNAL` and `CUP_HISTORY` left off; the owner's `store-status` check with the admin key.
 4. Physical acceptance (§16) on the deployed pilot, with any defect fixed forward.
