@@ -10,12 +10,9 @@ applyAppearance(getAppearance());
 
 // PERF8 — a round deep link (or an iOS relaunch that restores #/r/...) starts the round chunk NOW, in parallel
 // with React's first render, so the split never adds a round trip to opening a round.
-// The satellite hole map's chunk (lazy in HoleExperience) is the round's next dependency, so start it too rather
-// than discovering it only after the round has rendered. Same module specifier = the same single fetch.
-if (/^#\/r\/[A-Za-z0-9]/.test(location.hash)) {
-  loadRound().catch(() => { /* the route boundary retries and explains */ });
-  if (!(location.search + location.hash).includes("nomap")) import("./components/HoleMapGL").catch(() => { /* HoleExperience shows its own fallback */ });
-}
+// (The hole map's chunk is NOT started here: evaluating maplibre before the round's first render delayed that render
+// by ~100 ms at 4x CPU. HoleExperience requests it when the hole view renders, as before the split.)
+if (/^#\/r\/[A-Za-z0-9]/.test(location.hash)) loadRound().catch(() => { /* the route boundary retries and explains */ });
 
 createRoot(document.getElementById("root")!).render(<App />);
 
