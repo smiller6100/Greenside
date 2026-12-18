@@ -324,6 +324,12 @@ export function pushRound(snap: any) {
   if (!getAccount() || !snap || !snap.code) return;
   fetch("/api/account/round", { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(snap) }).catch(() => {});
 }
+// STATS9 — End round uploads the finished record immediately (keepalive: it survives the navigation that follows), so
+// another device sees the round as finished without waiting for this device's next sync.
+export function pushRoundNow(snap: any) {
+  if (!getAccount() || !snap || !snap.code) return;
+  try { fetch("/api/account/round", { method: "PUT", keepalive: true, headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify(snap) }).catch(() => {}); } catch { /* */ }
+}
 // A-05/A-07/B-01 — push and AWAIT durable confirmation, under a fixed operation context. Authenticates with
 // the CAPTURED credentials (never the live account) and confirms the context is still valid when the
 // response lands, so a mid-flight account switch can never persist a record under the wrong account or be

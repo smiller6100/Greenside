@@ -60,6 +60,22 @@ export type RM = {
   dist: { eagle: number; birdie: number; par: number; bogey: number; dbl: number };
   putt1: number; putt3: number; scrTries: number; scrMade: number;
   statExcluded: number;   // WS-SV — holes with unresolved statistics (putts > strokes), left out of every stat figure
+  holes: number;          // STATS9 — holes on the round's card (9 or 18 usually)
+  kind: RoundKind;        // STATS9 — full 18 / full 9 / partial (never extrapolated into a "best round")
+  excl: Exclusion[];      // STATS9 — every left-out entry, named with its hole and reason (for the correction path)
+};
+
+// STATS9 — what a played round IS, from what was actually scored. A round with 18 holes scored is an 18-hole round; one
+// with exactly 9 is a 9-hole round (a nine played on an 18-hole course counts as a nine); anything else is PARTIAL.
+// Partial rounds feed per-hole performance only: never "best round", never an average per round.
+export type RoundKind = "full18" | "full9" | "partial";
+export const roundKindOf = (holesScored: number): RoundKind => (holesScored === 18 ? "full18" : holesScored === 9 ? "full9" : "partial");
+export type ExclusionReason = "putts-exceed" | "fairway-unscored" | "fairway-unreadable";
+export type Exclusion = { code: string; name: string; date: number; hole: number; reason: ExclusionReason; strokes: number | null; putts: number | null };
+export const EXCLUSION_TEXT: Record<ExclusionReason, string> = {
+  "putts-exceed": "more putts than strokes recorded",
+  "fairway-unscored": "a fairway result on a hole with no score",
+  "fairway-unreadable": "a fairway value that can't be read",
 };
 
 export function roundMetrics(r: RoundRecord): RM | null {
@@ -86,9 +102,48 @@ export function roundMetrics(r: RoundRecord): RM | null {
   }
   if (hp === 0) return null;
   const norm = 18 / hp;
+  const excl: Exclusion[] = [];
+  const date = playedAtOf(r) || 0, name = (r as any).name || (r as any).courseName || r.code;
+  for (const h of course) {
+    const raw = sc[h.num], cell = st[h.num]; if (!cell) continue;
+    const strokes = raw == null || raw === "" ? null : Number(raw); const putts = cell.putts == null ? null : Number(cell.putts);
+    const base = { code: r.code, name, date, hole: Number(h.num), strokes, putts };
+    if (validHoleStat(raw, cell).excluded) { excl.push({ ...base, reason: "putts-exceed" }); continue; }
+    if (!(Number(h.par) >= 4) || cell.fir === undefined || cell.fir === null) continue;
+    if (fairwayOf(cell) === null) excl.push({ ...base, reason: "fairway-unreadable" });
+    else if (strokes == null) excl.push({ ...base, reason: "fairway-unscored" });
+  }
   return { id: `${r.code}:${r.me}`, date: playedAtOf(r) || 0, name: (r as any).name || r.code, code: r.code, courseName: (r as any).courseName || "", source: sourceOf(r),
     hp, gross, par, toPar: gross - par, toPar18: (gross - par) * norm, fw: fairwayTally(course, sc, st), girC, girElig, putts, puttsN, byPar, ended: !!r.endedAt,
-    dist, putt1, putt3, scrTries, scrMade, statExcluded };
+    dist, putt1, putt3, scrTries, scrMade, statExcluded, holes: course.length, kind: roundKindOf(hp), excl };
+}
+
+// ---- STATS9: scoring that never extrapolates a partial round ---------------------------------------------
+// Actual results come only from complete rounds of the same length (18 with 18, 9 with 9). Per-hole performance uses
+// every scored hole (partial rounds included). A per-18 figure is only ever an explicitly labelled ESTIMATE derived
+// from the per-hole average — never presented as a round that was played.
+export type ScoringSummary = {
+  full18: { n: number; avgToPar: number | null; avgGross: number | null; best: RM | null };
+  full9: { n: number; avgToPar: number | null; best: RM | null };
+  partial: RM[];
+  perHole: { holes: number; toPar: number | null; est18: number | null };
+  putting: { holes: number; perHole: number | null; est18: number | null; per18Actual: number | null; per18N: number };
+};
+export function scoringSummary(rms: RM[]): ScoringSummary {
+  const f18 = rms.filter((r) => r.kind === "full18"), f9 = rms.filter((r) => r.kind === "full9");
+  const avg = (a: number[]) => (a.length ? a.reduce((t, x) => t + x, 0) / a.length : null);
+  const minBy = (a: RM[]) => (a.length ? a.reduce((b, x) => (x.toPar < b.toPar || (x.toPar === b.toPar && x.gross < b.gross) ? x : b), a[0]) : null);
+  const holes = rms.reduce((t, r) => t + r.hp, 0), toParSum = rms.reduce((t, r) => t + r.toPar, 0);
+  const pH = rms.reduce((t, r) => t + r.puttsN, 0), pS = rms.reduce((t, r) => t + r.putts, 0);
+  const p18 = f18.filter((r) => r.puttsN === 18);       // an actual 18-hole putting total needs putts on every hole
+  const perHole = holes ? toParSum / holes : null, puttsPH = pH ? pS / pH : null;
+  return {
+    full18: { n: f18.length, avgToPar: avg(f18.map((r) => r.toPar)), avgGross: avg(f18.map((r) => r.gross)), best: minBy(f18) },
+    full9: { n: f9.length, avgToPar: avg(f9.map((r) => r.toPar)), best: minBy(f9) },
+    partial: rms.filter((r) => r.kind === "partial"),
+    perHole: { holes, toPar: perHole, est18: perHole == null ? null : perHole * 18 },
+    putting: { holes: pH, perHole: puttsPH, est18: puttsPH == null ? null : puttsPH * 18, per18Actual: avg(p18.map((r) => r.putts)), per18N: p18.length },
+  };
 }
 
 // ---- filters ---------------------------------------------------------------------------------------
@@ -116,6 +171,11 @@ export function filterOptions(rms: RM[]): { kinds: KindKey[]; courses: string[] 
 export const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 100) : null);
 
 // ---- STATS-CI: the fairway summary the Stats screen renders (pure, unit-tested) -------------------------
+// STATS9 — owner wording. A recorded miss whose direction was not captured reads "Miss direction not tracked"; a par 4/5
+// with no fairway result at all reads "Not tracked". (Internal states are unchanged: hit · missed left · missed right ·
+// recorded miss without direction · no recorded result · invalid/unresolved.)
+export const MISS_NO_DIR = "Miss direction not tracked";
+export const NOT_TRACKED = "Not tracked";
 export const SMALL_SAMPLE = 20;     // fewer fairway results than this: percentages carry a small-sample note
 export const MISS_SIDE_MIN = 5;     // misses with a recorded side needed before a "most common miss" is named
 export type FairwayKey = "left" | "hit" | "right" | "miss";
@@ -145,7 +205,7 @@ export function fairwaySummary(fw: FairwayTally): FairwaySummary {
       { k: "left", label: "Missed left", n: fw.left, pct: pct(fw.left, fw.opps) },
       { k: "hit", label: "Hit", n: fw.hit, pct: pct(fw.hit, fw.opps) },
       { k: "right", label: "Missed right", n: fw.right, pct: pct(fw.right, fw.opps) },
-      { k: "miss", label: "Missed, side unknown", n: fw.miss, pct: pct(fw.miss, fw.opps) },
+      { k: "miss", label: MISS_NO_DIR, n: fw.miss, pct: pct(fw.miss, fw.opps) },
     ],
     misses, sideKnown, tendency, small: fw.opps > 0 && fw.opps < SMALL_SAMPLE,
     excluded: { unrecorded: fw.unrecorded, invalid: fw.invalid || 0, par3: fw.par3 },
