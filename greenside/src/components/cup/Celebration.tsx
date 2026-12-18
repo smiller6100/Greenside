@@ -12,7 +12,7 @@ export default function Celebration({ code, eventKey, title, sub, color, onDone 
   const [open, setOpen] = useState(true);
   const quiet = (() => {
     try {
-      if (document.documentElement.getAttribute("data-appearance") === "battery") return true;
+      if (document.documentElement.getAttribute("data-appearance") === "apex-low") return true; // DESIGN9 low-power variant
       return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     } catch { return true; }
   })();

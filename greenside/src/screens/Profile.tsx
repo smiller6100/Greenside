@@ -53,7 +53,7 @@ export default function Profile() {
   // Accessible appearance picker (role=radiogroup + aria-checked). Device-level, so it works for guests too.
   const apprPicker = (
     <div className="pf-appr" role="radiogroup" aria-label="Appearance">
-      {(([["signature", "Signature", "The GS2 look — forest & lime", "sig"], ["daylight", "Daylight", "High contrast for bright sun", "day"], ["battery", "Battery Saver", "Near-black, minimal effects", "bat"]]) as [Appearance, string, string, string][]).map(([key, label, desc, sw]) => (
+      {(([["coastal", "Normal", "Coastal · light, best in sun", "coastal"], ["apex", "Dark", "Apex · easy on the eyes", "apex"], ["system", "Match system", "Follows this device", "system"], ["lowpower", "Low power", "Apex on true black, no effects", "low"]]) as [Appearance, string, string, string][]).map(([key, label, desc, sw]) => (
         <button key={key} role="radio" aria-checked={appr === key} className={appr === key ? "on" : ""} onClick={() => saveAppr(key)}>
           <span className={`pf-appr-sw ${sw}`} aria-hidden="true" /><b>{label}</b><em>{desc}</em>{appr === key && <Check size={15} className="pf-appr-ck" />}
         </button>
@@ -205,7 +205,7 @@ export default function Profile() {
             {/* Appearance is a device setting — available to guests without an account (P1 #6). */}
             <div className="field" style={{ marginTop: 18 }}><span>Appearance</span>
               {apprPicker}
-              <p className="hint" style={{ margin: "8px 0 0" }}>Choose how GS2 looks. Saved on this device — no account needed.</p>
+              <p className="hint" style={{ margin: "8px 0 0" }}>Saved on this device.</p>
             </div>
           </>
         ) : section === "" ? (
@@ -282,7 +282,7 @@ export default function Profile() {
             {section === "appearance" && (
               <div className="field"><span>Appearance</span>
                 {apprPicker}
-                <p className="hint" style={{ margin: "8px 0 0" }}>Changes how GS2 looks everywhere. Battery Saver only affects appearance — it never changes GPS accuracy or scoring.</p>
+                <p className="hint" style={{ margin: "8px 0 0" }}>Low power changes appearance only — never GPS or scoring.</p>
               </div>
             )}
 

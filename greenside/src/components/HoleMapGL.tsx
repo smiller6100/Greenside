@@ -652,11 +652,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       {/* Localized loading/failure/unavailable states — each covers the canvas so the default world view is
           never shown. Scoring overlays below stay interactive throughout (they're React, not WebGL). */}
       {(() => {
-        const base: any = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b3d2e", color: "#eafaf1", fontWeight: 600, textAlign: "center", padding: 20, zIndex: 5 };
+        const base: any = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#101624", color: "#eaf0fb", fontWeight: 600, textAlign: "center", padding: 20, zIndex: 5 };
         if (mapFail) return (
           <div className="glmap-fail" role="alert" style={base}>
             <span>Couldn’t load the satellite map.</span>
-            <button onClick={retryMap} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid #eafaf1", background: "transparent", color: "#eafaf1", fontWeight: 700, minHeight: 44 }}>Retry</button>
+            <button onClick={retryMap} style={{ padding: "8px 18px", borderRadius: 10, border: "1px solid #eaf0fb", background: "transparent", color: "#eaf0fb", fontWeight: 700, minHeight: 44 }}>Retry</button>
             <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>Scoring still works below.</span>
           </div>
         );

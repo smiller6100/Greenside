@@ -110,7 +110,7 @@ try {
   const shots = async (p, name, both = true) => {
     if (!SHOT) return;
     await p.screenshot({ path: join(EVID, `${name}_390_signature.png`) });
-    if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await p.screenshot({ path: join(EVID, `${name}_390_daylight.png`) }); await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature")); }
+    if (both) { await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await p.screenshot({ path: join(EVID, `${name}_390_daylight.png`) }); await p.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
   };
   const admCtx = await mkCtx(390, 844, { fn: ([ls]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", ls); } }, arg: [adminLs] });
   const adm = await admCtx.newPage(); adm.on("pageerror", (e) => errs.push(String(e)));
@@ -191,7 +191,7 @@ try {
   await ap.waitForSelector(".lgr-ack");
   const m5 = await ap.locator(".sheet .hint").innerText();
   ok(/Not filed yet: the cards are complete on the server, but a phone in the round hasn.t checked in/.test(m5), `player: refused with an honest reason (${m5})`);
-  if (SHOT) { await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_signature.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight")); await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_daylight.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature")); }
+  if (SHOT) { await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_signature.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex")); await ap.screenshot({ path: join(EVID, "submit_sheet_unknown_390_daylight.png") }); await ap.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal")); }
   await ap.locator(".lgr-ack").click();
   await ap.waitForSelector("text=/Filed while a phone in the round hadn't checked in/");
   ok(true, "player acknowledges: filed and noted");

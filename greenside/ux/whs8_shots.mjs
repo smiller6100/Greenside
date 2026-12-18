@@ -65,7 +65,7 @@ const HOLEMAP = { available: true, counts: { holes: 18 }, holes: PARS.map((par, 
   return { ref: i + 1, par, tee, greenC: g, green: [[g[0] - d, g[1] - e], [g[0] - d, g[1] + e], [g[0] + d, g[1] + e], [g[0] + d, g[1] - e]], line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: 370 }; }) };
 
 const browser = await chromium.launch();
-async function ctxFor(acctX, w = 390, appearance = "signature") {
+async function ctxFor(acctX, w = 390, appearance = "coastal") {
   const h = w === 390 ? 844 : w === 320 ? 640 : 900; // WHS8: 320 x 640
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 800 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|nominatim|\/api\/weather/, (x) => x.abort());
@@ -100,7 +100,7 @@ const checkSurface = async (pg, sel, label) => {
   ok(await noHScroll(pg), `${label}: no horizontal scroll`);
   const bad = await lowContrast(pg, sel); ok(bad.length === 0, `${label}: small text >= 4.5:1 ${bad.slice(0, 4).join(" | ")}`);
 };
-const AP = ["signature", "daylight", "battery"];
+const AP = ["coastal", "apex", "lowpower"];
 const evPage = async (pg, code) => { await pg.goto(`${base}/#/t/${code}`, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(".tn-hero, .tn-tabs, [role=tab]"); await settle(pg, 400); };
 
 const TIMES = [];
@@ -214,7 +214,7 @@ try {
       await P.ctx.close(); }
   }
   // resolving through the sheet (signature, 390): the flag clears
-  { const P = await ctxFor(OWN, 390, "signature"); const pg = P.pg;
+  { const P = await ctxFor(OWN, 390, "coastal"); const pg = P.pg;
     await evOpen(pg, FS); await tab(pg, "Leaderboard"); await pg.waitForSelector(".whs8-conflict");
     await pg.locator(".whs8-conflict .tn-link").first().click(); await pg.waitForSelector("text=one ball per pair");
     await pg.getByRole("button", { name: "Record 5" }).click();

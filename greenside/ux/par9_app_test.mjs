@@ -98,12 +98,12 @@ try { adm.ws.close(); } catch {}
 const browser = await chromium.launch();
 const JACC = { id: jane.accountId, secret: jane.secret, name: "Jane Whitfield", username: "janepar9" };
 const DACC = { id: dana.accountId, secret: dana.secret, name: "Dana Commish", username: "danapar9" };
-const newCtx = async (w, h, { acc, admin = false, mode = "signature" }) => {
+const newCtx = async (w, h, { acc, admin = false, mode = "coastal" }) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     localStorage.setItem("gs:account", JSON.stringify(a.acc));
-    if (a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode);
+    if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode);
     if (a.admin) localStorage.setItem("gs:cup:" + a.code + ":token", a.admin);
   } catch {} }, { acc, mode, admin: admin ? ADM : "", code: C });
   return ctx;
@@ -112,7 +112,7 @@ const settle = async (pg) => { await pg.waitForSelector(".cuph", { timeout: 1000
 const shot = (pg, name, full = false) => pg.screenshot({ path: join(SHOTS, name + ".jpg"), type: "jpeg", quality: 80, fullPage: full });
 const noHScroll = (pg) => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 // Jane opens her live match from the hub (one tap) and lands on hole 9 (first open hole).
-const openHole9 = async (mode = "signature", shotName = null) => {
+const openHole9 = async (mode = "coastal", shotName = null) => {
   const ctx = await newCtx(390, 844, { acc: JACC, mode });
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
@@ -131,7 +131,7 @@ const openHole9 = async (mode = "signature", shotName = null) => {
   return { ctx, pg, label, head, mid, fw: await pg.locator('[aria-label="fairway hit"], [aria-label="fairway missed left"]').count() };
 };
 {
-  const v = await openHole9("signature", "hole9_before_par5_390");
+  const v = await openHole9("coastal", "hole9_before_par5_390");
   ok(v.label === "Hole 9, par 5", "BEFORE: golfer's hole 9 header reads par 5 (" + v.label + ")");
   ok(/Par 5 · 170/.test(v.head), "BEFORE: 'Par 5 · 170' as the owner saw it (" + v.head + ")");
   ok(/Hole 9\s*Par 5 · SI 16/.test(v.mid), "BEFORE: score entry for hole 9 reads 'Par 5 · SI 16' (" + v.mid + ")");
@@ -200,8 +200,8 @@ const openSheet = async (pg) => {
   ok(await noHScroll(pg), "390: no horizontal overflow");
   await ctx.close();
 }
-for (const mode of ["signature", "daylight", "battery"]) {
-  const v = await openHole9(mode, mode === "signature" ? "hole9_after_par3_390" : `hole9_after_par3_${mode}_390`);
+for (const mode of ["coastal", "apex", "lowpower"]) {
+  const v = await openHole9(mode, mode === "coastal" ? "hole9_after_par3_390" : `hole9_after_par3_${mode}_390`);
   ok(v.label === "Hole 9, par 3", `AFTER (${mode}): hole 9 header reads par 3 (${v.label})`);
   ok(/Par 3 · 170/.test(v.head), `AFTER (${mode}): 'Par 3 · 170' (${v.head})`);
   ok(/Hole 9\s*Par 3 · SI 16/.test(v.mid), `AFTER (${mode}): score entry reads 'Par 3 · SI 16' (${v.mid})`);
@@ -210,7 +210,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
   await v.ctx.close();
 }
 // Sheet in the other appearances + desktop + small phone.
-for (const [w, h, mode, name] of [[390, 844, "daylight", "correction_sheet_daylight_390"], [390, 844, "battery", "correction_sheet_battery_390"], [1280, 860, "signature", "correction_sheet_1280"], [320, 640, "signature", "correction_sheet_320"]]) {
+for (const [w, h, mode, name] of [[390, 844, "apex", "correction_sheet_daylight_390"], [390, 844, "lowpower", "correction_sheet_battery_390"], [1280, 860, "coastal", "correction_sheet_1280"], [320, 640, "coastal", "correction_sheet_320"]]) {
   const ctx = await newCtx(w, h, { acc: DACC, admin: true, mode });
   const pg = await ctx.newPage();
   await openSheet(pg);

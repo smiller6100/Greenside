@@ -63,12 +63,12 @@ const DACC = { id: dana.accountId, secret: dana.secret, name: "Dana Commish", us
 const JACC = { id: jane.accountId, secret: jane.secret, name: "Jane Whitfield", username: "janewsb" };
 
 const browser = await chromium.launch();
-const newCtx = async (w, h, { acc = null, mode = "signature", admin = null, code = null, seed = null } = {}) => {
+const newCtx = async (w, h, { acc = null, mode = "coastal", admin = null, code = null, seed = null } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); else localStorage.removeItem("gs:account");
-    if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode);
+    if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode);
     if (a.admin) localStorage.setItem("gs:cup:" + a.code + ":token", a.admin);
     if (a.seed && !localStorage.getItem("gs:hcpSeed")) localStorage.setItem("gs:hcpSeed", JSON.stringify(a.seed));
   } catch {} }, { acc, mode, admin, code, seed });
@@ -90,7 +90,7 @@ const openStep = async (pg, label) => { const c = pg.locator(".cup-check", { has
 
 // =============== 1. Create: one screen, the commissioner is seated from the account ===============
 let C = "", ADM = "";
-for (const [w, h, mode] of [[390, 844, "daylight"], [1280, 860, "signature"]]) {
+for (const [w, h, mode] of [[390, 844, "apex"], [1280, 860, "coastal"]]) {
   const ctx = await newCtx(w, h, { acc: DACC, mode });
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup`, { waitUntil: "load" }); await pg.waitForTimeout(500);
@@ -307,21 +307,21 @@ ok(wsP.last("claimdenied")?.reason === "finalized", "finalized: the server refus
 
 // =============== 6. Appearances + desktop for the commissioner screens ===============
 A({ type: "cupFinalize", reopen: true, reason: "Screens" }); await sleep(300);
-for (const [w, h, mode] of [[390, 844, "daylight"], [390, 844, "battery"], [1280, 860, "signature"], [1280, 860, "daylight"]]) {
+for (const [w, h, mode] of [[390, 844, "apex"], [390, 844, "lowpower"], [1280, 860, "coastal"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { acc: DACC, admin: ADM, code: C, mode }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
   await pg.locator('button[aria-label="Setup"]').click(); await pg.waitForTimeout(300);
   await openStep(pg, "Schedule & pairings");
   ok(await noHScroll(pg), `${w} ${mode}: setup — no horizontal overflow`);
   await contrast(pg, [".cuc-label", ".cuc-status", ".cup-sess-h b", ".cse-match span", ".wsb-paired"], `setup ${mode} ${w}`);
-  if (w === 1280 || mode === "daylight") await shot(pg, `setup_schedule_${w}_${mode}`, w === 390);
+  if (w === 1280 || mode === "apex") await shot(pg, `setup_schedule_${w}_${mode}`, w === 390);
   await openStep(pg, "Players & teams");
   await pg.locator(".wsb-seatsbtn").click(); await pg.waitForTimeout(400);
   await contrast(pg, [".csm-who b", ".csm-st", ".csm-act", ".csm-foot"], `seats ${mode} ${w}`);
   await pg.locator(`.csm-row[data-seat="${idOf("Ben")}"] .csm-act`).click(); await pg.waitForTimeout(500);
   await contrast(pg, [".csm-rh b", ".csm-result > p", ".ci-act span"], `seat link ${mode} ${w}`);
   ok(await noHScroll(pg), `${w} ${mode}: seat link — no horizontal overflow`);
-  if (mode !== "battery") await shot(pg, `seat_link_${w}_${mode}`);
+  if (mode !== "lowpower") await shot(pg, `seat_link_${w}_${mode}`);
   await ctx.close();
 }
 

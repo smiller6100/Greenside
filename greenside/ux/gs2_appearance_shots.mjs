@@ -20,14 +20,14 @@ const acc = await (await mf.dispatchFetch(`${base}/api/account/signup`, { method
 
 const browser = await chromium.launch();
 const widths = { mobile: 390, tablet: 768, desktop: 1200 };
-const modes = ["signature", "daylight", "battery"];
+const modes = ["coastal", "apex", "lowpower"];
 let shots = 0;
 async function ctxFor(mode, w, h) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   await ctx.addInitScript((a) => {
     try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); } catch {}
-    try { if (a.mode === "signature") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {}
+    try { if (a.mode === "coastal") localStorage.removeItem("gs:appearance"); else localStorage.setItem("gs:appearance", a.mode); } catch {}
   }, { acc: { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username }, mode });
   return ctx;
 }

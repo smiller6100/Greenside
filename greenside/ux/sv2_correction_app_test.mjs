@@ -108,11 +108,11 @@ const edHole = (pg) => pg.locator(`${ED} .se-hole b`).innerText().catch(() => ""
 const goOffline = async (ctx) => { INJ.blockWs = true; await ctx.setOffline(true); killSockets(); await sleep(700); };
 const goOnline = async (ctx) => { INJ.blockWs = false; await ctx.setOffline(false); };
 async function shot(pg, name, wide = false) {
-  for (const ap of ["signature", "daylight"]) {
+  for (const ap of ["coastal", "apex"]) {
     await pg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await pg.waitForTimeout(150);
     await pg.screenshot({ path: join(SHOTS, `${name}_${ap}${wide ? "_1280" : ""}.png`) });
   }
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
 }
 // Contrast of the given selector's text against its painted background (>= 4.5:1 for small text).
 const contrastOf = (pg, sel) => pg.evaluate((s) => {
@@ -139,9 +139,9 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   ok(/Putts can't be more than strokes \(3\)/.test(capTxt) && v.s === 3 && v.p === 3, `E1: putts + at 3 strokes is capped with an inline reason; storage 3 / 3 ("${capTxt}")`);
   ok(await contrastOf(pg, `${ED} .sv2-cap-note`) >= 4.5, "E1: cap note text >= 4.5:1 (Signature)");
   await shot(pg, "editor_putts_cap");
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "daylight"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "apex"));
   ok(await contrastOf(pg, `${ED} .sv2-cap-note`) >= 4.5, "E1: cap note text >= 4.5:1 (Daylight)");
-  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "signature"));
+  await pg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   // E2 — raise both: strokes first, then the putts control allows more
   await pg.locator(`${ED} button[aria-label='set score 6']`).click(); await pg.waitForTimeout(400);
   await pg.locator(`${ED} button[aria-label='putts plus']`).click(); await pg.waitForTimeout(800);

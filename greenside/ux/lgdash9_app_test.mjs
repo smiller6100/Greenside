@@ -88,17 +88,17 @@ const ctxFor = async (w, h, ls, account) => {
   const pg = await ctx.newPage(); pg.on("pageerror", (e) => errs.push(String(e))); pg.on("dialog", (d) => d.accept());
   return { ctx, pg };
 };
-const shot = async (pg, name, modes = ["signature"]) => {
+const shot = async (pg, name, modes = ["coastal"]) => {
   if (!SHOT) return;
   const w = pg.viewportSize().width;
   for (const m of modes) {
-    await pg.evaluate((m) => { if (m === "signature") document.documentElement.removeAttribute("data-appearance"); else document.documentElement.setAttribute("data-appearance", m); }, m);
+    await pg.evaluate((m) => { if (m === "coastal") document.documentElement.removeAttribute("data-appearance"); else document.documentElement.setAttribute("data-appearance", m); }, m);
     await sleep(120); await pg.screenshot({ path: join(EVID, `${name}_${w}_${m}.png`) });
   }
   await pg.evaluate(() => document.documentElement.removeAttribute("data-appearance"));
 };
 const openLeague = async (pg) => { await pg.goto(`${base}/#/leagues/${L.code}`, { waitUntil: "load" }); await pg.waitForSelector("[data-testid=lg9-overview], [data-testid=lg9-offline-resume], .lgx-card", { timeout: 15000 }); await sleep(300); };
-const ALL = ["signature", "daylight", "battery"];
+const ALL = ["coastal", "apex", "lowpower"];
 const tap = { n: 0 }; const T = async (loc) => { tap.n++; await loc.click(); };
 const metrics = {};
 const secondLeague = { code: "ZZZZZ", name: "Other League", memberId: "x", memberToken: "y" };
@@ -134,7 +134,7 @@ try {
   ok(await deeRow.isDisabled() && /Has a sub/.test(await deeRow.innerText()) && await dlg.locator(".lg9-pickrow", { hasText: "Sam Sub" }).count() === 1, "partners: a member with a substitute is unavailable; the substitute is offered");
   await dlg.locator(".lg9-pickrow", { hasText: "Cy Young" }).click();
   await dlg.getByLabel("Guest's name").fill("Guest Gary"); await dlg.getByRole("button", { name: "Add guest" }).click();
-  await shot(pg, "partners_sheet", ["signature", "daylight"]);
+  await shot(pg, "partners_sheet", ["coastal", "apex"]);
   await dlg.getByRole("button", { name: "Close" }).click(); await sleep(150);
   ok(/Just you/.test(await pg.locator("[data-testid=lg9-group]").innerText()), "partners: X discards the unsaved choice (nothing applied, nothing started)");
   await pg.locator("[data-testid=lg9-group]").click(); dlg = pg.getByRole("dialog", { name: "Playing partners" });
@@ -156,15 +156,15 @@ try {
   ok(rs.courseName === "Wanaki Golf Course" && rs.teeName === "White" && rs.course.length === 18 && rs.lgStart?.eventId === W5.id && rs.players.map((p) => p.name).join("|") === "Amy Day|Cy Young|Guest Gary", "start: the week's course, White tees, 18 holes; me, my partner and the guest");
   const seat = await pg.evaluate((c) => ({ me: localStorage.getItem(`gs:me:${c}`), sk: localStorage.getItem(`gs:sk:${c}:p1`), host: localStorage.getItem(`gs:admin:${c}`) }), code);
   ok(seat.me === "p1" && seat.sk?.length >= 16 && !!seat.host, "start: my seat (p1) and its key are installed on this phone, as for any round");
-  await shot(pg, "round_play", ["signature"]);
+  await shot(pg, "round_play", ["coastal"]);
   await pg.locator(".tabbar button, nav button", { hasText: "Leaderboard" }).first().click().catch(() => {}); await sleep(500);
   const link = pg.locator("[data-testid=lg9-roundlink]");
   ok(await link.count() === 1 && /Wanaki League/.test(await link.innerText()), "round: the Leaderboard has one way back to the league week");
-  await shot(pg, "round_leaguelink", ["signature"]);
+  await shot(pg, "round_leaguelink", ["coastal"]);
   // back to the league: Resume My Round, a second tap resumes (no new round)
   await openLeague(pg);
   ok(await pg.locator("[data-testid=lg9-resume]").count() === 1 && /In progress/.test(await pg.locator("[data-testid=lg9-card-state]").innerText()), "overview: started -> In progress + Resume My Round");
-  await shot(pg, "overview_inprogress", ["signature"]);
+  await shot(pg, "overview_inprogress", ["coastal"]);
   await pg.locator("[data-testid=lg9-resume]").click(); await pg.waitForURL(new RegExp(`#/r/${code}`), { timeout: 10000 });
   ok(Object.keys((await api(`/api/league/${L.code}/state`, null, A)).starts?.[W5.id] || {}).length === 2, "resume: same round, nothing new created (2 seats: Amy + Cy)");
 
@@ -173,7 +173,7 @@ try {
   await openLeague(cpg);
   const cyCard = (await cpg.locator("[data-testid=lg9-card-state]").innerText()).replace(/\s+/g, " ");
   ok(/started by Amy Day/.test(cyCard) && await cpg.locator("[data-testid=lg9-resume]").count() === 1, `partner: sees the round Amy started for the group (${cyCard})`);
-  await shot(cpg, "partner_resume", ["signature"]);
+  await shot(cpg, "partner_resume", ["coastal"]);
   await cpg.locator("[data-testid=lg9-resume]").click(); await cpg.waitForURL(new RegExp(`#/r/${code}`), { timeout: 10000 });
   ok(await cpg.evaluate((c) => localStorage.getItem(`gs:me:${c}`) === "p2" && !!localStorage.getItem(`gs:sk:${c}:p2`) && !localStorage.getItem(`gs:admin:${c}`), code), "partner: own seat p2 with its own key, no host token");
 
@@ -191,7 +191,7 @@ try {
   await b2.pg.evaluate(() => { location.hash = ""; }); await sleep(100); await b2.pg.evaluate((c) => { location.hash = `#/leagues/${c}`; }, L.code);
   await b2.pg.waitForSelector("[data-testid=lg9-offline-resume]", { timeout: 15000 }).catch(() => {});
   ok(await b2.pg.locator("[data-testid=lg9-offline-resume]").count() === 1, "offline: the league can't load, but Resume My Round opens the round from this phone");
-  await shot(b2.pg, "offline_resume", ["signature"]);
+  await shot(b2.pg, "offline_resume", ["coastal"]);
   await b2.pg.locator("[data-testid=lg9-offline-resume]").click(); await sleep(400);
   ok(b2.pg.url().includes(`#/r/${c1}`), "offline: resumed the same round");
   await b2.ctx.setOffline(false);
@@ -199,7 +199,7 @@ try {
   await ev1.ctx.setOffline(true);
   await ev1.pg.locator("[data-testid=lg9-start]").click(); await sleep(600);
   ok(/You're offline/.test(await ev1.pg.locator("[role=alert]").first().innerText().catch(() => "")) && !ev1.pg.url().includes("#/r/"), "offline start: explains that starting needs a connection once (nothing half-created)");
-  await shot(ev1.pg, "offline_start", ["signature"]);
+  await shot(ev1.pg, "offline_start", ["coastal"]);
   await ev1.ctx.setOffline(false);
 
   // ---- 7. play, submit, standings, History, Stats ----
@@ -209,12 +209,12 @@ try {
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load" }); await sleep(1500); // the phone sees the finished card
   await openLeague(pg);
   ok(/Card complete/.test(await pg.locator("[data-testid=lg9-card-state]").innerText()) && await pg.locator("[data-testid=lg9-submit]").count() === 1, "finish: Card complete -> Submit my card");
-  await shot(pg, "overview_ready", ["signature", "daylight"]);
+  await shot(pg, "overview_ready", ["coastal", "apex"]);
   tap.n = 0;
   await T(pg.locator("[data-testid=lg9-submit]")); await pg.waitForURL(new RegExp(`#/r/${code}`));
   const sheet = pg.locator(".sheet", { hasText: "Submit to Wanaki League" }); await sheet.waitFor({ timeout: 10000 });
   ok(await sheet.locator(".sharebig").count() === 1 && /Wanaki League/.test(await sheet.locator(".sharebig").innerText()), "submit: the round's sheet offers ONLY its league (not the other league on this phone)");
-  await sleep(800); await shot(pg, "submit_sheet", ["signature"]);
+  await sleep(800); await shot(pg, "submit_sheet", ["coastal"]);
   await T(sheet.locator(".sharebig", { hasText: "Wanaki League" }));
   await until(async () => (await sheet.innerText().catch(() => "")), (t) => /Submitted|Not filed|Couldn't/.test(t), 200);
   const msg = await sheet.innerText().catch(() => "submitted");
@@ -234,22 +234,22 @@ try {
   await pg.getByRole("tab", { name: "Overview" }).click();
   await pg.goto(`${base}/#/history`, { waitUntil: "load" }); await sleep(1200);
   ok(/Wanaki/.test(await pg.locator("body").innerText()), "History: the league round is listed with the everyday rounds");
-  await shot(pg, "history", ["signature"]);
+  await shot(pg, "history", ["coastal"]);
   await pg.goto(`${base}/#/stats`, { waitUntil: "load" }); await sleep(1200);
   const statsTxt = await pg.locator("body").innerText();
   ok(/round/i.test(statsTxt) && !/Something went wrong/i.test(statsTxt), "Stats: renders with the league round counted among rounds");
-  await shot(pg, "stats", ["signature"]);
+  await shot(pg, "stats", ["coastal"]);
   // week page: the same card at the top of the week
   await openLeague(pg); await pg.locator(".lg9-title").first().click(); await sleep(300);
   ok(await pg.locator(".lgx-event [data-testid=lg9-week]").count() === 1, "week page: the golfer's card is at the top of the week");
-  await shot(pg, "week_page", ["signature"]);
+  await shot(pg, "week_page", ["coastal"]);
 
   // ---- 9. account switch + closed window ----
   const m1 = await ctxFor(390, 844, [eve], { id: mal.id, secret: mal.secret, name: "Mallory Other" }); // Eve's league spot left on a phone now signed in as Mallory
   await openLeague(m1.pg);
   const mb = m1.pg.locator("[data-testid=lg9-block]");
   ok(await mb.getAttribute("data-code") === "account_mismatch" && await m1.pg.locator("[data-testid=lg9-start]").count() === 0 && await m1.pg.getByRole("link", { name: "Switch account" }).count() === 1, "account switch: told before tapping; no Start; Switch account offered");
-  await shot(m1.pg, "block_account", ["signature"]);
+  await shot(m1.pg, "block_account", ["coastal"]);
   const r6 = await api(`/api/league/${L.code}/start`, { eventId: W5.id }, { "x-league-token": eve.memberToken, ...AH(mal) });
   ok(!r6.ok && r6.error === "account_mismatch", "account switch: the server refuses it too");
   // closed window: last week, a member who didn't play
@@ -257,13 +257,13 @@ try {
   await e2.pg.getByRole("tab", { name: "Schedule" }).click(); await e2.pg.locator(".lgx-ev", { hasText: "Week 4" }).click(); await sleep(300);
   const blk = e2.pg.locator("[data-testid=lg9-block]");
   ok(await blk.getAttribute("data-code") === "after" && /has passed/.test(await blk.innerText()) && /Ask your commissioner/.test(await blk.innerText()), "closed window: says the date has passed and who can help");
-  await shot(e2.pg, "block_after", ["signature"]);
+  await shot(e2.pg, "block_after", ["coastal"]);
   await e2.pg.getByRole("button", { name: "Back to season" }).click(); await e2.pg.getByRole("tab", { name: "Schedule" }).click(); await e2.pg.locator(".lgx-ev", { hasText: "Week 6" }).click(); await sleep(300);
   ok(await e2.pg.locator("[data-testid=lg9-block]").getAttribute("data-code") === "before" && /Play opens/.test(await e2.pg.locator("[data-testid=lg9-block]").innerText()), "upcoming week: says when play opens");
   const z = await ctxFor(390, 844, [dee], { id: mal.id, secret: mal.secret, name: "Mallory Other" });
   await openLeague(z.pg); // Dee has a substitute this week
   ok(/A substitute is playing for you this week/.test(await z.pg.locator("[data-testid=lg9-week]").first().innerText()), "substitute week: the member is told a substitute is playing for them");
-  await shot(z.pg, "block_substitute", ["signature"]);
+  await shot(z.pg, "block_substitute", ["coastal"]);
 
   // ---- 9b. LGSCHED9: a playing window, makeup play, the event's own game ----
   {
@@ -282,11 +282,11 @@ try {
     await pw.pg.goto(`${base}/#/leagues/${L9.code}`, { waitUntil: "load" }); await pw.pg.waitForSelector("[data-testid=lg9-week]", { timeout: 15000 }); await sleep(300);
     const hero = await pw.pg.locator("[data-testid=lg9-week]").first().innerText();
     ok(/Window week/.test(hero) && /This week/i.test(hero) && /Play by/.test(hero) && /Stableford/.test(hero) && await pw.pg.locator("[data-testid=lg9-start]").count() === 1, `window: the hero is the event whose window holds today, its game and 'Play by' (${hero.replace(/\s+/g, " ").slice(0, 160)})`);
-    await shot(pw.pg, "window_week", ["signature"]);
+    await shot(pw.pg, "window_week", ["coastal"]);
     await pw.pg.getByRole("tab", { name: "Schedule" }).click(); await pw.pg.locator(".lgx-ev", { hasText: "Missed week" }).click(); await sleep(400);
     const mk = await pw.pg.locator("[data-testid=lg9-offdate]").innerText().catch(() => "");
     ok(/makeup round/i.test(mk) && /approves/.test(mk) && await pw.pg.locator("[data-testid=lg9-start]").count() === 1, `makeup: a missed week can still be started as a makeup, and says the commissioner approves it (${mk})`);
-    await shot(pw.pg, "makeup_week", ["signature"]);
+    await shot(pw.pg, "makeup_week", ["coastal"]);
     await pw.ctx.close();
   }
 
@@ -295,16 +295,16 @@ try {
   await openLeague(cm.pg);
   ok(await cm.pg.locator("[data-testid=lg9-block]").getAttribute("data-code") === "not_member" && await cm.pg.locator("[data-testid=lg9-join]").count() === 1 && await cm.pg.locator("[data-testid=lg9-tools]").count() === 1, "commissioner (not playing): no Start; 'Add me to the roster'; commissioner tools at the end");
   ok(/On the course this week: .*Amy Day/.test(await cm.pg.locator("[data-testid=lg9-tools]").innerText()), "commissioner: sees who is on the course this week");
-  await shot(cm.pg, "commish_notplaying", ["signature", "daylight"]);
+  await shot(cm.pg, "commish_notplaying", ["coastal", "apex"]);
   await cm.pg.locator("[data-testid=lg9-join]").click();
   await cm.pg.waitForSelector("[data-testid=lg9-start]", { timeout: 10000 }).catch(() => {});
   ok(await cm.pg.locator("[data-testid=lg9-start]").count() === 1, "commissioner joins the roster -> Start My Round appears");
   // 320 and 1280
-  const n320 = await ctxFor(320, 700, [eve]); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["signature"]);
+  const n320 = await ctxFor(320, 700, [eve]); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["coastal"]);
   const sw = await n320.pg.evaluate(() => document.documentElement.scrollWidth); ok(sw <= 320, `320: no horizontal overflow (${sw})`);
-  const d1280 = await ctxFor(1280, 860, [amy], { id: amyA.id, secret: amyA.secret, name: "Amy Day" }); await openLeague(d1280.pg); await shot(d1280.pg, "overview_submitted", ["signature", "daylight"]);
+  const d1280 = await ctxFor(1280, 860, [amy], { id: amyA.id, secret: amyA.secret, name: "Amy Day" }); await openLeague(d1280.pg); await shot(d1280.pg, "overview_submitted", ["coastal", "apex"]);
   ok(await d1280.pg.locator(".lg9-grid").count() === 1, "1280: two-column Overview");
-  const c1280 = await ctxFor(1280, 860, [{ code: L.code, name: "Wanaki League", memberId: "", adminSecret: L.adminSecret }], { id: sam.id, secret: sam.secret, name: "Sam Commish" }); await openLeague(c1280.pg); await shot(c1280.pg, "commish_overview", ["signature"]);
+  const c1280 = await ctxFor(1280, 860, [{ code: L.code, name: "Wanaki League", memberId: "", adminSecret: L.adminSecret }], { id: sam.id, secret: sam.secret, name: "Sam Commish" }); await openLeague(c1280.pg); await shot(c1280.pg, "commish_overview", ["coastal"]);
   // touch targets on the Overview
   const small = await n320.pg.evaluate(() => [...document.querySelectorAll("[data-testid=lg9-overview] button, [data-testid=lg9-overview] a")].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44; }).map((b) => b.textContent.trim().slice(0, 30)));
   ok(small.length === 0, `touch targets >= 44 px on the Overview (${small.join(" | ")})`);

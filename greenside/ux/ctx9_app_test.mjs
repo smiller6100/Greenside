@@ -77,7 +77,7 @@ const CONTRAST_FN = (root) => {
 };
 
 const browser = await chromium.launch();
-async function ctxFor(a, { w = 390, h = 844, ap = "signature", init = {} } = {}) {
+async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 720 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(ini)) localStorage.setItem(k, v); } },
@@ -265,7 +265,7 @@ try {
   await TV.ctx.close();
 
   // ================================================================ 10. screenshots: widths x appearances, premium checks
-  for (const [w, h, ap] of [[320, 700, "signature"], [390, 844, "daylight"], [1280, 860, "signature"], [1280, 860, "daylight"]]) {
+  for (const [w, h, ap] of [[320, 700, "coastal"], [390, 844, "apex"], [1280, 860, "coastal"], [1280, 860, "apex"]]) {
     const V = await ctxFor(MGR, { w, h, ap }); const p = V.pg;
     await p.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".cm-hero");
     if (await p.locator(".cm-side").count()) { await p.locator(".cm-side .cm-nav button", { hasText: "Leagues" }).first().click(); }

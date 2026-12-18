@@ -87,12 +87,12 @@ const stat = (matchId, playerId, hole, key, value) => admin.send({ type: "stat",
 
 // Commissioner setup screens BEFORE anything is played (pairings, live status "Not started").
 const browser = await chromium.launch();
-const newCtx = async (w, h, { mode = "signature", seat = false, adminTok = false } = {}) => {
+const newCtx = async (w, h, { mode = "coastal", seat = false, adminTok = false } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|mapbox|maptiler|virtualearth|google/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     localStorage.removeItem("gs:account");
-    if (a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
+    if (a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance");
     if (a.seat) { localStorage.setItem("gs:cup:" + a.C + ":ptoken", a.tok); localStorage.setItem("gs:cup:" + a.C + ":me", a.me); }
     if (a.adminTok) localStorage.setItem("gs:cup:" + a.C + ":token", a.adminTok);
     if (!localStorage.getItem("gs:cups")) localStorage.setItem("gs:cups", JSON.stringify([{ code: a.C, name: "Lakeside Cup", ts: Date.now() }]));
@@ -114,7 +114,7 @@ const contrast = async (pg, sels, tag) => { for (const s of await pg.evaluate(SA
 const openStep = async (pg, label) => { const c = pg.locator(".cup-check", { hasText: label }); if (!(await c.evaluate((el) => el.classList.contains("open")))) { await c.locator(".cuc-head").click(); await pg.waitForTimeout(250); } };
 
 // ===== 1. Commissioner: pairing rows (colours, handicaps, live status) + per-session pairing line =====
-for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, adminTok: true }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
   if (!(await pg.locator(".cup-panel .cupl-prog").count())) { await pg.locator('button[aria-label="Setup"]').click(); await pg.waitForTimeout(300); }
@@ -176,7 +176,7 @@ await sleep(900);
   await ctx.close();
 }
 // ===== STATS-CI: the Cup hub "You" panel shows fairway miss direction (own-ball matches only) =====
-for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [1280, 860, "daylight"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [390, 844, "apex"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg);
   await pg.locator(".cupcel-x").click().catch(() => {}); await pg.locator(".mcomp-x").click().catch(() => {}); await pg.waitForTimeout(200);
@@ -193,7 +193,7 @@ ok(st.matches.find((m) => m.id === MS).scores[ANN].filter((v) => v != null).leng
 
 // ===== 3. Ann's History: each Cup match once =====
 const histCards = async (pg) => pg.locator(".hist-card").count();
-for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [1280, 860, "signature"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [390, 844, "apex"], [1280, 860, "coastal"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   await pg.goto(`${base}/#/history`, { waitUntil: "load" });
@@ -236,7 +236,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
 }
 
 // ===== 4. Stats: singles feeds fairways / putts; foursomes contributes nothing =====
-for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
+for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/stats`, { waitUntil: "load" });
   await pg.waitForSelector(".st-fw-row", { timeout: 8000 }).catch(() => {});
@@ -259,7 +259,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
 
 // ===== 5. Final summary: the golfer AND a spectator see the same final =====
 A({ type: "cupFinalize", reason: "" }); await sleep(400);
-for (const [who, w, h, mode] of [["ann", 390, 844, "signature"], ["ann", 1280, 860, "daylight"], ["spectator", 390, 844, "daylight"]]) {
+for (const [who, w, h, mode] of [["ann", 390, 844, "coastal"], ["ann", 1280, 860, "apex"], ["spectator", 390, 844, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, seat: who === "ann" }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg); await pg.waitForTimeout(500);
   const fin = pg.locator('[data-testid="cup-final"]');

@@ -62,12 +62,12 @@ ok(dana.ok && jane.ok, "setup: two real accounts");
 const cup = await J(await api("/api/cup/create", null, { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
 ok(!!cup.code && !!cup.adminToken, "cup created via the real worker");
 const browser = await chromium.launch();
-const newCtx = async (w, h, { acc = null, admin = false, mode = "signature" } = {}) => {
+const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal" } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
   await ctx.addInitScript((a) => { try {
     if (a.acc) localStorage.setItem("gs:account", JSON.stringify(a.acc)); else localStorage.removeItem("gs:account");
-    if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode);
+    if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode);
     if (a.admin) localStorage.setItem("gs:cup:" + a.code + ":token", a.admin);
   } catch {} }, { acc, mode, admin: admin ? cup.adminToken : "", code: cup.code });
   return ctx;
@@ -217,12 +217,12 @@ let link2 = "";
 
 // =============== 6. Rendered contrast (AA) of the sheet + golfer cards, 3 appearances ===============
 const SHEET_SELS = [".ag-head h3", ".ci-lead", ".ci-tx b", ".ci-tx em", ".ci-lbl", ".ci-qrcap", ".ci-act span", ".ci-foot span", ".ci-reset"];
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   const ctx = await newCtx(390, 844, { acc: DANA, admin: true, mode });
   const pg = await ctx.newPage();
   await openSheetViaSetup(pg);
   for (const s of await pg.evaluate(SAMPLE, SHEET_SELS)) { if (s.missing) { ok(false, `contrast ${mode}: ${s.sel} not rendered`); continue; } ok(s.r >= 4.5, `contrast ${mode} ${s.sel} ${s.r.toFixed(2)}:1 >= 4.5`); }
-  if (mode !== "signature") await pg.screenshot({ path: join(SHOTS, `invite_sheet_${mode}_390.png`) });
+  if (mode !== "coastal") await pg.screenshot({ path: join(SHOTS, `invite_sheet_${mode}_390.png`) });
   await ctx.close();
   const c2 = await newCtx(390, 844, { mode }); const p2 = await c2.newPage();
   await p2.goto(link1.replace(/^https?:\/\/[^/]+/, base), { waitUntil: "load" }); await settle(p2); await p2.waitForTimeout(300);

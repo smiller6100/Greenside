@@ -89,7 +89,7 @@ const CONTRAST_FN = (root) => {
 };
 
 const browser = await chromium.launch();
-async function ctxFor(a, { w = 390, h = 844, ap = "signature", init = {} } = {}) {
+async function ctxFor(a, { w = 390, h = 844, ap = "coastal", init = {} } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOT ? 2 : 1, hasTouch: w < 720 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps|services\.arcgis|\/api\/holemap|\/api\/weather/, (r) => r.abort());
   await ctx.addInitScript(([ac, apx, ini]) => { if (!sessionStorage.getItem("__init")) { sessionStorage.setItem("__init", "1"); if (ac) localStorage.setItem("gs:account", JSON.stringify(ac)); localStorage.setItem("gs:appearance", apx); for (const [k, v] of Object.entries(ini)) localStorage.setItem(k, v); } },
@@ -341,18 +341,18 @@ try {
   ok(M.errs.length === 0, "manager: no page errors " + M.errs.join(" | "));
 
   // ================================================================ 7. premium checks: widths x appearances
-  for (const ap of ["signature", "daylight", "battery"]) {
+  for (const ap of ["coastal", "apex", "lowpower"]) {
     for (const w of [320, 390, 1280]) {
       const C = await ctxFor(MGR, { w, h: w > 800 ? 860 : 780, ap });
       const p = C.pg;
       const ms = await timeTo(p, `${base}/#/org`, ".cm-hero");
-      if (ap === "signature") PERF[`overview_${w}`] = ms;
+      if (ap === "coastal") PERF[`overview_${w}`] = ms;
       for (const sec of ["Tournaments", "Leagues", "Ryder Cup"]) {
         const t0 = Date.now();
         if (w > 800) await p.locator(".cm-side .cm-nav button", { hasText: sec }).click();
         else { await p.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p.waitForSelector(".cc-switch"); await p.locator(".cc-switch button", { hasText: sec }).click(); }
         await p.waitForSelector(sec === "Tournaments" ? ".t5-orgtour-row" : ".cc-row");
-        if (ap === "signature") PERF[`${sec}_${w}`] = Date.now() - t0;
+        if (ap === "coastal") PERF[`${sec}_${w}`] = Date.now() - t0;
         await p.waitForTimeout(150);
         const noH = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         ok(noH, `${ap} ${w} ${sec}: no horizontal scroll`);
@@ -363,7 +363,7 @@ try {
         const cr = await p.evaluate(CONTRAST_FN, ".cm-content");
         ok(cr.n > 6 && cr.bad.length === 0, `${ap} ${w} ${sec}: small text >= 4.5:1 (${cr.n}) ${cr.bad.slice(0, 4).join(" | ")}`);
         const tag = sec === "Ryder Cup" ? "cups" : sec.toLowerCase();
-        if ((w === 390 && ap !== "signature") || (w === 1280 && ap !== "battery") || (w === 320 && ap === "signature")) await shot(p, `${tag}_${w}_${ap}`);
+        if ((w === 390 && ap !== "coastal") || (w === 1280 && ap !== "lowpower") || (w === 320 && ap === "coastal")) await shot(p, `${tag}_${w}_${ap}`);
       }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
       await C.ctx.close();
@@ -444,7 +444,7 @@ try {
       await M2.ctx.close();
     }
     // daylight + desktop views of the owner's confirmation
-    for (const [w, ap] of [[390, "daylight"], [1280, "signature"], [1280, "daylight"]]) {
+    for (const [w, ap] of [[390, "apex"], [1280, "coastal"], [1280, "apex"]]) {
       const X = await member(ORG, OWN, "manager", "Xan Extra"); await post(`/api/org/${ORG}/league/${LCODE}/console`, X, {});
       const OC = await ctxFor(OWN, { w, h: w > 800 ? 860 : 844, ap });
       await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cm-hero");

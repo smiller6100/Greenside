@@ -64,7 +64,7 @@ const browser = await chromium.launch();
 const newCtx = async (w, h, mode) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline/, (r) => r.abort());
-  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "signature") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); localStorage.setItem("gs:profile:" + a.acc.id, JSON.stringify({ recent: [{ name: "Casey Recent", hcp: 14 }] })); for (const [k, v] of a.extra) localStorage.setItem(k, v); } catch {} },
+  await ctx.addInitScript((a) => { try { localStorage.setItem("gs:account", JSON.stringify(a.acc)); if (a.mode && a.mode !== "coastal") localStorage.setItem("gs:appearance", a.mode); else localStorage.removeItem("gs:appearance"); localStorage.setItem("gs:profile:" + a.acc.id, JSON.stringify({ recent: [{ name: "Casey Recent", hcp: 14 }] })); for (const [k, v] of a.extra) localStorage.setItem(k, v); } catch {} },
     { acc: { id: D.id, secret: D.secret, name: "Dana", username: "danapro" }, mode, extra: ctx_extra });
   return ctx;
 };
@@ -87,7 +87,7 @@ const openCupPicker = async (pg) => {
   await pg.locator(".cup-invite").click(); await pg.waitForTimeout(300);
 };
 {
-  const ctx = await newCtx(390, 844, "signature");
+  const ctx = await newCtx(390, 844, "coastal");
   const pg = await ctx.newPage();
   await openCupPicker(pg);
   ok(await pg.locator(".cup-addgolfers").isVisible().catch(() => false), "cup: commissioner Players & teams has the shared 'Add golfers' control (same .addgolfers style as Home)");
@@ -175,7 +175,7 @@ const openReg = async (pg) => {
 };
 {
   ctx_extra = [];
-  const ctx = await newCtx(390, 844, "signature");
+  const ctx = await newCtx(390, 844, "coastal");
   const pg = await ctx.newPage();
   await openReg(pg);
   await pg.locator("#od-registration .rm-toolbar button", { hasText: "Walk-in" }).click(); await pg.waitForTimeout(400);
@@ -260,7 +260,7 @@ const SAMPLE = (sels) => {
 };
 const CUP_SELS = [".ag-head h3", ".ag-sides-l", ".ag-sides button.on span", ".ag-sides button:not(.on) span", ".ag-lbl", ".ag-row .ag-nm", ".ag-snm", ".ag-f span", ".ag-f input", ".ag-search input", ".ag-cancel", ".ag-done"];
 const REG_SELS = [".ag-head h3", ".ag-top .rm-kind2 button.on", ".ag-top input.rm-in", ".ag-snm", ".ag-f span", ".ag-f input", ".ag-note", ".ag-cancel", ".ag-done"];
-for (const mode of ["signature", "daylight", "battery"]) {
+for (const mode of ["coastal", "apex", "lowpower"]) {
   for (const [w, h] of [[390, 844], [820, 1180], [1280, 900]]) {
     // Cup picker
     ctx_extra = [["gs:cup:" + cup.code + ":token", cup.adminToken]];
@@ -290,7 +290,7 @@ for (const mode of ["signature", "daylight", "battery"]) {
 // Home's picker, same component, for side-by-side visual parity (signature only).
 for (const [w, h] of [[390, 844], [820, 1180], [1280, 900]]) {
   ctx_extra = [];
-  const ctx = await newCtx(w, h, "signature"); const pg = await ctx.newPage();
+  const ctx = await newCtx(w, h, "coastal"); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(1300);
   await pg.locator(".addgolfers").first().click().catch(() => {}); await pg.waitForTimeout(400);
   ok(await pg.locator(".ag-sheet").isVisible().catch(() => false), `home ${w}: the same picker still opens from Home`);
