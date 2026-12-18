@@ -12,6 +12,7 @@ import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { SCORING_FORMATS, DEFAULT_POINTS, DEFAULT_BANDS, hcpBasisOf, flightBasisOf, type Season, type LeagueEvent, type FlightBand } from "../../lib/leagueCore";
 import { DEFAULT_MATCH_POINTS, MATCH_ALLOWANCES, defaultAllowance } from "../../lib/leagueMatch";
 import { cleanSchedule, generateSlots, planRegeneration, describeSchedule, addDays, daysBetween, weekdayOf, mondayOf, isDate, WD_SHORT, WEEKDAYS, DEFAULT_SCHEDULE, DEFAULT_POLICY, type ScheduleConfig, type PlayPolicy, type Frequency, type PlayMode } from "../../lib/leagueSchedule";
+import { askConfirm, askText } from "../ui/ask9";
 
 const fmtD = (d: string, y = false) => (isDate(d) ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(y ? { year: "numeric" } : {}), timeZone: "UTC" }) : "—");
 const fmtShort = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -292,7 +293,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {f.flightMode === "bands" && <Opts id="lgs-fb" label="Flight changes" value={f.flightBasis as any} onChange={(v) => set({ flightBasis: v })} options={[
           { id: "fixed", title: "Fixed for the season", def: true }, { id: "weekly", title: "Re-flight each week" }]} />}
         {season && hasLocked && season.flightMode === "bands" && flightBasisOf(season) === "fixed" && f.flightMode === "bands" && f.flightBasis === "fixed" && (
-          <button type="button" className="lgx-link" onClick={async () => { if (!confirm("Re-flight everyone from their current handicap? Events already played keep their flights.")) return; const r = await actFull("season.reflight", { seasonId: season.id }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(season.id); }}><RefreshCw size={14} /> Re-flight everyone now</button>
+          <button type="button" className="lgx-link" onClick={async () => { if (!(await askConfirm("Events already played keep their flights.", { title: "Re-flight everyone from their current handicap?", confirmLabel: "Re-flight everyone" }))) return; const r = await actFull("season.reflight", { seasonId: season.id }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(season.id); }}><RefreshCw size={14} /> Re-flight everyone now</button>
         )}
         <Toggle id="lgs-subs" label="Substitutes earn points for the member" on={f.subsCount} onChange={(v) => set({ subsCount: v })} />
       </>
@@ -319,7 +320,7 @@ export default function SeasonSetup({ season, seasons, events, today, hasLocked,
         {season && (
           <div className="lgs-more">
             {onDuplicate && <button type="button" className="lgx-link" onClick={() => onDuplicate(season)}><Copy size={14} /> Duplicate for next season</button>}
-            <button type="button" className="lgx-link danger" onClick={async () => { const reason = (prompt(`Delete ${season.name} with all its events and results? Give the reason (kept in the league's history).`) || "").trim(); if (!reason) return; const r = await actFull("season.delete", { seasonId: season.id, reason }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>
+            <button type="button" className="lgx-link danger" onClick={async () => { const reason = ((await askText(`All of ${season.name}'s events and results are deleted. Give the reason (kept in the league's history).`, { required: true, danger: true, title: `Delete ${season.name}?`, confirmLabel: "Delete season" })) || "").trim(); if (!reason) return; const r = await actFull("season.delete", { seasonId: season.id, reason }); if (!r?.ok) setErr(r?.error || "Try again"); else onSaved(); }}><Trash2 size={14} /> Delete season</button>
           </div>
         )}
       </LgSheet>

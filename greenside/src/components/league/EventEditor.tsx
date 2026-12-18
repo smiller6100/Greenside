@@ -8,6 +8,7 @@ import { fmtP } from "./PointsEditor";
 import CoursePicker, { type CoursePick } from "../CoursePicker";
 import { leagueGames, eventRulesOf, SCORING_FORMATS, type Season, type LeagueEvent } from "../../lib/leagueCore";
 import { isDate, WD_SHORT, weekdayOf, type PlayMode } from "../../lib/leagueSchedule";
+import { askText } from "../ui/ask9";
 
 const fmtD = (d: string) => (isDate(d) ? new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) : "—");
 const MULTS = [1.5, 2, 3];
@@ -55,7 +56,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
     }
     if (rulesChanged && cur) {
       let reason = "";
-      if (cur.rulesLock) { reason = (prompt("This event has been played, so its rules are locked. Give the reason for correcting them (kept in the event's history).") || "").trim(); if (!reason) { setBusy(false); return; } }
+      if (cur.rulesLock) { reason = ((await askText("This event has been played, so its rules are locked. Give the reason for correcting them (kept in the event's history).", { required: true, title: "Correct locked rules", confirmLabel: "Save correction" })) || "").trim(); if (!reason) { setBusy(false); return; } }
       const r = await actFull("event.rules", { eventId: cur.id, gameId: gameId || null, special, ifRev: rev, ...(reason ? { reason } : {}) });
       if (!r?.ok) { setBusy(false); setErr(r?.error || "Couldn't save the event's rules."); return; }
     }
@@ -64,7 +65,7 @@ export default function EventEditor({ season, ev, members, today, eventIds, onCl
   const cancelToggle = async () => {
     if (!ev) return;
     const cancel = ev.status !== "cancelled";
-    const reason = cancel ? (prompt(`Cancel ${ev.name || fmtD(ev.date)}? It won't count in the standings. Reason (optional, shown to golfers):`) ?? null) : "";
+    const reason = cancel ? (await askText(`${ev.name || fmtD(ev.date)} won't count in the standings. Reason (optional, shown to golfers):`, { title: "Cancel this event?", confirmLabel: "Cancel event", danger: true })) : "";
     if (reason === null) return;
     const r = await actFull("event.cancel", { eventId: ev.id, cancel, reason: reason.trim(), ifRev: ev.rev ?? 0 });
     if (!r?.ok) setErr(r?.error || "Try again"); else onClose();

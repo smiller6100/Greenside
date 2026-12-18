@@ -15,7 +15,7 @@ const ROOT = process.cwd(), SRC = join(ROOT, "src");
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) ? [p] : []; });
 const files = walk(SRC).map((p) => ({ p, rel: relative(ROOT, p).replace(/\\/g, "/"), s: readFileSync(p, "utf8") }));
 
-const SHARED = new Set(["src/components/ui/Sheet.tsx", "src/components/ui/Dialog.tsx", "src/lib/overlay9.ts", "src/components/NavDrawer.tsx"]);
+const SHARED = new Set(["src/components/ui/Sheet.tsx", "src/components/ui/Dialog.tsx", "src/lib/overlay9.ts", "src/components/NavDrawer.tsx", "src/components/ui/ask9.tsx"]);
 const usesContract = (s) => /from ["'][./]*(components\/)?ui\/(Sheet|Dialog)["']|from ["'][./]*ui\/(Sheet|Dialog)["']|from ["'][./]*lib\/overlay9["']|from ["'][./]*overlay9["']|<NavDrawer\b/.test(s);
 // markup that means "this file renders an overlay"
 const MARK = /role="(dialog|alertdialog)"|aria-modal|className=\{?["`](modal|chatwrap|editwrap|roundswrap|drawer-wrap|tn-modal|rm-modal-bg|sa-print-overlay)\b/;
@@ -39,6 +39,23 @@ for (const f of files) {
   // a bare text glyph as the only close affordance (no accessible name)
   ok(!/<button[^>]*>\s*[✕×]\s*<\/button>/.test(f.s.replace(/aria-label="[^"]+"[^>]*>\s*[✕×]/g, "")), `${f.rel}: a bare ✕/× close glyph without an accessible name`);
 }
+
+// native browser boxes: window.prompt() is retired (reason prompts use askText from ui/ask9 — styled, 44px X,
+// Escape / Back = cancel, a required reason cannot be bypassed). Remaining window.confirm() call sites are listed
+// here with the reason they have not moved yet; a NEW native confirm() fails the gate.
+const NATIVE_CONFIRM_OK = {
+  "src/screens/Round.tsx": "legacy commissioner panel: delete group / remove golfer (follow-up: askConfirm)",
+  "src/screens/RegistrationManager.tsx": "outing registration purge (follow-up: askConfirm; tournament tests accept native)",
+  "src/screens/ScoringAssignment.tsx": "scoring pass revoke / reopen / reissue (follow-up: askConfirm; tournament tests accept native)",
+};
+for (const f of files) {
+  const code = f.s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  ok(!/(^|[^.\w])(window\.)?prompt\(/m.test(code), `${f.rel}: native prompt() — use askText() from src/components/ui/ask9`);
+  if (/(^|[^.\w]|window\.)confirm\(\s*[`"]/m.test(code)) ok(!!NATIVE_CONFIRM_OK[f.rel], `${f.rel}: native confirm() — use askConfirm() from src/components/ui/ask9`);
+}
+const ask = readFileSync(join(SRC, "components/ui/ask9.tsx"), "utf8");
+ok(/<Dialog\b/.test(ask) && /onClose=\{\(\) => done\(null\)\}/.test(ask) && /onClose=\{\(\) => done\(false\)\}/.test(ask), "ask9: built on Dialog; closing resolves as cancelled (null / false)");
+ok(/disabled=\{!ok\}/.test(ask), "ask9: a required reason keeps the confirm button disabled");
 
 // the shared component enforces the contract
 const sheet = readFileSync(join(SRC, "components/ui/Sheet.tsx"), "utf8");

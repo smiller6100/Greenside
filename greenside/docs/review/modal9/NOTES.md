@@ -47,6 +47,24 @@ no X at all or an X with no accessible name, none supported Back, several silent
 - Unsaved changes: Edit round, Add golfers (picked golfers), Registration golfer form, Join sheet name ask
   before discarding; chat keeps an unsent message as a draft.
 
+### After merging dev (CTX9, LGSCHED9, CUP9, PAR9 — origin/claude/cool-gates-flb7v7 @ 43a56db)
+- **LGSCHED9 `LgSheet`** (season setup, event editor) is now a thin wrapper over the shared `<Sheet>` — it gains
+  Back, the focus trap, safe areas, landscape and keyboard handling. `<Sheet>` gained `foot` (fixed footer that
+  stays put while the body scrolls), `footClassName` and `titleClassName`; the `lgs-*` hooks are kept.
+- **CUP9 concede sheet** and **PAR9 Cup course-card correction sheet** migrated to `<Sheet>` (their `.cup9-*` /
+  `.ccc-*` hooks kept). A started course correction now asks "Discard this correction? Nothing has been
+  applied." instead of being lost silently. `CourseReviewQueue` renders no overlay (no change).
+- **Native `prompt()` retired.** New `src/components/ui/ask9.tsx`: `askText()` / `askConfirm()` — promise-based
+  in-app dialogs on `<Dialog>`: 44 px X, Escape / Back / X / Cancel resolve as cancelled (null / false), a
+  required reason keeps the confirm button disabled (no bypass). All 7 reason prompts (EventEditor 2,
+  SeasonSetup 1, Leagues 5 incl. file-anyway and remove-substitute) and the 7 league `confirm()` boxes
+  (finalize, re-lock, delete event, re-flight, sign out device, remove from roster) use them; questions were
+  rewritten as title + short explanation + a specific action verb ("Finalize week", "Delete season").
+- Static gate now also fails on any native `prompt()` and on a native `confirm()` outside the three listed
+  follow-up files. The four running-app tests that used to auto-accept the browser box (p4_leagues,
+  lgcid_readiness, ctx9, coursecomp) answer the in-app dialog through `ux/m9_ask.mjs` with the same reason
+  text; their assertions are unchanged.
+
 OWNER-3/4/5 scoring behaviour is untouched: ScoreEditor still opens only from Scorecard cells, the dock never
 opens it, every stroke is sent on tap and pending operations stay in the outbox — closing (now also via Back)
 discards nothing.
@@ -100,8 +118,13 @@ discards nothing.
 - League / tournament form sheets (season, event, reasoned actions) use the shared Sheet but do not yet pass
   `dirty`, so closing a half-filled form still discards it without asking (they did before too). The prop is
   in place; each form needs its own "changed" signal.
-- 18 native `window.confirm` calls remain (Leagues 10, Round outing admin 2, Registration 2, Scoring
-  assignment 4). They are never a trap (Cancel / Escape always work) but are not Coastal/Apex styled.
+- 7 native `window.confirm` calls remain (Round outing admin 2, Registration 1, Scoring assignment 4), allow-listed
+  in the static gate; and the informational `alert()` messages in Leagues. They are never a trap (Cancel /
+  Escape always work) but are not Coastal/Apex styled. Moving them to `askConfirm` is mechanical; the tournament
+  tests that auto-accept them need the `ux/m9_ask.mjs` helper at the same time.
+- `askText` / `askConfirm` are exercised in the running app only through their confirm path (p4_leagues
+  finalize / reopen, lgcid file-anyway). Their cancel path (X / Escape resolves null, nothing sent) is asserted
+  statically, not yet driven by a running-app check; no screenshot of the reason dialog was captured.
 - A reload while a sheet is open leaves one same-URL history entry; the next Back press there is a no-op.
 
 ## For review
@@ -110,7 +133,7 @@ discards nothing.
   behaviour-neutral).
 - "Settle up" / stakes / Venmo in the round screen conflict with memo §9 ("points-based only, no wagering");
   out of MODAL9 scope, flagged for the game-catalog workstream.
-- Native confirms (above) → `ConfirmDialog`.
+- Remaining native confirms (above) → `askConfirm`.
 - Owner acceptance checklist additions (physical iPhone, standalone PWA): (1) Start & invite → close the invite
   with the X, with Back swipe, and in landscape; (2) Back to Home and resume; (3) Cancel round; (4) open a
   shared join link on a second phone and close without joining; (5) open Edit round, change a format, swipe

@@ -48,6 +48,11 @@ export type SheetProps = {
   hideTitle?: boolean;
   /** move focus to the first field / button of the body on open (forms); default: the panel itself */
   focusFirst?: boolean;
+  /** a fixed footer (primary actions) that stays put while the body scrolls */
+  foot?: ReactNode;
+  footClassName?: string;
+  /** extra classes for the title block (keeps a migrated sheet's heading hook) */
+  titleClassName?: string;
 };
 
 export function Sheet(p: SheetProps) {
@@ -76,7 +81,7 @@ export function Sheet(p: SheetProps) {
         aria-labelledby={p.ariaLabel ? undefined : id} aria-label={p.ariaLabel} data-m9="sheet" data-testid={p.testId}>
         <div className={`m9-head${p.headClassName ? " " + p.headClassName : ""}`}>
           {p.headLeading}
-          <div className={`m9-titles${p.hideTitle ? " m9-sr" : ""}`}>
+          <div className={`m9-titles${p.hideTitle ? " m9-sr" : ""}${p.titleClassName ? " " + p.titleClassName : ""}`}>
             <h3 id={id}>{p.title}</h3>
             {p.subtitle ? <span className="m9-sub">{p.subtitle}</span> : null}
           </div>
@@ -93,6 +98,7 @@ export function Sheet(p: SheetProps) {
           </div>
         )}
         <div className={`m9-body${p.bodyClassName ? " " + p.bodyClassName : ""}`}>{p.children}</div>
+        {p.foot ? <div className={`m9-foot${p.footClassName ? " " + p.footClassName : ""}`}>{p.foot}</div> : null}
       </div>
     </div>
   );

@@ -57,15 +57,20 @@ uses the shared `useOverlay` contract. **Native** = browser dialog. **N/A** = no
 | 37 | PWA update prompt | `components/UpdatePrompt.tsx` | 44 px X ("Update later") — already compliant | Unchanged; non-modal; never reloads by itself (PERF8) | N/A |
 | 38 | Loading / chunk-error frames | `components/RouteFallback.tsx` | Screen-level, not an overlay; Back works | Unchanged | N/A |
 | 39 | Cup connection / saving pills | `screens/Cup.tsx` | Non-blocking status | Unchanged | N/A |
-| 40 | Native confirms: Leagues (10), Round outing admin (delete group, remove player), Registration (2), Scoring assignment (4) | various | Browser dialogs: always offer Cancel / Escape (no trap) but not in the GS2 design system | Unchanged — move to `ConfirmDialog` (deferred, listed in NOTES "For review") | Native |
+| 40 | Native confirms / prompts | various | Browser `prompt()` / `confirm()`: always offer Cancel / Escape (no trap) but not in the GS2 design system, tiny on iPhone | **Leagues + season setup + event editor: all 7 `prompt()` reason prompts and 6 `confirm()` boxes moved to the in-app `askText` / `askConfirm` (`components/ui/ask9.tsx`, built on `<Dialog>`): 44 px X, Escape / Back = cancel, a required reason keeps the confirm button disabled.** Still native (listed in the static gate's allowlist, follow-up): Round outing admin (delete group, remove player), Registration purge, Scoring assignment (4). `alert()` messages in Leagues remain (informational, OK only). `prompt()` is now banned app-wide by the static gate. | Dialog / Native |
 | 41 | Scorecard scanning (ImportRound) | `screens/ImportRound.tsx` | Uses Score editor (#11) and Select course (#20) | Covered by those rows | — |
+| 42 | League season setup / event editor sheet (LGSCHED9) | `components/league/LgSheet.tsx` | Own sheet: 44 px X, Escape, backdrop; no Back, no focus trap, no keyboard / landscape handling | Rebuilt on `<Sheet>` (keeps `lgs-*` hooks, fixed `.lgs-foot` via the new `foot` prop): + Back, focus trap, safe areas, landscape, keyboard | Sheet |
+| 43 | Cup concede hole / match (CUP9) | `components/cup/CupConcede.tsx` | Own sheet: 44 px X, Escape, backdrop; no Back | `<Sheet>` (keeps `.cup9-sheet` / `.cup9-x`); closing concedes nothing | Sheet |
+| 44 | Cup course card correction (PAR9) | `components/cup/CourseCardCheck.tsx` | Own sheet: 44 px X, Escape only when focus inside; no Back; started correction lost silently on close | `<Sheet>` (keeps `.ccc-sheet` / `.ccc-x`), actions in the fixed footer; a started correction asks "Discard this correction? Nothing has been applied." | Sheet |
+| 45 | Course review queue (PAR9) | `components/CourseReviewQueue.tsx` | Inline panel — no overlay | Unchanged | N/A |
 
 ## Permanent regression checks
 - `worker/modal9_static_test.mjs` (registered in `run_all_tests.sh`): fails when any file renders dialog/overlay
   markup without the shared component or hook, hand-writes a backdrop outside the listed hook components, has a
   `role="dialog"` without a "Close" control, labels a close control lowercase "close", uses a bare ✕/× glyph,
   or when the shared component / hook / CSS lose a contract part (44 px X, Escape, Back, focus, safe areas,
-  keyboard, token-only CSS). Verified to fail on an injected `<div className="modal"><div role="dialog">`.
+  keyboard, token-only CSS), and on any native `prompt()` or a native `confirm()` outside the listed
+  follow-up files. Verified to fail on an injected `<div className="modal"><div role="dialog">`.
 - `ux/modal9_app_test.mjs` (running app, real worker): measures every dialog it meets (X present, named
   "Close", >= 44 x 44, in the viewport, still visible after the body scrolls) and drives Escape, Back, the X,
   focus return, no-action-on-close (server state + local storage), unsaved-change honesty and no auto-reopen
