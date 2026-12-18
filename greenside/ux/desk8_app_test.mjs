@@ -166,7 +166,10 @@ try {
     ok(await C.pg.locator(".hist-aside-empty").count() === 1, `${w} History: an empty review pane invites a selection`);
     await C.pg.locator(".hist-open").first().click(); await C.pg.waitForSelector(".hist-aside .rd-title");
     ok(await C.pg.locator(".hist-list").isVisible() && await C.pg.locator(".hist-card.on").count() === 1, `${w} History: the review opens BESIDE the list, the selected row is marked`);
-    ok(await C.pg.evaluate(() => document.activeElement?.classList.contains("rd-title")), `${w} History: focus moves to the review heading`);
+    // [P9-INTEG] History moves focus in a setTimeout(0) after the review renders (History.tsx WS-H focus effect). Reading
+    // activeElement immediately after the heading appears raced that timer under load (2 of 6 runs failed, both on this
+    // check). Wait up to 2 s for the focus move: still fails if focus never reaches the heading.
+    ok(await C.pg.waitForFunction(() => document.activeElement?.classList.contains("rd-title"), null, { timeout: 2000 }).then(() => true, () => false), `${w} History: focus moves to the review heading`);
     await shot(C.pg, `history_split_${w}_signature`);
     await C.pg.locator(".hist-aside-h button").click(); await sleep(150);
     ok(await C.pg.locator(".hist-aside-empty").count() === 1, `${w} History: Close returns the pane to its empty state`);

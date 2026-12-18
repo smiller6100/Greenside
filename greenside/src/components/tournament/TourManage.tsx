@@ -3,7 +3,7 @@
 // re-checks the staff role live; this screen only shows what the role allows.
 import { useState } from "react";
 import { Play, Pause, CheckCircle2, CircleSlash, Shuffle, UserPlus, Copy, Check, History, Pencil, ShieldAlert, ClipboardCheck, Send, Lock, Flag, Scissors, RefreshCw, Trophy, Timer, Repeat, ArrowUpToLine, UserRoundCog, X } from "lucide-react";
-import { tourAdmin, errText, fmtWhen, duplicateTournament, rememberTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
+import { tourAdmin, errText, fmtWhen, duplicateTournament, type TourView, type TourEntryView } from "../../lib/tournamentApi";
 import { PAIRING_LABEL, type PairingMode } from "../../lib/tourFormats";
 import { isPreStart, isOfficial, fmtHcp, parseIndex, HCP_SOURCE_LABEL, PLAYOFF_METHOD_LABEL, type TourConfig, type HcpSource, type Playoff } from "../../lib/tournament";
 import { TnSheet, ReasonSheet, Seg } from "./TourPrimitives";
@@ -343,7 +343,7 @@ function DuplicateSheet({ v, onClose }: { v: TourView; onClose: () => void }) {
     const r = await duplicateTournament(v.orgId || "", v.code, { name: name.trim(), startsAt: at });
     setBusy(false);
     if (!r.ok || !r.code) { setErr(errText(r.error)); return; }
-    rememberTournament({ code: r.code, name: name.trim(), startsAt: at });
+    // CTX9: a club copy is Course Management work; the event screen lists it personally only for an entrant
     onClose(); location.hash = `#/t/${r.code}`;
   };
   return <TnSheet title="Run it again" onClose={onClose}>

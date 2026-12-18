@@ -42,6 +42,8 @@ export interface MatchStatus {
   nassau?: { key: "front" | "back" | "total"; label: string; status: SegmentStatus }[];
   points: { A: number; B: number };
   projected: { A: number; B: number };
+  /** CUP9: the match ended off the course — conceded by a side, or stopped at the Cup's finalize and decided by policy. */
+  how?: "conceded" | "stopped-halved" | "stopped-asis";
 }
 
 export interface SegmentStatus {
@@ -86,7 +88,7 @@ export function matchStatus(r: MatchResult): MatchStatus {
   const d = decision(r.holeResults || []);
   const holesTotal = r.holesTotal || d.n;
   const thru = r.holesPlayed;
-  const base = { points: r.points, projected: r.projected, holesTotal, thru };
+  const base = { points: r.points, projected: r.projected, holesTotal, thru, ...(r.how ? { how: r.how } : {}) };
 
   if (r.scoring === "nassau" && r.segments) {
     const nassau = r.segments.map((s) => ({ key: s.key, label: s.key === "total" ? "Overall" : s.label, status: segmentStatus(s.result) }));
@@ -103,6 +105,15 @@ export function matchStatus(r: MatchResult): MatchStatus {
     };
   }
 
+  // CUP9 — conceded / stopped matches (one-point match play; Nassau above already folds them into its segments).
+  if (r.how === "conceded") {
+    const w: Side = r.points.A > r.points.B ? "A" : "B";
+    return { ...base, phase: "final", leader: w, outcome: w, margin: Math.abs(d.up), remaining: holesTotal - thru, dormie: false, closedOut: false, score: "by concession", detail: `Final · conceded after ${thru}` };
+  }
+  if (r.how === "stopped-halved" || r.how === "stopped-asis") {
+    const w: Side | null = r.points.A > r.points.B ? "A" : r.points.B > r.points.A ? "B" : null;
+    return { ...base, phase: "final", leader: w, outcome: w || "halved", margin: Math.abs(d.up), remaining: holesTotal - thru, dormie: false, closedOut: false, score: w ? `${Math.abs(d.up)} UP` : "Halved", detail: `Final · stopped after ${thru} of ${holesTotal}` };
+  }
   if (thru === 0) {
     return { ...base, phase: "upcoming", leader: null, outcome: null, margin: 0, remaining: holesTotal, dormie: false, closedOut: false, score: "—", detail: "Not started" };
   }
@@ -137,6 +148,7 @@ export function fromSide(st: MatchStatus, side: Side): { text: string; tone: Ton
   }
   if (st.phase === "final") {
     if (st.outcome === "halved") return { text: "Halved", tone: "halved" };
+    if (st.how === "conceded") return st.outcome === side ? { text: "Won by concession", tone: "won" } : { text: "Conceded", tone: "lost" }; // CUP9
     return st.outcome === side ? { text: `Won ${st.score}`, tone: "won" } : { text: `Lost ${st.score}`, tone: "lost" };
   }
   if (!st.leader) return { text: "AS", tone: "even" };
@@ -150,7 +162,7 @@ export function withTeam(st: MatchStatus, teamName: (s: Side) => string): string
     if (!st.leader) return st.phase === "final" ? `Halved ${st.score}` : `All square ${st.score}`;
     return `${teamName(st.leader)} ${st.phase === "final" ? "win" : "lead"} ${st.score}`;
   }
-  if (st.phase === "final") return st.outcome === "halved" ? "Halved" : `${teamName(st.outcome as Side)} win ${st.score}`;
+  if (st.phase === "final") return st.outcome === "halved" ? "Halved" : `${teamName(st.outcome as Side)} win ${st.score}`; // CUP9: "by concession" reads naturally here
   if (!st.leader) return "All square";
   return `${teamName(st.leader)} ${st.score}`;
 }

@@ -4,8 +4,10 @@
 // golfer's next action. Consolidates logic that used to live inline in screens/Cup.tsx so the hub,
 // the board and the live match view all compute from one place. Unit-tested in
 // worker/cup_matchstatus_test.mjs.
-import { computeMatch, clinch, type MatchResult, type Side } from "./cup";
+import { computeMatch, clinch, entityStrokes, type MatchResult, type Side } from "./cup";
+import { matchCalc, cupCourseHcp, CUP_CALC } from "./cupWhs"; // CUP9
 import { matchStatus, fromSide, formatInfo, type MatchStatus } from "./matchStatus";
+import { applyCorrections } from "./courseRecon"; // PAR9
 
 // Demo course (par 72, SI 1–18) so a Cup can be created and tested instantly.
 export const DEMO_COURSE = {
@@ -25,7 +27,8 @@ export function courseForSession(state: any, sessionId: string): any {
   const sess = (state.sessions || []).find((s: any) => s.id === sessionId);
   const id = sess && sess.courseId ? sess.courseId : state.defaultCourseId;
   const reg = state.courses || {};
-  if (id && reg[id]) return reg[id];
+  // PAR9 — the immutable snapshot with the commissioner's audited corrections overlaid (original kept in storage).
+  if (id && reg[id]) return applyCorrections(reg[id], state.courseCorrections, id);
   return state.course || DEMO_COURSE;
 }
 // The effective course snapshot id a session resolves to (for the stale-scorecard guard).
@@ -40,7 +43,26 @@ export function matchInputs(state: any, mt: any, byId: Record<string, any>) {
   const method = sess?.lockedMethod ?? state.method;
   const scoring = sess?.lockedScoring ?? state.scoring ?? "match";
   const hcpOf = (id: string) => (mt.lockedHcps && mt.lockedHcps[id] != null ? mt.lockedHcps[id] : (byId[id]?.hcp ?? 0));
-  return { method, scoring, hcpOf };
+  // CUP9 — the version this match computes with, and each golfer's unrounded Course Handicap under it (locked once
+  // the match has a score; before that, from the roster and the session's course, so the preview matches the lock).
+  const calc = matchCalc(state, mt);
+  const snap = calc === CUP_CALC ? courseForSession(state, mt.sessionId) : null;
+  const chOf = (id: string): number | undefined => calc !== CUP_CALC ? undefined
+    : mt.lockedCh && mt.lockedCh[id] != null ? Number(mt.lockedCh[id]) : cupCourseHcp(byId[id] || { hcp: 0 }, snap);
+  return { method, scoring, hcpOf, calc, chOf };
+}
+// CUP9 — the side input the engine takes (hcp for legacy, plus ch for the exact calculation).
+export function sideInputs(state: any, mt: any, byId: Record<string, any>) {
+  const { hcpOf, chOf } = matchInputs(state, mt, byId);
+  const one = (id: string) => { const ch = chOf(id); return ch === undefined ? { id, hcp: hcpOf(id) } : { id, hcp: hcpOf(id), ch }; };
+  return { sideA: (mt.sideA || []).map(one), sideB: (mt.sideB || []).map(one) };
+}
+// CUP9 — handicap strokes per score entity over the session's holes: the exact allocation computeMatch uses.
+export function matchStrokes(state: any, mt: any, byId: Record<string, any> = rosterIndex(state)): Record<string, number[]> {
+  const snap = courseForSession(state, mt.sessionId);
+  const { method, calc } = matchInputs(state, mt, byId);
+  const { sideA, sideB } = sideInputs(state, mt, byId);
+  return entityStrokes({ format: mt.format, method, sideA, sideB, calc: calc || undefined }, snap.holes.map((h: any) => h.si));
 }
 // Points a single match can award: Nassau on a full 18 is worth 3 (front/back/total), otherwise 1.
 export function matchPointCapacity(state: any, mt: any): number {
@@ -56,13 +78,17 @@ export function matchResultFor(state: any, mt: any, byId: Record<string, any> = 
   const snap = courseForSession(state, mt.sessionId);
   const pars: number[] = snap.holes.map((h: any) => h.par);
   const sis: number[] = snap.holes.map((h: any) => h.si);
-  const { method, scoring, hcpOf } = matchInputs(state, mt, byId);
-  const sideA = mt.sideA.map((id: string) => ({ id, hcp: hcpOf(id) }));
-  const sideB = mt.sideB.map((id: string) => ({ id, hcp: hcpOf(id) }));
+  const { method, scoring, calc } = matchInputs(state, mt, byId);
+  const { sideA, sideB } = sideInputs(state, mt, byId);
   const gross: Record<string, (number | null)[]> = {};
   if (isTeamBall(mt.format)) { gross["A"] = mt.scores?.["A"] || []; gross["B"] = mt.scores?.["B"] || []; }
   else for (const id of [...mt.sideA, ...mt.sideB]) gross[id] = mt.scores?.[id] || [];
-  return computeMatch({ format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis } });
+  // CUP9 — hole concessions, a match concession, and the committee's recorded decision for matches stopped by the Cup's
+  // finalize (only Cups finalized by this build carry `unfinished`; earlier finalized Cups keep "stopped, no points").
+  const conc = mt.conc && typeof mt.conc === "object" ? mt.conc : undefined;
+  const concededBy = mt.concede && (mt.concede.side === "A" || mt.concede.side === "B") ? mt.concede.side : null;
+  const stop = state?.finalizedAt && (state.unfinished === "halve" || state.unfinished === "asis") ? state.unfinished : null;
+  return computeMatch({ format: mt.format, method, scoring, sideA, sideB, gross, course: { pars, sis }, calc: calc || undefined, conceded: conc, concededBy, stop });
 }
 
 // ---- Cup standing -------------------------------------------------------------------------------

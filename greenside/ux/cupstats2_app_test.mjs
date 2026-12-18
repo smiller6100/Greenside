@@ -4,7 +4,7 @@
 //     holes 15-18 were entered; picked-up / conceded holes are listed as "no score" and not counted in Stats;
 //   - a finalized commissioner correction updates the SAME History record (same id, higher revision) in place;
 //     an unchanged refresh rewrites nothing;
-//   - the Cup final's Top points credits per match (partners share a four-ball point).
+//   - the Cup final's Top points credits per match ([CUP9] a pairs result counts in full for each partner).
 // Screenshots (SHOTS=1) -> docs/review/cupstats2/. Needs: npx vite build && the worker bundle.
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
@@ -191,7 +191,8 @@ for (const [w, h, mode] of [[390, 844, "coastal"], [390, 844, "apex"], [1280, 86
   await ctx.close();
 }
 
-// ===== 5. Cup final: Top points credited per match (partners share the four-ball point) =====
+// ===== 5. Cup final: Top points credited per match ([CUP9] corrected: each partner gets the full pairs result; the
+// earlier ½-per-partner assertions validated the split rule the owner rejected in Package 9) =====
 for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 860, "apex"]]) {
   const ctx = await newCtx(w, h, { mode, seat: true }); const pg = await ctx.newPage();
   await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "load" }); await settle(pg); await pg.waitForTimeout(500);
@@ -201,9 +202,9 @@ for (const [w, h, mode] of [[390, 844, "coastal"], [1280, 860, "apex"]]) {
   ok(/Eagles win the Cup/.test(board) && /Final results/.test(t), `${w} ${mode}: final — Eagles win 2–0 (${board})`);
   const rows = await pg.locator(".cupfin-p").allTextContents();
   const row = (n) => (rows.find((r) => r.includes(n)) || "").replace(/\s+/g, " ");
-  ok(/1½$/.test(row("Ann Archer").trim()) && /2–0–0/.test(row("Ann Archer")), `${w} ${mode}: Ann 2–0–0, 1½ pts (singles 1 + her half of the four-ball) (${row("Ann Archer")})`);
-  ok(/½$/.test(row("Ida Iver").trim()) && !/1$/.test(row("Ida Iver").trim()), `${w} ${mode}: Ida ½ (her share of the four-ball point) (${row("Ida Iver")})`);
-  ok(/partners share a pairs match's point/.test(t), `${w} ${mode}: the list says how pairs points are credited`);
+  ok(/2$/.test(row("Ann Archer").trim()) && /2–0–0/.test(row("Ann Archer")), `${w} ${mode}: Ann 2–0–0, 2 pts (singles 1 + the four-ball win) (${row("Ann Archer")})`);
+  ok(/1–0–0\s*1$/.test(row("Ida Iver").trim()) && !/½/.test(row("Ida Iver")), `${w} ${mode}: Ida 1 (the four-ball win counts in full for her) (${row("Ida Iver")})`);
+  ok(/a pairs result counts for both partners/.test(t), `${w} ${mode}: the list says how pairs points are credited`);
   await contrast(pg, [".cupfin-lbl", ".cupfin-pr", ".cupfin-note"], `final ${mode} ${w}`);
   ok(await noHScroll(pg), `${w} ${mode}: hub — no horizontal overflow`);
   await fin.scrollIntoViewIfNeeded().catch(() => {});

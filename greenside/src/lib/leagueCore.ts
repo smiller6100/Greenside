@@ -6,6 +6,7 @@
 // (ties split), season totals and drop-worst-N.
 import { computeStandings, strokesOn, type RoundState } from "./golf";
 import { playSides, DEFAULT_MATCH_POINTS, cleanAllowance, defaultAllowance, sideA, sideB, type MatchPointsRule, type MatchOutcome, type LeagueMatchFormat, type Pairing } from "./leagueMatch";
+import { cleanSchedule, cleanPolicy, classifyPlay, type ScheduleConfig, type PlayPolicy, type PlayMode, type Timing, type PlayException } from "./leagueSchedule"; // LGSCHED9
 
 export type ScoringFormat = "net" | "gross" | "stableford" | "match";
 export const SCORING_FORMATS: { id: ScoringFormat; label: string; help: string }[] = [
@@ -47,7 +48,12 @@ export interface Season {
   matchFormat?: LeagueMatchFormat;      // format "match": "singles" (absent = singles) or two-man "fourball" (better ball)
   matchAllowance?: number;              // format "match": handicap allowance % (absent = 100 singles / 90 better ball)
   createdAt?: number;
+  // LGSCHED9 (additive; absent on older seasons = no generated schedule, no makeup/advance play, ties split):
+  schedule?: ScheduleConfig | null;     // how the season's events were generated (kept for regeneration / duplication)
+  play?: PlayPolicy;                    // makeup / advance play policy
+  tieRule?: TieRule;                    // "split" (default): tied finishers share the places' points; "high": each gets the higher place's points
 }
+export type TieRule = "split" | "high";
 export interface Member {
   id: string; name: string; accountId?: string | null;
   hcp: number | null;                   // handicap index used by the league
@@ -89,16 +95,21 @@ export interface EventResult {
   playerId?: string; subId?: string | null; assoc?: ResultAssoc; hcpStatus?: HcpStatus; chMethod?: "whs18" | "whs9" | "index" | "card";
   elig?: ("date" | "tee")[];            // eligibility checks the admin knowingly overrode for this card (audited)
   sync?: "confirmed" | "unverified" | "override"; // LGCID: sync status when filed (unverified = filed although a phone hadn't checked in)
+  playedOn?: string;                    // LGSCHED9: the local date the round was actually played (never rewritten)
+  timing?: Timing;                      // LGSCHED9: ontime | flex | advance | makeup
 }
 // A card waiting for confirmation (never counted): a teammate's card filed by another golfer, a substitute card,
 // or a card whose association needs the admin. Confirmed by that member (own card) or the admin.
 // Reasons: teammate (filed by a playing partner), substitute, name_differs (self card whose round name differs, no
 // usable round credential), unverified (self card with the member's name but NO round credential — a name alone
 // never makes a card official), suggested (admin-filed name suggestion).
-export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified"; proposedBy: string; proposedAt: number }
+// LGSCHED9: offdate = an advance / makeup / flexible-day card waiting for the commissioner's approval.
+export interface PendingResult extends EventResult { reason: "teammate" | "substitute" | "name_differs" | "suggested" | "unverified" | "offdate"; proposedBy: string; proposedAt: number }
 export interface AuditEntry { at: number; by: string; op: string; memberId?: string; roundCode?: string; reason?: string; detail?: string; rev: number }
 // Scoring rules frozen onto a finalized week so later season edits never silently change it.
-export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule; matchFormat?: LeagueMatchFormat; matchAllowance?: number }
+export interface FrozenRules { format: ScoringFormat; points: number[]; participation: number; subsCount: boolean; flightMode: FlightMode; bands: FlightBand[]; matchPoints?: MatchPointsRule; matchFormat?: LeagueMatchFormat; matchAllowance?: number;
+  // LGSCHED9 (absent = 1x, the format's own game id, ties split)
+  multiplier?: number; gameId?: string; gameConfig?: Record<string, unknown> | null; tieRule?: TieRule }
 // Per-event lock (P4 owner decision): when an event's FIRST result is recorded, each member's handicap index and
 // flight are snapshotted onto the event. That week's results, weekly leaderboard and contribution to the season
 // standings are computed from the snapshot, so later roster edits (index changes, manual flight moves, members
@@ -118,6 +129,18 @@ export interface LeagueEvent {
   audit?: AuditEntry[];                          // newest last, capped
   final?: { at: number; by: string; rules: FrozenRules; reason?: string } | null;
   pairings?: Pairing[];                          // format "match": this week's matches (a2/b2 = better-ball partners)
+  // LGSCHED9 — event series (all additive; an event without them is a single-date week, exactly as before):
+  seriesKey?: string | null;                     // generated slot identity (w:2026-06-01 ...); absent = added by hand
+  windowStart?: string; windowEnd?: string;      // playing window (inclusive local dates); absent = the date alone
+  playMode?: PlayMode;                           // window | day | dayFlex
+  status?: "cancelled" | null; cancelReason?: string;
+  edited?: boolean;                              // the commissioner changed a generated event: regeneration leaves it alone
+  // Event-specific rules: a game for THIS event (GAMES9 plug-in point: gameId + gameConfig) and a special-event
+  // multiplier. Absent = the season default. Frozen into rulesLock when the first card is recorded.
+  gameId?: string | null; gameConfig?: Record<string, unknown> | null;
+  special?: { label: string; multiplier: number } | null;
+  rulesLock?: { at: number; by: string; rules: FrozenRules } | null;
+  exceptions?: Record<string, PlayException>;    // memberId -> commissioner-approved off-date range (audited)
 }
 
 export const DEFAULT_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -152,7 +175,12 @@ export function cleanSeason(raw: any, id: string): Season | { error: string } {
   const matchPoints: MatchPointsRule = { hole: mpN(raw?.matchPoints?.hole, DEFAULT_MATCH_POINTS.hole, 10), match: mpN(raw?.matchPoints?.match, DEFAULT_MATCH_POINTS.match, 20) };
   const matchFormat: LeagueMatchFormat = raw?.matchFormat === "fourball" ? "fourball" : "singles";
   const matchAllowance = cleanAllowance(raw?.matchAllowance, matchFormat);
-  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, matchFormat, matchAllowance, createdAt: Number(raw?.createdAt) || Date.now() };
+  // LGSCHED9: schedule config, makeup/advance policy and tie rule (validated; a bad schedule is refused, not dropped).
+  let schedule: ScheduleConfig | null = null;
+  if (raw?.schedule) { const c = cleanSchedule(raw.schedule, { start, end }); if ("error" in c) return { error: c.error }; schedule = c; }
+  const tieRule: TieRule = raw?.tieRule === "high" ? "high" : "split";
+  return { id, name, start, end, format, points: pts, participation, dropWorst, flightMode, bands, subsCount: raw?.subsCount !== false, hcpBasis, flightBasis, matchPoints, matchFormat, matchAllowance, createdAt: Number(raw?.createdAt) || Date.now(),
+    schedule, play: cleanPolicy(raw?.play), tieRule };
 }
 export function cleanHcp(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -302,8 +330,10 @@ export function flightOrder(season: Season): string[] {
 
 // ---- weekly points ----
 // Tied finishers share the points for the places they occupy (e.g. two tied for 2nd with 8 and 6 → 7 each).
-export function splitPoints(season: Pick<Season, "points" | "participation">, pos0: number, count: number): number {
-  let s = 0; for (let i = pos0; i < pos0 + count; i++) s += i < season.points.length ? season.points[i] : season.participation;
+export function splitPoints(season: Pick<Season, "points" | "participation"> & { tieRule?: TieRule }, pos0: number, count: number): number {
+  const at = (i: number) => (i < season.points.length ? season.points[i] : season.participation);
+  if (season.tieRule === "high") return at(pos0); // LGSCHED9: every tied finisher gets the higher place's points
+  let s = 0; for (let i = pos0; i < pos0 + count; i++) s += at(i);
   return r2(s / count);
 }
 export const scoreValue = (r: EventResult, f: ScoringFormat) => (f === "gross" ? r.toParGross : f === "stableford" ? r.stableford : r.toParNet);
@@ -364,11 +394,40 @@ export function rescoreResult(r: EventResult, hcpIndex: number | null, ev: Leagu
 // later season edit (format, points, flights, substitutes) never silently rewrites it; open weeks follow the season.
 export function rulesOf(season: Season): FrozenRules {
   return { format: season.format, points: [...season.points], participation: season.participation, subsCount: season.subsCount, flightMode: season.flightMode, bands: season.bands.map((b) => ({ ...b })), matchPoints: season.matchPoints ? { ...season.matchPoints } : undefined,
-    matchFormat: season.matchFormat || "singles", matchAllowance: season.matchAllowance ?? defaultAllowance(season.matchFormat) };
+    matchFormat: season.matchFormat || "singles", matchAllowance: season.matchAllowance ?? defaultAllowance(season.matchFormat), tieRule: season.tieRule === "high" ? "high" : "split" };
+}
+// LGSCHED9 — the rules an event is scored by, in order of authority:
+//   1. a finalized event's frozen rules (ev.final.rules)
+//   2. the rules LOCKED when the event's first card (on-time, advance or makeup) was recorded (ev.rulesLock.rules)
+//   3. otherwise (no card yet) the season defaults with this event's own game and special-event multiplier
+// So editing the season defaults never changes an event that has been played; changing a locked event's rules is an
+// explicit, reasoned, audited correction (League op event.rules).
+export function eventRulesOf(ev: LeagueEvent, season: Season): FrozenRules {
+  if (ev.final?.rules) return ev.final.rules;
+  if (ev.rulesLock?.rules) return ev.rulesLock.rules;
+  const base = rulesOf(season);
+  const f = ev.gameId ? gameFormat(ev.gameId) : null;
+  const mult = ev.special?.multiplier && ev.special.multiplier > 0 ? ev.special.multiplier : 1;
+  return { ...base, ...(f ? { format: f } : {}), gameId: ev.gameId || season.format, gameConfig: ev.gameConfig ?? null, multiplier: mult };
 }
 export function seasonForEvent(ev: LeagueEvent, season: Season): Season {
-  return ev.final?.rules ? { ...season, ...ev.final.rules, flightOf: season.flightOf } : season;
+  const r = eventRulesOf(ev, season);
+  return { ...season, ...r, flightOf: season.flightOf };
 }
+export const multOf = (season: object) => { const m = Number((season as { multiplier?: number }).multiplier); return m > 0 ? m : 1; };
+// ---- LGSCHED9: the league GAME interface (GAMES9 plugs its catalog in here) ----
+// An event's game is `gameId` (+ optional `gameConfig`). Today a league event can be scored by the four engines the
+// league already runs; GAMES9's catalog registers more ids by mapping each to a league scoring engine. A game id
+// with no engine is refused by the server (never offered as decorative). Contract for a registered game:
+//   id         stable catalog id (e.g. "net", "stableford", "scramble2")
+//   format     the league ranking engine it is scored with ("net" | "gross" | "stableford" | "match")
+//   team       optional: team size; a team row's finish points are credited to EVERY member of the team
+//   cleanConfig(raw) optional: validates gameConfig (variants, allowances); returns null for "not playable"
+export interface LeagueGame { id: string; label: string; format: ScoringFormat; team?: number; cleanConfig?: (raw: unknown) => Record<string, unknown> | null }
+const GAMES: Record<string, LeagueGame> = Object.fromEntries(SCORING_FORMATS.map((f) => [f.id, { id: f.id, label: f.label, format: f.id }]));
+export function registerLeagueGame(g: LeagueGame) { if (g && g.id && SCORING_FORMATS.some((f) => f.id === g.format)) GAMES[g.id] = g; }
+export const leagueGames = (): LeagueGame[] => Object.values(GAMES);
+export function gameFormat(id: string): ScoringFormat | null { return GAMES[id]?.format ?? null; }
 
 // Match play: this week's matches from the pairings and each side's card (a counted substitute plays for the member).
 export interface WeekMatch { a: string; b: string; a2?: string; b2?: string; outcome: MatchOutcome }
@@ -397,7 +456,7 @@ export function eventLeaderboard(ev: LeagueEvent, season0: Season, members: Memb
     for (let i = 0; i < counted.length;) {
       const v = scoreValue(counted[i], season.format);
       let j = i; while (j < counted.length && scoreValue(counted[j], season.format) === v) j++;
-      const pts = splitPoints(season, i, j - i);
+      const pts = r2(splitPoints(season, i, j - i) * multOf(season)); // LGSCHED9: special-event multiplier
       for (let k = i; k < j; k++) {
         const r = counted[k];
         rows.push({ memberId: r.memberId, name: byId[r.memberId].name, playedBy: r.playedBy, isSub: r.isSub, counted: true,
@@ -425,7 +484,7 @@ function matchBoard(ev: LeagueEvent, season: Season, byId: Record<string, { id: 
       const opp = oppIds; if (!byId[id]) continue;
       const o = m.outcome; const r = ev.results?.[id];
       const counted = o.status === "final" || o.status === "forfeit";
-      const pts = side === "A" ? o.pointsA : o.pointsB;
+      const pts = r2((side === "A" ? o.pointsA : o.pointsB) * multOf(season)); // LGSCHED9
       if (!counted) continue; // unfinished matches are shown in the week's match list, not ranked
       const res = o.status === "forfeit" ? (o.winner === side ? "W/O" : "–") : o.winner === "H" ? "H" : o.winner === side ? "W" : "L";
       rows.push({ memberId: id, name: byId[id].name, playedBy: r?.playedBy || byId[id].name, isSub: !!r?.isSub, counted, note: `vs ${opp.split("+").map((x) => byId[x]?.name || "Former member").join(" & ")}`,
@@ -449,7 +508,7 @@ export interface StandingRow {
 export interface FlightStandings { flight: string; rows: StandingRow[] }
 
 export function seasonStandings(season: Season, events: LeagueEvent[], members: Member[], flights: Record<string, string>): { scoredEvents: string[]; flights: FlightStandings[] } {
-  const evs = events.filter((e) => e.seasonId === season.id).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const evs = events.filter((e) => e.seasonId === season.id && e.status !== "cancelled").sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const boards: Record<string, Record<string, number>> = {}; const scored: string[] = [];
   for (const e of evs) {
     const pts: Record<string, number> = {}; let any = false;
@@ -538,12 +597,16 @@ export function validTz(tz: unknown): string | null {
   return localDateIn(0, t) ? t : null;
 }
 export type EligOverride = "date" | "tee";
-export interface Eligibility { ok: boolean; error?: string; message?: string; overridden?: EligOverride[] }
+export interface Eligibility { ok: boolean; error?: string; message?: string; overridden?: EligOverride[];
+  // LGSCHED9: how the round's play date relates to the event (absent = unknown play date / legacy single-date check)
+  timing?: Timing; needsApproval?: boolean; playedOn?: string; dateReason?: string }
+// LGSCHED9: the makeup / advance context of an eligibility check (absent = the event's date / window only).
+export interface PlayContext { policy?: PlayPolicy | null; season?: { start: string; end: string } | null; exception?: PlayException | null }
 // Checks, in order: environment, individual ball (no shared-ball scramble), hole count, hole identities,
 // course + pars, tee, played date in the league's time zone, and that every recorded score is a valid stroke
 // count with no unresolved score conflict. The admin may knowingly override ONLY the date and tee checks
 // (audited); environment, format, holes and course are never overridable.
-export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: string; tz?: string | null }, overrides: EligOverride[] = []): Eligibility {
+export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: string; tz?: string | null }, overrides: EligOverride[] = [], play: PlayContext = {}): Eligibility {
   const bad = (error: string, message: string): Eligibility => ({ ok: false, error, message });
   if ((st?.env === "test" ? "test" : "prod") !== (league.env === "test" ? "test" : "prod")) return bad("env_mismatch", "Test rounds can't be submitted to this league.");
   if (st?.teamMode === "scramble" || (st?.teamScores && Object.keys(st.teamScores).length)) return bad("shared_ball", "This round was played as a scramble (one team ball). League results need each golfer's own ball.");
@@ -562,14 +625,26 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
     used.push("tee");
   }
   const created = Number(st?.createdAt);
+  let timing: Timing | undefined, needsApproval: boolean | undefined, playedOn: string | undefined;
+  if (ev.status === "cancelled") return bad("cancelled", "This event was cancelled. Rounds can't count for it.");
   if (Number.isFinite(created) && created > 0) {
-    let sameDay: boolean;
     const tz = league.tz ? validTz(league.tz) : null;
-    if (tz) sameDay = localDateIn(created, tz) === ev.date;
-    // No league time zone (leagues created before it existed): the instant must fall on the event date in SOME
-    // zone on earth (UTC-12 .. UTC+14).
-    else { const d0 = Date.parse(ev.date + "T00:00:00Z"); sameDay = created >= d0 - 14 * 3600000 && created < d0 + 36 * 3600000; }
-    if (!sameDay) { if (!overrides.includes("date")) return bad("date_mismatch", "This round wasn't played on the event date."); used.push("date"); }
+    if (tz) {
+      // LGSCHED9: the local date the round was played, classified against the event's window and the league's
+      // makeup / advance policy (playEligibility in leagueSchedule). Every refusal stays error "date_mismatch"
+      // (the admin's audited date override applies to all of them); dateReason says which rule refused it.
+      playedOn = localDateIn(created, tz) || undefined;
+      const pc = classifyPlayLocal(playedOn || "", ev, play);
+      if (pc.ok) { timing = pc.timing; needsApproval = pc.needsApproval; }
+      else { if (!overrides.includes("date")) return { ok: false, error: "date_mismatch", message: pc.message, dateReason: pc.error }; used.push("date"); }
+    } else {
+      // No league time zone (leagues created before it existed): the instant must fall inside the event's dates in
+      // SOME zone on earth (UTC-12 .. UTC+14).
+      const d0 = Date.parse((ev.windowStart && ev.playMode === "window" ? ev.windowStart : ev.date) + "T00:00:00Z"), d1 = Date.parse((ev.windowEnd && ev.playMode === "window" ? ev.windowEnd : ev.date) + "T00:00:00Z");
+      const sameDay = created >= d0 - 14 * 3600000 && created < d1 + 36 * 3600000;
+      if (!sameDay) { if (!overrides.includes("date")) return bad("date_mismatch", "This round wasn't played on the event date."); used.push("date"); }
+      else timing = "ontime";
+    }
   }
   for (const row of Object.values(st?.scores || {}) as any[]) for (const v of Object.values(row || {})) {
     if (!(typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 30)) return bad("bad_scores", "This round has an invalid score. Fix it on the scorecard first.");
@@ -586,7 +661,15 @@ export function checkEligibility(st: any, ev: LeagueEvent, league: { env?: strin
     const list = [...byWho].map(([n, h]) => `${n}, hole${h.length === 1 ? "" : "s"} ${h.join(", ")}`).join("; ");
     return bad("score_conflict", `This round has an unresolved score conflict${list ? ` (${list})` : ""}. Resolve it on the scorecard first.`);
   }
-  return { ok: true, overridden: used };
+  return { ok: true, overridden: used, ...(timing ? { timing } : {}), ...(needsApproval ? { needsApproval } : {}), ...(playedOn ? { playedOn } : {}) };
+}
+// LGSCHED9: an event without a window and with no makeup/advance policy keeps the exact single-date rule (and message).
+function classifyPlayLocal(played: string, ev: LeagueEvent, play: PlayContext) {
+  const pol = play.policy || { makeup: false, advance: false, approval: true, maxAdvanceDays: 0, makeupDays: 0, withholdAdvance: true };
+  const season = play.season || { start: "0000-01-01", end: "9999-12-31" };
+  const r = classifyPlay(played, ev, pol, season, play.exception || null);
+  if (!r.ok && (!ev.playMode || ev.playMode === "day") && !pol.makeup && !pol.advance && r.error !== "cancelled") return { ...r, message: "This round wasn't played on the event date." };
+  return r;
 }
 
 // E (every path): can a card already stored on a week stay valid for the week's (new) definition? Used when the

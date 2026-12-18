@@ -361,7 +361,10 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   ok(/Club staff/.test(step), `11 club: the Commissioners step says the club's staff run it (${step.slice(0, 80)})`);
   ok(await mpg.locator('[data-testid="commish-club"]').isVisible() && await mpg.locator('[data-testid="commish-claim"]').count() === 0 && await mpg.locator(".cmx-add").count() === 0, "11 club: staff note shown; no 'Use my account', no 'Add a commissioner'");
   await mpg.waitForTimeout(1200);
-  ok(!!(await lsGet(mpg, `gs:cup:${CC}:token`)) && await mpg.locator('button[aria-label="Setup"]').count() === 1, "11 club: the staff credential stays on the device (commissioner sync never drops it)");
+  // CTX9 correction: the club staff grant lives in the account-scoped staff store (gs:staff9:<acct>), not the private-Cup
+  // commissioner slot gs:cup:<C>:token (keeping it there made club Cups "My cups" for staff and readable by any account).
+  const st9 = JSON.parse((await lsGet(mpg, `gs:staff9:${MACC.id}`)) || "{}");
+  ok(!!st9.cup?.[CC]?.grant && !(await lsGet(mpg, `gs:cup:${CC}:token`)) && await mpg.locator('button[aria-label="Setup"]').count() === 1, "11 club: the staff credential stays on the device (commissioner sync never drops it)");
   for (const ap of ["coastal", "apex", "lowpower"]) { await mpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await mpg.waitForTimeout(120); const c = await contrast(mpg, ".cmx-club .cmx-note"); ok(c.worst >= 4.5, `11 club contrast ${ap} ${c.worst.toFixed(2)} (${c.which})`); }
   await mpg.evaluate(() => document.documentElement.setAttribute("data-appearance", "coastal"));
   ok(await noHScroll(mpg), "11 club Commissioners 390: no horizontal overflow");
@@ -369,7 +372,7 @@ ok(lpg.errs.length === 0 && gmp.errs.length === 0, `9: no page errors (${[...lpg
   await mpg.setViewportSize({ width: 1280, height: 860 }); await mpg.waitForTimeout(300); ok(await noHScroll(mpg), "11 club 1280: no horizontal overflow"); await shot(mpg, "cup_club_commish_1280");
   // club league: the roster tab's Commissioners card explains the club runs it
   const cl = await post(`/api/org/${ORG}/league`, { name: "Club League" }, authH(MGRA));
-  const lctx2 = await newCtx(MACC); await lctx2.addInitScript(([l]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: cl.code, name: "Club League", adminSecret: cl.adminSecret }]);
+  const lctx2 = await newCtx(MACC); await lctx2.addInitScript(([id, code, g]) => { if (!localStorage.getItem("gs:staff9:" + id)) localStorage.setItem("gs:staff9:" + id, JSON.stringify({ v: 1, league: { [code]: { grant: g, name: "Club League", at: Date.now() } }, cup: {} })); sessionStorage.setItem("gs:ctx9:mgmt:league:" + code, id); }, [MACC.id, cl.code, cl.adminSecret]); // CTX9 correction: seeded as Course Management keeps it (staff store + management context), not in the personal gs:leagues
   const lp2 = await newPage(lctx2);
   await lp2.goto(`${base}/#/leagues/${cl.code}`, { waitUntil: "domcontentloaded" }); await lp2.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
   await lp2.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click().catch(() => {}); await lp2.waitForTimeout(300);

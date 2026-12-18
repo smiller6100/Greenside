@@ -4,7 +4,7 @@
 // nothing here re-derives a result.
 import { useState } from "react";
 import { ChevronLeft, ChevronDown, ChevronUp } from "lucide-react";
-import { allocateStrokes, foursomesTeamHcp, scrambleTeamHcp, type MatchResult, type HcpMethod } from "../../lib/cup";
+import { entityStrokes, type MatchResult, type HcpMethod } from "../../lib/cup";
 
 export type Side = "A" | "B";
 type Team = { name: string; color: string };
@@ -62,20 +62,11 @@ export function cupMatchStatus(r: MatchResult, mySide: Side | null, teams: { A: 
 // (cup.ts sideNets): per-player formats allocate each golfer's strokes (low-man relative to the lowest in the
 // match, full, or none for gross); team-ball formats allocate the side's team allowance (foursomes 50% combined,
 // scramble 35/15), low-man relative to the lower side.
-export function cupHolePops(opts: { format: string; method: HcpMethod; sideA: { id: string; hcp: number }[]; sideB: { id: string; hcp: number }[]; sis: number[]; h: number }): Record<string, number> {
-  const { format, method, sideA, sideB, sis, h } = opts;
+export function cupHolePops(opts: { format: string; method: HcpMethod; sideA: { id: string; hcp: number; ch?: number }[]; sideB: { id: string; hcp: number; ch?: number }[]; sis: number[]; h: number; calc?: string }): Record<string, number> {
+  // CUP9 — delegates to the engine's own allocation (cup.ts entityStrokes), incl. the versioned WHS calculation.
+  const st = entityStrokes({ format: opts.format as any, method: opts.method, sideA: opts.sideA, sideB: opts.sideB, calc: opts.calc }, opts.sis);
   const out: Record<string, number> = {};
-  if (isTeamBallFormat(format)) {
-    const team = (side: { hcp: number }[]) => format === "foursomes" ? foursomesTeamHcp(side.map((p) => p.hcp)) : scrambleTeamHcp(side.map((p) => p.hcp));
-    const hA = team(sideA), hB = team(sideB);
-    const base = method === "low" ? Math.min(hA, hB) : 0;
-    out.A = method === "gross" ? 0 : allocateStrokes(hA - base, sis)[h] || 0;
-    out.B = method === "gross" ? 0 : allocateStrokes(hB - base, sis)[h] || 0;
-    return out;
-  }
-  const everyone = [...sideA, ...sideB];
-  const minH = everyone.length ? Math.min(...everyone.map((p) => p.hcp)) : 0;
-  for (const p of everyone) out[p.id] = allocateStrokes(method === "gross" ? 0 : method === "low" ? p.hcp - minH : p.hcp, sis)[h] || 0;
+  for (const [k, arr] of Object.entries(st)) out[k] = arr[opts.h] || 0;
   return out;
 }
 

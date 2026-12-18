@@ -33,9 +33,14 @@ const MAX_GRANTS = 80;
 const ORG_TIMEOUT_MS = 4000;
 const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-export type StaffGrant = { acct: string; ref: string; role: string; gen: number; at: number; exp: number };
+export type StaffGrant = { acct: string; ref: string; role: string; gen: number; at: number; exp: number; bind?: 1 };
 export type StaffActor = { acct: string; ref: string; role: string };
-export type StaffCheck = { ok: true; actor: StaffActor } | { ok: false; reason: "staff-reauth" | "auth-unavailable" | "revoked" | "forbidden" | "env" | "other-facility" | "private-event" };
+export type StaffCheck = { ok: true; actor: StaffActor } | { ok: false; reason: "staff-reauth" | "staff-account" | "auth-unavailable" | "revoked" | "forbidden" | "env" | "other-facility" | "private-event" };
+// CTX9 — WHO is presenting a grant. A grant is bound to the account it was issued to; presenting it is not enough.
+//   acct: the presenter's VERIFIED account id ("" = verified to be signed out / none), or null = unknown (a legacy
+//   Cup socket that never proved an account). A known presenter must BE the grant's account. An unknown presenter is
+//   accepted only for a legacy grant (issued to a pre-CTX9 SPA, expires within 24 h); a CTX9 grant (bind) needs proof.
+export type GrantPresenter = { acct: string | null };
 
 export const isGrantToken = (t: unknown): t is string => typeof t === "string" && t.startsWith(GRANT_PREFIX) && t.length >= 24 && t.length <= 64;
 
@@ -79,13 +84,13 @@ export async function verifyStaff(env: any, owner: CompOwner, eventEnv: string, 
 // ---- grants in an event DO's storage ----
 async function grants(storage: DurableObjectStorage): Promise<Record<string, StaffGrant>> { return (await storage.get<Record<string, StaffGrant>>("staffGrants")) || {}; }
 
-export async function issueGrant(storage: DurableObjectStorage, acct: string, role: string, gen: number, now = Date.now()): Promise<string> {
+export async function issueGrant(storage: DurableObjectStorage, acct: string, role: string, gen: number, now = Date.now(), bind = false): Promise<string> {
   const g = await grants(storage);
   for (const [h, v] of Object.entries(g)) if (!v || v.exp <= now || v.gen < gen && v.acct === acct) delete g[h];
   const keys = Object.keys(g);
   if (keys.length >= MAX_GRANTS) { keys.sort((a, b) => g[a].at - g[b].at).slice(0, keys.length - MAX_GRANTS + 1).forEach((k) => delete g[k]); }
   const tok = mintGrantToken();
-  g[await sha256hex(tok)] = { acct, ref: await staffRef(acct), role, gen, at: now, exp: now + GRANT_TTL_MS };
+  g[await sha256hex(tok)] = { acct, ref: await staffRef(acct), role, gen, at: now, exp: now + GRANT_TTL_MS, ...(bind ? { bind: 1 as const } : {}) }; // CTX9 bind
   await storage.put("staffGrants", g);
   return tok;
 }
@@ -93,17 +98,27 @@ export async function issueGrant(storage: DurableObjectStorage, acct: string, ro
 // Resolve + live-verify a presented grant. Returns null when the token is not a grant at all (caller decides).
 // A grant that is unknown/expired or whose holder lost management is deleted on the spot (self-healing even if the
 // Org DO's clean-up delivery never arrives).
-export async function useGrant(storage: DurableObjectStorage, env: any, owner: CompOwner, eventEnv: string, token: unknown): Promise<StaffCheck | null> {
+export async function useGrant(storage: DurableObjectStorage, env: any, owner: CompOwner, eventEnv: string, token: unknown, presenter?: GrantPresenter): Promise<StaffCheck | null> {
   if (!isGrantToken(token)) return null;
   const h = await sha256hex(token);
   const g = await grants(storage);
   const gr = g[h];
   if (!gr || gr.exp <= Date.now()) { if (gr) { delete g[h]; await storage.put("staffGrants", g); } return { ok: false, reason: "staff-reauth" }; }
+  // CTX9 — actor binding: another account (or a signed-out device) holding this grant gets nothing. The grant is kept:
+  // it is still its own account's valid grant (that account may be signed in on another device).
+  if (!presenterMatches(gr, presenter)) return { ok: false, reason: "staff-account" };
   const v = await verifyStaff(env, owner, eventEnv, gr.acct, gr.gen);
   if (!v.ok && v.reason !== "auth-unavailable") {
     const g2 = await grants(storage); if (g2[h]) { delete g2[h]; await storage.put("staffGrants", g2); }
   }
   return v;
+}
+
+// CTX9 — does the presenter own this grant? (see GrantPresenter)
+export function presenterMatches(gr: Pick<StaffGrant, "acct" | "bind">, presenter?: GrantPresenter): boolean {
+  if (!presenter) return !gr.bind;                        // no presenter information at all: legacy grants only
+  if (presenter.acct === null) return !gr.bind;           // a socket that never proved an account: legacy grants only
+  return !!presenter.acct && presenter.acct === gr.acct;  // a known presenter must be the grant's own account
 }
 
 // Org DO clean-up delivery: drop every grant of `acct` issued before generation `gen`. Idempotent.
@@ -123,6 +138,7 @@ export async function staffAudit(storage: DurableObjectStorage, e: { op: string;
 
 export const STAFF_MSG: Record<string, string> = {
   "staff-reauth": "Your Course Management access to this event changed or expired. Reopen it from Course Management.",
+  "staff-account": "This event's Course Management access belongs to a different account. Sign in as that staff member, or reopen it from Course Management.", // CTX9
   "auth-unavailable": "Couldn't confirm your club role right now, so nothing was changed. Try again in a moment.",
   revoked: "Your club access changed. Reopen this event from Course Management.",
   forbidden: "Your club role can view this event but not run it.",
