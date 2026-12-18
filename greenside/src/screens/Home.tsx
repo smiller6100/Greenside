@@ -1,5 +1,5 @@
 import { CupOpsIndicator } from "../components/cup/CupOpsIndicator"; // P0-CUP
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { NavDrawer } from "../components/NavDrawer";
 import { GolferNavItems } from "../components/intelnav/GolferNav"; // [INTEL-NAV]
 import { Plus, X, Search, Camera, MapPin, ChevronDown, RotateCcw, Trash2, ChevronLeft, ChevronRight, Menu, BarChart3, Flag, Building2, Settings, ListChecks, User, Trophy, Lock, Check, AlertTriangle, Shield, Medal } from "lucide-react";
@@ -26,7 +26,9 @@ function siReport(course: any[]): { label: string; missing: number[]; dups: numb
 import { getAccount, syncDown, deleteRound, pushPrefs, golfName } from "../lib/account";
 import AddGolfers, { acctKey, nameKey, type PickedGolfer } from "../components/AddGolfers";
 import { computeStandings, fmtToPar, roundDiffs, estimateHandicap, courseIntegrityReport } from "../lib/golf";
-import { FullLogo } from "../components/Logo";
+import HomeResume from "../components/home/HomeResume"; // ROUND8 (#27)
+import { resumableRounds, readResumeInputs } from "../lib/homeResume"; // ROUND8 (#27)
+import { getLeagues } from "../lib/leagues"; // ROUND8 (#27)
 import RoundSnapshot from "../components/RoundSnapshot";
 import CourseQAPanel from "../components/CourseQAPanel";
 import { DEFAULT_COURSE, type Hole, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, GAME_HELP, } from "../lib/golf";
@@ -34,7 +36,7 @@ import { recordCourse } from "../lib/courses";
 import CoursePicker, { ninesRawFromCatalog, composeNineTees, NineChips, type CourseHit, type NineRaw } from "../components/CoursePicker";
 import { QrCode, Briefcase, Users } from "lucide-react";
 
-const VERSION = "v168";
+// [CLEAN8] app version lives in lib/appVersion (shown only in Settings › About)
 
 
 
@@ -92,12 +94,16 @@ export default function Home() {
   const [last] = useState(() => ({ code: localStorage.getItem("gs:lastRound") || "", name: localStorage.getItem("gs:lastRoundName") || "" }));
   const [confirmNew, setConfirmNew] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // [DESK8] the desktop rail's "Course data admin" opens this same sheet (Home owns it); flag survives the hop to Home.
+  useEffect(() => { const f = () => { try { if (sessionStorage.getItem("gs:open-course-admin")) { sessionStorage.removeItem("gs:open-course-admin"); setAdminOpen(true); } } catch { /* */ } }; f(); window.addEventListener("gs:course-admin", f); return () => window.removeEventListener("gs:course-admin", f); }, []);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [myRounds, setMyRounds] = useState<any[]>([]);
   const [viewRound, setViewRound] = useState<any | null>(null);
   const [delCode, setDelCode] = useState<string>("");
   const loadMyRounds = () => { try { setMyRounds(JSON.parse(localStorage.getItem("gs:rounds") || "[]")); } catch { setMyRounds([]); } };
   useEffect(() => { loadMyRounds(); }, []);
+  // ROUND8 (#27) — every round in progress (this device's AND the account's synced history), not only gs:lastRound.
+  const resumeItems = useMemo(() => resumableRounds(readResumeInputs(getLeagues().length > 0)), [myRounds]);
 
   // --- Device profile ("remember me") + GPS course awareness (Quick round + Start suggestions) ---
   const pendingPayload = useRef<any>(null); // a built Quick payload waiting on the "replace old round?" prompt
@@ -485,6 +491,10 @@ export default function Home() {
     doCreate();
   }
   function deleteOldAndCreate() {
+    // ROUND8 (#27) — "End it & start new" ends the old round on this device exactly like the round's own End round
+    // (it was never deleted: the copy said "Delete" but only forgot gs:lastRound). Ended, it is not offered by Resume;
+    // History still has it and can reopen it.
+    if (last.code) { try { localStorage.setItem(`gs:ended:${last.code}`, "1"); const list = JSON.parse(localStorage.getItem("gs:rounds") || "[]"); const i = list.findIndex((r: any) => r.code === last.code); if (i >= 0 && !list[i].endedAt) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } }
     localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName");
     setConfirmNew(false);
     if (pendingPayload.current) { const p = pendingPayload.current; pendingPayload.current = null; submitPayload(p); } else doCreate();
@@ -651,20 +661,12 @@ export default function Home() {
               <div className="drawer-head"><span className="drawer-title">Menu</span><button className="xbtn" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
               {/* [INTEL-NAV] golfer menu: golf only; Course Management (facility dashboards) only for club members. */}
               <GolferNavItems signedIn={signedIn} roundsCount={myRounds.length} onClose={() => setMenuOpen(false)} onAdmin={() => setAdminOpen(true)} />
-              <div className="drawer-ver">GS2 · Green Side Strokes {VERSION}</div>
+              {/* [CLEAN8] version moved to Settings › About (shown once) */}
           </NavDrawer>
         )}
 
-        {last.code && (
-          <div className="resume-wrap">
-            <button className="resume" onClick={() => { location.hash = `#/r/${last.code}`; }}>
-              <RotateCcw size={16} />
-              <span className="rs-txt">Resume your round<em>{last.name || last.code}</em></span>
-              <span className="rs-code">{last.code}</span>
-            </button>
-            <button className="resume-edit" onClick={() => { sessionStorage.setItem("gs:editOnOpen", last.code); location.hash = `#/r/${last.code}`; }}>Edit round settings</button>
-          </div>
-        )}
+        {/* ROUND8 (#27) — Resume round: one prominent action, plus a chooser when several rounds are in progress. */}
+        <HomeResume items={resumeItems} editCode={last.code} />
 
         <CupOpsIndicator />{/* P0-CUP — unsaved Ryder Cup changes across every Cup, one tap to the match */}
 
@@ -688,14 +690,14 @@ export default function Home() {
                     signedIn={signedIn}
                     msgAction={!scanning && !scanChoose ? (
                       <button className="cpi-scannow" onClick={() => setScanChoose(true)}>
-                        <Camera size={14} /> Scan the scorecard now
+                        <Camera size={14} /> Scan the course scorecard
                       </button>
                     ) : null}
                   >
                     <input ref={fileIn} type="file" accept="image/*" onChange={onScan} style={{ display: "none" }} />
                     {!scanChoose ? (
                       <button className="scanbtn" disabled={scanning} onClick={() => setScanChoose(true)}>
-                        <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan a scorecard"}
+                        <Camera size={16} /> {scanning ? "Reading scorecard…" : "Scan course scorecard"}
                       </button>
                     ) : (
                       <div className="scanchoose">
@@ -706,7 +708,8 @@ export default function Home() {
                         <button className="scanchoose-x" onClick={() => setScanChoose(false)}>Cancel</button>
                       </div>
                     )}
-                    <p className="hint left">No course? Snap the scorecard and we'll read it — and save it for everyone. Or leave blank for the demo Par 72.</p>
+                    {/* ROUND8 — reads a COURSE (not a past round: that is History > Add a past round). No "demo Par 72" for signed-in golfers. */}
+                    <p className="hint left">{signedIn ? "Course not listed? Scan its scorecard and we'll add it for everyone." : "Course not listed? Scan its scorecard and we'll add it for everyone, or leave it blank for a standard par 72."}</p>
                   </CoursePicker>
                 </>
               ) : (
@@ -1014,8 +1017,8 @@ export default function Home() {
         {confirmNew && (
           <div className="modal"><div className="sheet">
             <h3>Start a new round?</h3>
-            <p>You've still got <strong>{last.name || last.code}</strong> ({last.code}) going. Delete it and start fresh, or keep it?</p>
-            <button className="primary" onClick={deleteOldAndCreate}>Delete old round &amp; start new</button>
+            <p>You've still got <strong>{(last.name || last.code).split(" · ")[0]}</strong> going. End it and start a new round, or go back to it? {/* ROUND8 */}</p>
+            <button className="primary" onClick={deleteOldAndCreate}>End it &amp; start new</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); location.hash = `#/r/${last.code}`; }}>Go back to that round</button>
             <button className="ghostbtn" onClick={() => { pendingPayload.current = null; setConfirmNew(false); }}>Cancel</button>
           </div></div>

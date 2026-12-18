@@ -69,7 +69,9 @@ const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J)
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const course18 = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: i + 1 }));
 const flat = (n) => Array(18).fill(n);
-const today = new Date().toISOString().slice(0, 10);
+// [P8-INTEG] "today" in the league's own zone (America/Toronto), not UTC: between 00:00 and ~05:00 UTC the UTC date
+// is tomorrow in Toronto, the event would be in the future and filing is (correctly) refused — a clock-dependent test failure.
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const until = async (fn, pred) => { for (let i = 0; i < 400; i++) { const v = await fn(); if (pred(v)) return v; await sleep(15); } return null; };
 const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);

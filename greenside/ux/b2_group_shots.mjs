@@ -31,7 +31,7 @@ async function openRound(code, adminToken, width, outing) {
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(1600);
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});   // scoring lives on the Scorecard tab
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});   // scoring lives on the Scorecard tab
   await pg.waitForTimeout(800);
   await pg.locator(".scorepad").first().waitFor({ timeout: 6000 }).catch(() => {});
   return { ctx, pg };
@@ -76,9 +76,9 @@ async function openRound(code, adminToken, width, outing) {
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${made.code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(1600);
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForTimeout(600);
-  await pg.getByText("Full Card", { exact: true }).last().click().catch(() => {});
+  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
   await pg.waitForTimeout(600);
   const cell = pg.locator("td.popcell.editable").first();
   const hasCells = await cell.count();
@@ -109,9 +109,9 @@ async function remoteOp(code, op) { const res = await mf.dispatchFetch(`${base}/
   const pg = await ctx.newPage();
   await pg.goto(`${base}/#/r/${made.code}?nomap=1`, { waitUntil: "load", timeout: 20000 });
   await pg.waitForTimeout(1600);
-  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForTimeout(600);
-  await pg.getByText("Full Card", { exact: true }).last().click().catch(() => {});
+  await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
   await pg.waitForTimeout(500);
   await pg.locator("td.popcell.editable").first().click().catch(() => {});
   await pg.waitForTimeout(400);

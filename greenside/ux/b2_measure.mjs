@@ -33,7 +33,7 @@ await ctx.addInitScript(([c, tok]) => { localStorage.setItem(`gs:me:${c}`, "p1")
 const pg = await ctx.newPage();
 await pg.goto(`${base}/#/r/${code}`, { waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1500);
-await pg.getByText("Scorecard", { exact: true }).last().click().catch(() => {});
+await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
 await pg.waitForTimeout(700);
 let taps = 0;
 const cur = async () => { const t = await pg.locator(".hnum").first().innerText().catch(() => ""); const m = /Hole\s+(\d+)/.exec(t || ""); return m ? Number(m[1]) : NaN; };

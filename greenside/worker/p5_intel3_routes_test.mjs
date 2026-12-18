@@ -8,9 +8,14 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/p5_intel3_routes_test.mjs
 import mfpkg from "miniflare";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 // [INTEL-NAV] shared projections reach staff under a per-club alias, never their code (the code opens the event).
-const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+// [INTEL8] staff aliases are HMAC(club key, code); the club key lives in that club's Org DO (worker-internal), so the
+// test reads it there once (loadAL) — it cannot be computed from the code and club id any more.
+const ALK = {};
+const AL = (o, c) => { if (!ALK[o]) throw new Error("alias key not loaded for " + o); return "S" + createHmac("sha256", Buffer.from(ALK[o], "hex")).update(`pace-alias:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase(); };
+const AL_LEGACY = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+const loadAL = async (o) => { const NS = await mf.getDurableObjectNamespace("ORG"); ALK[o] = (await (await NS.get(NS.idFromName(o)).fetch("https://do/alias-key", { method: "POST" })).json()).key; };
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -44,6 +49,7 @@ async function sock(code, ident, add) {
 console.log("WS-F — course intelligence phase 3 routes (full worker)");
 const A = await acct("Owner");
 const org = (await J(await post("/api/org/create", A, { name: "Lakeside" }))).orgId;
+await loadAL(org); // [INTEL8]
 const P = await member(org, A, "proshop"), V = await member(org, A, "viewer");
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));

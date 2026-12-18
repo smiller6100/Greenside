@@ -12,10 +12,51 @@
 //    everyday round). They are used only inside the Worker and stripped with every other `_` field.
 // 3. Shared projections carry score-submission stamps only: GPS arrival stamps recorded for an organizer (private
 //    outing) are removed, and nothing recorded before the share is passed on (consent is not retroactive).
+//
+// [INTEL8] Protected aliases. The INTEL-NAV alias was SHA-256 of public inputs (club id + code): anyone holding a code
+// and the club id could compute it, so it was not a privacy boundary. The alias is now
+//   "S" + 10 upper-case hex of HMAC-SHA-256(clubSecret, "pace-alias:<CODE>")
+// where clubSecret is 32 random bytes kept in THAT club's Organization DO storage (plain key "aliasKey", created
+// lazily on first use; no new DO class, no migration). Stable for the club (the key never rotates and survives a club
+// reset, which deletes named keys only), unlinkable across clubs (independent keys), not derivable from public codes.
+// The visible format is unchanged; the alias STRINGS change once when this ships (documented in docs/review/intel8).
+// Inbound, the legacy hash alias is still accepted for a staff action already authorized by the route (it only maps
+// back to a code the club holds); it is never emitted again. If the club key cannot be read the aliases are random for
+// that request (fail closed: never a code, never a derivable alias; inbound actions on them simply do not resolve).
 import { sha256Hex } from "./registration.ts";
 
-export async function paceAlias(orgId: string, code: string): Promise<string> {
+let ORG_NS: any = null;
+const KEY_CACHE = new Map<string, string>();
+/** Bind the Organization namespace once per request (index.ts). */
+export function bindAliasStore(ns: any) { if (ns) ORG_NS = ns; }
+/** Test seam: forget cached club keys. */
+export function _resetAliasCache() { KEY_CACHE.clear(); }
+async function clubKey(orgId: string): Promise<string | null> {
+  const id = String(orgId || "");
+  if (!id) return null;
+  const hit = KEY_CACHE.get(id);
+  if (hit) return hit;
+  try {
+    if (!ORG_NS) return null;
+    const d: any = await (await ORG_NS.get(ORG_NS.idFromName(id)).fetch("https://do/alias-key", { method: "POST" })).json();
+    const k = d && d.ok && typeof d.key === "string" && /^[0-9a-f]{64}$/.test(d.key) ? d.key : null;
+    if (k) { if (KEY_CACHE.size > 500) KEY_CACHE.clear(); KEY_CACHE.set(id, k); }
+    return k;
+  } catch { return null; }
+}
+const hexBytes = (h: string) => new Uint8Array(h.match(/../g)!.map((x) => parseInt(x, 16)));
+export async function hmacAlias(keyHex: string, code: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", hexBytes(keyHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`pace-alias:${String(code || "").toUpperCase()}`)));
+  return "S" + [...sig.slice(0, 5)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+/** INTEL-NAV alias (public-input hash). Inbound compatibility only; never emitted. */
+export async function legacyPaceAlias(orgId: string, code: string): Promise<string> {
   return "S" + (await sha256Hex(`pace-alias:${orgId}:${String(code || "").toUpperCase()}`)).slice(0, 10).toUpperCase();
+}
+const randomKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export async function paceAlias(orgId: string, code: string): Promise<string> {
+  return hmacAlias((await clubKey(orgId)) || randomKey(), code);
 }
 /** code -> alias for every shared link of the club. */
 export async function aliasMap(orgId: string, links: { code?: string }[] | null | undefined, ownEvents?: { code?: string }[] | null): Promise<Map<string, string>> {
@@ -23,7 +64,10 @@ export async function aliasMap(orgId: string, links: { code?: string }[] | null 
   // to hold (its console needs it), so it is never aliased, even if a commissioner also shared it.
   const own = new Set((ownEvents || []).map((e) => String(e?.code || "").toUpperCase()).filter(Boolean));
   const m = new Map<string, string>();
-  for (const l of links || []) { const c = String(l?.code || "").toUpperCase(); if (c && !own.has(c) && !m.has(c)) m.set(c, await paceAlias(orgId, c)); }
+  const codes = (links || []).map((l) => String(l?.code || "").toUpperCase()).filter((c) => c && !own.has(c));
+  if (!codes.length) return m;
+  const key = (await clubKey(orgId)) || randomKey(); // [INTEL8] one key for the whole response
+  for (const c of codes) if (!m.has(c)) m.set(c, await hmacAlias(key, c));
   return m;
 }
 /** Inbound: an alias (or, for callers that already hold it, the real code) -> the real shared code. */
@@ -31,6 +75,7 @@ export async function unalias(orgId: string, links: { code?: string }[] | null |
   const v = String(x || "").toUpperCase();
   if (!/^S[0-9A-F]{10}$/.test(v)) return v;
   for (const [c, a] of await aliasMap(orgId, links)) if (a === v) return c;
+  for (const l of links || []) { const c = String(l?.code || "").toUpperCase(); if (c && (await legacyPaceAlias(orgId, c)) === v) return c; } // [INTEL8] transition
   return v;
 }
 /** Inbound key "<alias>:<group>" -> "<code>:<group>". */

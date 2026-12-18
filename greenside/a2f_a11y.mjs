@@ -151,8 +151,8 @@ const hist = [
 ];
 const histInit = { "gs:rounds": JSON.stringify(hist) };
 const openRound = (tab) => async (page) => {
-  await page.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {}); await page.waitForTimeout(700);
-  if (tab === "card") { await page.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await page.waitForTimeout(500); }
+  await page.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {}); await page.waitForTimeout(700);
+  if (tab === "card") { await page.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await page.waitForTimeout(500); }
 };
 const KEY = [
   ["home", "#/", { init: histInit }],
@@ -212,7 +212,7 @@ async function focusCheck(name, hash, { init = {}, wait = 1300, open, close = as
 }
 await focusCheck("home nav drawer", "#/", { init: histInit, open: async (p) => { const t = p.locator(".gs-topbar-btn[aria-label='Menu']"); await t.focus(); await p.keyboard.press("Enter"); return t; } });
 await focusCheck("score editor (full card)", `#/r/${RCODE}`, { init: roundInit, wait: 1500, open: async (p) => { await openRound("card")(p); const t = p.locator(".scard-tap").first(); await t.focus(); await p.keyboard.press("Enter"); return t; } });
-await focusCheck("Cup invite sheet", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, open: async (p) => { const t = p.locator("button[aria-label='Invite golfers']").first(); await t.focus(); await p.keyboard.press("Enter"); return t; } });
+await focusCheck("Cup invite sheet", `#/cup/${cup.code}`, { init: cupInit, wait: 1800, open: async (p) => { const t = p.locator(".dash-head button[aria-label='Share']").first(); /* [CLEAN8] one Share entry */ await t.focus(); await p.keyboard.press("Enter"); return t; } });
 await focusCheck("Stats index editor", "#/stats", { init: histInit, open: async (p) => { const t = p.locator(".st-seed-btn"); await t.focus(); await p.keyboard.press("Enter"); return t; }, expect: null });
 await focusCheck("History round review", "#/history", { init: histInit, open: async (p) => { const t = p.locator(".hist-open").first(); await t.focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(300); return t; },
   close: async (p) => { await p.locator(".backbtn").first().click(); } });

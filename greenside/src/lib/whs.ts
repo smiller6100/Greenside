@@ -22,10 +22,41 @@
 // The previous calculation (rounded Course Handicap first, every adjusted handicap rounded before differencing) is
 // HCP_LEGACY. A tournament records the version it locked its handicaps under (frozen.calc); a locked or finalized
 // event keeps its stored values and its version — nothing is recalculated under the new rules behind its back.
-export const HCP_CALC = "whs-2024.1";
+//
+// WHS8 — version history (each event keeps the version it locked under; nothing is recalculated behind its back):
+//   legacy       events locked before TOUR7: rounded Course Handicap first, every adjusted handicap rounded.
+//   whs-2024.1   TOUR7: the unrounded sequence above for individual and match play. Team stroke formats
+//                (src/lib/tourTeams.ts teamStrokes) still rounded with Math.round, and a scramble's weighted team
+//                handicap was rounded to one decimal and then again (CH 5 and 11.4 at 35/15: 3.46 -> 3.5 -> 4);
+//                a foursomes side whose partners recorded different scores took the lower one.
+//   whs-2024.2   WHS8 (new events): team strokes rounded ONCE from the unrounded values with roundWHS (3.46 -> 3;
+//                plus handicaps .5 away from zero); a foursomes hole whose partners' cards disagree has NO team score
+//                until the pair corrects a card or the committee resolves it (src/lib/teamBall.ts).
+// The match/Playing Handicap arithmetic is identical in whs-2024.1 and whs-2024.2 (isUnrounded).
+export const HCP_CALC = "whs-2024.2";
+export const HCP_CALC_1 = "whs-2024.1";
 export const HCP_LEGACY = "legacy";
-export type HcpCalc = typeof HCP_CALC | typeof HCP_LEGACY;
-export const calcOf = (v: any): HcpCalc => (v === HCP_CALC ? HCP_CALC : HCP_LEGACY);
+export type HcpCalc = typeof HCP_CALC | typeof HCP_CALC_1 | typeof HCP_LEGACY;
+export const calcOf = (v: any): HcpCalc => (v === HCP_CALC ? HCP_CALC : v === HCP_CALC_1 ? HCP_CALC_1 : HCP_LEGACY);
+// The unrounded allowance sequence (TOUR7 and later). Anything else (absent, unknown) is legacy.
+export const isUnrounded = (v: any): boolean => v === HCP_CALC || v === HCP_CALC_1;
+// WHS8 — team strokes rounded once, foursomes conflicts held (whs-2024.2 and later).
+export const isTeamExact = (v: any): boolean => v === HCP_CALC;
+// WHS8 — how the version is STORED on a locked event (frozen): calc stays "whs-2024.1" (the value every build since
+// TOUR7 reads as the unrounded sequence) and `calcRev: 2` marks the whs-2024.2 refinements. A rollback to a build
+// before WHS8 therefore still computes these events' Playing Handicaps and matches correctly (it only loses the
+// team-rounding and foursomes-conflict refinements); storing "whs-2024.2" in calc would make that build fall back to
+// the legacy arithmetic for them.
+export const CALC_STAMP = { calc: HCP_CALC_1, calcRev: 2 } as const;
+export function eventCalc(fr: { calc?: any; calcRev?: any } | null | undefined): HcpCalc {
+  if (!fr) return HCP_CALC;                          // not locked yet: the current version
+  if (fr.calc === HCP_CALC || (fr.calc === HCP_CALC_1 && Number(fr.calcRev) >= 2)) return HCP_CALC;
+  return calcOf(fr.calc);
+}
+// WHS8 — what the event view sends as `calc` for match play: SPAs released before WHS8 compare it with
+// "whs-2024.1" to choose the unrounded sequence, so they keep reading every unrounded event correctly. The exact
+// version travels as `calcV`.
+export const wireCalc = (v: any): string => (isUnrounded(v) ? HCP_CALC_1 : HCP_LEGACY);
 
 export type AllowanceFormat = "individual-stroke" | "singles-match" | "fourball-stroke" | "fourball-match" | "foursomes" | "scramble-2" | "scramble-4" | "all-four" | "aggregate-2";
 export interface AllowanceRow { format: AllowanceFormat; label: string; pct: number[]; whs: boolean; note: string }
@@ -71,3 +102,10 @@ export function teamHandicapU(chus: number[], pcts: number[]): number {
   const s = [...chus].sort((a, b) => a - b);
   return s.reduce((t, ch, i) => t + ch * (pcts[i] ?? 0) / 100, 0);
 }
+
+// WHS8 — GS2 allowance defaults by competition. Everyday rounds and casual competitions (outings, small games) play
+// at 100% of Course Handicap, unchanged. A NEW organized individual net stroke-play tournament starts at 95% (Appendix
+// C); the committee may change it until play starts, and it is locked from then on (worker/tournament.ts INTEGRITY).
+// Events created earlier keep the allowance stored with them.
+export const ORGANIZED_STROKE_DEFAULT = 95;
+export const CASUAL_DEFAULT = 100;

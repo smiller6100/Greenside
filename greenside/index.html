@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#062e24" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- PERF8 (#32) — installable PWA: branded manifest + icons; iOS home-screen app (standalone, dark status bar). -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" /><!-- not translucent: screens keep their own top spacing; no content under the notch -->
+    <meta name="apple-mobile-web-app-title" content="GS2" />
+    <meta name="application-name" content="GS2" />
     <title>GS2 · Green Side Strokes</title>
     <style>
       #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #062e24; }
@@ -15,6 +23,10 @@
       html[data-boot="battery"] #boot { background: #0a0e0c; }
       @keyframes bootpulse { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.07); opacity: 1; } }
     </style>
+    <!-- PERF8 (#32) — register the offline shell worker as early as possible (a tiny script; its install precaches only a
+         few shell files), so its script fetch never races a connection drop right after launch. src/lib/swUpdate.ts
+         picks the registration up and runs the safe update experience. Offline: skipped (the installed worker serves). -->
+    <script>try { if ("serviceWorker" in navigator && navigator.onLine) window.__gsSwReg = navigator.serviceWorker.register("/sw.js"); } catch (e) { /* non-fatal */ }</script>
     <script>try { var a = localStorage.getItem("gs:appearance"); if (a === "daylight" || a === "battery") document.documentElement.setAttribute("data-boot", a); } catch (e) { /* storage blocked */ }</script>
   </head>
   <body>

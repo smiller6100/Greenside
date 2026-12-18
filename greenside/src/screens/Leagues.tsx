@@ -95,6 +95,8 @@ function CommishAcceptView({ code, invite, onDone, onCancel }: { code: string; i
   );
 }
 
+// FACSEC8 — server answers that mean "your Course Management access to this club league must be re-established".
+const FACSEC8_ERRS = new Set(["staff-reauth", "revoked", "auth-unavailable"]);
 export default function Leagues() {
   const [leagues, setLeagues] = useState<MyLeague[]>(getLeagues());
   const [sel, setSel] = useState<MyLeague | null>(() => { const m = location.hash.match(/^#\/leagues\/([A-Z0-9]+)/); return m ? getLeagues().find((l) => l.code === m[1]) || null : null; });
@@ -201,7 +203,7 @@ type Tab = "standings" | "schedule" | "roster";
 
 function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; onLeave: () => void }) {
   const [data, setData] = useState<any>(null);
-  const [loadErr, setLoadErr] = useState<"" | "offline" | "denied">("");
+  const [loadErr, setLoadErr] = useState<string>(""); // FACSEC8: + "staff:<reason>"
   const [tab, setTab] = useState<Tab>("standings");
   const [seasonId, setSeasonId] = useState<string>("");
   const [eventId, setEventId] = useState<string | null>(null);
@@ -209,10 +211,12 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
   const [copied, setCopied] = useState(false);
   const wide = useMediaQuery("(min-width: 900px)");
   const [me, setMe] = useState(l);
+  const [staffMsg, setStaffMsg] = useState(""); // FACSEC8
 
   const load = async (cred = me) => {
     const d = await leagueState(cred);
     if (d === null) { setLoadErr("offline"); return; }
+    if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
@@ -236,6 +240,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const r = await leagueAdmin(me, op, body);
     if (r && r.ok) { setData(r); return ""; }
     if (r?.code === "stale") load(); // G: someone else changed this week — show the current state
+    if (r && FACSEC8_ERRS.has(r.error)) { if (r.error !== "auth-unavailable") load(); return r.message || "Reopen this league from Course Management."; } // FACSEC8
     return r?.error === "forbidden" ? "Only the league admin can change this." : (r?.error || "Something went wrong");
   };
   const actFull = async (op: string, body: Record<string, any>): Promise<any> => { const r = await leagueAdmin(me, op, body); if (r?.ok) setData(r); return r; };
@@ -266,6 +271,15 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         <div className="panel">
           {loadErr === "" && <p className="lgx-empty">Loading league…</p>}
           {loadErr === "offline" && <div className="lgx-card"><p className="lgx-empty">Couldn't reach the league. Check your connection.</p><button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button></div>}
+          {loadErr.startsWith("staff:") && ( /* FACSEC8 — a club league's staff access needs re-checking: say so, offer the way back */
+            <div className="lgx-card" role="alert">
+              <p className="lgx-empty">{staffMsg || "Reopen this league from Course Management."}</p>
+              {loadErr === "staff:auth-unavailable"
+                ? <button className="lgx-btn" onClick={() => load()}><RefreshCw size={15} /> Try again</button>
+                : <button className="lgx-btn primary-ish" onClick={() => { location.hash = "#/org"; }}>Open Course Management</button>}
+              <button className="lgx-link" onClick={onLeave}>Remove this league from my list</button>
+            </div>
+          )}
           {loadErr === "denied" && (
             <div className="lgx-card">
               <p className="lgx-empty">This device isn't linked to your membership in <b>{l.name}</b> yet.</p>
@@ -337,8 +351,11 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
         run={async (action, body) => { const r = await leagueCommish(l.code, action, body, leagueHeaders(me)); if (r.ok) await load(); return r; }} linkFor={(t) => leagueCommishUrl(l.code, t)} />
     </div>
   );
+  // [CLEAN8] "Remove from my leagues" moved here, into the league's membership settings, from under every tab.
+  const leaveNote = admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the league's admin key — removing it here loses admin access on this device.") : "Your results stay in the league. You can rejoin with the league code.";
+  const membershipCol = <LeagueMembership name={data.league.name} note={leaveNote} warn={admin && data.commishMode !== "accounts" && data.commishMode !== "club"} onLeave={onLeave} />;
   const rosterCol = <><RosterPanel members={members} formers={formers} season={season} comp={comp} admin={admin} meId={data.me} cmIds={cmIds} onEdit={(id) => setSheet({ kind: "member", id })} onAdd={() => setSheet({ kind: "add" })}
-    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}</>;
+    onRestore={async (id) => { const e = await act("member.restore", { memberId: id }); if (e) alert(e); }} />{commishCol}{membershipCol}</>;
 
   return (
     <div className="gs"><div className="frame home lgx">{head}
@@ -370,7 +387,6 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <div className="lgx-cols">{standingsCol}{scheduleCol}</div>
             ) : tab === "schedule" ? scheduleCol : standingsCol}
             {admin && seasons.length > 0 && tab !== "roster" && <button className="lgx-link" onClick={() => setSheet({ kind: "season" })}><Plus size={14} /> New season</button>}
-            <button className="lgx-link muted" onClick={() => { if (confirm(`Remove ${data.league.name} from this device? ${admin ? (data.commishMode === "accounts" ? "You stay a commissioner on your GS2 account." : data.commishMode === "club" ? "You can reopen it from Course management." : "This device holds the admin key — you will lose admin access.") : ""}`)) onLeave(); }}>Remove from my leagues</button>
           </>
         )}
       </div>
@@ -471,7 +487,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, cmIds, onEdi
   return (
     <section className="lgx-col" aria-labelledby="lgx-ro-h">
       <h3 className="lgx-h" id="lgx-ro-h"><Users size={16} /> Roster <span className="lgx-count">{members.length}</span></h3>
-      <div className="lgx-tr lgx-th ro" aria-hidden="true"><span>Member</span><span>Index</span>{showFlight ? <span>Flight</span> : <span />}</div>
+      {members.length > 0 && <div className="lgx-tr lgx-th ro" aria-hidden="true"><span>Member</span><span>Index</span>{showFlight ? <span>Flight</span> : <span />}</div>}
       {sorted.map((m) => {
         const Row: any = admin ? "button" : "div";
         return (
@@ -491,7 +507,7 @@ function RosterPanel({ members, formers, season, comp, admin, meId, cmIds, onEdi
           ))}
         </details>
       )}
-      <p className="lgx-note">Index "GS2 est." is the golfer's own GS2 estimate when they joined (marked Est. on results); "League" is set by the admin. {showFlight ? (flightBasisOf(season!) === "weekly" ? "Flights follow each member's index week to week." : "Flights are set for the season.") : ""}{season && hcpBasisOf(season) === "season" ? " Each golfer plays the season off the index they had at their first week." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>
+      {members.length > 0 && <p className="lgx-note">Index "GS2 est." is the golfer's own GS2 estimate when they joined (marked Est. on results); "League" is set by the admin. {showFlight ? (flightBasisOf(season!) === "weekly" ? "Flights follow each member's index week to week." : "Flights are set for the season.") : ""}{season && hcpBasisOf(season) === "season" ? " Each golfer plays the season off the index they had at their first week." : ""} Past weeks keep the index and flight locked when their results were recorded.</p>}{/* [CLEAN8] the index legend explains rows; no rows, no legend */}
     </section>
   );
 }
@@ -982,4 +998,26 @@ function AddMembers({ members, onClose, act }: { members: any[]; onClose: () => 
     onClose();
   };
   return <AddGolfers open onClose={onClose} onConfirm={onConfirm} friends={friends} recent={recent} existingKeys={existing} maxAdd={60} signedIn={!!getAccount()} />;
+}
+
+// [CLEAN8] The league's membership settings: removing the league from this device's list, with an inline confirmation
+// that says what happens (results stay; admin-key holders are warned). Replaces the link that sat under every tab.
+function LeagueMembership({ name, note, warn, onLeave }: { name: string; note: string; warn: boolean; onLeave: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="lgx-card lgx-membership" data-testid="league-membership">
+      <h3 className="lgx-h">Your membership</h3>
+      {!confirming ? (
+        <button className="lgx-link muted lgx-leave" onClick={() => setConfirming(true)}>Remove from my leagues</button>
+      ) : (
+        <div className="lgx-leave-confirm" role="group" aria-label={`Remove ${name} from my leagues`}>
+          <p className={warn ? "lgx-leave-warn" : ""}>Remove <b>{name}</b> from this device's league list? {note}</p>
+          <div className="lgx-leave-acts">
+            <button className="lgx-btn lgx-leave-go" onClick={onLeave}>Remove</button>
+            <button className="lgx-btn lgx-leave-keep" onClick={() => setConfirming(false)} autoFocus>Keep</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

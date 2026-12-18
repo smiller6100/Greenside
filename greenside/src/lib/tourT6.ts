@@ -10,7 +10,8 @@
 import { computeMatch, type HcpMethod } from "./cup";
 import { matchStatus, type MatchStatus } from "./matchStatus";
 import { rng } from "./tourFormats";
-import { HCP_CALC, roundWHS } from "./whs"; // TOUR7
+import { isUnrounded, isTeamExact, roundWHS } from "./whs"; // TOUR7 (WHS8: version family)
+import { teamBallCard, pairKey, type TeamBallRes } from "./teamBall"; // WHS8 — foursomes team ball
 
 type CourseLike = { pars: (number | null)[] | null; si: (number | null)[] | null; holeNums: number[] };
 
@@ -37,10 +38,13 @@ export function pairMatchFromCards(o: { course: CourseLike; a: string[]; b: stri
 //   fourball   adjusted = CHu x allowance (unrounded); strokes = round(adjusted - lowest adjusted), once
 //   foursomes  side = allowance x (CHu_a + CHu_b) (unrounded); the higher side receives round(difference), once
 export type MatchKind = "singles" | "fourball" | "foursomes";
-export function matchFromSides(o: { course: CourseLike; a: string[]; b: string[]; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance?: number; method?: HcpMethod; kind?: MatchKind; calc?: string }): MatchStatus {
+// WHS8 — foursomes team ball: src/lib/teamBall.ts. `fsRes` = committee resolutions for this round, by pairKey then
+// hole. Under whs-2024.2 a hole whose partners' cards disagree has no team score until resolved; earlier versions
+// keep the lower score (their stored arithmetic) — the conflict is reported either way (foursomesConflicts).
+export function matchFromSides(o: { course: CourseLike; a: string[]; b: string[]; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance?: number; method?: HcpMethod; kind?: MatchKind; calc?: string; fsRes?: Record<string, Record<string, TeamBallRes>> | null }): MatchStatus {
   const kind: MatchKind = o.kind || (o.a.length > 1 || o.b.length > 1 ? "fourball" : "singles");
   const method = o.method || "low";
-  if (o.calc !== HCP_CALC && kind !== "foursomes") return pairMatchFromCards(o);
+  if (!isUnrounded(o.calc) && kind !== "foursomes") return pairMatchFromCards(o);
   const nums = o.course.holeNums;
   const pars = nums.map((_, i) => Number(o.course.pars?.[i]) || 4);
   const sis = nums.map((_, i) => Number(o.course.si?.[i]) || i + 1);
@@ -48,8 +52,8 @@ export function matchFromSides(o: { course: CourseLike; a: string[]; b: string[]
   const ch = (pid: string) => Number(o.courseHcp[pid] ?? 0) || 0;
   if (kind === "foursomes") {
     const pct = (o.allowance ?? 50) / 100;
-    const teamCard = (ps: string[]) => { const cards = ps.map(cardOf); return nums.map((_, h) => { const v = cards.map((c) => c[h]).filter((x) => x != null) as number[]; return v.length ? Math.min(...v) : null; }); };
-    const side = (ps: string[]) => (o.calc === HCP_CALC ? pct * ps.reduce((t, p) => t + ch(p), 0) : Math.round(pct * ps.reduce((t, p) => t + ch(p), 0)));
+    const teamCard = (ps: string[]) => teamBallCard(ps, nums, o.scores, o.fsRes?.[pairKey(ps)], isTeamExact(o.calc)).card; // WHS8
+    const side = (ps: string[]) => (isUnrounded(o.calc) ? pct * ps.reduce((t, p) => t + ch(p), 0) : Math.round(pct * ps.reduce((t, p) => t + ch(p), 0)));
     const hA = side(o.a), hB = side(o.b);
     const full = method === "full";
     return matchStatus(computeMatch({ format: "singles", method, sideA: [{ id: "A", hcp: full ? roundWHS(hA) : hA }], sideB: [{ id: "B", hcp: full ? roundWHS(hB) : hB }], gross: { A: teamCard(o.a), B: teamCard(o.b) }, course: { pars, sis } }));
@@ -62,6 +66,12 @@ export function matchFromSides(o: { course: CourseLike; a: string[]; b: string[]
   return matchStatus(computeMatch({ format: kind === "singles" ? "singles" : "fourball", method, sideA: side(o.a), sideB: side(o.b), gross, course: { pars, sis } }));
 }
 export const isPairsKind = (k: any) => k === "fourball" || k === "foursomes";
+// WHS8 — unresolved foursomes conflicts of one match (both sides), for the committee and the pair.
+export function foursomesConflicts(o: { holeNums: number[]; a: string[]; b: string[]; scores: Record<string, Record<string, number>>; fsRes?: Record<string, Record<string, TeamBallRes>> | null; calc?: string }): { side: "A" | "B"; pids: string[]; hole: number; cards: Record<string, number | null> }[] {
+  const out: { side: "A" | "B"; pids: string[]; hole: number; cards: Record<string, number | null> }[] = [];
+  for (const [side, ps] of [["A", o.a], ["B", o.b]] as const) for (const c of teamBallCard(ps, o.holeNums, o.scores, o.fsRes?.[pairKey(ps)], isTeamExact(o.calc)).conflicts) out.push({ side, pids: ps, hole: c.hole, cards: c.cards });
+  return out;
+}
 
 // ---------------------------------------------------------------- forming pairs
 export type PairMode = "entry" | "balanced" | "random" | "manual";
@@ -114,8 +124,8 @@ export function matchHeadline(st: MatchStatus, mySide: "A" | "B", decided?: { wo
   return { value: `${st.margin} ${up ? "UP" : "DOWN"}`, detail: st.dormie ? `Dormie · thru ${st.thru}` : `thru ${st.thru}`, tone: up ? "up" : "down" };
 }
 // The live status from the round's own cards (singles or four-ball). `sides` are the golfers of each side.
-export function liveMatch(o: { course: CourseLike; sides: { A: string[]; B: string[] }; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance: number; method: HcpMethod; kind?: MatchKind; calc?: string }): MatchStatus {
-  return matchFromSides({ course: o.course, a: o.sides.A, b: o.sides.B, scores: o.scores, courseHcp: o.courseHcp, allowance: o.allowance, method: o.method, kind: o.kind, calc: o.calc }); // TOUR7
+export function liveMatch(o: { course: CourseLike; sides: { A: string[]; B: string[] }; scores: Record<string, Record<string, number>>; courseHcp: Record<string, number>; allowance: number; method: HcpMethod; kind?: MatchKind; calc?: string; fsRes?: Record<string, Record<string, TeamBallRes>> | null }): MatchStatus {
+  return matchFromSides({ course: o.course, a: o.sides.A, b: o.sides.B, scores: o.scores, courseHcp: o.courseHcp, allowance: o.allowance, method: o.method, kind: o.kind, calc: o.calc, fsRes: o.fsRes }); // TOUR7 (WHS8: fsRes)
 }
 
 // ---------------------------------------------------------------- multi-round team events

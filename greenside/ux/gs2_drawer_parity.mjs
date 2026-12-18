@@ -135,7 +135,11 @@ for (const mode of ["signature", "daylight", "battery"]) {
   ok(desk.hambHidden, `[desktop] hamburger hidden on desktop`);
   ok(desk.navBtns >= 3, `[desktop] course-mgmt nav destinations present (${desk.navBtns})`);
   await d.goto(`${base}/#/`, { waitUntil: "load" }); await d.waitForTimeout(700);
-  ok(await d.locator(".gs-topbar-btn").first().isVisible().catch(() => false), `[desktop] golf top-bar menu button present`);
+  // [DESK8] #24 — at >= 1024 px the golfer menu is a persistent rail (the same GolferNavItems), so the top-bar hamburger
+  // would duplicate it: the old assertion ("golf top-bar menu button present" at 1280) validated the phone column
+  // the reviewer rejected. The intent — desktop golf navigation remains functional — is asserted on the rail.
+  const rail = await d.evaluate(() => ({ rail: !!document.querySelector(".dk-rail"), items: document.querySelectorAll(".dk-rail .drawer-nav button").length, hamb: [...document.querySelectorAll(".gs-topbar-btn")].some((b) => b.offsetParent && getComputedStyle(b).visibility !== "hidden") }));
+  ok(rail.rail && rail.items >= 8 && !rail.hamb, `[desktop] golf navigation is a persistent rail with every destination, no duplicate hamburger (${JSON.stringify(rail)})`);
   await ctx.close();
 }
 

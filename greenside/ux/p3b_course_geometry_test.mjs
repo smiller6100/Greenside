@@ -102,7 +102,7 @@ async function holeView(w, h, shot) {
   const c = made.code;
   const { ctx, pg, errs } = await ctxPage(w, h, { [`gs:me:${c}`]: "p1", [`gs:claimed:${c}`]: "1", [`gs:creator:${c}`]: "1", [`gs:admin:${c}`]: made.adminToken });
   await pg.goto(`${base}/#/r/${c}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(900);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
   await pg.waitForSelector(".glmap-top", { timeout: 15000 }).catch(() => {});
   const holeNo = async () => Number(((await pg.locator(".glmap-top .gm-navmid").innerText().catch(() => "")).match(/hole\s*(\d+)/i) || [])[1] || 0);
   for (let i = 0; i < 20 && (await holeNo()) !== 8; i++) { await pg.click(`.gm-navbtn[aria-label='${(await holeNo()) > 8 ? "previous" : "next"} hole']`).catch(() => {}); await pg.waitForTimeout(150); }
@@ -129,7 +129,8 @@ async function holeView(w, h, shot) {
 async function adminQA(w, h) {
   const { ctx, pg, errs } = await ctxPage(w, h);
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(900);
-  await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300);
+  // DESK8: at >=1024 px the golfer drawer is the persistent desktop rail (no hamburger); open the menu only when it is shown.
+  if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click(); // P7: INTEL-NAV label await pg.waitForTimeout(300);
   await pg.locator(".admin-pw").first().fill("K"); await pg.getByRole("button", { name: "Log in" }).click(); await pg.waitForTimeout(900);
   await pg.locator(".adminrow", { hasText: "Fixture Legends" }).first().getByRole("button", { name: "QA" }).click();

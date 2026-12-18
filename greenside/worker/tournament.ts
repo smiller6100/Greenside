@@ -30,7 +30,7 @@ import { RegStore, sha256Hex } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { ownerOf, golferOrganizer, organizerKey } from "./facilityAuth.ts"; // COURSE-COMP
 import { privOfTour } from "./tourLive.ts"; // TOUR7
-import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // TOUR7 — versioned handicap calculation
+import { HCP_CALC, calcOf, CALC_STAMP } from "../src/lib/whs.ts"; // TOUR7 — versioned handicap calculation
 import {
   type TourStatus, type TourConfig, type TourAction, type EntryStatus, type Board, type TourCourse, type RoundStatus,
   type AggBoard, type AggRoundInput, type Playoff, type HcpSource,
@@ -44,6 +44,7 @@ import { eligibilityProblem } from "../src/lib/tourFormats.ts";
 import { matchRoundGroups } from "./tourMatch.ts"; // WS-T5
 import { teamRoundSnap, teamOfficial } from "./tourT6.ts"; // T6 — multi-round team events
 import { handleTourX } from "./tourShare.ts";     // WS-T5
+import { publicEvent } from "./publicSchemas.ts"; // PRIV8
 
 export interface Penalty { id: string; strokes: number; hole: number | null; reason: string; at: number; by: string; round?: number }
 export interface TourEntry {
@@ -65,6 +66,7 @@ export interface Frozen {
   tieBreak: TourConfig["tieBreak"]; flights: TourConfig["flights"];
   method: "whs" | "index";
   calc?: string;   // TOUR7 — the handicap calculation version these values were locked under (absent: legacy)
+  calcRev?: number; // WHS8 — 2 with calc "whs-2024.1" = whs-2024.2 (src/lib/whs.ts eventCalc)
   players: Record<string, { hcpIndex: number | null; courseHcp: number; playingHcp: number; flight: string | null; chu?: number }>;
   rounds?: number; cut?: TourConfig["cut"]; laterCourses?: (TourCourse | null)[];
 }
@@ -429,7 +431,7 @@ export class TourEngine {
     const method = courseHandicapWHS(0, c.course).method === "index" ? "index" : "whs";
     t.frozen = {
       at: Date.now(), by: actor, course: c.course ? JSON.parse(JSON.stringify(c.course)) : null, format: c.format, allowance: c.allowance, maxHcp: c.maxHcp,
-      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method, players, calc: HCP_CALC, // TOUR7
+      tieBreak: c.tieBreak, flights: c.flights.map((f) => ({ ...f })), method, players, ...CALC_STAMP, // TOUR7 (WHS8: whs-2024.1 + calcRev 2 = whs-2024.2, rollback-readable)
       rounds: c.rounds, cut: c.cut ? { ...c.cut } : null, laterCourses: c.laterRounds.map((r) => (r.course ? JSON.parse(JSON.stringify(r.course)) : null)),
     };
   }
@@ -773,7 +775,7 @@ export class TourEngine {
       view.playoffCandidates = (src as any[]).map((b) => ({ competition: b.competition, flight: b.flight, pids: playoffCandidates(b.rows) })).filter((x) => x.pids.length > 1);
     }
     viewT3(t, view, { state, scores, groupOf, staff: !!o.staff, boards: isMulti ? ((t.official?.agg || agg || []) as any[]) : (t.official?.boards || live) });
-    return view;
+    return o.staff ? view : publicEvent(view); // PRIV8 — non-staff views are rebuilt from the EVENT_PUBLIC allowlist
   }
 }
 

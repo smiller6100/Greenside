@@ -38,6 +38,10 @@ export interface HoleExperienceProps {
   allTees?: { name: string; yards: number | null }[] | null; // WS-G: every card tee's yardage for THIS hole, when known
   others?: { lat: number; lng: number; name: string; color: string }[];  // diagram: partners sharing position
   weather?: any;
+  // PERF8 — kept mounted but off screen (the Round's Scorecard sub-view is showing). The map, its camera and the
+  // selected golfer survive the Hole <-> Scorecard switch instead of being torn down and rebuilt; while parked the
+  // root drops the .hx class so the full-height playing-view layout (:has(.hx .glmap)) doesn't apply.
+  parked?: boolean;
 }
 
 export default function HoleExperience(p: HoleExperienceProps) {
@@ -49,7 +53,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   // menu item is gone); the fixed-height playing view snaps back after the keyboard / rotation / toolbar changes.
   const gearBtn = () => document.querySelector(".hx .glmap-gearbtn");
   useFocusReturn(infoOpen, gearBtn);
-  useFillViewportGuard(satView);
+  useFillViewportGuard(satView && !p.parked);
   const gps = g.gps;
   // ONE authoritative source of the viewer's bag + club-tip preference; ONE eligibility rule for every format.
   const { bag: myBag, clubRecOn, toggleClubRec } = useHoleExperience();
@@ -62,7 +66,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const lat = geo.lat, lng = geo.lng;
   const navProp = { num: hole.num, par: hole.par, yards: hole.yards, si: hole.si, onPrev: nav.prev, onNext: nav.next, canPrev: nav.canPrev, canNext: nav.canNext };
   const wrap = (body: React.ReactNode, extra?: React.ReactNode) => (
-    <div className="hx" data-format={a.kind}>
+    <div className={p.parked ? "hx-parked" : "hx"} data-format={a.kind} hidden={p.parked || undefined}>
       {a.statusSlot}
       {body}
       {extra}
@@ -86,10 +90,10 @@ export default function HoleExperience(p: HoleExperienceProps) {
   const capture = !playable && captureOk && !geo.skipped.has(hole.num);
   if (!playable && !capture) {
     if (geo.skipped.has(hole.num) && captureOk) return wrap(
-      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Full Card."}</div>, scoringBelow);
+      <div className="holemap-empty">This hole isn't mapped yet.<button className="hm-maplink" onClick={() => geo.unskip(hole.num)}><MapPin size={13} /> Map this hole</button>{a.noMapScoring ? "Scoring still works below." : "You can still enter scores on the Scorecard."}</div>, scoringBelow);
     return wrap(
       <div className="holemap-empty">
-        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Full Card.</>}
+        {a.noMapScoring ? "No satellite view for this hole yet — scoring still works below." : <>{p.courseName ? `Couldn't find ${p.courseName} on the map automatically.` : "No course location to map from."} You can still enter scores on the Scorecard.</>}
         {coordsOk || p.courseName ? <button className="hm-maplink" onClick={geo.reload}><RefreshCw size={13} /> Try again</button> : null}
       </div>, scoringBelow);
   }

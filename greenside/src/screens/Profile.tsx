@@ -3,6 +3,7 @@ import { ChevronLeft, User, Link2, LogOut, Lock, Check, ShieldCheck, ChevronRigh
 import { getAccount, clearAccount, claimAccount, mintLinkCode, setAccountName, syncDown, signup, login, setCredentials, usernameAvailable, migrationCandidates, associateGuestRounds } from "../lib/account";
 import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
+import { APP_VERSION, buildId } from "../lib/appVersion"; // [CLEAN8]
 import { getDistUnit, setDistUnit, getAppearance, setAppearance, type Appearance } from "../lib/prefs";
 import { fmtPlayedDate } from "../lib/history";
 
@@ -224,7 +225,7 @@ export default function Profile() {
               <button className="pf-link" onClick={() => setSection("prefs")}><SlidersHorizontal size={18} /><span>Golf preferences</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("appearance")}><Palette size={18} /><span>Appearance</span><ChevronRight size={16} /></button>
               <button className="pf-link" onClick={() => setSection("security")}><ShieldIcon size={18} /><span>Security &amp; devices</span><ChevronRight size={16} /></button>
-              <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{migCount > 0 && <em className="pf-link-badge">{migCount}</em>}<ChevronRight size={16} /></button>
+              <button className="pf-link" onClick={() => setSection("data")}><Database size={18} /><span>Privacy &amp; data</span>{/* [CLEAN8] no second count: the alert above already says how many device rounds to add */}<ChevronRight size={16} /></button>
             </div>
             <button className="linkbtn pa-tap" style={{ marginTop: 14 }} onClick={signOut}><LogOut size={14} /> Sign out of this device</button>
           </>
@@ -322,7 +323,8 @@ export default function Profile() {
 
       {/* Account is for managing the account — navigation to My Bag / History / Stats lives in the main menu,
           not here (those links were redundant). */}
-      <div className="pf-build">Build {typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "dev"}</div>
+      {/* [CLEAN8] version info only here (Settings › About), on the landing — not on every subpage, not in the drawer */}
+      {(!acc || section === "") && <div className="pf-build pf-about" aria-label="About GS2">GS2 · Green Side Strokes {APP_VERSION} · build {buildId()}</div>}
     </div></div>
   );
 }

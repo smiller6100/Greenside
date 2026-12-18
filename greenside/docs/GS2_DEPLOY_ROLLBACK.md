@@ -3,8 +3,9 @@
 ## Current state (reconciled 2026-12-16 against GitHub Actions + git; re-checked by WS-LG against git ancestry)
 | | SHA | Notes |
 |---|---|---|
-| **Production (`stage-a-live-course`)** | `0866fa9` | merge promoting dev `ec5c581` (review package 5; owner: "deploy it so I can test on my phone"); run 49916491288 **success** |
-| Previous production / rollback target | `0c42f26` | merge promoting dev `8a51f87`; run 49841288988 success |
+| **Production (`stage-a-live-course`)** | `921e9b8` | merge promoting dev `d9a13b8` (review packages 6-7; owner: "Deploy and I'll send to chat for review"); run 50160853690 **success** (full-suite gate, build, deploy) |
+| Previous production / rollback target | `0866fa9` | merge promoting dev `ec5c581`; run 49916491288 success |
+| Earlier | `0c42f26` | merge promoting dev `8a51f87`; run 49841288988 success |
 | Earlier | `6031c64` | merge promoting dev `8edf83d`; run 49828648937 success |
 | Earlier | `02dd0e4` | merge promoting dev `82ddc77`; run 49799894376 success |
 | Earlier | `66f18bb166a32768e93b406bd0c1a9127ff026ae` | merge promoting dev `ddb5e3a`; run 49760227036 success |
@@ -25,6 +26,7 @@ ARE in production as of `66f18bb` (owner: "Fix and deploy").
 ## Deployment history
 | Date (UTC) | Production SHA | Dev SHA promoted | Run | Owner authorization |
 |---|---|---|---|---|
+| 2026-12-17 | `921e9b8` | `d9a13b8` | 50160853690 success | "Deploy and I'll send to chat for review" |
 | 2026-12-16 | `0866fa9` | `ec5c581` | 49916491288 success | "deploy it so I can test on my phone" (3rd) |
 | 2026-12-16 | `0c42f26` | `8a51f87` | 49841288988 success | "After these quick changes are deployed I'll send a prompt to chat for a review" |
 | 2026-12-16 | `6031c64` | `8edf83d` | 49828648937 success | "deploy it so I can test on my phone" (2nd) |
@@ -61,7 +63,7 @@ server-side behaviour, all inside existing Durable Object classes (no new DO cla
 
 ---
 
-## Candidate: review package 7 (dev `cf73318` + docs; NOT deployed — owner's explicit words required)
+## Review package 7 — DEPLOYED 2026-12-17 as `921e9b8` (dev `d9a13b8`), `STORE_JOURNAL` unset
 - **Storage:** release with `STORE_JOURNAL` **absent**. The build then writes the exact pre-STORE layout. After deploy,
   `GET /api/admin/store-status` must read `{"mode":"legacy","registered":0,"safeToRollback":true}`.
 - **Rollback:** `0866fa9` (then `0c42f26`). Safe while the journal has never been enabled; new plain keys

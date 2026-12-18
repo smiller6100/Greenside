@@ -24,11 +24,12 @@ import { mapScope, legacyMapKey, scopedMapKey, associateCourse, teeBoxes, sameCo
 import { idMapKey, validCourseId, validLayout, courseMapIdent, courseLayouts, claimConfirmText, type MapIdent } from "../src/lib/courseMapIdentity"; // WS-CID / LGCID
 import { sha256Hex, parseRegLinkId, mintRegLinkId } from "./registration";
 import { handleTournamentApi } from "./tournamentRoutes";
-import { handleFacilityCompApi, rotateFacilityKeys } from "./facilityRoutes"; // COURSE-COMP
+import { handleFacilityCompApi } from "./facilityRoutes"; // COURSE-COMP (FACSEC8: rotateFacilityKeys removed)
 import { ownerOf, golferOrganizer, organizerKey, normOwner } from "./facilityAuth.ts"; // [INTEL-NAV] club vs private competitions feed intelligence once
 import { tourRoundGet } from "./tourT6Routes"; // T6 — tournament round privacy
 import { projectionDedup, intelSummary, type IntelRound } from "../src/lib/intelDedup"; // [INTEL-NAV]
-import { aliasMap, unalias, unaliasKey, scrubCodes, stripPrivate, sharedProgress, identTokens, cupIdentTokens } from "./intelUnify"; // [INTEL-NAV]
+import { aliasMap, unalias, unaliasKey, scrubCodes, stripPrivate, sharedProgress, identTokens, cupIdentTokens, bindAliasStore } from "./intelUnify"; // [INTEL-NAV] [INTEL8] bindAliasStore
+import { TOUR_CHILD_MAX, childCodes } from "./intelChildren"; // [INTEL8]
 import { meterEnv, meterRoute } from "./doMeter"; // SPECT — bench meter (TEST_MODE + DO_METER only)
 import { handleStoreAdmin } from "./storeRelease.ts"; // STORE2
 
@@ -2143,6 +2144,7 @@ export default {
     // Every management call authenticates the account, then delegates to the Org DO with the PROVEN
     // actor id in x-actor. The DO reads the role live and enforces the action — no cached roles here.
     const orgStub = (orgId: string) => env.ORG!.get(env.ORG!.idFromName(orgId));
+    bindAliasStore(env.ORG); // [INTEL8] protected per-club staff aliases (club key in the Org DO)
     // F — load an org's pace rounds for the live/TV/report routes: OWNED outings and tournaments (org event
     // index; resource-level ownership + sandbox-environment checks on every round) and F2 SHARED rounds
     // (everyday / league rounds attached by their host, Ryder Cups attached by their commissioner). A shared
@@ -2191,21 +2193,22 @@ export default {
           const out: any[] = [{ code: e.code, name: e.name, outing: true, env: e.env, startsAt: e.startsAt ?? null, createdAt: e.createdAt ?? st.createdAt ?? null, state: st, positions, progress, src, _ref: String(e.code).toUpperCase(), _auth: 2, _ids: identTokens(idents) }];
           // [INTEL-NAV] a multi-round tournament plays rounds 2..N in their own scoring objects (`<code>R<n>`); each
           // round is its own projection, counted once, with the parent's entry identities (pids are stable).
-          const nR = src === "tournament" ? Math.min(8, Number(st.tourRounds) || 1) : 1;
-          for (let n = 2; n <= nR; n++) {
+          // [INTEL8] every child round the tournament has (its own round count, hard cap TOUR_CHILD_MAX), read in parallel.
+          const nR = src === "tournament" ? Math.min(TOUR_CHILD_MAX, Number(st.tourRounds) || 1) : 1;
+          const kids = await Promise.all(childCodes(String(e.code), nR).map(async ({ n, code: cc }) => {
             try {
-              const cc = `${String(e.code).toUpperCase()}R${n}`;
               const cs = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(cc));
-              const cr = await cs.fetch("https://do/"); if (!cr.ok) continue;
+              const cr = await cs.fetch("https://do/"); if (!cr.ok) return null;
               const ct: any = await cr.json();
-              if (String(ct.orgId || "") !== orgId || String(ct.env || "prod") !== orgEnv || String(ct.tourParent || "").toUpperCase() !== String(e.code).toUpperCase() || !(ct.players || []).length) continue;
+              if (String(ct.orgId || "") !== orgId || String(ct.env || "prod") !== orgEnv || String(ct.tourParent || "").toUpperCase() !== String(e.code).toUpperCase() || !(ct.players || []).length) return null;
               const cpos: Record<string, any> = {};
               if (opt.positions) try { const raw = ((await (await cs.fetch("https://do/positions")).json()) as any).positions || {}; for (const [pid, p] of Object.entries<any>(raw)) { const ts = Number(p?.ts); if (!Number.isFinite(ts) || ts <= 0) continue; const ageMs = now - ts; if (ageMs <= STALE_MS && ageMs >= -5000) cpos[pid] = { lat: p.lat, lng: p.lng, hole: p.hole, acc: p.acc, ts, ageMs, fresh: ageMs <= FRESH_MS }; } } catch { /* */ }
               let cprog: Record<string, any> = {};
               if (opt.progress) try { cprog = ((await (await cs.fetch("https://do/progress")).json()) as any).groups || {}; } catch { /* */ }
-              out.push({ code: cc, name: `${e.name || "Tournament"} · Round ${n}`, outing: true, env: e.env, startsAt: ct.startsAt ?? null, createdAt: ct.createdAt ?? null, state: ct, positions: cpos, progress: cprog, src, _ref: cc, _auth: 2, _ids: identTokens(idents) });
-            } catch { /* a child that cannot be read is skipped, never invented */ }
-          }
+              return { code: cc, name: `${e.name || "Tournament"} · Round ${n}`, outing: true, env: e.env, startsAt: ct.startsAt ?? null, createdAt: ct.createdAt ?? null, state: ct, positions: cpos, progress: cprog, src, _ref: cc, _auth: 2, _ids: identTokens(idents) };
+            } catch { return null; } // a child that cannot be read is skipped, never invented
+          }));
+          for (const k of kids) if (k) out.push(k);
           return out;
         } catch { return null; }
       }));
@@ -2267,7 +2270,7 @@ export default {
     };
     // F2 — what a client may receive for a round: owned rounds as before; shared rounds reduced to the
     // pace-only view (no names, scores or coordinates).
-    const clientRounds = (rounds: any[]) => rounds.map((r: any) => r.paceOnly ? { code: r.code, name: r.name, src: r.src, paceOnly: true, facility: r.facility, startsAt: null, state: paceOnlyState(r.state), positions: {}, progress: r.progress || {}, also: r._also || {} } : { ...stripPrivate(r), also: r._also || {} }); // [INTEL-NAV] server-only `_` fields never leave
+    const clientRounds = (rounds: any[]) => rounds.map((r: any) => r.paceOnly ? { code: r.code, name: r.name, src: r.src, paceOnly: true, facility: r.facility, startsAt: null, state: paceOnlyState(r.state), positions: {}, progress: r.progress || {}, also: r._also || {}, maybe: r._maybe || {} } : { ...stripPrivate(r), also: r._also || {}, maybe: r._maybe || {} }); // [INTEL-NAV] server-only `_` fields never leave [INTEL8] maybe = unproven association
     // F-D/F2 — tracking numbers for every group on the board, with each group's latest activity so the
     // registry releases a number only after 36 h of inactivity (see assignTracking).
     const tvAssign = async (orgId: string, rounds: any[]): Promise<Record<string, number>> => {
@@ -3235,12 +3238,17 @@ export default {
         return Response.json(scrubCodes(rd, await aliasMap(orgId, rv?.paceLinks || [], rv?.events)), { status: rr.status });
       }
       const r = await orgFwd(orgId, "/" + action, a.id, b);
-      // COURSE-COMP — a staff member revoked, or demoted below event management, loses any club League / Ryder Cup
-      // organizer credential issued to them earlier: rotate them (remaining staff re-open the console).
+      // FACSEC8 — a staff member revoked, or demoted below event management: the Org DO has already bumped their
+      // generation in the same write as the membership change, so every club-event grant they held is refused from
+      // this instant (each use re-verifies). The per-event clean-up (drop grants, close their open Cup sockets) is a
+      // durable intent; run it once now and report its HONEST status ("complete" only when every event acknowledged).
       if (can(priorRole, "manageEvents") && (action === "revoke" || (action === "setrole" && !can(b?.newRole, "manageEvents")))) {
-        const txt = await r.text(); let okd = false; try { okd = !!JSON.parse(txt).ok; } catch { /* */ }
-        if (okd) await rotateFacilityKeys(env, orgId, a.id);
-        return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
+        const txt = await r.text(); let d: any = null; try { d = JSON.parse(txt); } catch { /* */ }
+        if (!d || !d.ok) return new Response(txt, { status: r.status, headers: { "content-type": "application/json" } });
+        let st: any = null;
+        try { st = await (await orgStub(orgId).fetch("https://do/staff-rev-run", { method: "POST" })).json(); } catch { /* the alarm retries */ }
+        const revocation = st && st.ok ? { adminAccess: "revoked", cleanup: st.status, pending: st.pending || [] } : { adminAccess: "revoked", cleanup: "pending", pending: [], retry: "automatic" };
+        return Response.json({ ...d, revocation }, { status: r.status });
       }
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }

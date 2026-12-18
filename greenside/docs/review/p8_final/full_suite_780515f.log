@@ -1,0 +1,201 @@
+# run_all_tests.sh log
+# commit: 780515f45476719d95ec370bafcdb96cfcf15280
+# branch: claude/cool-gates-flb7v7
+# node: v22.23.5 · RUN_TIMEOUT=900s · started 2026-12-18T01:13:14Z
+# host: local
+
+== merge-marker guard ==
+  OK   merge-marker guard (first)         merge markers: 1 passed, 0 failed (713 files scanned) (0s)
+== building bundles ==
+  reg_rt_bundle ok
+  worker_bundle ok
+  golf_bundle ok
+  rt_bundle ok
+  tz_bundle ok
+  uc_bundle ok
+  acct_bundle ok
+  outbox_bundle ok
+  holenav_bundle ok
+  gpspolicy_bundle ok
+  bag_bundle ok
+  clubrec_bundle ok
+  scimport_bundle ok
+  hist_bundle ok
+  hcp_bundle ok
+  highlights_bundle ok
+  pace_bundle ok
+  intel_bundle ok
+  intel8_bundle ok
+  tourcore_bundle ok
+  tourengine_bundle ok
+  t5formats_bundle ok
+  pstats_bundle ok
+  cupstats_bundle ok
+  tourformats_bundle ok
+  rounddelta_bundle ok
+  roundstore_bundle ok
+  commish_bundle ok
+  facauth_bundle ok
+  prestore_bundle ok
+  tour7_bundle ok
+  whs8_bundle ok
+  statsci_bundle ok
+  spectdelta_bundle ok
+  spectroutes_bundle ok
+  specthub_bundle ok
+  clean8_bundle ok
+  pubschemas_bundle ok
+== running suites ==
+  OK   RUNNER self-test (sandboxed)       runner self-test: 232 passed, 0 failed (11s)
+  OK   phase0 (org core)                  Phase 0: 85 passed, 0 failed (1s)
+  OK   phase0 integration                 Phase 0 integration: 42 passed, 0 failed (1s)
+  OK   phase1 org                         Phase 1 org: 71 passed, 0 failed (1s)
+  OK   stage_a GPS identity/consent       65 passed, 0 failed (0s)
+  OK   stage_a runtime                    33 passed, 0 failed (4s)
+  OK   stage_a worker auth                49 passed, 0 failed (1s)
+  OK   stage_a consent client             13 passed, 0 failed (0s)
+  OK   stage_a1 tz                        16 passed, 0 failed (0s)
+  OK   stage_a2a registration             A.2a engine (F1-F4): 103 passed, 0 failed (1s)
+  OK   stage_a2b registration             A.2b public registration (F1-F4): 43 passed, 0 failed (3s)
+  OK   stage_a2c registration             A.2c staff management: 45 passed, 0 failed (1s)
+  OK   stage_a2d scoring                  A.2d scoring integration: 101 passed, 0 failed (2s)
+  OK   stage_a2d recovery                 A.2d recovery / failure-injection: 23 passed, 0 failed (2s)
+  OK   stage_a2d hcp math                 A.2d handicap scoring math: 10 passed, 0 failed (0s)
+  OK   stage_a2e e2e (144/36)             A.2e Section 2 — full-field acceptance: 46 passed, 0 failed (25s)
+  OK   stage_a2e perf/reliability         A.2e Section 3 — perf/reliability: 13 passed, 0 failed (9s)
+  OK   stage_a2e formats-default          A.2e formats-default safety: 8 passed, 0 failed (1s)
+  OK   stage_a2e reset verify (real)      A.2e real-worker reset verification: 15 passed, 0 failed (1s)
+  OK   stage_a2e pilot security           A.2e pilot-security: 6 passed, 0 failed (1s)
+  OK   stage_a2f F1 secure reset          A.2f F1 secure reset: 17 passed, 0 failed (2s)
+  OK   stage_a2f F2 claim lifecycle       A.2f F2 claim lifecycle: 13 passed, 0 failed (1s)
+  OK   stage_a2f F3 containment           A.2f F3 containment: 14 passed, 0 failed (1s)
+  OK   stage_a2f F5 pilot (prod org)      A.2f F5 pilot security: 7 passed, 0 failed (1s)
+  OK   stage_a2f preflight (#1,#2,#4)     A.2f preflight: 11 passed, 0 failed (2s)
+  OK   stage_a2g team-aware grouping      A.2g grouping: 19 passed, 0 failed (1s)
+  OK   ux standings (fresh outing)        UX standings: 10 passed, 0 failed (0s)
+  OK   stage_a2h auto-form groups         A.2h auto-form: 26 passed, 0 failed (1s)
+  OK   stage_a2h corrections              A.2h corrections: 22 passed, 0 failed (1s)
+  OK   stage_a3 grouping foundations      A.3 Phase 1: 28 passed, 0 failed (2s)
+  OK   stage_a3 group check-in (QR)       A.3 Phase 2: 20 passed, 0 failed (1s)
+  OK   stage_a3 identity (ownership)      A.3 Phase A identity: 30 passed, 0 failed (1s)
+  OK   stage_a3 candidate vs invite       A.3 Phase A candidate: 15 passed, 0 failed (1s)
+  OK   stage_a3 entry-paths matrix        A.3 Phase A entry-paths: 16 passed, 0 failed (1s)
+  OK   stage_a3 reliability (final)       A.3 Phase A reliability: 9 passed, 0 failed (1s)
+  OK   stage_a3 recovery (D4)             A.3 Phase A recovery: 11 passed, 0 failed (1s)
+  OK   stage_a3 unified join (code)       A.3 Phase A join: 10 passed, 0 failed (1s)
+  OK   stage_a3 walk-up modes (D5)        A.3 Phase A walk-up: 16 passed, 0 failed (1s)
+  OK   stage_a3 field scale (144/36)      A.3 Phase A scale: 9 passed, 0 failed (3s)
+  OK   cup multicourse (Ryder)            31 passed, 0 failed (0s)
+  OK   cup ownership (Ryder)              23 passed, 0 failed (0s)
+  OK   cup stats (Ryder)                  13 passed, 0 failed (0s)
+  OK   cup invite (Ryder R-SHARED-2)      Cup invite: 32 passed, 0 failed (3s)
+  OK   cup match status (Ryder hub)       Cup match status: 59 passed, 0 failed (0s)
+  OK   cup roster security (Ryder)        Cup roster security: 59 passed, 0 failed (8s)
+  OK   cup seat security 2 (Ryder)        Cup seat security 2: 37 passed, 0 failed (9s)
+  OK   cup commissioner security (WS-B)   Cup commissioner security (WS-B): 72 passed, 0 failed (9s)
+  OK   A1 score-op integrity (Cup+Round)  A1 score ops: 44 passed, 0 failed (3s)
+  OK   P0-CUP Cup op recovery (rev gate)  P0-CUP ops recovery (worker): 48 passed, 0 failed (8s)
+  OK   package A history contract         Package A history: 33 passed, 0 failed (0s)
+  OK   package A acceptance (2acct)       Package A acceptance: 37 passed, 0 failed (1s)
+  OK   package A client corrections       Package A client: 96 passed, 0 failed (0s)
+  OK   package B1 scoring sync (DO)       Package B B-1 scoring sync: 21 passed, 0 failed (1s)
+  OK   package B1 durable outbox          Package B B-1 outbox: 27 passed, 0 failed (0s)
+  OK   package B1 D-closure (D02/D04)     Package B B-1 D-closure: 34 passed, 0 failed (4s)
+  OK   package B2 scoring correctness     Package B B-2 scoring correctness: 6 passed, 0 failed (0s)
+  OK   package B2 account convergence     Package B B-2 / Fix F account convergence: 9 passed, 0 failed (1s)
+  OK   package B3 preferences             Package B B-3 preferences: 10 passed, 0 failed (1s)
+  OK   unit display propagation           Unit display: 10 passed, 0 failed (0s)
+  OK   shared hole logic + eligibility    Shared-logic + eligibility: 38 passed, 0 failed (0s)
+  OK   shared hole adapters (pure rules)  Hole adapters: 33 passed, 0 failed (0s)
+  OK   P3 course intel (pure rules)       65 passed, 0 failed (0s)
+  OK   P3 catalog routes (worker+DOs)     29 passed, 0 failed (9s)
+  OK   P3b tee geometry + map keys        56 passed, 0 failed (0s)
+  OK   P3b map keys routes (worker+DOs)   40 passed, 0 failed (1s)
+  OK   P3b later course association       27 passed, 0 failed (0s)
+  OK   P3b scorecard corpus               72 passed, 0 failed (1s)
+  OK   WS-CID map identity (pure)         44 passed, 0 failed (0s)
+  OK   WS-CID map identity routes         53 passed, 0 failed (5s)
+  OK   owner3 fairway stat schema         owner3 fairway schema: 23 passed, 0 failed (0s)
+  OK   hole-experience pref integrity     Preference integrity: 19 passed, 0 failed (0s)
+  OK   useGps lifecycle                   useGps lifecycle: 15 passed, 0 failed (0s)
+  OK   shot tracking (shared)             Shot tracking: 24 passed, 0 failed (0s)
+  OK   package B3 handicap (9-hole)       Package B B-3 nine-hole handicap inputs: 6 passed, 0 failed (0s)
+  OK   package B3 course integrity        Package B B-3 course-data integrity: 10 passed, 0 failed (0s)
+  OK   package B4 hole nav + QA/QC        Package B B-4 hole nav + QA/QC: 28 passed, 0 failed (0s)
+  OK   package B4 gps policy              Package B B-4 gps policy: 28 passed, 0 failed (0s)
+  OK   package B5 my bag + club rec       Package B B-5 my bag + club rec: 41 passed, 0 failed (0s)
+  OK   package B5 scorecard import        Package B B-5 scorecard import: 25 passed, 0 failed (0s)
+  OK   package B5 personal bests          Package B B-5 personal bests: 16 passed, 0 failed (0s)
+  OK   hole merge                         20 passed, 0 failed (0s)
+  OK   x-screen consistency (hcp)         cross-screen consistency: 17 passed, 0 failed (1s)
+  OK   P5 pace intelligence (unit)        P5 pace intelligence: 57 passed, 0 failed (0s)
+  OK   P5 pace/ranger worker routes       P5 ranger + pace settings: 22 passed, 0 failed (1s)
+  OK   F course intelligence (unit)       F course intelligence (unit): 117 passed, 0 failed (0s)
+  OK   F intel routes (TV/prog/rpt)       F course intelligence routes: 39 passed, 0 failed (21s)
+  OK   F2 intel routes (shared/TV/rpt)    F2 course intelligence routes: 52 passed, 0 failed (6s)
+  OK   WS-F intel (unit: obs/conf/TV)     WS-F course intelligence (unit): 47 passed, 0 failed (0s)
+  OK   WS-F intel routes (consent/TV)     WS-F course intelligence routes: 50 passed, 0 failed (3s)
+  OK   WS-CID consent tombstones (pure)   8 passed, 0 failed (0s)
+  OK   WS-CID consent hardening routes    WS-CID consent routes: 70 passed, 0 failed (7s)
+  OK   P4 league core (pure)              P4 league core: 83 passed, 0 failed (0s)
+  OK   P4 league DO endpoints             P4 league DO endpoints: 106 passed, 0 failed (10s)
+  OK   P4 league integrity (pure)         P4 league integrity (pure): 60 passed, 0 failed (0s)
+  OK   P4 league integrity (DO)           P4 league integrity: 103 passed, 0 failed (24s)
+  OK   Integrity2 league (pure)           Integrity2 league (pure): 44 passed, 0 failed (0s)
+  OK   Integrity2 league (DO, adv.)       Integrity 2 leagues: 56 passed, 0 failed (11s)
+  OK   T1 tournament rules (pure)         62 passed, 0 failed (0s)
+  OK   T0 tournaments (full worker)       126 passed, 0 failed (10s)
+  OK   T2 tournaments multi-round         86 passed, 0 failed (14s)
+  OK   WS-H personal stats pipeline       WS-H personal stats pipeline: 31 passed, 0 failed (0s)
+  OK   WS-SV stats exclude impossible values WS-SV stats: 26 passed, 0 failed (0s)
+  OK   WS-SV score/stat integrity (server paths) WS-SV integrity: 43 passed, 0 failed (3s)
+  OK   SV2 putts/strokes corrections (every format) SV2 corrections: 84 passed, 0 failed (7s)
+  OK   WS-CUPSTATS cup history export     WS-CUPSTATS cup history export: 60 passed, 0 failed (6s)
+  OK   CUPSTATS2 cup history integrity    CUPSTATS2 cup history integrity: 51 passed, 0 failed (6s)
+  OK   T3 tournament formats (pure)       52 passed, 0 failed (0s)
+  OK   T3 tournaments admin (worker)      68 passed, 0 failed (12s)
+  OK   T3 large field 144 (perf)          12 passed, 0 failed (138s)
+  OK   Integrity3 tournament gate         83 passed, 0 failed (19s)
+  OK   Integrity3 league journeys         Integrity 3 leagues: 39 passed, 0 failed (7s)
+  OK   T5 tournament formats (pure)       45 passed, 0 failed (0s)
+  OK   T5 formats + sharing (worker)      113 passed, 0 failed (24s)
+  OK   T6 tournaments (worker)            96 passed, 0 failed (32s)
+  OK   WS-LG league card readiness        WS-LG league readiness: 36 passed, 0 failed (10s)
+  OK   P0-TOUR distributed integrity      76 passed, 0 failed (20s)
+  OK   TOUR4 tournament integrity 2       101 passed, 0 failed (27s)
+  OK   COURSE-COMP club vs private competitions 107 passed, 0 failed (3s)
+  OK   TOUR7 live privacy (raw frames)    68 passed, 0 failed (17s)
+  OK   TOUR7 WHS allowances (pure)        45 passed, 0 failed (0s)
+  OK   TOUR7 formats + integrity          37 passed, 0 failed (9s)
+  OK   WHS8 independent WHS fixtures (pure) 57 passed, 0 failed (0s)
+  OK   WHS8 tournament WHS correctness (worker) 36 passed, 0 failed (18s)
+  OK   WS-DELTA delta core (pure)         31 passed, 0 failed (0s)
+  OK   WS-DELTA mixed clients (DO)        34 passed, 0 failed (3s)
+  OK   WS-DELTA large-field bench         14 passed, 0 failed (34s)
+  OK   STORE layer (pure, crash points)   STORE unit: 57 passed, 0 failed (2s)
+  OK   STORE real DO restarts + old-format round trip STORE real DO: 26 passed, 0 failed (5s)
+  OK   STORE2 rollback (real old build vs new) STORE2 rollback: 42 passed, 0 failed (17s)
+  OK   LGCID league readiness states      LGCID league readiness: 50 passed, 0 failed (8s)
+  OK   LGCID admin claimmap               LGCID claimmap: 29 passed, 0 failed (1s)
+  OK   LGCID consent re-consent/races     LGCID consent routes: 28 passed, 0 failed (4s)
+  OK   PREMIUM audit rules                Premium audit rules: 49 passed, 0 failed (0s)
+  OK   STATS-CI fairway stats (all sources + Cup) STATS-CI fairway stats: 50 passed, 0 failed (5s)
+  OK   COMMISH multiple commissioners     COMMISH multiple commissioners: 131 passed, 0 failed (6s)
+  OK   INTEL-NAV intelligence (unit)      INTEL-NAV unified intelligence (unit): 42 passed, 0 failed (0s)
+  OK   INTEL-NAV routes (dedup/authz)     INTEL-NAV routes: 89 passed, 0 failed (4s)
+  OK   INTEL8 intelligence (unit)         INTEL8 unified intelligence correctness + privacy (unit): 55 passed, 0 failed (0s)
+  OK   INTEL8 routes (alias/children)     INTEL8 routes: 23 passed, 0 failed (2s)
+  OK   SPECT spectator delta core (pure)  31 passed, 0 failed (0s)
+  OK   SPECT spectator sockets + legacy reads (DO) 78 passed, 0 failed (11s)
+  OK   OWNER5-HOLE OSM hole-way orientation OWNER5-HOLE holemap orientation: 7 passed, 0 failed (0s)
+  OK   OWNER5B resume landing             OWNER5B resume landing: 13 passed, 0 failed (0s)
+  OK   CLEAN8 data source + §11 invariants CLEAN8 data source + §11 invariants: 18 passed, 0 failed (1s)
+  OK   DESK8 public status + desktop shell routing DESK8 status + shell routing: 62 passed, 0 failed (0s)
+  OK   PRIV8 public allowlists (raw wire) 93 passed, 0 failed (10s)
+  OK   ROUND8 home resume                 ROUND8 home resume: 31 passed, 0 failed (0s)
+  OK   FACSEC8 facility staff authority   FACSEC8: 76 passed, 0 failed (6s)
+  OK   PERF8 update safety + PWA/code-split contract 62 passed, 0 failed (0s)
+
+== TOTAL: 6528 passed, 0 failed across suites (150 suites green, 0 suites with issues) in 743s ==
+== RESULT: PASS ==
+# runner exit code: 0 · finished 2026-12-18T01:25:37Z

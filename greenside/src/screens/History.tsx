@@ -6,6 +6,8 @@ import RoundSnapshot from "../components/RoundSnapshot";
 import CupRecordDetail, { CupRowMeta } from "../components/cup/CupRecordDetail"; // WS-CUPSTATS
 import { withCupRecords, hideCupRecord, refreshCupRecords } from "../lib/cupHistory";
 import { isCupRecord } from "../lib/cupRecords";
+import { useMediaQuery } from "../lib/useScrollLock"; // [DESK8] #24 list + detail side by side on desktop
+import { DESK_QUERY } from "../lib/deskNav";
 
 // Package A — one coherent personal golf history across GSS. Works on direct navigation (syncs on mount
 // when signed in); filters by type; team-only (scramble) rounds appear as participation, never with
@@ -86,6 +88,7 @@ export default function History() {
   const [syncing, setSyncing] = useState(() => !!getAccount());
   const [rev, setRev] = useState(0);
   const [detail, setDetail] = useState<RoundRecord | null>(null);  // A-01 offline scorecard being reviewed
+  const wide = useMediaQuery(DESK_QUERY); // [DESK8] >= 1024 px: the review opens beside the list instead of replacing it
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -94,7 +97,16 @@ export default function History() {
     syncDown().finally(() => { if (!mounted.current || done) return; done = true; setSyncing(false); setRev((v) => v + 1); });
   }, []);
   // WS-CUPSTATS — the golfer's Ryder Cup matches (seat or account), merged through the same record pipeline.
-  useEffect(() => { refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}); }, []);
+  // PERF8 (CLS) — the first time this device fetches its Ryder Cup records (it knows a Cup but has none cached yet),
+  // the newest card can arrive just after first paint and push every round down (CLS 0.101). Keep the list laid out
+  // but invisible until that first answer, for at most 350 ms: nothing moves, and later visits (records cached, or
+  // the server says Cup history is off) never wait.
+  const [cupHold, setCupHold] = useState(() => { try { return JSON.parse(localStorage.getItem("gs:cups") || "[]").length > 0 && localStorage.getItem("gs:cuprec:on") !== "0" && withCupRecords([]).length === 0; } catch { return false; } });
+  useEffect(() => {
+    const t = setTimeout(() => setCupHold(false), 350);
+    refreshCupRecords().then((ch) => { if (ch && mounted.current) setRev((v) => v + 1); }).catch(() => {}).finally(() => { if (mounted.current) setCupHold(false); });
+    return () => clearTimeout(t);
+  }, []);
 
   // PREMIUM (PA-13) — the list showed PLAY dates but was ordered by sync revision, so a round synced later read
   // out of date order ("Dec 16" above "Dec 17"). Unfinished rounds stay on top (the natural next action is to
@@ -143,14 +155,10 @@ export default function History() {
   const chips: Filter[] = ["all", "casual", "import", "outing", "league", "cup", "tournament"];
 
   // A-01 — offline scorecard review for one round, rendered from the stored snapshot.
-  if (detail) {
+  // [DESK8] the review body is shared by the phone (full screen) and desktop (beside the list) layouts.
+  const detailPanel = (detail: RoundRecord) => {
     const finished = isFinalized(detail);
     return (
-      <div className="gs"><div className="frame home">
-        <header className="dash-head">
-          <button className="backbtn" onClick={closeDetail} aria-label="Back to history"><ChevronLeft size={20} /></button>
-          <h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><span />
-        </header>
         <div className="panel">
           {/* PREMIUM (PA-14) — titled like its History row (a synced round's internal name, e.g. "Finished Round",
               no longer replaces the course); the course is not repeated when it already is the title. */}
@@ -165,19 +173,30 @@ export default function History() {
               : <button className="primary" onClick={() => resume(detail)}><Play size={15} /> Resume scoring</button>}
           </div>
         </div>
+    );
+  };
+  if (detail && !wide) {
+    return (
+      <div className="gs"><div className="frame home">
+        <header className="dash-head">
+          <button className="backbtn" onClick={closeDetail} aria-label="Back to history"><ChevronLeft size={20} /></button>
+          <h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><span />
+        </header>
+        {detailPanel(detail)}
       </div></div>
     );
   }
 
   return (
-    <div className="gs"><div className="frame home">
+    <div className="gs"><div className={"frame home" + (wide ? " hist-wide" : "")}>
       <header className="dash-head">
         <button className="backbtn" onClick={goHome} aria-label="Back to home"><ChevronLeft size={20} /></button>
         <h2>History</h2><span />
       </header>
+      <div className={wide ? "hist-split" : undefined}>{/* [DESK8] desktop: list | review */}
       <div className="panel">
         <button className="hist-import" onClick={() => { location.hash = "#/import"; }}>
-          <Plus size={16} /> Add a past round — scan a scorecard or enter it
+          <Plus size={16} /> Add a past round — scan your finished card or enter it
         </button>
         <div className="hist-filters">
           {chips.map((f) => ((f === "all" || counts[f] > 0) && (
@@ -192,12 +211,12 @@ export default function History() {
         ) : rounds.length === 0 ? (
           <div className="hist-empty"><Flag size={26} /><p>{all.length === 0 ? "No rounds yet — play a round and it shows up here." : "No rounds of this type yet."}</p></div>
         ) : (
-          <div className="hist-list">
+          <div className="hist-list" style={cupHold ? { visibility: "hidden" } : undefined} aria-busy={cupHold || undefined}>
             {pageRounds.map((r) => {
               const res = rowResult(r);
               const s = sourceOf(r);
               return (
-                <div key={r.code + ":" + r.me} className="hist-card">
+                <div key={r.code + ":" + r.me} className={"hist-card" + (wide && detail && detail.code === r.code && detail.me === r.me ? " on" : "")}>
                   <button className="hist-open" data-rid={r.code + ":" + r.me} onClick={() => open(r)}>
                     <span className="hist-card-top">
                       <span className="hist-name">{rowTitle(r)}</span>
@@ -230,6 +249,15 @@ export default function History() {
           </div>
         )}
         <p className="hint left" style={{ marginTop: 14 }}>Team and scramble rounds show as participation. Hiding a round removes it from your history only — it never changes a competition's official record.</p>
+      </div>
+      {wide && (
+        <section className="hist-aside" aria-label="Round review">
+          {detail ? <>
+            <header className="hist-aside-h"><h2 className="rd-title" tabIndex={-1}>{rowTitle(detail)}</h2><button className="ghostbtn sm" onClick={closeDetail} aria-label="Close the review">Close</button></header>
+            {detailPanel(detail)}
+          </> : <div className="hist-aside-empty"><Flag size={24} /><p>Select a round to review its scorecard.</p></div>}
+        </section>
+      )}
       </div>
     </div></div>
   );

@@ -170,12 +170,12 @@ add("home_in", "Home & menu", "in", "#/", { owner: "INTEL-NAV" });
 add("menu_in", "Home & menu", "in", "#/", { act: async (p) => { await p.locator(".gs-topbar-btn").first().click(); }, ready: ".drawer", owner: "INTEL-NAV" });
 add("setup_course", "Everyday round", "in", "#/", { act: async (p) => { await p.getByRole("button", { name: /^Start$/ }).click().catch(() => {}); }, owner: "INTEL-NAV" });
 add("round_resume", "Everyday round", "in", "#/r/LIVE", { owner: "OWNER5-HOLE" }); // a reopened round lands on the Leaderboard tab
-add("round_hole", "Everyday round", "in", "#/r/LIVE", { ready: ".sp-step", act: async (p) => { await p.locator("nav.tabs button", { hasText: "Scorecard" }).click(); }, owner: "OWNER5-HOLE" });
-add("round_dock_par", "Everyday round", "in", "#/r/LIVE", { ready: ".sp-step", act: async (p) => { await p.locator("nav.tabs button", { hasText: "Scorecard" }).click(); await p.waitForSelector(".sp-step", { timeout: 4000 }); await p.locator(".sp-step").first().locator("xpath=following-sibling::button[1]").click({ timeout: 3000 }); }, owner: "OWNER5-HOLE" });
+add("round_hole", "Everyday round", "in", "#/r/LIVE", { ready: ".sp-step", act: async (p) => { await p.locator("nav.tabs button", { hasText: "Play" }).click(); }, owner: "OWNER5-HOLE" });
+add("round_dock_par", "Everyday round", "in", "#/r/LIVE", { ready: ".sp-step", act: async (p) => { await p.locator("nav.tabs button", { hasText: "Play" }).click(); await p.waitForSelector(".sp-step", { timeout: 4000 }); await p.locator(".sp-step").first().locator("xpath=following-sibling::button[1]").click({ timeout: 3000 }); }, owner: "OWNER5-HOLE" });
 add("round_board", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Leaderboard" }).click(); }, owner: "OWNER5-HOLE" });
-add("round_scorecard", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Scorecard" }).click(); await p.getByRole("button", { name: "Full Card" }).click({ timeout: 2500 }).catch(() => {}); }, ready: ".scard", owner: "OWNER5-HOLE" });
-add("round_editor", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Scorecard" }).click(); await p.getByRole("button", { name: "Full Card" }).click({ timeout: 2500 }).catch(() => {}); await p.waitForSelector(".scard-cell", { timeout: 4000 }); await p.locator(".scard-cell").nth(2).click(); }, ready: ".cellcard", owner: "OWNER5-HOLE" });
-add("round_leave", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Home" }).click(); }, ready: ".dangerbtn", owner: "OWNER5-HOLE" });
+add("round_scorecard", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Play" }).click(); await p.getByRole("button", { name: "Scorecard", exact: true }).click({ timeout: 2500 }).catch(() => {}); }, ready: ".scard", owner: "OWNER5-HOLE" });
+add("round_editor", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Play" }).click(); await p.getByRole("button", { name: "Scorecard", exact: true }).click({ timeout: 2500 }).catch(() => {}); await p.waitForSelector(".scard-cell", { timeout: 4000 }); await p.locator(".scard-cell").nth(2).click(); }, ready: ".cellcard", owner: "OWNER5-HOLE" });
+add("round_leave", "Everyday round", "in", "#/r/LIVE", { act: async (p) => { await p.locator("nav.tabs button", { hasText: "Leave" }).click(); }, ready: ".dangerbtn", owner: "OWNER5-HOLE" });
 add("round_finished", "Everyday round", "in", "#/r/DONE", { owner: "OWNER5-HOLE" });
 add("history_in", "History", "in", "#/history", { ready: ".hist-card", owner: "PREMIUM" });
 add("history_detail_cup", "History", "in", "#/history", { preReady: ".hist-card", act: async (p) => { await p.locator(".hist-card").first().locator(".hist-open").click(); }, owner: "PREMIUM" });
@@ -266,7 +266,9 @@ async function openState(route, [vk, ap, zoom], { timing = false } = {}) {
   const t0 = Date.now();
   await pg.goto(base + "/" + fill(route.hash), { waitUntil: "domcontentloaded", timeout: 20000 }).catch((e) => errs.push({ kind: "page-error", text: "navigation: " + String(e).slice(0, 120) }));
   let actErr = null;
-  if (route.offline != null) { await waitReady(pg, route); await ctx.setOffline(true); if (route.offline) await pg.evaluate((hh) => { location.hash = hh; }, route.offline); await sleep(900); await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
+  // PERF8 — an offline state is only meaningful once the offline shell worker is installed (as the b1 offline gates
+  // do): going offline while its script was still being fetched logged a racy "unknown error fetching the script".
+  if (route.offline != null) { await waitReady(pg, route); await Promise.race([pg.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => {}), sleep(3000)]); await ctx.setOffline(true); if (route.offline) await pg.evaluate((hh) => { location.hash = hh; }, route.offline); await sleep(900); await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
   if (route.act) { await waitReady(pg, { ...route, ready: route.preReady || null }); try { await route.act(pg); } catch (e) { actErr = String(e.message || e).split("\n")[0].slice(0, 160); } await pg.evaluate(() => { window.__pa.readyAt = null; }).catch(() => {}); }
   const ready = await waitReady(pg, route);
   const readyMs = ready ? await pg.evaluate(() => window.__pa.readyAt).catch(() => null) : null;

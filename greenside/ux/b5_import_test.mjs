@@ -29,7 +29,7 @@ const pg = await ctx.newPage();
 await pg.goto(`${base}/#/import`, { waitUntil: "load", timeout: 20000 });
 await pg.waitForTimeout(1200);
 
-ok(await pg.getByText(/Scan a scorecard/i).first().isVisible().catch(() => false), "B5-import: entry offers scan + manual");
+ok(await pg.getByText(/Scan your finished card/i).first().isVisible().catch(() => false), "B5-import: entry offers scan + manual");
 
 // Drive the scan via the hidden file input (bypasses the OS picker).
 const buf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]); // tiny fake JPEG; the endpoint is mocked anyway

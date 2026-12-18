@@ -1,25 +1,37 @@
 import { useState, useEffect } from "react";
+// PERF8 — route-level code splitting. Home stays in the entry chunk (it is the launch screen); every other
+// screen is its own chunk, fetched when its route opens, so a golfer never downloads Course Management,
+// tournament organiser tools, league admin, the Cup commissioner, import/scan, Stats or account screens to
+// score a round. The everyday round is split too but never waits: main.tsx starts its chunk in parallel with
+// the entry on a round deep link, and Home warms it at idle time (screens/Home.tsx -> prefetchRound).
 import Home from "./screens/Home";
-import Round from "./screens/Round";
-import Stats from "./screens/Stats";
-import Profile from "./screens/Profile";
-import Leagues from "./screens/Leagues";
-import Tournament from "./screens/Tournament";
-import Cup from "./screens/Cup";
-import CourseMgmt from "./screens/CourseMgmt";
-import PublicSignup from "./screens/PublicSignup";
-import GroupCheckin from "./screens/GroupCheckin";
-import JoinOuting from "./screens/JoinOuting";
+// History stays in the entry too: it is the golfer's offline record and must open with no signal even on the first
+// launch of a new version (premium gate offline_history). Small (about 8 kB gzip with its detail views).
 import History from "./screens/History";
-import ImportRound from "./screens/ImportRound";
-import MyBag from "./components/MyBag";
-import Friends from "./screens/Friends";
+import { lazyScreen } from "./lib/lazyScreen";
+import { RouteBoundary } from "./components/RouteFallback";
+import { loadRound, prefetchRound } from "./lib/roundChunk";
+const Round = lazyScreen(loadRound);
+const Stats = lazyScreen(() => import("./screens/Stats"));
+const Profile = lazyScreen(() => import("./screens/Profile"));
+const Leagues = lazyScreen(() => import("./screens/Leagues"));
+const Tournament = lazyScreen(() => import("./screens/Tournament"));
+const Cup = lazyScreen(() => import("./screens/Cup"));
+const CourseMgmt = lazyScreen(() => import("./screens/CourseMgmt"));
+const PublicSignup = lazyScreen(() => import("./screens/PublicSignup"));
+const GroupCheckin = lazyScreen(() => import("./screens/GroupCheckin"));
+const JoinOuting = lazyScreen(() => import("./screens/JoinOuting"));
+const ImportRound = lazyScreen(() => import("./screens/ImportRound"));
+const MyBag = lazyScreen(() => import("./components/MyBag"));
+const Friends = lazyScreen(() => import("./screens/Friends"));
 import PendingReconciler from "./components/PendingReconciler";
 import { CupOpsFlusher } from "./components/cup/CupOpsIndicator"; // P0-CUP
-import ClubTv from "./screens/ClubTv";
-import TourWatch from "./screens/TourWatch"; // WS-T5 — public spectator board (revocable link)
-import PaceShare from "./screens/PaceShare";
+const ClubTv = lazyScreen(() => import("./screens/ClubTv"));
+const TourWatch = lazyScreen(() => import("./screens/TourWatch")); // WS-T5 — public spectator board (revocable link)
+const PaceShare = lazyScreen(() => import("./screens/PaceShare"));
+import UpdatePrompt from "./components/UpdatePrompt"; // PERF8 (#32) — calm "Update available", deferred while scoring/queued
 import { legacyRedirect } from "./lib/navRoutes"; // [INTEL-NAV] old dashboard routes land inside Course Management
+import DesktopShell from "./components/desk8/DesktopShell"; // [DESK8] #24 responsive golfer shell (>= 1024 px)
 
 // [INTEL-NAV] #/outing and #/clubhouse were golfer-menu dashboards; they now live in Course Management. Rewrite the
 // URL in place (no extra history entry) so bookmarks and shared links keep working.
@@ -72,6 +84,7 @@ export default function App() {
       try { history.replaceState(null, "", location.pathname + location.search); } catch { /* */ }
     }
   }, [route, stats, profile, leagues]);
+  let onHome = false; // PERF8
   const screen = (() => {
     if (hash.startsWith("#/watch/")) return <TourWatch key={hash} />; // WS-T5 — tournament spectator link (no sign-in)
     if (hash.startsWith("#/tv/")) return <ClubTv key={hash} />; // F-D — public clubhouse display (display key, no sign-in)
@@ -89,11 +102,20 @@ export default function App() {
     if (profile) return <Profile />;
     if (leagues) return <Leagues />;
     if (stats) return <Stats />;
+    onHome = !route;
     return route ? <Round key={route.code + (route.group || "")} code={route.code} joinGroup={route.group} /> : <Home />;
   })();
+  // PERF8 — from Home only, and only when the browser is idle: warm the everyday round chunk (the next tap is
+  // usually Start / Resume). Nothing else is prefetched.
+  useEffect(() => { if (onHome) return prefetchRound(); }, [onHome]);
   // The reconciler runs on EVERY screen so a round finished offline converges with the authoritative GolfRound
   // as soon as the app is back online — wherever the golfer happens to be. The open round flushes itself, so it
   // is excluded here to avoid a duplicate connection.
   // P0-CUP: CupOpsFlusher sends queued Ryder Cup ops from anywhere in the app (identity-checked per op).
-  return <>{screen}<PendingReconciler currentCode={route?.code} /><CupOpsFlusher /></>;
+  // [DESK8] #24 — golfer screens get the persistent desktop rail at >= 1024 px (invisible below). Not the round / hole view,
+  // Course Management (own shell), public spectator / display pages or the sign-up / join / check-in flows.
+  const golferScreen = !hash.startsWith("#/watch/") && !hash.startsWith("#/tv/") && !hash.startsWith("#/pace-share/") && !join && !gci && !signup && !org && !(route && !stats && !profile && !leagues && !cup && !tour && !hist && !imp && !bag && !friends);
+  // PERF8 — one Suspense/chunk-error boundary for the routed screen (keyed by route so a failed chunk can retry). [P8-INTEG] It sits
+  // INSIDE the DESK8 rail so the rail stays put while a lazy screen chunk loads.
+  return <><DesktopShell hash={hash} enabled={golferScreen}><RouteBoundary routeKey={hash + (route?.code || "")}>{screen}</RouteBoundary></DesktopShell><PendingReconciler currentCode={route?.code} /><CupOpsFlusher /><UpdatePrompt routeCode={route?.code || null} /></>;
 }

@@ -87,6 +87,7 @@ export function useHandicap(env: Env = "prod") {
   // discarded even when the id matches again.
   const gen = useRef(0);
   const [syncing, setSyncing] = useState(() => !!getAccount());
+  const [syncOk, setSyncOk] = useState<boolean | null>(null); // [CLEAN8] did the last account sync succeed? (null = not tried / guest)
   const [scanOk, setScanOk] = useState(false);      // the MOST RECENT settlement scan SUCCEEDED
   const [scanTried, setScanTried] = useState(false); // at least one scan attempt has completed (ok or failed)
   const [dataRev, setDataRev] = useState(0);
@@ -102,7 +103,8 @@ export function useHandicap(env: Env = "prod") {
     setSeedState(getHcpSeed()); setUnsettled(new Set()); setScanOk(false); setScanTried(false); setSyncing(!!getAccount()); setLoadedFor(acctId);
     if (!getAccount()) { setSyncing(false); return; }
     let done = false;
-    syncDown().finally(() => {
+    setSyncOk(null);
+    syncDown().then((r) => { if (mounted.current && gen.current === myGen) setSyncOk(r !== null); }, () => { if (mounted.current && gen.current === myGen) setSyncOk(false); }).finally(() => { // [CLEAN8] syncOk
       if (!mounted.current || done || gen.current !== myGen) return;   // stale generation — discard
       done = true; setSyncing(false); setSeedState(getHcpSeed()); setDataRev((v) => v + 1);
     });
@@ -156,5 +158,5 @@ export function useHandicap(env: Env = "prod") {
     return result;
   };
   const refresh = () => setDataRev((v) => v + 1);
-  return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, removeSeed, syncing, rawRounds, settled, unsettled, dataRev, refresh };
+  return { hcp, ready, status, seed: seedShown, setSeed, saveSeed, removeSeed, syncing, syncOk: idMatches ? syncOk : null, rawRounds, settled, unsettled, dataRev, refresh };
 }

@@ -77,11 +77,11 @@ cws.ws.send(JSON.stringify({ type: "sessionAdd", token: cc.adminToken, name: "Si
 cws.ws.send(JSON.stringify({ type: "matchAdd", token: cc.adminToken, sessionId: cws.last()?.sessions?.[0]?.id, sideA: ["acct_" + hal.accountId], sideB: ["acct_" + kim.accountId] })); await sleep(150);
 const mid = cws.last()?.matches?.[0]?.id;
 await post(`/api/cup/${cc.code}/pace-share`, null, { orgId, token: cc.adminToken });
-for (let i = 0; i < 2; i++) { cws.ws.send(JSON.stringify({ type: "score", token: cc.adminToken, matchId: mid, slot: "acct_" + hal.accountId, hole: i, value: 4, reqId: "a" + i })); cws.ws.send(JSON.stringify({ type: "score", token: cc.adminToken, matchId: mid, slot: "acct_" + kim.accountId, hole: i, value: 5, reqId: "b" + i })); }
+for (let i = 0; i < 3; i++) { cws.ws.send(JSON.stringify({ type: "score", token: cc.adminToken, matchId: mid, slot: "acct_" + hal.accountId, hole: i, value: 4, reqId: "a" + i })); cws.ws.send(JSON.stringify({ type: "score", token: cc.adminToken, matchId: mid, slot: "acct_" + kim.accountId, hole: i, value: 5, reqId: "b" + i })); }
 await sleep(250);
 const ev = await post("/api/round", null, { name: "Hal & Kim", ...LOC, course, players: [{ id: "p1", name: "Hal Hunt", hcp: 5 }, { id: "p2", name: "Kim Kerr", hcp: 6 }] });
 ok((await post(`/api/round/${ev.code}/pace-share`, hal, { orgId, token: ev.adminToken })).ok, "Hal shares the everyday round signed in");
-{ const s = await sock(`/api/round/${ev.code}/connect`); s.ws.send(JSON.stringify({ type: "identify", pid: "p1", token: ev.adminToken, rid: 1 })); await s.waitFor((m) => m.type === "identified" || m.type === "state"); s.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: 1, strokes: 4 })); s.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: 1, strokes: 5 })); await sleep(200); try { s.ws.close(); } catch { /* */ } }
+{ const s = await sock(`/api/round/${ev.code}/connect`); s.ws.send(JSON.stringify({ type: "identify", pid: "p1", token: ev.adminToken, rid: 1 })); await s.waitFor((m) => m.type === "identified" || m.type === "state"); for (let h = 1; h <= 3; h++) { s.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: h, strokes: 4 })); s.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: h, strokes: 5 })); } await sleep(200); /* [INTEL8] three aligned holes prove the Cup/everyday duplicate (one hole is only "uncertain") */ try { s.ws.close(); } catch { /* */ } }
 const b0 = await get(`/api/org/${orgId}/board`, owner);
 ok(b0.ok && b0.intel?.dedup?.groups === 1, `seeded field: the Cup / everyday overlap is folded once (${JSON.stringify(b0.intel?.dedup)})`);
 const tvKey = (await post(`/api/org/${orgId}/tv-key`, owner, {})).key;

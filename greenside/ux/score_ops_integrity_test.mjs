@@ -342,8 +342,8 @@ adm.ws.close();
   const pg = await ctx.newPage(); pg.setDefaultTimeout(6000);
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);
-  await pg.locator("nav.tabs button", { hasText: "Scorecard" }).click().catch(() => {});
-  await pg.locator(".seg-btn", { hasText: "Full Card" }).click().catch(() => {}); await pg.waitForTimeout(600);
+  await pg.locator("nav.tabs button", { hasText: "Play" }).click().catch(() => {});
+  await pg.locator(".seg-btn", { hasText: "Scorecard" }).click().catch(() => {}); await pg.waitForTimeout(600);
   const rstate = async () => { const r = await get(`/api/round/${code}`); return r.state || r; };
   // offline entry
   await goOffline(ctx, pg);

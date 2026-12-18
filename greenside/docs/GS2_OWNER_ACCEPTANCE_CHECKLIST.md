@@ -175,7 +175,7 @@ any scorecard. **Corrected and deployed in `6031c64` — please re-test:**
 - [ ] N11 Courses: two courses with the same name at one club show their own maps. Renaming a course keeps its map.
 - [ ] N12 Ryder Cup in Stats (needs `CUP_HISTORY=on`, off by default): singles/four-ball holes appear in Stats; foursomes/scramble appear in History only; handicap is unchanged.
 
-## Journey O — Review package 7 / OWNER-5 (dev `cf73318`; NOT deployed yet — test after the owner authorizes a deploy)
+## Journey O — Review package 7 / OWNER-5 (DEPLOYED `921e9b8`, dev `d9a13b8`)
 - [ ] **O1 (O5-01):** Ryder Cup scoring banner on your iPhone: no text, score or name overlaps, in singles and four-ball, with a long name, in all three appearances, in landscape, and with Settings › Accessibility › Larger Text turned up.
 - [ ] **O2 (O5-05):** open any hole in an everyday round, a Cup, a league and a tournament: the tee is at the bottom, the green at the top, a dogleg is fully in view, and the hole uses the full screen height.
 - [ ] **O3 (O5-02/03):** as Cup creator you are "Lead commissioner"; add a second commissioner from a friend's account; they can change setup. Same for a league.

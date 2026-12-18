@@ -3,9 +3,10 @@
 // the clubhouse display is on; it opens the tournament page (Manage tab for organizers). Read access follows the
 // server: the tournament view re-checks the staff role on every load; Create is offered only to event managers.
 import { useEffect, useState } from "react";
-import { Trophy, Plus, Tv, Eye, ChevronRight } from "lucide-react";
+import { Trophy, Plus, Tv, Eye } from "lucide-react";
 import { getTournament, fmtWhen, type TourView } from "../../lib/tournamentApi";
-import { StatusChip } from "./TourPrimitives";
+import { EventRow, toneOf } from "../desk8/EventRow"; // [DESK8] one event row
+import { tourSpectStatus, plural } from "../../lib/spectStatus"; // [DESK8] #23 one status
 
 // T6 — the journey from Course management: opening or creating a tournament here remembers where the organizer came
 // from, so Back on the tournament screens returns to Course management > Outings (not the Tournaments hub).
@@ -64,16 +65,13 @@ export default function OrgTournaments({ orgId, events, canEvents, isTest, open 
         const v = views[e.code];
         const fmt = v?.cfg.match ? (v.cfg.match.kind === "fourball" ? "Better-ball knockout" : v.cfg.match.kind === "foursomes" ? "Foursomes knockout" : "Match play") : v?.cfg.team ? (v.cfg.team.kind === "fourball" ? "Better ball" : v.cfg.team.kind === "scramble" ? "Scramble" : "Team aggregate") : "Stroke play";
         return (
-          <a key={e.code} className="cm-roster od-row t5-orgtour-row" href={`#/t/${e.code}`} onClick={markFromCourseMgmt}>
-            <span className="av"><Trophy size={15} /></span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="nm">{v?.cfg.name || e.name || e.code}</div>
-              <div className="sub">{[v?.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : null, v ? fmt : null, v ? `${v.counts.entered} golfers` : null, e.env === "test" ? "test" : null].filter(Boolean).join(" · ")}</div>
-              {v && nextStep(v) && <div className="sub t6-next">{nextStep(v)}</div>}{/* T6 */}
-            </div>
-            {v && <span className="t5-orgtour-flags">{v.share?.spectator ? <Eye size={14} aria-label="Spectator link on" /> : null}{v.share?.display ? <Tv size={14} aria-label="On the clubhouse display" /> : null}<StatusChip status={v.status} /></span>}
-            <ChevronRight size={16} style={{ opacity: 0.45, flexShrink: 0 }} />
-          </a>
+          // [DESK8] the shared Course Management event row (same component as club leagues, Cups and outings)
+          <EventRow key={e.code} rowClass="t5-orgtour-row" tailClass="t5-orgtour-flags" nextClass="t6-next" href={`#/t/${e.code}`} onLinkClick={markFromCourseMgmt}
+            icon={<Trophy size={15} />} name={v?.cfg.name || e.name || e.code}
+            line={[v?.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : null, v ? fmt : null, v ? plural(v.counts.entered, "golfer") : null, e.env === "test" ? "test" : null].filter(Boolean).join(" · ")}
+            next={v ? nextStep(v) : null}
+            flags={v ? <>{v.share?.spectator ? <Eye size={14} aria-label="Spectator link on" /> : null}{v.share?.display ? <Tv size={14} aria-label="On the clubhouse display" /> : null}</> : null}
+            chip={v ? (() => { const ss = tourSpectStatus(v.status, v.rounds?.[v.cur - 1] ? { n: v.cur, of: v.rounds.length, status: v.rounds[v.cur - 1].status } : null); return { t: ss.label, k: ss.key === "completed" ? "final" : toneOf(ss.tone) }; })() : null} />
         );
       })}
     </div>

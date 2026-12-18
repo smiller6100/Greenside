@@ -223,7 +223,9 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
   ok(await pg.locator("button", { hasText: "Open the Cup" }).count() === 1 && await pg.locator("button", { hasText: "Resume scoring" }).count() === 0, `${w} ${mode}: review offers 'Open the Cup' (never a casual-round resume)`);
   await contrast(pg, [".cuprec-line", ".cuprec-note", ".cuprec-team"], `singles review ${mode} ${w}`);
   await shot(pg, `history_singles_${w}_${mode}`, w === 390);
-  await pg.locator('button[aria-label="Back to history"]').click(); await pg.waitForTimeout(300);
+  // [DESK8] >= 1024 px the review opens BESIDE the list (History list | review); its "Close" button replaces the phone's
+  // full-screen "Back to history" — same step (return to the list), different layout.
+  await pg.locator('button[aria-label="Back to history"], .hist-aside-h button').first().click(); await pg.waitForTimeout(300);
   await fCard.locator(".hist-open").click(); await pg.waitForTimeout(400);
   const fc = ((await pg.locator(".cuprec-card").textContent()) || "").replace(/\s+/g, " ");
   ok(/participation only/.test(fc) && /with Ida Iver/.test(fc), `${w} ${mode}: foursomes review: participation only, with Ida Iver`);
@@ -241,9 +243,11 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
   const c = async (k) => Number(((await pg.locator(`.st-fw-row.fwr-${k} .st-fw-c`).first().textContent().catch(() => "")) || "NaN").trim());
   ok(await c("hit") === 2 && await c("left") === 1 && await c("right") === 1 && await c("miss") === 1, `${w} ${mode}: Off the tee — hit 2 / left 1 / right 1 / side unknown 1 (singles only)`);
   const n = ((await pg.locator(".st-fw-n").textContent().catch(() => "")) || "").replace(/\s+/g, " ");
-  ok(/Based on 5 tee shots on par 4s and 5s/.test(n) && /1 round/.test(n), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n})`);
+  // [CLEAN8] the round count is shown once, in the sample line (no longer in the fairway note or a "rounds" tile)
+  const sample = ((await pg.locator(".st-sample").textContent()) || "").replace(/\s+/g, " ").trim();
+  ok(/Based on 5 tee shots on par 4s and 5s/.test(n) && /^1 round\b/.test(sample), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n} | ${sample})`);
   const tiles = ((await pg.locator(".st-tiles").textContent()) || "").replace(/\s+/g, " ");
-  ok(/^1\s*rounds/.test(tiles.trim()) && /31\s*putts \/ round/.test(tiles), `${w} ${mode}: tiles — 1 round, 31 putts / round (26 putts over 15 holes) (${tiles})`);
+  ok(!/\brounds\b/.test(tiles) && /31\s*putts \/ round/.test(tiles), `${w} ${mode}: tiles — 31 putts / round (26 putts over 15 holes), no repeated round count (${tiles})`);
   const opts = await pg.locator("select option").allTextContents();
   ok(opts.includes("Ryder Cup"), `${w} ${mode}: format filter offers Ryder Cup`);
   ok(await noHScroll(pg), `${w} ${mode}: Stats — no horizontal overflow`);
@@ -259,14 +263,18 @@ for (const [who, w, h, mode] of [["ann", 390, 844, "signature"], ["ann", 1280, 8
   const fin = pg.locator('[data-testid="cup-final"]');
   ok(await fin.count() === 1, `${who} ${w} ${mode}: final summary visible`);
   const t = ((await fin.textContent()) || "").replace(/\s+/g, " ");
-  ok(/Final results/.test(t) && /Eagles win 2½–½/.test(t) && /Saturday Singles/.test(t) && /Foursomes/.test(t), `${who} ${w}: final — Eagles win 2½–½, each session listed (${t})`);
+  // [CLEAN8] the result + score show once, on the board; each session's result is on the session strip (the final card
+  // no longer repeats either)
+  const board = ((await pg.locator(".cupsb").textContent()) || "").replace(/\s+/g, " ");
+  const strip = ((await pg.locator(".cuph-sessions").textContent()) || "").replace(/\s+/g, " ");
+  ok(/Final results/.test(t) && /Eagles win the Cup/.test(board) && /2½/.test(board) && /Saturday Singles/.test(strip) && /Foursomes/.test(strip) && !/Eagles win/.test(t), `${who} ${w}: final — Eagles win 2½–½ on the board, each session on the strip (${t})`);
   ok(/Top points/.test(t) && /Ann Archer/.test(t), `${who} ${w}: top points list`);
   if (who === "ann") {
     ok(/You went 1–0–1/.test(((await pg.locator('[data-testid="cup-next"]').textContent()) || "")) && !/You went/.test(t), `${w}: Ann's own record (1–0–1) once, in her action card — not repeated in the summary`);
     ok(await pg.locator(".cupfin-hist").count() === 1, `${w}: 'Your matches are in your History' link`);
   } else ok(await pg.locator(".cupfin-hist").count() === 0 && !/You went/.test(t), "spectator: same final, no personal record or History link");
   ok(await noHScroll(pg), `${who} ${w}: hub — no horizontal overflow`);
-  await contrast(pg, [".cupfin-h b", ".cupfin-h span", ".cupfin-sess li", ".cupfin-pr"], `final ${who} ${mode} ${w}`);
+  await contrast(pg, [".cupfin-h b", ".cupfin-h span", ".cupfin-pr"], `final ${who} ${mode} ${w}`); // [CLEAN8] no session list in the card
   await fin.scrollIntoViewIfNeeded();
   await shot(pg, `cup_final_${who}_${w}_${mode}`, w === 390);
   if (who === "ann" && w === 390) { await pg.locator(".cupfin-hist").click(); await pg.waitForTimeout(900); ok(/#\/history/.test(pg.url()) && await pg.locator(".hist-card").count() === 2, "History link opens History with the two Cup matches"); }

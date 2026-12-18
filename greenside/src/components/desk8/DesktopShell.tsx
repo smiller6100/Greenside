@@ -1,0 +1,42 @@
+// [DESK8] #24 — responsive golfer shell. Below 1024 px it is invisible (display: contents; the mobile-first layout is
+// byte-for-byte what it was). From 1024 px the golfer menu that lives in Home's drawer becomes a persistent left rail
+// (the SAME GolferNavItems component, so there is still exactly one golfer menu), Home's menu button is hidden (no
+// duplicated navigation), and the screen beside it uses the width (see the "DESK8" CSS block: History list + detail,
+// Stats in columns, leaderboards, Cup hub, league and tournament split panels).
+// Not wrapped: the round / hole view (approved playing layout), Course Management (its own shell), the public
+// spectator / clubhouse display pages and sign-up / join / check-in flows.
+import type { ReactNode } from "react";
+import { useMediaQuery } from "../../lib/useScrollLock";
+import { getAccount } from "../../lib/account";
+import { GolferNavItems } from "../intelnav/GolferNav";
+import { navIdOf } from "../../lib/deskNav";
+
+export { DESK_QUERY } from "../../lib/deskNav";
+import { DESK_QUERY } from "../../lib/deskNav";
+
+/** Open Home's course-data admin sheet from the rail (Home owns that sheet; it listens for this). */
+export const COURSE_ADMIN_EVENT = "gs:course-admin";
+function openCourseAdmin() {
+  try { sessionStorage.setItem("gs:open-course-admin", "1"); } catch { /* */ }
+  if (location.hash && location.hash !== "#") location.hash = "";
+  setTimeout(() => window.dispatchEvent(new Event(COURSE_ADMIN_EVENT)), 0);
+}
+
+export default function DesktopShell({ hash, enabled, children }: { hash: string; enabled: boolean; children: ReactNode }) {
+  const wide = useMediaQuery(DESK_QUERY);
+  const on = wide && enabled;
+  const cur = navIdOf(hash);
+  return (
+    <div className={"dk-shell" + (on ? " dk-on" : "")} data-dk-screen={on ? (cur || "other") : undefined}>
+      {on && (
+        <aside className="dk-rail" aria-label="GS2 menu">
+          <a className="dk-brand" href="#" onClick={(e) => { e.preventDefault(); location.hash = ""; }} aria-label="GS2 home">
+            <img className="gs2mark" src="/gs2-logo.png" width="2144" height="724" alt="GS2" decoding="async" />
+          </a>
+          <GolferNavItems signedIn={!!getAccount()} roundsCount={0} /* no count badge: a badge means "needs attention" (PREMIUM_AUDIT redundancy #7) */ current={cur} onClose={() => { /* persistent rail: nothing to close */ }} onAdmin={openCourseAdmin} />
+        </aside>
+      )}
+      <div className="dk-main">{children}</div>
+    </div>
+  );
+}

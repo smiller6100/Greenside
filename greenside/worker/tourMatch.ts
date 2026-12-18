@@ -12,7 +12,8 @@
 //                             to finish); losers are out; the next round's pairings come from the bracket
 import { cleanConfig, playingHandicap, isPreStart, isOfficial, type TourCourse } from "../src/lib/tournament.ts";
 import { planStarts } from "../src/lib/tourFormats.ts";
-import { HCP_CALC, calcOf } from "../src/lib/whs.ts"; // TOUR7 — versioned handicap calculation
+import { HCP_CALC, calcOf, isUnrounded, wireCalc, eventCalc } from "../src/lib/whs.ts";
+import { pairKey } from "../src/lib/teamBall.ts"; // WHS8 // TOUR7 — versioned handicap calculation
 import { computeBracket, openMatches, losersOf, matchGroups, matchOf, progressOf, seedOrder, MAX_BRACKET, type BracketState, type MatchDecision, type MatchCtx } from "../src/lib/tourMatch.ts";
 import type { Tour, TourEngine, TourEntry } from "./tournament.ts";
 import { adminShare, viewShare } from "./tourShare.ts";
@@ -35,7 +36,7 @@ async function groupOfR1(eng: TourEngine): Promise<Record<string, string | null>
 // TOUR7 — under the current calculation (src/lib/whs.ts) match play differences UNROUNDED Course Handicaps (`chu`,
 // stored when the handicaps were locked); an event locked under the legacy calculation keeps its rounded values.
 export function courseHcpOf(t: Tour, n: number, pid: string): number {
-  const cur = !t.frozen || calcOf(t.frozen.calc) === HCP_CALC;
+  const cur = !t.frozen || isUnrounded(calcOf(t.frozen.calc)); // WHS8: version family
   const pick = (h: { courseHcp: number; chu?: number }) => (cur && typeof h.chu === "number" ? h.chu : h.courseHcp);
   const r = t.rounds[n - 1];
   if (n > 1 && r?.hcp?.[pid]) return pick(r.hcp[pid] as any);
@@ -51,7 +52,7 @@ export function bracketOf(t: Tour, scores: Record<number, Record<string, Record<
     const course = roundCourse(t, round);
     const sides = sidesOf(t); // T6 — four-ball: pair id -> golfers (null for singles)
     const ch: Record<string, number> = {}; for (const s of x.bracket!.seeds) for (const pid of sidePids(t, s)) ch[pid] = courseHcpOf(t, round, pid);
-    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}), calc: t.frozen ? calcOf(t.frozen.calc) : HCP_CALC }; // TOUR7
+    return { course: course ? { holeNums: r.count ? course.holeNums.slice(0, r.count) : course.holeNums, pars: course.pars, si: course.si } : null, scores: scores[round] || {}, courseHcp: ch, ...(sides ? { sides } : {}), calc: eventCalc(t.frozen as any), fsRes: (x as any).fsRes?.[String(round)] || null }; // TOUR7 (WHS8: foursomes resolutions)
   };
   return computeBracket({ seeds: x.bracket.seeds, decisions: x.decisions || {}, rule: t.cfg.match, ctx });
 }
@@ -244,6 +245,11 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
     if (!(t.status === "in_progress" || t.status === "resumed" || t.status === "suspended")) return J({ ok: false, error: `tournament-${t.status}` }, 409);
     const scores = await eng.allScores(t); // strict: an unreadable round -> 503, nothing changes
     const br = bracketOf(t, scores)!;
+    // WHS8 — a foursomes side's ball is ONE score: while partners' cards disagree on a hole of an undecided match the
+    // round cannot close and the event cannot become official (fail closed; the committee resolves or the pair
+    // corrects a card). A match settled by a recorded decision (concession, ruling) no longer depends on its cards.
+    const fsOpen = (br.matches[r.n - 1] || []).filter((m) => m.conflicts?.length && !m.decision);
+    if (fsOpen.length) return J({ ok: false, error: "teamball-conflicts", round: r.n, matches: fsOpen.map((m) => ({ id: m.id, a: sideName(t, m.a!), b: sideName(t, m.b!), holes: [...new Set(m.conflicts!.map((k) => k.hole))] })) }, 409);
     const open = openMatches(br, r.n);
     if (open.length) return J({ ok: false, error: "matches-undecided", round: r.n, matches: open.map((m) => ({ id: m.id, a: t.entries[m.a!]?.name, b: t.entries[m.b!]?.name, label: m.label || "Not started", needs: m.needs })) }, 409);
     // Close through the shared, integrity-hardened settle (closing projection, rollback on a lost ack). A match
@@ -273,6 +279,13 @@ export async function adminT4(gr: any, eng: TourEngine, t: Tour, b: any, action:
   return null;
 }
 
+// WHS8 — the pair's own foursomes resolutions for the live match line: only their side, value + bound card values
+// (no actor, time or reason; worker/publicSchemas.ts EVENT_PUBLIC match.me.live.fsRes).
+function ownFsRes(round: any, mine: string[]): Record<string, Record<string, { v: number; cards: Record<string, number | null> }>> {
+  const k = pairKey(mine); const r = round?.[k]; if (!r) return {};
+  return { [k]: Object.fromEntries(Object.entries<any>(r).map(([h, x]) => [h, { v: x.v, cards: x.cards }])) };
+}
+
 // ---------------------------------------------------------------- view additions
 export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<number, any>; groupOf: Record<string, string | null>; staff: boolean }) {
   const x = T(t);
@@ -290,7 +303,8 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
     view.match = { rule: t.cfg.match, seeded: !!br, mode: x.bracket?.mode || null, seeds: x.bracket?.seeds || [], names,
       stale: !!x.bracket && isPreStart(t.status) && JSON.stringify(x.bracket.seeds.flatMap((sd) => sidePids(t, sd)).sort()) !== JSON.stringify(Object.values(t.entries).filter((e) => !e.wait && e.status === "active").map((e) => e.pid).sort()),
       bracket: br ? { rounds: br.rounds, names: br.names, champion: br.champion, matches: br.matches.map((rs) => rs.map((c) => ({ id: c.id, round: c.round, slot: c.slot, a: c.a, b: c.b, winner: c.winner, bye: c.bye, label: c.label, needs: c.needs, holesPlayed: c.holesPlayed, decision: c.decision ? { how: c.decision.how, holes: c.decision.holes ?? null, reason: c.decision.reason ?? null, conceded: c.decision.conceded ?? null, byGolfer: !!c.decision.self } : null,
-        leader: c.status && c.status.leader ? (c.status.leader === "A" ? c.a : c.b) : null, phase: c.status?.phase || null }))) } : null };
+        leader: c.status && c.status.leader ? (c.status.leader === "A" ? c.a : c.b) : null, phase: c.status?.phase || null,
+        ...(o.staff && c.conflicts?.length ? { conflicts: c.conflicts.map((k) => ({ side: k.side === "A" ? c.a : c.b, hole: k.hole, cards: Object.entries(k.cards).map(([pid, v]) => ({ pid, name: name(pid), v })) })) } : {}) }))) } : null }; // WHS8 — foursomes conflicts: committee only
     const me = view.me?.pid ? sideOfPid(t, view.me.pid) : null; // T6 — my SIDE (my pair in four-ball)
     if (me && sidesOf(t)) view.match.mySide = me;
     if (sidesOf(t)) { view.match.pairs = sidesOf(t); for (const [k, ps] of Object.entries(sidesOf(t)!)) if (!names[k]) names[k] = sideName(t, k); view.match.pairMode = (x as any).pairMode || null; }
@@ -302,7 +316,8 @@ export function viewT4(t: Tour, view: any, o: { state: any; scores: Record<numbe
         const A = sidePids(t, cur.a), B = sidePids(t, cur.b); const ch: Record<string, number> = {};
         for (const p of [...A, ...B]) ch[p] = courseHcpOf(t, cur.round, p);
         const rr = t.rounds[cur.round - 1];
-        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: calcOf(t.frozen?.calc), // TOUR7
+        view.match.me.live = { round: cur.round, roundCode: rr?.code || null, sides: { A, B }, mySide: cur.a === me ? "A" : "B", ch, count: rr?.count || null, calc: wireCalc(eventCalc(t.frozen as any)), calcV: eventCalc(t.frozen as any), // TOUR7 (WHS8: wire-compatible calc + exact version)
+          ...(t.cfg.match?.kind === "foursomes" ? { fsRes: ownFsRes((x as any).fsRes?.[String(cur.round)], cur.a === me ? A : B), conflicts: (cur.conflicts || []).filter((k) => (k.side === "A" ? cur.a : cur.b) === me).map((k) => ({ hole: k.hole, cards: Object.entries(k.cards).map(([pid, v]) => ({ pid, name: name(pid), v })) })) } : {}), // WHS8 — the pair sees its own conflicts
           decided: cur.winner ? { won: cur.winner === me, label: cur.label } : null, concede: cur.decision?.self ? { pid: cur.decision.self.pid, undoUntil: cur.decision.self.undoUntil } : null };
       }
     }

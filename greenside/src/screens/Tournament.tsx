@@ -205,7 +205,7 @@ function EventScreen({ code }: { code: string }) {
       <div className="panel tn-event">
         <section className="tn-hero" aria-label="Tournament">
           <CompetitionHeader
-            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} conn={isLive(v.status) ? live.status : undefined} />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length} rounds</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}<OwnerChip v={v} /></span>}
+            eyebrow={<span className="tn-hero-top"><StatusChip status={v.status} conn={isLive(v.status) ? live.status : undefined} round={curR ? { n: v.cur, of: v.rounds.length, status: curR.status } : null} /* [DESK8] #23 */ />{v.multi && (isOfficial(v.status) || isPreStart(v.status) ? <span className="tn-chip tn-chip-pre">{((n) => `${n} round${n === 1 ? "" : "s"}`)(v.rounds.filter((r) => r.status !== "cancelled" || !isOfficial(v.status)).length) /* [P8-INTEG] redundancy 20: never "1 rounds" */}</span> : <span className="tn-chip tn-chip-pre">Round {v.cur} of {v.rounds.length}{curR && curR.status !== "live" && !isPreStart(v.status) && !isOfficial(v.status) ? ` · ${ROUND_STATUS_LABEL[curR.status]}` : ""}</span>)}{v.env === "test" && <span className="tn-sandbox">Sandbox</span>}<OwnerChip v={v} /></span>}
             title={v.cfg.name}
             meta={<span className="tn-hero-meta">
               <span><Clock size={14} /> {v.cfg.startsAt ? fmtWhen(v.cfg.startsAt) : "Date to be set"}{v.multi && v.rounds[v.rounds.length - 1]?.startsAt ? ` – ${fmtWhen(v.rounds[v.rounds.length - 1].startsAt, { time: false })}` : ""}</span>
@@ -216,7 +216,7 @@ function EventScreen({ code }: { code: string }) {
           <p className="tn-hero-facts">
             {v.match ? <span>Match play knockout · {v.match.rule.method === "gross" ? "gross" : `${v.match.rule.allowance}% handicap`}</span>
               : v.team ? <span>{v.team.label} · {fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"}</span>
-              : <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap` : ""}</span>}
+              : <span>{v.multi ? `${v.rounds.length}-round ` : ""}{fmt === "both" ? "Gross + Net" : fmt === "net" ? "Net" : "Gross"} stroke play{fmt !== "gross" ? ` · ${allowance}% handicap${v.frozen ? ", locked" : ""}` /* WHS8: the allowance is locked once play starts */ : ""}</span>}
             <span><Users size={14} /> {v.counts.entered}{v.cfg.capacity ? ` / ${v.cfg.capacity}` : ""} golfers{v.counts.waitlist && isPreStart(v.status) ? ` · ${v.counts.waitlist} waiting` : ""}</span>
             {(v.frozen?.flights || v.cfg.flights).length > 0 && <span>{(v.frozen?.flights || v.cfg.flights).length} flights</span>}
             {v.start && v.start.type !== "tee" && <span>{v.start.type === "shotgun" ? "Shotgun start" : "Two-tee start"}{v.start.waves === 2 ? " · two waves" : ""}</span>}

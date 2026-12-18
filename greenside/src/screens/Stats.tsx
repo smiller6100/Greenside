@@ -4,7 +4,8 @@ import { fmtIndex } from "../lib/golf";
 import { useHandicap } from "../lib/handicap";
 import { eligibleForIndividualStats, historyForDisplay } from "../lib/history";
 import { personalBests } from "../lib/highlights";
-import { getAccount } from "../lib/account";
+import { getAccount, unassociatedGuestCount } from "../lib/account";
+import { dataSourceNote } from "../lib/dataSource"; // [CLEAN8]
 import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, fairwaySummary, SMALL_SAMPLE, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
   type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally } from "../lib/personalStats";
 
@@ -22,7 +23,7 @@ export default function Stats() {
   // pending with nothing cached, show a loading state — never a misleading "no rounds yet" empty state.
   // Account + Stats consume the ONE shared handicap service — same authoritative inputs AND readiness state,
   // so the two screens can never disagree or show a figure built on not-yet-settled/not-yet-loaded data.
-  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, syncing, rawRounds, settled } = useHandicap("prod");
+  const { hcp, ready: hcpReady, status: hcpStatus, seed, saveSeed: saveSeedGuarded, syncing, syncOk, rawRounds, settled } = useHandicap("prod");
   const [editingSeed, setEditingSeed] = useState(false);
   const [seedInput, setSeedInput] = useState("");
   const [seedErr, setSeedErr] = useState("");
@@ -109,6 +110,7 @@ export default function Stats() {
   }, [rms, N]);
 
   const hasAny = allRms.length > 0;
+  const src = dataSourceNote({ signedIn: !!getAccount(), syncing, syncOk, deviceOnly: getAccount() ? unassociatedGuestCount() : 0 }); // [CLEAN8]
   const hasStats = !!agg && (agg.fw.opps > 0 || agg.girElig > 0 || agg.puttsN > 0);
 
   // Trend: oldest→newest, last 12 rounds, normalized to par per 18.
@@ -166,7 +168,7 @@ export default function Stats() {
               {agg.statExcluded > 0 ? <span className="st-sample-x sv-excl"> · {agg.statExcluded} hole{agg.statExcluded === 1 ? "" : "s"} with putts above strokes left out of the stats until fixed</span> : null}
             </p>
             <div className="st-tiles">
-              <div className="st-tile"><b>{N}</b><span>rounds</span></div>
+              {/* [CLEAN8] the round count lives once, in the sample line above (was also a "rounds" tile and in the fairway note) */}
               <div className="st-tile"><b className={agg.avgToPar > 0 ? "over" : "under"}>{fmtParF(agg.avgToPar)}</b><span>avg vs par</span></div>
               <div className="st-tile"><b className={agg.best.toPar18 > 0 ? "over" : "under"}>{fmtPar(agg.best.toPar18)}</b><span>best round</span></div>
               <div className="st-tile"><b>{hasStats && agg.puttsN ? Math.round(agg.puttsPerRound) : "–"}</b><span>putts / round</span></div>
@@ -194,7 +196,7 @@ export default function Stats() {
               );
             })()}
 
-            <FairwaySection fw={agg.fw} rounds={N} />
+            <FairwaySection fw={agg.fw} />
 
             {hasStats ? (
               <div className="st-section">
@@ -213,7 +215,7 @@ export default function Stats() {
                 </div>
               </div>
             ) : (
-              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>During a round, tap <b>Track fairways &amp; putts</b> on the Scorecard tab (or add putts in the score editor) to unlock tee-to-green stats.</p>
+              <p className="hint" style={{ textAlign: "center", marginTop: 4 }}>During a round, tap <b>Track fairways &amp; putts</b> on the Play tab (or add putts in the score editor) to unlock tee-to-green stats.</p>
             )}
 
             {hasStats && (agg.puttsN > 0 || agg.scrTries > 0) && (
@@ -302,7 +304,8 @@ export default function Stats() {
             )}
 
             </>)}
-            <p className="hint" style={{ textAlign: "center" }}>Saved on this device — scoring normalizes 9-hole rounds to 18 so they compare fairly.</p>
+            {/* [CLEAN8] accurate local vs synchronized wording (was "Saved on this device" even when signed in and syncing) */}
+            <p className="hint st-source" data-source={src.kind} style={{ textAlign: "center" }}>{src.text} 9-hole rounds are scaled to 18 so they compare fairly.</p>
           </>
         )}
       </div>
@@ -367,7 +370,7 @@ function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter;
 // STATS-CI — Off the tee, refined. One denominator (scored par 4/5 holes with a valid fairway result) for every
 // percentage; spatial Left · Hit · Right layout; a "most common miss" only from MISS_SIDE_MIN misses with a recorded
 // side (its own stated denominator); everything left out (not recorded, invalid entries, par 3s) is named.
-function FairwaySection({ fw, rounds }: { fw: FairwayTally; rounds: number }) {
+function FairwaySection({ fw }: { fw: FairwayTally }) {
   const s = fairwaySummary(fw);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const t = s.tendency;
@@ -408,7 +411,7 @@ function FairwaySection({ fw, rounds }: { fw: FairwayTally; rounds: number }) {
           </div>
           {tendency && <p className={`st-fw-tend${t.kind === "need" ? " is-need" : ""}`}>{tendency}</p>}
           <p className="st-fw-n">
-            <span className="st-fw-n1">Based on {fw.opps} tee shot{fw.opps === 1 ? "" : "s"} on par 4s and 5s with a fairway result, across {plural(rounds, "round")} · every percentage above is a share of these {fw.opps}</span>
+            <span className="st-fw-n1">Based on {fw.opps} tee shot{fw.opps === 1 ? "" : "s"} on par 4s and 5s with a fairway result · every percentage above is a share of these {fw.opps}</span>
             <span className="st-fw-n2">{notCounted.join(" · ")}</span>
           </p>
           {s.small && <p className="st-fw-small">Small sample — these percentages steady after about {SMALL_SAMPLE} holes.</p>}

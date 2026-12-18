@@ -124,8 +124,13 @@ const BLUE = { holeNums: NUMS, pars: PARS, si: SI, rating: 72.3, slope: 131 };
   ok(st.phase === "final" && st.outcome === "A" && st.score === sim(6), `Ex6 foursomes: B receives 6 strokes -> ${st.score} (expected ${sim(6)}; 5 strokes would give ${sim(5)})`);
   // a partner recording a different score: the lowest recorded counts (as the scramble team ball)
   const sc2 = JSON.parse(JSON.stringify(sc)); for (const n of NUMS) sc2.a2[n] = PARS[n - 1] + 2;
-  const st2 = W.matchFromSides({ course: BLUE, a: ["a1", "a2"], b: ["b1", "b2"], scores: sc2, courseHcp: { a1: 6.4, a2: 13.4, b1: 10.4, b2: 20.4 }, allowance: 50, kind: "foursomes", calc: W.HCP_CALC });
-  ok(st2.score === st.score, "Ex6b the side's lowest recorded score counts");
+  // WHS8 corrected: this asserted that the lower of two DISAGREEING partner cards silently counts. That stays true only
+  // for events locked under whs-2024.1 (their stored arithmetic); under whs-2024.2 the hole has no team score until
+  // the pair or the committee resolves it (worker/whs8_fixtures_test.mjs covers the resolution).
+  const st2 = W.matchFromSides({ course: BLUE, a: ["a1", "a2"], b: ["b1", "b2"], scores: sc2, courseHcp: { a1: 6.4, a2: 13.4, b1: 10.4, b2: 20.4 }, allowance: 50, kind: "foursomes", calc: W.HCP_CALC_1 });
+  ok(st2.score === st.score, "Ex6b whs-2024.1 event: the side's lowest recorded score counts (unchanged)");
+  const st3 = W.matchFromSides({ course: BLUE, a: ["a1", "a2"], b: ["b1", "b2"], scores: sc2, courseHcp: { a1: 6.4, a2: 13.4, b1: 10.4, b2: 20.4 }, allowance: 50, kind: "foursomes", calc: W.HCP_CALC });
+  ok(st3.thru === 0 && st3.phase !== "final", `Ex6c whs-2024.2: disagreeing partner cards leave every hole unscored (thru ${st3.thru})`);
 }
 
 // ---------------------------------------------------------------- Ex 7: different tees (CR - par is in the Course Handicap)
@@ -167,7 +172,8 @@ const BLUE = { holeNums: NUMS, pars: PARS, si: SI, rating: 72.3, slope: 131 };
 }
 
 // ---------------------------------------------------------------- versioning
-ok(W.HCP_CALC === "whs-2024.1" && W.calcOf(undefined) === W.HCP_LEGACY && W.calcOf("whs-2024.1") === W.HCP_CALC, "calc versions: absent = legacy (events locked before TOUR7)");
+// WHS8 corrected: new events lock under whs-2024.2 (team rounding / foursomes conflicts); whs-2024.1 events keep their own version
+ok(W.HCP_CALC === "whs-2024.2" && W.calcOf(undefined) === W.HCP_LEGACY && W.calcOf("whs-2024.1") === W.HCP_CALC_1 && W.isUnrounded("whs-2024.1") && W.isUnrounded(W.HCP_CALC), "calc versions: absent = legacy (events locked before TOUR7); whs-2024.1 kept");
 {
   // legacy keeps the old function exactly (rounded CH, then Math.round of the allowance)
   let same = true; for (let i = -40; i <= 360; i++) { const idx = i / 10; for (const pct of [100, 95, 90, 85, 80]) { const L = W.playingHandicap(idx, BLUE, pct, 54, W.HCP_LEGACY); const ch = W.courseHandicapWHS(idx, BLUE).ch; const ph = Math.max(-15, Math.min(54, Math.round(ch * pct / 100))); if (L.courseHcp !== ch || L.playingHcp !== (ph === 0 ? 0 : ph)) same = false; } }

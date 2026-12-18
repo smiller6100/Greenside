@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { Minus, Plus, Crown, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Trophy, ClipboardList, Copy, Check, X, Home, Settings, MapPin, Users, Share2, MessageCircle, Send, Wallet, Target, Camera, RefreshCw, QrCode, Lock } from "lucide-react";
+import { Flag as R8Flag, LogOut as R8LogOut } from "lucide-react"; // ROUND8 (#11) tab icons
 import { QRCodeSVG } from "qrcode.react";
 import { LogoMark } from "../components/Logo";
 import ScorePad from "../components/ScorePad";
@@ -32,6 +33,8 @@ import LeagueReadiness from "../components/LeagueReadiness"; // LGCID
 import { useTourMatchHead } from "../components/tournament/useTourMatchHead"; // T6 — live match line in the totals card
 import { resumeHoleIdx } from "../lib/resumeHole"; // OWNER5B (PREMIUM #10)
 import TourJoinSheet from "../components/tournament/TourJoinSheet"; // OWNER5B (TOUR7)
+import { markLeagueFiled } from "../lib/homeResume"; // ROUND8 (#27)
+import TourEventLink from "../components/tournament/TourEventLink"; // ROUND8 — the one return path to the event
 import { computeStandings, computeGames, computeTeams, computeFieldSkins, strokesOn, toParClass, fmtToPar, holesUp, sixesSegs, scoreTone, FORMAT_DEFS, HCP_DEFS, GAME_DEFS, computeMoney, netFromGames, settleUp } from "../lib/golf";
 
 const FORMAT_LABELS: Record<string, string> = { net: "Net", gross: "Gross", stableford: "Stableford", chicago: "Chicago", skins: "Skins", card: "Full card", games: "Games", teams: "Teams" };
@@ -94,7 +97,10 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
   const [spImg, setSpImg] = useState("");
   const spFileIn = useRef<HTMLInputElement>(null);
   const spTarget = useRef<"banner" | "hole">("hole");
-  useEffect(() => { fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code]);
+  // PERF8 — sponsors exist only on outings (the only place they can be managed), so an everyday round no longer
+  // spends a request on them: fetched once the round state says it is an outing.
+  const isOuting = !!state?.outing;
+  useEffect(() => { if (!isOuting) return; fetch(`/api/round/${code}/sponsors`).then((r) => r.json()).then((d) => { if (d && (d.holes || d.banner !== undefined)) setSponsors({ banner: d.banner || null, holes: d.holes || {} }); }).catch(() => {}); }, [code, isOuting]);
 
   // ---- Desktop keyboard map (C): fast, mouse-free score entry on the Hole view. It mirrors the on-screen
   // ScorePad exactly — it never does anything the buttons can't, and it defers to the SAME durable send path
@@ -183,6 +189,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const res = await submitRoundToLeague(leagueCode, code, state?.createdAt || Date.now(), { ack }); // the server reads this round's own scores
     setLeagueMsg(res.message);
     if (res.readiness) setLeagueReady(res.readiness); setLeagueAck(res.canAck ? leagueCode : ""); // LGCID
+    if (res.ok && !res.partial) markLeagueFiled(code); // ROUND8 (#27) — Home stops offering a filed card
     if (res.ok && !res.partial) setTimeout(() => { setLeagueSheet(false); setLeagueMsg(""); }, 2600); // WS-LG: keep "Not filed yet" reasons on screen
   };
   const [grp, setGrp] = useState<string | null>(null);
@@ -639,7 +646,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
     const rows = computeTeams(state);
     const tm = state.teamMode || "best2";
     const foot = tm === "bestball" ? "Each foursome scored on its low ball per hole"
-      : tm === "scramble" ? "Each foursome plays one ball — enter the team score on the Scorecard tab"
+      : tm === "scramble" ? "Each foursome plays one ball — enter the team score on the Play tab"
       : "Each foursome’s 2 best net scores per hole";
     return (
       <>
@@ -692,7 +699,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {ranked(games.wolf.points).map((p) => (
               <div className="grow" key={p.id}><span className={p.id === me ? "me" : ""}>{p.name}</span><b>{games.wolf.points[p.id]} pts</b></div>
             ))}
-            <p className="ghint">Wolf rotates each hole — set the pick on the Scorecard tab.</p>
+            <p className="ghint">Wolf rotates each hole — set the pick on the Play tab.</p>
           </div>
         ) : need("Wolf", "3 or 4"))}
         {state.games?.nines && (games.nines ? (
@@ -757,7 +764,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
             {ranked(games.bbb.points).map((p) => (
               <div className="grow" key={p.id}><span className={p.id === me ? "me" : ""}>{p.name}</span><b>{games.bbb.points[p.id]} pts</b></div>
             ))}
-            <p className="ghint">3 points per hole — Bingo (first on green), Bango (closest once all are on), Bongo (first in the hole). Award them on the Scorecard tab.</p>
+            <p className="ghint">3 points per hole — Bingo (first on green), Bango (closest once all are on), Bongo (first in the hole). Award them on the Play tab.</p>
           </div>
         )}
       </div>
@@ -1224,6 +1231,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
 
         {tab === "board" ? (
           <main className="body">
+            <TourEventLink code={code} state={state} />{/* ROUND8 — the one way back to the tournament event */}
             {sponsors.banner && (sponsors.banner.img || sponsors.banner.name) && (
               <div className="sponsor-banner">{sponsors.banner.img && <img src={sponsors.banner.img} alt="" />}{sponsors.banner.name && <span>{sponsors.banner.name}</span>}</div>
             )}
@@ -1247,7 +1255,9 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               <button className="leaguesubmit" onClick={() => { setLeagueSheet(true); setLeagueReady(null); setLeagueAck(""); const l0 = getLeagues()[0]; if (l0) fetchReadiness(l0.code, code).then(setLeagueReady); }}><Trophy size={15} /> Submit to league</button>
             )}
 
-            {view === "teams" ? <TeamsPanel /> : view === "fieldskins" ? <FieldSkinsPanel /> : view === "contests" ? <ContestsPanel /> : view === "flights" ? <FlightsPanel /> : view === "results" ? <ResultsPanel /> : (
+            {/* PERF8 — panels are CALLED, not mounted as <Panel />: a component defined inside render is a new type on
+                every render, so each score/socket update tore the whole panel down and rebuilt it. */}
+            {view === "teams" ? TeamsPanel() : view === "fieldskins" ? FieldSkinsPanel() : view === "contests" ? ContestsPanel() : view === "flights" ? FlightsPanel() : view === "results" ? ResultsPanel() : (
               <>
                 <div className="board">
                   {/* R2-F7 — a net-based view with an UNSET handicap shows the net as PROVISIONAL. */}
@@ -1264,7 +1274,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                     );
                   })}
                 </div>
-                <p className="foot">{totalThru === 0 ? "No scores yet — head to the scorecard" : "Updates the instant anyone logs a score"}</p>
+                <p className="foot">{totalThru === 0 ? (me ? "No scores yet. Tap Play to start scoring." : "No scores yet.") : "Updates the instant anyone logs a score"}</p>
                 {view !== "gross" && state.handicapMode !== "gross" && standings.some((r) => !r.hcpSet) && (
                   <p className="foot prov-note">Net is provisional for players marked PROVISIONAL — their handicap isn't set yet.</p>
                 )}
@@ -1275,11 +1285,16 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
           <main className="body">
             <div className="seg wrap">
               <button className={`seg-btn ${scView === "hole" ? "on" : ""}`} onClick={() => setScView("hole")}>Hole</button>
-              <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Full Card</button>
+              <button className={`seg-btn ${scView === "card" ? "on" : ""}`} onClick={() => setScView("card")}>Scorecard</button>{/* ROUND8 (#11): was "Full Card" */}
               {enabledGames.length > 0 && <button className={`seg-btn ${scView === "games" ? "on" : ""}`} onClick={() => setScView("games")}>Games</button>}
             </div>
-            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? <ScrambleCard /> : <FullCard />) : scView === "games" ? <GamesPanel /> : (
-              <>
+            {/* PERF8 — (1) the Full Card / Games are CALLED, not mounted (see the leaderboard note): opening the score
+                editor or any live update used to remount the whole card. (2) The hole view stays MOUNTED while the Full
+                Card or Games show (parked, display:none): switching back no longer rebuilds the satellite map, and
+                its camera (a golfer's pan) and the selected golfer survive the switch. */}
+            {scView === "card" ? (state.outing && state.teamMode === "scramble" ? ScrambleCard() : FullCard()) : scView === "games" ? GamesPanel() : null}
+            {(
+              <div className="perf8-holekeep" style={scView === "hole" ? undefined : { display: "none" }}>
             {/* When the satellite map is up it carries the hole selector itself; show this header
                 only for the diagram view or while the map is still loading. */}
             {(!satView || !holeMap?.available) && (<>
@@ -1505,7 +1520,7 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 <HoleExperience adapter={adapter} hole={hole} nav={hnav} geometry={hgeo} gps={geo}
                   shotsKey={`gs:shots:${code}:${shotIdentity}`} satView={satView} gpsToggle={toggleGps}
                   locating={geoLoading} courseName={courseName} teeName={(state as any).teeName || null}
-                  others={groupOthers} weather={weather} />
+                  others={groupOthers} weather={weather} parked={scView !== "hole" /* PERF8 */} />
               );
             })()}
             </div>
@@ -1593,15 +1608,17 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
               );
             })()}
             {!satView && <p className="foot">Tap the number to log par · everyone sees it immediately</p>}
-              </>
+              </div>
             )}
           </main>
         )}
 
         <nav className="tabs">
-          <button onClick={() => setLeaving(true)}><Home size={17} /><span>Home</span></button>
+          {/* ROUND8 (#11, PREMIUM §2.6) — "Play" is the scoring destination (Hole | Scorecard inside); "Leave" says what the
+              first tab does (it opens the leave / end sheet, it never went straight Home). */}
+          <button onClick={() => setLeaving(true)} aria-label="Leave round"><R8LogOut size={17} /><span>Leave</span></button>
           <button className={tab === "board" ? "on" : ""} onClick={() => setTab("board")}><Trophy size={17} /><span>Leaderboard</span></button>
-          <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><ClipboardList size={17} /><span>Scorecard</span></button>
+          <button className={tab === "score" ? "on" : ""} onClick={() => setTab("score")}><R8Flag size={17} /><span>Play</span></button>
         </nav>
 
         {!claimed && (state as any).tournament && (
@@ -1711,9 +1728,14 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
         {leaving && (
           <div className="modal"><div className="sheet">
             <h3>{roundTitle}</h3>
+            {/* ROUND8 (PREMIUM §2.6) — the leave choices come first, so they are never scrolled below the share / outing tools. */}
+            <p>Leave keeps the round so you can resume it from Home. End it when you’re done for the day.</p>
+            <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
+            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
+            <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
+            <div className="r8-leave-sep" aria-hidden="true" />
             <button className="codepill sheetcode" onClick={copyCode}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Code {code}</>}</button>
             <button className="sharebig" onClick={shareRound}><Share2 size={16} /> Share live scorecard</button>
-            {(state as any).tournament && <button className="sharebig" style={{ marginTop: 8 }} onClick={() => { location.hash = `#/t/${code}`; }}><Trophy size={16} /> Tournament leaderboard</button>}
             {!state.outing && (
               <div className="rd-qr" data-join-url={`${location.origin}/#/r/${code}`}>
                 <QRCodeSVG value={`${location.origin}/#/r/${code}`} size={148} level="M" title="Scan to join this round" />
@@ -1770,10 +1792,6 @@ export default function Round({ code, joinGroup }: { code: string; joinGroup?: s
                 )}
               </div>
             )}
-            <p>Leaving keeps this round on your phone so you can jump back in. Ending it removes it from your Resume when you’re done for the day.</p>
-            <button className="primary" onClick={() => { location.replace(location.pathname + location.search); }}>Leave — keep it</button>
-            <button className="dangerbtn" onClick={() => { try { sendEndPositions(); } catch { /* */ } try { const raw = localStorage.getItem("gs:rounds"); const list = raw ? JSON.parse(raw) : []; const i = list.findIndex((r: any) => r.code === code); if (i >= 0) { list[i].endedAt = Date.now(); localStorage.setItem("gs:rounds", JSON.stringify(list)); } } catch { /* */ } localStorage.setItem(`gs:ended:${code}`, "1"); localStorage.removeItem("gs:lastRound"); localStorage.removeItem("gs:lastRoundName"); location.replace(location.pathname + location.search); }}>End round</button>
-            <button className="ghostbtn" onClick={() => setLeaving(false)}>Stay</button>
           </div></div>
         )}
       </div>

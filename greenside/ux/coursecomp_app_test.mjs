@@ -11,6 +11,8 @@
 //      roster, session, match, scores over the real socket; the Cup board shows the score; Back returns to Ryder Cup
 //   5. PRIVATE events (a golfer's tournament, league and Cup at this course) appear in NO course-managed list, and the
 //      club's manager has no Manage on the private tournament; the golfer sees "Private · you organize"
+//   8. FACSEC8 — staff revocation: a manager's per-staff grant (opened from Course Management) stops working the moment the
+//      owner removes them in Staff; their open Cup / league screens say so and point back to Course Management
 //   6. a viewer sees status rows read-only (no create, no console); premium checks: no horizontal scroll at 320/390,
 //      tap targets >= 44 px, small text >= 4.5:1 in Signature / Daylight / Battery, screenshots 390 + 1280
 // Run from greenside/ after building: npx vite build && npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
@@ -96,7 +98,8 @@ async function ctxFor(a, { w = 390, h = 844, ap = "signature", init = {} } = {})
   const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, pg, errs };
 }
-const shot = async (pg, name, full = true) => { if (SHOT) await pg.screenshot({ path: join(EVID, name + ".png"), fullPage: full }); };
+const shot = async (pg, name, full = true) => { if (SHOT) await pg.screenshot({ path: join(name.startsWith("facsec8_") ? EVID8 : EVID, name + ".png"), fullPage: full }); };
+const EVID8 = join(ROOT, "docs", "review", "facsec8"); mkdirSync(EVID8, { recursive: true }); // FACSEC8 evidence
 const timeTo = async (pg, url, sel) => { const t0 = Date.now(); await pg.goto(url, { waitUntil: "domcontentloaded" }); await pg.waitForSelector(sel); return Date.now() - t0; };
 const navTo = async (pg, label) => {
   if (await pg.locator(".cm-side").count()) { await pg.locator(".cm-side .cm-nav button", { hasText: label }).first().click(); return; }
@@ -277,7 +280,7 @@ try {
   await pg.waitForSelector(".frame", { timeout: 9000 });
   await pg.waitForTimeout(800);
   const board = (await pg.locator("body").innerText()).replace(/\s+/g, " ");
-  ok(/Lakeside Member Cup/.test(board) && /Team USA/i.test(board) && /Team Europe/i.test(board) && /tied 1.1/i.test(board), "Cup board: the Cup with both teams " + board.slice(0, 140));
+  ok(/Lakeside Member Cup/.test(board) && /Team USA/i.test(board) && /Team Europe/i.test(board) && (/tied 1.1/i.test(board) || (/The Cup is tied/i.test(board) && /\b1\s+TIED\s+[^0-9]*\b1\b/i.test(board))), "Cup board: the Cup with both teams " /* P8: CLEAN8 shows the result once ("The Cup is tied" + big numbers) */ + board.slice(0, 140));
   const cfin = await get(`/api/cup/${CCODE}`);
   ok(cfin.matches.every((m) => Object.keys(m.scores || {}).length === 2), "Cup: every match scored through the commissioner socket");
   await shot(pg, "cup_board_390_signature");
@@ -363,6 +366,88 @@ try {
     await shot(p, "leagues_390_signature_zoom130");
     await C.ctx.close(); }
   await M.ctx.close();
+
+  // ================================================================ 8. FACSEC8 — staff revocation in the running app
+  // A manager opens the club Cup and the club league FROM Course Management (own per-staff grant), the owner removes
+  // them in Staff, and the manager's open screens lose organizer access with a clear way back — never silently.
+  {
+    const R = await member(ORG, OWN, "manager", "Rae Revoked");
+    const RM = await ctxFor(R);
+    const rp = RM.pg;
+    await rp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await rp.waitForSelector(".cm-hero");
+    await rp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await rp.waitForSelector(".cc-switch");
+    await rp.locator(".cc-switch button", { hasText: "Ryder Cup" }).click(); await rp.waitForSelector("button.cc-row");
+    await rp.locator("button.cc-row", { hasText: "Lakeside Member Cup" }).click();
+    await rp.waitForURL(/#\/cup\/[A-Z0-9]+/); await rp.waitForSelector(".frame");
+    const rcode = rp.url().split("#/cup/")[1].replace(/\?.*/, "");
+    const rtok = await rp.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token") || "", rcode);
+    ok(rtok.startsWith("fsg_") && rtok !== CTOKEN, "FACSEC8 app: opening the club Cup from Course Management gives THIS manager their own grant (not the creator's)");
+    await rp.waitForSelector("button[aria-label='Setup']");
+    ok(await rp.locator("button[aria-label='Setup']").count() === 1, "FACSEC8 app: the manager sees the organizer Setup control");
+    // second tab on the club league, opened the same way
+    const lp = await RM.ctx.newPage(); lp.setDefaultTimeout(9000);
+    await lp.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await lp.waitForSelector(".cm-hero");
+    await lp.locator(".cm-botnav button", { hasText: "Compete" }).click(); await lp.waitForSelector(".cc-switch");
+    await lp.locator(".cc-switch button", { hasText: "Leagues" }).click(); await lp.waitForSelector("button.cc-row");
+    await lp.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
+    await lp.waitForURL(/#\/leagues\/[A-Z0-9]+/); await lp.waitForSelector(".lgx-season-nm");
+    // the owner removes them in Course Management > Staff
+    const O = await ctxFor(OWN);
+    await O.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await O.pg.waitForSelector(".cm-hero");
+    await navTo(O.pg, "Staff"); await O.pg.waitForSelector(".cm-roster");
+    const row = O.pg.locator(".cm-roster", { hasText: R.id.slice(0, 10) });
+    const t0 = Date.now();
+    await row.getByRole("button", { name: "Remove" }).click();
+    await O.pg.waitForSelector(".cm-msg:has-text('Access removed')");
+    PERF.revokeToMsg = Date.now() - t0;
+    const msgTxt = await O.pg.locator(".cm-msg").innerText();
+    ok(/ended immediately/.test(msgTxt) && /open event sessions are closed/.test(msgTxt), "FACSEC8 app: the owner is told the revocation is complete (every event acknowledged) " + msgTxt);
+    ok(await O.pg.locator(".cm-roster", { hasText: R.id.slice(0, 10) }).count() === 0, "FACSEC8 app: the removed manager left the staff roster");
+    await shot(O.pg, "facsec8_staff_revoked_390_signature", false);
+    // the manager's open Cup screen: told, credential dropped, organizer controls gone
+    await rp.waitForSelector(".cup-saveerr:has-text('Course Management')", { timeout: 6000 }).catch(() => {});
+    const t1 = Date.now();
+    ok(await rp.locator(".cup-saveerr", { hasText: /Course Management|club access/ }).count() >= 1, "FACSEC8 app: the revoked manager's open Cup screen says access changed");
+    ok(!(await rp.evaluate((c) => localStorage.getItem("gs:cup:" + c + ":token"), rcode)), "FACSEC8 app: the revoked grant was dropped from the device");
+    await rp.waitForTimeout(300);
+    ok(await rp.locator("button[aria-label='Setup']").count() === 0, "FACSEC8 app: organizer Setup control is gone (now a viewer of the board) " + (Date.now() - t1));
+    await shot(rp, "facsec8_cup_revoked_390_signature", false);
+    // the league tab: next load refuses with a clear way back to Course Management
+    await lp.reload({ waitUntil: "domcontentloaded" });
+    await lp.waitForSelector(".lgx-card[role='alert']");
+    ok(await lp.getByRole("button", { name: "Open Course Management" }).count() === 1 && /club access changed|Course Management/.test(await lp.locator(".lgx-card[role='alert']").innerText()), "FACSEC8 app: the revoked manager's league screen explains and offers Course Management (no silent admin, no member fallback)");
+    await shot(lp, "facsec8_league_revoked_390_signature", false);
+    // a remaining manager still runs the league from Course Management
+    await pg_reopen_check();
+    async function pg_reopen_check() {
+      const M2 = await ctxFor(MGR); const p2 = M2.pg;
+      await p2.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await p2.waitForSelector(".cm-hero");
+      await p2.locator(".cm-botnav button", { hasText: "Compete" }).click(); await p2.waitForSelector(".cc-switch");
+      await p2.locator(".cc-switch button", { hasText: "Leagues" }).click(); await p2.waitForSelector("button.cc-row");
+      await p2.locator("button.cc-row", { hasText: "Tuesday Men's League" }).click();
+      await p2.waitForURL(/#\/leagues\/[A-Z0-9]+/); await p2.waitForSelector(".lgx-season-nm");
+      ok(true, "FACSEC8 app: the remaining manager reopens the league normally");
+      ok(M2.errs.length === 0, "FACSEC8 app: remaining manager no page errors " + M2.errs.join(" | "));
+      await M2.ctx.close();
+    }
+    // daylight + desktop views of the owner's confirmation
+    for (const [w, ap] of [[390, "daylight"], [1280, "signature"], [1280, "daylight"]]) {
+      const X = await member(ORG, OWN, "manager", "Xan Extra"); await post(`/api/org/${ORG}/league/${LCODE}/console`, X, {});
+      const OC = await ctxFor(OWN, { w, h: w > 800 ? 860 : 844, ap });
+      await OC.pg.goto(`${base}/#/org`, { waitUntil: "domcontentloaded" }); await OC.pg.waitForSelector(".cm-hero");
+      await navTo(OC.pg, "Staff"); await OC.pg.waitForSelector(".cm-roster");
+      await OC.pg.locator(".cm-roster", { hasText: X.id.slice(0, 10) }).getByRole("button", { name: "Remove" }).click();
+      await OC.pg.waitForSelector(".cm-msg:has-text('Access removed')");
+      const cr = await OC.pg.evaluate(CONTRAST_FN, ".cm-msg");
+      ok(cr.bad.length === 0, `FACSEC8 app ${ap} ${w}: revocation message >= 4.5:1 ${cr.bad.join(" | ")}`);
+      ok(await OC.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `FACSEC8 app ${ap} ${w}: no horizontal scroll`);
+      await shot(OC.pg, `facsec8_staff_revoked_${w}_${ap}`, false);
+      ok(OC.errs.length === 0, `FACSEC8 app ${ap} ${w}: no page errors`);
+      await OC.ctx.close();
+    }
+    ok(O.errs.length === 0 && RM.errs.length === 0, "FACSEC8 app: no page errors " + [...O.errs, ...RM.errs].join(" | "));
+    await O.ctx.close(); await RM.ctx.close();
+  }
 } catch (e) { FAIL++; console.log("  FAIL: exception", e && e.stack ? e.stack.split("\n").slice(0, 4).join(" | ") : e); }
 
 console.log("  render ms (warm local build, navigation -> meaningful content):", JSON.stringify(PERF));

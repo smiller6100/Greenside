@@ -206,7 +206,9 @@ try {
   await pg.getByRole("tab", { name: "Manage" }).click();
   await pg.getByRole("button", { name: "Start tournament" }).click();
   await pg.waitForSelector(".tn-chip-live");
-  ok((await pg.locator(".tn-chip").first().innerText()).includes("In progress"), "tournament started (In progress)");
+  // [DESK8] #23 — the event page now says exactly what the spectator board and clubhouse display say ("Live"); the old
+  // "In progress" chip disagreed with the public "Live" pill for the same event.
+  ok((await pg.locator(".tn-chip").first().innerText()).includes("Live"), "tournament started (Live, as on the public board)");
 
   // ---- 4. golfer: ONE tap → Round screen on the tournament round ----
   await A.pg.reload({ waitUntil: "domcontentloaded" });

@@ -12,7 +12,7 @@
 //   npx esbuild worker/index.ts --bundle --format=esm --outfile=worker_bundle.mjs
 //   node worker/intelnav_routes_test.mjs
 import mfpkg from "miniflare";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 const { Miniflare } = mfpkg;
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -20,7 +20,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
-const AL = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+// [INTEL8] staff aliases are HMAC(club key, code); the club key lives in that club's Org DO (worker-internal), so the
+// test reads it there once (loadAL) — it cannot be computed from the code and club id any more.
+const ALK = {};
+const AL = (o, c) => { if (!ALK[o]) throw new Error("alias key not loaded for " + o); return "S" + createHmac("sha256", Buffer.from(ALK[o], "hex")).update(`pace-alias:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase(); };
+const AL_LEGACY = (o, c) => "S" + createHash("sha256").update(`pace-alias:${o}:${String(c).toUpperCase()}`).digest("hex").slice(0, 10).toUpperCase();
+const loadAL = async (o) => { const NS = await mf.getDurableObjectNamespace("ORG"); ALK[o] = (await (await NS.get(NS.idFromName(o)).fetch("https://do/alias-key", { method: "POST" })).json()).key; };
 const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", PLATFORM_OWNERS: "" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -42,6 +47,7 @@ async function sock(path, ident) {
 console.log("INTEL-NAV — unified intelligence + dashboard authorization (full worker)");
 const A = await acct("Owner");
 const org = (await J(await post("/api/org/create", A, { name: "Meadowbrook" }))).orgId;
+await loadAL(org); // [INTEL8]
 const P = await member(org, A, "proshop"), V = await member(org, A, "viewer"), M = await member(org, A, "manager");
 await post(`/api/org/${org}/pace-settings`, A, { acceptShared: true, targetMin18: 240 });
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5];
@@ -118,6 +124,22 @@ ok(r.ok, "the host shares the everyday round signed in");
 es.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: 1, strokes: 4 }));
 es.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: 1, strokes: 5 }));
 await sleep(250);
+// [INTEL8] one shared golfer and ONE common hole is not proof: both groups stay on the board, marked uncertain.
+// (INTEL-NAV folded here on one hole; the assertions below now run after three aligned holes.)
+{
+  const b1 = await board();
+  ok(b1.rounds.some((x) => x.code === AL(org, EVC)) && b1.rounds.some((x) => x.code === AL(org, CUPC)) && b1.intel.dedup.groups === 0, "[INTEL8] after one hole: the Cup match and the everyday round are both kept (not proven)");
+  ok(b1.intel.dedup.uncertain === 1 && b1.intel.groups.filter((g) => g.assoc === "uncertain").length === 2, `[INTEL8] both groups marked 'uncertain' for staff (${JSON.stringify(b1.intel.dedup)})`);
+  const e1 = b1.rounds.find((x) => x.code === AL(org, EVC));
+  ok(e1 && Object.values(e1.maybe || {}).flat().includes("cup") && !JSON.stringify(b1).includes(EVC) && !JSON.stringify(b1).includes(CUPC), "[INTEL8] the board round says 'maybe Ryder Cup' and still carries no code");
+}
+for (const h of [1, 2]) {
+  cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: mid, slot: "acct_" + H.id, hole: h, value: 4, reqId: "c" + h + "a" }));
+  cws.ws.send(JSON.stringify({ type: "score", token: CTOK, matchId: mid, slot: "acct_" + K.id, hole: h, value: 5, reqId: "c" + h + "b" }));
+  es.ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: h + 1, strokes: 4 }));
+  es.ws.send(JSON.stringify({ type: "score", playerId: "p2", hole: h + 1, strokes: 5 }));
+}
+await sleep(300);
 
 // ================= the board: every format, once =================
 let b = await board();
