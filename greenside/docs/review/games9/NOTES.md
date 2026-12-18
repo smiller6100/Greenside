@@ -83,6 +83,13 @@ import { gamesFor, gameDef, defaultConfig, cleanConfig, configSummary, scoreGame
 - The picker component works for any context: `<FormatPicker context="league" .../>` or
   `<GamesField context="league" sides={false} allowed={[...]} />`. `gamesFor("league")` today = Net, Gross,
   Stableford, singles match, four-ball match (the formats the league engines already support).
+- **LGSCHED9 hook (merged dev 43a56db):** `leagueCore.registerLeagueGame` accepts a catalog game only when it maps to a
+  league ranking engine (net | gross | stableford | match). Every catalog game playable in a league maps to a league
+  id that ALREADY exists (`src/lib/games/league.ts`: stroke-net->net, stroke-gross->gross, stableford->stableford,
+  match-singles / match-fourball->match; fixtures L1-L3 assert none is unmapped). GAMES9 therefore registers no
+  aliases: a "Net stroke play" row next to "Net" in the event editor, carrying catalog allowance/tie variants the
+  league engine does not apply, would be decorative. New league games (Quota, team formats...) are registered there
+  once their catalog engine feeds league standings (Phase 2).
 - GAMES9 deliberately did NOT edit `Leagues.tsx` or the outing ScoringAssignment (owned by LGSCHED9 / outing work);
   wiring them is Phase 2 in the register.
 
@@ -97,13 +104,13 @@ Ann Course Handicap 12; Bob, Cy, Dee 0.
 - Best 1 of 4 at 75%: Ann PH 9 gets a stroke on SI 1-9 -> team -10 (my first hand calc said -9; recount found the SI 6
   hole on the back nine — corrected before the first run, recorded honestly).
 - Net skins with carry-over: Ann 17 skins, 1 still open; gross skins 1/3/14/0; no carry 1/1/1.
-- Full list: 207 fixtures (individual, match, team, side, 9-hole, plus handicaps, ties/card-off, config cleaning,
+- Full list: 210 fixtures (individual, match, team, side, 9-hole, plus handicaps, ties/card-off, config cleaning,
   payload/legacy round trips, handicaps-off rounds).
 
 ## 5. Evidence
 
 ### Pure fixtures
-`node worker/games9_test.mjs` -> **207 passed, 0 failed** (registered in `run_all_tests.sh` as
+`node worker/games9_test.mjs` -> **210 passed, 0 failed** (registered in `run_all_tests.sh` as
 "GAMES9 game catalog fixtures (pure)", bundle `games9_bundle.mjs`).
 
 ### Real backend, running app — `node ux/games9_app_test.mjs` (miniflare + built SPA + Playwright; port `G9_PORT`, default 9471)
@@ -176,6 +183,9 @@ Ann Course Handicap 12; Bob, Cy, Dee 0.
   `node --experimental-strip-types`, which needs explicit file extensions. Fix: every relative import inside
   `src/lib/games/` now ends in `.ts` (the convention the worker already uses), and `tsconfig.json` gains
   `"allowImportingTsExtensions": true` (permitted because the SPA config is `noEmit`). Suite: 65 passed, 0 failed.
+  After merging dev, CUP9's new `import ... from "./whs"` in `src/lib/cup.ts` (reached via GolfRound -> games ->
+  cup) broke the same suite again; `cup.ts` line 16 now imports `"./whs.ts"` (one labelled edit). The stage_a suite
+  is the regression guard for this chain.
   `tsc --noEmit` reports no errors in `src/lib/games/` or `src/components/games/`; Round.tsx keeps its 12
   pre-existing errors and Home.tsx's 9 are the existing untyped `fetch().json()` patterns, none on GAMES9 lines.
 - **a11y: label-content-name-mismatch on Home** (3 = one per appearance). Root cause: the format summary button and
@@ -191,4 +201,17 @@ Ann Course Handicap 12; Bob, Cy, Dee 0.
 - `ux/hole_parity_test.mjs` hit my own 900 s timeout once under the same load (no assertion failed); rerun with a
   longer timeout: 2099 passed, 0 failed.
 - The GAMES9 fixture suite failed once in the first full run only because I edited the fixture file while that run
-  was using the earlier bundle; rerun 207/0.
+  was using the earlier bundle; rerun 207/0 (210/0 after the league fixtures).
+
+## 9. Final verification (merged tree: GAMES9 + origin/claude/cool-gates-flb7v7 43a56db)
+
+All bundles rebuilt by the runner.
+- `bash run_all_tests.sh`: **7154 passed, 0 failed, 160 suites** (first merged run had 1 failure, stage_a GPS — the
+  cup.ts extension issue above; fixed and rerun).
+- `ux/games9_app_test.mjs` 75/0 · `ux/b3_entry_test.mjs` 9/0 · `ux/b3_selection_test.mjs` 8/0 · `ux/b6_players_test.mjs`
+  30/0 · `ux/owner5b_round_app_test.mjs` 79/0 · `ux/round8_round_home_test.mjs` 167/0 · `ux/hole_parity_test.mjs`
+  2099/0 · `ux/desk8_app_test.mjs` 234/0 · `node ux/premium_audit.mjs --gate` 1775/0 · `node a2f_a11y.mjs` 111/0.
+  (The ux gates ran before the one-line cup.ts import fix, which changes no runtime behaviour.)
+- desk8_app passed every run in this workstream (4 runs); no failure to root-cause from here.
+
+Status: committed in worktree (GAMES9 commits on top of 43a56db; final SHA in the report); not merged/deployed.
