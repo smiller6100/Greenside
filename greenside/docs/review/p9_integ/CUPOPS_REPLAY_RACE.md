@@ -27,3 +27,12 @@ screen replays on it (`onCupRequeued`). Replays are idempotent (server ledger by
 
 ## Evidence
 Section M after the fix: 8 / 8 passed. Full `cupops_recovery` 125/0 twice; cup_hub 101/0; cup9_app 113/0.
+
+# CI-only failure: stage_a runtime (GitHub run 50363491381 on c137b85; also run 50163438580 in Package 7)
+Four checks failed only on GitHub's runner: "fix stored before withdrawal", "withdrawal is acknowledged (clearAck)",
+"(casual) a real verified player receives the position", "fix stored (alarm scheduled)". Each read the result after a
+FIXED 40–90 ms sleep (shareStart -> shareAck -> pos -> stored fix). On a slower runner the acknowledgement or the stored
+fix arrives later. Not reproduced locally even with 6 parallel copies (old file 18/18 pass), so the cause is inferred
+from the code: these four are exactly the fixed-sleep reads. Fix: wait for the condition (shareAck / stored fix /
+clearAck / delivered pos) for up to 3 s; the checks still fail if it never happens. New file: 5 serial + 18 parallel
+runs, all 33/0.
