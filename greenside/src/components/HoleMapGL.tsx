@@ -9,10 +9,15 @@ import { ydsBetween, useTargetDistance, recommendationDistance } from "./hole/us
 import { useFocusReturn } from "./hole/useHoleViewport";
 import { puttsCap, strokesBlock, puttsBlock } from "../lib/dockGuard";   // SV2
 import { playingAnchor, solvePlayingCamera, measurePlayingPad, type PlayingAnchor } from "./hole/playingCamera";   // OWNER5-HOLE
+import GsLoading from "./GsLoading";   // LOAD9 — the shared branded loader
 
 // WS-A2 — the score target picked in the totals card survives the Hole / Scorecard tab round-trip (the hole view
 // unmounts) for the same group on the same hole. Keyed by the score entities + hole; in memory only, never stored.
 const selMemo = new Map<string, string>();
+// Esri World Imagery (the hole view's satellite basemap). LOAD9: tiles are NOT stored by the service worker or
+// IndexedDB — the ArcGIS basemap terms allow normal browser caching but not storing or prefetching imagery for later
+// use outside Esri's own offline tools — so the browser's HTTP cache (the CDN's own cache headers) is the only cache.
+const ESRI_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
 // The parsed hole from /api/holemap. All coordinates are [lat, lon] (OSM order).
 type Hole = {
@@ -96,6 +101,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // failure. Either shows a localized overlay (never world-scale imagery); scoring overlays stay usable.
   const [unavailable, setUnavailable] = useState(false);
   const [mapFail, setMapFail] = useState(false);
+  // LOAD9 — satellite imagery health, separate from the map itself. Tiles come from a third-party CDN; a slow or failing
+  // tile must never hide the hole: the geometry, distances and scoring stay on screen over a plain background and a
+  // small chip says what is missing. "slow" = tiles still arriving well after the hole is framed; "failed" = tile
+  // requests are failing and none has arrived.
+  const [imagery, setImagery] = useState<"ok" | "slow" | "failed">("ok");
   const [menuOpen, setMenuOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(menuOpen, () => gearRef.current);
@@ -240,23 +250,35 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // load. Prefer the HOLE geometry (green, then tee) over GPS — a fix can be anywhere, even far from the
     // selected course, whereas the hole is where we want the camera. GPS/course center are last-resort only.
     const initCenter: LL | null = greenCLL || teeLL || meLL || centerLL;
+    // LOAD9 — build the map AT the hole's playing view when it can be solved now (the box is laid out). The map used
+    // to start at zoom 15.5 on the green and then jump to the playing view, so a cold open downloaded a whole wave of
+    // satellite tiles for a camera nobody saw before the tiles it actually shows (20 tiles instead of ~10 on a phone).
+    let initCam: { center: LL; zoom: number; bearing?: number } | null = initCenter ? { center: initCenter, zoom: 15.5 } : null;
+    try {
+      const a0 = !capture ? playingAnchor(hole) : null, cw = wrapRef.current.clientWidth, ch = wrapRef.current.clientHeight;
+      if (a0 && cw >= 20 && ch >= 20) { const c = solvePlayingCamera(a0, cw, ch, measurePlayingPad(wrapRef.current.parentElement as HTMLElement | null), { maxZoom: 18.5, minSpanM: a0.basis === "tee" ? 60 : 150 }) as any; if (c && c.center && Number.isFinite(c.zoom)) initCam = { center: c.center, zoom: c.zoom, bearing: c.bearing }; }
+    } catch { /* fall back to the green-centred start */ }
+    // LOAD9 — a plain background under the imagery (an existing design token, so the appearance re-skins it): with tiles
+    // still arriving, or unavailable, the hole geometry is drawn on it instead of on black.
+    let bg = "";
+    try { bg = getComputedStyle(wrapRef.current).getPropertyValue("--gsl-map-bg").trim(); } catch { /* */ }
     const map = new maplibregl.Map({
       container: wrapRef.current,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
-      ...(initCenter ? { center: initCenter, zoom: 15.5 } : {}),
+      ...(initCam ? { center: initCam.center, zoom: initCam.zoom, ...(initCam.bearing != null ? { bearing: initCam.bearing } : {}) } : {}),
       style: {
         version: 8,
         sources: {
           esri: {
             type: "raster",
-            tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+            tiles: [ESRI_TILES],
             tileSize: 256,
             attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
           },
         },
-        layers: [{ id: "esri", type: "raster", source: "esri" }],
+        layers: [...(bg ? [{ id: "gsl-bg", type: "background" as const, paint: { "background-color": bg } }] : []), { id: "esri", type: "raster", source: "esri" }],
       },
     });
     mapRef.current = map;
@@ -268,7 +290,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // §2E — localized failure handling. A watchdog surfaces a retry if the style never finishes loading
     // (dead network / tile stall); WebGL context loss shows the same honest overlay and clears when the
     // context is restored. Scoring stays usable throughout (the dock/chips are React overlays, not WebGL).
-    let loadTimer: any = setTimeout(() => { if (!mapRef.current?.isStyleLoaded()) setMapFail(true); }, 12000);
+    // LOAD9 — the watchdog asks whether the STYLE was parsed (styleUp), not isStyleLoaded(): MapLibre's isStyleLoaded()
+    // also waits for every satellite tile, so one stalled tile used to cover a working hole view with "Couldn't load
+    // the satellite map" after 12 s. Tile trouble is now the imagery chip; this cover is only for a map that can't draw.
+    let styleUp = false;
+    let loadTimer: any = setTimeout(() => { if (!styleUp) setMapFail(true); }, 12000);
     const canvas = map.getCanvas();
     const onLost = (e: Event) => { e.preventDefault(); setMapFail(true); };
     const onRestored = () => { setMapFail(false); if (!userMovedRef.current) applyPlaying(false); };
@@ -279,8 +305,17 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
     // wheel); programmatic moves (playing view, Recenter) carry none.
     map.on("movestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
     map.on("rotatestart", (e: any) => { if (e && e.originalEvent) userMovedRef.current = true; });
-    map.on("load", () => {
+    // LOAD9 — the hole is set up as soon as the STYLE is ready ("style.load"), not on "load": "load" waits for every
+    // satellite tile in view, so the geometry, the framing and the end of the "Loading hole" cover all waited for the
+    // imagery CDN (4-5 s on a slow phone network). Tiles now stream in under an already usable hole.
+    let tileErr = 0, tileOk = 0, slowTimer: any = 0;
+    map.on("error", (e: any) => { if (e && (e.sourceId === "esri" || e.tile)) { tileErr++; if (tileErr >= 2 && tileOk === 0) setImagery("failed"); } });
+    map.on("data", (e: any) => { if (e && e.sourceId === "esri" && e.tile && e.tile.state === "loaded") { if (!tileOk) setImagery((v) => (v === "failed" ? "ok" : v)); tileOk++; } });
+    map.on("idle", () => { clearTimeout(slowTimer); setImagery(tileErr > 0 && tileOk === 0 ? "failed" : "ok"); });
+    const onStyle = () => {
+      if (styleUp) return; styleUp = true;
       clearTimeout(loadTimer); setMapFail(false);
+      slowTimer = setTimeout(() => { try { if (!map.areTilesLoaded()) setImagery((v) => (v === "ok" ? "slow" : v)); } catch { /* removed */ } }, 8000);
       // Empty sources + static layers, added once. Hole geometry arrives via setData in the per-hole effect.
       map.addSource("hole", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       const fill = (id: string, kind: string, color: string, opacity: number) => {
@@ -314,10 +349,13 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
 
       map.resize();
       setReady(true);
-    });
+      try { performance.mark("gs:map-ready"); } catch { /* */ }
+    };
+    map.once("style.load", onStyle);
+    if ((map as any).style?._loaded) onStyle();
 
     return () => {
-      clearTimeout(loadTimer);
+      clearTimeout(loadTimer); clearTimeout(slowTimer);
       canvas.removeEventListener("webglcontextlost", onLost as EventListener);
       canvas.removeEventListener("webglcontextrestored", onRestored as EventListener);
       map.remove(); mapRef.current = null; meMk.current = null; targetMk.current = null; teeMk.current = null; greenMk.current = null;
@@ -328,9 +366,11 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
   // §2E — retry after a failure: clear the overlay and re-frame. If the failure was transient (tile stall,
   // context restored) the map repaints; the style/tiles re-request on demand. No world-scale flash.
   const retryMap = () => {
-    setMapFail(false);
+    setMapFail(false); setImagery("ok");
     const map = mapRef.current;
     if (!map) return;
+    // LOAD9 — re-request the imagery (failed tiles are otherwise only retried when the camera moves).
+    try { const src: any = map.getSource("esri"); if (src && typeof src.setTiles === "function") src.setTiles([ESRI_TILES]); } catch { /* */ }
     try { map.triggerRepaint(); } catch { /* ignore */ }
     applyPlaying(false);
   };
@@ -423,6 +463,7 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
       if (top) root.style.setProperty("--gm-top-b", `${Math.round(top.offsetTop + top.offsetHeight + 8)}px`);
       if (panel && panel.offsetWidth) root.style.setProperty("--gm-panel-r", `${Math.round(panel.offsetLeft + panel.offsetWidth)}px`);
       if (tot) root.style.setProperty("--gm-tot-w", `${Math.round(tot.offsetWidth)}px`);
+      if (dock) root.style.setProperty("--gm-dock-t", `${Math.round(dock.offsetTop)}px`);   // LOAD9 — the imagery chip sits just above the dock
     };
     set();
     const ro = new ResizeObserver(set);
@@ -621,13 +662,21 @@ export default function HoleMapGL({ hole, me, nav, track, players, onAdjust, onS
             <span style={{ fontWeight: 400, fontSize: 13, opacity: 0.85 }}>You can still score below or on the Scorecard.</span>
           </div>
         );
+        // LOAD9 — the shared branded loader while the hole is being framed (essential content). It now clears as soon
+        // as the style and geometry are ready, never waiting for satellite tiles.
         if (!framed) return (
-          <div className="glmap-framing" role="status" aria-live="polite" style={{ ...base, flexDirection: "row" }}>
-            <span className="spin sm" /> Loading hole…
+          <div className="glmap-framing gsl-mapcover">
+            <GsLoading inline label="Loading hole" />
           </div>
         );
         return null;
       })()}
+      {framed && !mapFail && !capture && imagery !== "ok" && (
+        <div className={`gsl-imgchip${imagery === "failed" ? " bad" : ""}`} role="status">
+          <span>{imagery === "failed" ? (navigator.onLine ? "Satellite view unavailable" : "Offline · course outline only") : "Satellite view loading…"}</span>
+          {imagery === "failed" && navigator.onLine && <button type="button" onClick={retryMap} aria-label="Retry satellite view">Retry</button>}
+        </div>
+      )}
 
       {/* §4 — gear menu (top-right): GPS, club tips, shots, share, recenter — so nothing scrolls below the map. */}
       {!capture && (

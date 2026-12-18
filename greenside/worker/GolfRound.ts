@@ -1309,7 +1309,13 @@ export class GolfRound implements DurableObject {
     // WebSocket connection from a player's phone.
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const state = await this.ctx.storage.get("state");
-      if (!state) return new Response("Round not found", { status: 404 });
+      // LOAD9 — a missing round ACCEPTS the socket and closes it with 4404, the code the client already handles
+      // (useRound: "Round not found"). An HTTP 404 on an upgrade reaches the browser only as a failed handshake (close
+      // 1006, indistinguishable from a network drop), which is why every round open first paid a separate
+      // GET /api/round/:code just to check existence. Not hibernatable and nothing stored: the DO keeps no state.
+      // Old clients still do the existence GET first, so they never see this; a reconnect to a vanished round now
+      // ends in "Round not found" instead of an endless "Connecting…".
+      if (!state) { const gone = new WebSocketPair(); gone[1].accept(); gone[1].close(4404, "round not found"); return new Response(null, { status: 101, webSocket: gone[0] }); }
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
