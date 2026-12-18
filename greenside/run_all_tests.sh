@@ -143,6 +143,7 @@ bundle worker/spectHub.ts           specthub_bundle.mjs   # SPECT
 bundle worker/_clean8_entry.ts       clean8_bundle.mjs   # CLEAN8
 bundle worker/publicSchemas.ts       pubschemas_bundle.mjs   # PRIV8
 bundle src/lib/compContext.ts        ctx9_bundle.mjs   # CTX9
+bundle worker/_cup9_entry.ts         cup9_bundle.mjs   # CUP9
 # RUNNER:BUNDLES-END
 
 echo "== running suites =="
@@ -300,6 +301,10 @@ run "CTX9 competition context + authority" "node" worker/ctx9_test.mjs
 run "PERF8 update safety + PWA/code-split contract" "node" worker/perf8_unit_test.mjs
 run "LGSCHED9 schedule + event rules (pure)" "node" worker/lgsched9_core_test.mjs
 run "LGSCHED9 league scheduling (DO)" "node" worker/lgsched9_league_test.mjs
+run "CUP9 Ryder Cup WHS/concessions/stop policy/privacy" "node" worker/cup9_test.mjs
+run "CUP9 clubhouse display sockets + revocation" "node" worker/cup9_tv_test.mjs
+run "CUP9 private tournament child rounds (intel)" "node" worker/cup9_intel_test.mjs
+run "CUP9 intel association evidence set (precision/recall)" "node" worker/cup9_intel_eval_test.mjs
 # RUNNER:SUITES-END
 
 echo ""

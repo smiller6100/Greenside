@@ -151,8 +151,31 @@ export function assessPair(ra: IntelRound, ga: string, rb: IntelRound, gb: strin
   const strong = shared * 2 >= ta.size && shared * 2 >= tb.size;
   const need = shared >= 2 ? MIN_ALIGN : MIN_ALIGN_SINGLE;
   const timing = !!(fa && fb) && Math.abs(fa[1] - fb[1]) <= START_TOL_MS && aligned === common && aligned >= need;
-  if (strong && timing) return { kind: "proven", reason: "participation+progression", shared, aligned };
+  if (strong && timing) {
+    // CUP9 — timing ambiguity (found by the labelled evidence set, worker/cup9_intel_eval_test.mjs): at 8-minute tee
+    // intervals a host's single account on a round actually played by the group BEHIND fitted the host's own group
+    // within tolerance, and bunched groups (a group catching the one ahead) record nearly the same times. A proof now
+    // also checks every other group of either object: if another group fits the recorded holes clearly closer (by more
+    // than a minute on average) it is not proven; resting on ONE shared account, the paired group must itself be the
+    // clearly closest (another group within a minute of its fit makes it uncertain).
+    const own = timingFit(ha, hb);
+    for (const [r, g, m] of [[ra, ga, hb], [rb, gb, ha]] as [IntelRound, string, Map<number, number>][]) {
+      for (const o of groupsOf(r)) {
+        if (o === g) continue;
+        const f = timingFit(holeTimes(r, o), m);
+        if (shared === 1 ? f < own + AMBIG_MARGIN_MS : f + AMBIG_MARGIN_MS < own) return { kind: "uncertain", reason: "timing-ambiguous", shared, aligned };
+      }
+    }
+    return { kind: "proven", reason: "participation+progression", shared, aligned };
+  }
   return { kind: "uncertain", reason: !strong ? "partial-participation" : "progression-unconfirmed", shared, aligned };
+}
+export const AMBIG_MARGIN_MS = 60000; // CUP9
+/** CUP9 — mean absolute difference of the common holes' first record times (Infinity under two common holes). */
+export function timingFit(a: Map<number, number>, b: Map<number, number>): number {
+  let n = 0, sum = 0;
+  for (const [h, t] of a) { const u = b.get(h); if (u == null) continue; n++; sum += Math.abs(t - u); }
+  return n >= 2 ? sum / n : Infinity;
 }
 
 /**
