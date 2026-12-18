@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
+import GsLoading from "../components/GsLoading"; // LOAD9
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Plus, Minus, Trophy, Users, Flag, Settings, X, Share2, Check, MessageCircle, Send, Crown, Search, MapPin, Map as MapIcon, List, RefreshCw, Target, ClipboardList, UserPlus, MessageSquare, Mail, Copy, QrCode, Play, Lock, Shield, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { cupTotals, type Format, type HcpMethod, type MatchResult } from "../lib/cup";
@@ -613,7 +614,7 @@ function CupBoard({ code }: { code: string }) {
         </div>
       </div></div>
     );
-    return <div className="gs"><div className="frame home"><div className="cup-load"><span className="spin sm" /> Loading the Cup…</div></div></div>;
+    return <div className="gs"><div className="frame home"><GsLoading label="Opening Ryder Cup" home onRetry={() => setRetryKey((k) => k + 1)} /></div></div>;   // LOAD9
   }
 
   if (matchId) {

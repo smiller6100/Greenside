@@ -33,7 +33,7 @@
 //     staged strokes — nothing recorded is ever erased. A cell that is ALREADY invalid (older data / a local draft)
 //     shows the same prompt with correct strokes / set putts / clear putts. When the golfer's putts aren't this
 //     scorer's to change (`puttsLocked`), the prompt says so and offers only correcting the strokes.
-//   • fairway: Left · Hit · Right · Missed (side unknown) — the existing wire format (fir + optional fwMiss).
+//   • fairway: Left · Hit · Right · Missed (direction not tracked — STATS9 wording) — the existing wire format (fir + optional fwMiss).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useOverlay } from "../lib/overlay9"; // MODAL9
 import { X, Check, ArrowLeft, ArrowRight, Minus, Plus, ChevronRight, Lock, CloudOff, AlertTriangle, RefreshCw } from "lucide-react";
@@ -216,7 +216,7 @@ export default function ScoreEditor(p: ScoreEditorProps) {
           <div className="se-ro">
             <div className="se-ro-row"><span>Strokes</span><b>{p.value ?? "–"}</b></div>
             {stats && <div className="se-ro-row"><span>Putts</span><b>{putts ?? "–"}</b></div>}
-            {stats && !isPar3 && <div className="se-ro-row"><span>Fairway</span><b>{fw === "hit" ? "Hit" : fw === "left" ? "Missed left" : fw === "right" ? "Missed right" : fw === "miss" ? "Missed" : "–"}</b></div>}
+            {stats && !isPar3 && <div className="se-ro-row"><span>Fairway</span><b>{fw === "hit" ? "Hit" : fw === "left" ? "Missed left" : fw === "right" ? "Missed right" : fw === "miss" ? "Missed · direction not tracked" : "–"}</b></div>}
             <p className="se-note"><Lock size={13} /> {p.readOnlyNote || "Read only — you can't change this score."}</p>
           </div>
         ) : (<>
@@ -268,7 +268,7 @@ export default function ScoreEditor(p: ScoreEditorProps) {
                   <button className={fw === "left" ? "on miss" : ""} onClick={() => sendFw("left")} aria-pressed={fw === "left"} aria-label="missed left"><ArrowLeft size={18} strokeWidth={2.6} /><span>Left</span></button>
                   <button className={fw === "hit" ? "on hit" : ""} onClick={() => sendFw("hit")} aria-pressed={fw === "hit"} aria-label="fairway hit"><Check size={18} strokeWidth={3} /><span>Hit</span></button>
                   <button className={fw === "right" ? "on miss" : ""} onClick={() => sendFw("right")} aria-pressed={fw === "right"} aria-label="missed right"><span>Right</span><ArrowRight size={18} strokeWidth={2.6} /></button>
-                  <button className={fw === "miss" ? "on miss" : ""} onClick={() => sendFw("miss")} aria-pressed={fw === "miss"} aria-label="missed, side unknown"><X size={16} strokeWidth={2.8} /><span>Missed</span></button>
+                  <button className={fw === "miss" ? "on miss" : ""} onClick={() => sendFw("miss")} aria-pressed={fw === "miss"} aria-label="missed, direction not tracked" title="Missed — direction not tracked"><X size={16} strokeWidth={2.8} /><span>Missed</span></button>
                 </div>
               </>)}
               {stats.status === "error" && <p className="se-note err">A stat didn't save — try again.</p>}

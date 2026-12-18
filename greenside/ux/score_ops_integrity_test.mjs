@@ -186,10 +186,10 @@ console.log("A1 score-operation integrity (running app, real backend, failure in
   await cellBtn(pg, 10).click(); await pg.waitForTimeout(300);
   await pg.locator(`${ED} button[aria-label='set score 5']`).click(); await pg.waitForTimeout(250);
   await pg.locator(`${ED} .se-pq button[aria-label='2 putts']`).click(); await pg.waitForTimeout(250);
-  await pg.locator(`${ED} .se-fw button[aria-label='missed, side unknown']`).click(); await pg.waitForTimeout(400);
+  await pg.locator(`${ED} .se-fw button[aria-label='missed, direction not tracked']`).click(); await pg.waitForTimeout(400);
   ok(await chip(pg, "Strokes") === "offline" && await chip(pg, "Putts") === "offline" && await chip(pg, "Fairway") === "offline", "2: strokes, putts and fairway each show 'On this device'");
   ok(/Saved on this device/.test(await pg.locator(`${ED} .se-save`).innerText().catch(() => "")), "2: the editor says saved on this device — not saved");
-  ok(await pg.locator(`${ED} .se-fw button[aria-label='missed, side unknown']`).getAttribute("aria-pressed") === "true", "2: 'Missed' (side unknown) is selectable");
+  ok(await pg.locator(`${ED} .se-fw button[aria-label='missed, direction not tracked']`).getAttribute("aria-pressed") === "true", "2: 'Missed' (side unknown) is selectable");
   const nextEnabled = await pg.locator(`${ED} .se-next`).isEnabled().catch(() => false);
   ok(nextEnabled, "2: durably queued offline changes do NOT block Save & next");
   await shot(pg, "cup_editor_offline_pending");

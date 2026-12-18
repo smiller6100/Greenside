@@ -9,6 +9,7 @@ import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { useOverlay } from "../../lib/overlay9"; // MODAL9
 import { MapPin, Target, X, RefreshCw, Info } from "lucide-react";
 import HoleMap from "../HoleMap";
+import GsLoading from "../GsLoading"; // LOAD9
 import ShotTracker from "../ShotTracker";
 import { useHoleExperience, clubRecEligible } from "../../lib/useHoleExperience";
 import { geometryIntegrity } from "../../lib/holeNav";
@@ -82,7 +83,9 @@ export default function HoleExperience(p: HoleExperienceProps) {
   useOverlay({ open: infoOpen && satView, onClose: () => setInfoOpen(false), panel: infoRef, lockScroll: false, trapFocus: false });
   useOverlay({ open: !!(satView && gps && shots.open), onClose: () => shots.setOpen(false), panel: shotsRef, lockScroll: false, trapFocus: false });
   if (p.locating && (lat == null || lng == null)) return wrap(<div className="holemap-empty"><span className="spin sm" /> Finding {p.courseName || "this course"} on the map…</div>, scoringBelow);
-  if (holeMap == null) return wrap(<div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, scoringBelow);
+  // LOAD9 — the satellite view reserves the map's frame with the shared branded loader while the course geometry
+  // arrives (no header/cards that then vanish); the diagram presentation keeps its compact line.
+  if (holeMap == null) return wrap(satView ? <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div> : <div className="holemap-empty"><span className="spin sm" /> Loading the hole map…</div>, scoringBelow);
   if (holeMap.retry) return wrap(
     <div className="holemap-empty">
       Couldn't load the hole map — the map service is slow right now.
@@ -148,7 +151,7 @@ export default function HoleExperience(p: HoleExperienceProps) {
       {gps && <button className={shots.open ? "on" : ""} onClick={() => shots.setOpen((o) => !o)}><Target size={16} />{shots.open ? "Hide shot tracking" : "Track my shots"}{holeShots.length > 0 ? ` · ${holeShots.length}` : ""}</button>}
     </>
   );
-  const fallback = <div className="holemap-empty"><span className="spin sm" /> Loading satellite…</div>;
+  const fallback = <div className="gsl-holewait"><GsLoading inline label="Loading hole" timeoutMs={0} /></div>;   // LOAD9 — map code arriving
 
   return wrap(
     <div className="holemap-wrap">

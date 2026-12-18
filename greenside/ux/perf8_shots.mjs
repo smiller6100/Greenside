@@ -49,7 +49,7 @@ for (const ap of ["signature", "daylight", "battery"]) for (const [w, h] of [[39
   const tag = `${w}_${ap}`;
   // route fallback: the Stats chunk takes 2.5 s
   { const { ctx, pg } = await page(w, h, ap, { slow: /\/assets\/Stats-[^/]+\.js$/ }); await pg.goto(base + "/#/stats"); await sleep(700);
-    ok(await pg.locator(".perf8-fb .perf8-fb-sk").isVisible(), `fallback visible while the Stats chunk loads (${tag})`); await pg.screenshot({ path: join(OUT, `fallback_${tag}.png`) }); await ctx.close(); }
+    ok(await pg.locator(".perf8-fb .gsl.on").isVisible(), `fallback (LOAD9: the branded GsLoading replaced the skeleton) visible while the Stats chunk loads (${tag})`); await pg.screenshot({ path: join(OUT, `fallback_${tag}.png`) }); await ctx.close(); }
   // chunk error: the Cup chunk cannot load
   { const { ctx, pg } = await page(w, h, ap, { fail: /\/assets\/Cup-[^/]+\.js$/ }); await pg.goto(base + "/#/cup"); await pg.locator(".perf8-chunkerr").waitFor({ timeout: 8000 }).catch(() => {});
     ok(await pg.locator(".perf8-chunkerr").isVisible(), `chunk-error card when a screen can't load (${tag})`); await pg.screenshot({ path: join(OUT, `chunkerror_${tag}.png`) }); await ctx.close(); }

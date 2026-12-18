@@ -159,7 +159,7 @@ await sleep(900);
   await pg.waitForTimeout(400);
   ok(/Stats and History/.test((await sheet.textContent()) || ""), "sheet: says it goes into personal Stats and History (feature on)");
   // STATS-CI — the sheet names the fairway miss sides under the fairway figure (own ball, scored holes only).
-  ok(((await pg.locator('[data-testid="mcomp-fw-line"]').textContent().catch(() => "")) || "").trim() === "Missed left 1 · right 1 · side unknown 1", "STATS-CI sheet: fairway miss sides — left 1 · right 1 · side unknown 1");
+  ok(((await pg.locator('[data-testid="mcomp-fw-line"]').textContent().catch(() => "")) || "").trim() === "Missed left 1 · right 1 · direction not tracked 1", "STATS-CI sheet: fairway miss sides — left 1 · right 1 · direction not tracked 1");
   if (process.env.STATSCI_SHOTS) await sheet.screenshot({ path: `${process.env.STATSCI_SHOTS}/cup_match_complete_390_signature.png` }).catch(() => {});
   await contrast(pg, [".mcomp-h", ".mcomp-sub", ".mcomp-stats span", ".mcomp-note", ".mcomp-fw"], "match complete signature 390");
   await shot(pg, "match_complete_390_signature");
@@ -182,7 +182,7 @@ for (const [w, h, mode] of [[390, 844, "signature"], [390, 844, "daylight"], [12
   await pg.locator(".cupcel-x").click().catch(() => {}); await pg.locator(".mcomp-x").click().catch(() => {}); await pg.waitForTimeout(200);
   await pg.locator(".cuph-tabs button", { hasText: "You" }).click().catch(() => {}); await pg.waitForTimeout(300);
   const fl = ((await pg.locator('[data-testid="cup-fw-line"]').textContent().catch(() => "")) || "").replace(/\s+/g, " ").trim();
-  ok(/^Fairways 2 of 5 \(40%\) · Missed left 1 · right 1 · side unknown 1 · own ball, par 4s & 5s$/.test(fl), `STATS-CI ${w} ${mode}: You panel fairway line with miss sides (foursomes' team ball not counted) (${fl})`);
+  ok(/^Fairways 2 of 5 \(40%\) · Missed left 1 · right 1 · direction not tracked 1 · own ball, par 4s & 5s$/.test(fl), `STATS-CI ${w} ${mode}: You panel fairway line with miss sides (foursomes' team ball not counted) (${fl})`);
   await contrast(pg, [".cuph-fw", ".cuph-fw span"], `STATS-CI You panel ${mode} ${w}`);
   ok(await noHScroll(pg), `STATS-CI ${w} ${mode}: You panel — no horizontal overflow`);
   if (process.env.STATSCI_SHOTS) await pg.screenshot({ path: `${process.env.STATSCI_SHOTS}/cup_you_${w}_${mode}.png`, fullPage: w === 390 }).catch(() => {});
@@ -247,7 +247,9 @@ for (const [w, h, mode] of [[390, 844, "signature"], [1280, 860, "daylight"]]) {
   const sample = ((await pg.locator(".st-sample").textContent()) || "").replace(/\s+/g, " ").trim();
   ok(/Based on 5 tee shots on par 4s and 5s/.test(n) && /^1 round\b/.test(sample), `${w} ${mode}: n=5 par 4/5 holes · 1 round (foursomes not counted) (${n} | ${sample})`);
   const tiles = ((await pg.locator(".st-tiles").textContent()) || "").replace(/\s+/g, " ");
-  ok(!/\brounds\b/.test(tiles) && /31\s*putts \/ round/.test(tiles), `${w} ${mode}: tiles — 31 putts / round (26 putts over 15 holes), no repeated round count (${tiles})`);
+  // STATS9: was "31 putts / round" — a 15-hole partial scaled to 18 shown as a per-round figure (owner: never present an
+  // extrapolation as a round result). Now putts per hole, with the 18-hole figure labelled as an estimate.
+  ok(!/\brounds\b/.test(tiles) && /1\.73\s*putts per hole/.test(tiles) && /≈ 31 per 18 \(estimate\)/.test(tiles), `${w} ${mode}: tiles — 1.73 putts per hole, ≈ 31 per 18 labelled an estimate (26 putts over 15 holes), no repeated round count (${tiles})`);
   const opts = await pg.locator("select option").allTextContents();
   ok(opts.includes("Ryder Cup"), `${w} ${mode}: format filter offers Ryder Cup`);
   ok(await noHScroll(pg), `${w} ${mode}: Stats — no horizontal overflow`);
