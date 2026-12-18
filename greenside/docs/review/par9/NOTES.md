@@ -174,3 +174,6 @@ a2f_a11y 111/0 (0 material violations).
 For review: the thresholds in `PAR_DIST` (par 3 > 280, par 4 < 180, par 5 < 250 = error), whether `officialUse`
 should hard-block to-par results, and whether the commissioner should also be able to correct SI from the sheet
 (the server supports it; the UI offers par only).
+
+---
+Status: committed in worktree 7f48708 (branch of origin/claude/cool-gates-flb7v7 @0c6ecd5); not merged/deployed.
