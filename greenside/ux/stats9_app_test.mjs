@@ -189,11 +189,11 @@ for (const [w, h] of [[390, 844], [320, 568], [1280, 900]]) for (const ap of ["s
     ok(await p.locator(".rd-title").count() === 1 && /#\/history/.test(p.url()), "3: 'Open round' opens that round in History (the correction path)");
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_excluded_entry_history_390_signature.png") });
     await p.goto(`${base}/#/stats`); await p.waitForSelector(".s9-info-btn"); await sleep(300);
-    const info = p.locator(".s9-info-btn"); await info.focus(); await p.keyboard.press("Enter"); await sleep(250);
+    const info = p.locator(".s9-info-btn"); await info.focus(); await p.keyboard.press("Enter"); await p.waitForSelector(".s9-sheet .s9-close", { timeout: 5000 }).catch(() => {}); await sleep(150);
     const x = await p.locator(".s9-sheet .s9-close").boundingBox();
     ok(await p.locator(".s9-sheet[role='dialog']").count() === 1 && x && x.width >= 44 && x.height >= 44 && await p.locator(".s9-close").getAttribute("aria-label") === "Close", "3: methodology sheet opens with a visible 44x44 X labelled Close");
     if (SHOTS) await p.screenshot({ path: join(SHOTS, "after_method_sheet_390_signature.png") });
-    await p.keyboard.press("Escape"); await sleep(250);
+    await p.keyboard.press("Escape"); await p.waitForSelector(".s9-sheet", { state: "detached", timeout: 5000 }).catch(() => {}); await sleep(100);
     ok(await p.locator(".s9-sheet").count() === 0 && await p.evaluate(() => document.activeElement?.classList.contains("s9-info-btn")), "3: Escape closes it and focus returns to the info control");
     await info.click(); await sleep(200); await p.locator(".s9-close").click(); await sleep(200);
     ok(await p.locator(".s9-sheet").count() === 0 && /#\/stats/.test(p.url()), "3: the X closes it with no other action");
