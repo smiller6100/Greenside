@@ -253,5 +253,12 @@ const order = (r) => r.rows.map((x) => `${x.posLabel}:${x.key}`).join(" ");
   eq([toG.formats.net, toG.formats.gross], [false, true], "R9 switching Net to Gross does not leave Net as the primary tab");
 }
 
+{ // L — LGSCHED9 league hook: every league-playable catalog game maps to an existing league engine id
+  eq(G.unmappedLeagueGames(), [], "L1 every catalog game playable in a league has a league engine");
+  const ids = G.leagueGames().map((g) => g.id);
+  eq(Object.values(G.CATALOG_TO_LEAGUE).every((id) => ids.includes(id)), true, "L2 each mapped id is a registered league game");
+  eq([G.gameFormat(G.leagueIdFor("stroke-net")), G.gameFormat(G.leagueIdFor("match-fourball")), G.leagueIdFor("quota")], ["net", "match", null], "L3 ids translate; Quota has no league engine");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

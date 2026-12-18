@@ -109,6 +109,17 @@ export class GolfRound implements DurableObject {
     if (url.hostname === "do" && url.pathname.endsWith("/__store") && (this.env as any).TEST_MODE === "1") return this.rstore.testRoute(await request.json<any>().catch(() => ({}))); // STORE
     if (url.hostname === "do" && url.pathname.endsWith("/__store-release") && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return Response.json(b?.action === "fold" ? await this.rstore.drainFold() : { ok: true, status: await this.rstore.layoutStatus() }); } // STORE2 — worker-internal (admin drain)
 
+    // CUP9 — one Worker-internal read for the clubhouse/pace boards: the round state, positions (when asked) and pace
+    // progress in a single request instead of three. Each part is produced by the existing route, unchanged.
+    if (url.hostname === "do" && url.pathname === "/pace-read" && request.method === "GET") {
+      const rr = await this.fetch(new Request("https://do/"));
+      if (!rr.ok) return Response.json({ ok: false, status: rr.status }, { status: rr.status });
+      const state = await rr.json();
+      const pos: any = url.searchParams.get("pos") === "1" ? await (await this.fetch(new Request("https://do/positions"))).json().catch(() => ({})) : null;
+      const prog: any = url.searchParams.get("prog") === "0" ? null : await (await this.fetch(new Request("https://do/progress"))).json().catch(() => ({}));
+      return Response.json({ ok: true, state, positions: pos?.positions || {}, progress: prog });
+    }
+
     // Create / initialise the round (called once by the Worker on create).
     if (url.pathname.endsWith("/init") && request.method === "POST") {
       const cfg = await request.json<any>();

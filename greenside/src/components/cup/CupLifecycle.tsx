@@ -81,19 +81,30 @@ export function FinalizeCup({ state, send, lastAck, ops }: { state: any; send: (
   const byId = rosterIndex(state);
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
+  const [pol, setPol] = useState<"halve" | "asis">("halve"); // CUP9: committee decision for matches stopped by finalizing
   const final = !!state.finalizedAt;
+  const stoppedN = (state.matches || []).filter((m: any) => { const r = matchResultFor(state, m, byId); return r.holesPlayed > 0 && !r.final; }).length;
   return (
     <div className="cupl-final">
       {final ? (
-        <div className="cupl-state is-final"><Lock size={15} aria-hidden="true" /><div><b>Final · {fp(st.banked.A)}–{fp(st.banked.B)}</b><span>Players can no longer change scores. Corrections below are recorded for everyone to see.</span></div>
+        <div className="cupl-state is-final"><Lock size={15} aria-hidden="true" /><div><b>Final · {fp(st.banked.A)}–{fp(st.banked.B)}</b><span>Players can no longer change scores. Corrections below are recorded for everyone to see.</span>
+            {state.unfinished && <span className="cup9-pol-note" data-testid="cup9-policy">{state.unfinished === "asis" ? "Stopped matches: the side ahead won the point (all square halved)" : "Stopped matches: halved, ½ point each"}</span>}</div>
           <button className="linkbtn" onClick={() => send({ type: "cupFinalize", reopen: true, reason: "Reopened by commissioner" })}><Unlock size={13} aria-hidden="true" /> Reopen</button></div>
       ) : confirm ? (
         <div className="cupl-state">
           <div><b>{st.complete ? "Lock the results?" : `${(state.matches || []).length - (state.matches || []).filter((m: any) => matchResultFor(state, m, byId).final).length} match(es) aren't final`}</b>
             <span>{st.complete ? "Everyone's board shows the final result; scores lock." : "Say why you're finalizing early (e.g. weather) — it's recorded."}</span></div>
           {!st.complete && <input className="dash-pw" style={{ margin: "8px 0 0" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" maxLength={140} />}
+          {stoppedN > 0 && ( /* CUP9 — the Terms of Competition decision for matches under way, made explicit and recorded */
+            <div className="cup9-pol" role="radiogroup" aria-label={`${stoppedN} match${stoppedN === 1 ? "" : "es"} under way`}>
+              <span className="cup9-pol-h">{stoppedN} match{stoppedN === 1 ? " is" : "es are"} under way</span>
+              {([["halve", "Halve them", "½ point each"], ["asis", "Leader wins", "All square is halved"]] as const).map(([id, l, sub]) => (
+                <button key={id} type="button" role="radio" aria-checked={pol === id} className={`cup9-pol-opt ${pol === id ? "on" : ""}`} onClick={() => setPol(id)}><b>{l}</b><em>{sub}</em></button>
+              ))}
+            </div>
+          )}
           <div className="pf-coderow" style={{ marginTop: 8 }}>
-            <button className="primary" style={{ flex: 1 }} disabled={!st.complete && !reason.trim()} onClick={() => { send({ type: "cupFinalize", reason: reason.trim() }); setConfirm(false); }}><Check size={15} aria-hidden="true" /> Finalize the Cup</button>
+            <button className="primary" style={{ flex: 1 }} disabled={!st.complete && !reason.trim()} onClick={() => { send({ type: "cupFinalize", reason: reason.trim(), ...(stoppedN ? { unfinished: pol } : {}) }); setConfirm(false); }}><Check size={15} aria-hidden="true" /> Finalize the Cup</button>
             <button className="linkbtn" onClick={() => setConfirm(false)}>Cancel</button>
           </div>
         </div>
@@ -185,6 +196,11 @@ function Corrections({ state, send, lastAck, ops }: { state: any; send: (o: any)
   );
 }
 
+// CUP9 — concession entries: "USA conceded" / "Concession withdrawn (USA)".
+function concLine(state: any, e: any): string {
+  const t = (x: any) => (x === "A" || x === "B" ? state.teams[x].name : "");
+  return e.to ? `${t(e.to)} conceded` : `Concession withdrawn (${t(e.from)}):`;
+}
 function AuditTrail({ state }: { state: any }) {
   const byId = rosterIndex(state);
   const items = [...(state.audit || [])].reverse().slice(0, 12);
@@ -197,7 +213,7 @@ function AuditTrail({ state }: { state: any }) {
         {items.map((e: any, i: number) => (
           <li key={i}>
             <span className="cupl-at">{new Date(e.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
+            <span className="cupl-aw">{e.slot === "finalize" ? "Cup finalized" : e.slot === "reopen" ? "Cup reopened" : e.slot === "concede-match" ? `${concLine(state, e)} the match` : e.slot === "concede-hole" ? `${concLine(state, e)} hole ${e.hole + 1}` : /^course:/.test(String(e.slot)) ? `Course card · hole ${e.hole} ${e.slot === "course:si" ? "stroke index" : "par"}: ${e.from ?? "–"} → ${e.to}` /* PAR9 */ : `${who(e)} · hole ${e.hole + 1}${e.key ? (e.key === "putts" ? " putts" : " fairway") : ""}: ${e.from ?? "–"} → ${e.to ?? "–"}`}{e.reason ? ` — ${e.reason}` : ""}</span>
           </li>
         ))}
       </ul>

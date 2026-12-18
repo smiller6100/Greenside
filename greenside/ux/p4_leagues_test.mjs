@@ -142,14 +142,21 @@ try {
 
   // ---- 2. season ----
   await pg.getByRole("button", { name: "Set up season" }).click();
-  const sh = pg.locator(".lgx-sheet");
+  // LGSCHED9: the season sheet is now the sectioned SeasonSetup (.lgs-sheet). This journey adds its weeks by
+  // hand, so the generated schedule is switched off; drop-worst moved to the points editor's stepper and the
+  // flight options live in the "Flights, handicaps & subs" section (was a "Handicaps & flights" fieldset).
+  const sh = pg.locator(".lgs-sheet");
   await sh.getByLabel("Season name").fill("Summer 2026");
   await sh.getByLabel("Starts").fill(START); await sh.getByLabel("Ends").fill(END);
-  await sh.getByLabel("Drop worst weeks").fill("1");
+  await sh.locator("#lgs-sec-schedule").click();
+  await sh.getByRole("switch", { name: /Generate the schedule/ }).click();
+  await sh.locator("#lgs-sec-scoring").click();
+  await sh.getByRole("button", { name: "Drop one more week" }).click();
+  await sh.locator("#lgs-sec-flights").click();
   await sh.getByRole("radio", { name: "By handicap" }).click();
   await sh.getByRole("button", { name: "Remove flight C" }).click();
   ok(await sh.getByLabel("Flight A maximum index").inputValue() === "9.9", "default flight A band up to 9.9");
-  ok(await sh.locator(".lgx-group legend").innerText() === "Handicaps & flights", "one 'Handicaps & flights' group in the season settings");
+  ok(await sh.locator(".lgs-sec-h", { hasText: "Flights, handicaps & subs" }).count() === 1, "one 'Flights, handicaps & subs' section in the season settings");
   ok(await sh.getByRole("radio", { name: "Index on the day of play" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Locked at season start" }).getAttribute("aria-checked") === "false", "default handicap: index on the day of play (marked Default)");
   ok(await sh.getByRole("radio", { name: "Fixed for the season" }).getAttribute("aria-checked") === "true" && await sh.getByRole("radio", { name: "Re-flight each week" }).getAttribute("aria-checked") === "false", "default flights: fixed for the season");
   ok((await sh.getByRole("radio", { name: "Fixed for the season" }).innerText()).includes("Default"), "the default choice is labelled");
@@ -182,18 +189,18 @@ try {
   // ---- 4. events (CoursePicker for this week; last week without a course) ----
   await pg.getByRole("tab", { name: "Schedule" }).click();
   await pg.getByRole("button", { name: "Add event" }).click();
-  ok(await pg.locator(".lgx-sheet").getByLabel("Date").inputValue() === TODAY, "new event defaults to today");
+  ok(await pg.locator(".lgs-sheet").getByLabel("Date", { exact: true }).inputValue() === TODAY, "new event defaults to today");
   await pg.locator(".lgx-pick").click();
   await pg.locator(".cp-sheet input").fill("Wanaki"); await pg.locator(".cp-sheet .ag-row", { hasText: "Wanaki Golf Course" }).click();
   await pg.locator(".cp-tees button", { hasText: "Blue" }).click(); await pg.locator(".cp-sheet .ag-done").click();
   ok((await pg.locator(".lgx-pick").innerText()).includes("Blue tees"), "shared CoursePicker fills course + tee");
-  await pg.locator(".lgx-sheet").getByLabel("Name (optional)").fill("Week 2");
+  await pg.locator(".lgs-sheet").getByLabel("Name (optional)").fill("Week 2");
   await shot(pg, "event_sheet_390_signature");
-  await pg.locator(".lgx-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.locator(".lgs-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   await pg.getByRole("button", { name: "Add event" }).click();
-  await pg.locator(".lgx-sheet").getByLabel("Date").fill(WEEK1);
-  await pg.locator(".lgx-sheet").getByLabel("Name (optional)").fill("Week 1");
-  await pg.locator(".lgx-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await pg.locator(".lgs-sheet").getByLabel("Date", { exact: true }).fill(WEEK1);
+  await pg.locator(".lgs-sheet").getByLabel("Name (optional)").fill("Week 1");
+  await pg.locator(".lgs-sheet").getByRole("button", { name: "Add event" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   ok(await pg.locator(".lgx-ev").count() === 2, "two weekly events scheduled");
 
   // ---- 5. substitute for Dee this week ----
@@ -306,25 +313,28 @@ try {
   await shot(pg, "standings_390_signature");
 
   // ---- 8b. Handicaps & flights options ----
-  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
-  const es = pg.locator(".lgx-sheet");
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgs-sheet");
+  const es = pg.locator(".lgs-sheet");
+  await es.locator("#lgs-sec-flights").click(); // LGSCHED9: sections start collapsed when editing
   ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 1, "fixed flights by handicap after the first week: 'Re-flight everyone' offered");
   await es.getByRole("radio", { name: "Manual" }).click();
-  ok(await es.getByRole("radio", { name: "Re-flight each week" }).count() === 0 && (await es.locator(".lgx-group").innerText()).includes("Manual flights stay where you put them"), "manual flights: the re-flight option is hidden with an explanation");
+  // LGSCHED9: the old explanatory sentence is gone; manual flights simply offer no re-flight choice.
+  ok(await es.getByRole("radio", { name: "Re-flight each week" }).count() === 0, "manual flights: the re-flight option is hidden");
   await es.getByRole("radio", { name: "By handicap" }).click();
   await es.getByRole("radio", { name: "Locked at season start" }).click();
   await es.getByRole("radio", { name: "Re-flight each week" }).click();
   ok(await es.getByRole("button", { name: "Re-flight everyone now" }).count() === 0, "weekly flights: no manual re-flight button");
-  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await es.getByRole("button", { name: "Save changes" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   const meta2 = await pg.locator(".lgx-season-meta").first().innerText();
   ok(meta2.includes("Season-start index") && meta2.includes("Weekly flights"), `season summary shows the non-default options (${meta2})`);
   const sv = (await api(`/api/league/${CODE}/state`, null, { "x-league-admin": SECRET, "x-account-id": sam.accountId, "x-account-secret": sam.secret })).seasons[0];
   ok(sv.hcpBasis === "season" && sv.flightBasis === "weekly", "options stored on the season");
   const stAfter = await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||"));
   // back to the defaults
-  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgx-sheet");
+  await pg.getByRole("button", { name: "Edit season" }).click(); await pg.waitForSelector(".lgs-sheet");
+  await es.locator("#lgs-sec-flights").click();
   await es.getByRole("radio", { name: "Index on the day of play" }).click(); await es.getByRole("radio", { name: "Fixed for the season" }).click();
-  await es.getByRole("button", { name: "Save season" }).click(); await pg.waitForSelector(".lgx-sheet", { state: "detached" });
+  await es.getByRole("button", { name: "Save changes" }).click(); await pg.waitForSelector(".lgs-sheet", { state: "detached" });
   const meta3 = await pg.locator(".lgx-season-meta").first().innerText();
   ok(!meta3.includes("Season-start index") && !meta3.includes("Weekly flights"), "defaults restored: summary stays short");
   ok(stAfter.length > 0 && await pg.locator(".lgx-col .lgx-board").evaluateAll((bs) => bs.map((b) => [...b.querySelectorAll(".lgx-tr.st:not(.lgx-th)")].map((r) => r.innerText.replace(/\s+/g, " ")).join("|")).join("||")) === stAfter, "changing the options leaves played (locked) weeks' standings unchanged");
@@ -422,11 +432,12 @@ try {
       await audit("member sheet", ".lgx-sheet");
       await p.keyboard.press("Escape");
       await p.getByRole("tab", { name: wideLayout ? "Season" : "Standings" }).click();
-      await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet .lgx-group");
-      await audit("season settings", ".lgx-sheet");
+      await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgs-sheet");
+      await p.locator(".lgs-sheet #lgs-sec-flights").click(); await p.waitForSelector(".lgs-sheet .lgx-opts");
+      await audit("season settings", ".lgs-sheet");
       const grpClip = await p.evaluate(() => [...document.querySelectorAll(".lgx-opt")].filter((r) => r.scrollWidth > r.clientWidth + 1).length);
       ok(grpClip === 0, `${ap} ${w}: handicaps & flights options not clipped`);
-      if (SHOT && ap === "signature" && (w === 390 || w === 1280)) { await p.locator(".lgx-sheet .lgx-group").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
+      if (SHOT && ap === "signature" && (w === 390 || w === 1280)) { await p.locator(".lgs-sheet #lgs-sec-flights").scrollIntoViewIfNeeded(); await p.screenshot({ path: join(EVID, `season_settings_${w}_${ap}.png`) }); }
       await p.keyboard.press("Escape");
       if (w === 390) { await p.goto(`${base}/#/leagues`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(".lg-item"); await audit("league list"); await shot(p, `list_390_${ap}`); }
       ok(C.errs.length === 0, `${ap} ${w}: no page errors ${C.errs[0] || ""}`);
@@ -466,10 +477,11 @@ try {
         ok(await p.locator(".lgx-pair").count() === 2, "pairings sheet lists this week's matches");
         await shot(p, "match_pairings_390_signature"); await p.keyboard.press("Escape");
         await p.getByRole("button", { name: "Back to season" }).click(); await p.getByRole("tab", { name: "Standings" }).click();
-        await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgx-sheet");
-        ok(await p.locator(".lgx-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgx-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgx-sheet").getByLabel("Weekly finish points (1st, 2nd, …)").count() === 0, "match season settings: hole + match points replace finish points");
+        await p.getByRole("button", { name: "Edit season" }).click(); await p.waitForSelector(".lgs-sheet");
+        await p.locator(".lgs-sheet #lgs-sec-scoring").click();
+        ok(await p.locator(".lgs-sheet").getByLabel("Points per hole won").inputValue() === "1" && await p.locator(".lgs-sheet").getByLabel("Points for winning the match").inputValue() === "2" && await p.locator(".lgs-sheet").getByLabel("Points for 1st place").count() === 0, "match season settings: hole + match points replace finish points");
         // Integrity 2: match format + handicap allowance live in the same group.
-        const msh = p.locator(".lgx-sheet");
+        const msh = p.locator(".lgs-sheet");
         ok(await msh.getByLabel("Matches").inputValue() === "singles" && await msh.getByLabel("Handicap allowance").inputValue() === "100", "match settings: singles at 100% by default");
         await msh.getByLabel("Matches").selectOption("fourball");
         ok(await msh.getByLabel("Handicap allowance").inputValue() === "90", "choosing better ball moves the allowance to its recommended 90%");
