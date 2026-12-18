@@ -203,4 +203,4 @@ discards nothing.
   round unsaved-change check did not include the GAMES9 picker state; it now does, and the gate makes a real
   change (handicap mode) and also asserts that merely opening Edit round is not a change.
 
-Status: committed in worktree (SHA in the next line); not merged/deployed.
+Status: committed in worktree 6a8eaf2 (code + evidence; this status line is in the commit after it); not merged/deployed.
