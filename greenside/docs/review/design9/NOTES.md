@@ -213,4 +213,4 @@ Remaining P1: `profile_privacy` "Friends" inline link 43×17 (PREMIUM-owned, pre
 5. SW VERSION bump → installed PWAs refresh the shell on next launch.
 6. The CSS split deferral and its plan.
 
-Status: committed in worktree SHA_HERE; not merged/deployed.
+Status: committed in worktree 300061c (evidence commit; this status line is updated in the following commit); not merged/deployed.
