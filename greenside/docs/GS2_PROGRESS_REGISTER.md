@@ -350,6 +350,15 @@ Full report: `docs/review/GS2_CONSOLIDATED_REVIEW_2026-12-19i.md`. Final tip: su
 | §14 Premium gate P1 19 → 1 | ✓ | ✓ | ✓ | ◐ | — | — | — | premium 2,130/0 |
 | Integration fixes (§3 of this report) | ✓ | ✓ | ✓ | ◐ | — | — | n/a | PAR9 × CUP9 allowlist in `43a56db`; merges listed in §1 |
 
+## Package 10 (IN PROGRESS — scope: docs/review/p10/MEMO10.md; baseline prod `2442a6d`, dev `2253c4f`)
+Owner approved the 10 Package 9 decisions (MEMO10 §4) and authorized P10 development (not deployment).
+Order: §3 audit findings A–G first (security/integrity), then §4 decisions, §5 leagues, §6 Cup, §7 catalog,
+§8 scale, §9 flow, §10 perf, §11 course data, then consolidated review. Checkpoints (SHA per item) below.
+
+| Item | Status | SHA | Evidence |
+|---|---|---|---|
+| (none yet) | | | |
+
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).
 2. On-device acceptance: `docs/GS2_OWNER_ACCEPTANCE_CHECKLIST.md` Journey P (P1–P25).
