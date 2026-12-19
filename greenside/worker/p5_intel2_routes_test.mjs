@@ -125,8 +125,9 @@ ok(!(await board()).rounds.some((x) => x.code === AL(org, RC)), "the first club'
 ok((await J(await get(`/api/org/${org2}/board`, X))).rounds.some((x) => x.code === AL(org2, RC)), "the round now feeds only the club it names");
 
 // ---------------- league round: labelled League after a verified league submission ----------------
-const lc = await J(await post("/api/league/create", null, { name: "Thursday" }));
-const LADM = { "x-league-admin": lc.adminSecret };
+const CREATOR = await acct("League Creator"); // P10-A: creating a league/Cup requires a signed-in account
+const lc = await J(await post("/api/league/create", CREATOR, { name: "Thursday" }));
+const LADM = { "x-league-admin": lc.adminSecret, ...auth(CREATOR) }; // P10-A: the creator account is the commissioner
 const today = new Date().toISOString().slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 const se = await J(await post(`/api/league/${lc.code}/admin`, null, { op: "season.save", season: { name: "S", start: addDays(today, -10), end: addDays(today, 30), format: "gross", points: [10, 8], participation: 1 } }, LADM));
@@ -149,7 +150,7 @@ lrnd = (await board()).rounds.find((x) => x.code === AL(org, lr.code));
 ok(sub.s === 200 && lrnd?.src === "league" && /League round/.test(lrnd.name), `after a verified league submission the round is labelled League (${sub.s} ${lrnd?.src})`);
 
 // ---------------- Ryder Cup shared by its commissioner ----------------
-const cc = await J(await post("/api/cup/create", null, { name: "Club Cup", course: { name: "Riverside", lat: 43.07, lng: -89.4, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", course: { name: "Riverside", lat: 43.07, lng: -89.4, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
 const CUPC = cc.code, CTOK = cc.adminToken;
 const cws = await (async () => {
   const res = await mf.dispatchFetch(`${base}/api/cup/${CUPC}/connect`, { headers: { Upgrade: "websocket" } });

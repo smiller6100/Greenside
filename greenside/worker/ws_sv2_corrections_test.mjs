@@ -30,6 +30,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers: { "cf-connecting-ip": ip(), ...headers } }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const course18 = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: i + 1 }));
@@ -140,7 +142,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
 
 // ===== M + L: league-linked round, finalized correction =====
 {
-  const lc = await post("/api/league/create", { name: "SV2 League", tz: "UTC" }); const LA = { "x-league-admin": lc.adminSecret };
+  const CH_LA = await creatorH(); const lc = await post("/api/league/create", { name: "SV2 League", tz: "UTC" }, CH_LA); const LA = { "x-league-admin": lc.adminSecret, ...CH_LA }; // P10-A: creator = commissioner account
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "gross", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   const ev = (await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA)).events[0];
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
@@ -246,7 +248,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
 {
   const sockC = async (C) => { const r = await mf.dispatchFetch(`${base}/api/cup/${C}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); const msgs = []; ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch {} }); const waitFor = async (pred, ms = 2000, from = msgs.length) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const h = msgs.slice(from).find(pred); if (h) return h; await sleep(10); } return null; }; return { ws, msgs, waitFor, send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch {} } }; };
   const cupState = (C) => get(`/api/cup/${C}`);
-  const cup = await post("/api/cup/create", { name: "SV2 Cup", course: { name: "C", holes: course18.map((h) => ({ num: h.num, par: h.par, si: h.si })) } });
+  const cup = await post("/api/cup/create", { name: "SV2 Cup", course: { name: "C", holes: course18.map((h) => ({ num: h.num, par: h.par, si: h.si })) } }, await creatorH());
   const C = cup.code, ADM = cup.adminToken;
   const admin = await sockC(C);
   admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 2000, 0))?.token;

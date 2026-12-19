@@ -50,6 +50,8 @@ server.on("upgrade", (req, socket, head) => {
 await new Promise((r) => server.listen(Number(process.env.CLEAN8_PORT || 0), "127.0.0.1", r));
 PORT = server.address().port;
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 let ip = 30;
@@ -66,7 +68,8 @@ const cupState = async (code) => J(await api(`/api/cup/${code}`));
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
 const COURSE = { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) };
 const TEAMS = { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } };
-const cup = await J(await api("/api/cup/create", { name: "Lakeside Cup", teams: TEAMS, course: COURSE }));
+const CUPC = await creatorAcct("Cup Commissioner"), CUPH = { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret }; // P10-A: the Cups' commissioner account (signed in on the commissioner's phone)
+const cup = await J(await api("/api/cup/create", { name: "Lakeside Cup", teams: TEAMS, course: COURSE }, CUPH));
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
@@ -96,7 +99,7 @@ await sleep(900);
 A({ type: "cupFinalize", reason: "" }); await sleep(500);
 
 // A second Cup with ONE session ("Sunday Singles"), not started — the commissioner's phone.
-const cup2 = await J(await api("/api/cup/create", { name: "Pine Cup", teams: TEAMS, course: COURSE }));
+const cup2 = await J(await api("/api/cup/create", { name: "Pine Cup", teams: TEAMS, course: COURSE }, CUPH));
 const C2 = cup2.code, ADM2 = cup2.adminToken;
 const adm2 = await sock(C2); const A2 = (o) => adm2.send({ ...o, token: ADM2 });
 A2({ type: "rosterAdd", players: [{ name: "Cal Carter", hcp: 6, team: "A" }, { name: "Dee Dalton", hcp: 10, team: "B" }, { name: "Eve Ellis", hcp: 3, team: "A" }, { name: "Fay Fischer", hcp: 15, team: "B" }] }); await sleep(250);
@@ -109,7 +112,10 @@ A2({ type: "matchAdd", sessionId: s2, sideA: [id2("Eve Ellis")], sideB: [id2("Fa
 const signup = async (u, n) => J(await api("/api/account/signup", { username: u, password: "secret123", name: n }));
 const sam = await signup("samclean8", "Sam Golfer");
 const ACC = { id: sam.accountId, secret: sam.secret, name: sam.name, username: sam.username };
-const lg = await J(await api("/api/league/create", { name: "Tuesday Twilight", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+// P10-A: the public create route only makes account-governed leagues now. This check covers the device-held admin key
+// of a PRE-P10 legacy league, so it is seeded exactly as the old signed-out route did (League DO, no commissioner account).
+const lg = { code: "TWLT" + String(Date.now() % 10), adminSecret: Array.from({ length: 16 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("") };
+{ const ns = await mf.getDurableObjectNamespace("LEAGUE"); await ns.get(ns.idFromName(lg.code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Tuesday Twilight", code: lg.code, adminSecret: lg.adminSecret, env: "prod", tz: Intl.DateTimeFormat().resolvedOptions().timeZone, commish: null }) }); }
 const LGS = JSON.stringify([{ code: lg.code, name: "Tuesday Twilight", memberId: "", adminSecret: lg.adminSecret }]);
 
 // Device rounds (guest casual, untagged): feed Stats and the Account / drawer checks.
@@ -241,7 +247,7 @@ for (const combo of COMBOS) { await guard(async () => {
 
 // ===== 3. One-session Cup, commissioner =====
 for (const combo of COMBOS) { await guard(async () => {
-  const { ctx, pg, errs } = await newCtx(combo, { adminTok: { C: C2, t: ADM2 } });
+  const { ctx, pg, errs } = await newCtx(combo, { acc: CUPC, adminTok: { C: C2, t: ADM2 } });
   await timeTo(pg, `${base}/#/cup/${C2}`, ".cuph", "cup_hub_commish"); await settleCup(pg);
   ok(await pg.locator(".cuph-sessions").count() === 0, `${tag(combo)} one-session Cup: no session strip repeating the session`);
   ok((await txt(pg, ".cuph-shead")).includes("Sunday Singles"), `${tag(combo)} one-session Cup: the Matches head names it once`);

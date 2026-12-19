@@ -18,6 +18,8 @@ await mf.ready;
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.40", ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
@@ -44,9 +46,10 @@ const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).
 async function run() {
   console.log("P4 leagues — League DO endpoints");
   // ---- create + join ----
-  const c = await post("/api/league/create", { name: "Thursday Men's", env: "test" });
+  const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+  const c = await post("/api/league/create", { name: "Thursday Men's", env: "test" }, CH);
   ok(c.ok && /^[A-Z0-9]{5}$/.test(c.code) && c.adminSecret?.length === 16, "create returns a code + admin secret");
-  const code = c.code; const ADMIN = { "x-league-admin": c.adminSecret };
+  const code = c.code; const ADMIN = { "x-league-admin": c.adminSecret, ...CH };
   const info = await get(`/api/league/${code}/info`);
   ok(info.ok && info.name === "Thursday Men's" && info.memberCount === 0 && !("members" in info), "public info: name + member count only (no roster)");
   const jSam = await post(`/api/league/${code}/join`, { name: "Sam Host", hcp: 10.2 });
@@ -281,7 +284,7 @@ async function run() {
   // ---- test/prod isolation (direct DO call: a test-env round can't feed a prod league) ----
   const ns = await mf.getDurableObjectNamespace("LEAGUE");
   const stub = ns.get(ns.idFromName(code));
-  const iso = await J(await stub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", "x-league-admin": c.adminSecret }, body: JSON.stringify({ roundCode: "TEST1", roundState: { env: "test", players: [{ id: "p", name: "Sam Host", hcp: 0 }], course, scores: {}, createdAt: Date.now() }, localDate: today }) }));
+  const iso = await J(await stub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", "x-league-admin": c.adminSecret, "x-league-acct": CH["x-account-id"] }, body: JSON.stringify({ roundCode: "TEST1", roundState: { env: "test", players: [{ id: "p", name: "Sam Host", hcp: 0 }], course, scores: {}, createdAt: Date.now() }, localDate: today }) }));
   ok(iso.status === 409 && iso.error === "env_mismatch", "a test-env round is refused by a prod league");
   ok(st.league.env === "prod", "public create never makes a test league (env forced prod)");
 
@@ -291,7 +294,7 @@ async function run() {
   ok(leg.ok && Array.isArray(leg.standings) && leg.memberCount >= 5, "legacy /standings shape preserved");
   // ---- option: handicap locked at season start ----
   {
-    const c2 = await post("/api/league/create", { name: "Season-start league" }); const AD2 = { "x-league-admin": c2.adminSecret };
+    const CH_AD2 = await creatorH(); const c2 = await post("/api/league/create", { name: "Season-start league" }, CH_AD2); const AD2 = { "x-league-admin": c2.adminSecret, ...CH_AD2 }; // P10-A: creator = commissioner account
     const s2 = await post(`/api/league/${c2.code}/admin`, { op: "season.save", season: { ...seasonBody.season, hcpBasis: "season" } }, AD2);
     ok(s2.ok && s2.seasons[0].hcpBasis === "season" && s2.seasons[0].flightBasis === "fixed", "season saved with 'Locked at season start'");
     const sid2 = s2.seasons[0].id;

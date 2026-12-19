@@ -44,6 +44,8 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => { wss.handleUpgrade(req, socket, head, async (client) => { const early = []; let mws = null; const onC = (d) => { const s = typeof d === "string" ? d : d.toString(); if (mws) { try { mws.send(s); } catch {} } else early.push(s); }; client.on("message", onC); try { const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch {} }); mws.addEventListener("close", () => { try { client.close(); } catch {} }); for (const s of early.splice(0)) { try { mws.send(s); } catch {} } client.on("close", () => { try { mws.close(); } catch {} }); } catch { try { client.close(); } catch {} } }); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 30; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const auth = (a) => (a ? { "x-account-id": a.accountId, "x-account-secret": a.secret } : {});
@@ -114,7 +116,7 @@ async function cupSock(c) {
 const cupState = async (c) => get(`/api/cup/${c}`);
 const CUPS = {};
 for (const format of ["singles", "fourball", "foursomes"]) {
-  const cup = await post("/api/cup/create", null, { name: "Parity Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } },
+  const cup = await post("/api/cup/create", await creatorAcct(), { name: "Parity Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } },
     course: { name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal", ...(format === "fourball" ? { scoring: "nassau" } : {}) });
@@ -146,7 +148,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   adm.ws.close();
 }
 { // a Cup whose course has NO coordinates (no satellite view possible) for the honest no-map fallback
-  const cup = await post("/api/cup/create", null, { name: "No-map Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Unmapped Links", where: "", holes: card } });
+  const cup = await post("/api/cup/create", await creatorAcct(), { name: "No-map Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Unmapped Links", where: "", holes: card } });
   const adm = await cupSock(cup.code); const A = (o) => adm.send({ ...o, token: cup.adminToken });
   A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Alex Reed", hcp: 14, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }, { name: "Cy Moreau", hcp: 8, team: "B" }] });
   await sleep(250); let st = await cupState(cup.code); const id = (f) => st.roster.find((p) => p.name.startsWith(f)).id;
@@ -161,11 +163,11 @@ log("seeded", code, outing.code, TCODE, Object.values(CUPS).map((c) => c.C).join
 // the same course/tee. Sam is a league member (his device holds the member token + the round's host token). Every
 // hole but 8 is pre-scored so the card is complete once the dock records hole 8 from the hole view. ----
 const TODAY_UTC = new Date().toISOString().slice(0, 10);
-const lgc = await post("/api/league/create", null, { name: "Parity League", tz: "UTC" });
-const LCODE = lgc.code, LADM = lgc.adminSecret;
+const lgc = await post("/api/league/create", SAM, { name: "Parity League", tz: "UTC" });
+const LCODE = lgc.code, LADM = lgc.adminSecret; // P10-A: Sam creates (and commissions) the league; his account is signed in on the league pages
 const ljn = await post(`/api/league/${LCODE}/join`, null, { name: "Sam Miller", hcp: 10 });
-const ladmin = async (op, b) => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/admin`, { method: "POST", headers: { "content-type": "application/json", "x-league-admin": LADM }, body: JSON.stringify({ op, ...b }) }));
-const lstate = async () => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/state`, { headers: { "x-league-admin": LADM } }));
+const ladmin = async (op, b) => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/admin`, { method: "POST", headers: { "content-type": "application/json", "x-league-admin": LADM, ...auth(SAM) }, body: JSON.stringify({ op, ...b }) }));
+const lstate = async () => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/state`, { headers: { "x-league-admin": LADM, ...auth(SAM) } }));
 await ladmin("season.save", { season: { name: "Parity Season", start: TODAY_UTC.slice(0, 8) + "01", end: TODAY_UTC.slice(0, 4) + "-12-31", format: "net", points: [10, 8, 6, 4], participation: 1, dropWorst: 0, flightMode: "none", subsCount: true } });
 const LSEASON = (await lstate()).seasons?.[0]?.id;
 await ladmin("event.save", { event: { seasonId: LSEASON, date: TODAY_UTC, name: "Week 1", holes: 18, course: { name: "Parity GC", teeName: "White", holeNums: card.map((h) => h.num), pars: PARS, si: SIS } } });
@@ -681,7 +683,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
 const FINAL = [];
 // ---- finalized Cup: players locked out of the card; the commissioner corrects from the SAME editor with a reason ----
 {
-  const cup = await post("/api/cup/create", null, { name: "Final Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
+  const cup = await post("/api/cup/create", CY, /* P10-A: Cy, a non-playing commissioner account, creates and runs it */ { name: "Final Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 10, team: "B" }] });
   await sleep(250); let st = await cupState(C); const ME = "acct_" + SAM.accountId; const BO = st.roster.find((p) => p.name.startsWith("Bo")).id;
@@ -697,7 +699,7 @@ const FINAL = [];
     await ctx.route(/fonts\.(googleapis|gstatic)\.com|openstreetmap|overpass|tile\.|arcgisonline|basemaps/, (r) => r.abort());
     await ctx.route(/\/api\/holemap/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(holemap) }));
     await ctx.route(/\/api\/weather/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false}' }));
-    await ctx.addInitScript(([c, tok, acc]) => { if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(acc)); if (tok) localStorage.setItem("gs:cup:" + c + ":token", tok); }, [C, asAdmin ? ADM : "", accOf(SAM, "Sam Miller", "parsam")]);
+    await ctx.addInitScript(([c, tok, acc]) => { if (sessionStorage.getItem("__init")) return; sessionStorage.setItem("__init", "1"); localStorage.setItem("gs:account", JSON.stringify(acc)); if (tok) localStorage.setItem("gs:cup:" + c + ":token", tok); }, [C, asAdmin ? ADM : "", asAdmin ? accOf(CY, "Cy Moreau", "parcy") : accOf(SAM, "Sam Miller", "parsam")]);
     const pg = await ctx.newPage(); pg.setDefaultTimeout(6000);
     const errs = []; pg.on("pageerror", (e) => errs.push(String(e).slice(0, 160)));
     await pg.goto(`${base}/#/cup/${C}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);

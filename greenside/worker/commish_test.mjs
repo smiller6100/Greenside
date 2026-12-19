@@ -75,10 +75,25 @@ const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i 
 const U1 = await signup("cm_sam", "Sam Lead"), U2 = await signup("cm_alex", "Alex Co"), U3 = await signup("cm_bo", "Bo Three"), U4 = await signup("cm_di", "Di Four"), U5 = await signup("cm_eve", "Eve Outsider");
 ok([U1, U2, U3, U4, U5].every((u) => u.accountId && u.secret), "setup: five accounts");
 
+// ===== 0. P10-A: leagues and Ryder Cups require a registered GS2 account — enforced by the server =====
+for (const [kind, body] of [["league", { name: "Anon League" }], ["cup", { name: "Anon Cup", course: { name: "C", holes } }]]) {
+  const anon = await pj(`/api/${kind}/create`, body);
+  ok(anon.status === 401 && anon.ok === false && anon.error === "account-required" && !anon.code && !anon.adminSecret && !anon.adminToken, `P10-A: a signed-out ${kind} create is refused (401 account-required), nothing issued`);
+  const forged = await pj(`/api/${kind}/create`, body, { "x-account-id": U1.accountId, "x-account-secret": U2.secret });
+  ok(forged.status === 401 && forged.error === "account-required" && !forged.code, `P10-A: a ${kind} create with an account id + another account's secret is refused`);
+  const bare = await pj(`/api/${kind}/create`, body, { "x-account-id": U1.accountId });
+  ok(bare.status === 401 && bare.error === "account-required" && !bare.code, `P10-A: a ${kind} create with an account id but no secret is refused`);
+}
+
 // ===== 1. Legacy Cup (created before account roles): migration without data loss =====
-const legacy = await (await post("/api/cup/create", { name: "Legacy Cup", course: { name: "C", holes } })).json();
+// The public create route can no longer make a signed-out Cup (P10-A, above). A PRE-P10 legacy Cup is seeded exactly as
+// the old signed-out route did: straight into its Durable Object with a shared admin token and no commissioner account.
+const rnd = (n) => Array.from({ length: n }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+const seedLegacyCup = async (cfg) => { const code = "LG" + rnd(6), adminToken = rnd(20); const ns = await mf.getDurableObjectNamespace("CUP_EVENT"); await ns.get(ns.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish: null, owner: null, env: "prod" }) }); return { code, adminToken }; };
+const seedLegacyLeague = async (name) => { const code = rnd(5), adminSecret = rnd(16); const ns = await mf.getDurableObjectNamespace("LEAGUE"); await ns.get(ns.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, code, adminSecret, env: "prod", tz: "", commish: null }) }); return { code, adminSecret }; };
+const legacy = await seedLegacyCup({ name: "Legacy Cup", course: { name: "C", holes } });
 const C = legacy.code, LEG = legacy.adminToken;
-ok(legacy.commissioner === false && !!LEG, "legacy: a signed-out create returns the legacy admin token");
+ok(!!LEG && !(await cupState(C)).commissioners && (await cupState(C)).name === "Legacy Cup", "legacy: a pre-P10 Cup exists with only its shared admin token (no commissioner account)");
 const adm = await sock(C);
 const A = (o, tok = LEG) => adm.send({ ...o, token: tok });
 A({ type: "inviteGet" }); await sleep(150);
@@ -251,7 +266,7 @@ ok((await cupState(ac.code)).name === "Acct Cup 2" && (await cm(ac.code, U3, { a
 ok((await cm(ac.code, U3, { action: "claim", token: ac.adminToken })).ok && (await cm(ac.code, U1, { action: "claim", token: ac.adminToken })).status === 403, "create: another account can't claim with the creator's token");
 
 // ===== 10. Leagues =====
-const lc = await pj("/api/league/create", { name: "Tuesday League" });
+const lc = await seedLegacyLeague("Tuesday League"); // a PRE-P10 legacy league (shared secret, no commissioner account)
 const L = lc.code, SECRET = lc.adminSecret;
 const lstate = (h) => mf.dispatchFetch(`${B}/api/league/${L}/state`, { headers: { ...H(), ...h } }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
 const ladmin = (h, body) => pj(`/api/league/${L}/admin`, body, h);

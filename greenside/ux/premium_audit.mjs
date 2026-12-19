@@ -64,6 +64,8 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => { wss.handleUpgrade(req, socket, head, async (client) => { const early = []; let mws = null; client.on("message", (d) => { const s = typeof d === "string" ? d : d.toString(); if (mws) { try { mws.send(s); } catch { /* */ } } else early.push(s); }); try { const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch { /* */ } }); mws.addEventListener("close", () => { try { client.close(); } catch { /* */ } }); for (const s of early.splice(0)) { try { mws.send(s); } catch { /* */ } } client.on("close", () => { try { mws.close(); } catch { /* */ } }); } catch { try { client.close(); } catch { /* */ } } }); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 const authH = (a) => (a ? { "x-account-id": a.accountId || a.id, "x-account-secret": a.secret } : {});
 const post = async (p, a, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}`, ...authH(a), ...h }, body: JSON.stringify(b || {}) }));
@@ -104,7 +106,7 @@ const ROUNDS = [
 ];
 // Ryder Cup with a roster, sessions, pairings and live matches (commissioner on this device)
 const CUPCOURSE = { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES };
-const cup = await post("/api/cup/create", null, { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: CUPCOURSE });
+const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: CUPCOURSE });
 {
   const r = await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept();
   const A = (o) => ws.send(JSON.stringify({ ...o, token: cup.adminToken }));
@@ -117,10 +119,10 @@ const cup = await post("/api/cup/create", null, { name: "Blue Ridge Cup", method
   await sleep(600); try { ws.close(); } catch { /* */ }
 }
 // League with a season, members and an event
-const league = await post("/api/league/create", null, { name: "Tuesday Night League", tz: "America/Chicago" });
+const league = await post("/api/league/create", SAM, { name: "Tuesday Night League", tz: "America/Chicago" });
 {
   const MA = { "x-league-admin": league.adminSecret }; const y = new Date().getFullYear();
-  const lp = (b) => post(`/api/league/${league.code}/admin`, null, b, MA);
+  const lp = (b) => post(`/api/league/${league.code}/admin`, SAM, b, MA); // P10-A: Sam is the league's commissioner account
   const ss = await lp({ op: "season.save", season: { name: `${y} Season`, start: `${y}-01-01`, end: `${y}-12-31`, format: "stroke", flightMode: "none", points: [10, 8, 6, 5, 4], participation: 1, dropWorst: 0 } });
   for (const [n, h] of [["Sam Rivera", 11], ["Bo Lee", 4], ["Cy Park", 14], ["Dee Moss", 20]]) await lp({ op: "member.save", member: { name: n, hcp: h } });
   if (ss.seasons?.[0]) await lp({ op: "event.save", event: { seasonId: ss.seasons[0].id, date: new Date().toISOString().slice(0, 10), holes: 9, name: "Week 1" } });

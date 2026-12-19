@@ -24,6 +24,8 @@ const B = "http://127.0.0.1:8787";
 let ipn = 10; const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
@@ -36,7 +38,7 @@ const signup = async (u, n) => (await post("/api/account/signup", { username: u,
 const auth = (a) => ({ "x-account-id": a.accountId, "x-account-secret": a.secret });
 const acctCall = (code, a, body, hdr) => post(`/api/cup/${code}/account`, body, hdr || (a ? auth(a) : {}));
 
-const cup = await (await post("/api/cup/create", { name: "Security Cup", course: { name: "C", holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Security Cup", course: { name: "C", holes: Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 admin.send({ type: "inviteGet", token: ADM }); await sleep(150);
@@ -178,7 +180,7 @@ ok((await state(C)).roster.some((p) => p.id === VID) && admin.last("denied")?.ac
 admin.send({ type: "rosterUpdate", token: ADM, id: VID, team: "B" }); await sleep(120);
 ok((await state(C)).roster.find((p) => p.id === VID).team === "A", "a golfer who has played can't switch teams");
 // draft lock
-const cup2 = await (await post("/api/cup/create", { name: "Draft Cup" })).json();
+const cup2 = await (await post("/api/cup/create", { name: "Draft Cup" }, await creatorH())).json();
 const ad2 = await sock(cup2.code);
 ad2.send({ type: "rosterAdd", token: cup2.adminToken, players: [{ name: "Cap A" }, { name: "Cap B" }, { name: "Pool One" }] }); await sleep(200);
 let s2 = await state(cup2.code);

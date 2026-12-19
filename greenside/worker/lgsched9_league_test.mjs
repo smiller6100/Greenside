@@ -19,6 +19,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const course18 = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: 4, yards: 380, si: i + 1 }));
 const flat = (n) => Array(18).fill(n);
@@ -40,8 +42,9 @@ async function makeRound(players, rows) {
   return { code: r.code, host: r.adminToken, sk };
 }
 const V2 = { "x-league-client": "2" };
-const c = await post("/api/league/create", { name: "Wanaki Tuesday", tz: "UTC" });
-const L = { code: c.code, A: { "x-league-admin": c.adminSecret } };
+const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+const c = await post("/api/league/create", { name: "Wanaki Tuesday", tz: "UTC" }, CH);
+const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } };
 const adm = (op, body = {}, h = V2) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const st = (h = L.A) => get(`/api/league/${L.code}/state`, h);
 const evOf = async (id, h = L.A) => (await st(h)).events.find((e) => e.id === id);

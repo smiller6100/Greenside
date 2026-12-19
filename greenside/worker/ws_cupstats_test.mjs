@@ -23,6 +23,8 @@ let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
 const get = (p, m = mf) => m.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}, m = mf) => m.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -37,7 +39,7 @@ const exportAcct = async (code, a) => { const r = await post(`/api/cup/${code}/h
 
 // ---------------- setup: a Cup with three sessions, played through the real socket protocol ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Stats Cup", course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Stats Cup", course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
@@ -200,7 +202,7 @@ const badSecret = await post(`/api/cup/${C}/history`, {}, { "x-account-id": bobA
 ok(badSecret.status === 401, "a wrong account secret is refused (401)");
 const carl = await exportAcct(C, carlA);
 ok(carl.status === 404 && !carl.d.records, "a signed-in golfer who is not on the roster gets nothing (spectators can't export)");
-const other = await (await post("/api/cup/create", { name: "Other Cup" })).json();
+const other = await (await post("/api/cup/create", { name: "Other Cup" }, await creatorH())).json();
 ok((await exportSeat(other.code, annTok)).status === 403, "a credential from one Cup is worthless in another");
 
 // ---------------- audited correction after finalize ----------------

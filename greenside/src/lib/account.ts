@@ -668,3 +668,15 @@ export function golfName(): string {
   const a = getAccount();
   return (a?.name || "").trim() || (a?.username || "").trim() || "You";
 }
+
+// P10-A — "sign in, then come back": features that need an account (leagues, Ryder Cups) send the golfer to the
+// account screen and remember where they were. Only in-app hash routes are accepted (never an external URL).
+const RETURN_KEY = "gs:p10:returnTo";
+export function signInThenReturn(to?: string): void {
+  try { const t = to ?? location.hash; if (t && t.startsWith("#/")) sessionStorage.setItem(RETURN_KEY, t); } catch { /* */ }
+  location.hash = "#/profile";
+}
+export function peekReturnTo(): string | null {
+  try { const t = sessionStorage.getItem(RETURN_KEY); return t && t.startsWith("#/") && !t.startsWith("#/profile") ? t : null; } catch { return null; }
+}
+export function takeReturnTo(): string | null { const t = peekReturnTo(); try { sessionStorage.removeItem(RETURN_KEY); } catch { /* */ } return t; }

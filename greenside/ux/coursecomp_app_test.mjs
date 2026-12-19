@@ -123,7 +123,7 @@ const players = []; for (const n of ["Ava Reed", "Ben Cole", "Cal Diaz", "Dee Pa
 // The golfer's PRIVATE events, all played at Lakeside's course.
 const pTour = await post("/api/tournaments/private", GOLF, { cfg: { name: "Buddies Open", startsAt: Date.now() + 86400000, course: TCOURSE, checkin: "off" }, lat: LAKE.lat, lng: LAKE.lng });
 const pLeague = await post("/api/league/create", GOLF, { name: "Friday Skins" });
-const pCup = await J(await mf.dispatchFetch(`${base}/api/cup/create`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Lads Cup", course: { name: LAKE.name, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })) } }) }));
+const pCup = await J(await mf.dispatchFetch(`${base}/api/cup/create`, { method: "POST", headers: { "content-type": "application/json", ...auth(GOLF) }, body: JSON.stringify({ name: "Lads Cup", course: { name: LAKE.name, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })) } }) }));
 ok(pTour.ok && pLeague.ok && pCup.code, "setup: golfer's private tournament, league and Cup at Lakeside");
 const PRIV_NAMES = ["Buddies Open", "Friday Skins", "Lads Cup"];
 

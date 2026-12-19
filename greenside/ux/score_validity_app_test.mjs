@@ -61,6 +61,9 @@ server.on("upgrade", (req, socket, head) => {
 const killSockets = () => { for (const c of [...clients]) { try { c.terminate(); } catch {} } };
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
+const creatorH = async (name) => { const a = await creatorAcct(name); return { "x-account-id": a.id, "x-account-secret": a.secret }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 40; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const post = async (p, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) }));
@@ -207,7 +210,8 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
 // ===================================== L. league filing =====================================
 {
   const today = new Date().toISOString().slice(0, 10); const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
-  const lc = await post("/api/league/create", { name: "Tuesday League", tz: "UTC" }); const LA = { "x-league-admin": lc.adminSecret };
+  const LCH = await creatorH("League Commissioner"); // P10-A: the league is created by (and commissioned to) a signed-in account
+  const lc = await post("/api/league/create", { name: "Tuesday League", tz: "UTC" }, LCH); const LA = { "x-league-admin": lc.adminSecret, ...LCH };
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA);
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });

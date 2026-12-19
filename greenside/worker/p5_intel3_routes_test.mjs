@@ -161,7 +161,8 @@ ok(d0.ok && d0.detached === false && (await J(await GR.get(GR.idFromName(RC)).fe
 ok((await mf.dispatchFetch(`${base}/api/round/${RC}/pace-detach-org`, { method: "POST", body: "{}" })).status !== 200 || (await J(await GR.get(GR.idFromName(RC)).fetch("https://do/progress"))).attach?.orgId === org2, "the detach path is not reachable through the public round route");
 
 // ---------------- Cup: staff removal detaches it too ----------------
-const cc = await J(await post("/api/cup/create", null, { name: "Club Cup", course: { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
+const CREATOR = await acct("Cup Creator"); // P10-A: creating a Cup requires a signed-in account
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", course: { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }] }));
 ok((await J(await post(`/api/cup/${cc.code}/pace-share`, null, { orgId: org, token: cc.adminToken }))).ok, "commissioner shares the Cup");
 ok((await J(await post(`/api/org/${org}/pace-links`, P, { code: cc.code }))).ok, "pro-shop removes the Cup");
 const CE = await mf.getDurableObjectNamespace("CUP_EVENT");

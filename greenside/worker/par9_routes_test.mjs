@@ -33,6 +33,8 @@ const base = "http://127.0.0.1:8787";
 let ip = 10;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _raw: t, _status: r.status }; } };
 const api = async (p, b, h = {}) => { const r = await mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(ip++ % 200) + 1}`, ...h }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await J(r) }; };
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ADM = { "x-admin-key": "K" };
 const fx = (f) => JSON.parse(readFileSync(join(ROOT, "worker/fixtures/par9", f), "utf8"));
@@ -50,7 +52,7 @@ const cupState = async (code) => (await api(`/api/cup/${code}`)).body;
 
 // ================= Phase A: production gate (pre-PAR9) =================
 await boot(OLD);
-const cup = (await api("/api/cup/create", { name: "Owner Cup", method: "gross", teams: { A: { name: "USA", color: "#15392a" }, B: { name: "Europe", color: "#9a2b2b" } } })).body;
+const cup = (await api("/api/cup/create", { name: "Owner Cup", method: "gross", teams: { A: { name: "USA", color: "#15392a" }, B: { name: "Europe", color: "#9a2b2b" } } }, await creatorH())).body;
 let A = await sock(cup.code, cup.adminToken);
 A.send({ type: "addCourse", setDefault: true, course: cupCourse(badHoles) }); await sleep(250);
 let st = await cupState(cup.code);
@@ -80,10 +82,10 @@ A.send({ type: "addCourse", setDefault: false, course: cupCourse(badHoles) }); a
 A.send({ type: "course", course: cupCourse(badHoles) }); await sleep(200);
 st = await cupState(cup.code);
 ok(Object.keys(st.courses).length === nCourses && st.defaultCourseId === snapId, "PAR9 gate refuses the par-5/170 card on addCourse AND the legacy 'course' message");
-const c2 = (await api("/api/cup/create", { name: "Bad seed", course: cupCourse(badHoles), teams: { A: { name: "A" }, B: { name: "B" } } })).body;
+const c2 = (await api("/api/cup/create", { name: "Bad seed", course: cupCourse(badHoles), teams: { A: { name: "A" }, B: { name: "B" } } }, await creatorH())).body;
 const s2 = await cupState(c2.code);
 ok(c2.code && !Object.keys(s2.courses || {}).length && !s2.course, "create with the bad card: no snapshot seeded (and no legacy course to migrate)");
-const c3 = (await api("/api/cup/create", { name: "Good seed", course: cupCourse(goodHoles), teams: { A: { name: "A" }, B: { name: "B" } } })).body;
+const c3 = (await api("/api/cup/create", { name: "Good seed", course: cupCourse(goodHoles), teams: { A: { name: "A" }, B: { name: "B" } } }, await creatorH())).body;
 ok(Object.keys((await cupState(c3.code)).courses).length === 1, "create with the correct card seeds the snapshot");
 // Non-commissioner refused.
 const P = await sock(cup.code, null);

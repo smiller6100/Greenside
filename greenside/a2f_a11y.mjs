@@ -121,7 +121,8 @@ await tadmin({ action: "config", patch: { course: { id: "pin1", name: "Pinecrest
 await tadmin({ action: "publish" });
 for (const [a, n, idx] of [[SAM, "Sam Miller", 10], [ALEX, "Alex Reed", 14], [BO, "Bo Larsen", 4], [CY, "Cy Moreau", 8]]) await post(`/api/tournament/${TC}/register`, a, { name: n, hcpIndex: idx });
 // Ryder Cup (real CupEvent DO) with Sam's ACCOUNT seat + admin token on this device
-const cup = await post("/api/cup/create", null, { name: "Club Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Pinecrest National GC", where: "", holes: card } });
+const cup = await post("/api/cup/create", SAM, // P10-A: Cups are created by a signed-in account (Sam, signed in on this device)
+  { name: "Club Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Pinecrest National GC", where: "", holes: card } });
 {
   const r = await mf.dispatchFetch(`http://localhost/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept();
   const A = (o) => ws.send(JSON.stringify({ ...o, token: cup.adminToken }));
@@ -135,8 +136,9 @@ const cup = await post("/api/cup/create", null, { name: "Club Cup", method: "low
 const cupInit = { [`gs:cup:${cup.code}:token`]: cup.adminToken, "gs:cups": JSON.stringify([{ code: cup.code, name: "Club Cup", ts: Date.now() }]) };
 // league (real League DO) with an admin secret on this device
 const iso = (d) => d.toISOString().slice(0, 10);
-const lg = await J(await api("/api/league/create", {}, { name: "Tuesday League", tz: "America/Chicago" }));
-const LA = { "x-league-admin": lg.adminSecret };
+const lg = await J(await api("/api/league/create", { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret }, // P10-A: Sam creates (and commissions) the league
+  { name: "Tuesday League", tz: "America/Chicago" }));
+const LA = { "x-league-admin": lg.adminSecret, "x-account-id": SAM.accountId, "x-account-secret": SAM.secret };
 await J(await api(`/api/league/${lg.code}/admin`, LA, { op: "season.save", season: { name: "Summer 2026", start: iso(new Date(Date.now() - 30 * 86400000)), end: iso(new Date(Date.now() + 60 * 86400000)), format: "match", matchPoints: { hole: 1, match: 2 }, flightMode: "none", points: [10], participation: 0, dropWorst: 0 } }));
 for (const [n, h] of [["Sam Miller", 10], ["Bo Larsen", 4]]) await J(await api(`/api/league/${lg.code}/admin`, LA, { op: "member.save", member: { name: n, hcp: h } }));
 const leagueInit = { "gs:leagues": JSON.stringify([{ code: lg.code, name: "Tuesday League", memberId: "", adminSecret: lg.adminSecret }]) };

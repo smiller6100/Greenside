@@ -31,6 +31,8 @@ let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
 const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -56,7 +58,7 @@ const signOutOn = (dev) => dev.ls.removeItem("gs:account");
 
 // ---------------- setup ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await (await post("/api/cup/create", { name: "Integrity Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } })).json();
+const cup = await (await post("/api/cup/create", { name: "Integrity Cup", course: { name: "Oak Hollow", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH())).json();
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });

@@ -28,6 +28,8 @@ const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
 const server = createServer(async (req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); if (u.pathname.startsWith("/api")) { const c = []; for await (const x of req) c.push(x); const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) }); res.statusCode = r.status; res.setHeader("content-type", r.headers.get("content-type") || "application/json"); res.end(Buffer.from(await r.arrayBuffer())); return; } let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -71,7 +73,7 @@ await GR.get(GR.idFromName(TP + "R2")).fetch("https://do/init", { method: "POST"
 await ORGNS.get(ORGNS.idFromName(orgId)).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": owner.accountId, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code: TP, name: "Club Championship" }) });
 { const s = await sock(`/api/round/${TP}R2/connect`); s.ws.send(JSON.stringify({ type: "__test_prog", groups: { "1": { h: { "1": { s: now - 40 * 60000, c: now - 36 * 60000 }, "2": { s: now - 24 * 60000, c: now - 21 * 60000 } }, first: now - 40 * 60000, upd: now - 21 * 60000 } } })); await s.waitFor((m) => m.type === "__test_prog_ok"); try { s.ws.close(); } catch { /* */ } }
 // Ryder Cup (account seats) shared by the commissioner + an everyday round of the same golfers shared by Hal
-const cc = await post("/api/cup/create", null, { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
+const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
 const cws = await sock(`/api/cup/${cc.code}/connect`); await sleep(120);
 cws.ws.send(JSON.stringify({ type: "sessionAdd", token: cc.adminToken, name: "Singles", format: "singles" })); await sleep(150);
 cws.ws.send(JSON.stringify({ type: "matchAdd", token: cc.adminToken, sessionId: cws.last()?.sessions?.[0]?.id, sideA: ["acct_" + hal.accountId], sideB: ["acct_" + kim.accountId] })); await sleep(150);

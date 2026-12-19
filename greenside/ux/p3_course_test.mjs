@@ -175,7 +175,7 @@ const noOverflow = async (pg) => pg.evaluate(() => document.documentElement.scro
 // ================= D. Ryder Cup commissioner course + tee =================
 let cupCode = "";
 {
-  const cup = await api("/api/cup/create", { name: "Fixture Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } });
+  const cup = await api("/api/cup/create", { name: "Fixture Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }, { "x-account-id": acc.accountId, "x-account-secret": acc.secret }); // P10-A: Pat (signed in on the commissioner screens) creates it
   cupCode = cup.code;
   for (const w of [390, 1280]) {
     const { ctx, pg, errs } = await page(w, w === 390 ? 844 : 900, { ls: { [`gs:cup:${cup.code}:token`]: cup.adminToken } });

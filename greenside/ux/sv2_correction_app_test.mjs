@@ -267,7 +267,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
 {
   const SAM = await post("/api/account/signup", { username: "sv2sam", password: "secret123", name: "Sam Miller" });
   const cupSock = async (c) => { const r = await mf.dispatchFetch(`${base}/api/cup/${c}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); return { send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch {} } }; };
-  const cup = await post("/api/cup/create", { name: "SV2 Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "SV2 GC", where: "", holes: card } });
+  const cup = await post("/api/cup/create", { name: "SV2 Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "SV2 GC", where: "", holes: card } }, { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret }); // P10-A: Sam (the commissioner signed in below) creates it
   const C = cup.code, ADM = cup.adminToken;
   const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal" });

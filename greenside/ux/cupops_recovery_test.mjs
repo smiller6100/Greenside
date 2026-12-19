@@ -78,9 +78,12 @@ server.on("upgrade", (req, socket, head) => {
 const killSockets = () => { for (const c of [...clients]) { try { c.terminate(); } catch {} } };
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
+const creatorH = async (name) => { const a = await creatorAcct(name); return { "x-account-id": a.id, "x-account-secret": a.secret }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 60; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
-const post = async (p, b) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip() }, body: JSON.stringify(b || {}) }));
+const post = async (p, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) }));
 const get = async (p) => J(await mf.dispatchFetch(base + p, { headers: { "cf-connecting-ip": fip() } }));
 
 // ---- seed: accounts; one Singles Cup (Sam's ACCOUNT seat vs Bo) ----
@@ -97,7 +100,7 @@ async function cupSock(c) {
   ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch {} });
   return { ws, msgs, send: (o) => ws.send(JSON.stringify(o)) };
 }
-const cup = await post("/api/cup/create", { name: "Recovery Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Recovery GC", where: "", holes: card } });
+const cup = await post("/api/cup/create", { name: "Recovery Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Recovery GC", where: "", holes: card } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
 A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }] });
@@ -418,7 +421,10 @@ if (run("I")) {
 }
 
 // ===================== CUP3 — second Cup for the review corrections =====================
-const cup2 = await post("/api/cup/create", { name: "Upgrade Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Upgrade GC", where: "", holes: card } });
+// P10-A: a Cup is created by a signed-in account, which is its commissioner. A non-playing commissioner account runs
+// this Cup (N); Alex is neither in its match nor its commissioner, so J still sees it read-only.
+const CUPC = await creatorAcct("Cup Commissioner"), COMMACC = accOf(CUPC, "Cup Commissioner", "");
+const cup2 = await post("/api/cup/create", { name: "Upgrade Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Upgrade GC", where: "", holes: card } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret });
 const C2 = cup2.code, ADM2 = cup2.adminToken;
 const adm2 = await cupSock(C2); const A2 = (o) => adm2.send({ ...o, token: ADM2 });
 A2({ type: "rosterAdd", reqId: "seed2", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }] });
@@ -586,7 +592,7 @@ if (run("M")) {
 
 // ===== N. commissioner "Correct a result" goes through the durable queue =====
 if (run("N")) {
-  const ctx = await newCtx(ALEXACC); const pg = await newPage(ctx);   // Alex: the commissioner (token), not a player
+  const ctx = await newCtx(COMMACC); const pg = await newPage(ctx);   // the commissioner (account + token), not a player
   await ctx.addInitScript(([c, t]) => { if (!localStorage.getItem("gs:cup:" + c + ":token")) localStorage.setItem("gs:cup:" + c + ":token", t); }, [C2, ADM2]);
   await pg.goto(`${base}/#/cup/${C2}`, { waitUntil: "domcontentloaded" }); await pg.waitForTimeout(2500);
   await pg.locator('button[aria-label="Setup"]').click(); await pg.waitForTimeout(400);

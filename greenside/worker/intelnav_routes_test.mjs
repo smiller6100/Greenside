@@ -100,7 +100,8 @@ await t1.waitFor((m) => m.type === "__test_prog_ok");
 
 // ---------------- 4. Ryder Cup match AND an everyday round of the same golfers (overlapping projections) ----------------
 const H = await acct("Hal"), K = await acct("Kim");
-const cc = await J(await post("/api/cup/create", null, { name: "Members Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course }, roster: [{ id: "acct_" + H.id, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + K.id, name: "Kim Kerr", hcp: 6, team: "B" }] }));
+const CREATOR = await acct("Cup Creator"); // P10-A: creating a Cup requires a signed-in account
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Members Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course }, roster: [{ id: "acct_" + H.id, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + K.id, name: "Kim Kerr", hcp: 6, team: "B" }] }));
 const CUPC = cc.code, CTOK = cc.adminToken;
 const cws = await sock(`/api/cup/${CUPC}/connect`);
 await sleep(120);

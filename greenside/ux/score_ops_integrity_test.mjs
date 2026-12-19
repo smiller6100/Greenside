@@ -64,9 +64,12 @@ server.on("upgrade", (req, socket, head) => {
 const killSockets = () => { for (const c of [...clients]) { try { c.terminate(); } catch {} } };
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
+const creatorH = async (name) => { const a = await creatorAcct(name); return { "x-account-id": a.id, "x-account-secret": a.secret }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 40; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
-const post = async (p, b) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip() }, body: JSON.stringify(b || {}) }));
+const post = async (p, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": fip(), ...h }, body: JSON.stringify(b || {}) }));
 const get = async (p) => J(await mf.dispatchFetch(base + p, { headers: { "cf-connecting-ip": fip() } }));
 
 // ---- seed: accounts, one Singles Cup (Sam's ACCOUNT seat vs Bo), stats on, personal entry ----
@@ -82,7 +85,7 @@ async function cupSock(c) {
   ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch {} });
   return { ws, msgs, send: (o) => ws.send(JSON.stringify(o)) };
 }
-const cup = await post("/api/cup/create", { name: "Ops Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Ops GC", where: "", holes: card } });
+const cup = await post("/api/cup/create", { name: "Ops Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Ops GC", where: "", holes: card } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, statEntryMode: "personal" });

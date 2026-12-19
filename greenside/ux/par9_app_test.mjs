@@ -75,7 +75,7 @@ const badHoles = white.holes.map((h) => ({ num: h.num, par: h.num === 9 ? 5 : h.
 const jane = await signup("janepar9", "Jane Whitfield");
 const dana = await signup("danapar9", "Dana Commish");
 ok(jane.ok && dana.ok, "setup: real accounts");
-const cup = await J(await api("/api/cup/create", { name: "Merrill Hills Cup", method: "gross", teams: { A: { name: "USA", color: "#1e5fa8" }, B: { name: "Europe", color: "#b8860b" } } }));
+const cup = await J(await api("/api/cup/create", { name: "Merrill Hills Cup", method: "gross", teams: { A: { name: "USA", color: "#1e5fa8" }, B: { name: "Europe", color: "#b8860b" } } }, { "x-account-id": dana.accountId, "x-account-secret": dana.secret })); // P10-A: Dana (signed in on the commissioner screens) creates it
 const C = cup.code, ADM = cup.adminToken;
 let adm = await sock(C);
 let A = (o) => adm.send({ ...o, token: ADM });

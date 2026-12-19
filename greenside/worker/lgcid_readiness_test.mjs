@@ -65,6 +65,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const course18 = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: i + 1 }));
@@ -98,7 +100,7 @@ const verify = async (code, dev = "") => (await (await rstub(code)).fetch("https
 const devState = async (code, label, exclude = "") => ((await verify(code, exclude)).devices || []).find((d) => d.label === label);
 const age = async (p, dev, ms) => { const n = p.msgs.length; p.send({ type: "__test_age_dev", dev, ms }); await until(async () => p.msgs.slice(n), (m) => m.some((x) => x.type === "__test_aged")); };
 const V2 = { "x-league-client": "2" };
-async function league(name) { const c = await post("/api/league/create", { name, tz: "America/Toronto" }); return { code: c.code, A: { "x-league-admin": c.adminSecret } }; }
+async function league(name) { const CH = await creatorH(); const c = await post("/api/league/create", { name, tz: "America/Toronto" }, CH); return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } }; } // P10-A: the signed-in creator is the commissioner account (the shared secret alone no longer administers it)
 const adm = (L, op, body = {}, h = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, { ...L.A, ...h });
 const season = () => ({ name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true });
 const evOf = async (L, id) => (await get(`/api/league/${L.code}/state`, L.A)).events.find((e) => e.id === id);

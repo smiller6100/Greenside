@@ -357,7 +357,8 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 
 | Item | Status | SHA | Evidence |
 |---|---|---|---|
-| (none yet) | | | |
+| §3A-1 Accounts required to CREATE leagues + Ryder Cups (server 401 `account-required`; shared AccountRequired prompt; sign-in returns to the screen; commish-invite "Sign in" fixed — it pointed at outing registration). Legacy pre-P10 events keep working (tests seed them via the DO) | automated ✓ | (this commit) | suite 8,001/0; ux/p10a_account_gate 23/0 (mobile Coastal + desktop Apex); 24 affected ux gates 0 failed; a11y 118/0; screenshots docs/review/p10/p10a_* |
+| §3A-2 Accounts required to JOIN / participate (self-service), legacy seats preserved | pending | | |
 
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).

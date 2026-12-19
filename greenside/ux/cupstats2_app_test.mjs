@@ -41,10 +41,13 @@ server.on("upgrade", (req, socket, head) => {
 await new Promise((r) => server.listen(Number(process.env.CS2_PORT || 0), "127.0.0.1", r));
 PORT = server.address().port;
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
+const creatorH = async (name) => { const a = await creatorAcct(name); return { "x-account-id": a.id, "x-account-secret": a.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return {}; } };
 let ip = 30;
-const api = (p, b) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++ % 250}` }, body: b ? JSON.stringify(b) : undefined });
+const api = (p, b, h = {}) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++ % 250}`, ...h }, body: b ? JSON.stringify(b) : undefined });
 async function sock(code) {
   const r = await mf.dispatchFetch(`${base}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -56,7 +59,7 @@ const cupState = async (code) => J(await api(`/api/cup/${code}`));
 
 // ---------------- a Cup that exercises every integrity case ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
-const cup = await J(await api("/api/cup/create", { name: "Harbour Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }));
+const cup = await J(await api("/api/cup/create", { name: "Harbour Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, await creatorH()));
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200);

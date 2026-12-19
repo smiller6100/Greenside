@@ -59,7 +59,7 @@ const SAMPLE = (sels) => {
 const dana = await signup("danacomm", "Dana");
 const jane = await signup("janejoins", "Jane Whitfield");
 ok(dana.ok && jane.ok, "setup: two real accounts");
-const cup = await J(await api("/api/cup/create", null, { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
+const cup = await J(await api("/api/cup/create", { id: dana.accountId, secret: dana.secret }, /* P10-A: Dana, the commissioner signed in on these screens, creates it */ { name: "Fall Classic", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } } }));
 ok(!!cup.code && !!cup.adminToken, "cup created via the real worker");
 const browser = await chromium.launch();
 const newCtx = async (w, h, { acc = null, admin = false, mode = "coastal" } = {}) => {

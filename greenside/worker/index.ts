@@ -3300,11 +3300,13 @@ export default {
     if (path === "/api/league/create" && request.method === "POST") {
       const rl = await rateLimited(env, [{ key: "league-create:ip:" + clientIp(request), windowMs: 3600000, max: 30 }]);
       if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
+      // P10-A: leagues require a registered GS2 account (owner decision). Enforced here, not only in the UI.
+      const ca = await accountAuth(env, request);
+      if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a league." }, { status: 401, headers: { "cache-control": "no-store" } });
       const b = await request.json<any>().catch(() => ({}));
       const code = genCode(5), adminSecret = genCode(16);
-      // [COMMISH] a signed-in creator is the league's lead commissioner account from the start.
-      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
-      const commish = ca ? { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) } : null;
+      // [COMMISH] the signed-in creator is the league's lead commissioner account from the start.
+      const commish = { acct: ca.id, name: String(b.creatorName || "").slice(0, 40) };
       await env.LEAGUE.get(env.LEAGUE.idFromName(code)).fetch("https://do/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: String(b.name || "League"), code, adminSecret, env: "prod", tz: String(b.tz || "").slice(0, 64), commish }) }); // public path: never a test league
       return Response.json({ ok: true, code, adminSecret, commissioner: !!commish });
     }
@@ -3574,14 +3576,16 @@ export default {
 
     // ---- Ryder Cup event ----
     if (path === "/api/cup/create" && request.method === "POST") {
+      // P10-A: Ryder Cups require a registered GS2 account (owner decision). Enforced here, not only in the UI.
+      const ca = await accountAuth(env, request);
+      if (!ca) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to create a Ryder Cup." }, { status: 401, headers: { "cache-control": "no-store" } });
       const cfg = await request.json<any>().catch(() => ({}));
       const code = genCode();
       const adminToken = genCode(20);
       const stub = env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code));
-      // [COMMISH] a signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is then that account's own
-      // commissioner credential. Signed out, it stays the legacy shared token until the creator signs in and claims it.
-      const ca = request.headers.get("x-account-id") ? await accountAuth(env, request) : null;
-      const commish = ca ? { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) } : null;
+      // [COMMISH] the signed-in creator becomes the lead commissioner ACCOUNT; `adminToken` is that account's own
+      // commissioner credential. (Legacy signed-out Cups created before P10 keep their shared token.)
+      const commish = { acct: ca.id, name: String(cfg?.creatorName || "").slice(0, 40) };
       await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish, owner: null, env: "prod" }) }); // trusted fields last; COURSE-COMP: a public Cup is always golfer-organized
       return Response.json({ code, adminToken, commissioner: !!commish });
     }

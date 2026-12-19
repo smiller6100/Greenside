@@ -22,7 +22,9 @@ const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
-const post = async (p, b) => (await mf.dispatchFetch(B + p, { method: "POST", headers: H(), body: JSON.stringify(b) })).json();
+const post = async (p, b, h = {}) => (await mf.dispatchFetch(B + p, { method: "POST", headers: { ...H(), ...h }, body: JSON.stringify(b) })).json();
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const cupState = async (c) => (await mf.dispatchFetch(`${B}/api/cup/${c}`, { headers: H() })).json();
 async function sock(url) {
   const r = await mf.dispatchFetch(B + url, { headers: { Upgrade: "websocket" } });
@@ -36,7 +38,7 @@ let n = 0; const oid = (tag) => `cup:test:cup:g:${tag}:${++n}:${Math.random().to
 
 console.log("A1 — score-operation integrity (real CupEvent + GolfRound)");
 const holes = Array.from({ length: 18 }, (_, i) => ({ num: i + 1, par: i === 2 ? 3 : 4, si: i + 1 }));
-const cup = await post("/api/cup/create", { name: "Ops Cup", course: { name: "C", holes } });
+const cup = await post("/api/cup/create", { name: "Ops Cup", course: { name: "C", holes } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(`/api/cup/${C}`);
 admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 1500, 0))?.token;

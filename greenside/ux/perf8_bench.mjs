@@ -103,6 +103,8 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => { wss.handleUpgrade(req, socket, head, async (client) => { const early = []; let mws = null; client.on("message", (d) => { const s = typeof d === "string" ? d : d.toString(); if (mws) { try { mws.send(s); } catch { /* */ } } else early.push(s); }); try { const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch { /* */ } }); mws.addEventListener("close", () => { try { client.close(); } catch { /* */ } }); for (const s of early.splice(0)) { try { mws.send(s); } catch { /* */ } } client.on("close", () => { try { mws.close(); } catch { /* */ } }); } catch { try { client.close(); } catch { /* */ } } }); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status, _text: t }; } };
 const authH = (a) => (a ? { "x-account-id": a.accountId || a.id, "x-account-secret": a.secret } : {});
 const post = async (p, a, b, h = {}) => J(await mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${(++ipn) % 250 + 1}`, ...authH(a), ...h }, body: JSON.stringify(b || {}) }));
@@ -132,7 +134,7 @@ const day = 86400000, now = Date.now();
 const mkRec = (code, course, daysAgo, scores) => ({ code, me: "p1", courseName: course, name: course, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }], course: HOLES.slice(0, scores.length), scores: { p1: Object.fromEntries(scores.map((v, i) => [i + 1, v])) }, endedAt: now - daysAgo * day, savedAt: now - daysAgo * day });
 const ROUNDS = [mkRec(done.code, "Pinecrest Golf Club", 1, PAR.map((v, i) => v + (i % 4 === 0 ? 1 : 0))), mkRec("RHIST02", "The Legends At Merrill Hills", 9, PAR.map((v, i) => v + (i % 3 === 0 ? 1 : 0))), mkRec("RHIST03", "Wanaki Golf Course", 16, PAR.slice(0, 9).map((v, i) => v + (i % 2))), mkRec("RHIST04", "Blackwolf Run (River)", 30, PAR.map((v, i) => v + (i % 2))),
   { code: live.code, me: "p1", courseName: "Pinecrest Golf Club", name: "Pinecrest Golf Club", course: HOLES, scores: { p1: { 1: 5, 2: 5, 3: 4, 4: 4, 5: 4, 6: 5 } }, savedAt: now - 3600000 }];
-const cup = await post("/api/cup/create", null, { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES } });
+const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES } });
 {
   const r = await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept();
   const A = (o) => ws.send(JSON.stringify({ ...o, token: cup.adminToken }));
@@ -144,7 +146,7 @@ const cup = await post("/api/cup/create", null, { name: "Blue Ridge Cup", method
   if (m) [..."AHHBHA"].forEach((c, h) => { for (const p of m.sideA) A({ type: "score", matchId: m.id, slot: p, hole: h, value: c === "A" ? 3 : 4 }); for (const p of m.sideB) A({ type: "score", matchId: m.id, slot: p, hole: h, value: c === "B" ? 3 : 4 }); });
   await sleep(600); try { ws.close(); } catch { /* */ }
 }
-const league = await post("/api/league/create", null, { name: "Tuesday Night League", tz: "America/Chicago" });
+const league = await post("/api/league/create", SAM, { name: "Tuesday Night League", tz: "America/Chicago" });
 const TCOURSE = { id: "pin1", name: "Pinecrest Golf Club", where: "Madison, WI", teeName: "Blue", layout: "18", holeNums: HOLES.map((h) => h.num), pars: PAR, si: SI, yards: YDS, rating: 71.8, slope: 129 };
 const TCODE = (await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Club Championship", startsAt: now + 3600000, course: TCOURSE, checkin: "off", format: "gross" }, lat: 43.07, lng: -89.4 })).code;
 if (TCODE) { await post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, { action: "publish" }); for (const [a, n] of [[SAM, "Sam Rivera"], [ALEX, "Alex Kim"]]) await post(`/api/tournament/${TCODE}/register`, a, { name: n, hcpIndex: 10 }); }

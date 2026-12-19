@@ -22,6 +22,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `198.51.100.${(ipN++ % 250) + 1}`; // spread across the per-IP join limiter
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
@@ -53,8 +55,9 @@ async function makeRound(players, rows, cfg = {}) {
 }
 
 async function league(name, tz) {
-  const c = await post("/api/league/create", { name, tz });
-  return { code: c.code, A: { "x-league-admin": c.adminSecret } };
+  const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+  const c = await post("/api/league/create", { name, tz }, CH);
+  return { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH } };
 }
 const adm = (L, op, body = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, L.A);
 const st = (L, h = L.A) => get(`/api/league/${L.code}/state`, h);
@@ -298,7 +301,7 @@ async function run() {
   ok(ovr.recorded?.includes("Eva Lund") && (await st(L3)).events.find((e) => e.id === evK).audit.some((a) => a.op === "eligibility.override" && a.detail === "tee"), "E: the admin may knowingly override the tee (audited)");
   const scr = await makeRound([{ id: "e", name: "Eva Lund" }], [["e", flat(4)]], { teamMode: "scramble" });
   ok((await sub3(scr, { eventId: evK })).error === "shared_ball", "E: a scramble (shared ball) round is not an individual result");
-  const iso = await J(await (await mf.getDurableObjectNamespace("LEAGUE")).get((await mf.getDurableObjectNamespace("LEAGUE")).idFromName(L3.code)).fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...L3.A }, body: JSON.stringify({ roundCode: "T1", eventId: evK, roundState: { env: "test", players: [{ id: "e", name: "Eva Lund" }], course: course18, scores: {}, createdAt: Date.now() } }) }));
+  const iso = await J(await (await mf.getDurableObjectNamespace("LEAGUE")).get((await mf.getDurableObjectNamespace("LEAGUE")).idFromName(L3.code)).fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...L3.A, "x-league-acct": L3.A["x-account-id"] }, body: JSON.stringify({ roundCode: "T1", eventId: evK, roundState: { env: "test", players: [{ id: "e", name: "Eva Lund" }], course: course18, scores: {}, createdAt: Date.now() } }) }));
   ok(iso.error === "env_mismatch", "E: a test-environment round can't feed a production league");
 
   // ======================= H. handicaps =======================

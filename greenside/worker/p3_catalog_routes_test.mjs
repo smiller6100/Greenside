@@ -21,6 +21,8 @@ const base = "http://127.0.0.1:8787";
 let ip = 10;
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _raw: t, _status: r.status }; } };
 const api = async (p, b, h = {}) => { const r = await mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ip++}`, ...h }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await J(r) }; };
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A course with three tees. Hole 8 per tee: Black 410 / Blue 391 / White 343 (only the structure matters here).
@@ -109,7 +111,7 @@ ok((await api(`/api/admin/courses/qa?id=c_missing`, null, { "x-admin-key": "K" }
 
 // ---- 6. Cup: explicit tee selection recorded; bad card rejected; locked snapshot immutable ----
 const cupBase = { catalogCourseId: cid, name: "Fixture Hills", where: "Testville, WI", holes: TEES[2].holes.map((h) => ({ num: h.num, par: h.par, si: h.si, yards: h.yards })), teeName: "White", layout: "18", rating: 69.0, slope: 125, catalogVersion: "1", qa: { ok: true, errors: [], warnings: 0, geometry: "1 of 1 compared holes differ" } };
-const cup = (await api("/api/cup/create", { name: "Fixture Cup", method: "gross", teams: { A: { name: "A", color: "#15392a" }, B: { name: "B", color: "#9a2b2b" } } })).body;
+const cup = (await api("/api/cup/create", { name: "Fixture Cup", method: "gross", teams: { A: { name: "A", color: "#15392a" }, B: { name: "B", color: "#9a2b2b" } } }, await creatorH())).body;
 const r = await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } });
 const ws = r.webSocket; ws.accept();
 const send = (o) => ws.send(JSON.stringify({ ...o, token: cup.adminToken }));

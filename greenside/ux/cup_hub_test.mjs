@@ -63,7 +63,7 @@ const COURSE = { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId:
 const jane = await signup("janehub", "Jane Whitfield");
 const dana = await signup("danahub", "Dana Commish");
 ok(jane.ok && dana.ok, "setup: real accounts");
-const cup = await J(await api("/api/cup/create", { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: COURSE }));
+const cup = await J(await api("/api/cup/create", { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: COURSE }, { "x-account-id": dana.accountId, "x-account-secret": dana.secret })); // P10-A: Dana (signed in on the commissioner screens) creates and commissions it
 const C = cup.code, ADM = cup.adminToken;
 const adm = await sock(C);
 const A = (o) => adm.send({ ...o, token: ADM });
@@ -250,7 +250,7 @@ for (const [w, h] of [[820, 1180], [1280, 860]]) {
 }
 // =============== 5b. Commissioner: brand-new Cup, guided setup ===============
 {
-  const fresh = await J(await api("/api/cup/create", { name: "Spring Shootout", teams: { A: { name: "Team USA", color: "#1e5fa8" }, B: { name: "Team Europe", color: "#b8860b" } } }));
+  const fresh = await J(await api("/api/cup/create", { name: "Spring Shootout", teams: { A: { name: "Team USA", color: "#1e5fa8" }, B: { name: "Team Europe", color: "#b8860b" } } }, { "x-account-id": DACC.id, "x-account-secret": DACC.secret }));
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   await ctx.addInitScript((a) => { localStorage.setItem("gs:account", JSON.stringify(a.acc)); localStorage.setItem("gs:cup:" + a.code + ":token", a.tok); }, { acc: DACC, code: fresh.code, tok: fresh.adminToken });
   const pg = await ctx.newPage();

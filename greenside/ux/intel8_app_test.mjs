@@ -22,6 +22,8 @@ const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
 const server = createServer(async (req, res) => { try { const u = new URL(req.url, `http://127.0.0.1:${PORT}`); if (u.pathname.startsWith("/api")) { const c = []; for await (const x of req) c.push(x); const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: (req.method === "GET" || req.method === "HEAD") ? undefined : Buffer.concat(c) }); res.statusCode = r.status; res.setHeader("content-type", r.headers.get("content-type") || "application/json"); res.end(Buffer.from(await r.arrayBuffer())); return; } let p = normalize(join(DIST, decodeURIComponent(u.pathname))); if (!p.startsWith(DIST) || !existsSync(p) || !statSync(p).isFile()) p = join(DIST, "index.html"); res.setHeader("content-type", CT[extname(p)] || "application/octet-stream"); res.end(readFileSync(p)); } catch (e) { res.statusCode = 500; res.end(String(e)); } });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -48,7 +50,7 @@ const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5];
 const LAT = 43.0731, LNG = -89.4012;
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
 const LOC = { courseName: "Meadowbrook", lat: LAT, lng: LNG };
-const cc = await post("/api/cup/create", null, { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
+const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
 const cws = await sock(`/api/cup/${cc.code}/connect`); await sleep(120);
 cws.ws.send(JSON.stringify({ type: "sessionAdd", token: cc.adminToken, name: "Singles", format: "singles" })); await sleep(150);
 cws.ws.send(JSON.stringify({ type: "matchAdd", token: cc.adminToken, sessionId: cws.last()?.sessions?.[0]?.id, sideA: ["acct_" + hal.accountId], sideB: ["acct_" + kim.accountId] })); await sleep(150);

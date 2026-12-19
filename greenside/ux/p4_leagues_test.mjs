@@ -451,8 +451,9 @@ try {
   }
   // ---- 11. match play league: pairings, match status + points, season settings ----
   {
-    const ml = await api("/api/league/create", { name: "Tuesday Match Play", tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    const MA = { "x-league-admin": ml.adminSecret };
+    const SAMH = { "x-account-id": sam.accountId, "x-account-secret": sam.secret }; // P10-A: Sam (signed in on these pages) creates and commissions it
+    const ml = await api("/api/league/create", { name: "Tuesday Match Play", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, SAMH);
+    const MA = { "x-league-admin": ml.adminSecret, ...SAMH };
     const ms = (await api(`/api/league/${ml.code}/admin`, { op: "season.save", season: { name: "Match 2026", start: START, end: END, format: "match", matchPoints: { hole: 1, match: 2 }, flightMode: "none", points: [10], participation: 0, dropWorst: 0 } }, MA)).seasons[0];
     const mids = {};
     for (const [n, h] of [["Al Hart", 2], ["Bea Cole", 6], ["Cal Diaz", 12], ["Dot Ward", 14]]) { const r = await api(`/api/league/${ml.code}/admin`, { op: "member.save", member: { name: n, hcp: h } }, MA); mids[n] = r.members.find((m) => m.name === n).id; }

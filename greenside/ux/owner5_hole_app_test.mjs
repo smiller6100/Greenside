@@ -41,6 +41,8 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => { wss.handleUpgrade(req, socket, head, async (client) => { const early = []; let mws = null; const onC = (d) => { const s = typeof d === "string" ? d : d.toString(); if (mws) { try { mws.send(s); } catch {} } else early.push(s); }; client.on("message", onC); try { const r = await mf.dispatchFetch(`http://127.0.0.1:${PORT}${req.url}`, { headers: { Upgrade: "websocket", Connection: "Upgrade", "cf-connecting-ip": "203.0.113.9" } }); mws = r.webSocket; if (!mws) { client.close(); return; } mws.accept(); mws.addEventListener("message", (e) => { try { client.send(e.data); } catch {} }); mws.addEventListener("close", () => { try { client.close(); } catch {} }); for (const s of early.splice(0)) { try { mws.send(s); } catch {} } client.on("close", () => { try { mws.close(); } catch {} }); } catch { try { client.close(); } catch {} } }); });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const base = `http://127.0.0.1:${PORT}`;
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account (server-enforced).
+const creatorAcct = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { id: d.accountId, accountId: d.accountId, secret: d.secret, name }; };
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, ...JSON.parse(t) }; } catch { return { s: r.status }; } };
 let ipn = 60; const fip = () => `198.51.100.${(++ipn) % 250 + 1}`;
 const auth = (a) => (a ? { "x-account-id": a.accountId, "x-account-secret": a.secret } : {});
@@ -119,7 +121,7 @@ const cupState = async (c) => get(`/api/cup/${c}`);
 const CUPS = {};
 const FORMATS = ["singles", "fourball", "foursomes", "scramble"];
 for (const format of FORMATS) {
-  const cup = await post("/api/cup/create", null, { name: "Compass Cup", method: "low", teams: { A: { name: "Team Stars and Stripes", color: "#15392a" }, B: { name: "Continental Europe", color: "#1e5fa8" } },
+  const cup = await post("/api/cup/create", await creatorAcct(), { name: "Compass Cup", method: "low", teams: { A: { name: "Team Stars and Stripes", color: "#15392a" }, B: { name: "Continental Europe", color: "#1e5fa8" } },
     course: { name: "Compass GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal", ...(format === "fourball" ? { scoring: "nassau" } : {}) });

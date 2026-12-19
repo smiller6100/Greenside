@@ -83,7 +83,11 @@ const DANA = await signup("cmdana", "Dana Price"), ALEX = await signup("cmalex",
 ok(DANA.ok && ALEX.ok && SAM.ok, "setup: real accounts");
 const accOf = (a, name, username) => ({ id: a.accountId, secret: a.secret, name, username });
 const DACC = accOf(DANA, "Dana Price", "cmdana"), AACC = accOf(ALEX, "Alex Reed", "cmalex"), SACC = accOf(SAM, "Sam Miller", "cmsam");
-const cup = await post("/api/cup/create", { name: "Pinehurst Weekend", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Pinehurst No. 8", where: "", holes: card } });
+// P10-A: the public create route no longer makes signed-out (legacy) Cups. Section 1 covers the migration of a PRE-P10
+// legacy Cup, so it is seeded exactly as the old signed-out route did: straight into its Durable Object with a shared
+// admin token and no commissioner account.
+const seedLegacyCup = async (cfg) => { const rnd = (n) => Array.from({ length: n }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join(""); const code = "LG" + rnd(6), adminToken = rnd(20); const ns = await mf.getDurableObjectNamespace("CUP_EVENT"); await ns.get(ns.idFromName(code)).fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, commish: null, owner: null, env: "prod" }) }); return { code, adminToken }; };
+const cup = await seedLegacyCup({ name: "Pinehurst Weekend", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Pinehurst No. 8", where: "", holes: card } });
 const C = cup.code, LEG = cup.adminToken;
 const adm = await cupSock(C); const A = (o, tok = LEG) => adm.send({ ...o, token: tok });
 A({ type: "inviteGet" }); await sleep(150);

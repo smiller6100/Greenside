@@ -17,7 +17,9 @@ await mf.ready;
 const B = "http://127.0.0.1:8787";
 const H = { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" };
 const get = (p) => mf.dispatchFetch(B + p, { headers: H });
-const post = (p, b) => mf.dispatchFetch(B + p, { method: "POST", headers: H, body: JSON.stringify(b) });
+const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers: { ...H, ...h }, body: JSON.stringify(b) });
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
@@ -27,7 +29,7 @@ async function sock(code) {
 }
 const state = async (code) => (await get(`/api/cup/${code}`)).json();
 
-const cup = await (await post("/api/cup/create", { name: "Invite Cup" })).json();
+const cup = await (await post("/api/cup/create", { name: "Invite Cup" }, await creatorH())).json();
 ok(cup.code && cup.adminToken, "cup created");
 const C = cup.code, ADM = cup.adminToken;
 

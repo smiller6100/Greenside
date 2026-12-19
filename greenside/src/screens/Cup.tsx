@@ -10,6 +10,7 @@ import { holeStats, addTally, emptyTally, pctLabel, type StatTally } from "../li
 const fmtToPar = (n: number) => (n === 0 ? "E" : n > 0 ? `+${n}` : `${n}`);
 const toParClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 import { getAccount, syncDown, addAccountCup, removeAccountCup, authHeaders, getHcpSeed } from "../lib/account";
+import { AccountRequired } from "../components/AccountRequired";
 import { mgmtGrant, isGrant, dropStaffGrant, keepStaffGrant, leaveMgmt } from "../lib/compContext"; // CTX9
 import HoleExperience from "../components/hole/HoleExperience";
 import { useHoleGeometry } from "../components/hole/useHoleGeometry";
@@ -263,6 +264,13 @@ function CupCreate({ onBack, club }: { onBack?: () => void; club?: string }) { /
   };
   const rulesLine = `${SCORINGS.find((x) => x.id === scoring)!.label} · ${METHODS.find((m) => m.id === method)!.label} · ${trackStats ? "putts & fairways" : "scores only"}`;
 
+  // P10-A: a private Ryder Cup needs a GS2 account (the server refuses signed-out creation too).
+  if (!club && !acct) return (
+    <div className="gs"><div className="frame home">
+      <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>New Cup</h2><span /></header>
+      <div className="panel"><AccountRequired title="Sign in to create a Ryder Cup" returnTo="#/cup" testId="cup-account-required" /></div>
+    </div></div>
+  );
   return (
     <div className="gs"><div className="frame home">
       <header className="dash-head"><button className="backbtn" onClick={() => { onBack ? onBack() : (location.hash = ""); }} aria-label="Back"><ChevronLeft size={20} /></button><h2>{club ? "New club Ryder Cup" : "New Cup"}</h2><span /></header>

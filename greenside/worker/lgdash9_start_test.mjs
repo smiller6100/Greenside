@@ -105,6 +105,8 @@ const base = "http://localhost";
 let ipN = 1; const ip = () => `203.0.113.${(ipN++ % 250) + 1}`;
 const J = async (r) => { const t = await r.text(); try { return { status: r.status, ...JSON.parse(t) }; } catch { return { status: r.status, _t: t.slice(0, 200) }; } };
 const post = (p, body, headers = {}) => mf.dispatchFetch(base + p, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip(), ...headers }, body: JSON.stringify(body) }).then(J);
+// P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
+const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const get = (p, headers = {}) => mf.dispatchFetch(base + p, { headers }).then(J);
 const until = async (fn, pred, n = 400) => { for (let i = 0; i < n; i++) { const v = await fn(); if (pred(v)) return v; await sleep(15); } return null; };
 const cnt = (s) => Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0);
@@ -119,8 +121,9 @@ async function sock(code, pid, sk) {
 }
 
 console.log("LGDASH9 — league dashboard + Start My Round");
-const c = await post("/api/league/create", { name: "Wanaki League", tz: TZ });
-const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...V2 } };
+const CH = await creatorH(); // P10-A: the signed-in creator is the commissioner account
+const c = await post("/api/league/create", { name: "Wanaki League", tz: TZ }, CH);
+const L = { code: c.code, A: { "x-league-admin": c.adminSecret, ...CH, ...V2 } };
 const adm = (op, body = {}) => post(`/api/league/${L.code}/admin`, { op, ...body }, L.A);
 const sid = (await adm("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } })).seasons[0].id;
 const mkEv = async (name, ev = {}) => (await adm("event.save", { event: { seasonId: sid, date: today, holes: 18, name, course: WANAKI, ...ev } })).events.find((e) => e.name === name);
@@ -232,8 +235,9 @@ ok(lgHist.some((a) => a.op === "start.round") && lgHist.some((a) => a.op === "st
 
 // ---- 7. LGSCHED9 on the real backend: windows, makeup / advance, the event's own game, cancellation ----
 {
-  const c9 = await post("/api/league/create", { name: "Window League", tz: TZ });
-  const A9 = { "x-league-admin": c9.adminSecret, ...V2 };
+  const CH9 = await creatorH();
+  const c9 = await post("/api/league/create", { name: "Window League", tz: TZ }, CH9);
+  const A9 = { "x-league-admin": c9.adminSecret, ...CH9, ...V2 };
   const adm9 = (op, body = {}) => post(`/api/league/${c9.code}/admin`, { op, ...body }, A9);
   const sv = await adm9("season.save", { season: { name: "2026", start: addDays(today, -60), end: addDays(today, 60), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true,
     play: { makeup: true, advance: true, approval: true, maxAdvanceDays: 7, makeupDays: 14, withholdAdvance: true } } });

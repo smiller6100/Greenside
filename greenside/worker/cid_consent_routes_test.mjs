@@ -205,7 +205,8 @@ await amy.waitFor((m) => m.type === "__test_ok"); await sleep(50);
 ok((await progress(oc)).groups?.["1"]?.h?.["5"]?.gf > 0, "a fix under the current generation is stamped");
 
 // Ryder Cup: crash mid-purge + stale stamp at an old epoch
-const cc = await J(await post("/api/cup/create", null, { name: "Club Cup", course: { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }, { id: "a2", name: "Al", hcp: 7, team: "A" }, { id: "b2", name: "Bea", hcp: 8, team: "B" }] }));
+const CREATOR = await acct("Cup Creator"); // P10-A: creating a Cup requires a signed-in account
+const cc = await J(await post("/api/cup/create", CREATOR, { name: "Club Cup", course: { name: "Lakeside", lat: 44.1, lng: -88.2, holes: course }, roster: [{ id: "a1", name: "Ann", hcp: 5, team: "A" }, { id: "b1", name: "Bob", hcp: 6, team: "B" }, { id: "a2", name: "Al", hcp: 7, team: "A" }, { id: "b2", name: "Bea", hcp: 8, team: "B" }] }));
 const CUPC = cc.code, CTOK = cc.adminToken;
 const cws = await sock(`/api/cup/${CUPC}/connect`);
 const last = () => [...cws.inbox].reverse().find((m) => m.type === "state")?.state;

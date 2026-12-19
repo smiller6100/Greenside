@@ -26,8 +26,11 @@ const so = join(tmpdir(), `lgs9_sched_${process.pid}.mjs`); await build({ entryP
 const S = await import(so);
 const app = await startApp(ROOT, PORT);
 const { api, base } = app;
-const L = await api("/api/league/create", { name: "Wanaki Tuesday", tz: "America/Toronto" });
-const A = { "x-league-admin": L.adminSecret, "x-league-client": "2" };
+// P10-A: a league is created by a signed-in GS2 account, which is its commissioner; that account is signed in on the admin pages.
+const cmA = await api("/api/account/create", { name: "Wanaki Commissioner" });
+const COMM = { id: cmA.accountId, secret: cmA.secret, name: "Wanaki Commissioner" }, CMH = { "x-account-id": cmA.accountId, "x-account-secret": cmA.secret };
+const L = await api("/api/league/create", { name: "Wanaki Tuesday", tz: "America/Toronto" }, CMH);
+const A = { "x-league-admin": L.adminSecret, "x-league-client": "2", ...CMH };
 const mem = {}; for (const n of ["Ann Fox", "Bo Lee", "Cy Park"]) mem[n] = await api(`/api/league/${L.code}/join`, { name: n });
 const adminLs = JSON.stringify([{ code: L.code, name: "Wanaki Tuesday", memberId: "", adminSecret: L.adminSecret }]);
 const annLs = JSON.stringify([{ code: L.code, name: "Wanaki Tuesday", memberId: mem["Ann Fox"].memberId, memberToken: mem["Ann Fox"].memberToken }]);
@@ -36,10 +39,10 @@ const START = "2027-05-05", END = "2027-08-29"; // Wed .. Sun
 
 const browser = await chromium.launch();
 const errs = [];
-const mkCtx = async (opts, ls) => {
+const mkCtx = async (opts, ls, acct = null) => {
   const ctx = await browser.newContext(opts);
   await ctx.route(BLOCK, (r) => r.abort());
-  await ctx.addInitScript((v) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", v); } }, ls);
+  await ctx.addInitScript(([v, a]) => { if (!sessionStorage.getItem("__i")) { sessionStorage.setItem("__i", "1"); localStorage.setItem("gs:leagues", v); if (a) localStorage.setItem("gs:account", JSON.stringify(a)); } }, [ls, acct]);
   const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(String(e)));
   return { ctx, p };
 };
@@ -61,7 +64,7 @@ let taps = 0; const tap = async (loc) => { taps++; await loc.click(); };
 
 try {
   // ---------- 1. open / dismiss ----------
-  let { ctx, p } = await mkCtx({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }, adminLs);
+  let { ctx, p } = await mkCtx({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }, adminLs, COMM);
   await p.goto(`${base}/#/leagues/${L.code}`);
   const setup = p.getByRole("button", { name: "Set up season" }).first();
   await setup.waitFor({ timeout: 15000 });
@@ -196,7 +199,7 @@ try {
 
   // ---------- 2b. date controls at 320, landscape, iPhone 13 emulation, large text, 1280 ----------
   for (const [tag, opts] of [["320", { viewport: { width: 320, height: 640 }, deviceScaleFactor: 2 }], ["landscape", { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 }], ["iphone13", { ...devices["iPhone 13"] }], ["1280", { viewport: { width: 1280, height: 860 } }]]) {
-    ({ ctx, p } = await mkCtx(opts, adminLs));
+    ({ ctx, p } = await mkCtx(opts, adminLs, COMM));
     await p.goto(`${base}/#/leagues/${L.code}`);
     await p.getByRole("button", { name: "Edit season" }).waitFor({ timeout: 15000 });
     await p.getByRole("button", { name: "Edit season" }).click(); await p.locator("#lgs-sec-season").click();
