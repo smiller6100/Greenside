@@ -195,7 +195,7 @@ try {
   await b2.pg.locator("[data-testid=lg9-offline-resume]").click(); await sleep(400);
   ok(b2.pg.url().includes(`#/r/${c1}`), "offline: resumed the same round");
   await b2.ctx.setOffline(false);
-  const ev1 = await ctxFor(390, 844, [eve]); await openLeague(ev1.pg);
+  const ev1 = await ctxFor(390, 844, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(ev1.pg); // P10-D: signed in as Eve
   await ev1.ctx.setOffline(true);
   await ev1.pg.locator("[data-testid=lg9-start]").click(); await sleep(600);
   ok(/You're offline/.test(await ev1.pg.locator("[role=alert]").first().innerText().catch(() => "")) && !ev1.pg.url().includes("#/r/"), "offline start: explains that starting needs a connection once (nothing half-created)");
@@ -246,14 +246,14 @@ try {
 
   // ---- 9. account switch + closed window ----
   const m1 = await ctxFor(390, 844, [eve], { id: mal.id, secret: mal.secret, name: "Mallory Other" }); // Eve's league spot left on a phone now signed in as Mallory
-  await openLeague(m1.pg);
-  const mb = m1.pg.locator("[data-testid=lg9-block]");
-  ok(await mb.getAttribute("data-code") === "account_mismatch" && await m1.pg.locator("[data-testid=lg9-start]").count() === 0 && await m1.pg.getByRole("link", { name: "Switch account" }).count() === 1, "account switch: told before tapping; no Start; Switch account offered");
+  await m1.pg.goto(`${base}/#/leagues/${L.code}`, { waitUntil: "load" });
+  // P10-D: the spot belongs to Eve's account, so Mallory's session gets NO league data at all (not just a blocked Start)
+  ok(await m1.pg.locator("[data-testid=league-account-mismatch]").waitFor({ timeout: 15000 }).then(() => true, () => false) && await m1.pg.locator("[data-testid=lg9-overview], [data-testid=lg9-start], [data-testid=lg9-week]").count() === 0 && await m1.pg.getByRole("button", { name: "Switch account" }).count() === 1, "account switch: told at once; no league data, no Start; Switch account offered");
   await shot(m1.pg, "block_account", ["coastal"]);
   const r6 = await api(`/api/league/${L.code}/start`, { eventId: W5.id }, { "x-league-token": eve.memberToken, ...AH(mal) });
   ok(!r6.ok && r6.error === "account_mismatch", "account switch: the server refuses it too");
   // closed window: last week, a member who didn't play
-  const e2 = await ctxFor(390, 844, [eve]); await openLeague(e2.pg);
+  const e2 = await ctxFor(390, 844, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(e2.pg); // P10-D: Eve's account-bound spot, signed in as Eve
   await e2.pg.getByRole("tab", { name: "Schedule" }).click(); await e2.pg.locator(".lgx-ev", { hasText: "Week 4" }).click(); await sleep(300);
   const blk = e2.pg.locator("[data-testid=lg9-block]");
   ok(await blk.getAttribute("data-code") === "after" && /has passed/.test(await blk.innerText()) && /Ask your commissioner/.test(await blk.innerText()), "closed window: says the date has passed and who can help");
@@ -300,7 +300,7 @@ try {
   await cm.pg.waitForSelector("[data-testid=lg9-start]", { timeout: 10000 }).catch(() => {});
   ok(await cm.pg.locator("[data-testid=lg9-start]").count() === 1, "commissioner joins the roster -> Start My Round appears");
   // 320 and 1280
-  const n320 = await ctxFor(320, 700, [eve]); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["coastal"]);
+  const n320 = await ctxFor(320, 700, [eve], { id: eveA.id, secret: eveA.secret, name: "Eve Lane" }); await openLeague(n320.pg); await shot(n320.pg, "overview_start", ["coastal"]);
   const sw = await n320.pg.evaluate(() => document.documentElement.scrollWidth); ok(sw <= 320, `320: no horizontal overflow (${sw})`);
   const d1280 = await ctxFor(1280, 860, [amy], { id: amyA.id, secret: amyA.secret, name: "Amy Day" }); await openLeague(d1280.pg); await shot(d1280.pg, "overview_submitted", ["coastal", "apex"]);
   ok(await d1280.pg.locator(".lg9-grid").count() === 1, "1280: two-column Overview");

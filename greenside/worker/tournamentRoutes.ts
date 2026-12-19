@@ -11,6 +11,7 @@
 //   POST /api/tournament/:code/play                 one-tap start/resume: scoring credential for MY entry only
 //   POST /api/tournament/:code/self                 self check-in / withdraw
 
+import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
 import { can } from "./org";
 import { rateLimited } from "./ratelimit";
@@ -83,7 +84,7 @@ async function tournamentApiCore(request: Request, env: Env, ctx: ExecutionConte
     const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : undefined;
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId, env: meta.env,
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : undefined, lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : undefined,
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const ea: any = await (await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code, name }) })).json().catch(() => ({}));

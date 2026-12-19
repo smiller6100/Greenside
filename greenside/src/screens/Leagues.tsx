@@ -239,6 +239,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
     const d = await leagueState(cred);
     if (d === null) { setLoadErr("offline"); return; }
     if (!d.ok && FACSEC8_ERRS.has(d.error)) { setLoadErr("staff:" + d.error); setStaffMsg(d.message || ""); return; } // FACSEC8
+    if (!d.ok && d.error === "account_mismatch") { setLoadErr("account"); return; } // P10-D
     if (!d.ok) { setLoadErr("denied"); return; }
     setLoadErr(""); setData(d);
     // A: associate this device's signed-in account with the spot it holds (once; server-verified).
@@ -315,6 +316,7 @@ function LeagueView({ l, onBack, onLeave }: { l: MyLeague; onBack: () => void; o
               <button className="lgx-link" onClick={onLeave}>{l._mgmt ? "Close" : "Remove this league from my list"}</button>
             </div>
           )}
+          {loadErr === "account" && <AccountRequired title="This spot belongs to another GS2 account" body={`Your spot in ${l.name} is linked to a different GS2 account than the one on this device. Sign in to that account to open it.`} testId="league-account-mismatch" action="Switch account" />}
           {loadErr === "denied" && (
             <div className="lgx-card">
               <p className="lgx-empty">This device isn't linked to your membership in <b>{l.name}</b> yet.</p>

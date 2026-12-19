@@ -20,9 +20,19 @@
 // to that golfer (their member token). The starter also gets the round's host token (it is their round).
 import { cleanHcp, normName, type LeagueEvent, type Season } from "../src/lib/leagueCore.ts";
 import { startBlock, courseRows, roundPlan, playWindow, type PlanGolfer, type MyStart } from "../src/lib/leagueDash.ts";
+import { genCode } from "./security";
+import { validLatLng, kmBetween } from "./geoValid";
+import { normOwner } from "./facilityAuth";
 
 export interface StartRec { roundCode: string; playerId: string; sk: string; host?: string; by: string; at: number; group: string[]; n?: number }
 const RESERVE_MS = 30000;
+// P10-C — a start is DURABLE from the moment it is planned. The starter's reservation records the round's code, host
+// token, tag, plan and seat keys BEFORE the round exists, so any interruption (lost response, worker restart, DO
+// eviction, commit after the hold lapsed, failed init) resumes the SAME round: createRound is idempotent per code and
+// commit accepts only that code. Partners' holds still lapse after RESERVE_MS (they are free to start their own);
+// the starter's own pending start lapses only after PENDING_MAX (an abandoned attempt), never in seconds.
+const PENDING_MAX = 6 * 3600000;
+type Hold = { nonce: string; at: number; owner?: string; rc?: string; host?: string; tag?: string; plan?: any; seatKeys?: Record<string, string>; lgStart?: any; prov?: any; skipped?: any[] };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
@@ -39,11 +49,16 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
   if (!ev) return J({ ok: false, error: "no_event", message: "That league week no longer exists." }, 404);
   const recsKey = "lgs:" + ev.id, resKey = "lgsr:" + ev.id;
   const recs: Record<string, StartRec> = (await store.get<Record<string, StartRec>>(recsKey)) || {};
-  const res: Record<string, { nonce: string; at: number }> = (await store.get<Record<string, { nonce: string; at: number }>>(resKey)) || {};
+  const res: Record<string, Hold> = (await store.get<Record<string, Hold>>(resKey)) || {};
   const now = Date.now();
-  for (const [k, v] of Object.entries(res)) if (now - v.at > RESERVE_MS) delete res[k];
+  const ownPending = (k: string, v: Hold) => v.owner === k && !!v.rc;
+  for (const [k, v] of Object.entries(res)) if (ownPending(k, v) ? now - v.at > PENDING_MAX : now - v.at > RESERVE_MS) delete res[k];
   const members: any[] = await lg.members();
   const me = role.member ? members.find((m) => m.id === role.member.id) || null : null;
+  // P10-F — where this week's course is, from an earlier start: keyed by the catalog course id when known (two courses
+  // can share a name), validated (never 0,0), else null so the Worker uses the catalog or geocodes.
+  const geoKey = () => (ev.course as any)?.id ? "id:" + String((ev.course as any).id) : normName(String(ev.course?.name || ""));
+  const knownGeo = async () => { const g = ((await store.get<Record<string, { lat: number; lng: number }>>("lgsgeo")) || {})[geoKey()]; return g ? validLatLng(g.lat, g.lng) : null; };
   const seat = (r: StartRec, mine: boolean) => ({ roundCode: r.roundCode, playerId: r.playerId, sk: r.sk, ...(mine && r.host ? { host: r.host } : {}), at: r.at, startedBy: r.by === me?.id ? null : (members.find((m) => m.id === r.by)?.name || null) });
 
   if (phase === "release") {
@@ -67,7 +82,16 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     const blk = startBlock({ ev, season, tz: meta.tz || null, now, member: me ? { ...lg.publicMember(me), accountId: me.accountId || null } : null, acct, started: !!existing, startCount: me ? counts[me.id] || 0 : 0 });
     if (blk) return J({ ok: false, error: blk.code, message: blk.message, recover: blk.recover }, blk.code === "not_member" || blk.code === "account_mismatch" ? 403 : 409);
     if (existing) return J({ ok: true, resume: true, ...seat(existing, true) });
-    if (res[me.id]) return J({ ok: false, error: "starting", message: "Your round is being set up on another tap or phone. One moment.", retry: true }, 409);
+    const mineP = res[me.id];
+    if (mineP && ownPending(me.id, mineP)) {
+      // Another tap/phone is mid-start (fresh) -> wait; a lapsed or failed attempt -> resume it with the SAME round.
+      if (now - mineP.at < RESERVE_MS && !b.recover) return J({ ok: false, error: "starting", message: "Your round is being set up on another tap or phone. One moment.", retry: true }, 409);
+      mineP.at = now;
+      for (const s of (mineP.plan?.seats || [])) if (s.memberId && s.memberId !== me.id && !recs[s.memberId] && !res[s.memberId]) res[s.memberId] = { nonce: mineP.nonce, at: now, owner: me.id };
+      await store.put(resKey, res);
+      return J({ ok: true, recovered: true, plan: mineP.plan, seatKeys: mineP.seatKeys, nonce: mineP.nonce, roundCode: mineP.rc, host: mineP.host, tag: mineP.tag, prov: mineP.prov, skipped: mineP.skipped || [], geo: await knownGeo(), lgStart: mineP.lgStart });
+    }
+    if (mineP) return J({ ok: false, error: "starting", message: "Your round is being set up on another tap or phone. One moment.", retry: true }, 409);
     // Playing partners: active members who haven't started or filed this week, and substitutes set for this week.
     const golfers: PlanGolfer[] = [{ memberId: me.id, name: me.name, hcpIndex: cleanHcp(me.hcp) }];
     const skipped: { name: string; why: string }[] = [];
@@ -94,21 +118,34 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     const plan = roundPlan(ev, season!, meta.name || "League", golfers.slice(0, 8), cr.rows);
     const seatKeys: Record<string, string> = {}; for (const p of plan.players) seatKeys[p.id] = hex(16);
     const nonce = hex(12);
-    res[me.id] = { nonce, at: now };
-    for (const s of plan.seats) if (s.memberId && s.memberId !== me.id) res[s.memberId] = { nonce, at: now };
+    // P10-B — the round inherits the LEAGUE's authoritative environment and owner (a test-club league plays test
+    // rounds: no prod analytics, no shared-catalog writes, no real clubhouse/intelligence). Set here, never by a client.
+    const own = normOwner(meta.owner);
+    const prov = { env: meta.env === "test" ? "test" : "prod", owner: own.kind === "facility" ? own : null, orgId: own.kind === "facility" ? own.facilityId : null };
+    const lgStart = { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "" };
+    const rc = genCode(), host = genCode(20), tag = hex(12);
+    res[me.id] = { nonce, at: now, owner: me.id, rc, host, tag, plan, seatKeys, lgStart, prov, skipped };
+    for (const s of plan.seats) if (s.memberId && s.memberId !== me.id) res[s.memberId] = { nonce, at: now, owner: me.id };
     await store.put(resKey, res);
-    // Where the course is (from an earlier start at the same course): saves a geocoding call on every later start.
-    const geo = ((await store.get<Record<string, { lat: number; lng: number }>>("lgsgeo")) || {})[normName(plan.courseName)] || null;
-    return J({ ok: true, plan, seatKeys, nonce, skipped, geo, lgStart: { code: meta.code, eventId: ev.id, seasonId: ev.seasonId, eventName: ev.name || null, date: ev.date, league: meta.name || "" } });
+    return J({ ok: true, plan, seatKeys, nonce, roundCode: rc, host, tag, prov, skipped, geo: await knownGeo(), lgStart });
   }
 
+  if (phase === "fail") { // P10-C: the round couldn't be set up this time — the next tap resumes at once (same code)
+    if (me && res[me.id] && res[me.id].nonce === String(b.nonce || "") && ownPending(me.id, res[me.id])) { res[me.id].at = now - RESERVE_MS - 1; await store.put(resKey, res); } // lapsed hold, not an abandoned one
+    return J({ ok: true });
+  }
   if (phase === "commit" || phase === "abort") {
     if (!me) return J({ ok: false, error: "forbidden" }, 403);
     const r0 = res[me.id];
     const mine = (id: string) => res[id] && r0 && res[id].nonce === r0.nonce;
     if (phase === "abort") { if (r0 && r0.nonce === b.nonce) for (const k of Object.keys(res)) if (res[k].nonce === b.nonce) delete res[k]; await store.put(resKey, res); return J({ ok: true }); }
-    if (!r0 || r0.nonce !== String(b.nonce || "")) return J({ ok: false, error: "expired", message: "Starting took too long. Try again." }, 409);
+    if (!r0 || r0.nonce !== String(b.nonce || "")) {
+      // Lost response after a successful commit: the record exists, so answer with it (idempotent), never an error.
+      if (recs[me.id]) return J({ ok: true, started: true, ...seat(recs[me.id], true) });
+      return J({ ok: false, error: "expired", message: "Starting took too long. Try again." }, 409);
+    }
     const roundCode = String(b.roundCode || "").toUpperCase(); if (!/^[A-Z0-9]{3,12}$/.test(roundCode)) return J({ ok: false, error: "bad" }, 400);
+    if (r0.rc && roundCode !== r0.rc) return J({ ok: false, error: "bad" }, 400); // P10-C: only the round this start reserved
     const seats: { playerId: string; memberId: string | null }[] = Array.isArray(b.seats) ? b.seats : [];
     const keys: Record<string, string> = b.seatKeys && typeof b.seatKeys === "object" ? b.seatKeys : {};
     const group = seats.map((s) => s.memberId).filter(Boolean) as string[];
@@ -118,9 +155,10 @@ export async function leagueStartDO(lg: any, request: Request, meta: any, role: 
     }
     for (const k of Object.keys(res)) if (res[k].nonce === r0.nonce) delete res[k];
     await store.put(recsKey, recs); await store.put(resKey, res);
-    if (b.geo && Number.isFinite(Number(b.geo.lat)) && Number.isFinite(Number(b.geo.lng)) && ev.course?.name) {
+    const vg = b.geo ? validLatLng(b.geo.lat, b.geo.lng) : null;
+    if (vg && ev.course?.name) {
       const g = (await store.get<Record<string, { lat: number; lng: number }>>("lgsgeo")) || {};
-      g[normName(ev.course.name)] = { lat: Number(b.geo.lat), lng: Number(b.geo.lng) }; await store.put("lgsgeo", Object.fromEntries(Object.entries(g).slice(-40)));
+      g[geoKey()] = vg; await store.put("lgsgeo", Object.fromEntries(Object.entries(g).slice(-40)));
     }
     await lg.leagueAudit({ at: now, by: me.id, op: "start.round", memberId: me.id, roundCode, detail: `${ev.id} · ${seats.length} golfer${seats.length === 1 ? "" : "s"}` });
     return J({ ok: true, started: true, ...seat(recs[me.id], true) });
@@ -158,7 +196,7 @@ export async function leagueStartView(lg: any, member: any | null, admin: boolea
 
 // ---------------- Worker side ----------------
 export interface StartDeps {
-  createRound: (env: any, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string; lat?: number | null; lng?: number | null }>;
+  createRound: (env: any, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }) => Promise<{ code: string; adminToken: string; lat?: number | null; lng?: number | null }>;
   catalogGet?: (id: string) => Promise<any | null>;
 }
 export async function handleLeagueStart(request: Request, env: any, ctx: ExecutionContext, stub: DurableObjectStub, fwdHeaders: Record<string, string>, deps: StartDeps): Promise<Response> {
@@ -169,7 +207,7 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   const clean = (a: any, n = 7) => (Array.isArray(a) ? a.slice(0, n) : []);
   const ask = { phase: "check", partners: clean(b.partners).map((x: any) => String(x).slice(0, 40)), subs: clean(b.subs).map((x: any) => String(x).slice(0, 40)),
     guests: clean(b.guests).map((g: any) => ({ name: String(g?.name || "").slice(0, 40), hcp: g?.hcp ?? null })) };
-  let r = await call(ask); let d: any = await r.json().catch(() => ({}));
+  let r = await call({ ...ask, ...(b.recover ? { recover: true } : {}) }); let d: any = await r.json().catch(() => ({}));
   // A course whose stored snapshot lacks a par may still be complete on its authoritative catalog scorecard.
   let catalog: any = null;
   if (!d.ok && d.error === "course_incomplete" && deps.catalogGet) {
@@ -181,7 +219,11 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
   if (!d.ok || d.resume) return J(d, r.status);
   const plan = d.plan;
   if (!catalog && plan.courseId && deps.catalogGet) catalog = await deps.catalogGet(String(plan.courseId)).catch(() => null);
-  const ll = Number.isFinite(Number(catalog?.lat)) && Number.isFinite(Number(catalog?.lng)) ? { lat: Number(catalog.lat), lng: Number(catalog.lng) } : d.geo || null;
+  // P10-F — the catalog's validated location first; a remembered location only if valid AND plausibly the same course
+  // (within 50 km of the catalog's); otherwise unknown -> createRound geocodes; never a (0,0) or unrelated course.
+  const cat = validLatLng(catalog?.lat, catalog?.lng), mem = d.geo ? validLatLng(d.geo.lat, d.geo.lng) : null;
+  const ll = cat || (mem && (!cat || kmBetween(cat, mem) < 50) ? mem : null);
+  const prov = d.prov || { env: "prod", owner: null, orgId: null };
   let created: { code: string; adminToken: string; lat?: number | null; lng?: number | null };
   try {
     created = await deps.createRound(env, ctx, {
@@ -192,13 +234,16 @@ export async function handleLeagueStart(request: Request, env: any, ctx: Executi
       lat: ll ? ll.lat : undefined, lng: ll ? ll.lng : undefined, // unknown: createRound geocodes the course by name (as for any round)
       rating: plan.rating, slope: plan.slope, holesPlayed: plan.holesPlayed,
       players: plan.players, seatKeys: d.seatKeys, lgStart: d.lgStart,
-      env: "prod", orgId: null, owner: null,
-    });
-  } catch {
-    await call({ phase: "abort", nonce: d.nonce }).catch(() => null);
-    return J({ ok: false, error: "create_failed", message: "Couldn't set up the round. Try again." }, 503);
+      env: prov.env === "test" ? "test" : "prod", orgId: prov.orgId || null, owner: prov.owner || null, // P10-B: the league's own provenance
+    }, d.roundCode && d.host && d.tag ? { code: String(d.roundCode), adminToken: String(d.host), tag: String(d.tag) } : undefined);
+  } catch (e: any) {
+    // A code collision with an unrelated round: abandon this attempt entirely (the next tap plans a fresh code).
+    // Anything else: keep the durable pending start and let the next tap resume the SAME round immediately.
+    if (String(e?.message || "") === "code-collision") await call({ phase: "abort", nonce: d.nonce }).catch(() => null);
+    else await call({ phase: "fail", nonce: d.nonce }).catch(() => null);
+    return J({ ok: false, error: "create_failed", message: "Couldn't set up the round. Try again.", retry: true }, 503);
   }
-  const geo = ll || (Number.isFinite(Number(created.lat)) && Number.isFinite(Number(created.lng)) ? { lat: Number(created.lat), lng: Number(created.lng) } : null);
+  const geo = ll || validLatLng(created.lat, created.lng);
   const c = await call({ phase: "commit", nonce: d.nonce, roundCode: created.code, host: created.adminToken, seats: plan.seats, seatKeys: d.seatKeys, geo });
   const cd: any = await c.json().catch(() => ({}));
   return J({ ...cd, skipped: d.skipped || [], group: plan.seats.map((s: any) => s.name) }, c.status);

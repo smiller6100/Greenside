@@ -19,6 +19,7 @@
 //
 // Private Leagues and Ryder Cups keep their existing public create routes; the Worker forces their owner marker to
 // golfer there (worker/index.ts), so a client can never declare a facility owner.
+import { validLatLng } from "./geoValid"; // P10-F
 import type { Env } from "./GolfRound";
 import { can } from "./org.ts";
 import { rateLimited } from "./ratelimit";
@@ -166,7 +167,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     // The course is only WHERE it is played: no orgId, no facility marker — the course's staff gain nothing.
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: null, env: "prod", owner: golferOwner(await organizerKey(a.id)),
-      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: Number.isFinite(Number(b.lat)) ? Number(b.lat) : undefined, lng: Number.isFinite(Number(b.lng)) ? Number(b.lng) : undefined,
+      courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F
       formats: { net: true, gross: true }, players: [],
     });
     const init: any = await (await tour(code, "create", { orgId: "", actorId: a.id, cfg })).json();

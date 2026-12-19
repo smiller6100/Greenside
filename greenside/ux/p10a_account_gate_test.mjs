@@ -66,6 +66,17 @@ for (const [label, vp, appearance] of [["mobile", { width: 390, height: 844 }, "
   await pg.locator('button[aria-label="Create league"]').click();
   ok(await until(async () => /^#\/leagues\/[A-Z0-9]{4,}$/.test(await sig(pg)), 8000), `${label}: signed-in league creation opens the new league`);
   await pg.screenshot({ path: join(EVID, `p10a_league_created_${label}.png`) });
+  // 3b. P10-D: the spot is bound to this account; on this device signed into ANOTHER account it opens nothing and says why
+  const lcode = (await sig(pg)).split("/").pop();
+  const other = await J(await mf.dispatchFetch(base + "/api/account/create", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.90" }, body: JSON.stringify({ name: "Other Person" }) }));
+  // Each account sees only its own leagues on a device (CTX9) — so the other account doesn't even list it. The remaining
+  // path is a device entry saved signed out (pre-P10 / legacy) whose spot was later bound to an account: reproduce it.
+  ok(await pg.evaluate((c) => JSON.parse(localStorage.getItem("gs:leagues") || "[]").some((l) => l.code === c && l.acct), lcode), `${label}: the new league is stored under its account`);
+  await pg.evaluate((o) => { const ls = JSON.parse(localStorage.getItem("gs:leagues") || "[]").map((l) => { const { acct, ...r } = l; return r; }); localStorage.setItem("gs:leagues", JSON.stringify(ls)); localStorage.setItem("gs:account", JSON.stringify({ id: o.accountId, secret: o.secret, name: "Other Person" })); }, other);
+  await pg.goto(base + "/#/leagues"); await pg.goto(base + "/#/leagues/" + lcode); await pg.reload();
+  ok(await until(() => pg.locator('[data-testid="league-account-mismatch"]').isVisible(), 8000), `${label}: another account on this device sees "belongs to another GS2 account", not the league`);
+  ok(!(await pg.locator(".lgx-week, [data-testid='week-card']").count()), `${label}: no league data is shown to the other account`);
+  await pg.screenshot({ path: join(EVID, `p10d_league_other_account_${label}.png`) });
   // 4. Ryder Cup: signed-out create shows the prompt (fresh context)
   const ctx2 = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 }); const p2 = await ctx2.newPage();
   await p2.addInitScript((ap) => { try { localStorage.setItem("gs:appearance", ap); localStorage.setItem("gs:onboarded", "1"); } catch {} }, appearance);

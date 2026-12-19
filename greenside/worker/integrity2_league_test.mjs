@@ -66,7 +66,7 @@ async function run() {
   const L = await league("Integrity Two");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const ev = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18 } })).events[0];
-  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken, ...h } }; }; // P10-D: a signed-in member acts signed in (as the app does)
   const cy = await join("Cy Park", AUTH(acctCy)), bo = await join("Bo Lee"), mal = await join("Mallory", AUTH(acctMal)), dee = await join("Dee Moss");
 
   // ================= 1. identity =================
@@ -89,12 +89,12 @@ async function run() {
   // Internal contract (the Worker -> League DO hop): an account proof counts only for the member whose verified account it names.
   const LDO = (await mf.getDurableObjectNamespace("LEAGUE")); const lstub = LDO.get(LDO.idFromName(L.code));
   const rstate = await (await mf.dispatchFetch(`${base}/api/round/${U.code}`)).json();
-  const internal = (hdr, proof) => lstub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...hdr }, body: JSON.stringify({ roundCode: U.code, roundState: { ...rstate, code: U.code, conflicts: [] }, eventId: ev.id, asPlayerId: "u2", proof }) }).then(J);
-  ok((await internal(mal.H, { playerId: "u2", method: "account", accountId: acctCy.accountId })).matched === 0, "account proof naming ANOTHER member's account -> not official");
+  const internal = (hdr, proof, vAcct = "") => lstub.fetch("https://do/submit-round", { method: "POST", headers: { "content-type": "application/json", ...hdr, "x-league-acct": vAcct }, body: JSON.stringify({ roundCode: U.code, roundState: { ...rstate, code: U.code, conflicts: [] }, eventId: ev.id, asPlayerId: "u2", proof }) }).then(J);
+  ok((await internal(mal.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }, acctMal.accountId)).matched === 0, "account proof naming ANOTHER member's account -> not official");
   await adm(L, "result.reject", { eventId: ev.id, memberId: mal.memberId });
   const bi = await internal(bo.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }); ok(bi.matched === 0, "account proof for a member with no linked account -> not official");
   for (const m of [cy, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });
-  const acctOk = await internal(cy.H, { playerId: "u2", method: "account", accountId: acctCy.accountId });
+  const acctOk = await internal(cy.H, { playerId: "u2", method: "account", accountId: acctCy.accountId }, acctCy.accountId);
   ok(acctOk.recorded?.includes("Stranger") && (await evOf(L, ev.id)).results[cy.memberId].assoc.method === "account", "account proof naming the member's OWN verified account -> official (method account)");
   await adm(L, "result.remove", { reason: "Committee ruling (test)", eventId: ev.id, memberId: cy.memberId });
   for (const m of [cy, mal, bo]) await adm(L, "result.reject", { eventId: ev.id, memberId: m.memberId });

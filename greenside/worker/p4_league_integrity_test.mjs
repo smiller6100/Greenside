@@ -104,15 +104,18 @@ async function run() {
   // Cy claims WITH his account; a second device then re-attaches by account alone.
   const invC = await adm(L, "member.invite", { memberId: await memberId(L, "Cy Park") });
   const cy = await post(`/api/league/${L.code}/join`, { claim: invC.claim.code }, AUTH(acct));
-  const CY = { "x-league-token": cy.memberToken };
+  const CY = { "x-league-token": cy.memberToken, ...AUTH(acct) }; // P10-D: an account-bound spot acts signed in
   ok(cy.ok && (await st(L, CY)).meAccount === true, "A: claiming while signed in associates the verified account");
+  const cyTokOnly = await st(L, { "x-league-token": cy.memberToken });
+  ok(cyTokOnly.status === 403 && cyTokOnly.error === "account_mismatch", "P10-D: the member token alone (signed out / copied / old app) opens nothing on an account-bound spot");
   const cyDev2 = await post(`/api/league/${L.code}/join`, { name: "Anything" }, AUTH(acct));
   ok(cyDev2.ok && cyDev2.memberId === cy.memberId, "A: the verified account re-attaches on a new device");
   ok((await post(`/api/league/${L.code}/join`, { name: "Cy Park", accountId: acct.accountId })).error === "name_taken", "A: an accountId in the body (unverified) is ignored");
   ok((await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct) })).error === "account_in_use", "A: an account already associated with another position can't be linked again");
   ok((await post(`/api/league/${L.code}/link`, {}, SAM)).status === 401, "A: linking requires a signed-in account");
   const lk = await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct2) });
-  ok(lk.ok && (await st(L, SAM)).meAccount === true, "A: a member links their own position to their verified account");
+  ok(lk.ok && (await st(L, { ...SAM, ...AUTH(acct2) })).meAccount === true, "A: a member links their own position to their verified account");
+  Object.assign(SAM, AUTH(acct2)); // P10-D: Sam's spot is now account-bound, so his device acts signed in from here on
   ok(!(await post(`/api/league/${L.code}/link`, {}, { ...SAM, ...AUTH(acct) })).ok, "A: a linked position can't be re-pointed to a different account");
 
   // ======================= B + C. participation + attribution =======================

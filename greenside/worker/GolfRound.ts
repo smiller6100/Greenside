@@ -125,8 +125,9 @@ export class GolfRound implements DurableObject {
       const cfg = await request.json<any>();
       const existing = await this.ctx.storage.get("state");
       if (!existing) {
-        const { adminToken, seatKeys, ...rest } = cfg;
+        const { adminToken, seatKeys, lgTag, ...rest } = cfg;
         if (adminToken) await this.ctx.storage.put("adminToken", adminToken);
+        if (typeof lgTag === "string" && lgTag) await this.ctx.storage.put("lgTag", lgTag.slice(0, 64)); // P10-C (private)
         // LGDASH9 — a league start pre-mints each golfer's per-player key (the League DO hands each one only to that
         // golfer). Only the Worker's league start sends these (the public /api/round strips them); never in `state`.
         if (seatKeys && typeof seatKeys === "object") for (const [pid, sk] of Object.entries(seatKeys)) if (/^p\d{1,2}$/.test(pid) && typeof sk === "string" && sk.length >= 16 && Array.isArray(rest.players) && rest.players.some((p: any) => p?.id === pid)) await this.ctx.storage.put("sk:" + pid, sk);
@@ -146,7 +147,7 @@ export class GolfRound implements DurableObject {
         const g9 = g9c && (g9c.gameId || g9c.sideGames.length) ? g9c : {};
         await this.ctx.storage.put("state", { ...rest, ...g9, players: Array.isArray(rest.players) ? rest.players : [], formats, collectHcp: rest.collectHcp ?? false, teamMode, scores: {}, stats: {}, statBy: {}, wolf: {}, createdAt: Date.now() });
       }
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, existed: !!existing, lgTag: existing ? ((await this.ctx.storage.get<string>("lgTag")) || null) : null }); // P10-C
     }
 
     // Package A (B-02/B-03/C-1/C-2) — worker-internal account/round resolver. Top-level (NOT under /reg/) so

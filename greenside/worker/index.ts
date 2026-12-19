@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
+import { validLatLng } from "./geoValid"; // P10-F
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -935,16 +936,23 @@ function coverageReport(map: any): any {
 // /api/round route and the org-scoped outing route. An outing stamped env="test" is kept OUT of the
 // public near-course field index and the usage analytics, so sandbox activity never contaminates
 // real data — isolation enforced here in the actual creation path, not only via helpers.
-async function createRound(env: Env, ctx: ExecutionContext, cfg: any): Promise<{ code: string; adminToken: string }> {
-  const code = genCode();
-  const adminToken = genCode(20);
+// P10-C: `fixed` (internal callers only — never from a client body) pre-assigns the code + host token so an
+// interrupted league start re-creates the SAME round (GolfRound /init is a no-op once initialized). `tag` proves the
+// existing round is this start's own and not an unrelated round that happens to share the code.
+async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
+  const code = fixed?.code || genCode();
+  const adminToken = fixed?.adminToken || genCode(20);
   const isTest = normEnv(cfg.env) === "test";
-  let lat = cfg.lat, lng = cfg.lng;
-  if ((lat == null || lng == null) && cfg.courseName) {
-    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); if (gg) { lat = gg.lat; lng = gg.lng; } } catch { /* non-fatal */ }
+  const v0 = validLatLng(cfg.lat, cfg.lng); // P10-F: a missing/zero/invalid coordinate is "unknown", never (0,0)
+  let lat: any = v0 ? v0.lat : undefined, lng: any = v0 ? v0.lng : undefined;
+  if (!v0 && cfg.courseName) {
+    try { const gg = await geocodeCourse(env, cfg.courseName, cfg.courseWhere || ""); const vg = gg ? validLatLng(gg.lat, gg.lng) : null; if (vg) { lat = vg.lat; lng = vg.lng; } } catch { /* non-fatal */ }
   }
   const stub = env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code));
-  await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cfg, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null }) });
+  const { lgTag: _dropTag, ...clean } = cfg || {}; // a client can never plant a tag
+  const ir: any = await (await stub.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...clean, code, adminToken, lat, lng, env: normEnv(cfg.env), orgId: cfg.orgId || null, ...(fixed ? { lgTag: fixed.tag } : {}) }) })).json().catch(() => ({}));
+  if (fixed && ir?.existed && ir?.lgTag !== fixed.tag) throw new Error("code-collision");
+  if (fixed && ir?.existed) return { code, adminToken, lat, lng, existed: true }; // a retry: counters + catalog already done
   // Usage counters (fire-and-forget) — skipped for test/sandbox activity so analytics stay clean.
   if (!isTest) {
     const players = Array.isArray(cfg.players) ? cfg.players.length : 0;
