@@ -73,3 +73,26 @@ and ecosystem integration — these are QA/QC, not optional polish. Full directi
 - **Post-implementation (required):** inspect the ACTUAL running app (screenshots at mobile/tablet/desktop),
   not just source + passing tests. A passing suite doesn't establish completion; tests must assert the
   intended owner experience (e.g. require ZERO signed-in self-card, never require one to exist).
+
+## Development efficiency protocol (permanent — owner/ChatGPT directive 2026-12-19)
+Goal: the most verified, production-quality development per dollar. Savings come only from removing wasted
+work. Never weaken functionality, design, security, reliability, scalability, tests, gates or deploy safeguards,
+and never downgrade the model or reasoning for a task's real complexity.
+- **Resume from the docs, not rediscovery.** Read this file, then `docs/GS2_PROGRESS_REGISTER.md`. The register
+  is the checkpoint record: done, remaining, exact SHAs, deploys and open owner decisions. Then do targeted
+  investigation. Update the register at every meaningful checkpoint (merge, push, deploy). Extend existing docs;
+  don't create duplicate ones.
+- **Reuse** existing components, utilities, test helpers and patterns. Batch related changes so each area is
+  investigated once.
+- **Agents:** spawn parallel agents only for genuinely independent workstreams, never for duplicate investigation.
+- **Automate repetition:** `run_all_tests.sh` (`RUNNER_LOG=` keeps the full log), the bundle rebuild loop over
+  `^bundle ` lines, and the scratch gate scripts. Report test results as totals; keep full logs and failure detail on disk.
+- **Before any promotion,** run the full suite once with all CPU cores saturated. CI runners are slower, and
+  fixed-sleep tests flake there: each failed deploy costs a full 15-minute CI cycle (see
+  `docs/review/p9_integ/DEPLOY9_CI_FLAKES.md`). New socket tests wait for the actual reply (`until(...)`), never a fixed sleep.
+- **Context compaction** must preserve: the owner's outstanding requests and decisions, acceptance criteria, guardrails,
+  current SHAs and unresolved defects.
+- **ChatGPT** remains the independent architecture/product/QA/release reviewer; owner approval of production is unchanged.
+- **Credit reporting:** this session cannot read plan usage. Report per-package consumption only from figures the
+  owner supplies (the app's Usage screen); never estimate or fabricate them.
+- Continue autonomously within approved scope; interrupt the owner only for genuine owner decisions.
