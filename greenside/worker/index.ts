@@ -3,6 +3,7 @@ import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
+import { competitionIssues } from "./cardValidate"; // P11-4
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -875,6 +876,33 @@ function coverageReport(map: any): any {
 // P10-C: `fixed` (internal callers only — never from a client body) pre-assigns the code + host token so an
 // interrupted league start re-creates the SAME round (GolfRound /init is a no-op once initialized). `tag` proves the
 // existing round is this start's own and not an unrelated round that happens to share the code.
+// P11-4 — server-side course gate for COMPETITION snapshots (outings, tournaments, league rounds; Cups use the
+// catalog part through cupCourseFlagged). A UI block alone can be bypassed by an older client or a direct API call,
+// so this runs where the snapshot is created. It checks: par on every hole; a stroke index permutation whenever net
+// strokes can apply (anything but a gross-only event); that the snapshot is the SELECTED tee's card when the tee is
+// named; and that the card is not a catalog card flagged for course-data review. A casual round is never gated here
+// (it keeps an honest raw-score experience; Home already refuses a card with no par).
+async function competitionCourseGate(env: Env, cfg: any): Promise<{ error: string; message: string; issues?: any[] } | null> {
+  const comp = !!cfg.outing || cfg.roundType === "league" || cfg.roundType === "tournament";
+  if (!comp) return null;
+  const holes: any[] = Array.isArray(cfg.course) ? cfg.course : [];
+  if (!holes.length) return null; // a coordinator may set the course later (the GolfRound course update is gated in the UI)
+  const f = cfg.formats && typeof cfg.formats === "object" && Object.values(cfg.formats).some(Boolean) ? cfg.formats : { net: true, gross: true };
+  const netPossible = cfg.handicapMode !== "gross" && !!(f.net || f.stableford || f.chicago || f.skins);
+  const issues = competitionIssues({ holes: holes.map((h: any) => ({ num: Number(h.num), nine: h.nine, par: Number(h.par) || null, si: Number(h.si) || null })) }).filter((i) => netPossible || !i.code.startsWith("si-"));
+  if (issues.length) return { error: "course-incomplete", issues, message: issues.some((i) => i.code === "par-missing") ? "The scorecard is missing a par, so this event can't be scored fairly. Add it in the course setup." : "The scorecard's stroke index is missing or repeats a hole, so handicap strokes can't be given. Fix it in the course setup, or make the event gross only." };
+  const tee = Array.isArray(cfg.tees) && cfg.teeName ? cfg.tees.find((t: any) => t && t.name === cfg.teeName) : null;
+  if (tee && Array.isArray(tee.holes) && tee.holes.length) {
+    const mism = holes.some((h: any) => { const t = tee.holes.find((x: any) => Number(x.num) === Number(h.num) && String(x.nine || "") === String(h.nine || "")); return t && ((Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && Number(t.si) && (Number(t.si) || 0) !== (Number(h.si) || 0))); });
+    if (mism) return { error: "tee-card-mismatch", message: `The scorecard doesn't match the ${cfg.teeName} tee's par and stroke index. Pick the tee again so its own card is used.` };
+  }
+  if (cfg.courseName && normEnv(cfg.env) !== "test") {
+    const fc: any = await (await catalog(env).fetch("https://do/flagcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName, where: cfg.courseWhere || "", holes }) })).json().catch(() => null);
+    if (fc && fc.flagged) return { error: "course-needs-review", issues: fc.issues, message: "This course's scorecard is waiting for a course-data review, so it can't be used for an event yet. Everyday rounds can still use it." };
+  }
+  return null;
+}
+
 async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
   const code = fixed?.code || genCode();
   const adminToken = fixed?.adminToken || genCode(20);
@@ -908,7 +936,7 @@ async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { 
         catHoles = z(catHoles); if (Array.isArray(catTees)) catTees = catTees.map((t: any) => (t && typeof t === "object" ? { ...t, holes: z(t.holes) } : t));
       }
       await catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, source: "round", coordsFromName: geocoded }) });
+        body: JSON.stringify({ name: cfg.courseName, where: cfg.courseWhere || "", lat: lat ?? null, lng: lng ?? null, holes: catHoles, tees: catTees, defaultTee: cfg.teeName || cfg.defaultTee || null, courseId: cfg.courseId || null, source: "round", coordsFromName: geocoded }) });
     } catch { /* non-fatal */ }
   }
   // Register a PROD round at its course for the near-course clubhouse board. Test rounds are never
@@ -1557,7 +1585,7 @@ export default {
         const trust = assessCard(card, { provenance: rec.provenance, verified: rec.verified, candidates: rec.candidates || null, mapHoles: map && Array.isArray(map.holes) ? map.holes : null });
         const tRow = (rec.tees || []).find((t: any) => t.name === tee);
         const ydAlerts = map && Array.isArray(map.holes) && tRow ? yardageAlerts(tRow.holes || [], map.holes) : [];
-        return Response.json({ ok: true, trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
+        return Response.json({ ok: true, version: rec.version, corrections: (rec.corrections || []).map((c: any) => ({ ...c, previous: undefined })), trust: { status: trust.status, confidence: trust.confidence, parErrors: trust.parErrors, summary: trust.summary, holes: trust.holes, issues: trust.issues.filter((i) => i.severity !== "info") }, yardageAlerts: ydAlerts, corrections: rec.corrections || [], teeAssoc, mapSaved: mapSource.startsWith("saved"), course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, provenance: rec.provenance, verified: rec.verified, version: rec.version, defaultTee: rec.defaultTee, tees: teeNames, holes: (rec.holes || []).length },
           candidates: (rec.candidates || []).map((c: any) => ({ provenance: c.provenance, tees: (c.tees || []).map((t: any) => t.name), holes: (c.holes || []).length })),
           card: report, map: { source: mapSource, holes: map && Array.isArray(map.holes) ? map.holes.length : 0, courses: map?.counts?.courses ?? null }, geometry: geo });
       }
@@ -1640,7 +1668,21 @@ export default {
       if (path === "/api/admin/courses/correct" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
         const r = await catalog(env).fetch("https://do/correctcard", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
-        return new Response(await r.text(), { headers: { "content-type": "application/json" } });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // P11-1 — reconciliation tool: duplicate candidates with evidence; preview / admin-approved merge; undo; history.
+      if (path === "/api/admin/courses/duplicates" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/dupes")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/merges" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/merges")).text(), { headers: { "content-type": "application/json" } });
+      if ((path === "/api/admin/courses/merge" || path === "/api/admin/courses/unmerge") && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await catalog(env).fetch(`https://do/${path.endsWith("unmerge") ? "unmerge" : "merge"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
+      // P11-5 — audited admin location correction (see CourseCatalog /admincoords).
+      if (path === "/api/admin/courses/location" && request.method === "POST") {
+        const b = await request.json<any>().catch(() => ({}));
+        const r = await catalog(env).fetch("https://do/admincoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       if (path === "/api/admin/courses/verify" && request.method === "POST") {
         const body = await request.text();
@@ -1768,6 +1810,8 @@ export default {
     if (path === "/api/round" && request.method === "POST") {
       const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
+      const gate = await competitionCourseGate(env, { ...cfg, env: "prod" }); // P11-4: an API-declared outing/league round is gated too
+      if (gate) return Response.json({ ok: false, ...gate }, { status: 422 });
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
       return Response.json({ code, adminToken });
     }
@@ -2291,7 +2335,7 @@ export default {
       orgStub(orgId).fetch("https://do" + sub, { method: "POST", headers: { "x-actor": actorId, "content-type": "application/json" }, body: JSON.stringify(bodyObj || {}) });
 
     // ---- Tournaments (T0/T1) — additive, self-contained routes (worker/tournamentRoutes.ts) ----
-    { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound }); // COURSE-COMP — club leagues/Cups, private tournaments
+    { const fr = await handleFacilityCompApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); // COURSE-COMP — club leagues/Cups, private tournaments
       // [INTEL-NAV] the staff alias scrub covers the facility routes too: any golfer-shared code that ever reached a
       // facility response leaves as the club's alias (the club's own indexed codes are kept: the console needs them).
       const fOrg = fr && fr.ok && path.match(/^\/api\/org\/([A-Za-z0-9_-]+)\/(league|cup|competitions)(\/|$)/);
@@ -2302,7 +2346,7 @@ export default {
         } catch { return new Response(txt, { status: fr.status, headers: { "content-type": "application/json", "cache-control": "no-store" } }); }
       }
       if (fr) return fr; }
-    { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound }); if (tr) return tr; }
+    { const tr = await handleTournamentApi(request, env, ctx, path, { accountAuth, createRound, courseGate: competitionCourseGate }); if (tr) return tr; }
 
     // ================= A.2b — public (no-login) registration + self-management =================
     // No account login. Protected by fail-closed per-IP AND per-code rate limiting, strict input
@@ -2888,6 +2932,7 @@ export default {
       // The coordinator token is minted + stored but deliberately NOT returned for an org-owned outing:
       // staff never hold a static coordinator credential that could survive org revocation. Management
       // stays on the authoritative org-permission layer; GolfRound coordinator actions fail closed.
+      { const gate = await competitionCourseGate(env, { ...cfg, outing: true, env: meta.env }); if (gate) return Response.json({ ok: false, ...gate }, { status: 422 }); } // P11-4
       const { code } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
       // Idempotent index — re-adding the same code is a no-op, so a retry can't duplicate or orphan it.
       await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code, name: cfg.name || cfg.courseName || "Outing" }) }).catch(() => {});
@@ -3298,7 +3343,7 @@ export default {
       };
       const pass = pass0;
       // LGDASH9 — Start My Round: League DO checks + reserves, the shared createRound makes the ordinary round, DO commits.
-      if (action === "start" && request.method === "POST") return handleLeagueStart(request, env, ctx, stub, fwdHeaders, { createRound,
+      if (action === "start" && request.method === "POST") return handleLeagueStart(request, env, ctx, stub, fwdHeaders, { createRound, courseGate: competitionCourseGate,
         catalogGet: async (id) => { if (!/^c_[A-Za-z0-9_-]+$/.test(id)) return null; const r = await catalog(env).fetch(`https://do/get?id=${encodeURIComponent(id)}`); return r.ok ? r.json() : null; } });
       if ((action === "standings" || action === "info" || action === "state") && request.method === "GET") {
         return pass(await stub.fetch(`https://do/${action}`, { headers: fwdHeaders }));

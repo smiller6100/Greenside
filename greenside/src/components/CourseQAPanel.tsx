@@ -143,9 +143,17 @@ function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKe
   const [msg, setMsg] = useState("");
   const save = async (verify: boolean) => {
     setMsg("");
-    const body: any = { id, reason: reason.trim(), verify, holes: par ? [{ num: hole, par: Number(par) }] : [] };
+    const body: any = { id, reason: reason.trim(), verify, baseVersion: d.version, opId: `qa-${id}-${d.version}-${hole}-${par}-${verify ? 1 : 0}`, holes: par ? [{ num: hole, par: Number(par) }] : [] };
     const r = await fetch("/api/admin/courses/correct", { method: "POST", headers: { "x-admin-key": adminKey, "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json() as Promise<any>).catch(() => null as any);
-    if (!r || !r.ok) { setMsg(r?.error === "reason-required" ? "Add a reason (what you checked)." : r?.error === "no-change" ? "Nothing to change." : "Couldn't save the correction."); return; }
+    if (!r || !r.ok) {
+      setMsg(r?.error === "reason-required" ? "Add a reason (what you checked)."
+        : r?.error === "no-change" ? "Nothing to change."
+        : r?.error === "version-conflict" ? "This card changed since you opened it. Reload it and check again."
+        : r?.error === "not-verifiable" ? `The card can't be verified yet: ${(r.issues || []).slice(0, 3).map((i: any) => `${i.code}${i.tee ? ` (${i.tee}${i.hole ? ` hole ${i.hole}` : ""})` : i.hole ? ` (hole ${i.hole})` : ""}`).join(", ")}.`
+        : r?.error === "si-not-permutation" ? "That stroke index is already used on another hole. Change both holes together."
+        : "Couldn't save the correction.");
+      return;
+    }
     setPar(""); setReason(""); onDone();
   };
   const sev = (s: string) => (s === "error" ? "cqa-err" : s === "warn" ? "cqa-warn" : "cqa-info");
@@ -155,7 +163,7 @@ function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKe
       <div className="cqa-row">{t.summary}</div>
       {(t.issues || []).filter((i: any) => !["yards-par", "tee-order"].includes(i.code)).slice(0, 8).map((i: any, k: number) => <div key={k} className={`cqa-row ${sev(i.severity)}`}>{i.msg}{i.suggestion ? ` (${i.suggestion})` : ""}</div>)}
       {(d.yardageAlerts || []).filter((a: any) => a.level === "alert").slice(0, 6).map((a: any) => <div key={a.num} className="cqa-row cqa-warn">Hole {a.num}: card {a.cardYds} yds vs map ≈{a.mapYds} — check the tee or the map line (par is not changed by distance).</div>)}
-      {(d.corrections || []).slice(-3).map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">Corrected {new Date(c.at).toLocaleDateString()}: {c.changes.map((x: any) => `hole ${x.hole} ${x.field}${x.tee ? ` (${x.tee})` : ""} ${x.from ?? "–"}→${x.to}`).join(", ")} — {c.reason}</div>)}
+      {(d.corrections || []).slice(-3).map((c: any, k: number) => <div key={k} className="cqa-row cqa-info">Corrected {new Date(c.at).toLocaleDateString()}: {c.mode === "replace" ? "whole card replaced from an official source" : c.mode === "revert" ? `restored the card from before v${c.fromVersion}` : (c.changes || []).map((x: any) => x.hole == null ? `${x.field} ${x.from ?? "–"}→${x.to}` : `hole ${x.hole} ${x.field}${x.tee ? ` (${x.tee})` : ""} ${x.from ?? "–"}→${x.to}`).join(", ")} — {c.reason}</div>)}
       <div className="cqa-fix">
         {doubt.length > 0 && <>
           <label>Hole <select value={hole} onChange={(e) => setHole(Number(e.target.value))}>{doubt.map((h: any) => <option key={h.num} value={h.num}>{h.num} (par {h.par ?? "?"})</option>)}</select></label>

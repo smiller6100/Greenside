@@ -146,3 +146,69 @@ Items 4 and 5 above were revised: a name match no longer associates records or s
 The full facility/course/layout/tee data model (separate tables), a reconciliation admin tool, Merrill Hills /
 Bristlecone / Bergamont corpus cards (official PDFs are not reachable from this container; the owner photo covered
 Brandybrook only), server-side needsReview gating, and live provider acceptance.
+
+## Review of 43c3761 (identity, scorecard integrity, provenance, server gate)
+- **Identity.** A name+town key match now needs POSITIVE evidence: both locations within 3 km, or the identical card
+  (holes, par, known SI). A missing location is not evidence; neither is the absence of a conflict. A round started
+  from a picked catalog course names that record (`courseId`).
+  Provider mappings now live in a table `course_ext` with a primary key (provider, external id), so one provider
+  listing maps to exactly one record. The JSON `ext_ids` column is only a display copy, and no LIKE lookup remains.
+  A mapping already held by another record is never remapped; it is returned as a conflict instead.
+  A record keeps its own name unless matched on its exact key; other spellings are kept as historical `aliases` and
+  found by search. Concurrent imports of one listing make one record (DO serialization plus the primary key).
+- **Defects found and fixed this round.**
+  1. Automatic alias association ignored hole count: a 9-hole "Wanaki" listing would merge into the 18-hole record.
+     It now requires the same hole count.
+  2. Association and mapping matches renamed the record to the incoming spelling.
+  3. The tournament routes (org and private) fabricated par 4 / SI 18 for unknown values. Unknown now stays unknown
+     and is refused by the gate.
+  4. The QA panel's correction history was always empty (the QA route did not return it).
+  5. Rename wiped provider and admin locations.
+- **Reconciliation tool** (admin API; a UI panel is outstanding):
+  - `GET /api/admin/courses/duplicates`: alias-key pairs with evidence and a verdict: likely-same, ambiguous or
+    distinct. Distinct means a different id from the same provider, another hole count, or > 3 km apart.
+  - `POST /api/admin/courses/merge`: preview, then merge. A reason is required; an ambiguous pair also needs a typed
+    confirmation and evidence; a distinct pair is refused. The operation is idempotent (`opId`). The absorbed record
+    is never deleted: `merged_into` points at the survivor, so old references resolve. Provider mappings move to the
+    survivor. Plays are counted once. The absorbed card is kept as a candidate.
+  - `POST /api/admin/courses/unmerge` reverses a merge.
+  - `GET /api/admin/courses/merges` gives the merge history.
+  - Merged records leave search and nearby listings and the alias queues.
+  - `worker/p11_reconcile_test.mjs`: 25/0.
+- **Scorecard integrity.** New `worker/cardValidate.ts` checks: exact physical holes per tee, unique hole numbers,
+  integer par 3..6, per-tee SI permutation (per nine on 27/36 holes), yards 50..800 or null (0 rejected), printed
+  totals, rating/slope pairs, optional per-category ratings {M,F}, and that the card row mirrors the default tee.
+  The correction route now requires `baseVersion` (409 on a stale version) and supports `opId` idempotency,
+  `preview`, and `revertTo` (restore from the log, as an unverified new version).
+  A partial edit without a tee changes only the tees that shared the old value; a tee-targeted edit changes only that
+  tee. Every edited SI row must remain a permutation (swaps are sent together). `verify` is refused unless the
+  resulting card passes full validation, and a partial edit keeps an earlier verification only while the card stays
+  valid. The last 12 log entries keep the complete previous card. Corpus test: 68/0.
+- **Coordinates.** `POST /api/admin/courses/location` is the audited admin path. It requires a reason, evidence and
+  the location being replaced (409 if it changed), supports `opId` and `preview`, and logs the previous location and
+  its source (restorable). It is the only path that may replace an admin or verified location; automated sources stay
+  rank-protected. Rename keeps provider, admin, geometry and GPS locations and wipes only name geocodes.
+  Identity test: 51/0.
+- **Server-side gate** (`competitionCourseGate` in the worker, `courseFlagged` in CupEvent) covers: public
+  `/api/round` when it declares outing/league/tournament, org outings, org and private tournaments, league starts,
+  and Cup create/course/addCourse. It refuses with 422:
+  - a missing par;
+  - a missing or repeated SI when net strokes can apply (a gross-only event needs none);
+  - a card that is not the named tee's card;
+  - a catalog card flagged for review. The record is found by catalog id, or by name+town, so omitting the id is no
+    bypass; an event that brings its own complete card is judged on that card.
+  Casual rounds are not gated. `worker/p11_gate_test.mjs`: 21/0.
+- **Production correction prepared:** `docs/review/p11/PROD_CORRECTION_BRANDYBROOK.md` (target confirmation,
+  preview, versioned apply, verification, recovery). Not applied.
+
+### Still outstanding (honest list)
+- Separate facility / course / layout / tee tables with scorecard and geometry revisions. Today: course records +
+  provider mapping table + aliases + merge links; layouts are hole sets within a record; tees live in the card JSON.
+- Reconciliation UI panel (API only today).
+- History / Stats grouping by canonical id. A round references its catalog id, and merged ids resolve, but profile
+  statistics still group by course name.
+- Per-category (men/ladies) par/SI rows inside one tee. The validator accepts per-category ratings, but scoring uses
+  each tee's own rows.
+- Merrill Hills, Bristlecone, Bergamont, Wanaki and Timber Ridge official cards: thelegendclubs.com is blocked by this
+  environment's network (proxy 403); none of their values were invented.
+- Live provider acceptance; physical owner acceptance; OSM/mapper end-to-end; the other MEMO11 workstreams.

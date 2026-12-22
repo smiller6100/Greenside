@@ -1,7 +1,10 @@
 {
- "_howto": "POST /api/admin/courses/correct with header x-admin-key, after deploy; replace id. Generated from worker/fixtures/corpus/legend_brandybrook_2026.json. Proven by worker/p11_corpus_test.mjs.",
+ "_howto": "Production procedure: docs/review/p11/PROD_CORRECTION_BRANDYBROOK.md. Step 1 PREVIEW (preview:true) with the live record's id and version, review, then send the same body without preview. Generated from worker/fixtures/corpus/legend_brandybrook_2026.json; proven by worker/p11_corpus_test.mjs.",
  "body": {
   "id": "<catalog id of The Legends of Brandybrook>",
+  "baseVersion": "<version shown by GET /api/admin/courses/qa?id=...>",
+  "opId": "brandybrook-2026-official-card",
+  "preview": true,
   "reason": "Replace misread scan with the official 2026 scorecard",
   "evidence": "thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/Brandybrook_2026.pdf (owner photo of the same card)",
   "verify": true,

@@ -77,7 +77,9 @@ ok((await rows()).filter((c) => /ridge hollow/i.test(c.name)).length === 2, "ide
 const before = await row(RID);
 await round("Ridge Hollow Country Club — Main", before.where, before.lat + 0.36, before.lng);
 const sameKey = (await rows()).filter((c) => c.name === "Ridge Hollow Country Club — Main");
-ok(sameKey.length === 3, `exact name+town key with conflicting coordinates is NOT merged (${sameKey.length} records)`);
+ok(sameKey.length === 2, `exact name+town key with conflicting coordinates is NOT merged (${sameKey.length} records: the ridge002 listing + the far one)`);
+{ const g = await raw(RID); ok(/ridge hollow/i.test(g.name) && g.name !== "Ridge Hollow Country Club — Main", `a provider rename keeps the record's established name (${g.name})`); }
+{ const g = await raw(RID); ok((g.aliases || []).includes("Ridge Hollow Country Club — Main"), `the new spelling is kept as a historical alias (${g.aliases})`); }
 ok((await row(RID)).lat === before.lat, "the existing record's location is unchanged");
 
 // 4. exact key, no coordinates, client save -> same record; provider location kept (rank)
@@ -113,6 +115,65 @@ await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({
 ok((await row(RID)).lat === before.lat, "a verified course's location is not replaced by a non-admin source");
 await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: RID, lat: before.lat + 0.001, lng: before.lng, src: "admin" }) });
 ok(Math.abs((await row(RID)).lat - (before.lat + 0.001)) < 1e-9 && (await row(RID)).coordSrc === "admin", "an admin can re-place a verified location");
+
+// 7b. audited admin location correction (equal-rank admin over admin, relocation, conflict, idempotency, recovery)
+const ADM = { "x-admin-key": "K" };
+{ const cur = await row(RID); const L = (b) => api("/api/admin/courses/location", { id: RID, ...b }, ADM);
+  ok((await api("/api/admin/courses/location", { id: RID, lat: 1, lng: 1, reason: "x x", evidence: "y y y y y y", expect: null })).status === 401, "location correction is admin-only");
+  ok((await L({ lat: 44, lng: -89, reason: "moved", expect: { lat: cur.lat, lng: cur.lng } })).body.error === "evidence-required", "location correction needs evidence");
+  ok((await L({ lat: 44, lng: -89, reason: "moved", evidence: "clubhouse survey 2026" })).body.error === "expect-required", "location correction must state the location it replaces");
+  const st = await L({ lat: 44, lng: -89, reason: "moved", evidence: "clubhouse survey 2026", expect: { lat: 1, lng: 1 } });
+  ok(st.status === 409 && st.body.error === "location-conflict", "a stale expected location is refused (409)");
+  const pv = await L({ lat: 44.1, lng: -89.1, reason: "moved", evidence: "clubhouse survey 2026", expect: { lat: cur.lat, lng: cur.lng }, preview: true });
+  ok(pv.body.preview && (await row(RID)).lat === cur.lat, "preview writes nothing");
+  const done = await L({ lat: 44.1, lng: -89.1, reason: "course relocated its clubhouse", evidence: "clubhouse survey 2026", expect: { lat: cur.lat, lng: cur.lng }, opId: "loc-1" });
+  ok(done.body.ok && (await row(RID)).lat === 44.1 && (await row(RID)).coordSrc === "admin", "an admin replaces an admin-placed, verified location (equal rank) through the audited route");
+  const again = await L({ lat: 44.1, lng: -89.1, reason: "course relocated its clubhouse", evidence: "clubhouse survey 2026", expect: { lat: cur.lat, lng: cur.lng }, opId: "loc-1" });
+  ok(again.body.duplicate === true, "a retried location correction is answered from the log");
+  await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: RID, lat: 30, lng: -80, src: "admin" }) });
+  ok((await row(RID)).lat === 44.1, "the automated path still cannot replace an admin location");
+  const raw1 = await raw(RID); const le = (raw1.corrections || []).find((e) => e.mode === "location");
+  ok(le && le.previousLocation && le.previousLocation.lat === cur.lat && le.reason, "the previous location and its source are kept in the log");
+  const back = await L({ lat: le.previousLocation.lat, lng: le.previousLocation.lng, reason: "undo", evidence: "restored from the correction log", expect: { lat: 44.1, lng: -89.1 } });
+  ok(back.body.ok && (await row(RID)).lat === cur.lat, "the previous location can be restored from the log");
+  await cat.fetch("https://do/rename", { method: "POST", body: JSON.stringify({ id: RID, name: "Ridge Hollow Renamed" }) });
+  ok((await row(RID)).lat === cur.lat, "renaming a course keeps its admin location");
+  const gid = (await byName("Geo Only Links"))[0]?.id; // provider-ranked by step 6
+  await cat.fetch("https://do/rename", { method: "POST", body: JSON.stringify({ id: gid, name: "Geo Only Links Renamed", where: "Pinewood, WI" }) });
+  ok((await row(gid)).lat === 44.6, "renaming keeps a provider location");
+  await round("Name Pin Links", "Pinewood, WI", null, null); // no geocode stub -> no location; give it a geocode-ranked one
+  const np = (await byName("Name Pin Links"))[0].id;
+  await cat.fetch("https://do/setcoords", { method: "POST", body: JSON.stringify({ id: np, lat: 44.2, lng: -89.2 }) });
+  await cat.fetch("https://do/rename", { method: "POST", body: JSON.stringify({ id: np, name: "Name Pin Links GC", where: "Pinewood, WI" }) });
+  ok((await row(np)).lat == null && (await row(np)).coordSrc == null, "renaming wipes a location that was geocoded from the old name"); }
+
+// 7c. positive evidence for the name+town key; unique provider mappings
+{ const card = courseToHoles(GCA);
+  const up = (b) => cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", ...b }) }).then((r) => r.json());
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", lat: 43.2, lng: -88.2 });
+  const n0 = (await byName("Twin Elms")).length;
+  const alt = JSON.parse(JSON.stringify(card.holes)); alt[3].par = 5;
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt });
+  ok((await byName("Twin Elms")).length === n0 + 1, "same name+town, no location and a different card: NOT merged (absence of conflict is not identity)");
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round" });
+  ok((await byName("Twin Elms")).length === n0 + 1, "same name+town with the identical card is the same course");
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt, lat: 43.2005, lng: -88.2005 });
+  ok((await byName("Twin Elms")).length === n0 + 1, "same name+town with a location within 3 km is the same course");
+  const first = (await byName("Twin Elms"))[0].id;
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt, courseId: first });
+  ok((await byName("Twin Elms")).length === n0 + 1, "a round started from the picked catalog course resolves to that record");
+  // unique mappings: a provider id already mapped elsewhere is never remapped
+  const recs = await byName("Twin Elms");
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2, lng: -88.2, ext: { gca: "elms-1" } });
+  const mapped = (await rows()).filter((c) => /twin elms/i.test(c.name));
+  const withMap = []; for (const c of mapped) { const g = await row(c.id); if (g.ext?.gca === "elms-1") withMap.push(c.id); }
+  ok(withMap.length === 1, `a provider id maps to exactly one record (${withMap.length})`);
+  await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", name: "Twin Elms Renamed Upstream", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2, lng: -88.2, ext: { gca: "elms-1" } }) });
+  ok(!(await rows()).some((c) => c.name === "Twin Elms Renamed Upstream") || (await rows()).filter((c) => /twin elms/i.test(c.name)).length === mapped.length, "a renamed provider listing resolves through the mapping table, not a new record");
+  // concurrent imports of the same provider listing: one record
+  await Promise.all([1, 2, 3, 4].map(() => cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", name: "Concurrent Pines", where: "Pineville, WI", source: "provider", coordSrc: "provider", lat: 42.1, lng: -87.9, ext: { gca: "cp-1" } }) })));
+  ok((await byName("Concurrent Pines")).length === 1, "four concurrent imports of one provider listing make one record");
+  void recs; }
 
 // 8. GolfCore response validation (each slug distinct so nothing is served from cache)
 const gcCases = { badjson: "<html>nope</html>", nolayouts: JSON.stringify({ course: { name: "X" } }), emptylayouts: JSON.stringify({ course: { name: "X", layouts: [] } }),

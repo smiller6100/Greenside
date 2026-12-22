@@ -265,7 +265,7 @@ export class CupEvent implements DurableObject {
           ...(normOwner(cfg.owner).kind === "facility" ? { clubRun: true } : {}), // [COMMISH x COURSE-COMP] display only; authority reads the "owner" key
         };
         // Seed the course registry with the starting course as the Cup default.
-        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && snapshotInputProblems(cfg.course).length) state.course = null; // PAR9: same card gate as addCourse
+        if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length && (snapshotInputProblems(cfg.course).length || await this.courseFlagged(cfg.course))) state.course = null; // PAR9 + P11-4: same card gate as addCourse
         else if (cfg.course && Array.isArray(cfg.course.holes) && cfg.course.holes.length) {
           const snap = makeSnapshot(state.courses,cfg.course);
           state.courses![snap.id] = snap;
@@ -589,6 +589,17 @@ export class CupEvent implements DurableObject {
     return this.progChain(async () => { const wd = await this.ctx.storage.get<any>("paceWd"); if (wd && wd.pending) await this.pacePurge(wd); });
   }
 
+  // P11-4 — a course snapshot may not use a catalog card flagged for course-data review (resolved by catalog id, or by
+  // name + town so omitting the id is not a bypass). A Cup that brings its own complete card is judged on that card.
+  async courseFlagged(c: any): Promise<boolean> {
+    const cat = (this.env as any)?.COURSE_CATALOG; if (!cat || !c?.name) return false;
+    try {
+      const r: any = await (await cat.get(cat.idFromName("global")).fetch("https://do/flagcheck", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ courseId: c.catalogCourseId || null, name: c.name, where: c.where || "", holes: c.holes }) })).json();
+      return !!r?.flagged;
+    } catch { return false; }
+  }
+
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string") return;
     let data: any;
@@ -687,6 +698,7 @@ export class CupEvent implements DurableObject {
         if (!isAdmin) return;
         if (!data.course || !Array.isArray(data.course.holes) || !data.course.holes.length) return;
         if (snapshotInputProblems(data.course).length) return; // PAR9 — the legacy path had NO card gate
+        if (await this.courseFlagged(data.course)) return deny("course", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet.");
         const snap = makeSnapshot(state.courses,data.course);
         state.courses![snap.id] = snap;
         state.defaultCourseId = snap.id;
@@ -700,6 +712,7 @@ export class CupEvent implements DurableObject {
         const c = data.course;
         if (!c || !Array.isArray(c.holes) || !c.holes.length) return;
         if (snapshotInputProblems(c).length) return; // P3 — structural card QA gate (par / SI / hole identity)
+        if (await this.courseFlagged(c)) return deny("addCourse", "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet."); // P11-4
         const snap = makeSnapshot(state.courses,c);
         state.courses![snap.id] = snap;
         if (data.setDefault || !state.defaultCourseId) { state.defaultCourseId = snap.id; state.course = snapshotToLegacy(snap); }

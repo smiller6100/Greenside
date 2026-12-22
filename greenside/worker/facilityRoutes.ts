@@ -30,6 +30,7 @@ import { liveMember } from "./facsec8"; // FACSEC8
 type Deps = {
   accountAuth: (env: Env, request: Request) => Promise<{ id: string; secret: string; stub: DurableObjectStub } | null>;
   createRound: (env: Env, ctx: ExecutionContext, cfg: any) => Promise<{ code: string; adminToken: string }>;
+  courseGate?: (env: Env, cfg: any) => Promise<{ error: string; message: string; issues?: any[] } | null>; // P11-4
 };
 const J = (d: any, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 const ip = (r: Request) => r.headers.get("cf-connecting-ip") || "unknown";
@@ -163,8 +164,10 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     const cfg = b && typeof b.cfg === "object" ? b.cfg : {};
     const name = String(cfg.name || "Tournament").slice(0, 80);
     const c = cfg.course && Array.isArray(cfg.course.holeNums) ? cfg.course : null;
-    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 4, si: Number(c.si?.[i]) || 18, yards: Number(c.yards?.[i]) || 0 })) : undefined;
+    // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
+    const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
     // The course is only WHERE it is played: no orgId, no facility marker — the course's staff gain nothing.
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: null, env: "prod", owner: golferOwner(await organizerKey(a.id)),
       courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F

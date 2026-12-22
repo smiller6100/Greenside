@@ -147,7 +147,7 @@ ok(cr.body.ok === false && cr.body.error === "reason-required", "admin correctio
 ok((await api("/api/admin/courses/correct", { id: wid, reason: "x x x", holes: [] })).status === 401, "admin correction is admin-only");
 const fix = wan.tees.filter((t) => t.name !== "Red").map((t) => { const y = (n) => t.holes.find((h) => h.num === n).yards; return { tee: t.name, sw: [[2, y(3)], [3, y(2)], [5, y(6)], [6, y(5)]] }; });
 const holesFix = [2, 3, 5, 6].map((n) => ({ num: n, yards: fix.map((f) => ({ tee: f.tee, yards: f.sw.find((x) => x[0] === n)[1] })) }));
-cr = await api("/api/admin/courses/correct", { id: wid, holes: holesFix, reason: "Gold/White/Blue yardage columns 2/3 and 5/6 transposed; par row and OSM agree", evidence: "OSM par tags 2=4,3=3,5=4,6=3; Red row consistent", verify: true }, ADM);
+cr = await api("/api/admin/courses/correct", { id: wid, baseVersion: 1, holes: holesFix, reason: "Gold/White/Blue yardage columns 2/3 and 5/6 transposed; par row and OSM agree", evidence: "OSM par tags 2=4,3=3,5=4,6=3; Red row consistent", verify: true }, ADM);
 g = await api(`/api/courses/${wid}`);
 ok(cr.body.ok && cr.body.changes.length === 12 && cr.body.status === "verified" && g.body.verified && g.body.provenance === "admin" && g.body.version === 2, `admin correction applied, logged, verified (changes ${cr.body.changes?.length}, ${cr.body.status}, v${g.body.version})`);
 raw = await api(`/api/admin/courses/qa?id=${wid}`, null, ADM);

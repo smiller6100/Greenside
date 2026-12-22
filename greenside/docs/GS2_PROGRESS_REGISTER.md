@@ -396,6 +396,16 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Coordinate provenance persisted and ranked across all paths | automated ✓ | p11_identity |
 | GolfCore validation parity; printed totals reconciled | automated ✓ | p11_identity |
 | needsReview blocks competition use in the picker | implemented (UI) | server-side gating OUTSTANDING |
+| Review of `43c3761` accepted as incremental (CI 8254/0) | recorded | P11_NOTES.md |
+| Key match needs positive evidence; unique provider mapping table; historical aliases; names kept | automated ✓ | p11_identity 51/0 |
+| Reconciliation API: duplicates + evidence, preview, approved merge, undo, history (UI panel OUTSTANDING) | automated ✓ | p11_reconcile 25/0 |
+| Correction route: per-tee targeting, full validation, baseVersion/opId/preview/revert, verify gating | automated ✓ | p11_corpus 68/0, par9_routes 27/0 |
+| Audited admin location correction; rename keeps independent locations | automated ✓ | p11_identity |
+| Server-side competition course gate (outings, tournaments, leagues, Cups, direct API) | automated ✓ | p11_gate 21/0 |
+| Tournament routes no longer fabricate par 4 / SI 18 | fixed | p11_gate (shared gate), t-suites green |
+| Brandybrook production correction procedure prepared | ready (not applied) | PROD_CORRECTION_BRANDYBROOK.md |
+| Other Legend Clubs official cards | BLOCKED (network: thelegendclubs.com not allowed here) | |
+| Facility/layout/tee tables with revisions; Stats by canonical id | OUTSTANDING | |
 | Live provider smoke test | OUTSTANDING (release acceptance) | needs deployed build or provider access |
 | Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
 | Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |

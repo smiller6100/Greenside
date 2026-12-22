@@ -73,15 +73,35 @@ const id = ((await api("/api/courses/search?q=brandybrook")).body.courses || [])
 ok(!!id && !!code, "defective record and a round on it exist");
 const before = (await api(`/api/round/${code}`)).body.course?.map((h) => h.par);
 // Refusals.
-ok((await adm("/api/admin/courses/correct", { id, reason: "Official 2026 card", replace: OFFCARD })).body.error === "evidence-required", "replacement without evidence is refused");
-ok((await api("/api/admin/courses/correct", { id, reason: "x", evidence: "official card url", replace: OFFCARD })).status === 401, "replacement without the admin key is refused");
+ok((await adm("/api/admin/courses/correct", { id, baseVersion: 1, reason: "Official 2026 card", replace: OFFCARD })).body.error === "evidence-required", "replacement without evidence is refused");
+ok((await api("/api/admin/courses/correct", { id, baseVersion: 1, reason: "x", evidence: "official card url", replace: OFFCARD })).status === 401, "replacement without the admin key is refused");
 { const bad = JSON.parse(JSON.stringify(OFFCARD)); bad.tees.push({ name: "Par", holes: OFF.rows.parMen.holes.map((p, i) => ({ num: i + 1, yards: p })) });
-  const r = await adm("/api/admin/courses/correct", { id, reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: bad });
+  const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: bad });
   ok(r.body.error === "replacement-invalid", `a replacement containing a Par row as a tee is refused (${r.body.error})`); }
 { const bad = JSON.parse(JSON.stringify(OFFCARD)); bad.tees[4].holes[7].par = 0;
-  ok((await adm("/api/admin/courses/correct", { id, reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: bad })).body.error === "replacement-invalid", "a replacement with a missing par is refused"); }
+  ok((await adm("/api/admin/courses/correct", { id, baseVersion: 1, reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: bad })).body.error === "replacement-invalid", "a replacement with a missing par is refused"); }
+const EV = { reason: "Official 2026 card", evidence: "thelegendclubs.com Brandybrook_2026.pdf" };
+const badRepl = async (mut, code, msg) => { const bad = JSON.parse(JSON.stringify(OFFCARD)); mut(bad); const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, ...EV, replace: bad });
+  ok(r.body.error === "replacement-invalid" && (r.body.issues || []).some((i) => i.code === code), `${msg} (${JSON.stringify(r.body.issues || r.body.error).slice(0, 90)})`); };
+await badRepl((c) => { c.tees[4].holes[1].si = c.tees[4].holes[0].si; }, "si-duplicate", "a replacement whose Red SI row repeats a value is refused (per-tee permutation)");
+await badRepl((c) => { c.tees[0].total += 10; }, "total-mismatch", "a printed tee total that disagrees with its holes is refused");
+await badRepl((c) => { c.tees[2].holes[3].yards = 0; }, "yards-zero", "a zero yardage is refused (unknown must be null)");
+await badRepl((c) => { c.tees[1].holes.pop(); }, "tee-holes-mismatch", "a tee missing a physical hole is refused");
+await badRepl((c) => { c.tees[1].holes[17].num = 17; }, "tee-holes-mismatch", "a tee with a duplicated hole number is refused");
+await badRepl((c) => { c.tees[0].slope = null; }, "rating-slope-pair", "a rating without its slope is refused");
+await badRepl((c) => { c.tees[0].ratings = { M: { rating: 74.2, slope: 140 }, X: { rating: 80, slope: 145 } }; }, "ratings-category", "an unknown rating category is refused");
+await badRepl((c) => { c.holes[8].par = 3; }, "card-row-mismatch", "a card row that differs from the default tee is refused");
+// Verification is refused on the defective scan record (no changes, verify only).
+{ const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, ...EV, verify: true });
+  ok(r.body.error === "not-verifiable" && r.body.issues.length > 0, `the defective scan cannot simply be marked verified (${(r.body.issues || []).slice(0, 2).map((i) => i.code)})`); }
+// Revision protection + preview.
+ok((await adm("/api/admin/courses/correct", { id, ...EV, replace: OFFCARD })).body.error === "base-version-required", "a correction must name the card version it was prepared against");
+{ const r = await adm("/api/admin/courses/correct", { id, baseVersion: 7, ...EV, replace: OFFCARD }); ok(r.status === 409 && r.body.error === "version-conflict" && r.body.version === 1, "a stale version is refused (409) with the current version"); }
+{ const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, ...EV, replace: OFFCARD, verify: true, preview: true });
+  const g0 = (await api(`/api/courses/${id}`)).body;
+  ok(r.body.ok && r.body.preview && r.body.proposed.tees.length === 7 && g0.version === 1 && (g0.tees || []).some((t) => t.name === "Elders"), "preview shows the proposed card and writes nothing"); }
 // The real correction.
-const rr = await adm("/api/admin/courses/correct", { id, reason: "Replace misread scan with the official 2026 scorecard", evidence: "thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/Brandybrook_2026.pdf (owner photo of the same card)", replace: OFFCARD, verify: true });
+const rr = await adm("/api/admin/courses/correct", { id, baseVersion: 1, opId: "bb-2026-replace", reason: "Replace misread scan with the official 2026 scorecard", evidence: "thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/Brandybrook_2026.pdf (owner photo of the same card)", replace: OFFCARD, verify: true });
 ok(rr.body.ok === true && rr.body.replaced === true, `official card replaces the defective one (${JSON.stringify(rr.body).slice(0, 120)})`);
 const g = (await api(`/api/courses/${id}`)).body;
 ok(same((g.tees || []).map((t) => t.name), ["Black", "Blue", "White", "Gold", "Red", "Orange", "Teal"]), `all 7 official tees stored (${(g.tees || []).map((t) => t.name)})`);
@@ -92,9 +112,29 @@ ok(same(T("Blue").holes.map((h) => h.si), OFF.rows.hcpMen.holes), "Blue keeps th
 ok(T("Blue").rating === 72.6 && T("Blue").slope === 134 && T("Red").rating === 69.7 && T("Red").slope === 123 && T("Teal").rating === null, "printed rating/slope kept per tee; Teal's (ambiguous 'Junior' label) stays unknown");
 ok(g.verified === true && g.needsReview === false && same(g.holes.map((h) => h.par), OFF.rows.parMen.holes), "corrected card is verified, not flagged, default (Blue) holes = men's par row");
 ok(same((await api(`/api/round/${code}`)).body.course?.map((h) => h.par), before), "the round recorded before the correction keeps its own course snapshot (no silent rewrite)");
+// Idempotency: the same operation retried (e.g. after a dropped connection) is answered from the log, not re-applied.
+{ const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, opId: "bb-2026-replace", reason: "Replace misread scan with the official 2026 scorecard", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: OFFCARD, verify: true });
+  ok(r.body.ok && r.body.duplicate === true && (await api(`/api/courses/${id}`)).body.version === 2, "a retried correction (same opId) is not applied twice"); }
+// Partial correction without a tee: shared values change, tee-specific values are kept (hypothetical hole 8 par 3).
+const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
+{ const r = await C({ baseVersion: 2, reason: "test shared edit", holes: [{ num: 8, par: 3 }] }); const g2 = (await api(`/api/courses/${id}`)).body; const T2 = (n) => g2.tees.find((t) => t.name === n);
+  ok(r.body.ok && ["Black", "Blue", "White", "Gold"].every((n) => T2(n).holes[7].par === 3) && ["Red", "Orange", "Teal"].every((n) => T2(n).holes[7].par === 5), "a card-row par edit changes the tees that shared it and keeps the ladies' own par 5");
+  ok((r.body.kept || []).filter((k) => k.hole === 8 && k.value === 5).length === 3, "tee-specific values kept are reported");
+  ok(g2.verified === true, "a partial edit that leaves the card complete and valid keeps its verification"); }
+{ const r = await C({ baseVersion: 3, reason: "test tee edit", holes: [{ num: 8, tee: "Red", par: 4 }] }); const g3 = (await api(`/api/courses/${id}`)).body;
+  ok(r.body.ok && g3.tees.find((t) => t.name === "Red").holes[7].par === 4 && g3.tees.find((t) => t.name === "Orange").holes[7].par === 5 && g3.holes[7].par === 3, "a tee-targeted edit changes only that tee"); }
+{ const r = await C({ baseVersion: 4, reason: "test si", holes: [{ num: 1, tee: "Red", si: 2 }] });
+  ok(r.body.error === "si-not-permutation", "a single SI edit that duplicates another hole is refused"); }
+{ const r = await C({ baseVersion: 4, reason: "test si swap", holes: [{ num: 1, tee: "Red", si: 2 }, { num: 2, tee: "Red", si: 10 }] }); const g4 = (await api(`/api/courses/${id}`)).body;
+  ok(r.body.ok && g4.tees.find((t) => t.name === "Red").holes[0].si === 2 && g4.tees.find((t) => t.name === "Blue").holes[0].si === 8, "an SI swap sent together is accepted, on that tee only"); }
+// Recovery: revert to the card as it was before the version-3 edit.
+{ const r = await C({ baseVersion: 5, reason: "undo test edits", evidence: "revert to the official replacement", revertTo: 2 }); const g5 = (await api(`/api/courses/${id}`)).body;
+  ok(r.body.ok && r.body.mode === "revert" && g5.tees.find((t) => t.name === "Blue").holes[7].par === 4 && g5.tees.find((t) => t.name === "Red").holes[0].si === 10 && g5.version === 6, "revert restores the card from before a correction (as a new version)");
+  ok(g5.verified === false, "a reverted card is not verified automatically");
+  ok((await C({ baseVersion: 6, reason: "x x", evidence: "nothing there", revertTo: 99 })).body.error === "no-such-revision", "revert to an unknown revision is refused"); }
 const ns = mf.getDurableObjectNamespace ? await mf.getDurableObjectNamespace("COURSE_CATALOG") : null;
 const raw = ns ? await (await ns.get(ns.idFromName("global")).fetch(`https://do/getraw?id=${id}`)).json() : {};
-const last = (raw.corrections || []).slice(-1)[0] || {};
+const last = (raw.corrections || []).find((e) => e.mode === "replace") || {};
 ok(last.replaced === true && Array.isArray(last.previous?.tees) && last.previous.tees.some((t) => t.name === "Elders"), `correction log keeps the complete previous card (${Object.keys(last)})`);
 await mf.dispose();
 console.log(`\nP11 corpus: ${PASS} passed, ${FAIL} failed`);
