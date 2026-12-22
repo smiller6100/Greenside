@@ -25,10 +25,12 @@ async function connect(code) {
   ws.accept(); ws.addEventListener("message", (e) => { try { inbox.push(JSON.parse(e.data)); } catch { /* */ } });
   await sleep(20);
   const send = (o) => ws.send(JSON.stringify(o));
-  const waitFor = async (pred, ms = 400) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const hit = inbox.find(pred); if (hit) return hit; await sleep(10); } return null; };
+  const waitFor = async (pred, ms = 5000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const hit = inbox.find(pred); if (hit) return hit; await sleep(10); } return null; };
   return { ws, inbox, send, waitFor, close: () => { try { ws.close(); } catch { /* */ } } };
 }
 const lastState = (inbox) => { for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].type === "state") return inbox[i].state; return null; };
+// The state broadcast can follow its ack under load: wait (until-style) for the state to match.
+const settled = async (c, f, ms = 5000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (f(lastState(c.inbox))) return true; } catch { /* */ } await sleep(10); } return false; };
 const op = (o) => ({ opId: rnd(8), scorer: "s1", seq: 1, basis: 0, ...o });
 
 async function run() {
@@ -42,7 +44,7 @@ async function run() {
   c.send({ type: "op", op: o1 });
   const a1 = await c.waitFor((m) => m.type === "opAck" && m.opId === o1.opId);
   ok(a1 && a1.applied === true && a1.rev === 1, "1: a score op is applied with a durable ack at rev 1");
-  ok(lastState(c.inbox)?.scores?.p1?.[1] === 4, "1: the score is in broadcast state");
+  ok((await settled(c, (s) => s?.scores?.p1?.[1] === 4)), "1: the score is in broadcast state");
 
   // 2. Idempotent replay of the SAME opId -> dup ack, no double apply.
   c.send({ type: "op", op: o1 });
@@ -54,14 +56,14 @@ async function run() {
   c.send({ type: "op", op: o2 });
   const a2 = await c.waitFor((m) => m.type === "opAck" && m.opId === o2.opId);
   ok(a2 && a2.applied === true && a2.rev === 2, "3: the same author's newer-seq correction supersedes (rev 2)");
-  ok(lastState(c.inbox)?.scores?.p1?.[1] === 5, "3: the correction is reflected");
+  ok(!!(await c.waitFor((m) => m.type === "state" && m.state?.scores?.p1?.[1] === 5)), "3: the correction is reflected");
 
   // 4. A STALE edit from a DIFFERENT author (old basis) does NOT overwrite the newer value -> conflict.
   const o3 = op({ kind: "score", player: "p1", hole: 1, value: 9, scorer: "s2", seq: 1, basis: 0 });
   c.send({ type: "op", op: o3 });
   const cf = await c.waitFor((m) => m.type === "opConflict" && m.opId === o3.opId);
   ok(cf && cf.server && cf.server.value === 5 && cf.server.rev === 2, "4: a stale cross-author edit conflicts and returns the authoritative value (not clobbered)");
-  ok(lastState(c.inbox)?.scores?.p1?.[1] === 5, "4: the newer value is preserved");
+  ok((await settled(c, (s) => s?.scores?.p1?.[1] === 5)), "4: the newer value is preserved");
 
   // 5. A fresh edit from a different author (basis at current rev) wins.
   const o4 = op({ kind: "score", player: "p1", hole: 1, value: 6, scorer: "s2", seq: 1, basis: 2 });
@@ -75,13 +77,13 @@ async function run() {
   const o5 = op({ kind: "clear", player: "p1", hole: 1, scorer: "s2", seq: 2, basis: 3 });
   c.send({ type: "op", op: o5 });
   await c.waitFor((m) => m.type === "opAck" && m.opId === o5.opId && m.applied === true);
-  ok(lastState(c.inbox)?.scores?.p1?.[1] == null, "6: a clear op removes the score");
+  ok((await settled(c, (s) => s?.scores?.p1?.[1] == null)), "6: a clear op removes the score");
 
   // 7. Stat op (putts) applies on its own cell.
   const o6 = op({ kind: "stat", key: "putts", player: "p1", hole: 1, value: 2, scorer: "s1", seq: 1, basis: 0 });
   c.send({ type: "op", op: o6 });
   await c.waitFor((m) => m.type === "opAck" && m.opId === o6.opId && m.applied === true);
-  ok(lastState(c.inbox)?.stats?.p1?.[1]?.putts === 2, "7: a stat op applies on its own cell");
+  ok((await settled(c, (s) => s?.stats?.p1?.[1]?.putts === 2)), "7: a stat op applies on its own cell");
 
   // 8. Two devices on the same hole converge deterministically by revision.
   const h2a = op({ kind: "score", player: "p1", hole: 2, value: 3, scorer: "devA", seq: 1, basis: 0 });
@@ -90,7 +92,7 @@ async function run() {
   const h2b = op({ kind: "score", player: "p1", hole: 2, value: 7, scorer: "devB", seq: 1, basis: ack2a.rev }); // sees the latest
   c.send({ type: "op", op: h2b });
   const ack2b = await c.waitFor((m) => m.type === "opAck" && m.opId === h2b.opId && m.applied === true);
-  ok(ack2b.rev === ack2a.rev + 1 && lastState(c.inbox)?.scores?.p1?.[2] === 7, "8: two devices on one hole converge; the fresh-basis edit wins by revision");
+  ok(ack2b.rev === ack2a.rev + 1 && (await settled(c, (s) => s?.scores?.p1?.[2] === 7)), "8: two devices on one hole converge; the fresh-basis edit wins by revision");
 
   // 10. Same-author correction AFTER an intervening edit from ANOTHER device.
   //  devA sets hole 5 (rev r1). devB (saw r1) sets hole 5 (rev r2). Now devA corrects hole 5:
@@ -107,7 +109,7 @@ async function run() {
   const a5fresh = op({ kind: "score", player: "p1", hole: 5, value: 7, scorer: "devA", seq: 3, basis: r2 }); // fresh: saw devB
   c.send({ type: "op", op: a5fresh });
   const aFresh = await c.waitFor((m) => m.type === "opAck" && m.opId === a5fresh.opId && m.applied === true);
-  ok(aFresh && lastState(c.inbox)?.scores?.p1?.[5] === 7, "10b: a same-author correction built on the CURRENT view supersedes the other device's edit");
+  ok(aFresh && (await settled(c, (s) => s?.scores?.p1?.[5] === 7)), "10b: a same-author correction built on the CURRENT view supersedes the other device's edit");
 
   // 11. Validation/authorization rejection: an op for a non-existent player is rejected (not applied).
   const bad = op({ kind: "score", player: "ghost", hole: 6, value: 4, scorer: "devA", seq: 1, basis: 0 });
@@ -120,7 +122,7 @@ async function run() {
   const reapply = op({ kind: "score", player: "p1", hole: 5, value: 7, scorer: "devA", seq: 4, basis: aFresh.rev });
   c.send({ type: "op", op: reapply });
   await c.waitFor((m) => m.type === "opAck" && m.opId === reapply.opId && m.applied === true);
-  ok(lastState(c.inbox)?.scores?.p1?.[5] === 7, "12: re-applying the same value under a new opId (post-expiry replay) is value-safe (no corruption)");
+  ok((await settled(c, (s) => s?.scores?.p1?.[5] === 7)), "12: re-applying the same value under a new opId (post-expiry replay) is value-safe (no corruption)");
 
   // 13. TERMINAL conflict dedup: replaying a CONFLICTED opId re-emits a CONFLICT (not a dup ack), so the
   //  client never mistakes a repeated conflict for a successful apply and drops the golfer's value.
@@ -137,7 +139,7 @@ async function run() {
   const futureBad = op({ kind: "score", player: "p1", hole: 8, value: 9, scorer: "devY", seq: 1, basis: 999 }); // claims a future rev
   c.send({ type: "op", op: futureBad });
   const fc = await c.waitFor((m) => m.type === "opConflict" && m.opId === futureBad.opId);
-  ok(fc && lastState(c.inbox)?.scores?.p1?.[8] === 4, "14: an op claiming a FUTURE basis is rejected as a conflict (no future-revision trust)");
+  ok(fc && (await settled(c, (s) => s?.scores?.p1?.[8] === 4)), "14: an op claiming a FUTURE basis is rejected as a conflict (no future-revision trust)");
 
   // 15. Malformed inputs are rejected (never applied).
   const badSeq = op({ kind: "score", player: "p1", hole: 9, value: 4, scorer: "devA", seq: -1, basis: 0 });
@@ -154,7 +156,7 @@ async function run() {
   const staleAfterLegacy = op({ kind: "score", player: "p1", hole: 10, value: 8, scorer: "devB", seq: 1, basis: h10rev }); // stale: pre-legacy
   c.send({ type: "op", op: staleAfterLegacy });
   const cl = await c.waitFor((m) => m.type === "opConflict" && m.opId === staleAfterLegacy.opId);
-  ok(cl && lastState(c.inbox)?.scores?.p1?.[10] === 5, "16: a legacy write participates in the revision contract — a stale op conflicts, preserving the legacy correction");
+  ok(cl && (await settled(c, (s) => s?.scores?.p1?.[10] === 5)), "16: a legacy write participates in the revision contract — a stale op conflicts, preserving the legacy correction");
 
   c.close();
 
