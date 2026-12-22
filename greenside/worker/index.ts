@@ -1653,6 +1653,31 @@ export default {
         const r: any = await (await catalog(env).fetch("https://do/mapcandidates", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, lat: Number(rec.lat), lng: Number(rec.lng), wantHoles: layout ? 18 : (rec.holes || []).length }) })).json();
         return Response.json({ ...r, course: { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat, lng: rec.lng, holes: (rec.holes || []).length }, layouts, layout, layoutLabel: lay.label, confirmText: claimConfirmText(String(rec.name || ""), lay.label) });
       }
+      // P11 §4 — universal course mapper (admin): any catalog course, any physical layout. mapview reads the course, its
+      // layouts and the saved map for the chosen layout (never generates; the mapper calls POST /api/holemap, the same
+      // path rounds use, to discover OSM geometry and save it). mapedit applies audited tee / green placements and
+      // verification to the SAVED map of that course + layout.
+      if ((path === "/api/admin/courses/mapview" && request.method === "GET") || (path === "/api/admin/courses/mapedit" && request.method === "POST")) {
+        const b: any = request.method === "POST" ? await request.json<any>().catch(() => ({})) : {};
+        const id = String(request.method === "POST" ? b.id || "" : url.searchParams.get("id") || "");
+        const rec: any = await (await catalog(env).fetch(`https://do/getraw?id=${encodeURIComponent(id)}`)).json().catch(() => ({ found: false }));
+        if (!rec || !rec.found || !validCourseId(rec.id)) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
+        const layouts = courseLayouts(rec.holes);
+        const layoutIn = (request.method === "POST" ? b.layout : url.searchParams.get("layout")) || null;
+        const lay = layouts.find((x) => x.layout === layoutIn); if (!lay) return Response.json({ ok: false, error: "bad-layout" }, { status: 400 });
+        const course = { id: rec.id, name: rec.name, where: rec.where, lat: rec.lat ?? null, lng: rec.lng ?? null, holes: rec.holes || [], tees: rec.tees || null, defaultTee: rec.defaultTee || null, verified: !!rec.verified, version: rec.version || 1 };
+        if (rec.lat == null || rec.lng == null) return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: false, map: null });
+        const ident: MapIdent = { cid: rec.id, layout: lay.layout };
+        const mk = mapKeysFor(Number(rec.lat), Number(rec.lng), rec.name, (rec.holes || []).length, true, ident);
+        const sm: any = await (await catalog(env).fetch(`https://do/getmap?${mk.q}`)).json().catch(() => null);
+        const saved = sm && sm.found ? { key: sm.key, version: sm.version, verified: sm.verified, provenance: sm.provenance, confidence: sm.confidence, map: sm.map } : null;
+        if (request.method === "GET") return Response.json({ ok: true, course, layouts, layout: lay.layout, layoutLabel: lay.label, location: true, saved });
+        if (!saved) return Response.json({ ok: false, error: "no-map", message: "Find this course's map first (Discover from OpenStreetMap), then edit it." }, { status: 404 });
+        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
+        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const r = await catalog(env).fetch("https://do/mapedit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ coordkey: saved.key, baseVersion: b.baseVersion, edits: b.edits, verify: !!b.verify, reason: b.reason, evidence: b.evidence, preview: !!b.preview, by }) });
+        return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
+      }
       // PAR9 — whole-catalog scorecard audit (the admin review queue): every stored card through the trust validator.
       if (path === "/api/admin/courses/audit" && request.method === "GET") {
         const r = await catalog(env).fetch("https://do/auditall");

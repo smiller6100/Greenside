@@ -547,6 +547,46 @@ export class CourseCatalog implements DurableObject {
       return Response.json({ ok: true, key, existing, candidates: out, siblings: sibRows.map((r) => ({ id: r.id, name: r.name })), audit });
     }
 
+    // P11 §4 — universal mapper: an ADMIN edit of a saved hole map (tee / green-centre placement per physical hole,
+    // and verification). Read-check-write in one DO turn: the version the admin saw must still be current (stale
+    // edits refused), changing or verifying a VERIFIED map needs evidence, and every edit is audited (mapaudit) with
+    // the previous placements so it can be put back. Par is never written here: the scorecard is the par authority.
+    if (url.pathname.endsWith("/mapedit") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => null);
+      const key = String(b?.coordkey || ""), reason = String(b?.reason || "").trim().slice(0, 200), evidence = String(b?.evidence || "").trim().slice(0, 300);
+      if (!key || reason.length < 3) return Response.json({ ok: false, error: "reason-required" }, { status: 400 });
+      const row: any = sql.exec("SELECT map, version, verified, name FROM holemaps WHERE coordkey = ?", key).toArray()[0];
+      if (!row) return Response.json({ ok: false, error: "no-map" }, { status: 404 });
+      if (Number(b.baseVersion) !== (Number(row.version) || 1)) return Response.json({ ok: false, error: "stale-map", version: Number(row.version) || 1 }, { status: 409 });
+      const wasVerified = !!Number(row.verified);
+      if ((wasVerified || b.verify) && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" }, { status: 400 });
+      let map: any; try { map = JSON.parse(row.map); } catch { return Response.json({ ok: false, error: "map-unreadable" }, { status: 500 }); }
+      const holes: any[] = Array.isArray(map?.holes) ? map.holes : [];
+      const pt = (v: any) => Array.isArray(v) && v.length === 2 && v.every((x: any) => Number.isFinite(Number(x))) && Math.abs(Number(v[0])) <= 90 && Math.abs(Number(v[1])) <= 180 ? [Number(v[0]), Number(v[1])] : null;
+      const changes: any[] = [];
+      for (const e of (Array.isArray(b.edits) ? b.edits.slice(0, 54) : [])) {
+        const ref = Number(e?.ref); if (!Number.isInteger(ref) || ref < 1 || ref > 36) return Response.json({ ok: false, error: "bad-hole", ref: e?.ref }, { status: 400 });
+        let h = holes.find((x: any) => Number(x?.ref) === ref);
+        if (!h) { h = { ref, par: null, line: [], fairways: [], tees: [], hazards: [] }; holes.push(h); }
+        const g = e.greenC !== undefined ? pt(e.greenC) : undefined, t = e.tee !== undefined ? pt(e.tee) : undefined;
+        if ((e.greenC !== undefined && !g) || (e.tee !== undefined && !t)) return Response.json({ ok: false, error: "bad-point", ref }, { status: 400 });
+        if (g) {
+          const prev = Array.isArray(h.greenC) ? h.greenC : null;
+          if (prev && Array.isArray(h.green)) { const dLa = g[0] - prev[0], dLn = g[1] - prev[1]; h.green = h.green.map((p: any) => [Number(p[0]) + dLa, Number(p[1]) + dLn]); }
+          changes.push({ ref, field: "green", from: prev, to: g }); h.greenC = g;
+        }
+        if (t) { changes.push({ ref, field: "tee", from: Array.isArray(h.tee) ? h.tee : null, to: t }); h.tee = t; }
+        if (Array.isArray(h.tee) && Array.isArray(h.greenC)) h.teeToGreenYds = Math.round(haversineM(h.tee[0], h.tee[1], h.greenC[0], h.greenC[1]) * 1.09361);
+        if (g || t) h.adminEdited = true;
+      }
+      if (!changes.length && !b.verify) return Response.json({ ok: false, error: "no-changes" }, { status: 400 });
+      holes.sort((a: any, c: any) => Number(a.ref) - Number(c.ref)); map.holes = holes; map.available = holes.some((h: any) => Array.isArray(h.greenC));
+      const verified = b.verify ? 1 : wasVerified && evidence.length >= 8 ? 1 : 0;
+      if (b.preview) return Response.json({ ok: true, preview: true, changes, verified: !!verified });
+      sql.exec("UPDATE holemaps SET map = ?, updated = ?, provenance = 'admin', confidence = ?, verified = ?, version = version + 1 WHERE coordkey = ?", JSON.stringify(map), Date.now(), verified ? 0.99 : 0.97, verified, key);
+      try { sql.exec("INSERT INTO mapaudit (at,op,key,source,by_txt,detail) VALUES (?,?,?,?,?,?)", Date.now(), b.verify ? "admin-verify" : "admin-edit", key, "admin", String(b.by || "admin").slice(0, 60), JSON.stringify({ reason, evidence, changes }).slice(0, 4000)); } catch { /* audit table predates */ }
+      return Response.json({ ok: true, version: (Number(row.version) || 1) + 1, verified: !!verified, changes });
+    }
     if (url.pathname.endsWith("/getmap")) {
       const key = url.searchParams.get("key") || "";
       // WS-G — optional legacy fallback (?legacy=&scope=&holes=&adopt=0). Without them: the old exact-key read.

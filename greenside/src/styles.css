@@ -6165,3 +6165,36 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .crc-plan { display: grid; gap: 6px; }
 .crc-plan input { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 10px; }
 .crc-plan .cqa-row { font-size: 13px; line-height: 1.4; }
+
+/* P11 §4 — universal course mapper (admin) */
+.cmp { display: grid; gap: 8px; margin: 14px 0; }
+.cmp-search { display: flex; gap: 6px; }
+.cmp-search input, .cmp-head select { flex: 1; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 10px; }
+.cmp-hits { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmp-body { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
+.cmp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.cmp-head span { color: var(--muted); }
+.cmp-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.cmp-svg { width: 100%; max-width: 560px; aspect-ratio: 340 / 300; border-radius: 10px; background: color-mix(in srgb, var(--green, #2a7) 8%, transparent); touch-action: manipulation; }
+.cmp-svg.placing { cursor: crosshair; outline: 2px solid var(--accent, var(--green)); }
+.cmp-svg g { cursor: pointer; }
+.cmp-fw { fill: color-mix(in srgb, #5fae5a 45%, transparent); stroke: none; }
+.cmp-green { fill: #47b36b; stroke: #2d7a47; stroke-width: 0.6; }
+.cmp-teebox { fill: color-mix(in srgb, #9fd69a 70%, transparent); }
+.cmp-bunker { fill: #e6d4a3; }
+.cmp-water { fill: #6fa8dc; }
+.cmp-line { fill: none; stroke: var(--muted); stroke-width: 0.8; stroke-dasharray: 3 3; }
+.cmp-tee { fill: #fff; stroke: #333; stroke-width: 0.8; }
+.cmp-pin { fill: #d9443c; stroke: #fff; stroke-width: 0.8; }
+.cmp-tee.edit, .cmp-pin.edit { stroke: var(--accent, #f5b800); stroke-width: 2; }
+.cmp-lab { font-size: 9px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 2.5px; }
+.cmp-tools, .cmp-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.cmp-tools .on { background: var(--accent, var(--green)); color: var(--on-accent, #fff); border-color: transparent; }
+.cmp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cmp-table th, .cmp-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.cmp-table tr.on td { background: color-mix(in srgb, var(--accent, var(--green)) 12%, transparent); }
+.cmp-table tbody tr { cursor: pointer; }
+.cmp-warn { font-style: normal; color: var(--warn, #b26b00); }
+.cmp-msg { font-weight: 600; }
+.cmp-tools button, .cmp-act button, .cmp-status button, .cmp-search button { width: auto; flex: 0 0 auto; margin: 0; }
+.cmp-search button { min-width: 44px; min-height: 38px; }

@@ -33,6 +33,7 @@ import RoundSnapshot from "../components/RoundSnapshot";
 import CourseQAPanel from "../components/CourseQAPanel";
 import CourseReviewQueue from "../components/CourseReviewQueue"; // PAR9
 import CourseReconcilePanel from "../components/CourseReconcilePanel";
+import CourseMapperPanel from "../components/CourseMapperPanel"; // P11 §4 universal mapper
 import { DEFAULT_COURSE, type Hole, HCP_DEFS, } from "../lib/golf";
 import GamesField from "../components/games/GamesField"; // GAMES9 — format picker
 import { payloadFromGames, gamesFromRound, type RoundGames } from "../lib/games/round"; // GAMES9
@@ -200,6 +201,8 @@ export default function Home() {
   const [adminCourses, setAdminCourses] = useState<{ id: string; name: string; where: string; plays: number }[]>([]);
   const [adminMsg, setAdminMsg] = useState("");
   const [qaId, setQaId] = useState("");           // P3 — course QA panel open for this catalog course
+  const [mapId, setMapId] = useState("");         // P11 §4 — course open in the universal mapper
+  const mapperRef = useRef<HTMLDivElement | null>(null);
   const [osmJob, setOsmJob] = useState<any>(null);
   const [osmDry, setOsmDry] = useState(true);
   const [engineBuild, setEngineBuild] = useState("");
@@ -1143,6 +1146,7 @@ export default function Home() {
                 </div>
                 <CourseReviewQueue adminKey={adminKey} onReview={(id) => setQaId(id)} /> {/* PAR9 */}
                 <CourseReconcilePanel adminKey={adminKey} onOpen={(id) => setQaId(id)} /> {/* P11 */}
+                <div ref={mapperRef}><CourseMapperPanel adminKey={adminKey} openId={mapId} /></div>
                 <h3>Manage courses</h3>
                 <p className="hint left">Tap Delete to remove a bad saved card. This can't be undone.</p>
                 {adminMsg && <p className="err">{adminMsg}</p>}
@@ -1164,6 +1168,7 @@ export default function Home() {
                           <input type="checkbox" className="covpick" checked={covSel.includes(c.id)} onChange={() => toggleCovSel(c.id)} aria-label="select for coverage" />
                           <div className="adminrow-info"><b>{c.name}</b>{c.where ? <span> · {c.where}</span> : null}<span className="dim"> · {c.plays}×</span></div>
                           <button className="editbtn" onClick={() => setQaId(qaId === c.id ? "" : c.id)} aria-expanded={qaId === c.id}>QA</button>
+                          <button className="editbtn" onClick={() => { setMapId(c.id); setTimeout(() => mapperRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }}>Map</button>
                           <button className="editbtn" onClick={() => startEdit(c)}>Edit</button>
                           <button className="delbtn" onClick={() => deleteAdminCourse(c.id)}>Delete</button>
                         </>
