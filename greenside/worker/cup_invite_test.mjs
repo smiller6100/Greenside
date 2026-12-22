@@ -1,6 +1,7 @@
 // R-SHARED-2 — Ryder Cup roster entry is commissioner-only, by invite (owner decision). Drives the REAL
 // worker bundle (miniflare) over HTTP + WebSocket:
 //   * the commissioner gets/mints the Cup's reusable invite; only the commissioner's socket receives it
+//   * P10-A2: a guest (non-account) self-join is refused 401 account-required; golfers self-join with a GS2 account
 //   * a join with the valid invite adds the golfer (team unassigned) and binds their private token
 //   * a join with no invite, a wrong invite, or a reset (revoked) invite is refused 403 with a clear message
 //   * a non-commissioner cannot get/reset the invite or rosterAdd (403 "denied")
@@ -21,6 +22,7 @@ const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers
 // P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
 const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -51,27 +53,36 @@ ok(r.status === 403 && /invitation only/i.test((await r.json()).error), "GET inv
 r = await get(`/api/cup/${C}/invite?i=deadbeefdeadbeefdeadbeefdeadbeef`);
 ok(r.status === 403 && /no longer valid/i.test((await r.json()).error), "GET invite check: wrong invite -> 403 'no longer valid'");
 
-// ---- join without / with a bad invite -> 403 ----
+// ---- P10-A2: a guest can no longer add themselves; golfers self-join with a GS2 account ----
 const g = await sock(C);
-g.send({ type: "join", id: "guest01", name: "Walk Up", hcp: 12 }); await sleep(150);
+g.send({ type: "join", id: "guest01", name: "Walk Up", hcp: 12, invite: inv1 });
+await until(() => g.last("joindenied"));
 let d = g.last("joindenied");
-ok(d && d.status === 403 && /invitation only/i.test(d.error), "join with NO invite -> 403 'by invitation only'");
-g.send({ type: "join", id: "guest01", name: "Walk Up", hcp: 12, invite: "notthetoken123456" }); await sleep(150);
-d = g.last("joindenied");
-ok(d && d.status === 403 && /no longer valid/i.test(d.error), "join with a WRONG invite -> 403 'no longer valid'");
-ok(!(await state(C)).roster.some((p) => p.id === "guest01"), "refused golfer is not on the roster");
-ok(!g.last("youare"), "refused golfer is never issued a scoring token");
+ok(d && d.status === 401 && d.reason === "account-required", "P10-A2: a guest self-join (even with the valid invite) -> 401 account-required");
+ok(!(await state(C)).roster.some((p) => p.id === "guest01") && !g.last("youare"), "the refused guest is not seated and gets no token");
+const signup = async (u, n) => (await post("/api/account/signup", { username: u, password: "secret123", name: n })).json();
+// Authenticated account join (POST /api/cup/<code>/account) — the self-join path.
+const acctJoin = async (code, acct, body) => { const rr = await mf.dispatchFetch(`${B}/api/cup/${code}/account`, { method: "POST", headers: { ...H, "x-account-id": acct.accountId, "x-account-secret": acct.secret }, body: JSON.stringify({ action: "join", ...body }) }); return { status: rr.status, j: await rr.json().catch(() => ({})) }; };
+
+// ---- join without / with a bad invite -> 403 (now with an account) ----
+const walk = await signup("walkup", "Walk Up");
+const WID = "acct_" + walk.accountId;
+let aj = await acctJoin(C, walk, { name: "Walk Up", hcp: 12 });
+ok(aj.status === 403 && /invitation only/i.test(aj.j.error), "join with NO invite -> 403 'by invitation only'");
+aj = await acctJoin(C, walk, { name: "Walk Up", hcp: 12, invite: "notthetoken123456" });
+ok(aj.status === 403 && /no longer valid/i.test(aj.j.error), "join with a WRONG invite -> 403 'no longer valid'");
+ok(!(await state(C)).roster.some((p) => p.id === WID), "refused golfer is not on the roster");
+ok(!aj.j.token, "refused golfer is never issued a scoring token");
 
 // ---- join with the valid invite succeeds ----
-g.send({ type: "join", id: "guest01", name: "Walk Up", hcp: 12, invite: inv1 }); await sleep(180);
+aj = await acctJoin(C, walk, { name: "Walk Up", hcp: 12, invite: inv1 });
 let st = await state(C);
-const wu = st.roster.find((p) => p.id === "guest01");
-ok(wu && wu.name === "Walk Up" && wu.hcp === 12 && wu.team === null, "join with the valid invite adds the golfer (unassigned team, own handicap)");
-const tokG = g.last("youare")?.token;
-ok(!!tokG && g.last("youare").id === "guest01", "the invited golfer is bound their private token");
+const wu = st.roster.find((p) => p.id === WID);
+ok(aj.status === 200 && wu && wu.name === "Walk Up" && wu.hcp === 12 && wu.team === null, "join with the valid invite adds the golfer (unassigned team, own handicap)");
+const tokG = aj.j.token;
+ok(!!tokG && aj.j.id === WID, "the invited golfer is bound their private token");
 // Workstream B roster security: an account seat joins through the AUTHENTICATED route (the socket path
 // refuses "acct_…" ids — a public/predictable id is not proof of the account).
-const signup = async (u, n) => (await post("/api/account/signup", { username: u, password: "secret123", name: n })).json();
 const acctA = await signup("acctgolfer", "Account Golfer");
 const acctJ = await sock(C);
 acctJ.send({ type: "join", id: "acct_" + acctA.accountId, name: "Account Golfer", hcp: 5, invite: inv1 }); await sleep(150);
@@ -107,17 +118,21 @@ ok(inv2 && inv2 !== inv1, "inviteReset issues a new invite token");
 r = await get(`/api/cup/${C}/invite?i=${inv1}`);
 ok(r.status === 403, "GET invite check: revoked invite -> 403");
 const late = await sock(C);
-late.send({ type: "join", id: "late01", name: "Late Comer", invite: inv1 }); await sleep(150);
-d = late.last("joindenied");
-ok(d && d.status === 403 && /no longer valid/i.test(d.error), "join with a REVOKED invite -> 403");
-ok(!(await state(C)).roster.some((p) => p.id === "late01"), "revoked-invite golfer not added");
-late.send({ type: "join", id: "late01", name: "Late Comer", invite: inv2 }); await sleep(150);
-ok((await state(C)).roster.some((p) => p.id === "late01"), "the new invite works");
+late.send({ type: "join", id: "late01", name: "Late Comer", invite: inv2 });
+await until(() => late.last("joindenied"));
+ok(late.last("joindenied")?.reason === "account-required" && !(await state(C)).roster.some((p) => p.id === "late01"), "P10-A2: a guest still cannot self-join with the new invite (account required)");
+const lateA = await signup("latecomer", "Late Comer");
+aj = await acctJoin(C, lateA, { name: "Late Comer", invite: inv1 });
+ok(aj.status === 403 && /no longer valid/i.test(aj.j.error), "join with a REVOKED invite -> 403");
+ok(!(await state(C)).roster.some((p) => p.id === "acct_" + lateA.accountId), "revoked-invite golfer not added");
+aj = await acctJoin(C, lateA, { name: "Late Comer", invite: inv2 });
+ok(aj.status === 200 && (await state(C)).roster.some((p) => p.id === "acct_" + lateA.accountId), "the new invite works");
 
 // ---- existing members keep working ----
 const back = await sock(C);
-back.send({ type: "join", id: "guest01", name: "Walk Up Jr", hcp: 10, ptoken: tokG }); await sleep(150);
-const wu2 = (await state(C)).roster.find((p) => p.id === "guest01");
+back.send({ type: "join", id: WID, name: "Walk Up Jr", hcp: 10, ptoken: tokG });
+await until(async () => (await state(C)).roster.find((p) => p.id === WID)?.name === "Walk Up Jr");
+const wu2 = (await state(C)).roster.find((p) => p.id === WID);
 ok(wu2 && wu2.name === "Walk Up Jr" && wu2.hcp === 10, "an existing member edits their own name/hcp without an invite");
 const fresh = await sock(C);
 fresh.send({ type: "claim", id: "acct_" + pal.accountId }); await sleep(150);

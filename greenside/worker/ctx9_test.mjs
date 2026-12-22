@@ -169,11 +169,15 @@ x = await rename(tB, CP.code, T, "Tab B");
 ok(!x.ok && !!x.denied, "F: two tabs: the tab signed in as another account cannot use the grant");
 x = await rename(tA, CP.code, T, "Tab A");
 ok(x.ok, "F: two tabs: the manager's own tab keeps working");
-// legacy (pre-CTX9 SPA) grant: no bind flag
+// P10-G: a grant issued WITHOUT the CTX9 context header (an older SPA) is bound to its account all the same —
+// the previous "legacy unproven" compatibility lane is closed.
 const TL = (await post(`/api/org/${LAKE}/cup/${CP.code}/console`, MGR, {})).adminToken;
 const s2 = await sock(CP.code);
 x = await rename(s2, CP.code, TL, "Legacy unproven");
-ok(x.ok, "F: compatibility: an older SPA's grant (no account proof; expires within 24 h) still works on its unproven socket");
+ok(!x.ok && !!x.denied, "F (P10-G): a grant presented by an unproven socket is refused");
+await hello(s2, TL, MGR);
+x = await rename(s2, CP.code, TL, "Legacy proven");
+ok(x.ok, "F (P10-G): ...and the same grant works once its own account proves itself on that socket");
 const s3 = await sock(CP.code); await hello(s3, TL, OTHER);
 x = await rename(s3, CP.code, TL, "Legacy other");
 ok(!x.ok && !!x.denied, "F: ...but never for a DIFFERENT proven account");

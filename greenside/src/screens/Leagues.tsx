@@ -205,7 +205,8 @@ function ClaimView({ code, claim, hcp, onDone, onCancel }: { code: string; claim
           {info === undefined && <p className="lgx-empty">Checking your invite…</p>}
           {info === null && <p className="lgx-empty">Couldn't reach the league. Check your connection.</p>}
           {info && !info.ok && <p className="lgx-empty">{joinError(info.error || "claim_invalid", "")}</p>}
-          {info?.ok && (
+          {info?.ok && !getAccount() && <AccountRequired title={`Sign in to join ${info.league}`} body={`You're invited to take the roster spot for ${info.name}. Leagues use your GS2 account, so your scores and standings follow you to any device.`} testId="league-claim-account-required" />}
+          {info?.ok && getAccount() && (
             <>
               <Trophy size={22} aria-hidden="true" />
               <h3 className="lgx-claim-h">{info.league}</h3>

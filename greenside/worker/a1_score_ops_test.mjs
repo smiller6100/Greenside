@@ -42,7 +42,8 @@ const cup = await post("/api/cup/create", { name: "Ops Cup", course: { name: "C"
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(`/api/cup/${C}`);
 admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 1500, 0))?.token;
-const join = async (id, name) => { const s = await sock(`/api/cup/${C}`); s.send({ type: "join", id, name, hcp: 10, invite: INV, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 1500, 0); return { s, tok: y?.token }; };
+// P10-A2: a guest can no longer seat themselves with the invite (account required); the commissioner seats each guest on the guest's own device.
+const join = async (id, name) => { const s = await sock(`/api/cup/${C}`); s.send({ type: "join", id, name, hcp: 10, token: ADM, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 1500, 0); return { s, tok: y?.token }; };
 const P1 = await join("gst_p1", "Pat"), P2 = await join("gst_p2", "Quinn"), P3 = await join("gst_p3", "Ray"), P4 = await join("gst_p4", "Sky");
 ok(P1.tok && P2.tok && P3.tok && P4.tok, "setup: four guest seats bound");
 const A = (o) => admin.send({ ...o, token: ADM });

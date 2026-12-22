@@ -25,6 +25,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.COMMISH_PORT) || 8991, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "commish"); mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 5000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(20); } return true; };
 const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
@@ -93,7 +94,12 @@ const adm = await cupSock(C); const A = (o, tok = LEG) => adm.send({ ...o, token
 A({ type: "inviteGet" }); await sleep(150);
 const INV = adm.msgs.filter((m) => m.type === "invite").pop()?.token;
 A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Alex Reed", acctId: ALEX.accountId, hcp: 14, team: "B" }] }); await sleep(250);
-const guest = await cupSock(C); guest.send({ type: "join", id: "g_bo_8k2m4n6p", name: "Bo Larsen", hcp: 4, invite: INV, nonce: "nonce_bo_abcdefghijklmnop" }); await sleep(250);
+// P10-A2: a guest can no longer add themselves with the invite (account required); the commissioner seats Bo on his device.
+const guest = await cupSock(C); guest.send({ type: "join", id: "g_bo_8k2m4n6p", name: "Bo Larsen", hcp: 4, invite: INV, nonce: "nonce_bo_abcdefghijklmnop" });
+await until(() => guest.msgs.some((m) => m.type === "joindenied"));
+ok(guest.msgs.some((m) => m.type === "joindenied" && m.reason === "account-required") && !guest.msgs.some((m) => m.type === "youare"), "2 guest: a self-join by invite without an account is refused (account-required)");
+guest.send({ type: "join", token: LEG, id: "g_bo_8k2m4n6p", name: "Bo Larsen", hcp: 4, nonce: "nonce_bo_abcdefghijklmnop" });
+await until(() => guest.msgs.some((m) => m.type === "youare"));
 const GT = guest.msgs.find((m) => m.type === "youare")?.token;
 A({ type: "rosterUpdate", id: "g_bo_8k2m4n6p", team: "B" });
 A({ type: "sessionAdd", name: "Saturday Singles", format: "singles" }); await sleep(200);
@@ -102,7 +108,7 @@ const SAMID = "acct_" + SAM.accountId, BO = "g_bo_8k2m4n6p";
 A({ type: "matchAdd", sessionId: st.sessions[0].id, sideA: [SAMID], sideB: [BO] }); await sleep(200);
 st = await get(`/api/cup/${C}`); const MID = st.matches[0].id;
 guest.send({ type: "score", ptoken: GT, matchId: MID, slot: BO, hole: 0, value: 4, reqId: "g0", basis: 0 }); await sleep(200);
-ok(!!GT && guest.msgs.some((m) => m.reqId === "g0" && m.ok), "2 guest: joins by invite (no account) and scores their own hole");
+ok(!!GT && guest.msgs.some((m) => m.reqId === "g0" && m.ok), "2 guest: a commissioner-seated guest (no account) scores their own hole");
 A({ type: "score", matchId: MID, slot: SAMID, hole: 0, value: 5, basis: (await get(`/api/cup/${C}`)).matches[0].rev || 0 }); await sleep(200);
 const before = await get(`/api/cup/${C}`);
 ok(!before.commissioners, "1 legacy: the Cup has no commissioner accounts yet (old admin token governs)");
@@ -314,7 +320,10 @@ await sctx.close();
 const lg = await post("/api/league/create", { name: "Tuesday Twilight", creatorName: "Dana Price" }, authH(DANA));
 const jd = await post(`/api/league/${lg.code}/join`, { name: "Dana Price", hcp: 12 }, authH(DANA));
 const ja = await post(`/api/league/${lg.code}/join`, { name: "Alex Reed", hcp: 14 }, authH(ALEX));
-const jg = await post(`/api/league/${lg.code}/join`, { name: "Guest Gary", hcp: 20 });
+// P10-A2: a guest can't self-join a league (401 account-required); the commissioner adds the guest member.
+const jgSelf = await post(`/api/league/${lg.code}/join`, { name: "Guest Gary", hcp: 20 });
+ok(jgSelf.s === 401 && jgSelf.error === "account-required", "9 setup: a guest league self-join is refused (401 account-required)");
+const jg = await post(`/api/league/${lg.code}/admin`, { op: "member.save", member: { name: "Guest Gary", hcp: 20 } }, { "x-league-admin": lg.adminSecret, ...authH(DANA) });
 ok(lg.commissioner && jd.ok && ja.ok && jg.ok, "9 setup: an account-created league with two account members and a guest");
 const lctx = await newCtx(DACC); await lctx.addInitScript(([l, m, t]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: lg.code, name: "Tuesday Twilight", memberId: jd.memberId, memberToken: jd.memberToken, adminSecret: lg.adminSecret }]);
 const lpg = await newPage(lctx);
@@ -333,7 +342,11 @@ ok(al.role === "admin", "9 league: Alex's account is now admin (server)");
 await shot(lpg, "league_commish_390");
 await lpg.setViewportSize({ width: 1280, height: 860 }); await lpg.waitForTimeout(300); await shot(lpg, "league_commish_1280"); ok(await noHScroll(lpg), "9 league 1280: no horizontal overflow");
 for (const ap of ["coastal", "apex", "lowpower"]) { await lpg.evaluate((a) => document.documentElement.setAttribute("data-appearance", a), ap); await lpg.waitForTimeout(120); for (const sel of [".cmx-nm b", ".cmx-role"]) { const c = await contrast(lpg, sel); ok(c.worst >= 4.5, `10 league contrast ${ap} ${sel} ${c.worst.toFixed(2)} (${c.which})`); } }
-const gm = await newCtx(null); await gm.addInitScript(([l]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: lg.code, name: "Tuesday Twilight", memberId: jg.memberId, memberToken: jg.memberToken }]);
+// P10-A2: an ordinary member is now a signed-in account member (a guest can't self-join; the commissioner-added guest has no device token).
+const MO = await signup("cmmomember", "Mo Member"); const MOACC = accOf(MO, "Mo Member", "cmmomember");
+const jmo = await post(`/api/league/${lg.code}/join`, { name: "Mo Member", hcp: 16 }, authH(MO));
+ok(jmo.ok && !!jmo.memberToken, "9 setup: a signed-in golfer joins the league as an ordinary member");
+const gm = await newCtx(MOACC); await gm.addInitScript(([l]) => { if (!localStorage.getItem("gs:leagues")) localStorage.setItem("gs:leagues", JSON.stringify([l])); }, [{ code: lg.code, name: "Tuesday Twilight", memberId: jmo.memberId, memberToken: jmo.memberToken }]);
 const gmp = await newPage(gm);
 await gmp.goto(`${base}/#/leagues/${lg.code}`, { waitUntil: "domcontentloaded" }); await gmp.waitForSelector(".lgx-tabs", { timeout: 12000 }).catch(() => {});
 await gmp.locator(".lgx-tabs .seg-btn", { hasText: "Roster" }).click(); await gmp.waitForTimeout(300);

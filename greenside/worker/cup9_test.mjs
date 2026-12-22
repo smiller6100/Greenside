@@ -74,7 +74,8 @@ const A = (o) => admin.send({ ...o, token: ADM });
 const ackA = async (o) => { const reqId = "r" + rq++; A({ ...o, reqId }); return admin.waitFor((m) => m.type === "ack" && m.reqId === reqId); };
 A({ type: "meta", method: "low" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const seat = async (id, name, hcp) => { const s = await sock(C); s.send({ type: "join", id, name, hcp, invite: INV, nonce: "nonce_" + id + "_abcdefghijklmn" }); await s.waitFor((m) => m.type === "youare"); return { s, tok: s.last("youare")?.token, id }; };
+// P10-A2: a guest can no longer seat themselves with the invite (account required); the commissioner seats each guest on the guest's own device.
+const seat = async (id, name, hcp) => { const s = await sock(C); s.send({ type: "join", id, name, hcp, token: ADM, nonce: "nonce_" + id + "_abcdefghijklmn" }); await s.waitFor((m) => m.type === "youare"); return { s, tok: s.last("youare")?.token, id }; };
 const ann = await seat("g_ann_c9", "Ann Archer", 10.4), bob = await seat("g_bob_c9", "Bob Baker", 3.6);
 ok(!!ann.tok && !!bob.tok, "setup: two guest seats");
 A({ type: "rosterAdd", players: [{ name: "Ida Iver", hcp: 5, team: "A" }, { name: "Gil Grant", hcp: 10, team: "B" }, { name: "Dee Dunn", hcp: 9, team: "A" }, { name: "Hal Hood", hcp: 6, team: "B" }] }); await sleep(250);

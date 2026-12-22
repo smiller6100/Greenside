@@ -74,7 +74,9 @@ const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(C); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_clean801", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_clean8_abcdefghij" }); await sleep(250);
+// P10-A2: a guest can't seat themselves with the invite; the commissioner seats Ann (guest) on her device.
+const annS = await sock(C); annS.send({ type: "join", token: ADM, id: "g_ann_clean801", name: "Ann Archer", hcp: 8, nonce: "nonce_ann_clean8_abcdefghij" });
+for (let t0 = Date.now(); !annS.last("youare") && Date.now() - t0 < 5000;) await sleep(20);
 const ANN = "g_ann_clean801", annTok = annS.last("youare")?.token;
 A({ type: "rosterAdd", players: [{ name: "Bob Baker", hcp: 12, team: "B" }, { name: "Ida Iver", hcp: 5, team: "A" }, { name: "Gil Grant", hcp: 10, team: "B" }] }); await sleep(250);
 let st = await cupState(C);

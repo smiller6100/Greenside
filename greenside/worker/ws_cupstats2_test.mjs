@@ -27,6 +27,7 @@ const mk = (bindings) => new Miniflare({ modules: true, scriptPath: new URL("../
 const mf = mk({ CUP_HISTORY: "on" }); await mf.ready;
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `198.51.100.${ipn++ % 250}` });
 const get = (p) => mf.dispatchFetch(B + p, { headers: H() });
@@ -64,7 +65,8 @@ const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200);
 const INV = admin.last("invite")?.token;
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cs2", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cs2_abcdefghijk" }); await sleep(200);
+// P10-A2: a guest can't self-join with the invite; the commissioner seats Ann (guest) on her device.
+const annS = await sock(C); annS.send({ type: "join", token: ADM, id: "g_ann_cs2", name: "Ann Archer", hcp: 8, nonce: "nonce_ann_cs2_abcdefghijk" }); await until(() => annS.last("youare"));
 const ANN = "g_ann_cs2"; let annTok = annS.last("youare")?.token;
 ok(!!annTok, "setup: Ann joins as a guest seat");
 const bobA = await signup("bob_cs2", "Bob Baker"); const carlA = await signup("carl_cs2", "Carl Other");

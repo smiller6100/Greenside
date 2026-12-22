@@ -3,6 +3,7 @@
 import { RegStore, sha256Hex, normalizePayload, genToken, validateSubmission, deriveClaimSecret } from "./registration.ts";
 import { can, type OrgAction } from "./org.ts";
 import { tourScoreGate, tourGateDetail, tourLeaseMs } from "./tourGate.ts";
+import { shotgunSlots } from "../src/lib/shotgun.ts"; // P11
 import { applyFirWire, validFirWire } from "../src/lib/fairway.ts";
 import { cleanRoundGames } from "../src/lib/games/round.ts"; // GAMES9 — catalog format + side games
 import { svScoreCheck, svPuttsCheck, svStatRole, svStatPermit, svStampStat } from "./scoreRules.ts"; // WS-SV
@@ -1059,9 +1060,8 @@ export class GolfRound implements DurableObject {
         return Response.json({ ok: true, group: g, start }, { headers: nos });
       }
 
-      // A.3 — shotgun auto-assign: give every OCCUPIED playing group a starting hole. Groups sorted by number
-      // take holes 1..H (H = this outing's hole count, default 18); past H, groups wrap with a B/C/D wave so
-      // two groups can share a tee. Overwrites existing starts (this is the explicit "assign shotgun"
+      // A.3 — shotgun auto-assign: give every OCCUPIED playing group a starting hole, by the owner rule (P11,
+      // shotgunSlots). Overwrites existing starts (this is the explicit "assign shotgun"
       // action); each group stays editable afterward. manageEvents-gated.
       if (seg === "shotgun-assign" && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1071,11 +1071,13 @@ export class GolfRound implements DurableObject {
           const holes = Math.max(1, Math.min(18, (Array.isArray(state.course) ? state.course.length : 0) || parseInt(state.holeCount) || 18));
           const groups = Array.from(new Set((state.players || []).map((p: any) => parseInt(p.group) || 0).filter((n: number) => n > 0))).sort((a: number, bb: number) => a - bb);
           const starts: Record<string, string> = {};
+          // P11 — the shared owner rule (lib/tourFormats shotgunSlots): compress from the back, double from hole 1,
+          // A/B only on doubled holes. Past two groups a hole (beyond capacity) the old C/D wrap still applies.
+          const slots = shotgunSlots(Math.min(groups.length, holes * 2), Array.from({ length: holes }, (_, i) => i + 1));
           groups.forEach((gnum: number, i: number) => {
-            const hole = (i % holes) + 1;
-            const waveIdx = Math.floor(i / holes); // 0 -> "", 1 -> "B", 2 -> "C", ...
-            const wave = waveIdx === 0 ? "" : String.fromCharCode(65 + waveIdx); // 65='A'; wave 1 shows as "B"
-            starts[String(gnum)] = `${hole}${wave}`;
+            if (i < slots.length) { starts[String(gnum)] = `${slots[i].pos}${slots[i].suffix}`; return; }
+            const hole = (i % holes) + 1, waveIdx = Math.floor(i / holes);
+            starts[String(gnum)] = `${hole}${String.fromCharCode(65 + waveIdx)}`;
           });
           state.groupStarts = starts;
           assigned = groups.length;

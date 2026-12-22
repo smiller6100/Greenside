@@ -70,7 +70,7 @@ async function run() {
   const byWeek = (d) => evs0.find((e) => e.windowStart <= d && d <= e.windowEnd);
   const thisWk = byWeek(today), nextWk = byWeek(addDays(today, 7)), lastWk = byWeek(addDays(today, -7)), wk4 = byWeek(addDays(today, 21));
 
-  const join = async (name) => { const j = await post(`/api/league/${L.code}/join`, { name }); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  const join = async (name) => { const a = await creatorH(name); const j = await post(`/api/league/${L.code}/join`, { name }, a); return { ...j, H: { "x-league-token": j.memberToken, ...a } }; }; // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
   const ann = await join("Ann Fox"), bo = await join("Bo Lee"), cy = await join("Cy Park");
   // ---- 2. a round played today goes to THIS week without naming it; rules lock with the first card ----
   const R1 = await makeRound([{ id: "a1", name: "Ann Fox" }, { id: "b1", name: "Bo Lee" }], [["a1", flat(4)], ["b1", flat(5)]]);

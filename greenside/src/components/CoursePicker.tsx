@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Sheet } from "./ui/Sheet"; // MODAL9
-import { Search, X, MapPin, Star, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
-import { recordCourse, toggleFavorite, isFavorite, favorites as favCourses, recentsNonFav, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
+import { Search, X, MapPin, ChevronRight, Check, Bookmark, RotateCcw } from "lucide-react";
+import { recordCourse, recentlySearched, guestCourseCandidates, confirmGuestCourseMigration, dismissGuestCourseMigration } from "../lib/courses";
 import { composeNines, ninesFromHoles, type Hole } from "../lib/golf";
 import { validateCard, geometryVsCard, type CardReport, type GeoReport } from "../lib/courseQA";
 import { assessCard } from "../lib/scorecardTrust"; // PAR9
@@ -198,10 +198,10 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (!open || detail) return;
     const term = q.trim();
     const seq = ++searchSeq.current;
-    if (term.length < 2) { setResults([]); setSearchState("idle"); if (inline) setErr(""); return; }
+    if (term.length < 2) { setResults([]); setSearchState("idle"); setErr(""); return; } // P11 — no stale error under an empty search, in either variant
     setSearchState("loading");
     const t = setTimeout(async () => {
-      if (inline) setErr("");
+      setErr(""); // P11 — a new search clears the previous course's error
       try {
         const r = await fetch(`/api/courses/search?q=${encodeURIComponent(term)}`);
         if (seq !== searchSeq.current) return;
@@ -229,7 +229,6 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
 
   if (!open) return null;
 
-  const toggleFav = (c: { id?: string | null; name?: string; where?: string; lat?: number | null; lng?: number | null }) => { toggleFavorite(c); setFavTick((n) => n + 1); };
 
   async function findNearby() {
     if (!inl?.getPosition || nearState === "locating") return;
@@ -420,8 +419,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   // ---------------- inline (everyday Home → Start) ----------------
   if (inl) {
     void favTick;
-    const favs = searchOpen && !q.trim() && !results.length ? favCourses() : [];
-    const recents = searchOpen && !q.trim() && !results.length ? recentsNonFav(5) : [];
+    // P11 — one compact "Recently searched" list (Favorites removed from the picker; stored stars are kept).
+    const recents = searchOpen && !q.trim() && !results.length ? recentlySearched(6) : [];
     const cand = searchOpen && !q.trim() && !results.length && inl.signedIn ? guestCourseCandidates() : [];
     return (
       <div className="cpi">
@@ -456,30 +455,15 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 </div>
               </div>
             )}
-            {favs.length > 0 && (
-              <>
-                <div className="nearby-h">Favorites</div>
-                {favs.map((c) => (
-                  <div className="srowx" key={"f" + c.id}>
-                    <button className="srow srow-main" onClick={() => choose(hitFromSaved(c))}>
-                      <Star size={14} className="sr-fav-ic" fill="currentColor" />
-                      <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
-                    </button>
-                    <button className="srow-star on" aria-label="Unstar course" onClick={() => toggleFav(c)}><Star size={15} fill="currentColor" /></button>
-                  </div>
-                ))}
-              </>
-            )}
             {recents.length > 0 && (
               <>
-                <div className="nearby-h">Recent</div>
+                <div className="nearby-h">Recently searched</div>
                 {recents.map((c) => (
                   <div className="srowx" key={"r" + c.id}>
                     <button className="srow srow-main" onClick={() => choose(hitFromSaved(c))}>
                       <RotateCcw size={14} />
                       <span className="sr-name">{c.name}<em>{c.where || ""}</em></span>
                     </button>
-                    <button className="srow-star" aria-label="Star course" onClick={() => toggleFav(c)}><Star size={15} /></button>
                   </div>
                 ))}
               </>
@@ -488,15 +472,14 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             {nearState === "ok" && nearby.length > 0 && (
               <>
                 <div className="nearby-h">Near you</div>
-                {nearby.map((c) => { const fav = isFavorite(c); return (
+                {nearby.map((c) => (
                   <div className="srowx" key={c.id}>
                     <button className="srow srow-main" onClick={() => choose(c)}>
                       <MapPin size={14} />
                       <span className="sr-name">{c.name}<em>{c.where}{c.distance ? ` · ${miTxt(c.distance)} mi` : ""}</em></span>
                     </button>
-                    <button className={`srow-star ${fav ? "on" : ""}`} aria-label={fav ? "Unstar course" : "Star course"} onClick={() => toggleFav(c)}><Star size={15} fill={fav ? "currentColor" : "none"} /></button>
                   </div>
-                ); })}
+                ))}
               </>
             )}
             {nearState === "ok" && nearby.length === 0 && (
@@ -511,9 +494,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   }
 
   // ---------------- sheet (historical import) ----------------
-  const favs: CourseHit[] = (() => { try { return favCourses().map(hitFromSaved); } catch { return []; } })();
-  const recents: CourseHit[] = (() => { try { return recentsNonFav().map(hitFromSaved); } catch { return []; } })();
-  const quick = q.trim().length < 2 ? [...favs.map((h) => ({ h, fav: true })), ...recents.map((h) => ({ h, fav: false }))].slice(0, 8) : [];
+  const recentHits: CourseHit[] = (() => { try { return recentlySearched(8).map(hitFromSaved); } catch { return []; } })();
+  const quick = q.trim().length < 2 ? recentHits.map((h) => ({ h, fav: false })) : []; // P11 — Recently searched only
   const nineTees = detail?.nines && ninePick.length ? composeNineTees(detail.nines, ninePick).tees : null;
   const teeList: { name: string; rating: number | null; slope: number | null }[] = nineTees ? nineTees.map((t) => ({ name: t.name, rating: null, slope: null })) : (detail?.tees || []);
 
@@ -537,10 +519,10 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
             <div className="ag-scroll">
               {quick.length > 0 && (
                 <div className="ag-sec">
-                  <div className="ag-lbl">Favorites &amp; recent</div>
+                  <div className="ag-lbl">Recently searched</div>
                   {quick.map(({ h, fav }) => (
                     <button key={(fav ? "f" : "r") + (h.id || h.name)} className="ag-row" onClick={() => choose(h)}>
-                      <span className="ag-av">{fav ? <Star size={15} /> : <MapPin size={15} />}</span>
+                      <span className="ag-av"><RotateCcw size={15} /></span>
                       <span className="ag-nm">{h.name}{h.where ? <em>{h.where}</em> : null}</span>
                       <ChevronRight size={16} className="ag-pl" />
                     </button>

@@ -46,10 +46,16 @@ const comps = async (org, a) => J(await get(`/api/org/${org}/competitions`, a));
 const cupState = async (code) => J(await get(`/api/cup/${code}`, null));
 async function cupSock(code) {
   const res = await mf.dispatchFetch(`${base}/api/cup/${code}/connect`, { headers: { Upgrade: "websocket" } });
-  const ws = res.webSocket; ws.accept(); await sleep(20);
-  return { send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch { /* */ } } };
+  const ws = res.webSocket; ws.accept(); const msgs = []; ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch { /* */ } }); await sleep(20);
+  return { msgs, send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch { /* */ } } };
 }
-async function cupRename(code, token, name) { const c = await cupSock(code); c.send({ type: "meta", token, name }); await sleep(120); c.close(); return (await cupState(code)).name === name; }
+// P10-G: a staff grant is honoured only on a socket that proved the grant's own account ("staffHello", as the SPA does
+// on connect). `a` = the staff member presenting the grant; the hello's reply (staff state or a denial) is awaited.
+async function cupRename(code, token, name, a = null) {
+  const c = await cupSock(code);
+  if (a) { const n0 = c.msgs.length; c.send({ type: "staffHello", token, acctId: a.id, acctSecret: a.secret }); const t0 = Date.now(); while (!c.msgs.slice(n0).some((m) => m.type === "state" || m.type === "denied") && Date.now() - t0 < 3000) await sleep(15); }
+  c.send({ type: "meta", token, name }); await sleep(120); c.close(); return (await cupState(code)).name === name;
+}
 // [COMMISH] test wiring: a league its creator made SIGNED IN is governed by commissioner accounts (the device secret alone
 // is no longer admin), so calls for the golfer's private league also carry the golfer's account (optional `a`).
 const leagueAdmin = (code, secret, body, a = null) => post(`/api/league/${code}/admin`, a, body, { "x-league-admin": secret || "" }).then(J);
@@ -199,7 +205,7 @@ const cupOwnerRec = await J(await mf.getDurableObjectNamespace("CUP_EVENT").then
 ok(cupOwnerRec.owner?.kind === "facility" && cupOwnerRec.owner?.facilityId === LAKE, "D: club Cup carries the facility owner marker");
 const conC = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, ADM, {}));
 ok(conC.ok && conC.adminToken && conC.adminToken.startsWith("fsg_") && conC.adminToken !== cCup.adminToken, "D: admin opens the Cup console (own per-staff grant; FACSEC8 corrected)");
-ok(await cupRename(cCup.code, conC.adminToken, "Club Cup 2026"), "D: the console credential drives the commissioner socket");
+ok(await cupRename(cCup.code, conC.adminToken, "Club Cup 2026", ADM), "D: the console credential drives the commissioner socket");
 ok((await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, PRO, {}))).error === "forbidden", "D: pro-shop refused the Cup console");
 ok((await J(await post(`/api/org/${HILL}/cup/${cCup.code}/console`, OWN2, {}))).error === "other-facility", "D: Hilltop's owner refused");
 ok((await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, GOLF, {}))).error === "not-a-member", "D: a golfer refused");
@@ -212,14 +218,14 @@ ok(crow && crow.type === "cup" && crow.summary?.teams?.A?.name === "Members" && 
 // FACSEC8: corrected — P7 used the ADMIN's copy of the shared Cup credential to show the revoked MANAGER lost access
 // (only true because one credential was shared). The revoked manager's OWN Cup grant is what must stop working.
 const conMC = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, MGR, {}));
-ok(conMC.ok && await cupRename(cCup.code, conMC.adminToken, "Club Cup by MGR"), "E: manager's own Cup grant works before revocation");
+ok(conMC.ok && await cupRename(cCup.code, conMC.adminToken, "Club Cup by MGR", MGR), "E: manager's own Cup grant works before revocation");
 const before = conM.adminSecret, beforeCup = conMC.adminToken;
 ok((await J(await post(`/api/org/${LAKE}/revoke`, OWN, { accountId: MGR.id }))).ok, "E: owner revokes the manager");
 ok((await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, MGR, {}))).error === "not-a-member", "E: revoked manager refused the console");
 la = await leagueAdmin(cLg.code, before, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18 } }, MGR);
 ok(!la.ok, "E: revoked manager's earlier league grant no longer works");
-ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename")), "E: revoked manager's earlier Cup grant no longer works");
-ok(await cupRename(cCup.code, conC.adminToken, "Club Cup by ADM"), "E: the remaining admin's own grant is unaffected by another member's revocation");
+ok(!(await cupRename(cCup.code, beforeCup, "Revoked rename", MGR)), "E: revoked manager's earlier Cup grant no longer works");
+ok(await cupRename(cCup.code, conC.adminToken, "Club Cup by ADM", ADM), "E: the remaining admin's own grant is unaffected by another member's revocation");
 const conA2 = await J(await post(`/api/org/${LAKE}/league/${cLg.code}/console`, ADM, {}));
 ok(conA2.ok && conA2.adminSecret && conA2.adminSecret !== before, "E: remaining staff re-open the console with the new credential");
 ok((await leagueAdmin(cLg.code, conA2.adminSecret, { op: "event.save", event: { seasonId, date: "2026-05-12", holes: 18, name: "Week 2" } }, ADM)).ok, "E: the new credential works");
@@ -229,7 +235,7 @@ const MGR3 = await member(LAKE, OWN, "manager");
 const con3 = await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, MGR3, {}));
 ok(con3.ok, "E: a new manager opens the Cup console");
 ok((await J(await post(`/api/org/${LAKE}/setrole`, OWN, { accountId: MGR3.id, newRole: "proshop" }))).ok, "E: manager demoted to pro-shop");
-ok(!(await cupRename(cCup.code, con3.adminToken, "Demoted rename")), "E: demoted manager's Cup credential no longer works");
+ok(!(await cupRename(cCup.code, con3.adminToken, "Demoted rename", MGR3)), "E: demoted manager's Cup credential no longer works");
 ok((await J(await post(`/api/org/${LAKE}/cup/${cCup.code}/console`, MGR3, {}))).error === "forbidden", "E: demoted manager refused the console");
 
 // ================================================================ F. direct API bypass attempts

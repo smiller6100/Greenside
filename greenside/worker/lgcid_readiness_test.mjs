@@ -112,8 +112,9 @@ async function run() {
   const L = await league("Sync League");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const mkEv = async (name) => (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18, name } })).events.find((e) => e.name === name);
-  const amy = await post(`/api/league/${L.code}/join`, { name: "Amy Day" }), ben = await post(`/api/league/${L.code}/join`, { name: "Ben Ross" });
-  const AMY = { "x-league-token": amy.memberToken }, BEN = { "x-league-token": ben.memberToken };
+  const amyA = await creatorH("Amy Day"), benA = await creatorH("Ben Ross"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const amy = await post(`/api/league/${L.code}/join`, { name: "Amy Day" }, amyA), ben = await post(`/api/league/${L.code}/join`, { name: "Ben Ross" }, benA);
+  const AMY = { "x-league-token": amy.memberToken, ...amyA }, BEN = { "x-league-token": ben.memberToken, ...benA };
 
   // ---- 2. confirmed ----
   const ev2 = await mkEv("Confirmed");

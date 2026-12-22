@@ -350,7 +350,9 @@ export class CupEvent implements DurableObject {
     if (url.hostname === "do" && url.pathname.endsWith("/pace-attach") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       if (!(await this.ctx.storage.get("state"))) return Response.json({ ok: false, error: "not-found" }, { status: 404 });
-      if (!(await this.commishAuth(normalize(await this.ctx.storage.get<any>("state")), b?.token))) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
+      // P10-G: a staff grant is honoured only for its own account — the Worker forwards the VERIFIED account (internal hop).
+      const paPre = isGrantToken(b?.token) ? await this.preStaff(b?.token, { acct: request.headers.get("x-cup-acct") || null }) : undefined;
+      if (!(await this.commishAuth(normalize(await this.ctx.storage.get<any>("state")), b?.token, undefined, paPre))) return Response.json({ ok: false, error: "commissioner-only" }, { status: 403 });
       if (b?.on === false) {
         const ep = await this.paceWithdraw(); // [WS-CID consent] durable epoch + idempotent purge
         return Response.json({ ok: true, attached: false, epoch: ep });
@@ -971,6 +973,9 @@ export class CupEvent implements DurableObject {
         // Integrity 2: an id that still appears in a match or as a captain belonged to a golfer who was removed from
         // the roster. The shared invite must never let someone re-create that seat and inherit its match slot.
         if (!existing && !isAdmin && ((state.matches || []).some((mt) => mt.sideA.includes(id) || mt.sideB.includes(id)) || state.captains.A === id || state.captains.B === id)) return jdeny(409, "That join request wasn't valid.", "seat-retired");
+        // P10-A2: a golfer adds THEMSELVES only with a GS2 account (the authenticated /account route). The shared invite
+        // no longer mints guest seats; the commissioner can still seat a golfer, and existing seats are untouched.
+        if (!existing && !isAdmin && !isAcctId(id)) return jdeny(401, "Sign in to your GS2 account to join this Cup.", "account-required");
         if (!existing && !isAdmin) {
           const inv = await this.ctx.storage.get<CupInvite>("invite");
           if (!data.invite) return jdeny(403, INVITE_ONLY_MSG);

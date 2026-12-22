@@ -106,14 +106,16 @@ r = await adm({ action: "drawGroups", order: "flight" }); ok(r.ok, "draw by flig
 v = await view(MGR);
 const flightOf = Object.fromEntries(v.field.map((f) => [f.pid, f.flight]));
 ok(v.groups.length >= 3 && v.groups.every((g) => new Set(g.players.map((p) => flightOf[p.pid])).size === 1), "no group mixes flights");
-ok(v.groups.every((g, i) => g.start === `${i + 1}A`) && new Set(v.groups.map((g) => g.teeTime)).size === 1, "shotgun: groups start 1A, 2A, ... at one tee time");
+// P11 owner rule: a field smaller than the course compresses from the back (1, then the last holes), bare numbers.
+const sgWant = (n) => [1, ...Array.from({ length: n - 1 }, (_, i) => 18 - (n - 2) + i)].map(String);
+ok(v.groups.length <= 18 && v.groups.every((g, i) => g.start === sgWant(v.groups.length)[i]) && new Set(v.groups.map((g) => g.teeTime)).size === 1, `shotgun: groups start ${sgWant(v.groups.length).join(", ")} at one tee time (${v.groups.map((g) => g.start)})`);
 ok(v.audit.find((a) => a.action === "groups-drawn")?.detail?.order === "flight", "draw recorded with its pairing mode");
 r = await adm({ action: "config", patch: { start: { type: "split" } } }); ok(r.ok, "start changed to two tees before the start");
 v = await view(MGR);
 ok(v.groups.map((g) => g.start).join() === ["1", "10", "1", "10"].slice(0, v.groups.length).join() && v.groups[0].teeTime === v.groups[1].teeTime && v.groups[2].teeTime > v.groups[0].teeTime, "changing the start re-times the drawn groups (1 and 10)");
 await adm({ action: "config", patch: { start: { type: "shotgun" } } });
 v = await view(MGR);
-ok(v.groups.every((g, i) => g.start === `${i + 1}A`), "back to shotgun");
+ok(v.groups.every((g, i) => g.start === sgWant(v.groups.length)[i]), "back to shotgun");
 
 // ---- substitution before the start
 const g7pid = pid[7];
@@ -174,7 +176,10 @@ ok(r.ok && r.version === 1, "finalized (official v1)");
 v = await view(MGR);
 const offA = v.official.boards.find((b) => b.competition === "gross" && b.flight === "A");
 ok(offA.rows[0].pid === pid[0] && offA.rows[0].pos === 1, "Ava wins flight A gross");
-ok(v.skins.settled === 12 && v.skins.holes.slice(12).every((h) => !h.settled) && v.skins.leaders.length > 0, "skins (shortened shotgun): every hole two or more golfers counted settles at the close (holes 1-12); uncounted holes play no skin");
+{ const cnt = {}; for (const p of Object.keys(plan)) for (const h of playOrder(startOf[p]).slice(0, 9)) cnt[h] = (cnt[h] || 0) + 1;
+  const want = Object.keys(cnt).filter((h) => cnt[h] >= 2).map(Number).sort((x, y) => x - y);
+  const got = v.skins.holes.map((h, i) => (h.settled ? i + 1 : 0)).filter(Boolean);
+  ok(JSON.stringify(got) === JSON.stringify(want) && v.skins.leaders.length > 0, `skins (shortened shotgun): exactly the holes two or more golfers counted settle at the close (${want}); uncounted holes play no skin (got ${got})`); }
 const c2 = (v.playoffCandidates || []).find((x) => x.competition === "gross" && x.flight === "A" && x.pos === 2);
 ok(c2 && c2.pids.length === 2 && c2.pids.includes(pid[1]) && c2.pids.includes(pid[2]), "playoff candidates include the tie for SECOND place");
 r = await adm({ action: "playoff", competition: "gross", flight: "A", pos: 2, order: [pid[2], pid[1]], method: "sudden-death", detail: "Par on the 1st extra hole" });

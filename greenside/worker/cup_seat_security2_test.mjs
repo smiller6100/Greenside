@@ -42,9 +42,13 @@ admin.send({ type: "inviteGet", token: ADM }); await sleep(150);
 const INV = admin.last("invite")?.token;
 ok(!!INV, "setup: invite");
 
-// Guests join with the invite.
+// P10-A2: a guest can no longer seat themselves with the invite (401 account-required) — the commissioner seats
+// guests (here on the guest's own device, so the credential lands there); golfers self-join with a GS2 account.
 let curInv = INV;
-const join = async (id, name, nonce) => { const s = await sock(C); s.send({ type: "join", id, name, hcp: 10, invite: curInv, nonce }); await sleep(180); return { s, tok: s.last("youare")?.token }; };
+const selfG = await sock(C); selfG.send({ type: "join", id: "gst_self", name: "Self", hcp: 10, invite: INV });
+await until(() => selfG.last("joindenied"));
+ok(selfG.last("joindenied")?.reason === "account-required" && !selfG.last("youare") && !(await state(C)).roster.some((p) => p.id === "gst_self"), "P10-A2: a guest self-join with the valid invite is refused (account-required)");
+const join = async (id, name, nonce) => { const s = await sock(C); s.send({ type: "join", token: ADM, id, name, hcp: 10, nonce }); await until(() => s.last("youare")); return { s, tok: s.last("youare")?.token }; };
 const ann = await join("gst_ann", "Ann", "nonce_ann_0123456789abcd");
 const ben = await join("gst_ben", "Ben", "nonce_ben_0123456789abcd");
 ok(ann.tok && ben.tok, "setup: two guest seats bound");
@@ -53,8 +57,9 @@ ok(ann.tok && ben.tok, "setup: two guest seats bound");
 admin.send({ type: "inviteReset", token: ADM }); await sleep(150);
 const INV2 = admin.last("invite")?.token; curInv = INV2;
 ok(INV2 && INV2 !== INV, "invite reset mints a new invite");
-const late = await sock(C); late.send({ type: "join", id: "gst_late", name: "Late", invite: INV }); await sleep(150);
-ok(!late.last("youare") && late.last("joindenied")?.status === 403, "the old invite no longer creates seats");
+const lateA = await signup("cupsec2_late", "Late");
+let lr = await post(`/api/cup/${C}/account`, { action: "join", name: "Late", invite: INV }, auth(lateA));
+ok(lr.status === 403 && !(await state(C)).roster.some((p) => p.id === "acct_" + lateA.accountId), "the old invite no longer creates seats");
 admin.send({ type: "teamMode", token: ADM, mode: "assign" });
 admin.send({ type: "rosterUpdate", token: ADM, id: "gst_ann", team: "A" }); admin.send({ type: "rosterUpdate", token: ADM, id: "gst_ben", team: "B" });
 admin.send({ type: "sessionAdd", token: ADM, name: "Singles", format: "singles" }); await sleep(200);
@@ -88,11 +93,10 @@ ok((await score(winners[0], annNew, "gst_ann", 2, 4, "r5"))?.ok !== false, "the 
 devs.filter((d) => d !== winners[0]).forEach((d) => d.close());
 
 // ---- concurrent joins of ONE new guest id ----
-const racers = await Promise.all([1, 2, 3].map(() => sock(C)));
-racers.forEach((r, i) => r.send({ type: "join", id: "gst_race", name: "Racer " + i, invite: INV2, nonce: "nonce_race_" + i + "_0123456789ab" }));
-await sleep(400);
-ok(racers.filter((r) => r.last("youare")).length === 1 && (await state(C)).roster.filter((p) => p.id === "gst_race").length === 1, "three devices joining the same new seat id at once: one seat, one credential");
-racers.forEach((r) => r.close());
+// (P10-A2: self-joins are account joins, so the race is three devices of one account joining at once.)
+const racer = await signup("cupsec2_race", "Racer"); const RACE = "acct_" + racer.accountId;
+const raceRes = await Promise.all([0, 1, 2].map(async (i) => (await post(`/api/cup/${C}/account`, { action: "join", name: "Racer " + i, invite: INV2 }, auth(racer))).json()));
+ok(raceRes.every((x) => x.ok && x.id === RACE) && new Set(raceRes.map((x) => x.token)).size === 1 && raceRes.filter((x) => x.joined).length === 1 && (await state(C)).roster.filter((p) => p.id === RACE).length === 1, "three devices joining the same new seat at once: one seat, one credential");
 
 // ---- commissioner-only issuance (captain / player / anonymous can't) ----
 admin.send({ type: "setCaptain", token: ADM, side: "A", id: "gst_ann" }); await sleep(120);
@@ -103,11 +107,11 @@ ok(!winners[0].last("seatCode"), "a wrong commissioner token can't either");
 
 // ---- revocation: a removed golfer's credential stops; their id can't be re-created through the invite ----
 const cara = await join("gst_cara", "Cara", "nonce_cara_0123456789abc");
-ok(!!cara.tok, "setup: Cara joins with the current invite");
+ok(!!cara.tok, "setup: the commissioner seats Cara (guest)");
 admin.send({ type: "rosterUpdate", token: ADM, id: "gst_cara", team: "A" }); await sleep(100);
 admin.send({ type: "sessionAdd", token: ADM, name: "Four-ball", format: "fourball" }); await sleep(150);
 const sess2 = (await state(C)).sessions.find((x) => x.name === "Four-ball").id;
-admin.send({ type: "matchAdd", token: ADM, sessionId: sess2, sideA: ["gst_cara", "gst_race"], sideB: ["gst_ben"] }); await sleep(200);
+admin.send({ type: "matchAdd", token: ADM, sessionId: sess2, sideA: ["gst_cara", RACE], sideB: ["gst_ben"] }); await sleep(200);
 admin.send({ type: "rosterRemove", token: ADM, id: "gst_cara" }); await sleep(150);
 ok(!(await state(C)).roster.some((p) => p.id === "gst_cara"), "commissioner removes an unplayed golfer");
 const mt2 = (await state(C)).matches.find((m) => m.sessionId === sess2).id;
@@ -142,9 +146,10 @@ ok((await state(C)).roster.find((p) => p.id === VID).name === "Vic", "the lost p
 admin.send({ type: "cupFinalize", token: ADM, reason: "Weekend over" }); await sleep(200);
 ok(!!(await state(C)).finalizedAt, "setup: Cup finalized");
 const lateJ = await sock(C); lateJ.send({ type: "join", id: "gst_after", name: "After", invite: INV2 }); await sleep(150);
-ok(!lateJ.last("youare") && lateJ.last("joindenied")?.reason === "finalized", "a finalized Cup accepts no new seats via the invite");
+await until(() => lateJ.last("joindenied"));
+ok(!lateJ.last("youare") && !!lateJ.last("joindenied") && !(await state(C)).roster.some((p) => p.id === "gst_after"), "a finalized Cup accepts no new seats via the invite");
 r = await (await post(`/api/cup/${C}/account`, { action: "join", name: "Oth", invite: INV2 }, auth(oth))).json();
-ok(!r.ok && r.status !== 200, "…nor through the account route");
+ok(!r.ok && r.reason === "finalized", "…nor through the account route (finalized)");
 ok((await score(winners[0], annNew, "gst_ann", 3, 4, "rf"))?.reason === "finalized", "players can't change scores after finalize");
 // WS-B (owner rule): a finalized Cup takes no claims and issues no recovery codes — the board stays readable.
 const codeB = admin.last("seatRotated")?.code;
@@ -160,7 +165,8 @@ const A2 = api(mf2);
 const cup2 = await A2.newCup("Expiry Cup"); const adm2 = await A2.sock(cup2.code);
 adm2.send({ type: "inviteGet", token: cup2.adminToken }); await sleep(150);
 const inv3 = adm2.last("invite").token;
-const g = await A2.sock(cup2.code); g.send({ type: "join", id: "gst_exp", name: "Exp", invite: inv3 }); await sleep(150);
+const g = await A2.sock(cup2.code); g.send({ type: "join", token: cup2.adminToken, id: "gst_exp", name: "Exp" }); await until(() => g.last("youare")); // P10-A2: commissioner seats the guest
+ok(!!inv3 && (await A2.state(cup2.code)).roster.some((p) => p.id === "gst_exp"), "setup: guest seated by the commissioner");
 adm2.send({ type: "seatCode", token: cup2.adminToken, id: "gst_exp" }); await sleep(120);
 const oldCode = adm2.last("seatCode").code;
 await sleep(500);

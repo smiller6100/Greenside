@@ -61,7 +61,12 @@ async function run() {
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const ev = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18 } })).events[0];
   const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name }, h); return { ...j, H: { "x-league-token": j.memberToken, ...h } }; }; // P10-D: a signed-in member acts signed in (as the app does)
-  const ann = await join("Ann Fox"), bo = await join("Bo Lee", AUTH(acctBo)), cy = await join("Cy Park"), dee = await join("Dee Moss");
+  // P10-A2: self-service joining now needs a GS2 account, so the guest golfers here are PRE-P10 legacy guest members
+  // (joined before the rule; they keep their spots and tokens), seeded through the League DO exactly as they were stored.
+  const LDO = await mf.getDurableObjectNamespace("LEAGUE");
+  const legacyGuest = async (name) => { const j = await J(await LDO.get(LDO.idFromName(L.code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, accountId: null }) })); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  ok((await join("Walk Up")).status === 401, "P10-A2: a signed-out golfer can no longer self-join (401 account-required)");
+  const ann = await legacyGuest("Ann Fox"), bo = await join("Bo Lee", AUTH(acctBo)), cy = await legacyGuest("Cy Park"), dee = await legacyGuest("Dee Moss");
   const S0 = await st(L);
   ok(!S0.members.find((m) => m.id === ann.memberId).accountId && S0.members.find((m) => m.id === bo.memberId).linked !== undefined, "guest member (no GS2 account) and account member on one roster");
 

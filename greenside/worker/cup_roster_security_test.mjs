@@ -4,7 +4,8 @@
 //      nothing over the socket (claim / join / squat), a wrong secret or another account is refused
 //   2. the same verified account re-binds on a second device (same credential); another device can't
 //   3. account references in rosterAdd are validated (unknown / malformed accounts refused per row)
-//   4. guest join: credential bound only after persistence; a lost "youare" is retried idempotently
+//   4. guest join (P10-A2: a guest can no longer seat themselves — 401 account-required; the commissioner seats
+//      the walk-up guest on the guest's device): credential bound only after persistence; a lost "youare" is retried idempotently
 //      with the private join nonce; a bare id claim is refused; commissioner recovery code is one-time,
 //      rotates the credential and cuts off the old device; account seats can't get a recovery code
 //   5. rosterAdd: per-row outcomes for a partial batch; duplicate retry (same reqId) adds nobody twice;
@@ -27,6 +28,7 @@ const post = (p, b, h = {}) => mf.dispatchFetch(B + p, { method: "POST", headers
 // P10-A: leagues and Ryder Cups can only be created by a signed-in GS2 account; each create signs up its creator.
 const creatorH = async (name = "Creator") => { const d = await (await mf.dispatchFetch(B + "/api/account/create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })).json(); return { "x-account-id": d.accountId, "x-account-secret": d.secret }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 async function sock(code) {
   const r = await mf.dispatchFetch(`${B}/api/cup/${code}`, { headers: { Upgrade: "websocket" } });
   const ws = r.webSocket; ws.accept(); const msgs = [];
@@ -120,9 +122,14 @@ ok(r.status === 403, "account join without the invite -> 403");
 // ---------- 4. guest join / retry / recovery ----------
 const g1 = await sock(C);
 const NONCE = "n0nce_" + "abcdef0123456789abcdef";
-g1.send({ type: "join", id: "gst_walkup1", name: "Walk Up", hcp: 18, invite: INV, nonce: NONCE }); await sleep(200);
+g1.send({ type: "join", id: "gst_walkup1", name: "Walk Up", hcp: 18, invite: INV, nonce: NONCE });
+await until(() => g1.last("joindenied"));
+ok(g1.last("joindenied")?.status === 401 && g1.last("joindenied")?.reason === "account-required" && !g1.last("youare") && !(await state(C)).roster.some((p) => p.id === "gst_walkup1"), "P10-A2: a guest self-join with the invite is refused 401 account-required (no seat, no credential)");
+// The commissioner seats the walk-up guest on the guest's own device (admin token on that socket).
+g1.send({ type: "join", token: ADM, id: "gst_walkup1", name: "Walk Up", hcp: 18, nonce: NONCE });
+await until(() => g1.last("youare"));
 const gTok = g1.last("youare")?.token;
-ok(!!gTok && (await state(C)).roster.some((p) => p.id === "gst_walkup1"), "guest joins with invite: seat + credential (persisted before youare)");
+ok(!!gTok && (await state(C)).roster.some((p) => p.id === "gst_walkup1"), "commissioner-seated guest: seat + credential (persisted before youare)");
 const g1b = await sock(C); // the first youare was "lost" — retry the same join with the same nonce
 g1b.send({ type: "join", id: "gst_walkup1", name: "Walk Up", hcp: 18, invite: INV, nonce: NONCE }); await sleep(150);
 ok(g1b.last("youare")?.token === gTok, "duplicate join retry with the private nonce re-delivers the SAME credential (idempotent)");
@@ -210,7 +217,9 @@ ok(au && au.from === 5 && au.to === 6 && au.reason === "Card check: 6 not 5" && 
 ok((s.audit || []).some((x) => x.slot === "finalize"), "finalize itself is audited");
 const lateJoin = await sock(C);
 lateJoin.send({ type: "join", id: "gst_late99", name: "Too Late", invite: INV }); await sleep(120);
-ok(lateJoin.last("joindenied")?.reason === "finalized", "no new golfers join a finalized Cup");
+ok(!!lateJoin.last("joindenied") && !(await state(C)).roster.some((p) => p.id === "gst_late99"), "a guest cannot self-join a finalized Cup (refused)");
+r = await acctCall(C, (await signup("toolate01", "Too Late")), { action: "join", name: "Too Late", invite: INV });
+ok(r.status === 409 && (await r.json()).reason === "finalized", "no new golfers join a finalized Cup (account join -> 409 finalized)");
 admin.send({ type: "cupFinalize", token: ADM, reopen: true, reason: "Reopened for the playoff" }); await sleep(150);
 ok(!(await state(C)).finalizedAt, "commissioner can reopen (audited)");
 tokOk.send({ type: "cupFinalize", ptoken: v1.token }); await sleep(120);

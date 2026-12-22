@@ -65,7 +65,14 @@ ok(!!sid, "setup: season");
 const ev = async (name, date) => (await adm("event.save", { event: { seasonId: sid, date, holes: 18, name, course: WANAKI } })).events.find((e) => e.name === name);
 const W4 = await ev("Week 4", addDays(today, -7)), W5 = await ev("Week 5", today), W6 = await ev("Week 6", addDays(today, 7)); await ev("Week 7", addDays(today, 14));
 const joinL = async (name, h = {}) => { const j = await api(`/api/league/${L.code}/join`, { name, hcp: 12 }, h); return { code: L.code, name: "Wanaki League", memberId: j.memberId, memberToken: j.memberToken }; };
-const amy = await joinL("Amy Day", AH(amyA)), ben = await joinL("Ben Ross"), cy = await joinL("Cy Young"), dee = await joinL("Dee Park"), eve = await joinL("Eve Lane", AH(eveA));
+// P10-A2: self-service joining needs a GS2 account, so the signed-out golfers here (Ben, Cy, Dee) are PRE-P10 legacy
+// guest members (joined before the rule; they keep their spots and device tokens), seeded through the League DO exactly
+// as they were stored — the pattern of worker/integrity3_league_test.mjs.
+const legacyGuest = async (code, name, lname) => { const LDO = await mf.getDurableObjectNamespace("LEAGUE"); const t = await (await LDO.get(LDO.idFromName(code)).fetch("https://do/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, hcp: 12, accountId: null }) })).text(); const j = JSON.parse(t); return { code, name: lname, memberId: j.memberId, memberToken: j.memberToken }; };
+const walkUp = await api(`/api/league/${L.code}/join`, { name: "Walk Up", hcp: 12 });
+ok(walkUp.status === 401 && walkUp.error === "account-required", "P10-A2: a signed-out golfer can no longer self-join (401 account-required)");
+const amy = await joinL("Amy Day", AH(amyA)), ben = await legacyGuest(L.code, "Ben Ross", "Wanaki League"), cy = await legacyGuest(L.code, "Cy Young", "Wanaki League"), dee = await legacyGuest(L.code, "Dee Park", "Wanaki League"), eve = await joinL("Eve Lane", AH(eveA));
+ok([amy, ben, cy, dee, eve].every((m) => m.memberId && m.memberToken), "setup: five members (two signed in, three legacy guests)");
 // last week: Ben and Cy played (the commissioner files it with a date override; the card was played that week)
 {
   const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
@@ -277,7 +284,7 @@ try {
     await e9("Missed week", { date: addDays(today, -6) });
     const rev = (await api(`/api/league/${L9.code}/state`, null, A9)).events.find((x) => x.id === WIN.id).rev;
     await adm9("event.rules", { eventId: WIN.id, gameId: "stableford", ifRev: rev });
-    const j = await api(`/api/league/${L9.code}/join`, { name: "Pat Lane", hcp: 9 }, {});
+    const j = await legacyGuest(L9.code, "Pat Lane", "Window League"); // P10-A2: a legacy (pre-rule) guest member
     const pw = await ctxFor(390, 844, [{ code: L9.code, name: "Window League", memberId: j.memberId, memberToken: j.memberToken }]);
     await pw.pg.goto(`${base}/#/leagues/${L9.code}`, { waitUntil: "load" }); await pw.pg.waitForSelector("[data-testid=lg9-week]", { timeout: 15000 }); await sleep(300);
     const hero = await pw.pg.locator("[data-testid=lg9-week]").first().innerText();

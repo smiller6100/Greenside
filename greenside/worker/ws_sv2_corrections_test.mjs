@@ -145,7 +145,10 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const CH_LA = await creatorH(); const lc = await post("/api/league/create", { name: "SV2 League", tz: "UTC" }, CH_LA); const LA = { "x-league-admin": lc.adminSecret, ...CH_LA }; // P10-A: creator = commissioner account
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "gross", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   const ev = (await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA)).events[0];
-  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
+  // P10-A2: joining a league needs a signed-in GS2 account; the member then acts signed in (as the app does).
+  const ANN_AH = await creatorH("Ann Fox");
+  const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" }, ANN_AH);
+  ok(!!ann.memberToken, "L: Ann joins the league signed in");
   const LR = await post("/api/round", { name: "League night", courseName: "Wanaki GC", players: [], course: course18, formats: { net: true }, handicapMode: "perHole" });
   const c = await connect(LR.code); const from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
@@ -153,7 +156,7 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   await matrix("M league", c, LR.code, "a1", 7);
   for (let h = 1; h <= 18; h++) if (h !== 7) await fresh(c, LR.code, { kind: "score", player: "a1", hole: h, value: 4 });
   await fresh(c, LR.code, { kind: "stat", key: "putts", player: "a1", hole: 8, value: 2 });
-  const file = (extra = {}) => post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, ...extra }, { "x-league-token": ann.memberToken });
+  const file = (extra = {}) => post(`/api/league/${lc.code}/submit`, { roundCode: LR.code, eventId: ev.id, asPlayerId: "a1", playerKey: ses?.sk, ...extra }, { "x-league-token": ann.memberToken, ...ANN_AH });
   let r = await file();
   ok(r.ok, `L: Ann's card filed (${JSON.stringify(r).slice(0, 140)})`);
   const gross0 = (await get(`/api/league/${lc.code}/state`, LA)).events?.find((e) => e.id === ev.id)?.results?.[ann.memberId]?.gross;
@@ -252,7 +255,8 @@ const R = await post("/api/round", { name: "Everyday", players: [{ id: "p1", nam
   const C = cup.code, ADM = cup.adminToken;
   const admin = await sockC(C);
   admin.send({ type: "inviteGet", token: ADM }); const INV = (await admin.waitFor((m) => m.type === "invite", 2000, 0))?.token;
-  const join = async (id, name) => { const s = await sockC(C); s.send({ type: "join", id, name, hcp: 10, invite: INV, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 2000, 0); return { s, tok: y?.token }; };
+  // P10-A2: a guest can no longer seat themselves with the invite (account required); the commissioner seats each guest on the guest's own device.
+  const join = async (id, name) => { const s = await sockC(C); s.send({ type: "join", id, name, hcp: 10, token: ADM, nonce: "nonce_" + id + "_0123456789abcdef" }); const y = await s.waitFor((m) => m.type === "youare", 2000, 0); return { s, tok: y?.token }; };
   const PA = await join("gst_a", "Pat"), PB = await join("gst_b", "Quinn");
   const A = (o) => admin.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal" });

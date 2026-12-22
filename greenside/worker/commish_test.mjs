@@ -10,6 +10,7 @@
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 
 // ---------------- pure module ----------------
 const M = await import(new URL("../commish_bundle.mjs", import.meta.url).pathname);
@@ -99,8 +100,12 @@ const A = (o, tok = LEG) => adm.send({ ...o, token: tok });
 A({ type: "inviteGet" }); await sleep(150);
 const INV = adm.last("invite")?.token;
 // guest participation
-const g = await sock(C); g.send({ type: "join", id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, invite: INV, nonce: "nonce_gil_abcdefghijklmnop" }); await sleep(200);
-const GT = g.last("youare")?.token; ok(!!GT, "guest: joins with the Cup invite (no account)");
+// P10-A2: a guest can no longer add themselves with the Cup invite (account required); the commissioner seats them.
+const g = await sock(C); g.send({ type: "join", id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, invite: INV, nonce: "nonce_gil_abcdefghijklmnop" });
+await until(() => g.last("joindenied"));
+ok(g.last("joindenied")?.status === 401 && g.last("joindenied")?.reason === "account-required" && !g.last("youare") && !(await cupState(C)).roster.some((p) => p.id === "g_gil_7f3k2p9q"), "guest: a self-join with the Cup invite (no account) is refused 401 account-required");
+g.send({ type: "join", token: LEG, id: "g_gil_7f3k2p9q", name: "Gil Guest", hcp: 9, nonce: "nonce_gil_abcdefghijklmnop" }); await until(() => g.last("youare"));
+const GT = g.last("youare")?.token; ok(!!GT, "guest: the commissioner seats a guest (no account) on the guest's device");
 // account golfers U2, U3, U4 join through the authenticated route
 const seats = {};
 for (const [u, nm] of [[U2, "Alex Co"], [U3, "Bo Three"], [U4, "Di Four"]]) { const r = await pj(`/api/cup/${C}/account`, { action: "join", name: nm, hcp: 10, invite: INV }, auth(u)); seats[u.accountId] = r.token; }
@@ -274,8 +279,14 @@ const lcm = (u, body, extra = {}) => pj(`/api/league/${L}/commish`, body, { ...(
 ok((await ladmin({ "x-league-admin": SECRET }, { op: "league.rename", name: "Tuesday League A" })).ok, "league legacy: the admin secret edits before migration");
 const j2 = await pj(`/api/league/${L}/join`, { name: "Alex Co", hcp: 10 }, auth(U2));
 const j4 = await pj(`/api/league/${L}/join`, { name: "Di Four", hcp: 10 }, auth(U4));
-const j6 = await pj(`/api/league/${L}/join`, { name: "Guest Golfer", hcp: 18 });
-ok(j2.ok && j4.ok && j6.ok, "league: two account members + one guest member join");
+// P10-A2: joining a league needs a GS2 account — a guest self-join is refused; the commissioner adds the guest member.
+const j6self = await pj(`/api/league/${L}/join`, { name: "Guest Golfer", hcp: 18 });
+ok(j6self.status === 401 && j6self.error === "account-required" && !j6self.memberToken, "league: a guest (no account) self-join is refused 401 account-required");
+const UM = await signup("commish_lgmember", "Mo Member");
+const jm = await pj(`/api/league/${L}/join`, { name: "Mo Member", hcp: 12 }, auth(UM));
+const g6 = await ladmin({ "x-league-admin": SECRET }, { op: "member.save", member: { name: "Guest Golfer", hcp: 18 } });
+const j6 = { memberId: (await lstate({ "x-league-admin": SECRET })).members?.find((m) => m.name === "Guest Golfer")?.id };
+ok(j2.ok && j4.ok && jm.ok && g6.ok && !!j6.memberId, "league: three account members join + the commissioner adds one guest member");
 ok((await lcm(U1, { action: "claim" })).status === 403, "league bypass: claim without the secret → 403");
 ok((await lcm(null, { action: "claim" }, { "x-league-admin": SECRET })).status === 401, "league bypass: claim without an account → 401");
 let lst0 = await lstate({ "x-league-admin": SECRET });
@@ -294,7 +305,7 @@ const [la, lb] = await Promise.all([lcm(U1, { action: "appoint", memberId: j2.me
 const lst2 = await lstate(auth(U2));
 ok(la.ok && lb.ok && lst2.role === "admin" && lst2.commissioners.length === 3, "league concurrent: two simultaneous appointments both land; the appointee is admin at once");
 ok(lst2.commissioners.every((c) => !("acct" in c)) && !JSON.stringify(lst2.commissioners).includes(U4.accountId) && lst2.commissioners.filter((c) => c.memberId).length === 2, "league view: commissioners carry member links, never account ids");
-const lst2m = await lstate({ "x-league-token": j6.memberToken });
+const lst2m = await lstate({ "x-league-token": jm.memberToken, ...auth(UM) });
 ok(lst2m.role === "member" && lst2m.commissioners.length === 3 && !lst2m.roleAudit, "league view: members see who the commissioners are (not the audit)");
 ok((await ladmin(auth(U2), { op: "league.rename", name: "Tuesday League C" })).ok, "league: a co-commissioner edits settings");
 const cidL = (name) => lst2.commissioners.find((c) => c.name === name).cid;
@@ -341,7 +352,11 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   const CC = cc.code; let cs = await cupState(CC);
   ok(cc.ok && cs.clubRun === true && !(cs.commissioners || []).length, "club Cup: marked club-run, no commissioner account (a forged commish in the cfg is ignored)");
   const K1 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG1))).adminToken;
+  // P10-G: a staff grant is honoured only on a socket that proved the grant's own account (staffHello). The hello is
+  // acknowledged by the staff-shaped state (or a denial) — wait for that reply rather than a fixed sleep.
+  const staffHello = async (s, token, u) => { const n0 = s.msgs.length; s.send({ type: "staffHello", token, acctId: u.accountId, acctSecret: u.secret }); await until(() => s.msgs.slice(n0).some((m) => m.type === "state" || m.type === "denied")); };
   const s1 = await sock(CC);
+  await staffHello(s1, K1, MG1);
   s1.send({ type: "meta", name: "Club Cup A", token: K1 }); await sleep(150);
   ok((await cupState(CC)).name === "Club Cup A", "club Cup: the console credential organizes it (facility lane)");
   const clm = await cm(CC, MG1, { action: "claim", token: K1, name: "Max" });
@@ -360,6 +375,7 @@ ok(l2u5.status === 403, "league create: another account is not admin");
   ok(s1.msgs.some((m) => m.type === "denied" && m.reason === "revoked") || s1.ws.readyState >= 2, "club Cup: the revoked manager's open socket was told + closed");
   const s2 = await sock(CC);
   const K2 = (await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(MG2))).adminToken;
+  await staffHello(s2, K2, MG2);
   s2.send({ type: "meta", name: "Club Cup C", token: K2 }); await sleep(150); s2.close();
   ok(K2 && K2 !== K1 && (await cupState(CC)).name === "Club Cup C", "club Cup: remaining staff reopen it with their own grant");
   const pc = await pj(`/api/org/${LAKE}/cup/${CC}/console`, {}, oa(PRO));

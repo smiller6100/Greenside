@@ -358,13 +358,28 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Item | Status | SHA | Evidence |
 |---|---|---|---|
 | §3A-1 Accounts required to CREATE leagues + Ryder Cups (server 401 `account-required`; shared AccountRequired prompt; sign-in returns to the screen; commish-invite "Sign in" fixed — it pointed at outing registration). Legacy pre-P10 events keep working (tests seed them via the DO) | automated ✓ | (this commit) | suite 8,001/0; ux/p10a_account_gate 23/0 (mobile Coastal + desktop Apex); 24 affected ux gates 0 failed; a11y 118/0; screenshots docs/review/p10/p10a_* |
-| §3A-2 Accounts required to JOIN / participate (self-service), legacy seats preserved | pending | | |
+| §3A-2 Accounts required to JOIN: Cup self-join only via the signed-in account route (guest self-join 401 `account-required`; commissioner can still seat guests; existing seats untouched); league join 401 without an account; app shows the sign-in prompt and returns. A guest on a FINALIZED Cup sees "account-required" (account check runs first) | automated ✓ | (P11 commit) | 16 worker suites + 7 running-app tests migrated (tests only) |
 | §3B League rounds inherit the league's env + owner/org (was hard-coded prod: a test-club league's rounds bumped prod usage counters and wrote the shared catalog) | automated ✓ | (this commit) | worker/p10_league_start_test B |
 | §3C Durable idempotent league start: code + host token + tag reserved at plan time; retries resume the SAME round; commit accepts only that code; lost-response replay idempotent; failed init resumable at once; code collision detected (never associates someone else's round); partner holds still lapse | automated ✓ | (this commit) | p10_league_start C1–C6 (interruption, lost response, forged code, failed init, collision, 4 simultaneous taps) |
 | §3D League spots bound to their account on EVERY path (League.role): signed-out / other account / copied token / old app get 403 account_mismatch (+ sign_in); app shows "belongs to another GS2 account" + Switch account | automated ✓ | (this commit) | p10_league_start D (state/start/release/submit/confirm × 2 identities); ux/p10a gate 29/0 incl. mismatch screen; lgdash9_app 49/0; p4_leagues 188/0 |
 | §3F Shared coordinate validator (worker/geoValid.ts): null/""/0,0/out-of-range/NaN never a location; league start, createRound, golfer + club tournament creation; league geo cache keyed by course id + 50 km plausibility | automated ✓ | (this commit) | p10_league_start F |
 | §3E Cup public privacy — DESIGN (not yet built): keep internal ids; non-staff projections + broadcasts carry competition-scoped opaque aliases for acct_ seats (roster, sides, dict keys, captains, chat.by, concede.by); server tells each player its own alias and maps aliases back on input; commissioner status from the verified socket (drop public commissioners[].acct). Client couplings: cupOpsCore seat derivation, commish.ts, CupHub isCm, SeatManager, cupSeatBinding, outbox identity | pending | | |
-| §3G Staff authorization audit (legacy-grant exceptions; logout/switch/demotion/revocation/expiry/reconnect) | pending | | |
+| §3G Staff grants always bound to their account; an unproven presenter is refused (was allowed for legacy grants: a copied token worked on a signed-out device); Cup pace-share forwards the verified account | automated ✓ | (P11 commit) | facsec8 76/0, ctx9 74/0 (F flipped), coursecomp 107/0, commish 139/0, intelnav_routes 89/0 |
+
+## Package 11 — Consolidated Owner Directive (IN PROGRESS — scope docs/review/p11/MEMO11.md; root causes docs/review/p11/P11_NOTES.md; prod `2442a6d`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Course detail 404 for EVERY provider course (GolfCourseAPI ids became alphanumeric; route accepted digits only) -> "no scorecard" | automated ✓ | p11_course_data; prod probe 404 on t5qtw9te/3j4b4ar8/h09qjfv6 |
+| Scanned Par/Handicap rows stored as tees, "Handicap" default -> zero-yard holes (Brandybrook). Sanitizer on catalog save + read (repairs without rewriting; never fabricates; 0 = unknown) | automated ✓ | p11_course_data (real prod record) |
+| Duplicate listings (Legends of / Legend At): alias key; search keeps best-quality listing; save resolves a single alias match to the existing record; ambiguous stays separate | automated ✓ | p11_course_data |
+| Saved record without coordinates: borrow from catalog alias first; alias name tried with provider | implemented | verify live after deploy |
+| OSM generator, Legend at Brandybrook | verified on prod | prod holemap at provider coords: 18 holes, tees/greens/pars; failure was identity/coords |
+| Picker: Favorites removed, "Recently searched" (unique, alias-deduped; stars kept in data); no stale error under empty search | automated ✓ | b3_entry 9/0, rshared3 85/0 |
+| Minus on unrecorded hole records par-1 (Ryder Cup scorer ignored it) | automated ✓ | hole_parity 2,100/0 (new running-app check) |
+| Fairway L/R shown as unknown | already fixed in Package 9 (live 2026-12-18); older rounds genuinely lack a side | stats9 |
+| Shotgun compress-from-back, A/B only on doubled holes, unavailable holes, shared by tournaments + outings; start note moved out of the group grid | automated ✓ | t3_tourformats_core 62/0, t3_admin 68/0, a3_groups 28/0, tournament_t5 120/0 |
+| Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |
 
 ## Top outstanding items (priority order) — updated 2026-12-19 (review package 9)
 1. Independent review (ChatGPT) of package 9 at 98809f1; deployed on the owner's "Deploy" as `2442a6d` (live: SW `gss-gs2-v3`, manifest `#142640`). Prefer forward fixes (rolling back to 2ae0589 reopens the CTX9 grant leak, the Cup public-field leak, the popup trap and the hole 9 par 5).

@@ -165,7 +165,7 @@ log("seeded", code, outing.code, TCODE, Object.values(CUPS).map((c) => c.C).join
 const TODAY_UTC = new Date().toISOString().slice(0, 10);
 const lgc = await post("/api/league/create", SAM, { name: "Parity League", tz: "UTC" });
 const LCODE = lgc.code, LADM = lgc.adminSecret; // P10-A: Sam creates (and commissions) the league; his account is signed in on the league pages
-const ljn = await post(`/api/league/${LCODE}/join`, null, { name: "Sam Miller", hcp: 10 });
+const ljn = await post(`/api/league/${LCODE}/join`, SAM, { name: "Sam Miller", hcp: 10 }); // P10-A2: joining a league needs a signed-in account
 const ladmin = async (op, b) => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/admin`, { method: "POST", headers: { "content-type": "application/json", "x-league-admin": LADM, ...auth(SAM) }, body: JSON.stringify({ op, ...b }) }));
 const lstate = async () => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/state`, { headers: { "x-league-admin": LADM, ...auth(SAM) } }));
 await ladmin("season.save", { season: { name: "Parity Season", start: TODAY_UTC.slice(0, 8) + "01", end: TODAY_UTC.slice(0, 4) + "-12-31", format: "net", points: [10, 8, 6, 4], participation: 1, dropWorst: 0, flightMode: "none", subsCount: true } });
@@ -676,6 +676,14 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   ok(errs.length === 0, "cup no-map: no page errors");
   ok(/scoring still works/i.test(await pg.locator(".hx .holemap-empty").innerText().catch(() => "")), "cup no-map: honest 'no satellite view' state");
   ok((await pg.locator(".hx-nomap-score .mv-row").count()) === 4, "cup no-map: four-ball fallback (4 balls)");
+  // P11 — minus on an UNRECORDED hole records par-1 straight away (hole 8 is a par 4: minus records 3). It used to do nothing.
+  { const rows = pg.locator(".hx-nomap-score .mv-row");
+    let idx = -1; for (let i = 0; i < await rows.count(); i++) if (await rows.nth(i).locator(".mv-num.empty:not([disabled])").count()) { idx = i; break; }
+    const row = rows.nth(Math.max(0, idx)), had = idx >= 0; // pinned by index: once scored it no longer matches ".empty"
+    if (had) { await row.locator("button[aria-label$='score down']").click();
+      let v = ""; for (let i = 0; i < 40 && !/^\d+$/.test(v); i++) { await pg.waitForTimeout(100); v = ((((await row.locator(".mv-num").innerText().catch(() => "")) || "").match(/^\s*(\d+)/) || [])[1]) || ""; }
+      ok(v === "3", `cup no-map: minus on an unrecorded par 4 records 3 (got "${v}")`); }
+    else ok(false, `cup no-map: an editable unrecorded ball exists to test minus (rows: ${JSON.stringify(await pg.locator(".hx-nomap-score .mv-row").allInnerTexts())})`); }
   await pg.locator(".hx-nomap-score .mv-row").first().locator(".mv-num").click(); await pg.waitForTimeout(300);
   ok(await pg.locator(".score-editor").isVisible().catch(() => false), "cup no-map: tapping a ball opens the shared editor");
   await ctx.close(); log("no-map done");

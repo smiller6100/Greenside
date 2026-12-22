@@ -81,12 +81,12 @@ async function run() {
     const r = await sx(owner, org, code, "shotgun-assign", {});
     ok(r.ok && r.assigned === 3, "3: shotgun-assign reports 3 groups assigned");
     const sc = await scoring(owner, org, code);
-    ok(sc.groupStarts["1"] === "1" && sc.groupStarts["2"] === "2" && sc.groupStarts["3"] === "3", "3: groups 1/2/3 start on holes 1/2/3 (no wave letter under 18 groups)");
+    ok(sc.groupStarts["1"] === "1" && sc.groupStarts["2"] === "17" && sc.groupStarts["3"] === "18", `3: P11 owner rule — 3 groups compress from the back: holes 1/17/18, no wave letter (${JSON.stringify(sc.groupStarts)})`);
     // a manual edit survives until the next shotgun; shotgun overwrites it
     await sx(owner, org, code, "set-group-start", { group: "2", start: "14B" });
     ok((await scoring(owner, org, code)).groupStarts["2"] === "14B", "3: a manual start edit is stored");
     await sx(owner, org, code, "shotgun-assign", {});
-    ok((await scoring(owner, org, code)).groupStarts["2"] === "2", "3: a fresh shotgun overwrites manual edits");
+    ok((await scoring(owner, org, code)).groupStarts["2"] === "17", "3: a fresh shotgun overwrites manual edits");
   }
 
   // ---- 4) the new settings never touch membership or credentials ----

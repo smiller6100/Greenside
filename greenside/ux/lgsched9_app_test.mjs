@@ -31,7 +31,10 @@ const cmA = await api("/api/account/create", { name: "Wanaki Commissioner" });
 const COMM = { id: cmA.accountId, secret: cmA.secret, name: "Wanaki Commissioner" }, CMH = { "x-account-id": cmA.accountId, "x-account-secret": cmA.secret };
 const L = await api("/api/league/create", { name: "Wanaki Tuesday", tz: "America/Toronto" }, CMH);
 const A = { "x-league-admin": L.adminSecret, "x-league-client": "2", ...CMH };
-const mem = {}; for (const n of ["Ann Fox", "Bo Lee", "Cy Park"]) mem[n] = await api(`/api/league/${L.code}/join`, { name: n });
+// P10-A2: joining a league needs a GS2 account — each member joins signed in (Ann's phone is signed in to her account).
+const mem = {}, memAcct = {};
+for (const n of ["Ann Fox", "Bo Lee", "Cy Park"]) { const a = await api("/api/account/create", { name: n }); memAcct[n] = { id: a.accountId, secret: a.secret, name: n }; mem[n] = await api(`/api/league/${L.code}/join`, { name: n }, { "x-account-id": a.accountId, "x-account-secret": a.secret }); }
+ok(Object.values(mem).every((m) => m.memberToken), "setup: three members join signed in");
 const adminLs = JSON.stringify([{ code: L.code, name: "Wanaki Tuesday", memberId: "", adminSecret: L.adminSecret }]);
 const annLs = JSON.stringify([{ code: L.code, name: "Wanaki Tuesday", memberId: mem["Ann Fox"].memberId, memberToken: mem["Ann Fox"].memberToken }]);
 const state = () => api(`/api/league/${L.code}/state`, null, A);
@@ -229,7 +232,7 @@ try {
   }
 
   // ---------- golfer view ----------
-  ({ ctx, p } = await mkCtx({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }, annLs));
+  ({ ctx, p } = await mkCtx({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }, annLs, memAcct["Ann Fox"]));
   await p.goto(`${base}/#/leagues/${L.code}`);
   await p.getByRole("tab", { name: "Schedule" }).click({ timeout: 15000 });
   ok(await p.locator(".lgx-ev").count() === 16 && await p.getByRole("button", { name: "Add event" }).count() === 0, "golfer sees the schedule, no commissioner controls");

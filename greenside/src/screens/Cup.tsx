@@ -676,7 +676,10 @@ function CupBoard({ code }: { code: string }) {
       )}
       {/* [DESK8] staff running a CLUB Cup are not asked to join it on the board; in setup they get an explicit "I'm playing too" */}
       {!mePlayer && isAdmin && state.clubRun && view === "setup" && !selfJoin && <button className="ghostbtn d8-playtoo" onClick={() => setSelfJoin(true)}><Users size={15} /> I'm playing too</button>}
-      {!mePlayer && (isAdmin || inviteState === "valid" || inviteState === "checking") && (isAdmin && state.clubRun ? view === "setup" && selfJoin : view !== "setup") && (
+      {!mePlayer && !isAdmin && !acct && (inviteState === "valid" || inviteState === "checking") && view !== "setup" && (
+        <AccountRequired title="Sign in to join this Cup" body="You're invited. Ryder Cups use your GS2 account, so your matches, scores and history stay with you on every device." testId="cup-join-account-required" />
+      )}
+      {!mePlayer && (isAdmin || (!!acct && (inviteState === "valid" || inviteState === "checking"))) && (isAdmin && state.clubRun ? view === "setup" && selfJoin : view !== "setup") && (
         <div className="cup-join">
           <div className="cj-h"><Users size={15} /> {isAdmin && state.clubRun ? "I'm playing too" : "Join this Cup"}</div>
           <p>{isAdmin ? (state.clubRun ? "Add yourself to the roster so you can be put on a team." : "Playing too? Add yourself so you can be put on a team.") : "You're invited. Add your name and handicap to join."}</p>
@@ -1472,7 +1475,7 @@ function MatchView({ state, mt, course, rosterById, result, resultFor, onBack, s
 
   const baseValAt = (slot: string, hh: number): number | null => valAt(slot, hh);
   const curVal = (slot: string) => dispVal(slot);
-  const adjustAt = (slot: string, hh: number, d: number) => { const b = baseValAt(slot, hh); const par = course.holes[hh]?.par ?? 4; if (d < 0 && b == null) return; setScoreAt(slot, hh, Math.max(1, Math.min(20, (b ?? par) + d))); };
+  const adjustAt = (slot: string, hh: number, d: number) => { const b = baseValAt(slot, hh); const par = course.holes[hh]?.par ?? 4; /* P11 — minus on an unrecorded hole records par-1 (par 3: minus 2, plus 4), as on every other surface */ setScoreAt(slot, hh, Math.max(1, Math.min(20, (b ?? par) + d))); };
   const adjust = (slot: string, d: number) => adjustAt(slot, h, d);
   const slotToPar = (slot: string) => { const arr = mt.scores[slot] || []; let tp = 0, n = 0; course.holes.forEach((hh: any, i: number) => { const v = arr[i]; if (v != null) { tp += v - hh.par; n++; } }); return { txt: n ? fmtToPar(tp) : "", cls: toParClass(tp) }; };
   const sideOf = (id: string): "A" | "B" => (mt.sideA.includes(id) ? "A" : "B");

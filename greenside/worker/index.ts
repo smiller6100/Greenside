@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 import { handleLeagueStart } from "./leagueStart"; // LGDASH9
+import { sameCourseListing, courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
@@ -328,8 +329,10 @@ async function geocodeWithDebug(env: any, name: string, where: string): Promise<
   const add = (s: string) => { const t = (s || "").trim(); if (t && !cands.includes(t)) cands.push(t); };
   add(cleaned + (w ? " " + w : ""));
   if (sub) add(sub + (w ? " " + w : ""));
+  // P11 — the alias form ("legend brandybrook") finds a provider listing spelled differently ("The Legend At ...").
+  { const ak = courseAliasKey(cleaned); if (ak && ak !== cleaned.toLowerCase()) add(ak + (w ? " " + w : "")); }
   add(cleaned);
-  const candidates = cands.slice(0, 3);
+  const candidates = cands.slice(0, 4);
 
   const debug: any = { tried: [] };
   for (const q of candidates) {
@@ -1077,6 +1080,18 @@ export default {
       for (const c of [...saved, ...gc, ...online]) {
         const k = norm(c.name);
         if (!k || seen.has(k)) continue;
+        // P11 — aliases ("The Legends of Brandybrook" / "The Legend At Brandybrook", same town) are ONE course.
+        // Keep the single best listing (ties keep source order); the hidden listing is kept as an alias for the record.
+        const dup = pool.findIndex((p) => sameCourseListing(p, c));
+        if (dup >= 0) {
+          const p = pool[dup];
+          // Quality: verified card > saved card at its confidence > provider listing (0.5, card not yet seen).
+          const qual = (x: any) => (x.verified ? 2 : x.saved ? (typeof x.confidence === "number" ? x.confidence : 0.5) : 0.5);
+          if (qual(c) > qual(p)) { pool[dup] = { ...c, aliases: [...(p.aliases || []), { id: p.id, name: p.name }] }; }
+          else p.aliases = [...(p.aliases || []), { id: c.id, name: c.name }];
+          seen.add(k);
+          continue;
+        }
         seen.add(k);
         pool.push(c);
       }
@@ -1227,7 +1242,18 @@ export default {
         const c: any = await r.json();
         // Self-heal: a scanned course with no coords gets geocoded once so its rounds can show a map.
         if ((c.lat == null || c.lng == null) && c.name) {
-          const g = await geocodeCourse(env, c.name, c.where || "");
+          // P11 — first borrow coordinates from an alias listing of the same course already in the catalog
+          // (instant, no external calls); only then go out to the geocoders.
+          let g: { lat: number; lng: number } | null = null;
+          try {
+            const tok = courseAliasKey(c.name).split(" ").sort((x, y) => y.length - x.length)[0] || "";
+            if (tok.length >= 4) {
+              const hits: any[] = (((await (await catalog(env).fetch(`https://do/search?q=${encodeURIComponent(tok)}`)).json()) as any).courses) || [];
+              const al = hits.find((h) => h.id !== id && sameCourseListing(h, c) && validLatLng(h.lat, h.lng));
+              if (al) g = { lat: al.lat, lng: al.lng };
+            }
+          } catch { /* fall through to geocoding */ }
+          if (!g) g = await geocodeCourse(env, c.name, c.where || "");
           if (g) {
             c.lat = g.lat; c.lng = g.lng;
             await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, lat: g.lat, lng: g.lng }) });
@@ -1235,7 +1261,9 @@ export default {
         }
         return Response.json(c);
       }
-      if (/^\d+$/.test(id)) {
+      // P11: GolfCourseAPI ids were numeric and are now short alphanumeric codes (e.g. "t5qtw9te").
+      // Accepting digits only made every provider search result 404 ("no scorecard") on the detail call.
+      if (/^[A-Za-z0-9]{1,32}$/.test(id)) {
         if (!env.GOLF_API_KEY) return new Response("Not configured", { status: 503 });
         return cachedJson(`https://cache/course/v4/${id}`, 31536000, async () => {
           let status = 0;
@@ -3049,7 +3077,7 @@ export default {
       if (on && !info.open) return Response.json({ ok: false, error: "not-accepting", message: "This club is not accepting shared rounds." }, { status: 403 });
       if (kind === "cup" && on && String(info.env || "prod") !== "prod") return Response.json({ ok: false, error: "env" }, { status: 403 });
       const att = kind === "cup"
-        ? await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on }) })
+        ? await env.CUP_EVENT.get(env.CUP_EVENT.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json", ...(await (async () => { const pa = await accountAuth(env, request); return pa ? { "x-cup-acct": pa.id } : {}; })()) }, body: JSON.stringify({ token, orgId, on }) }) // P10-G: verified presenter for a staff grant
         : await env.GOLF_ROUND.get(env.GOLF_ROUND.idFromName(code)).fetch("https://do/pace-attach", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, orgId, on, env: String(info.env || "prod"), ...(await (async () => { // [INTEL-NAV] the sharer's VERIFIED account + their player key: lets the club count the group once
           if (!request.headers.get("x-account-id")) return {};
           const sa = await accountAuth(env, request); if (!sa) return {};
@@ -3360,6 +3388,9 @@ export default {
         if (rl.limited) return Response.json({ ok: false, error: "rate_limited" }, { status: 429 });
         const b = await request.json<any>().catch(() => ({}));
         const acct = await accountAuth(env, request); // an account id is trusted ONLY when its secret verifies
+        // P10-A2: joining a league (by code or invite link) needs a GS2 account. Existing members keep their spots;
+        // commissioners can still add golfers to the roster (no self-service).
+        if (!acct) return Response.json({ ok: false, error: "account-required", message: "Sign in to your GS2 account to join this league." }, { status: 401, headers: { "cache-control": "no-store" } });
         return pass(await stub.fetch("https://do/join", { method: "POST", headers: fwdHeaders, body: JSON.stringify({ name: b.name, hcp: b.hcp, claim: b.claim ? String(b.claim).slice(0, 40) : null, accountId: acct?.id || null }) }));
       }
       // Admin-issued claim credential lookup (league name + the position it opens). Shares the join rate limit so

@@ -3,6 +3,7 @@
 // point of course selection so a returning golfer re-picks a course in one tap instead of searching again.
 // This never fabricates a course — entries are only the real courses the golfer has actually chosen.
 
+import { sameCourseListing } from "./courseAlias"; // P11
 export interface SavedCourse {
   id: string;            // catalog id, or "name::where" for an unsaved/scanned course
   name: string;
@@ -136,4 +137,14 @@ export function favorites(): SavedCourse[] {
 // Recently picked/played courses that are NOT favorites (favorites are shown in their own section).
 export function recentsNonFav(limit = 5): SavedCourse[] {
   return read().filter((x) => !x.fav && x.played).sort((a, b) => (b.played || 0) - (a.played || 0)).slice(0, limit);
+}
+
+// P11 — "Recently searched": the golfer's unique recent courses, newest first. Favorites are no longer shown in the
+// picker (owner preference), but a starred course stays in this list and its stored flag is kept untouched.
+// Two remembered listings of the same physical course (alias spellings, e.g. "Legends of" / "Legend At") show once.
+export function recentlySearched(limit = 6): SavedCourse[] {
+  const seen: SavedCourse[] = [];
+  const sorted = read().filter((x) => x.played || x.fav).sort((a, b) => (b.played || b.favAt || 0) - (a.played || a.favAt || 0));
+  for (const c of sorted) { if (!seen.some((x) => sameCourseListing(x, c))) seen.push(c); if (seen.length >= limit) break; }
+  return seen;
 }

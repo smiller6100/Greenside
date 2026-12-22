@@ -19,6 +19,7 @@ const mk = (bindings) => new Miniflare({ modules: true, scriptPath: new URL("../
 const mf = mk({ CUP_HISTORY: "on" }); await mf.ready;
 const B = "http://127.0.0.1:8787";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t0 = Date.now(); while (!(await f())) { if (Date.now() - t0 > ms) return false; await sleep(15); } return true; };
 let ipn = 10;
 const H = () => ({ "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ipn++ % 250}` });
 const get = (p, m = mf) => m.dispatchFetch(B + p, { headers: H() });
@@ -45,8 +46,9 @@ const admin = await sock(C);
 const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", statsOn: true, method: "gross" }); A({ type: "inviteGet" }); await sleep(200); // gross: results follow the strokes entered
 const INV = admin.last("invite")?.token;
-// Ann: guest seat via invite (holds a ptoken). Bob: account golfer via the authenticated account route.
-const annS = await sock(C); annS.send({ type: "join", id: "g_ann_cupstats1", name: "Ann Archer", hcp: 8, invite: INV, nonce: "nonce_ann_cupstats_abcdefgh" }); await sleep(200);
+// Ann: guest seat (holds a ptoken) — P10-A2: seated by the commissioner on her device (a guest can't self-join).
+// Bob: account golfer via the authenticated account route.
+const annS = await sock(C); annS.send({ type: "join", token: ADM, id: "g_ann_cupstats1", name: "Ann Archer", hcp: 8, nonce: "nonce_ann_cupstats_abcdefgh" }); await until(() => annS.last("youare"));
 const ANN = "g_ann_cupstats1", annTok = annS.last("youare")?.token;
 ok(!!annTok, "setup: Ann joins (guest seat credential)");
 const bobA = await signup("bob_cupstats", "Bob Baker"); const carlA = await signup("carl_cupstats", "Carl Spectator");

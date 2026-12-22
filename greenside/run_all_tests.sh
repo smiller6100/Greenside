@@ -109,6 +109,8 @@ bundle worker/index.ts              worker_bundle.mjs
 bundle src/lib/golf.ts              golf_bundle.mjs
 bundle worker/_rt_entry.ts          rt_bundle.mjs
 bundle src/lib/tz.ts                tz_bundle.mjs
+bundle worker/cardSanitize.ts      card_sanitize_bundle.mjs
+bundle src/lib/courseAlias.ts      course_alias_bundle.mjs
 bundle src/lib/useRound.ts          uc_bundle.mjs --alias:react=./worker/_mock_react.mjs
 bundle src/lib/account.ts           acct_bundle.mjs
 bundle src/lib/outbox.ts            outbox_bundle.mjs
@@ -285,6 +287,7 @@ run "LGCID admin claimmap" "node" worker/lgcid_claimmap_test.mjs
 run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "LGDASH9 league start + dashboard" "node" worker/lgdash9_start_test.mjs
 run "P10 league start (B provenance, C recovery, D account binding, F coords)" "node" worker/p10_league_start_test.mjs
+run "P11 course data (provider ids, scanned rows, aliases)" "node" worker/p11_course_data_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

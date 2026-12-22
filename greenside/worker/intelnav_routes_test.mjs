@@ -248,6 +248,9 @@ ok(!pr.attach && Object.keys(pr.groups || {}).length === 0, "removal detached th
   const cc2 = await J(await post(`/api/org/${org}/cup`, M, { cfg: { name: "Club Cup", course: { name: "Meadowbrook", lat: 43.2, lng: -89.1, holes: course } } }));
   ok(cc2.ok && cc2.code && cc2.adminToken, "manager creates a club-owned Ryder Cup (COURSE-COMP route)");
   const ccs = await sock(`/api/cup/${cc2.code}/connect`); await sleep(120);
+  // P10-G: a staff grant works only on a socket that has proven the grant's own account.
+  { const n0 = ccs.inbox.length; ccs.ws.send(JSON.stringify({ type: "staffHello", token: cc2.adminToken, acctId: M.id, acctSecret: M.secret }));
+    const t0 = Date.now(); while (!ccs.inbox.slice(n0).some((m) => m.type === "state" || m.type === "denied") && Date.now() - t0 < 3000) await sleep(15); }
   ccs.ws.send(JSON.stringify({ type: "rosterAdd", token: cc2.adminToken, reqId: "r1", players: [{ name: "Gus Green", team: "A" }, { name: "Gil Gray", team: "B" }] })); await sleep(200);
   const ros = ccs.last()?.roster || [];
   ccs.ws.send(JSON.stringify({ type: "sessionAdd", token: cc2.adminToken, name: "Singles", format: "singles" })); await sleep(150);
@@ -264,7 +267,7 @@ ok(!pr.attach && Object.keys(pr.groups || {}).length === 0, "removal detached th
   ok(bx.intel.groups.filter((g) => g.src === "cup").length === cupG0 + 1, "intel: one more Ryder Cup group, no more");
   ok(!/Gus Green|Gil Gray/.test(JSON.stringify(bx)), "club Cup on the board: same privacy rules as a shared Cup (no golfer names)");
   // the commissioner (staff) ALSO shares it: two projections of one object -> counted once, the owned one kept
-  r = await J(await post(`/api/cup/${cc2.code}/pace-share`, null, { orgId: org, token: cc2.adminToken }));
+  r = await J(await post(`/api/cup/${cc2.code}/pace-share`, M, { orgId: org, token: cc2.adminToken })); // P10-G: presented by its account
   ok(r.ok, "the club Cup is also shared through the commissioner route");
   bx = await board();
   ok(bx.rounds.filter((x) => x.code === cc2.code || x.code === AL(org, cc2.code)).length === 1 && bx.intel.groups.filter((g) => g.src === "cup").length === cupG0 + 1, "owned + shared projections of the club Cup count once");

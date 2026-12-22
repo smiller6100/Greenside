@@ -134,7 +134,8 @@ const se = await J(await post(`/api/league/${lc.code}/admin`, null, { op: "seaso
 const sid = se.seasons?.[0]?.id;
 await post(`/api/league/${lc.code}/admin`, null, { op: "event.save", event: { seasonId: sid, date: today, holes: 9 } }, LADM);
 const lr = await J(await post("/api/round", null, { name: "League night", courseName: "Riverside", lat: 43.07, lng: -89.4, course, players: [{ id: "q1", name: "Lee One", hcp: 5 }] }));
-const LJ = await J(await post(`/api/league/${lc.code}/join`, null, { name: "Lee One", hcp: 5 }));
+const LEE = await acct("Lee One"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+const LJ = await J(await post(`/api/league/${lc.code}/join`, LEE, { name: "Lee One", hcp: 5 }));
 ok((await J(await post(`/api/round/${lr.code}/pace-share`, null, { orgId: org, token: lr.adminToken }))).ok, "league golfer shares the round with the club");
 let lrnd = (await board()).rounds.find((x) => x.code === AL(org, lr.code));
 ok(lrnd?.src === "everyday", "before the league accepts it, the round is an everyday group");
@@ -144,7 +145,7 @@ ok(lrnd?.src === "everyday", "before the league accepts it, the round is an ever
   PARS.forEach((p, i) => lws.send(JSON.stringify({ type: "score", playerId: "q1", hole: i + 1, strokes: p })));
   for (let i = 0; i < 300; i++) { const st = await J(await get(`/api/round/${lr.code}`)); if (Object.keys((st.state || st).scores?.q1 || {}).length >= PARS.length) break; await sleep(20); }
   try { lws.close(); } catch { /* */ } }
-const sub = await J(await post(`/api/league/${lc.code}/submit`, null, { roundCode: lr.code, localDate: today, asPlayerId: "q1", roundToken: lr.adminToken }, { "x-league-token": LJ.memberToken }));
+const sub = await J(await post(`/api/league/${lc.code}/submit`, null, { roundCode: lr.code, localDate: today, asPlayerId: "q1", roundToken: lr.adminToken }, { "x-league-token": LJ.memberToken, ...auth(LEE) }));
 await sleep(200);
 lrnd = (await board()).rounds.find((x) => x.code === AL(org, lr.code));
 ok(sub.s === 200 && lrnd?.src === "league" && /League round/.test(lrnd.name), `after a verified league submission the round is labelled League (${sub.s} ${lrnd?.src})`);

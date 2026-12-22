@@ -93,7 +93,7 @@ async function run() {
   const L = await league("Readiness");
   const sid = (await adm(L, "season.save", { season: season() })).seasons[0].id;
   const ev = (await adm(L, "event.save", { event: { seasonId: sid, date: today, holes: 18 } })).events[0];
-  const join = async (name) => { const j = await post(`/api/league/${L.code}/join`, { name }); return { ...j, H: { "x-league-token": j.memberToken } }; };
+  const join = async (name) => { const a = await creatorH(name); const j = await post(`/api/league/${L.code}/join`, { name }, a); return { ...j, H: { "x-league-token": j.memberToken, ...a } }; }; // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
   const ann = await join("Ann Fox"), bo = await join("Bo Lee"), cy = await join("Cy Park");
 
   // ---- 2. missing holes: per-golfer refusal, the ready golfer is filed ----
@@ -139,8 +139,9 @@ async function run() {
   const L4 = await league("Two phones");
   const sid4 = (await adm(L4, "season.save", { season: season() })).seasons[0].id;
   const ev4 = (await adm(L4, "event.save", { event: { seasonId: sid4, date: today, holes: 18 } })).events[0];
-  const amy = await post(`/api/league/${L4.code}/join`, { name: "Amy Day" }), ben = await post(`/api/league/${L4.code}/join`, { name: "Ben Ross" });
-  const AMY = { "x-league-token": amy.memberToken }, BEN = { "x-league-token": ben.memberToken };
+  const amyA = await creatorH("Amy Day"), benA = await creatorH("Ben Ross"); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const amy = await post(`/api/league/${L4.code}/join`, { name: "Amy Day" }, amyA), ben = await post(`/api/league/${L4.code}/join`, { name: "Ben Ross" }, benA);
+  const AMY = { "x-league-token": amy.memberToken, ...amyA }, BEN = { "x-league-token": ben.memberToken, ...benA };
   const R4 = await makeRound([{ id: "m1", name: "Amy Day" }, { id: "n1", name: "Ben Ross" }], [["m1", flat(4)], ["n1", flat(5)]]);
   const benPhone = await phone(R4.code, "n1", R4.sk.n1);
   benPhone.send({ type: "syncReport", dev: "dev-ben", pend: { n1: 2, ghost: 9 } });
@@ -186,7 +187,7 @@ async function run() {
   dev2.send({ type: "op", op: { opId: "c-2", kind: "score", playerId: "q5", hole: 11, value: 7, scorer: "dev2", seq: 1, basis: 0 } }); await waitOp("c-2");
   const L5 = await league("Conflicts"); const sid5 = (await adm(L5, "season.save", { season: season() })).seasons[0].id;
   const ev5 = (await adm(L5, "event.save", { event: { seasonId: sid5, date: today, holes: 18 } })).events[0];
-  await post(`/api/league/${L5.code}/join`, { name: "Amy Day" }); await post(`/api/league/${L5.code}/join`, { name: "Ben Ross" });
+  await post(`/api/league/${L5.code}/join`, { name: "Amy Day" }, await creatorH("Amy Day")); await post(`/api/league/${L5.code}/join`, { name: "Ben Ross" }, await creatorH("Ben Ross"));
   s = await post(`/api/league/${L5.code}/submit`, { roundCode: R5.code, eventId: ev5.id, override: ["incomplete", "unsynced"], reason: "try to force it" }, L5.A);
   ok(s.status === 409 && s.error === "score_conflict" && /Amy Day, hole 3/.test(s.message) && /Ben Ross, hole 11/.test(s.message), `conflicts name every golfer and hole and can't be overridden (${s.message})`);
   try { dev2.ws.close(); } catch {}

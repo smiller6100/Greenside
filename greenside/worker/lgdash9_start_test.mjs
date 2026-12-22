@@ -129,7 +129,8 @@ const sid = (await adm("season.save", { season: { name: "2026", start: addDays(t
 const mkEv = async (name, ev = {}) => (await adm("event.save", { event: { seasonId: sid, date: today, holes: 18, name, course: WANAKI, ...ev } })).events.find((e) => e.name === name);
 const E1 = await mkEv("Week 5");
 const amyAcct = await acct("Amy Day");
-const join = async (name, h = {}) => { const j = await post(`/api/league/${L.code}/join`, { name, hcp: 10 }, h); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...h } }; };
+const join = async (name, h) => { h = h || await acct(name); // P10-A2: self-service joining needs a verified GS2 account; each golfer signs up, and (P10-D) acts with token + account.
+  const j = await post(`/api/league/${L.code}/join`, { name, hcp: 10 }, h); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...h } }; };
 const AMY = await join("Amy Day", amyAcct), BEN = await join("Ben Ross"), CY = await join("Cy Young"), DEE = await join("Dee Park");
 const start = (M, body) => post(`/api/league/${L.code}/start`, body, M.H);
 const state = (M) => get(`/api/league/${L.code}/state`, M.H);
@@ -250,7 +251,7 @@ ok(lgHist.some((a) => a.op === "start.round") && lgHist.some((a) => a.op === "st
   const revOf = async (id) => (await st9()).events.find((e) => e.id === id).rev;
   const gr = await adm9("event.rules", { eventId: GM.id, gameId: "stableford", ifRev: await revOf(GM.id) });
   const cx = await adm9("event.cancel", { eventId: CX.id, cancel: true, reason: "Course closed", ifRev: await revOf(CX.id) });
-  const j9 = async (name) => { const j = await post(`/api/league/${c9.code}/join`, { name, hcp: 8 }, {}); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2 } }; };
+  const j9 = async (name) => { const a = await acct(name); const j = await post(`/api/league/${c9.code}/join`, { name, hcp: 8 }, a); return { id: j.memberId, H: { "x-league-token": j.memberToken, ...V2, ...a } }; };
   const P = await j9("Pat Lane"), Q = await j9("Quinn Hale");
   const st9m = (M, body) => post(`/api/league/${c9.code}/start`, body, M.H);
   const fmtOf = async (code) => { const r = await get(`/api/round/${code}`); return (r.state || r).formats || {}; };

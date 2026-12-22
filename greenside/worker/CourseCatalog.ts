@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
+import { sanitizeCard } from "./cardSanitize"; // P11
+import { courseAliasKey, sameCourseListing } from "../src/lib/courseAlias"; // P11
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
@@ -475,11 +477,15 @@ export class CourseCatalog implements DurableObject {
       if (q.length < 2) return Response.json({ courses: [] });
       const like = `%${q}%`;
       const rows = sql.exec(
-        "SELECT id,name,where_txt,lat,lng FROM courses WHERE lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 ORDER BY plays DESC LIMIT 8",
+        "SELECT id,name,where_txt,lat,lng,holes,tees,provenance,verified FROM courses WHERE lower(name) LIKE ?1 OR lower(where_txt) LIKE ?1 ORDER BY plays DESC LIMIT 8",
         like
       ).toArray();
+      // P11 — each saved hit carries its card confidence so the worker can prefer a trustworthy listing when
+      // two listings are the same physical course (aliases). Read-only; nothing is rewritten.
+      const conf = (r: any) => { try { const pj = (v: any) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+        const sc = sanitizeCard(pj(r.holes) || [], pj(r.tees), null); return CourseCatalog.trustOf(sc.holes, sc.tees, r.provenance, r.verified).confidence; } catch { return 0; } };
       return Response.json({
-        courses: rows.map((r: any) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true })),
+        courses: rows.map((r: any) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, saved: true, verified: !!Number(r.verified), confidence: conf(r) })),
       });
     }
 
@@ -522,7 +528,8 @@ export class CourseCatalog implements DurableObject {
       if (!best || bestD > 4000) return Response.json({ found: false });
       let tees: any = []; try { tees = best.tees ? JSON.parse(best.tees) : []; } catch {}
       let holes: any = []; try { holes = JSON.parse(best.holes); } catch {}
-      return Response.json({ found: true, distance: Math.round(bestD), course: { id: best.id, name: best.name, where: best.where_txt, lat: best.lat, lng: best.lng, holes, tees, defaultTee: best.default_tee || null } });
+      const sc = sanitizeCard(holes, tees, best.default_tee || null); // P11
+      return Response.json({ found: true, distance: Math.round(bestD), course: { id: best.id, name: best.name, where: best.where_txt, lat: best.lat, lng: best.lng, holes: sc.holes, tees: sc.tees || [], defaultTee: sc.defaultTee } });
     }
 
     // Nearest saved courses to a lat/lng, sorted by distance (for the Start tab's "near you" list).
@@ -554,7 +561,8 @@ export class CourseCatalog implements DurableObject {
       const r: any = rows[0];
       sql.exec("UPDATE courses SET plays = plays + 1 WHERE id = ?", id);
       let tees = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch {}
-      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: JSON.parse(r.holes), tees, defaultTee: r.default_tee || null, provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1 });
+      const sc = sanitizeCard(JSON.parse(r.holes), tees, r.default_tee || null); // P11 — repair on read, never rewrite
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified), version: Number(r.version) || 1 });
     }
 
     // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
@@ -587,6 +595,7 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       const c = b?.course;
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false, error: "bad-course" });
+      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; } // P11
       const prov = { source: String(b.provenance?.source || "scan-user").slice(0, 20), acct: b.provenance?.acct ? String(b.provenance.acct).slice(0, 60) : null, at: Date.now() };
       const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
       const ex: any = sql.exec("SELECT id, candidates FROM courses WHERE key = ?", key).toArray()[0];
@@ -673,12 +682,24 @@ export class CourseCatalog implements DurableObject {
     if (url.pathname.endsWith("/upsert") && request.method === "POST") {
       const c = await request.json<any>();
       if (!c?.name || !Array.isArray(c.holes) || !c.holes.length) return Response.json({ ok: false });
+      { const sc = sanitizeCard(c.holes, c.tees, c.defaultTee); c.holes = sc.holes; c.tees = sc.tees; c.defaultTee = sc.defaultTee; } // P11
       const key = (c.name + "|" + (c.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
       const holes = JSON.stringify(c.holes);
       const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
       const defTee = c.defaultTee || null;
-      const existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE key = ?", key).toArray();
+      let existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE key = ?", key).toArray();
       const source = String(c.source || "").slice(0, 20) || null;
+      // P11 — canonical identity: a differently spelled listing of the SAME course (alias key + compatible town,
+      // exactly one match) resolves to the existing record instead of minting a duplicate. Ambiguous -> new record.
+      let aliasOf: string | null = null;
+      if (!existing.length) {
+        const tok = courseAliasKey(c.name).split(" ").sort((x, y) => y.length - x.length)[0] || "";
+        if (tok.length >= 4) {
+          const al = (sql.exec("SELECT id, name, where_txt FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
+            .filter((r) => sameCourseListing({ name: r.name, where: r.where_txt }, c));
+          if (al.length === 1) { existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE id = ?", al[0].id).toArray(); aliasOf = al[0].id; }
+        }
+      }
       if (existing.length) {
         const ex: any = existing[0];
         const sameCard = (a: any, b: any) => {

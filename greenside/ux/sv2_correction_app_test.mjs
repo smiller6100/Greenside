@@ -174,8 +174,10 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
   ok(v.s === 6 && v.p === 4 && offS === "offline" && offP === "offline", `E5: offline correction kept on this device for both values, nothing sent yet (chips ${offS}/${offP}; storage ${v.s} / ${v.p})`);
   await shot(pg, "offline_correction");
   await pg.locator(`${ED} .cell-done`).click(); await pg.waitForTimeout(200);
-  await goOnline(ctx); await pg.waitForTimeout(5000);
-  v = await rcell(code, "p1", 2);
+  // Wait for the replay to land (poll the server cell) instead of a fixed 5 s sleep: reconnect + replay can take longer
+  // under CPU load. The assertion itself (final 3 / 3, applied in order) is unchanged.
+  await goOnline(ctx);
+  const tRe = Date.now(); for (;;) { v = await rcell(code, "p1", 2); if ((v.s === 3 && v.p === 3) || Date.now() - tRe > 20000) break; await pg.waitForTimeout(150); }
   ok(v.s === 3 && v.p === 3, `E5: on reconnect the queue replays in order (putts, then strokes): 3 / 3 (${v.s} / ${v.p})`);
   // E6 — a queued change refused on replay is surfaced, not dropped
   await goOffline(ctx);

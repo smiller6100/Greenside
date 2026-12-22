@@ -15,6 +15,8 @@ import { strokesOn } from "./golf";
 import { computeMatch, type MatchResult } from "./cup";
 import { matchStatus, type MatchStatus } from "./matchStatus";
 import { routeFrom } from "./pace";
+import { shotgunSlots } from "./shotgun"; // P11
+export { shotgunSlots };
 
 const clampN = (v: any, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
@@ -25,7 +27,9 @@ const clampN = (v: any, lo: number, hi: number, d: number) => { const n = Number
 //          a hole is "B" (it tees off once "A" has cleared — the same label convention as pace.ts parseStartHole)
 // waves    2 = a morning and an afternoon wave (the second half of the groups), `waveGap` minutes after the first
 export type StartType = "tee" | "split" | "shotgun";
-export interface StartPlan { type: StartType; waves: 1 | 2; waveGap: number }
+// `unavailable` (shotgun only): hole NUMBERS the commissioner has ruled out as starting holes (e.g. a long walk
+// from the clubhouse, a hole under repair). Never empty the whole course.
+export interface StartPlan { type: StartType; waves: 1 | 2; waveGap: number; unavailable?: number[] }
 export const DEFAULT_START: StartPlan = { type: "tee", waves: 1, waveGap: 300 };
 export const START_LABEL: Record<StartType, string> = { tee: "Tee times", split: "Two tees (1 and 10)", shotgun: "Shotgun" };
 export function cleanStart(raw: any): StartPlan {
@@ -33,7 +37,8 @@ export function cleanStart(raw: any): StartPlan {
   const type: StartType = r.type === "split" || r.type === "shotgun" ? r.type : "tee";
   const waves = Number(r.waves) === 2 ? 2 : 1;
   const waveGap = Math.round(clampN(r.waveGap, 60, 600, 300));
-  return { type, waves, waveGap };
+  const un = type === "shotgun" && Array.isArray(r.unavailable) ? [...new Set(r.unavailable.map((x: any) => Math.round(Number(x))).filter((x: number) => x >= 1 && x <= 27))].slice(0, 26) as number[] : [];
+  return un.length ? { type, waves, waveGap, unavailable: un } : { type, waves, waveGap };
 }
 export interface GroupStart { teeTime: number | null; hole: number; label: string; wave: number }
 
@@ -41,18 +46,21 @@ export interface GroupStart { teeTime: number | null; hole: number; label: strin
 const splitPos = (holes: number) => (holes >= 18 ? Math.floor(holes / 2) + 1 : 1);
 
 // Most groups a start plan can send off in one wave (shotgun: two per hole; tee/split: unlimited).
-export function waveCapacity(plan: StartPlan, holes: number): number { return plan.type === "shotgun" ? holes * 2 : Infinity; }
+export function waveCapacity(plan: StartPlan, holes: number): number { return plan.type === "shotgun" ? Math.max(1, holes - (plan.unavailable?.length || 0)) * 2 : Infinity; }
 
-// Start (tee time, first hole NUMBER, label) for groups 1..n. Pars are used to put a shotgun's second ("B")
-// groups on the longest holes first (par 5s, then par 4s), where a second group waits the least.
+
+// Start (tee time, first hole NUMBER, label) for groups 1..n. Shotgun: see shotgunSlots (owner rule, P11).
+// `pars` is accepted for compatibility and no longer changes shotgun placement.
 export function planStarts(o: { groups: number; plan: StartPlan; holeNums: number[]; pars?: (number | null)[] | null; first: number | null; interval: number }): Record<string, GroupStart> {
   const out: Record<string, GroupStart> = {};
   const holes = o.holeNums.length || 18;
   const num = (pos: number) => o.holeNums[pos - 1] ?? pos;
   const at = (wave: number, slot: number) => (o.first ? o.first + wave * o.plan.waveGap * 60000 + slot * o.interval * 60000 : null);
   const perWave = o.plan.waves === 2 ? Math.ceil(o.groups / 2) : o.groups;
-  // shotgun hole order for "B" groups: longest holes first, then by position
-  const bOrder = Array.from({ length: holes }, (_, i) => i + 1).sort((a, b) => (Number(o.pars?.[b - 1]) || 4) - (Number(o.pars?.[a - 1]) || 4) || a - b);
+  // P11 — shotgun slots per wave (compress from the back; doubles from hole 1), skipping unavailable holes.
+  const avail = Array.from({ length: holes }, (_, i) => i + 1).filter((p) => !(o.plan.unavailable || []).includes(num(p)));
+  const positions = avail.length ? avail : Array.from({ length: holes }, (_, i) => i + 1);
+  const slotsW = [shotgunSlots(perWave, positions), shotgunSlots(o.groups - perWave, positions)];
   for (let g = 1; g <= o.groups; g++) {
     const wave = o.plan.waves === 2 && g > perWave ? 1 : 0;
     const k = wave ? g - perWave - 1 : g - 1; // index within the wave
@@ -63,8 +71,8 @@ export function planStarts(o: { groups: number; plan: StartPlan; holeNums: numbe
       continue;
     }
     // shotgun
-    if (k < holes) out[String(g)] = { teeTime: at(wave, 0), hole: num(k + 1), label: `${num(k + 1)}A`, wave };
-    else { const pos = bOrder[(k - holes) % holes]; out[String(g)] = { teeTime: at(wave, 0), hole: num(pos), label: `${num(pos)}B`, wave }; }
+    const sl = slotsW[wave][k] || { pos: positions[k % positions.length], suffix: "" as const }; // beyond capacity: callers cap first
+    out[String(g)] = { teeTime: at(wave, 0), hole: num(sl.pos), label: `${num(sl.pos)}${sl.suffix}`, wave };
   }
   return out;
 }

@@ -52,14 +52,27 @@ async function run() {
   const code = c.code; const ADMIN = { "x-league-admin": c.adminSecret, ...CH };
   const info = await get(`/api/league/${code}/info`);
   ok(info.ok && info.name === "Thursday Men's" && info.memberCount === 0 && !("members" in info), "public info: name + member count only (no roster)");
-  const jSam = await post(`/api/league/${code}/join`, { name: "Sam Host", hcp: 10.2 });
+  // P10-A2: self-service joining needs a verified GS2 account — signed out, or with a secret that doesn't verify → 401.
+  const anon = await post(`/api/league/${code}/join`, { name: "Anon Golfer", hcp: 9 });
+  ok(anon.status === 401 && anon.error === "account-required" && !anon.memberToken, "signed-out join → 401 account-required (no spot, no token)");
+  const SA = await creatorH("Sam Host");
+  const badSecret = await post(`/api/league/${code}/join`, { name: "Anon Golfer" }, { "x-account-id": SA["x-account-id"], "x-account-secret": "x".repeat(32) });
+  ok(badSecret.status === 401 && badSecret.error === "account-required", "join with an account id whose secret doesn't verify → 401");
+  const anonClaim = await post(`/api/league/${code}/join`, { claim: "ABCDEFGHJKLM" });
+  ok(anonClaim.status === 401 && anonClaim.error === "account-required", "signed-out invite (claim) join → 401 before the claim is even looked at");
+  ok((await get(`/api/league/${code}/info`)).memberCount === 0, "…and the refused joins added nobody");
+  const jSam = await post(`/api/league/${code}/join`, { name: "Sam Host", hcp: 10.2 }, SA);
   ok(jSam.ok && jSam.memberToken && jSam.memberId, "join issues a member id + private member token");
-  const SAM = { "x-league-token": jSam.memberToken };
-  const dup = await post(`/api/league/${code}/join`, { name: " sam  host " });
+  const SAM = { "x-league-token": jSam.memberToken, ...SA }; // P10-D: an account-bound spot acts with its account
+  const dup = await post(`/api/league/${code}/join`, { name: " sam  host " }, await creatorH("Other Sam"));
   ok(!dup.ok && dup.status === 409 && dup.error === "name_taken", "a second device can't take a joined member's name");
-  const spoof = await post(`/api/league/${code}/join`, { name: "Spoofer", accountId: "acct_victim" });
-  const stSp = await get(`/api/league/${code}/state`, ADMIN);
-  ok(spoof.ok && !stSp.members.some((m) => m.accountId), "an unverified accountId in the body is ignored (never bound)");
+  // The body's accountId is never trusted: the spot binds to the VERIFIED account, never to the one named in the body.
+  const VIC = await creatorH("Victim"), SP = await creatorH("Spoofer");
+  const spoof = await post(`/api/league/${code}/join`, { name: "Spoofer", accountId: VIC["x-account-id"] }, SP);
+  const vic = await post(`/api/league/${code}/join`, { name: "Victim" }, VIC);
+  const spAgain = await post(`/api/league/${code}/join`, { name: "ignored" }, SP);
+  ok(spoof.ok && vic.ok && vic.memberId !== spoof.memberId && spAgain.memberId === spoof.memberId, "an unverified accountId in the body is ignored (never bound)");
+  await post(`/api/league/${code}/admin`, { op: "member.remove", memberId: vic.memberId }, ADMIN);
 
   // ---- permission denial ----
   ok((await get(`/api/league/${code}/state`)).status === 403, "state without a credential → 403");
@@ -95,13 +108,15 @@ async function run() {
   const fl = st.computed[sid].flights;
   ok(fl[M["Bo Lee"].id] === "A" && fl[M["Sam Host"].id] === "B" && fl[M["Eli Ray"].id] === "A" && fl[M["Dee Moss"].id] === "B", "flights assigned by handicap band (A ≤ 9.9)");
   // A roster position is NOT claimable by name: the admin issues a claim credential (link / QR / code).
-  const byName = await post(`/api/league/${code}/join`, { name: "Bo Lee" });
+  const byName = await post(`/api/league/${code}/join`, { name: "Bo Lee" }, await creatorH("Bo Impostor"));
   ok(!byName.ok && byName.status === 409 && byName.error === "claim_required", "joining with the code + a roster name does NOT take that position (claim_required)");
   const inv = await post(`/api/league/${code}/admin`, { op: "member.invite", memberId: M["Bo Lee"].id }, ADMIN);
   ok(inv.ok && /^[A-Z2-9]{12}$/.test(inv.claim.code), "admin issues a claim code for Bo's position");
-  const jBo = await post(`/api/league/${code}/join`, { claim: inv.claim.code });
+  const BA = await creatorH("Bo Lee");
+  const jBo = await post(`/api/league/${code}/join`, { claim: inv.claim.code }, BA);
+  const BO = { "x-league-token": jBo.memberToken, ...BA };
   ok(jBo.ok && jBo.memberId === M["Bo Lee"].id, "Bo claims his roster spot with the admin-issued code");
-  ok(!(await post(`/api/league/${code}/join`, { claim: inv.claim.code })).ok, "…the code works only once");
+  ok(!(await post(`/api/league/${code}/join`, { claim: inv.claim.code }, await creatorH("Late Bo"))).ok, "…the code works only once");
   await post(`/api/league/${code}/admin`, { op: "member.remove", memberId: (st.members.find((m) => m.name === "Spoofer")).id }, ADMIN);
 
   // ---- events ----
@@ -157,7 +172,7 @@ async function run() {
   const r3 = await makeRound([{ id: "z1", name: "Sam Host", hcp: 0 }], [["z1", flat(3)]]);
   const sb3 = await post(`/api/league/${code}/submit`, { roundCode: r3, localDate: today }, SAM);
   ok(sb3.ok && sb3.matched === 0 && sb3.kept.includes("Sam Host"), "a member can't overwrite an existing result with a different round");
-  const sb1b = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, { "x-league-token": jBo.memberToken });
+  const sb1b = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, BO);
   ok(sb1b.ok && sb1b.matched === 3, "re-submitting the SAME round (after a correction) updates it");
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: addDays(today, 3) }, SAM)).error === "no_event", "no event on that date → no_event");
   ok((await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: addDays(today, -7) }, SAM)).error === "date_mismatch", "a round can't fill a different week's event");
@@ -166,9 +181,9 @@ async function run() {
   // ---- submission restricted to golfers IN the round (or the admin) ----
   const nip = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, SAM);
   ok(nip.status === 403 && nip.error === "not_in_round" && nip.message === "Only a golfer in this round or a league admin can submit it.", `a member who is NOT a player in the round → 403 with a clear message (${JSON.stringify(nip)})`);
-  const nipB = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, { "x-league-token": jBo.memberToken });
+  const nipB = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today }, BO);
   ok(nipB.status === 403 && nipB.error === "not_in_round", "…the same for any other non-player member");
-  const okP = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, { "x-league-token": jBo.memberToken });
+  const okP = await post(`/api/league/${code}/submit`, { roundCode: r1, localDate: today }, BO);
   ok(okP.ok && okP.matched === 3, "a member who IS a player in the round may submit it");
   const okA = await post(`/api/league/${code}/submit`, { roundCode: r2, localDate: today, assign: { q1: "m:" + M["Cy Park"].id, q2: "m:" + M["Eli Ray"].id } }, ADMIN);
   ok(okA.ok && okA.matched === 2, "the league admin may submit a round they did not play in");

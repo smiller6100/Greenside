@@ -122,7 +122,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       if (!ea.ok) return J({ ok: false, error: ea.error || "index-failed" }, 409);
       // FACSEC8: the creator gets THEIR OWN staff grant (same field names, so a pre-FACSEC8 SPA keeps working); the
       // event's shared secret above is never disclosed.
-      const g = await staffGrant(env, kind, code, a.id, String(meta.role), live.gen, "event.create", request.headers.get("x-gs-ctx") === "9"); // CTX9: a CTX9 SPA proves its account on every use
+      const g = await staffGrant(env, kind, code, a.id, String(meta.role), live.gen, "event.create", true); // P10-G: every grant is bound to its account (was CTX9-only)
       return J({ ok: true, code, name, env: meta.env, staff: true, ...(g ? (kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) : {}) });
     }
 
@@ -142,7 +142,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
       const v: any = await (await orgStub(orgId).fetch("https://do/get", { headers: { "x-actor": a.id } })).json().catch(() => ({}));
       if (!((v.events || []) as any[]).some((e) => e.type === kind && String(e.code).toUpperCase() === code)) return J({ ok: false, error: "not-in-index" }, 403);
       // FACSEC8: a per-staff, account-bound grant (re-verified on every use), never the event's shared credential.
-      const g = await staffGrant(env, kind, code, a.id, String(live.role), live.gen, "console.open", request.headers.get("x-gs-ctx") === "9"); // CTX9
+      const g = await staffGrant(env, kind, code, a.id, String(live.role), live.gen, "console.open", true); // P10-G
       if (!g) return J({ ok: false, error: "unavailable" }, 503);
       return J({ ok: true, type: kind, code, name: o.name, env: o.env, staff: true, staffAudit: g.audit, ...(kind === "league" ? { adminSecret: g.token } : { adminToken: g.token }) });
     }
