@@ -994,6 +994,12 @@ export class CourseCatalog implements DurableObject {
       });
       return Response.json({ ok: true, restored: m.absorbed, notes });
     }
+    // P11 — canonical identity for clients (Stats / History grouping): each id -> the record it resolves to now.
+    if (url.pathname.endsWith("/canon")) {
+      const ids = (url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter((x) => /^c_[a-z0-9~-]{4,48}$/i.test(x)).slice(0, 200);
+      const out: Record<string, string> = {}; for (const id of ids) out[id] = this.resolveId(id);
+      return Response.json({ ok: true, ids: out });
+    }
     if (url.pathname.endsWith("/conflicts")) {
       const rows = (sql.exec("SELECT id, at, kind, detail, resolved, resolution FROM course_conflicts ORDER BY resolved, at DESC LIMIT 200").toArray() as any[]).map((r) => ({ ...r, detail: JSON.parse(r.detail || "{}") }));
       return Response.json({ ok: true, conflicts: rows });

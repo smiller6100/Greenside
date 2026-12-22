@@ -70,7 +70,20 @@ ok(F({ kind: "league" }) === "RX", "format filter: league (the league-linked eve
 ok(F({ kind: "tournament", course: "Wanaki" }) === "RZ", "format + course combine");
 ok(F({ course: "Nowhere" }) === "", "unknown course → empty (UI shows a clear-filters state)");
 const o = S.filterOptions(rms);
-ok(o.kinds.join(",") === "import,league,tournament" && o.courses.join(",") === "Blackwolf,Wanaki", "filter options only offer values that have data");
+ok(o.kinds.join(",") === "import,league,tournament" && o.courses.map((c) => c.label).join(",") === "Blackwolf,Wanaki", "filter options only offer values that have data");
+// P11 — canonical course identity: catalog ids resolved through merges group as ONE course; two different courses
+// sharing a name stay apart; a round without an id joins the one catalog course carrying its name.
+{ const mk = (code, courseId, courseName, courseWhere = "") => ({ ...rms[0], id: code, code, courseName, courseKey: S.courseKeyOf({ courseId, courseName, courseWhere }) });
+  const xs = [mk("A1", "c_aaaa1", "Legend at Brandybrook"), mk("A2", "c_bbbb2", "The Legends of Brandybrook"), mk("A3", null, "The Legends of Brandybrook", "Wales, WI"),
+    mk("M1", "c_mmm01", "Merrill Hills"), mk("M2", "c_mmm02", "Merrill Hills")];
+  ok(S.catalogIdsOf(xs).sort().join(",") === "c_aaaa1,c_bbbb2,c_mmm01,c_mmm02", "catalog ids of the rounds are collected for one canonical lookup");
+  const cx = S.canonicalizeCourses(xs, { c_aaaa1: "c_bbbb2", c_bbbb2: "c_bbbb2", c_mmm01: "c_mmm01", c_mmm02: "c_mmm02" });
+  const oc = S.filterOptions(cx).courses;
+  const bb = oc.find((c) => /Brandybrook/.test(c.label));
+  ok(oc.filter((c) => /Brandybrook/.test(c.label)).length === 1 && bb.rounds === 3, `a merged course is ONE course (both ids and the name-only round): ${JSON.stringify(oc.map((c) => [c.label, c.rounds]))}`);
+  ok(S.filterRounds(cx, { ...S.DEFAULT_FILTER, course: bb.key }, now).map((r) => r.code).sort().join(",") === "A1,A2,A3", "filtering by that course returns all three rounds");
+  ok(oc.filter((c) => /^Merrill Hills/.test(c.label)).length === 2 && new Set(oc.filter((c) => /^Merrill Hills/.test(c.label)).map((c) => c.label)).size === 2, "two different catalog courses with the same name stay apart, labelled distinctly");
+  ok(S.courseKeyOf({ courseName: "Wanaki", courseWhere: "Menomonee Falls" }) !== S.courseKeyOf({ courseName: "Wanaki", courseWhere: "Elsewhere" }), "name-only identity includes the town"); }
 ok(S.isFiltered({ ...S.DEFAULT_FILTER }) === false && S.isFiltered({ ...S.DEFAULT_FILTER, course: "x" }) === true, "isFiltered");
 ok(S.pct(0, 0) === null && S.pct(0, 5) === 0 && S.pct(3, 4) === 75, "pct: no denominator → null (shown as no data), real 0/5 → 0%");
 

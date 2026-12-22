@@ -990,6 +990,7 @@ export default {
     }
 
     // ---- Search: our catalog first, then the public API ----
+    if (path === "/api/courses/canonical" && request.method === "GET") return new Response(await (await catalog(env).fetch(`https://do/canon?ids=${encodeURIComponent(url.searchParams.get("ids") || "")}`)).text(), { headers: { "content-type": "application/json" } }); // P11
     if (path === "/api/courses/search" && request.method === "GET") {
       const q = (url.searchParams.get("q") || "").trim();
       if (q.length < 2) return Response.json({ courses: [] });

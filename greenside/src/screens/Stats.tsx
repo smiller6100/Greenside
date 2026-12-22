@@ -8,7 +8,7 @@ import { getAccount, unassociatedGuestCount } from "../lib/account";
 import { dataSourceNote } from "../lib/dataSource"; // [CLEAN8]
 import { Sheet } from "../components/ui/Sheet"; // MODAL9
 import { roundMetrics, filterRounds, filterOptions, isFiltered, addFairway, emptyFairway, fairwaySummary, scoringSummary, SMALL_SAMPLE, DEFAULT_FILTER, RANGE_LABEL, KIND_LABEL,
-  MISS_NO_DIR, NOT_TRACKED, EXCLUSION_TEXT, type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally, type Exclusion } from "../lib/personalStats";
+  MISS_NO_DIR, NOT_TRACKED, canonicalizeCourses, catalogIdsOf, EXCLUSION_TEXT, type RM, type StatsFilter, type RangeKey, type KindKey, type FairwayTally, type Exclusion } from "../lib/personalStats";
 
 // Your performance across every round saved on this device (and your account, when signed in). Aggregates the same
 // round history the History list shows, keyed to whoever you were in each round (snap.me).
@@ -75,7 +75,17 @@ export default function Stats() {
   const played = shownRounds.length;
   // STATS9 — why there is nothing to show, honestly: rounds still in progress are not "team or scramble play".
   const inProgress = useMemo(() => shownRounds.filter((r) => !isFinalized(r) && isIndividualEligible(r)).length, [shownRounds]);
-  const allRms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
+  const rawRms = useMemo(() => eligible.map(roundMetrics).filter(Boolean) as RM[], [eligible]);
+  // P11 — group by canonical course identity: catalog ids are resolved through any admin merge (one fetch, cached in
+  // the session); offline, rounds still group by their own id.
+  const [canon, setCanon] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = catalogIdsOf(rawRms).filter((id) => !(id in canon)); if (!ids.length) return;
+    let live = true;
+    fetch(`/api/courses/canonical?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`).then((r) => r.json()).then((j: any) => { if (live && j && j.ok) setCanon((m) => ({ ...m, ...(j.ids || {}) })); }).catch(() => {});
+    return () => { live = false; };
+  }, [rawRms]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allRms = useMemo(() => canonicalizeCourses(rawRms, canon), [rawRms, canon]);
   // WS-H — performance filters (date range / format / course). They narrow the PERFORMANCE figures only; the
   // handicap estimate and personal bests always use the full eligible history (an index is never "filtered").
   const [filter, setFilter] = useState<StatsFilter>(DEFAULT_FILTER);
@@ -172,12 +182,12 @@ export default function Stats() {
             <FilterBar filter={filter} setFilter={setFilter} kinds={opts.kinds} courses={opts.courses} />
             {!agg ? (
               <div className="st-nomatch" role="status">
-                <p>No eligible rounds match {describeFilter(filter)}.</p>
+                <p>No eligible rounds match {describeFilter(filter, opts.courses.find((c) => c.key === filter.course)?.label)}.</p>
                 <button className="ghostbtn st-clear" onClick={() => setFilter(DEFAULT_FILTER)}>Show all rounds</button>
               </div>
             ) : (<>
             <p className="st-sample" role="status">
-              <b>{plural(N, "round")}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter)}</> : null}
+              <b>{plural(N, "round")}</b> · {agg.holes} holes{filtered ? <> · {describeFilter(filter, opts.courses.find((c) => c.key === filter.course)?.label)}</> : null}
               {agg.score.partial.length ? <span className="st-sample-x"> · {agg.score.partial.length} partial</span> : null}
               {allRms.length !== played ? <span className="st-sample-x"> · team and scramble rounds are participation only and never counted</span> : null}
             </p>
@@ -391,15 +401,15 @@ function Trend({ rounds, mode }: { rounds: RM[]; mode: "18" | "hole" }) {
 }
 
 // ---- WS-H: filters --------------------------------------------------------------------------------------
-function describeFilter(f: StatsFilter): string {
+function describeFilter(f: StatsFilter, courseLabel?: string): string {
   const parts: string[] = [];
   if (f.range !== "all") parts.push(RANGE_LABEL[f.range].toLowerCase());
   if (f.kind !== "all") parts.push(KIND_LABEL[f.kind].toLowerCase() + " rounds");
-  if (f.course) parts.push("at " + f.course);
+  if (f.course) parts.push("at " + (courseLabel || "one course"));
   return parts.length ? parts.join(", ") : "all time";
 }
 
-function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter; setFilter: (f: StatsFilter) => void; kinds: KindKey[]; courses: string[] }) {
+function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter; setFilter: (f: StatsFilter) => void; kinds: KindKey[]; courses: { key: string; label: string }[] }) {
   return (
     <div className="st-filters" role="group" aria-label="Filter performance stats">
       <label className="st-fsel"><span>Dates</span>
@@ -417,7 +427,7 @@ function FilterBar({ filter, setFilter, kinds, courses }: { filter: StatsFilter;
       <label className="st-fsel"><span>Course</span>
         <select value={filter.course} onChange={(e) => setFilter({ ...filter, course: e.target.value })}>
           <option value="">All courses</option>
-          {courses.map((c) => <option key={c} value={c}>{c}</option>)}
+          {courses.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
         </select>
       </label>
     </div>
