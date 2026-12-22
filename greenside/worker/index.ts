@@ -116,10 +116,14 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
       }).finally(() => clearTimeout(timer));
     };
     const errs: string[] = [];
+    // P11 §7 — did ANY OSM source actually answer? "No holes mapped here" (OSM answered, nothing to draw) and "OSM
+    // couldn't be reached" (retry later) are different outcomes for the golfer and the admin.
+    let answered = false;
 
     // 1) Overpass (fast when the volunteer mirrors are healthy).
     try {
       const data: any = await Promise.any(servers.map((ep) => fetchOne(ep, qFull)));
+      answered = true;
       const result: any = parseHoleMap(data, lat, lng, wantHoles, sc ? courseName : null);
       if (result && result.available) return Response.json(result);
       errs.push("overpass-empty");
@@ -131,13 +135,15 @@ async function holeMapFor(lat: number, lng: number, wantHoles: number, courseNam
     // same shape the parser expects. We try a generous box, then a tighter one if that's rejected.
     for (const half of [1700, 1100]) {
       const els = await osmMapElements(lat, lng, half).catch(() => null);
+      if (els) answered = true;
       if (els && els.length) {
         const result: any = parseHoleMap({ elements: els }, lat, lng, wantHoles, sc ? courseName : null);
         if (result && result.available) return Response.json(result);
       }
     }
-    errs.push("osm-api-empty");
-    return new Response(JSON.stringify({ available: false, error: errs.join("; ") }), { status: 503, headers: { "content-type": "application/json" } });
+    errs.push(answered ? "osm-api-empty" : "osm-api-failed");
+    // Neither answer is cached (non-2xx): a course mapped tomorrow, or a mirror back up, is picked up on the next visit.
+    return new Response(JSON.stringify({ available: false, reason: answered ? "no-geometry" : "provider-unavailable", error: errs.join("; ") }), { status: answered ? 404 : 503, headers: { "content-type": "application/json" } });
   });
 }
 

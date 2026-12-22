@@ -98,7 +98,17 @@ export function useHoleGeometry(opts: {
     const cacheKeyFor = (d: any) => ident && d && d.cid === ident.cid && (d.layout || null) === ident.layout ? idCacheKey(ident, n) : holeMapCacheKey(lat, lng, n, scope);
     fetch(`/api/holemap`, { method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal, body: JSON.stringify({ lat, lng, holes: n, card, ...(scope ? { course: opts.courseName } : {}), ...(ident ? { courseId: ident.cid, layout: ident.layout } : {}) }) })
       .then((r) => r.json())
-      .then((d: any) => { if (!alive) return; done = true; setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKeyFor(d), d); })
+      .then((d: any) => {
+        if (!alive) return; done = true;
+        // P11 §7 — "OSM couldn't be reached" is a retryable outage, not "this course has no map": keep a saved copy if
+        // there is one, otherwise offer Try again. "No geometry" (OSM answered, nothing mapped) falls through as before.
+        if (d && !d.available && d.reason === "provider-unavailable") {
+          const cached: any = early || readCachedHoleMap(lat, lng, n, scope, ident);
+          setHoleMap(cached && cached.available ? { ...cached, offline: true } : { available: false, error: "provider-unavailable", retry: true });
+          return;
+        }
+        setHoleMap(d); if (d && d.available) cacheHoleMap(cacheKeyFor(d), d);
+      })
       .catch(() => {
         if (!alive) return;
         done = true;

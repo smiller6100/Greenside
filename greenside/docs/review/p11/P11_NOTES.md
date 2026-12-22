@@ -235,3 +235,48 @@ Brandybrook only), server-side needsReview gating, and live provider acceptance.
   correction route with full validation, and every tee's rows surviving a save and reload.
   `ux/p11_tee_flow_test.mjs` 62/0 (running app): every tee of all four cards in Home round creation (par, SI,
   yards, rating/slope).
+
+## Review of fd34c3b (ChatGPT "Package 11 Consolidated Development Continuation")
+Defects found in my own earlier work while addressing it:
+- Corrections never read a record's saved review findings, so ANY correction silently cleared them. Fixed: findings
+  stay until a verified correction with evidence, and the log records which it cleared.
+- Tournament state course fabricated par 4 / SI 18 for unknown values (a second copy of the defect fixed in the
+  routes). Fixed: unknown stays 0 and the activation gate refuses it.
+- Merges added catalog lookup counters together (not a round de-duplication). Removed; Stats group by identity.
+
+Done (dev, not deployed):
+- Identity: proximity counts only with independent locations on BOTH records; "identical card" means every par and
+  SI known and equal, same tees; a picked id must share the record's physical holes; all incoming provider mappings
+  inspected first (disagreement associates nothing); conflicts recorded durably (course_conflicts) incl. legacy
+  duplicate mappings; admin list/resolve.
+- One fail-closed competition gate (worker/compGate.ts) for outings, org outings, club and private tournaments
+  (creation and EVERY round start), league starts and Ryder Cup: the catalog record and its named tee's server card
+  are the authority; a flagged course refuses any card; explicit custom-card path; unknown tee / hole refused;
+  catalog outage or nonsense refuses (503). Drafts may have no course; activation requires one.
+- Corrections: explicit tee (and category) targeting; per-category par/SI rows on one tee; verification needs
+  evidence; edits without evidence drop verification; printed totals kept as printed (printedNotes).
+- Reconciliation: atomic merge/undo; preview token bound to both records' state (stale refused); audit identity
+  from the admin key presented; chains any length, cycles refused; undo after later merges; aliases kept; survivor
+  location never moved by a merge. Admin "Course identity" panel (duplicates, history with undo, conflicts).
+- Stats: rounds grouped by canonical course identity (catalog id through merges; name + town otherwise).
+- §7 Brandybrook hole view — ROOT CAUSE FOUND on production (read-only search of greensidestrokes.com): the saved
+  record c_d2f4a679 "The Legends of Brandybrook" has NO location, OSM name search finds nothing for that spelling,
+  and the Overpass fallback is unreliable. OSM itself has the course fully drawn (relation 5338766: 18 numbered
+  holes, greens, tees, pins). With real OSM data (fixtures captured from api.openstreetmap.org and Nominatim, ODbL):
+  the worker generates all 18 holes (greens matched to OSM's hole lines), the round finds the location from the
+  shortened name form, banks it on the record (as a name lookup, never identity evidence), saves the map, and the
+  next round reuses it with no OSM call. Missing geometry ("no-geometry", 404) is now distinct from an OSM outage
+  ("provider-unavailable", 503, Try again; a saved map is used if present). OSM tags holes 8 and 13 with pars that
+  disagree with the official card: par comes only from the card. The production correction now includes setting
+  the location (docs/review/p11/brandybrook_location.json).
+- Tests: p11_identity 57/0, p11_gate 37/0, p11_corpus 171/0, p11_reconcile 36/0, p11_osm_brandybrook 16/0,
+  ws_h_stats 36/0; running app: ux/p11_reconcile_app_test 16/0, ux/p11_osm_journey_app_test 6/0.
+
+Outstanding:
+- Universal mapper: public/mapper.html is a legacy Merrill-Hills-only page (pre-GS2 branding, unlinked). An
+  any-course admin mapping entry point is not built; hole capture exists only in rounds ("Map this hole").
+- Facility / layout / tee tables with revisions; per-category par/SI in the golfer's tee picker (catalog side done).
+- Live-provider and physical acceptance; Wanaki, Timber Ridge, 9-hole and 27-hole official cards.
+- MEMO11 workstreams (league scheduling and dashboards, Ryder Cup settings and privacy, Course Management
+  separation and onboarding, QR and branding, friends and privacy, commercial capacity test of 20 courses and 400
+  golfers).

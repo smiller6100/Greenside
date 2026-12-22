@@ -443,3 +443,10 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 4. Owner decision on enabling Ryder Cup personal stats (`CUP_HISTORY`).
 5. Real scorecard photos; admin confirmation of Legends hole 8 tee boxes (the claim UI now exists).
 6. Live round socket roster privacy (needs a socket credential); Cup concession marker; `cmv:` revision-shard re-sharding.
+
+| P11 review 3: identity evidence, durable conflicts, fail-closed competition gate (all paths incl. tournament start, Ryder Cup) | automated ✓ | p11_identity 57/0, p11_gate 37/0 |
+| P11 review 3: correction targeting, evidence for verification, findings kept, printed totals | automated ✓ | p11_corpus 171/0 |
+| P11 review 3: reconciliation hardening + admin Course identity panel | automated + running app ✓ | p11_reconcile 36/0; ux p11_reconcile_app 16/0 |
+| P11 review 3: Stats by canonical course identity | automated ✓ | ws_h_stats 36/0 |
+| Brandybrook hole view: root cause (prod record has no location) + fix, real OSM data | automated + running app ✓ | p11_osm_brandybrook 16/0; ux p11_osm_journey_app 6/0 |
+| Universal any-course mapper entry point | OUTSTANDING | legacy public/mapper.html only |

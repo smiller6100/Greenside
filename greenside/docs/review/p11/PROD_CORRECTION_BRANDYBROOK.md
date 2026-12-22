@@ -25,7 +25,17 @@ and (2) the admin key, entered by the owner in the admin screen. The key is neve
 4. **Apply.** Send the same body without `preview`. It is refused if anyone changed the card since step 2
    (`version-conflict`). A retry of the same request is answered from the log (`opId`), never applied twice.
 5. **Verify.** GET `/api/courses/<id>`: `verified: true`, `needsReview: false`, 7 tees.
-6. **History stays.** Rounds, leagues, tournaments and Cups already played keep their own course copy; nothing in
+6. **Location (the hole-view defect).** Checked read-only on greensidestrokes.com (2026-12-22): the saved record
+   `c_d2f4a679` "The Legends of Brandybrook" (Wales WI) has **no location**, so the round screen has nothing to ask
+   OpenStreetMap about and the hole view never appears. OSM has the course fully drawn: relation 5338766 "The Legend
+   at Brandybrook", centre 43.0067952, -88.3548170, with 18 numbered holes, greens, tees and pins. Preview, then
+   apply, `docs/review/p11/brandybrook_location.json` to POST `/api/admin/courses/location` (`expect: null` is the
+   location the admin saw; it is refused if one was added meanwhile). Then open a round there: the map is generated
+   once and saved for every later round. (The new build also finds the location by itself, from the shortened name
+   form, on the next round started from that record — `worker/p11_osm_brandybrook_test.mjs`.)
+   Note: OSM tags hole 8 as par 5 and hole 13 as par 4; the official card says 4 and 5. GS2 takes par only from the
+   card, never from the map.
+7. **History stays.** Rounds, leagues, tournaments and Cups already played keep their own course copy; nothing in
    them changes.
 
 ## Recovery
