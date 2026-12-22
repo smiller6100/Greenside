@@ -5,8 +5,9 @@
 //   candidates: alias keys equal AND towns compatible (equal, or one unknown).
 //   sameForDisplay (search shows one listing): candidates AND ((same known town AND coordinates do not conflict)
 //               OR both coordinates within CORROBORATE_KM).
-//   corroborated (catalog may associate the records persistently): candidates AND both coordinates known and within
-//               CORROBORATE_KM. A blank town or a missing coordinate is never enough.
+//   corroborated (catalog may associate the records persistently): candidates AND the same known town AND both
+//               coordinates known and within CORROBORATE_KM. A blank town or a missing coordinate never associates;
+//               the catalog further requires both coordinates to be independent (provider/admin/geometry).
 // Shared by the worker (search, catalog) and the app (recently-searched list).
 
 const FILLER = new Set(["the", "at", "of", "and", "golf", "club", "course", "courses", "links", "country", "cc", "gc", "g", "c", "llc", "inc"]);
@@ -53,9 +54,12 @@ export function sameForDisplay(a: L, b: L): boolean {
   return !!ta && ta === tb;
 }
 
-/** Persistent association is allowed: name candidates corroborated by both coordinates. */
+/** Persistent association is allowed: name candidates in the SAME KNOWN town, corroborated by both coordinates (the
+ *  catalog additionally requires both coordinates to come from independent sources). A blank town never associates. */
 export function corroborated(a: L, b: L): boolean {
   if (!aliasCandidates(a, b)) return false;
+  const ta = townKey(a.where), tb = townKey(b.where);
+  if (!ta || !tb || ta !== tb) return false;
   const d = kmApart(a, b);
   return d != null && d <= CORROBORATE_KM;
 }

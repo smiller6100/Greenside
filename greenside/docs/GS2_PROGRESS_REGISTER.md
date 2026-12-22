@@ -386,6 +386,16 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | D. No name-based coordinate borrowing; null never erases a location; setcoords rejects invalid; rename keeps a verified location | automated ✓ | p11_course_data |
 | E. Sanitizer: per-hole refill by hole number/nine; implausible values blanked + reported; bad par/SI reported, never changed; save-time defects kept (`scan_issues`); defective card = needsReview, never verified | automated ✓ | p11_course_data 94/0 |
 | Fairway L/R exact owner workflow (fresh rounds, reload, 2nd device, History, Stats) | automated ✓ (running app) | stats9_app 64/0 |
+| Follow-up review of `cab3fde` accepted as incremental (CI 8173/0) | recorded | MEMO11.md |
+| Official Brandybrook 2026 card in the real-course corpus (3 par rows, 2 SI rows, 7 tees, printed totals reconciled; ambiguities recorded) | automated ✓ | p11_corpus 46/0 |
+| Prod record vs official: pars differ on holes 2,3,6,7,8,13,14,15,16; SI = men's row; scan tees not on the 2026 card | evidence ✓ | p11_corpus |
+| Admin full-card replacement (evidence required, validated, previous card logged, round snapshots untouched); payload ready | automated ✓ | p11_corpus; docs/review/p11/brandybrook_correction.json |
+| Apply Brandybrook correction on production | OUTSTANDING (owner: authorized deploy + admin key) | |
+| Selected tee/layout drives par/SI/yards/rating/slope in picker + Home editor | automated ✓ (running app) | p11_tee_flow 22/0 (fails on previous code) |
+| Identity: provider mapping authoritative; key match only a candidate; alias needs town + independent coords | automated ✓ | p11_identity 29/0, p11_course_data 97/0 |
+| Coordinate provenance persisted and ranked across all paths | automated ✓ | p11_identity |
+| GolfCore validation parity; printed totals reconciled | automated ✓ | p11_identity |
+| needsReview blocks competition use in the picker | implemented (UI) | server-side gating OUTSTANDING |
 | Live provider smoke test | OUTSTANDING (release acceptance) | needs deployed build or provider access |
 | Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
 | Remaining: canonical id model + reconciliation tool, real-course corpus, universal /mapper, Cup privacy (E), P1 leagues/Cup usability/resume, P2, P3 | pending | |

@@ -289,6 +289,8 @@ run "LGCID consent re-consent/races" "node" worker/lgcid_consent_routes_test.mjs
 run "LGDASH9 league start + dashboard" "node" worker/lgdash9_start_test.mjs
 run "P10 league start (B provenance, C recovery, D account binding, F coords)" "node" worker/p10_league_start_test.mjs
 run "P11 course data (provider ids, scanned rows, aliases)" "node" worker/p11_course_data_test.mjs
+run "P11 real-course corpus (official cards)" "node" worker/p11_corpus_test.mjs
+run "P11 identity, coordinate provenance, provider validation" "node" worker/p11_identity_test.mjs
 run "PREMIUM audit rules" "node" worker/premium_audit_checks_test.mjs
 run "STATS-CI fairway stats (all sources + Cup)" "node" worker/statsci_fairway_test.mjs
 run "STATS9 fairway direction integrity + Stats semantics" "node" worker/stats9_test.mjs

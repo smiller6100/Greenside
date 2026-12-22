@@ -355,15 +355,15 @@ export default function Home() {
 
   const selectTee = (name: string) => setTeeName(name);
 
-  // Par and S.I. are shared by every tee; yards belong to one tee.
-  const editPar = (i: number, v: string) => {
-    const n = Math.max(0, Math.min(7, parseInt(v) || 0));
-    setTees((ts) => ts.map((t) => ({ ...t, holes: t.holes.map((h, k) => (k === i ? { ...h, par: n } : h)) })));
-  };
-  const editSI = (i: number, v: string) => {
-    const n = Math.max(0, Math.min(18, parseInt(v) || 0));
-    setTees((ts) => ts.map((t) => ({ ...t, holes: t.holes.map((h, k) => (k === i ? { ...h, si: n } : h)) })));
-  };
+  // Par and S.I. are usually shared by every tee; yards belong to one tee. P11-3: an edit changes the SELECTED tee and
+  // every tee that shared its old value on that hole — a tee with its own par/SI (a women's tee, another layout) keeps it.
+  const editShared = (i: number, key: "par" | "si", n: number) => setTees((ts) => {
+    const sel = ts.find((t) => t.name === teeName) || ts[0];
+    const old = sel?.holes[i]?.[key];
+    return ts.map((t) => (t === sel || t.holes[i]?.[key] === old ? { ...t, holes: t.holes.map((h, k) => (k === i ? { ...h, [key]: n } : h)) } : t));
+  });
+  const editPar = (i: number, v: string) => editShared(i, "par", Math.max(0, Math.min(7, parseInt(v) || 0)));
+  const editSI = (i: number, v: string) => editShared(i, "si", Math.max(0, Math.min(18, parseInt(v) || 0)));
   const clearSI = () => setTees((ts) => ts.map((t) => ({ ...t, holes: t.holes.map((h) => ({ ...h, si: 0 })) })));
   const editYards = (teeIdx: number, i: number, v: string) => {
     const n = Math.max(0, Math.min(999, parseInt(v) || 0));

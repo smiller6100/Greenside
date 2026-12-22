@@ -20,6 +20,24 @@ export function courseName(club: any, course: any): string {
 // invalid stroke index is 0 (never estimated here, never copied from another tee), yards 0 = unknown. Men's AND
 // women's tees are kept (women's renamed "<name> (W)" only when the name collides), each with its own par, SI,
 // course rating and slope. The provider gives holes without numbers, so hole N = the N-th entry (documented).
+/** Sets total (printed when present, else the known-hole sum), knownTotal, and totalMismatch when every hole yardage is
+ *  known and disagrees with the printed total, or yardages are missing. */
+export function reconcileTotal(t: any) {
+  const ys = (t.holes || []).map((h: any) => Number(h.yards) || 0);
+  t.knownTotal = ys.reduce((a: number, y: number) => a + y, 0);
+  const complete = ys.length > 0 && ys.every((y: number) => y > 0);
+  t.total = t.printedTotal ?? t.knownTotal;
+  t.totalMismatch = t.printedTotal != null && complete ? t.printedTotal !== t.knownTotal : false;
+  t.yardsComplete = complete;
+}
+/** A stroke-index row is valid only as a permutation of 1..N; otherwise every SI of that row is unknown (0). */
+export function validateSiRow(holes: any[]) {
+  const sis = holes.map((h: any) => Number(h.si) || 0); const n = holes.length;
+  const ok = n > 0 && sis.every((v: number) => Number.isInteger(v) && v >= 1 && v <= n) && new Set(sis).size === n;
+  if (!ok) holes.forEach((h: any) => { h.si = 0; });
+  return ok;
+}
+
 export function courseToHoles(course: any) {
   const loc = course?.location || {};
   const tees = course?.tees || {};
@@ -30,21 +48,22 @@ export function courseToHoles(course: any) {
     const hs = Array.isArray(t?.holes) ? t.holes : [];
     const out = hs.map((h: any, i: number) => ({ num: i + 1, par: parOk(h?.par), yards: ydOk(h?.yardage), si: Number(h?.handicap) || 0 }));
     // A stroke-index row is valid only as a permutation of 1..N (N = 9 or 18); otherwise every SI is unknown.
-    const sis = out.map((h: any) => h.si); const n = out.length;
-    const valid = n > 0 && sis.every((v: number) => Number.isInteger(v) && v >= 1 && v <= n) && new Set(sis).size === n;
-    if (!valid) out.forEach((h: any) => { h.si = 0; });
+    validateSiRow(out);
     return out;
   };
   const rating = (v: any) => { const n = num(v); return n >= 25 && n <= 85 ? n : null; };
   const slope = (v: any) => { const n = num(v); return n >= 55 && n <= 155 ? Math.round(n) : null; };
-  const mk = (t: any, gender: "M" | "F") => ({ name: String(t?.tee_name || "Tee").slice(0, 40), gender, total: ydOk(t?.total_yards) ? Number(t.total_yards) : 0,
+  // P11-6 — the provider's printed course total is a COURSE value (not a hole value): kept as printedTotal and
+  // reconciled with the sum of known hole yardages, never silently replaced.
+  const totOk = (v: any) => { const n = num(v); return n >= 300 && n <= 9500 ? Math.round(n) : null; };
+  const mk = (t: any, gender: "M" | "F") => ({ name: String(t?.tee_name || "Tee").slice(0, 40), gender, total: 0, printedTotal: totOk(t?.total_yards),
     rating: rating(t?.course_rating), slope: slope(t?.slope_rating), holes: mkHoles(t) });
   const male = (Array.isArray(tees.male) ? tees.male : []).map((t: any) => mk(t, "M"));
   const female = (Array.isArray(tees.female) ? tees.female : []).map((t: any) => mk(t, "F"));
   const names = new Set(male.map((t: any) => t.name));
   for (const t of female) if (names.has(t.name)) t.name = `${t.name} (W)`;
   const teeData = [...male, ...female].filter((t: any) => t.holes.length);
-  for (const t of teeData) if (!t.total) t.total = t.holes.reduce((a: number, h: any) => a + h.yards, 0);
+  for (const t of teeData) reconcileTotal(t);
   // Default tee: the middle men's tee by length (else the middle tee overall). Unknown values stay unknown.
   const pool = male.filter((t: any) => t.holes.length).length ? teeData.filter((t: any) => t.gender === "M") : teeData;
   const sorted = [...pool].sort((a: any, b: any) => b.total - a.total);
@@ -81,7 +100,12 @@ export function gcToHoles(gc: any) {
     const mkHoles = (t: any) => (Array.isArray(t.holes) ? t.holes : []).map((h: any) => { const pos = Number(h.position) || 0; const r = ref[pos] || ({} as any); return { num: pos, par: parOk(h.par) || r.par || 0, yards: ydOk(h.yards), si: Number(h.stroke_index) || r.si || 0 }; }).filter((h: any) => h.num >= 1);
     for (const t of (Array.isArray(layout.tees) ? layout.tees : [])) {
       const holes = mkHoles(t); if (!holes.length) continue;
-      allTees.push({ name: (multi ? `${lname} · ` : "") + String(t.name || "Tee").slice(0, 40), layout: lname, total: Number(t.yards) || holes.reduce((a: number, h: any) => a + h.yards, 0), rating: Number(t.rating) || null, slope: Number(t.slope) || null, gender: t.gender || null, holes });
+      // P11-6 — duplicate / non-positive hole positions make the tee unusable; SI validated like GolfCourseAPI.
+      const nums = holes.map((h: any) => h.num); if (new Set(nums).size !== nums.length) continue;
+      validateSiRow(holes);
+      const pt = Number(t.yards); const tee: any = { name: (multi ? `${lname} · ` : "") + String(t.name || "Tee").slice(0, 40), layout: lname, printedTotal: pt >= 300 && pt <= 9500 ? Math.round(pt) : null,
+        rating: Number(t.rating) >= 25 && Number(t.rating) <= 85 ? Number(t.rating) : null, slope: Number(t.slope) >= 55 && Number(t.slope) <= 155 ? Math.round(Number(t.slope)) : null, gender: t.gender || null, holes };
+      reconcileTotal(tee); allTees.push(tee);
     }
   });
   const firstLayout = String(layouts[0].name || "Layout 1").slice(0, 40);
@@ -91,6 +115,7 @@ export function gcToHoles(gc: any) {
   let holes = def ? def.holes.map((h: any) => ({ ...h })) : [];
   const ref = firstRef.ref;
   if (!holes.length && Object.keys(ref).length) holes = Object.keys(ref).map(Number).sort((a, b) => a - b).map((pos) => ({ num: pos, par: ref[pos].par, yards: 0, si: ref[pos].si }));
+  if (holes.length && !holes.every((h: any) => Number(h.si) >= 1)) validateSiRow(holes);
   return { ...base, holes, tees: allTees, defaultTee: def ? def.name : "", rating: def?.rating ?? null, slope: def?.slope ?? null, layouts: layouts.map((l: any, i: number) => String(l.name || `Layout ${i + 1}`).slice(0, 40)) };
 }
 
@@ -110,7 +135,9 @@ export function poolListings(saved: any[], gc: any[], online: any[]): any[] {
   const srcOf = new Map<any, string>();
   for (const { c, src } of tagged) {
     if (!norm(c.name)) continue;
-    const other = (p: any) => !(srcOf.get(p) === src && String(p.id) !== String(c.id));
+    // Same PROVIDER, different ids = distinct there (layouts / namesakes). Two saved catalog records may be shown as one
+    // (display only, both kept as aliases) when the alias evidence below holds; they stay separate records.
+    const other = (p: any) => !(src !== "saved" && srcOf.get(p) === src && String(p.id) !== String(c.id));
     const exact = pool.findIndex((p) => other(p) && norm(p.name) === norm(c.name) && townKey(p.where) === townKey(c.where) && (kmApart(p, c) == null || (kmApart(p, c) as number) <= CORROBORATE_KM));
     const dup = exact >= 0 ? exact : pool.findIndex((p) => other(p) && sameForDisplay(p, c));
     if (dup >= 0) {

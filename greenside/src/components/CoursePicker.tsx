@@ -50,7 +50,9 @@ export type NineRaw = { name: string; par: number[]; si: number[]; tees: { name:
 export type ComposedTee = { name: string; total: number; holes: Hole[]; rating?: number | null; slope?: number | null };
 
 type CourseHole = { num: number; par: number | null; si: number | null; nine?: string | null };
-type TeeInfo = { name: string; rating: number | null; slope: number | null; yardsByNum: Record<number, number | null> };
+// P11-3 — a tee carries its OWN holes (par, stroke index, hole numbers) when the card has them: women's tees and
+// separate physical layouts differ in par/SI/hole count, so the selected tee's scoring is never the default tee's.
+type TeeInfo = { name: string; rating: number | null; slope: number | null; yardsByNum: Record<number, number | null>; holes: CourseHole[] | null };
 type Detail = { id: string; version: string | null; name: string; where: string; holes: CourseHole[]; tees: TeeInfo[]; defaultTee: string; nines: NineRaw[] | null; lat: number | null; lng: number | null; raw: any; qa: CardReport };
 
 // ---------- shared data helpers ----------
@@ -272,18 +274,19 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       // Import: validate course data rather than trusting it — pars/SI must be finite integers in range, and
       // hole numbers must be unique (per nine on a multi-nine course). Invalid values become null.
       const nines = ninesRawFromCatalog(data);
-      const seenNums = new Set<number>();
-      const holes: CourseHole[] = (data.holes || []).map((h: any) => {
+      const parseHoles = (arr: any[]): CourseHole[] => { const seenNums = new Set<number>(); return (arr || []).map((h: any) => {
         const num = Number(h.num);
         const par = Number.isInteger(h.par) && h.par >= 1 && h.par <= 8 ? h.par : null;
         const si = Number.isInteger(h.si) && h.si >= 1 && h.si <= 18 ? h.si : null;
         return { num, par, si, nine: h.nine ?? null };
-      }).filter((h: CourseHole) => Number.isFinite(h.num) && (nines ? true : !seenNums.has(h.num) && (seenNums.add(h.num), true)));
+      }).filter((h: CourseHole) => Number.isFinite(h.num) && h.num >= 1 && (nines ? true : !seenNums.has(h.num) && (seenNums.add(h.num), true))); };
+      const holes: CourseHole[] = parseHoles(data.holes || []);
       if (!holes.length) { setErr("That course has no scorecard data yet — enter it as an unmatched course below."); setLoadingDetail(false); return; }
       const tees: TeeInfo[] = (data.tees || []).map((t: any) => {
         const yardsByNum: Record<number, number | null> = {};
         (t.holes || []).forEach((h: any) => { if (Number.isFinite(Number(h.num))) yardsByNum[Number(h.num)] = typeof h.yards === "number" ? h.yards : null; });
-        return { name: String(t.name), rating: t.rating ?? null, slope: t.slope ?? null, yardsByNum };
+        const own = !nines && Array.isArray(t.holes) && t.holes.some((h: any) => h && (h.par != null || h.si != null)) ? parseHoles(t.holes) : null;
+        return { name: String(t.name), rating: t.rating ?? null, slope: t.slope ?? null, yardsByNum, holes: own && own.length ? own : null };
       });
       const pick = nines ? (nines.length >= 2 ? [0, 1] : nines.map((_, i) => i)) : [];
       const catDefault = nines ? composeNineTees(nines, pick).teeName : String(data.defaultTee || tees[0]?.name || "");
@@ -294,7 +297,8 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       setDetail({ id: String(data.id || hit.id), version: data.version != null ? String(data.version) : (data.rev != null ? String(data.rev) : null), name: String(data.name || hit.name), where: String(data.where || hit.where || ""), holes, tees, defaultTee, nines, lat, lng, raw: data, qa });
       setNinePick(pick);
       setTee(defaultTee);
-      setLayout(holes.length === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : "18");
+      { const dt = tees.find((t) => t.name === defaultTee); const n = (dt?.holes || holes).length;
+        setLayout(n === 9 ? "9" : pre?.layout === "front9" || pre?.layout === "back9" ? pre.layout : "18"); }
       // Competition: load the hole map (same GET the hole view uses — saved map first) for the card-vs-map check.
       setGeo(null); setGeoState("idle");
       if (!inline && (props as SheetProps).purpose === "competition" && lat != null && lng != null && !nines) {
@@ -317,10 +321,14 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     ok: detail.qa.ok, errors: detail.qa.issues.filter((i) => i.severity === "error").map((i) => i.msg), warnings: detail.qa.issues.filter((i) => i.severity === "warn").length,
     geometry: geoReport ? geoReport.summary : null,
   } : null;
+  // P11-3 — the holes (numbers, par, SI) of the SELECTED tee; the card's top-level holes only when the tee has none.
+  const holesFor = (teeName: string): CourseHole[] => { if (!detail) return []; const ti = detail.tees.find((x) => x.name === teeName); return ti?.holes && ti.holes.length ? ti.holes : detail.holes; };
+  const baseHoles = (): CourseHole[] => holesFor(tee);
   // What the chosen layout needs to be playable as a competition card: par AND stroke index on every hole.
-  const layoutHoles = (): CourseHole[] => {
+  const layoutHoles = (forTee?: string): CourseHole[] => {
     if (!detail) return [];
-    const ordered = [...detail.holes].sort((a, b) => a.num - b.num);
+    const base = forTee != null ? holesFor(forTee) : baseHoles();
+    const ordered = [...base].sort((a, b) => a.num - b.num);
     if (detail.nines) return ordered.filter((h) => ninePick.some((i) => detail.nines![i].name === h.nine));
     return ordered.length !== 18 ? ordered : layout === "front9" ? ordered.slice(0, 9) : layout === "back9" ? ordered.slice(9, 18) : ordered;
   };
@@ -328,6 +336,10 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
     if (!competition || !detail) return "";
     const lh = layoutHoles();
     if (!lh.length) return "This course has no holes on file.";
+    // P11-6 — a card the catalog flagged (structural defects found when it was saved or read) can't be used for a match
+    // until course data is reviewed; it is never presented as competition-ready.
+    if (detail.raw?.needsReview) return "This course's scorecard is waiting for a course-data review, so it can't be used for a match yet. Everyday rounds can still use it.";
+    if (detail.raw?.siMissing) return "This course's card has no stroke index on file — handicap strokes can't be allocated.";
     if (lh.some((h) => h.par == null)) return "This course's card is missing par on some holes — it can't be used for match play until it's complete.";
     if (lh.some((h) => h.si == null)) return "This course's card is missing the stroke index on some holes — handicap strokes can't be allocated.";
     const errs = detail.qa.issues.filter((i) => i.severity === "error");
@@ -344,12 +356,12 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
   // (only when the tee is rated for this layout — never an 18-hole rating on a carved-out nine).
   const teeFacts = (t: { name: string; rating: number | null; slope: number | null }) => {
     if (!detail || detail.nines) return { yds: null as number | null, par: null as number | null, rs: null as string | null };
-    const lh = layoutHoles();
+    const lh = layoutHoles(t.name);
     const ti = detail.tees.find((x) => x.name === t.name);
     const ys = lh.map((h) => (ti ? ti.yardsByNum[h.num] : null));
     const yds = ys.length && ys.every((y) => typeof y === "number" && y > 0) ? ys.reduce((a: number, y) => a + (y || 0), 0) : null;
     const par = lh.length && lh.every((h) => h.par != null) ? lh.reduce((a, h) => a + (h.par || 0), 0) : null;
-    const rated = (detail.holes.length === 9) || layout === "18";
+    const rated = (holesFor(t.name).length === 9) || layout === "18";
     return { yds, par, rs: rated && t.rating != null && t.slope != null ? `${t.rating}/${t.slope}` : null };
   };
 
@@ -377,7 +389,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
       sheet.onClose();
       return;
     }
-    const ordered = [...detail.holes].sort((a, b) => a.num - b.num);
+    const ordered = [...baseHoles()].sort((a, b) => a.num - b.num);
     const is18 = ordered.length === 18;
     const slice = !is18 ? ordered : layout === "front9" ? ordered.slice(0, 9) : layout === "back9" ? ordered.slice(9, 18) : ordered;
     const holeNums = slice.map((h) => h.num);                 // ORIGINAL numbers (back nine → 10..18)
@@ -563,7 +575,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 }} />
               </div>
             )}
-            {!detail.nines && detail.holes.length === 18 && (
+            {!detail.nines && baseHoles().length === 18 && (
               <div className="cp-group">
                 <div className="ag-lbl">Layout</div>
                 <div className="cp-seg">
@@ -573,7 +585,7 @@ export default function CoursePicker(props: SheetProps | InlineProps) {
                 </div>
               </div>
             )}
-            {!detail.nines && detail.holes.length === 9 && <div className="cp-group"><div className="ag-lbl">Layout</div><div className="cp-note">9-hole course</div></div>}
+            {!detail.nines && baseHoles().length === 9 && <div className="cp-group"><div className="ag-lbl">Layout</div><div className="cp-note">9-hole course</div></div>}
             {(teeList.length > 1 || (competition && teeList.length === 1)) && (
               <div className="cp-group">
                 <div className="ag-lbl">Tees</div>

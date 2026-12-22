@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
 import { sanitizeCard } from "./cardSanitize"; // P11
-import { courseAliasKey, aliasCandidates, corroborated } from "../src/lib/courseAlias"; // P11
+import { courseAliasKey, aliasCandidates, corroborated, kmApart, CORROBORATE_KM } from "../src/lib/courseAlias"; // P11
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
 import { catalogStoreReg } from "./storeRelease.ts"; // STORE2
@@ -51,6 +51,11 @@ export class CourseCatalog implements DurableObject {
       // P11-E — structural defects the sanitizer found when this card was SAVED (rows removed etc.): kept so the cleaned
       // card is still reported as needing review, never as clean or verified. JSON array of issue codes or NULL.
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN scan_issues TEXT"); } catch {}
+      // P11-5 — coordinate PROVENANCE (persisted, not a per-request flag) and stable provider mappings (P11-4).
+      // coord_src: admin | geometry | provider | user | geocode | estimate (NULL = legacy, treated as unconfirmed).
+      // ext_ids: JSON {"gca": "<GolfCourseAPI id>", "golfcore": "<slug>"} — the strongest identity evidence.
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN coord_src TEXT"); } catch {}
+      try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN ext_ids TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
       // PAR9 — the scorecard trust verdict at last write (status / confidence / holes in doubt / issue codes) and an
@@ -190,6 +195,26 @@ export class CourseCatalog implements DurableObject {
     const r: any = this.ctx.storage.sql.exec("SELECT holes,tees,provenance,verified,candidates FROM courses WHERE id = ?", id).toArray()[0];
     if (r) this.ctx.storage.sql.exec("UPDATE courses SET audit=? WHERE id=?", CourseCatalog.auditJson(CourseCatalog.trustOf(r.holes, r.tees, r.provenance, r.verified, r.candidates)), id);
   }
+
+  // P11-5 — coordinate provenance. Rank decides replacement; only INDEPENDENT sources count as identity evidence.
+  static COORD_RANK: Record<string, number> = { admin: 6, geometry: 5, provider: 4, user: 3, geocode: 2, estimate: 1 };
+  static INDEPENDENT = new Set(["admin", "geometry", "provider"]);
+  static coordSrc(v: any): string { const s = String(v || ""); return s in CourseCatalog.COORD_RANK ? s : "user"; }
+  /** Store a coordinate only if valid, and only over a missing, lower-ranked one; a verified course's location is changed
+   *  only by an admin. Returns true when written. */
+  writeCoords(id: string, lat: any, lng: any, src: string): boolean {
+    const la = Number(lat), ln = Number(lng);
+    if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180 || (la === 0 && ln === 0)) return false;
+    const r: any = this.ctx.storage.sql.exec("SELECT lat, lng, coord_src, verified FROM courses WHERE id = ?", id).toArray()[0];
+    if (!r) return false;
+    const has = r.lat != null && r.lng != null;
+    const rank = (x: any) => CourseCatalog.COORD_RANK[String(x || "")] ?? 2; // legacy NULL ranks with name-derived geocodes
+    if (has && Number(r.verified) && src !== "admin") return false;
+    if (has && rank(src) <= rank(r.coord_src)) return false;
+    this.ctx.storage.sql.exec("UPDATE courses SET lat=?, lng=?, coord_src=? WHERE id=?", la, ln, src, id);
+    return true;
+  }
+  static extOf(v: any): Record<string, string> { try { const o = typeof v === "string" ? JSON.parse(v) : v; return o && typeof o === "object" ? Object.fromEntries(Object.entries(o).filter(([k, x]) => /^[a-z]{2,12}$/.test(k) && typeof x === "string" && x.length <= 80)) as any : {}; } catch { return {}; } }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -568,7 +593,7 @@ export class CourseCatalog implements DurableObject {
       const sc = sanitizeCard(JSON.parse(r.holes), tees, r.default_tee || null); // P11 — repair on read, never rewrite
       let saved: string[] = []; try { saved = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { /* */ }
       if (saved.length) { sc.structural = true; for (const code of saved) if (!sc.issues.some((i) => i.code === code)) sc.issues.push({ code, detail: "found when saved" }); }
-      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified) && !sc.structural, needsReview: sc.structural, cardIssues: sc.issues.map((i) => i.code), version: Number(r.version) || 1 });
+      return Response.json({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), holes: sc.holes, tees: sc.tees, defaultTee: sc.defaultTee, yardsMissing: sc.yardsMissing, provenance: r.provenance || null, verified: !!Number(r.verified) && !sc.structural, needsReview: sc.structural, cardIssues: sc.issues.map((i) => i.code), version: Number(r.version) || 1 });
     }
 
     // P3 — the full stored record for course QA (no play-count bump), incl. provenance + candidates.
@@ -656,6 +681,26 @@ export class CourseCatalog implements DurableObject {
       if (!r) return Response.json({ ok: false, error: "not-found" });
       let holes: any[] = [], tees: any[] = []; try { holes = JSON.parse(r.holes || "[]"); } catch { /* */ } try { tees = JSON.parse(r.tees || "null") || []; } catch { /* */ }
       const changes: any[] = [];
+      // P11-2 — REPLACE the whole card from an authoritative source (e.g. the course's official printed scorecard), for a
+      // record whose tees are wrong rather than just some values. Admin only, reason + evidence required; the new card
+      // must pass the sanitizer with no structural issue and keep per-tee par/SI; the complete previous card is kept in
+      // the correction log. Recorded rounds keep their own course snapshot, so no score or finalized result changes.
+      if (b?.replace) {
+        const ev = String(b.evidence || "").trim();
+        if (ev.length < 8) return Response.json({ ok: false, error: "evidence-required" });
+        const rp = b.replace; const sc = sanitizeCard(rp.holes, rp.tees, rp.defaultTee);
+        const teeOk = Array.isArray(sc.tees) && sc.tees.length && sc.tees.every((t: any) => Array.isArray(t.holes) && t.holes.length === sc.holes.length && t.holes.every((h: any) => Number(h.par) >= 3 && Number(h.par) <= 6 && Number(h.si) >= 1));
+        if (sc.structural || sc.dropped.length || !teeOk || !sc.holes.length) return Response.json({ ok: false, error: "replacement-invalid", issues: sc.issues.map((i) => i.code), dropped: sc.dropped });
+        let log: any[] = []; try { log = JSON.parse((sql.exec("SELECT corrlog FROM courses WHERE id = ?", id).toArray()[0] as any)?.corrlog || "[]"); } catch { log = []; }
+        const prev: any = sql.exec("SELECT default_tee FROM courses WHERE id = ?", id).toArray()[0];
+        const entry = { at: Date.now(), by, reason, evidence: ev.slice(0, 300), fromVersion: Number(r.version) || 1, replaced: true,
+          previous: { holes, tees, defaultTee: prev?.default_tee || null }, verified: !!b.verify, changes: [{ field: "card", from: `${tees.length} tees`, to: `${sc.tees!.length} tees` }] };
+        log.push(entry);
+        sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=COALESCE(version,1)+1, provenance='admin', verified=?, corrlog=?, scan_issues=NULL WHERE id=?",
+          JSON.stringify(sc.holes), JSON.stringify(sc.tees), sc.defaultTee, b.verify ? 1 : 0, JSON.stringify(log.slice(-50)), id);
+        this.stampAudit(id);
+        return Response.json({ ok: true, id, version: (Number(r.version) || 1) + 1, replaced: true, entry: { ...entry, previous: undefined } });
+      }
       const same = (h: any, e: any) => Number(h.num) === Number(e.num) && String(h.nine || "") === String(e.nine || "");
       for (const e of (Array.isArray(b.holes) ? b.holes : []).slice(0, 36)) {
         for (const f of ["par", "si"] as const) {
@@ -697,25 +742,55 @@ export class CourseCatalog implements DurableObject {
       const holes = JSON.stringify(c.holes);
       const teesJson = c.tees && Array.isArray(c.tees) && c.tees.length ? JSON.stringify(c.tees) : null;
       const defTee = c.defaultTee || null;
-      let existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE key = ?", key).toArray();
       const source = String(c.source || "").slice(0, 20) || null;
+      // P11-4/5 — identity evidence. Incoming coordinate provenance; provider mapping.
+      const inSrc = c.coordsFromName ? "geocode" : c.coordSrc ? CourseCatalog.coordSrc(c.coordSrc) : source === "provider" ? "provider" : "user";
+      const inExt = CourseCatalog.extOf(c.ext);
+      const inHoles = c.holes.length;
+      const SEL = "SELECT id, holes, tees, default_tee, verified, lat, lng, coord_src, ext_ids, where_txt, name FROM courses";
+      let existing: any[] = [];
+      // 1. A stable provider mapping is authoritative: the same provider id IS the same record.
+      for (const [pv, pid] of Object.entries(inExt)) {
+        if (existing.length) break;
+        existing = (sql.exec(`${SEL} WHERE ext_ids LIKE ?`, `%"${pv}":"${pid.replace(/[%_"]/g, "")}"%`).toArray() as any[]).filter((r) => CourseCatalog.extOf(r.ext_ids)[pv] === pid);
+      }
+      // 2. The name+town key is only a CANDIDATE: refused on conflicting evidence (coordinates > 3 km apart, a different
+      //    id from the same provider, or a provider listing with a different hole count = another layout). A refused key
+      //    match becomes its own record under a disambiguated key — never silently merged.
+      let keyFinal = key;
+      if (!existing.length) {
+        const km = sql.exec(`${SEL} WHERE key = ?`, key).toArray() as any[];
+        if (km.length) {
+          const ex = km[0]; const exExt = CourseCatalog.extOf(ex.ext_ids);
+          let exN = 0; try { exN = JSON.parse(ex.holes || "[]").length; } catch { /* */ }
+          const d = kmApart({ lat: ex.lat, lng: ex.lng }, c);
+          const conflict = (d != null && d > CORROBORATE_KM) || Object.entries(inExt).some(([pv, pid]) => exExt[pv] && exExt[pv] !== pid) || (source === "provider" && exN && exN !== inHoles);
+          if (!conflict) existing = km; else keyFinal = `${key}~${crypto.randomUUID().slice(0, 6)}`;
+        }
+      }
       // P11 — canonical identity: a differently spelled listing of the SAME course (alias key + compatible town,
       // exactly one match) resolves to the existing record instead of minting a duplicate. Ambiguous -> new record.
       let aliasOf: string | null = null;
-      if (!existing.length) {
+      if (!existing.length && keyFinal === key) {
         const tok = courseAliasKey(c.name).split(" ").sort((x, y) => y.length - x.length)[0] || "";
         if (tok.length >= 4) {
           // P11-C — the name only generates candidates. Association needs corroboration: both records carry
           // coordinates within 3 km, and that is the ONLY candidate. Otherwise a new record is kept (recoverable).
-          const cands = (sql.exec("SELECT id, name, where_txt, lat, lng FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
+          const cands = (sql.exec("SELECT id, name, where_txt, lat, lng, coord_src, ext_ids FROM courses WHERE lower(name) LIKE ? LIMIT 40", `%${tok}%`).toArray() as any[])
             .filter((r) => aliasCandidates({ name: r.name, where: r.where_txt }, c));
-          // Coordinates the worker looked up from this same NAME are not independent evidence (circular): no association.
-          const al = c.coordsFromName ? [] : cands.filter((r) => corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c));
-          if (al.length === 1 && cands.length === 1) { existing = sql.exec("SELECT id, holes, tees, default_tee, verified FROM courses WHERE id = ?", al[0].id).toArray(); aliasOf = al[0].id; }
+          // Corroboration needs INDEPENDENT coordinates on BOTH sides (provider / admin / verified geometry — never a
+          // geocode of the name, a legacy unconfirmed value, or a client-supplied value), a known equal town, no
+          // conflicting provider id, and a single candidate.
+          const indep = CourseCatalog.INDEPENDENT;
+          const al = !indep.has(inSrc) ? [] : cands.filter((r) => indep.has(String(r.coord_src || "")) && corroborated({ name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng }, c)
+            && !Object.entries(inExt).some(([pv, pid]) => { const e = CourseCatalog.extOf(r.ext_ids)[pv]; return e && e !== pid; }));
+          if (al.length === 1 && cands.length === 1) { existing = sql.exec(`${SEL} WHERE id = ?`, al[0].id).toArray(); aliasOf = al[0].id; }
         }
       }
       if (existing.length) {
         const ex: any = existing[0];
+        { const merged = { ...CourseCatalog.extOf(ex.ext_ids), ...inExt }; if (Object.keys(inExt).length) sql.exec("UPDATE courses SET ext_ids=? WHERE id=?", JSON.stringify(merged), ex.id); }
+        this.writeCoords(ex.id, c.lat, c.lng, inSrc);
         const sameCard = (a: any, b: any) => {
           const sig = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}${h.num}:${h.par}:${h.si}:${Number(h.yards) || 0}`).join("|");
           const tsig = (ts: any[]) => (ts || []).map((t: any) => `${t.name}=${sig(t.holes)}`).sort().join("/");
@@ -726,7 +801,6 @@ export class CourseCatalog implements DurableObject {
         // reviewable candidate instead.
         if (Number(ex.verified)) {
           if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() } });
-          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
           return Response.json({ id: ex.id, kept: true, verified: true });
         }
         const yardSum = (hsJson: string, tsJson: string) => {
@@ -740,7 +814,7 @@ export class CourseCatalog implements DurableObject {
         // A blank/par-only re-scan shouldn't wipe out a richer saved card. Keep the existing
         // holes/tees (which have yardages) and just refresh name/location.
         if (inYards === 0 && exYards > 0) {
-          sql.exec("UPDATE courses SET name=?,where_txt=?,lat=COALESCE(?,lat),lng=COALESCE(?,lng) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, ex.id); // P11-D: null never erases
+          sql.exec("UPDATE courses SET name=?,where_txt=? WHERE id=?", c.name, c.where || "", ex.id); // coords via writeCoords (P11-5)
           return Response.json({ id: ex.id, kept: true });
         }
         // P3 / Hole 8 root cause — a ROUND re-saving its course must not rewrite the shared card. Before this,
@@ -749,7 +823,6 @@ export class CourseCatalog implements DurableObject {
         // fills a course that has no yardage yet; a differing card from a round becomes a reviewable candidate.
         if (source === "round" && exYards > 0) {
           if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: "round", at: Date.now() } });
-          if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
           return Response.json({ id: ex.id, kept: true });
         }
         // PAR9 — scorecard precedence: a refresh (provider re-bank, scan, round on a par-only card) replaces the stored
@@ -762,19 +835,20 @@ export class CourseCatalog implements DurableObject {
           const dec = cardPrecedence(exYards > 0 ? { trust: exTrust } : { trust: { ...exTrust, confidence: 0 } }, { trust: inTrust, source });
           if (!dec.replace) {
             if (!sameCard(exTees, c.tees || [])) this.addCandidate(ex.id, { holes: c.holes, tees: c.tees || null, defaultTee: defTee, provenance: { source: source || "unknown", at: Date.now() }, refused: dec.reason });
-            if (c.lat != null && c.lng != null) sql.exec("UPDATE courses SET lat=COALESCE(lat,?), lng=COALESCE(lng,?) WHERE id=?", c.lat, c.lng, ex.id);
-            this.stampAudit(ex.id);
+              this.stampAudit(ex.id);
             return Response.json({ id: ex.id, kept: true, reason: dec.reason });
           }
         }
-        sql.exec("UPDATE courses SET name=?,where_txt=?,lat=COALESCE(?,lat),lng=COALESCE(?,lng),holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, source, ex.id);
+        sql.exec("UPDATE courses SET name=?,where_txt=?,holes=?,tees=?,default_tee=?,version=COALESCE(version,1)+1,provenance=COALESCE(?,provenance) WHERE id=?", c.name, c.where || "", holes, teesJson, defTee, source, ex.id);
         sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, ex.id); // P11-E: the card was replaced
         this.stampAudit(ex.id); // PAR9
         return Response.json({ id: ex.id });
       }
       const id = "c_" + crypto.randomUUID().slice(0, 8);
-      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,0,1)",
-        id, key, c.name, c.where || "", c.lat ?? null, c.lng ?? null, holes, teesJson, defTee, Date.now(), source);
+      sql.exec("INSERT INTO courses (id,key,name,where_txt,lat,lng,holes,tees,default_tee,plays,created,provenance,verified,version) VALUES (?,?,?,?,NULL,NULL,?,?,?,0,?,?,0,1)",
+        id, keyFinal, c.name, c.where || "", holes, teesJson, defTee, Date.now(), source);
+      this.writeCoords(id, c.lat, c.lng, inSrc);
+      if (Object.keys(inExt).length) sql.exec("UPDATE courses SET ext_ids=? WHERE id=?", JSON.stringify(inExt), id);
       if (saveIssues) sql.exec("UPDATE courses SET scan_issues=? WHERE id=?", saveIssues, id); // P11-E
       this.stampAudit(id); // PAR9
       return Response.json({ id });
@@ -794,13 +868,12 @@ export class CourseCatalog implements DurableObject {
     }
 
     if (url.pathname.endsWith("/setcoords") && request.method === "POST") {
-      const { id, lat, lng } = await request.json<any>();
+      const { id, lat, lng, src: srcIn } = await request.json<any>();
       if (!id) return Response.json({ ok: false });
-      // P11-D — only a valid coordinate is stored; this route never erases an existing location.
-      const la = Number(lat), ln = Number(lng);
-      if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180 || (la === 0 && ln === 0)) return Response.json({ ok: false, reason: "invalid-coords" });
-      sql.exec("UPDATE courses SET lat=?,lng=? WHERE id=?", la, ln, id);
-      return Response.json({ ok: true });
+      // P11-D/5 — only a valid coordinate, never erasing, never over a higher-provenance or verified location. The
+      // source is recorded; a caller that does not say where the value came from is a name geocode.
+      const src = CourseCatalog.coordSrc(srcIn || "geocode");
+      return Response.json({ ok: this.writeCoords(String(id), lat, lng, src) });
     }
 
     if (url.pathname.endsWith("/rename") && request.method === "POST") {

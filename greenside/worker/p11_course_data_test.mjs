@@ -23,7 +23,8 @@ ok(courseAliasKey("The Legends of Brandybrook") === courseAliasKey("The Legend A
 ok(aliasCandidates(BB, { name: "The Legend At Brandybrook", where: "Wales, WI" }), "alias spelling is a CANDIDATE");
 ok(!corroborated(BB, { name: "The Legend At Brandybrook", where: "Wales, WI" }), "a name + town alone does NOT corroborate (no coordinates)");
 ok(!corroborated(BB, { name: "The Legend At Brandybrook", where: "" , lat: null, lng: null }), "blank town + no coords never corroborates");
-ok(corroborated(BB, { name: "The Legend At Brandybrook", where: "", lat: 43.0071, lng: -88.3550 }), "coordinates within 3 km corroborate");
+ok(!corroborated(BB, { name: "The Legend At Brandybrook", where: "", lat: 43.0071, lng: -88.3550 }), "a blank town never corroborates, even with near coordinates");
+ok(corroborated(BB, { name: "The Legend At Brandybrook", where: "Wales, WI", lat: 43.0071, lng: -88.3550 }), "same known town + coordinates within 3 km corroborate (name evidence)");
 ok(!corroborated(BB, { name: "The Legend At Brandybrook", where: "Wales, WI", lat: 43.30, lng: -88.35 }), "conflicting coordinates (33 km) never corroborate, even with the same town");
 ok(!sameForDisplay(BB, { name: "The Legend At Brandybrook", where: "Wales, WI", lat: 43.30, lng: -88.35 }), "conflicting coordinates: search shows both");
 ok(sameForDisplay(BB, { name: "The Legend At Brandybrook", where: "Wales, WI" }), "same known town, no conflicting coords: search shows one");
@@ -153,21 +154,27 @@ await api("/api/round", { name: "Sun", courseName: "The Legend At Brandybrook", 
   course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Ann" }], formats: { gross: true } });
 s = await api("/api/courses/search?q=brandybrook");
 const saved = (s.body.courses || []).filter((c) => c.saved);
-ok(saved.length === 1 && saved[0].id === cid, `one Brandybrook listing, same id (${saved.map((c) => c.id + ":" + c.name)})`);
+const recIds = () => new Set((s.body.courses || []).flatMap((c) => [c, ...(c.aliases || [])]).map((c) => c.id).filter((x) => String(x).startsWith("c_")));
+// P11-4: a round's client-supplied coordinates are NOT independent evidence -> a separate (recoverable) record...
+ok(recIds().size === 2, `alias spelling from a round is its own record (${[...recIds()]})`);
+// ...but search shows ONE listing for the same place (display only; the other kept as an alias).
+ok(saved.length === 1 && (saved[0].aliases || []).length === 1, `search shows one Brandybrook listing (${saved.map((c) => c.id + ":" + c.name)})`);
 // A genuinely different course at a different town is still its own record.
 await api("/api/round", { name: "Mon", courseName: "Brandybrook Links", courseWhere: "Elsewhere, MN", lat: 45.1, lng: -93.2,
   course: SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Bo" }], formats: { gross: true } });
 s = await api("/api/courses/search?q=brandybrook");
-ok((s.body.courses || []).filter((c) => c.saved).length === 2, "a different course is not merged");
+ok((s.body.courses || []).filter((c) => c.saved).length === 2 && recIds().size === 3, "a different course (other town) is neither merged nor hidden");
 
 // C/D. an alias spelling WITHOUT its own coordinates is not associated, even when a geocoder finds the alias's location
 // from the name (circular evidence) -> its own, recoverable record.
 await api("/api/round", { name: "Tue", courseName: "Legends Brandybrook", courseWhere: "", course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Cy" }], formats: { gross: true } });
 const all = await (await mf.getDurableObjectNamespace("COURSE_CATALOG")).get((await mf.getDurableObjectNamespace("COURSE_CATALOG")).idFromName("catalog"));
 s = await api("/api/courses/search?q=brandybrook");
-{ const tue = (s.body.courses || []).find((c) => c.saved && c.name === "Legends Brandybrook");
-  ok(tue && Math.abs(tue.lat - 43.0068) < 1e-6, `scenario check: the name-only listing did get geocoded coordinates (${tue?.lat})`); }
-ok((s.body.courses || []).filter((c) => c.saved).length === 3, `a name-only alias (no coords, no town) is NOT merged into the Wales record (${(s.body.courses || []).filter((c) => c.saved).map((c) => c.name)})`);
+{ const all = (s.body.courses || []).flatMap((c) => [c, ...(c.aliases || [])]);
+  const tid = all.find((c) => c.name === "Legends Brandybrook")?.id;
+  const tue = tid ? (await api(`/api/courses/${tid}`)).body : null;
+  ok(tue && Math.abs(tue.lat - 43.0068) < 1e-6 && tue.coordSrc === "geocode", `scenario check: the name-only listing got name-geocoded coordinates, stored AS geocode (${tue?.lat}, ${tue?.coordSrc})`); }
+ok(recIds().size === 4, `a name-only alias (no town, name-geocoded coords) is NOT merged into the Wales record (${[...recIds()]})`);
 // D. a later save with null coordinates never erases the stored location.
 await api("/api/round", { name: "Wed", courseName: "The Legends of Brandybrook", courseWhere: "Wales WI", lat: null, lng: null, course: SCAN.tees[0].holes || SCAN.holes, tees: [SCAN.tees[0]], teeName: "Elders", players: [{ name: "Di" }], formats: { gross: true } });
 const g2 = await api(`/api/courses/${cid}`);

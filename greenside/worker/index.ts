@@ -1133,17 +1133,23 @@ export default {
           for (let attempt = 0; attempt < 3; attempt++) {
             const r = await fetch(`${GOLFCORE}/courses/${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${env.GOLFCORE_KEY}` } });
             if (r.ok) {
-              const d: any = await r.json();
-              const course = gcToHoles(d.course || d);
+              // P11-6 — same validation as GolfCourseAPI: an invalid body, a changed schema, no layouts or no usable holes is
+              // an upstream error (502), never a year-cached empty course.
+              const d: any = await r.json().catch(() => null);
+              const gcb = d && typeof d === "object" ? (d.course && typeof d.course === "object" ? d.course : d) : null;
+              if (!gcb || !Array.isArray(gcb.layouts)) return Response.json({ error: "upstream-schema" }, { status: 502 });
+              const course: any = gcToHoles(gcb);
+              if (!course.holes.length || !course.tees.length) return Response.json({ error: "upstream-no-holes", name: course.name || null }, { status: 502 });
+              let coordSrc = course.lat != null && course.lng != null ? "provider" : null; // P11-5
               // Self-heal coords: GolfCore often lacks them, so geocode by name once (same as a round
               // does on create) so Cups and rounds alike can show the satellite hole view.
               if ((course.lat == null || course.lng == null) && course.name) {
-                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; coordSrc = "geocode"; } } catch { /* */ }
               }
               // Bank it into the catalog so it's served from there forever after — no more API calls.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, coordSrc, ext: { golfcore: String(slug) }, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1165,7 +1171,7 @@ export default {
           if (!g) g = await geocodeCourse(env, c.name, c.where || "");
           if (g) {
             c.lat = g.lat; c.lng = g.lng;
-            await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, lat: g.lat, lng: g.lng }) });
+            await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, lat: g.lat, lng: g.lng, src: "geocode" }) });
           }
         }
         return Response.json(c);
@@ -1183,16 +1189,17 @@ export default {
               // year-cached empty course.
               const d: any = await r.json().catch(() => null);
               if (!d || typeof d.course !== "object" || !d.course) return Response.json({ error: "upstream-schema" }, { status: 502 });
-              const course = courseToHoles(d.course);
+              const course: any = courseToHoles(d.course);
               if (!course.holes.length) return Response.json({ error: "upstream-no-holes", name: course.name || null }, { status: 502 });
+              let coordSrc = course.lat != null && course.lng != null ? "provider" : null; // P11-5
               if ((course.lat == null || course.lng == null) && course.name) {
-                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; } } catch { /* */ }
+                try { const g = await geocodeCourse(env, course.name, course.where || ""); if (g) { course.lat = g.lat; course.lng = g.lng; coordSrc = "geocode"; } } catch { /* */ }
               }
               // Bank it into the catalog so it's served from there forever after — no more API calls
               // for this course, for anyone. This is what keeps the daily API quota from blocking people.
               if (Array.isArray(course.holes) && course.holes.length) {
                 ctx.waitUntil(catalog(env).fetch("https://do/upsert", { method: "POST", headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, source: "provider" }) }).catch(() => {}));
+                  body: JSON.stringify({ name: course.name, where: course.where || "", lat: course.lat ?? null, lng: course.lng ?? null, holes: course.holes, tees: course.tees || null, defaultTee: course.defaultTee || null, coordSrc, ext: { gca: String(id) }, source: "provider" }) }).catch(() => {}));
               }
               return Response.json(course);
             }
@@ -1726,7 +1733,7 @@ export default {
             const gr = await geocodeWithDebug(env, c.name, c.where || "");
             if (gr.coords) {
               lat = gr.coords.lat; lng = gr.coords.lng; source = "geocoded";
-              await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, lat, lng }) });
+              await catalog(env).fetch("https://do/setcoords", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, lat, lng, src: "geocode" }) });
             } else { source = "no-coords"; geo = gr.debug; }
           }
           let holesMapped = 0, mapErr: string | null = null, foundRaw: number | null = null, greens: number | null = null, tees: number | null = null;

@@ -1,0 +1,417 @@
+{
+ "_source": "Official 2026 scorecard, The Legend at Brandybrook (The Legend Clubs), Wales, WI. Transcribed BY HAND from the owner-supplied photo of the printed card (same card as thelegendclubs.com/_filelib/FileCabinet/Scorecard/2026/Brandybrook_2026.pdf). Every printed OUT/IN/TOT total is kept separately and checked by the corpus test. Independent of any GS2 conversion code.",
+ "facility": "The Legend Clubs",
+ "course": "The Legend at Brandybrook",
+ "where": "Wales, WI",
+ "holesCount": 18,
+ "rows": {
+  "parBlack": {
+   "label": "Par (row above Black)",
+   "holes": [
+    4,
+    5,
+    4,
+    4,
+    4,
+    3,
+    4,
+    4,
+    3,
+    4,
+    4,
+    3,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4
+   ],
+   "printed": {
+    "out": 35,
+    "in": 36,
+    "tot": 71
+   }
+  },
+  "parMen": {
+   "label": "Par (row above Blue/White/Gold)",
+   "holes": [
+    4,
+    5,
+    4,
+    4,
+    4,
+    3,
+    4,
+    4,
+    4,
+    4,
+    4,
+    3,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  },
+  "hcpMen": {
+   "label": "Handicap (row below Gold)",
+   "holes": [
+    8,
+    6,
+    4,
+    18,
+    12,
+    14,
+    16,
+    2,
+    10,
+    17,
+    3,
+    15,
+    9,
+    1,
+    5,
+    11,
+    13,
+    7
+   ]
+  },
+  "hcpLadies": {
+   "label": "Handicap (row below Teal)",
+   "holes": [
+    10,
+    2,
+    4,
+    18,
+    14,
+    12,
+    8,
+    6,
+    16,
+    17,
+    11,
+    15,
+    9,
+    3,
+    1,
+    13,
+    7,
+    5
+   ]
+  },
+  "parLadies": {
+   "label": "Par (bottom row)",
+   "holes": [
+    4,
+    5,
+    4,
+    4,
+    4,
+    3,
+    4,
+    5,
+    3,
+    4,
+    4,
+    3,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4
+   ],
+   "printed": {
+    "out": 36,
+    "in": 36,
+    "tot": 72
+   }
+  }
+ },
+ "tees": [
+  {
+   "name": "Black",
+   "par": "parBlack",
+   "si": "hcpMen",
+   "yards": [
+    406,
+    520,
+    415,
+    336,
+    403,
+    187,
+    398,
+    475,
+    235,
+    396,
+    483,
+    196,
+    539,
+    451,
+    618,
+    189,
+    377,
+    437
+   ],
+   "printed": {
+    "out": 3375,
+    "in": 3686,
+    "tot": 7061
+   },
+   "rating": {
+    "men": [
+     74.2,
+     140
+    ],
+    "ladies": [
+     80.6,
+     145
+    ]
+   }
+  },
+  {
+   "name": "Blue",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    391,
+    503,
+    398,
+    325,
+    386,
+    175,
+    360,
+    429,
+    270,
+    366,
+    458,
+    183,
+    539,
+    418,
+    574,
+    174,
+    349,
+    415
+   ],
+   "printed": {
+    "out": 3237,
+    "in": 3476,
+    "tot": 6713
+   },
+   "rating": {
+    "men": [
+     72.6,
+     134
+    ],
+    "ladies": [
+     78.6,
+     140
+    ]
+   }
+  },
+  {
+   "name": "White",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    373,
+    485,
+    380,
+    279,
+    335,
+    134,
+    344,
+    397,
+    256,
+    343,
+    412,
+    164,
+    517,
+    408,
+    543,
+    164,
+    339,
+    399
+   ],
+   "printed": {
+    "out": 2983,
+    "in": 3289,
+    "tot": 6272
+   },
+   "rating": {
+    "men": [
+     70.8,
+     128
+    ],
+    "ladies": [
+     75.9,
+     133
+    ]
+   }
+  },
+  {
+   "name": "Gold",
+   "par": "parMen",
+   "si": "hcpMen",
+   "yards": [
+    373,
+    461,
+    359,
+    279,
+    314,
+    134,
+    306,
+    370,
+    235,
+    343,
+    395,
+    164,
+    431,
+    283,
+    416,
+    136,
+    316,
+    333
+   ],
+   "printed": {
+    "out": 2831,
+    "in": 2817,
+    "tot": 5648
+   },
+   "rating": {
+    "men": [
+     68.0,
+     122
+    ],
+    "ladies": [
+     72.8,
+     127
+    ]
+   }
+  },
+  {
+   "name": "Red",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    266,
+    417,
+    333,
+    246,
+    283,
+    97,
+    306,
+    390,
+    132,
+    258,
+    369,
+    156,
+    389,
+    283,
+    416,
+    136,
+    316,
+    333
+   ],
+   "printed": {
+    "out": 2470,
+    "in": 2656,
+    "tot": 5126
+   },
+   "rating": {
+    "men": [
+     65.5,
+     117
+    ],
+    "ladies": [
+     69.7,
+     123
+    ]
+   }
+  },
+  {
+   "name": "Orange",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    222,
+    394,
+    291,
+    211,
+    273,
+    88,
+    217,
+    250,
+    132,
+    258,
+    309,
+    148,
+    321,
+    249,
+    379,
+    92,
+    291,
+    292
+   ],
+   "printed": {
+    "out": 2078,
+    "in": 2339,
+    "tot": 4417
+   },
+   "rating": {
+    "men": [
+     62.3,
+     111
+    ],
+    "ladies": [
+     65.8,
+     112
+    ]
+   }
+  },
+  {
+   "name": "Teal",
+   "par": "parLadies",
+   "si": "hcpLadies",
+   "yards": [
+    140,
+    183,
+    131,
+    145,
+    195,
+    88,
+    141,
+    87,
+    132,
+    175,
+    168,
+    148,
+    200,
+    110,
+    75,
+    92,
+    203,
+    123
+   ],
+   "printed": {
+    "out": 1242,
+    "in": 1294,
+    "tot": 2536
+   },
+   "rating": null
+  }
+ ],
+ "ambiguities": [
+  "The rating box lists 'Junior' (62.3/111, 65.8/112) but no Junior tee row exists; the card has a 'Teal' row. Teal's rating/slope is therefore UNKNOWN (not assumed to be Junior's). Junior's printed values equal Orange's.",
+  "Par/handicap row assignment follows the printed card layout: the first Par row sits above Black only (hole 9 par 3, 235 yd); the second Par row sits above Blue/White/Gold; the men's Handicap row is below Gold; the ladies' Handicap and Par rows are below Teal. The card does not print which par/SI row a player of the other gender uses on a tee (e.g. a woman on Blue): GS2 does not guess; such a combination needs the course to confirm.",
+  "Hole 8 is par 4 on the men's rows and par 5 on the ladies' row; hole 9 is par 3 on Black and on the ladies' row, par 4 on Blue/White/Gold."
+ ]
+}

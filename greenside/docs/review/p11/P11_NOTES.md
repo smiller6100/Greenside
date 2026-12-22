@@ -92,3 +92,57 @@ Items 4 and 5 above were revised: a name match no longer associates records or s
   correction path, which keeps history and never recalculates finalized competitions.
 - **Fairway.** Reproduced through ordinary UI on fresh rounds: `ux/stats9_app_test.mjs` covers missed left and
   right on the strip and the map dock, reload, a second device, History, and Stats on two devices. 64/0.
+
+## Follow-up review of cab3fde (sections 2-6)
+- **Official Brandybrook card** (2026, owner photo of the same card ChatGPT located on thelegendclubs.com): transcribed
+  by hand into `worker/fixtures/corpus/legend_brandybrook_2026.json`. Every row is checked against the card's printed
+  OUT/IN/TOT, and both handicap rows are checked as permutations (`worker/p11_corpus_test.mjs`, 46/0). The card has
+  three par rows: Black (par 71, hole 9 par 3), Blue/White/Gold (par 72), and ladies (par 72, hole 8 par 5). It also
+  has two handicap rows, men's and ladies'. They are NOT flattened: each tee keeps its own row.
+  Printed rating/slope is kept per tee. Ambiguities are listed in the fixture, not guessed: the rating box says
+  "Junior" but the tee row says "Teal", so Teal's rating is unknown; and the card does not say which par/SI row a
+  player of the other gender uses on a tee.
+- **Production record vs official.** Pars differ on 9 holes against the men's row: 2, 3, 6, 7, 8, 13, 14, 15, 16. The
+  review listed 8; hole 8 also differs (scan 5, men's 4, which is the ladies' value). The scan's stroke indexes equal
+  the men's row. Its "Elders"/"Junior" yardages match no 2026 tee.
+- **Correction path.** The admin correction route now accepts a full card replacement, with a reason and evidence
+  required. The replacement must pass the sanitizer with no structural issue, and every tee needs par and SI on every
+  hole. The complete previous card is kept in the correction log. Rounds keep their own snapshot, so no recorded score
+  or finalized result changes. The ready payload is `docs/review/p11/brandybrook_correction.json`; applying it to
+  production needs an authorized deploy and the admin key (owner).
+- **Tee/layout data flow (UI).** In CoursePicker, each tee now carries its own holes (numbers, par, SI). The layout,
+  tee facts, the competition block and the confirm step all use the SELECTED tee's holes, and a 9-hole layout tee
+  gives 9 holes. Home already used the selected tee's holes. Its par/SI editor now changes the selected tee plus the
+  tees that shared the old value, so a tee with its own par keeps it. `ux/p11_tee_flow_test.mjs` (running app, real
+  worker, official card): 22/0. Everyday Home Red/Black, import Red/Black, a 9-hole layout, and the editor case.
+  Every check was confirmed to fail on the previous code (7 picker checks plus the editor check).
+  Downstream consumers (league EventEditor/SeasonSetup, TourSetup, import) take holeNums/pars/si/yards/rating/slope
+  from the pick, so they receive the selected tee's values.
+- **Identity evidence** (`CourseCatalog /upsert`):
+  1. A stable provider mapping (`ext_ids`, e.g. `{"gca": id, "golfcore": slug}`) is authoritative.
+  2. The exact name+town key is only a candidate. It is refused on conflicting coordinates (> 3 km), a different id
+     from the same provider, or a provider listing with a different hole count (another layout). A refused match
+     becomes its own record under a disambiguated key.
+  3. An alias spelling associates only with the same known town and coordinates within 3 km, where BOTH coordinates
+     come from an independent source (provider/admin/geometry), no provider id conflicts, and it is the only
+     candidate. A blank town never associates; the documentation now matches the code.
+  Search still shows alias-matched saved listings as one entry (display only, the other kept as an alias), so the
+  owner does not see duplicates while the records stay separate and recoverable.
+- **Coordinate provenance** (`coord_src`, persisted): admin > geometry > provider > user > geocode > estimate;
+  legacy NULL ranks with geocode. A location is written only over a missing or lower-ranked one. A verified course's
+  location changes only by admin. Null never erases. Name geocodes are recorded as `geocode` on every path: round
+  creation, provider ingestion, catalog self-heal, and the admin bulk map. They stay `geocode` across saves and
+  reloads and are never identity evidence.
+- **Provider validation.** GolfCore now gets the same checks as GolfCourseAPI: invalid JSON, a missing or empty
+  layouts list, tees without holes, or duplicate hole positions is a 502, not cached. Stroke-index rows use the same
+  permutation rule. Printed totals are kept as `printedTotal`, with `knownTotal`, `yardsComplete` and
+  `totalMismatch` reconciling them, never concealing a discrepancy. `worker/p11_identity_test.mjs`: 29/0.
+- **Competition use.** The competition picker refuses a card flagged needsReview, or one with no stroke index on
+  file, in addition to the existing par/SI/data-check/par-integrity blocks. Server side, Cup/league/tournament
+  snapshots already pass `snapshotInputProblems` (par/SI/hole identity).
+  **Gap:** the catalog's needsReview flag is not yet enforced server side for competition snapshots.
+
+### Not done in this milestone
+The full facility/course/layout/tee data model (separate tables), a reconciliation admin tool, Merrill Hills /
+Bristlecone / Bergamont corpus cards (official PDFs are not reachable from this container; the owner photo covered
+Brandybrook only), server-side needsReview gating, and live provider acceptance.
