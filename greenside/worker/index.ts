@@ -1663,7 +1663,10 @@ export default {
       if (path === "/api/admin/courses/merges" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/merges")).text(), { headers: { "content-type": "application/json" } });
       if ((path === "/api/admin/courses/merge" || path === "/api/admin/courses/unmerge") && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
-        const r = await catalog(env).fetch(`https://do/${path.endsWith("unmerge") ? "unmerge" : "merge"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) });
+        // Audit identity comes from the authorization actually presented (a fingerprint of the admin key), never the body.
+        const kd = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(request.headers.get("x-admin-key") || ""))));
+        const by = "admin-key:" + [...kd.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
+        const r = await catalog(env).fetch(`https://do/${path.endsWith("unmerge") ? "unmerge" : "merge"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by }) });
         return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
       }
       // P11-5 — audited admin location correction (see CourseCatalog /admincoords).

@@ -6114,8 +6114,8 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .cqa-trust { display: grid; gap: 6px; margin: 8px 0; }
 .cqa-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
 .cqa-fix select, .cqa-fix input { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 8px; }
-.cqa-tees { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
-.cqa-tees label { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.cqa-fixtees { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
+.cqa-fixtees label { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
 /* PAR9 end */
 /* DESIGN9 — chart palette. Colour-blind-safe (Okabe-Ito-derived; no red/green pairing) categorical set plus an
    ordinal blue<->orange diverging set for under/over-par data, tuned per appearance for >= 3:1 against the card.
@@ -6150,3 +6150,18 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .acctreq-t span { font-size: 13px; color: var(--mut); line-height: 1.45; }
 .acctreq-btn { grid-column: 1 / -1; min-height: 44px; border-radius: 12px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; margin-top: 6px; }
 .acctreq-btn:focus-visible { outline: 3px solid var(--focus, var(--primary)); outline-offset: 2px; }
+
+/* P11 — course reconciliation */
+.crc-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.crc-tabs button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 13px; }
+.crc-tabs button.on { background: var(--accent, var(--green)); color: var(--on-accent, #fff); border-color: transparent; }
+.crc-pair { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; display: grid; gap: 6px; }
+.crc-sides { display: grid; gap: 4px; font-size: 13px; }
+.crc-sides em { font-style: normal; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.crc-ev { font-size: 12.5px; color: var(--muted); }
+.crc-likely-same { border-color: color-mix(in srgb, var(--green, #2a7) 45%, var(--line)); }
+.crc-distinct { opacity: 0.7; }
+.crc-act { display: flex; gap: 6px; flex-wrap: wrap; }
+.crc-plan { display: grid; gap: 6px; }
+.crc-plan input { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 10px; }
+.crc-plan .cqa-row { font-size: 13px; line-height: 1.4; }

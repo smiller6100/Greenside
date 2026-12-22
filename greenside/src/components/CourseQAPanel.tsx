@@ -174,7 +174,7 @@ function TrustSection({ d, id, adminKey, onDone }: { d: any; id: string; adminKe
         {doubt.length > 0 && <>
           <label>Hole <select value={hole} onChange={(e) => setHole(Number(e.target.value))}>{doubt.map((h: any) => <option key={h.num} value={h.num}>{h.num} (par {h.par ?? "?"})</option>)}</select></label>
           <label>Par <select value={par} onChange={(e) => setPar(e.target.value)}><option value="">keep</option>{[3, 4, 5, 6].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
-          {par && allTees.length > 0 && <div className="cqa-tees" role="group" aria-label="Tees this par applies to">
+          {par && allTees.length > 0 && <div className="cqa-fixtees" role="group" aria-label="Tees this par applies to">
             {allTees.map((tn) => <label key={tn}><input type="checkbox" checked={onTees.includes(tn)} onChange={(e) => setOnTees(e.target.checked ? [...onTees, tn] : onTees.filter((x) => x !== tn))} /> {tn}</label>)}
           </div>}
         </>}
