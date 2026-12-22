@@ -73,7 +73,7 @@ console.log(`bundle: entry JS ${bundle.entryGz} kB gzip · CSS ${bundle.cssGz} k
 
 // ---------------- backend + static server (gzip + immutable asset caching, like the CDN) ----------------
 const DO = (c) => ({ className: c, useSQLite: true });
-const mf = new Miniflare({ modules: true, scriptPath: process.env.PB_WORKER || join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.env.PB_WORKER || join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -126,15 +126,15 @@ const PLAYERS = [{ id: "p1", name: "Sam Rivera", hcp: 11 }, { id: "p2", name: "A
 const LAT0 = 43.17, LNG0 = -88.145, YD_LAT = 111320 * 1.0936133, ydLng = (lat) => YD_LAT * Math.cos(lat * Math.PI / 180);
 const offs = (p, b, y) => [p[0] + (y * Math.cos(b * Math.PI / 180)) / YD_LAT, p[1] + (y * Math.sin(b * Math.PI / 180)) / ydLng(p[0])];
 const HOLEMAP = { available: true, counts: { holes: 18 }, holes: HOLES.map((h, i) => { const tee = [LAT0 + (i % 6) * 0.009, LNG0 + Math.floor(i / 6) * 0.014], b = (i * 47) % 360, g = offs(tee, b, h.yards - 8); return { ref: h.num, par: h.par, tee, greenC: g, green: [offs(g, b, -14), offs(g, b + 90, 11), offs(g, b, 14), offs(g, b - 90, 11)], line: [tee, g], fairways: [], rough: [], tees: [], hazards: [], teeToGreenYds: h.yards - 8 }; }) };
-const live = await post("/api/round", null, { name: "Saturday Group", courseName: "Pinecrest Golf Club", lat: LAT0, lng: LNG0, teeName: "Blue", players: PLAYERS, course: HOLES, formats: { net: true }, handicapMode: "full" });
+const live = await post("/api/round", null, { name: "Saturday Group", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "Blue", players: PLAYERS, course: HOLES, formats: { net: true }, handicapMode: "full" });
 await seedScores(live.code, PLAYERS.map((p, k) => [p.id, PAR.map((v, i) => (i < 6 ? v + ((i + k) % 3 === 0 ? 1 : 0) : null))]));
-const done = await post("/api/round", null, { name: "Finished Round", courseName: "Pinecrest Golf Club", teeName: "White", players: PLAYERS.slice(0, 2), course: HOLES, formats: { gross: true }, handicapMode: "gross" });
+const done = await post("/api/round", null, { name: "Finished Round", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, teeName: "White", players: PLAYERS.slice(0, 2), course: HOLES, formats: { gross: true }, handicapMode: "gross" });
 await seedScores(done.code, [["p1", PAR.map((v, i) => v + (i % 4 === 0 ? 1 : 0))], ["p2", PAR.map((v, i) => v + (i % 3 === 0 ? 1 : 0))]]);
 const day = 86400000, now = Date.now();
 const mkRec = (code, course, daysAgo, scores) => ({ code, me: "p1", courseName: course, name: course, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }], course: HOLES.slice(0, scores.length), scores: { p1: Object.fromEntries(scores.map((v, i) => [i + 1, v])) }, endedAt: now - daysAgo * day, savedAt: now - daysAgo * day });
 const ROUNDS = [mkRec(done.code, "Pinecrest Golf Club", 1, PAR.map((v, i) => v + (i % 4 === 0 ? 1 : 0))), mkRec("RHIST02", "The Legends At Merrill Hills", 9, PAR.map((v, i) => v + (i % 3 === 0 ? 1 : 0))), mkRec("RHIST03", "Wanaki Golf Course", 16, PAR.slice(0, 9).map((v, i) => v + (i % 2))), mkRec("RHIST04", "Blackwolf Run (River)", 30, PAR.map((v, i) => v + (i % 2))),
-  { code: live.code, me: "p1", courseName: "Pinecrest Golf Club", name: "Pinecrest Golf Club", course: HOLES, scores: { p1: { 1: 5, 2: 5, 3: 4, 4: 4, 5: 4, 6: 5 } }, savedAt: now - 3600000 }];
-const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES } });
+  { code: live.code, me: "p1", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, name: "Pinecrest Golf Club", course: HOLES, scores: { p1: { 1: 5, 2: 5, 3: 4, 4: 4, 5: 4, 6: 5 } }, savedAt: now - 3600000 }];
+const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { customCard: { reason: "test scorecard" }, name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES } });
 {
   const r = await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept();
   const A = (o) => ws.send(JSON.stringify({ ...o, token: cup.adminToken }));
@@ -147,7 +147,7 @@ const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Rid
   await sleep(600); try { ws.close(); } catch { /* */ }
 }
 const league = await post("/api/league/create", SAM, { name: "Tuesday Night League", tz: "America/Chicago" });
-const TCOURSE = { id: "pin1", name: "Pinecrest Golf Club", where: "Madison, WI", teeName: "Blue", layout: "18", holeNums: HOLES.map((h) => h.num), pars: PAR, si: SI, yards: YDS, rating: 71.8, slope: 129 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "pin1", name: "Pinecrest Golf Club", where: "Madison, WI", teeName: "Blue", layout: "18", holeNums: HOLES.map((h) => h.num), pars: PAR, si: SI, yards: YDS, rating: 71.8, slope: 129 };
 const TCODE = (await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Club Championship", startsAt: now + 3600000, course: TCOURSE, checkin: "off", format: "gross" }, lat: 43.07, lng: -89.4 })).code;
 if (TCODE) { await post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, { action: "publish" }); for (const [a, n] of [[SAM, "Sam Rivera"], [ALEX, "Alex Kim"]]) await post(`/api/tournament/${TCODE}/register`, a, { name: n, hcpIndex: 10 }); }
 const share = TCODE ? await post(`/api/org/${ORG}/tournament/${TCODE}/share`, SAM, { action: "create" }) : {};

@@ -17,7 +17,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k-cup9tv", TEST_MODE: "1", DO_METER: "1", SPECT_GAP_MS: "300" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -95,6 +95,9 @@ ok(S.frames[0]?.t === "snap" && jsonEqual(noUpd(S.data), b0nosid), "T1d the snap
 ok(await tvKinds() === 1, "T1e the tournament object holds one display socket");
 
 console.log("T2 idle cost and deltas");
+// Setup's own background work (the round start's waitUntil map lookup) must finish first: wait until the request
+// count holds still for 500 ms (an until-wait, not a fixed sleep), then measure the display's idle cost.
+{ let last = await meter(), still = Date.now(); const t0 = Date.now(); while (Date.now() - still < 500 && Date.now() - t0 < 10000) { await sleep(50); const n = await meter(); if (n !== last) { last = n; still = Date.now(); } } }
 const m0 = await meter(); const nF = S.frames.length;
 await sleep(1500);
 ok((await meter()) - m0 === 0 && S.frames.length === nF, "T2a an idle display costs no DO requests and receives nothing");

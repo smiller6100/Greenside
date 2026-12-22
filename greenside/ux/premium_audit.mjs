@@ -39,7 +39,7 @@ let PASS = 0, FAIL = 0;
 const DO = (c) => ({ className: c, useSQLite: true });
 
 // ---------------- backend + static server ----------------
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -83,29 +83,29 @@ const ALEX = await signup("alexkim", "Alex Kim");
 const accOf = (a) => ({ id: a.accountId, secret: a.secret, name: a.name, username: a.username });
 await post("/api/account/friends", SAM, { add: { id: ALEX.accountId, name: "Alex Kim" } });
 const ORG = (await post("/api/org/create", SAM, { name: "Pinecrest Golf Club" })).orgId;
-const outing = await post(`/api/org/${ORG}/outing`, SAM, { name: "Member-Guest Scramble", courseName: "Pinecrest Golf Club", lat: 43.07, lng: -89.4, course: HOLES, players: [], formats: { gross: true }, handicapMode: "gross", teamMode: false });
+const outing = await post(`/api/org/${ORG}/outing`, SAM, { name: "Member-Guest Scramble", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, lat: 43.07, lng: -89.4, course: HOLES, players: [], formats: { gross: true }, handicapMode: "gross", teamMode: false });
 const reg = await post(`/api/org/${ORG}/outing/${outing.code}/registration`, SAM, { rotate: true, patch: { mode: "both", teamSize: 4, capacity: 40, collectEmail: "optional" } });
 const REGPUB = (await get(`/api/outing/${outing.code}/join-info`)).pub || reg.config?.pub || "none";
 const tvKey = (await post(`/api/org/${ORG}/tv-key`, SAM, {})).key;
 async function roundWs(code) { const r = await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); await sleep(30); return ws; }
 async function seedScores(code, rows) { const ws = await roundWs(code); for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); }); await sleep(400); try { ws.close(); } catch { /* */ } }
 const PLAYERS = [{ id: "p1", name: "Sam Rivera", hcp: 11 }, { id: "p2", name: "Alexandra Montgomery-Fitzgerald", hcp: 18 }, { id: "p3", name: "Bo Lee", hcp: 4 }, { id: "p4", name: "Chris Duarte", hcp: 9 }];
-const live = await post("/api/round", null, { name: "Saturday Group", courseName: "Pinecrest Golf Club", teeName: "Blue", players: PLAYERS, course: HOLES, formats: { net: true }, handicapMode: "full" });
+const live = await post("/api/round", null, { name: "Saturday Group", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, teeName: "Blue", players: PLAYERS, course: HOLES, formats: { net: true }, handicapMode: "full" });
 await seedScores(live.code, PLAYERS.map((p, k) => [p.id, PAR.map((v, i) => (i < 6 ? v + ((i + k) % 3 === 0 ? 1 : 0) : null))]));
-const done = await post("/api/round", null, { name: "Finished Round", courseName: "Pinecrest Golf Club", teeName: "White", players: PLAYERS.slice(0, 2), course: HOLES, formats: { gross: true }, handicapMode: "gross" });
+const done = await post("/api/round", null, { name: "Finished Round", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, teeName: "White", players: PLAYERS.slice(0, 2), course: HOLES, formats: { gross: true }, handicapMode: "gross" });
 await seedScores(done.code, [["p1", PAR.map((v, i) => v + (i % 4 === 0 ? 1 : 0))], ["p2", PAR.map((v, i) => v + (i % 3 === 0 ? 1 : 0))]]);
 const day = 86400000, now = Date.now();
-const mkRec = (code, course, daysAgo, scores, extra = {}) => ({ code, me: "p1", courseName: course, name: course, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }], course: HOLES.slice(0, scores.length), scores: { p1: Object.fromEntries(scores.map((v, i) => [i + 1, v])) }, endedAt: now - daysAgo * day, savedAt: now - daysAgo * day, ...extra });
+const mkRec = (code, course, daysAgo, scores, extra = {}) => ({ code, me: "p1", courseName: course, customCard: { reason: "test scorecard" }, name: course, players: [{ id: "p1", name: "Sam Rivera", hcp: 11 }], course: HOLES.slice(0, scores.length), scores: { p1: Object.fromEntries(scores.map((v, i) => [i + 1, v])) }, endedAt: now - daysAgo * day, savedAt: now - daysAgo * day, ...extra });
 const ROUNDS = [
   mkRec(done.code, "Pinecrest Golf Club", 1, PAR.map((v, i) => v + (i % 4 === 0 ? 1 : 0))),
   mkRec("RHIST02", "The Legends At Merrill Hills", 9, PAR.map((v, i) => v + (i % 3 === 0 ? 1 : 0) - (i === 6 ? 1 : 0))),
   mkRec("RHIST03", "Wanaki Golf Course", 16, PAR.slice(0, 9).map((v, i) => v + (i % 2))),
   mkRec("RHIST04", "Blackwolf Run (River)", 30, PAR.map((v, i) => v + (i % 2))),
   { ...mkRec("RHIST05", "Erin Hills", 45, [5, 6, 4, 5, 5, 4, 6, 4, 5]), course: HOLES.slice(0, 9).map((h) => ({ num: h.num, par: null })), source: "casual" },
-  { code: live.code, me: "p1", courseName: "Pinecrest Golf Club", name: "Pinecrest Golf Club", course: HOLES, scores: { p1: { 1: 5, 2: 5, 3: 4, 4: 4, 5: 4, 6: 5 } }, savedAt: now - 3600000 },
+  { code: live.code, me: "p1", courseName: "Pinecrest Golf Club", customCard: { reason: "test scorecard" }, name: "Pinecrest Golf Club", course: HOLES, scores: { p1: { 1: 5, 2: 5, 3: 4, 4: 4, 5: 4, 6: 5 } }, savedAt: now - 3600000 },
 ];
 // Ryder Cup with a roster, sessions, pairings and live matches (commissioner on this device)
-const CUPCOURSE = { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES };
+const CUPCOURSE = { customCard: { reason: "test scorecard" }, name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: HOLES };
 const cup = await post("/api/cup/create", await creatorAcct(), { name: "Blue Ridge Cup", method: "gross", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: CUPCOURSE });
 {
   const r = await mf.dispatchFetch(`${base}/api/cup/${cup.code}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept();
@@ -129,7 +129,7 @@ const league = await post("/api/league/create", SAM, { name: "Tuesday Night Leag
 }
 const LEAGUES = [{ code: league.code, name: "Tuesday Night League", memberId: "", adminSecret: league.adminSecret }];
 // Tournament (test env) + spectator link
-const TCOURSE = { id: "pin1", name: "Pinecrest Golf Club", where: "Madison, WI", teeName: "Blue", layout: "18", holeNums: HOLES.map((h) => h.num), pars: PAR, si: SI, yards: YDS, rating: 71.8, slope: 129 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "pin1", name: "Pinecrest Golf Club", where: "Madison, WI", teeName: "Blue", layout: "18", holeNums: HOLES.map((h) => h.num), pars: PAR, si: SI, yards: YDS, rating: 71.8, slope: 129 };
 const tcreate = await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Club Championship", startsAt: now + 3600000, course: TCOURSE, checkin: "off", format: "gross" }, lat: 43.07, lng: -89.4 });
 const TCODE = tcreate.code;
 if (TCODE) {

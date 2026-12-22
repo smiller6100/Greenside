@@ -25,7 +25,7 @@ const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SV2_PORT) || 21000 + Math.floor(Math.random() * 900), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/scorevalid2"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -124,7 +124,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
 {
 // ===================================== E + N. everyday round, the shared editor =====================================
 {
-  const made = await post("/api/round", { name: "Everyday SV2", courseName: "SV2 GC", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+  const made = await post("/api/round", { name: "Everyday SV2", courseName: "SV2 GC", customCard: { reason: "test scorecard" }, players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
   const code = made.code;
   const init = { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken };
   const { ctx, pg, errs } = await page({ init });
@@ -230,7 +230,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
 
 // ===================================== D. hole-view dock =====================================
 {
-  const made = await post("/api/round", { name: "Dock SV2", courseName: "SV2 GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }], course: card, formats: { net: true } });
+  const made = await post("/api/round", { name: "Dock SV2", courseName: "SV2 GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }], course: card, formats: { net: true } });
   const code = made.code;
   const { ctx, pg, errs } = await page({ map: true, init: { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken } });
   await pg.goto(`${base}/#/r/${code}`, { waitUntil: "domcontentloaded", timeout: 20000 }); await pg.waitForTimeout(1200);
@@ -269,7 +269,7 @@ const contrastOf = (pg, sel) => pg.evaluate((s) => {
 {
   const SAM = await post("/api/account/signup", { username: "sv2sam", password: "secret123", name: "Sam Miller" });
   const cupSock = async (c) => { const r = await mf.dispatchFetch(`${base}/api/cup/${c}`, { headers: { Upgrade: "websocket" } }); const ws = r.webSocket; ws.accept(); return { send: (o) => ws.send(JSON.stringify(o)), close: () => { try { ws.close(); } catch {} } }; };
-  const cup = await post("/api/cup/create", { name: "SV2 Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "SV2 GC", where: "", holes: card } }, { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret }); // P10-A: Sam (the commissioner signed in below) creates it
+  const cup = await post("/api/cup/create", { name: "SV2 Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { customCard: { reason: "test scorecard" }, name: "SV2 GC", where: "", holes: card } }, { "x-account-id": SAM.accountId, "x-account-secret": SAM.secret }); // P10-A: Sam (the commissioner signed in below) creates it
   const C = cup.code, ADM = cup.adminToken;
   const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal" });

@@ -19,7 +19,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8941, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "cup"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -59,7 +59,7 @@ const cupState = async (code) => J(await api(`/api/cup/${code}`));
 // ---------------- seed a realistic Cup ----------------
 const SI = [7, 3, 11, 1, 15, 5, 17, 13, 9, 8, 4, 12, 2, 16, 6, 18, 14, 10];
 const PAR = [4, 5, 4, 3, 4, 4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 3, 5, 4];
-const COURSE = { name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: par === 3 ? 170 : par === 5 ? 540 : 410 })) };
+const COURSE = { customCard: { reason: "test scorecard" }, name: "Pine Ridge GC", where: "Asheville, NC", catalogCourseId: "pr1", holes: PAR.map((par, i) => ({ num: i + 1, par, si: SI[i], yards: par === 3 ? 170 : par === 5 ? 540 : 410 })) };
 const jane = await signup("janehub", "Jane Whitfield");
 const dana = await signup("danahub", "Dana Commish");
 ok(jane.ok && dana.ok, "setup: real accounts");

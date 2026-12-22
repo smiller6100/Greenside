@@ -5691,6 +5691,8 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .gsl-imgchip button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--map-overlay-line); background: transparent; color: inherit; font-weight: 700; }
 /* round-open stability: the sync pill keeps one width while "···" becomes "LIVE" (PERF8 measured CLS ~0.08 from it) */
 .topbar-right .live { min-width: 62px; justify-content: center; box-sizing: border-box; }
+/* Narrow phones with enlarged text: three 44px controls + the sync chip must fit beside the mark without clipping. */
+@media (max-width: 420px) { .topbar-right { gap: 6px; } .topbar { gap: 8px; } .topbar > .mark { min-width: 0; } }
 /* the hole view's reserved frame while the hole map is still coming (no header, no below-map cards that then vanish) */
 .gsl-holewait { flex: 1 1 auto; min-height: 58vh; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--gsl-map-bg); }
 @media (prefers-reduced-motion: reduce) {

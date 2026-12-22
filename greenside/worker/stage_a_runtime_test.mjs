@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // stored fix arrived after the fixed sleep (GitHub runs 50163438580 and 50363491381 failed these 4 checks; local runs pass).
 const until = async (fn, ms = 3000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v || Date.now() - t > ms) return v; await sleep(25); } };
 
-const mf = new Miniflare({
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }),
   modules: true,
   scriptPath: process.cwd() + "/rt_bundle.mjs",
   compatibilityDate: "2026-05-21",

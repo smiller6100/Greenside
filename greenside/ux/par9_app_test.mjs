@@ -25,7 +25,7 @@ await build({ entryPoints: [join(ROOT, "worker/index.ts")], bundle: true, format
   plugins: [{ name: "prodgate", setup(b) { b.onLoad({ filter: /worker[\\/]competition\.ts$/ }, (a) => ({ contents: readFileSync(a.path, "utf8").replace(/\/\/ PAR9-GATE-START[\s\S]*?\/\/ PAR9-GATE-END/, ""), loader: "ts" })); } }] });
 const PERSIST = mkdtempSync(join(tmpdir(), "par9app-"));
 let mf = null;
-const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
+const boot = async (script) => { if (mf) await mf.dispose(); mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: script, compatibilityDate: "2026-05-21", durableObjectsPersist: PERSIST,
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } }); await mf.ready; };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };

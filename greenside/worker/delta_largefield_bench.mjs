@@ -38,7 +38,7 @@ const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
 const BUNDLE = process.env.BENCH_BUNDLE || "worker_bundle.mjs";
 const STORE_BYTES = process.env.BENCH_STORE_BYTES === "1";
-const mf = new Miniflare({ modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}), ...(process.env.BENCH_STORE_JOURNAL ? { STORE_JOURNAL: process.env.BENCH_STORE_JOURNAL } : {}) },
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/" + BUNDLE, compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...(STORE_BYTES ? { STORE_STATS: "1" } : {}), ...(process.env.BENCH_STORE_JOURNAL ? { STORE_JOURNAL: process.env.BENCH_STORE_JOURNAL } : {}) },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const NS = await mf.getDurableObjectNamespace("GOLF_ROUND");

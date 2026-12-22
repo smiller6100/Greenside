@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = 8895, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "scorecard"); mkdirSync(EVID, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -52,9 +52,9 @@ async function seedScores(code, rows) {
   for (const [pid, arr] of rows) arr.forEach((v, i) => { if (v != null) ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: v })); });
   await sleep(400); try { ws.close(); } catch {}
 }
-const live = await makeRound({ name: "Saturday Group", courseName: "Wanaki Golf Course", teeName: "Blue", players, course, formats: { net: true }, handicapMode: "full" });
+const live = await makeRound({ name: "Saturday Group", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "Blue", players, course, formats: { net: true }, handicapMode: "full" });
 await seedScores(live.code, [["p1", S1], ["p2", S2], ["p3", S3]]);
-const done = await makeRound({ name: "Finished Round", courseName: "Wanaki Golf Course", teeName: "White", players: players.slice(0, 2), course, formats: { gross: true }, handicapMode: "gross" });
+const done = await makeRound({ name: "Finished Round", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "White", players: players.slice(0, 2), course, formats: { gross: true }, handicapMode: "gross" });
 await seedScores(done.code, [["p1", S3], ["p2", S3.map((v) => v + 1)]]);
 console.log("Live scorecard running-app gate — rounds", live.code, done.code);
 
@@ -162,7 +162,7 @@ const GEOM = () => {
 
 // ---- 3. managed round: per-cell permissions ----
 {
-  const m = await makeRound({ name: "Member Outing", courseName: "Wanaki Golf Course", players, course, formats: { net: true }, outing: true, teamMode: "individual" });
+  const m = await makeRound({ name: "Member Outing", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, players, course, formats: { net: true }, outing: true, teamMode: "individual" });
   if (m.code) {
     await seedScores(m.code, [["p1", S1.slice(0, 3)], ["p2", S2.slice(0, 3)]]);
     const { ctx, pg } = await openCard(m.code, { me: "p1" });

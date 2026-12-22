@@ -28,17 +28,17 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CC_PORT) || 31000 + Math.floor(Math.random() * 4000), DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "coursecomp"); const SHOT = process.env.SHOTS !== "0"; mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const PARS = [4, 5, 3, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4];
 const SI = [7, 3, 17, 11, 1, 15, 5, 13, 9, 8, 18, 2, 12, 14, 4, 16, 6, 10];
 const NUMS = PARS.map((_, i) => i + 1);
-const LAKE = { id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1,
+const LAKE = { customCard: { reason: "test scorecard" }, id: "lake1", name: "Lakeside Golf Club", where: "Lakeside, WI", lat: 43.1, lng: -88.1,
   holes: PARS.map((par, i) => ({ num: i + 1, par, si: SI[i] })),
   tees: [{ name: "Blue", rating: 72.3, slope: 131, holes: PARS.map((_, i) => ({ num: i + 1, yards: 380 })) }], defaultTee: "Blue" };
-const TCOURSE = { id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "lake1", name: LAKE.name, where: LAKE.where, teeName: "Blue", layout: "18", holeNums: NUMS, pars: PARS, si: SI, yards: PARS.map(() => 380), rating: 72.3, slope: 131 };
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 let ipn = 0;
 const server = createServer(async (req, res) => {
@@ -123,7 +123,7 @@ const players = []; for (const n of ["Ava Reed", "Ben Cole", "Cal Diaz", "Dee Pa
 // The golfer's PRIVATE events, all played at Lakeside's course.
 const pTour = await post("/api/tournaments/private", GOLF, { cfg: { name: "Buddies Open", startsAt: Date.now() + 86400000, course: TCOURSE, checkin: "off" }, lat: LAKE.lat, lng: LAKE.lng });
 const pLeague = await post("/api/league/create", GOLF, { name: "Friday Skins" });
-const pCup = await J(await mf.dispatchFetch(`${base}/api/cup/create`, { method: "POST", headers: { "content-type": "application/json", ...auth(GOLF) }, body: JSON.stringify({ name: "Lads Cup", course: { name: LAKE.name, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })) } }) }));
+const pCup = await J(await mf.dispatchFetch(`${base}/api/cup/create`, { method: "POST", headers: { "content-type": "application/json", ...auth(GOLF) }, body: JSON.stringify({ name: "Lads Cup", course: { customCard: { reason: "test scorecard" }, name: LAKE.name, holes: LAKE.holes.map((h) => ({ ...h, yards: 380 })) } }) }));
 ok(pTour.ok && pLeague.ok && pCup.code, "setup: golfer's private tournament, league and Cup at Lakeside");
 const PRIV_NAMES = ["Buddies Open", "Friday Skins", "Lads Cup"];
 
@@ -227,7 +227,7 @@ try {
   const MID = Object.fromEntries(lst.members.map((m) => [m.name, m.id])); const EV = lst.events[0].id;
   // a round played that day, scored over the real socket, filed by the admin with explicit assignments
   const course = PARS.map((par, i) => ({ num: i + 1, par, yards: 380, si: SI[i] }));
-  const rr = await post("/api/round", null, { name: "League night", courseName: LAKE.name, teeName: "Blue", lat: LAKE.lat, lng: LAKE.lng, players: [{ id: "a", name: "Al Hart", hcp: 5 }, { id: "b", name: "Bea Cole", hcp: 9 }, { id: "c", name: "Cy Park", hcp: 13 }], course, formats: { net: true }, handicapMode: "perHole" });
+  const rr = await post("/api/round", null, { name: "League night", courseName: LAKE.name, customCard: { reason: "test scorecard" }, teeName: "Blue", lat: LAKE.lat, lng: LAKE.lng, players: [{ id: "a", name: "Al Hart", hcp: 5 }, { id: "b", name: "Bea Cole", hcp: 9 }, { id: "c", name: "Cy Park", hcp: 13 }], course, formats: { net: true }, handicapMode: "perHole" });
   { const ws = (await mf.dispatchFetch(`${base}/api/round/${rr.code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(30);
     ["a", "b", "c"].forEach((pid, k) => PARS.forEach((par, i) => ws.send(JSON.stringify({ type: "score", playerId: pid, hole: i + 1, strokes: par + k }))));
     for (let i = 0; i < 300; i++) { const s = await get(`/api/round/${rr.code}`); if (Object.values(s.scores || {}).reduce((n, c) => n + Object.keys(c || {}).length, 0) >= 54) break; await sleep(20); }

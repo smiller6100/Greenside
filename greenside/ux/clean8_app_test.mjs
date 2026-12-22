@@ -24,7 +24,7 @@ const MODE = process.env.MODE === "before" ? "before" : "after";
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (MODE === "before") return; if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = process.env.DIST || join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = process.env.SHOTS ? join(ROOT, "docs", "review", "clean8", MODE) : null; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -124,7 +124,7 @@ const LGS = JSON.stringify([{ code: lg.code, name: "Tuesday Twilight", memberId:
 const now = Date.now(), DAY = 86400000;
 const course9 = [4, 4, 3, 5, 4, 3, 4, 5, 4].map((par, i) => ({ num: i + 1, par }));
 const sc = (a) => Object.fromEntries(a.map((v, i) => [i + 1, v]));
-const mkRound = (code, d, fir) => ({ code, me: "p1", courseName: "Wanaki Golf Course", name: "Wanaki Golf Course", course: course9, scores: { p1: sc([4, 5, 3, 5, 4, 3, 5, 6, 4]) },
+const mkRound = (code, d, fir) => ({ code, me: "p1", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, name: "Wanaki Golf Course", course: course9, scores: { p1: sc([4, 5, 3, 5, 4, 3, 5, 6, 4]) },
   stats: { p1: { 1: { fir }, 2: { fir: false, fwMiss: "L" }, 4: { fir: true }, 5: { fir: false, fwMiss: "R" }, 7: { fir: true }, 8: { fir: false }, 9: { fir: true } } }, source: "casual", env: "prod", eventId: "-", endedAt: now - d * DAY, savedAt: now - d * DAY });
 const ROUNDS = [mkRound("R_A1", 2, true), mkRound("R_A2", 6, false), mkRound("R_A3", 12, true)];
 

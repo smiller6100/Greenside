@@ -34,7 +34,7 @@ const SHOTS = join(ROOT, "docs/review/hole"); mkdirSync(SHOTS, { recursive: true
 const OWN3 = join(ROOT, "docs/review/owner3");   // OWNER-3 evidence set: regenerated only with OWNER3_SHOTS=1
 const OWN4 = join(ROOT, "docs/review/owner4"); mkdirSync(OWN4, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -85,16 +85,16 @@ const accOf = (a, name, username) => ({ id: a.accountId, secret: a.secret, name,
 
 // ---- everyday round (real DO) ----
 const mkRound = async (body) => post("/api/round", null, body);
-const made = await mkRound({ name: "Parity Round", courseName: "Parity GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+const made = await mkRound({ name: "Parity Round", courseName: "Parity GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 const code = made.code, adminToken = made.adminToken;
 // ---- outing round (real DO, two groups) ----
-const outing = await mkRound({ name: "Member Outing", courseName: "Parity GC", lat: LAT0, lng: LNG0, teeName: "White", outing: true, teamMode: "individual", players: [{ id: "p1", name: "Sam Miller", hcp: 10, group: "1" }, { id: "p2", name: "Alex Reed", hcp: 14, group: "1" }, { id: "p3", name: "Bo Larsen", hcp: 4, group: "2" }, { id: "p4", name: "Cy Moreau", hcp: 8, group: "2" }], course: card, formats: { net: true } });
+const outing = await mkRound({ name: "Member Outing", courseName: "Parity GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", outing: true, teamMode: "individual", players: [{ id: "p1", name: "Sam Miller", hcp: 10, group: "1" }, { id: "p2", name: "Alex Reed", hcp: 14, group: "1" }, { id: "p3", name: "Bo Larsen", hcp: 4, group: "2" }, { id: "p4", name: "Cy Moreau", hcp: 8, group: "2" }], course: card, formats: { net: true } });
 ok(!!code && !!outing.code, "setup: everyday + outing rounds");
 
 // ---- tournament (Organization -> tournament -> GolfRound) ----
 const ORG = (await post("/api/org/create", SAM, { name: "Parity Golf Club" })).orgId;
 const startsAt = Date.now() + 2 * 3600000;
-const TCOURSE = { id: "par1", name: "Parity GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "par1", name: "Parity GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
 const tcr = await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Parity Open", startsAt, tz: "America/Chicago" } });
 const TCODE = tcr.code;
 const tadmin = (b) => post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, b);
@@ -117,7 +117,7 @@ const cupState = async (c) => get(`/api/cup/${c}`);
 const CUPS = {};
 for (const format of ["singles", "fourball", "foursomes"]) {
   const cup = await post("/api/cup/create", await creatorAcct(), { name: "Parity Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } },
-    course: { name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
+    course: { customCard: { reason: "test scorecard" }, name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "meta", statsOn: true, statEntryMode: "personal", ...(format === "fourball" ? { scoring: "nassau" } : {}) });
   A({ type: "rosterAdd", reqId: "seed", players: [
@@ -148,7 +148,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
   adm.ws.close();
 }
 { // a Cup whose course has NO coordinates (no satellite view possible) for the honest no-map fallback
-  const cup = await post("/api/cup/create", await creatorAcct(), { name: "No-map Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Unmapped Links", where: "", holes: card } });
+  const cup = await post("/api/cup/create", await creatorAcct(), { name: "No-map Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { customCard: { reason: "test scorecard" }, name: "Unmapped Links", where: "", holes: card } });
   const adm = await cupSock(cup.code); const A = (o) => adm.send({ ...o, token: cup.adminToken });
   A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Alex Reed", hcp: 14, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }, { name: "Cy Moreau", hcp: 8, team: "B" }] });
   await sleep(250); let st = await cupState(cup.code); const id = (f) => st.roster.find((p) => p.name.startsWith(f)).id;
@@ -170,9 +170,9 @@ const ladmin = async (op, b) => J(await mf.dispatchFetch(`${base}/api/league/${L
 const lstate = async () => J(await mf.dispatchFetch(`${base}/api/league/${LCODE}/state`, { headers: { "x-league-admin": LADM, ...auth(SAM) } }));
 await ladmin("season.save", { season: { name: "Parity Season", start: TODAY_UTC.slice(0, 8) + "01", end: TODAY_UTC.slice(0, 4) + "-12-31", format: "net", points: [10, 8, 6, 4], participation: 1, dropWorst: 0, flightMode: "none", subsCount: true } });
 const LSEASON = (await lstate()).seasons?.[0]?.id;
-await ladmin("event.save", { event: { seasonId: LSEASON, date: TODAY_UTC, name: "Week 1", holes: 18, course: { name: "Parity GC", teeName: "White", holeNums: card.map((h) => h.num), pars: PARS, si: SIS } } });
+await ladmin("event.save", { event: { seasonId: LSEASON, date: TODAY_UTC, name: "Week 1", holes: 18, course: { customCard: { reason: "test scorecard" }, name: "Parity GC", teeName: "White", holeNums: card.map((h) => h.num), pars: PARS, si: SIS } } });
 const LEV = (await lstate()).events?.[0];
-const lround = await mkRound({ name: "Parity GC · League", roundType: "league", courseName: "Parity GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+const lround = await mkRound({ name: "Parity GC · League", roundType: "league", courseName: "Parity GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
 const LRC = lround.code, LRTOK = lround.adminToken;
 {
   const ws = (await mf.dispatchFetch(`${base}/api/round/${LRC}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(40);
@@ -691,7 +691,7 @@ for (const format of ["singles", "fourball", "foursomes"]) {
 const FINAL = [];
 // ---- finalized Cup: players locked out of the card; the commissioner corrects from the SAME editor with a reason ----
 {
-  const cup = await post("/api/cup/create", CY, /* P10-A: Cy, a non-playing commissioner account, creates and runs it */ { name: "Final Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
+  const cup = await post("/api/cup/create", CY, /* P10-A: Cy, a non-playing commissioner account, creates and runs it */ { name: "Final Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { customCard: { reason: "test scorecard" }, name: "Parity GC", where: "", lat: LAT0, lng: LNG0, teeName: "White", holes: card } });
   const C = cup.code, ADM = cup.adminToken; const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
   A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 10, team: "B" }] });
   await sleep(250); let st = await cupState(C); const ME = "acct_" + SAM.accountId; const BO = st.roster.find((p) => p.name.startsWith("Bo")).id;

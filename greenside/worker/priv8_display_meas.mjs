@@ -4,7 +4,7 @@ import mfpkg from "miniflare";
 const { Miniflare } = mfpkg;
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
-const mf = new Miniflare({ modules: true, scriptPath: process.argv[2], compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", DO_METER: "1" },
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.argv[2], compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", DO_METER: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const J = async (r) => { const t = await r.text(); try { return { s: r.status, _len: t.length, _h: r.headers, ...JSON.parse(t) }; } catch { return { s: r.status, _len: t.length }; } };

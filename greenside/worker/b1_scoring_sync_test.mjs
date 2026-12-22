@@ -12,7 +12,7 @@ const DO = (c) => ({ className: c, useSQLite: true });
 const mkOpts = () => ({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", PLATFORM_OWNERS: "P" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
-const mf = new Miniflare(mkOpts()); await mf.ready;
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), ...(mkOpts()) }); await mf.ready;
 const base = "http://localhost";
 const J = async (r) => { const t = await r.text(); try { return JSON.parse(t); } catch { return { _t: t.slice(0, 160) }; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

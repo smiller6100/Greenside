@@ -20,7 +20,7 @@ import wspkg from "/opt/npm-tools/node_modules/ws/index.js"; const { WebSocketSe
 let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; console.log("  FAIL:", m); } };
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.P3_PORT || 8963), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "p3"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -70,7 +70,7 @@ let ip = 30;
 const api = (p, b, h = {}) => mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "content-type": "application/json", "cf-connecting-ip": `203.0.113.${ip++}`, ...h }, body: b ? JSON.stringify(b) : undefined }).then(J);
 
 // ---- seed: catalog course (via a real round), a SAVED crowd map with Hole 8 at ≈409 yds, an account ----
-await api("/api/round", { name: "Seed", courseName: "Fixture Hills", courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: TEES[0].holes, tees: TEES, teeName: "Black", players: [{ name: "Seed" }], formats: { gross: true } });
+await api("/api/round", { name: "Seed", courseName: "Fixture Hills", customCard: { reason: "test scorecard" }, courseWhere: "Testville, WI", lat: LAT, lng: LNG, course: TEES[0].holes, tees: TEES, teeName: "Black", players: [{ name: "Seed" }], formats: { gross: true } });
 const CID = (await api("/api/courses/search?q=fixture")).courses?.[0]?.id;
 ok(!!CID, "seed: catalog course banked");
 const green = [LAT + 0.004, LNG], teeAt = (yds) => [green[0] - (yds / 1.09361) / 110540, green[1]];

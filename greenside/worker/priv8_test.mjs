@@ -65,7 +65,7 @@ console.log("S schema engine");
 // ================================================================ real worker
 const DO = (c) => ({ className: c, useSQLite: true });
 const base = "http://localhost";
-const mf = new Miniflare({ modules: true, scriptPath: process.env.PRIV8_BUNDLE || process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", SPECT_GAP_MS: "0" },
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.env.PRIV8_BUNDLE || process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", SPECT_GAP_MS: "0" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
 const NS = await mf.getDurableObjectNamespace("GOLF_ROUND");

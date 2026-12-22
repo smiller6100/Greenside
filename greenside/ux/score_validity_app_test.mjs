@@ -22,7 +22,7 @@ const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.SV_PORT) || 19000 + Math.floor(Math.random() * 900), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/scorevalid"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -120,7 +120,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
 
 // ===================================== E. everyday round =====================================
 {
-  const made = await post("/api/round", { name: "Everyday SV", courseName: "SV GC", players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
+  const made = await post("/api/round", { name: "Everyday SV", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [{ id: "p1", name: "Sam Miller", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 14 }], course: card, formats: { net: true } });
   const code = made.code;
   const { ctx, pg, errs } = await page({ init: { [`gs:me:${code}`]: "p1", [`gs:claimed:${code}`]: "1", [`gs:creator:${code}`]: "1", [`gs:admin:${code}`]: made.adminToken } });
   await openCard(pg, code);
@@ -215,7 +215,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const sid = (await post(`/api/league/${lc.code}/admin`, { op: "season.save", season: { name: "S", start: addDays(today, -40), end: addDays(today, 40), format: "net", points: [10, 8, 6, 5], participation: 1, dropWorst: 0, flightMode: "none", bands: [{ name: "A", max: null }], subsCount: true } }, LA)).seasons[0].id;
   await post(`/api/league/${lc.code}/admin`, { op: "event.save", event: { seasonId: sid, date: today, holes: 18 } }, LA);
   const ann = await post(`/api/league/${lc.code}/join`, { name: "Ann Fox" });
-  const made = await post("/api/round", { name: "League night", courseName: "SV GC", players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
+  const made = await post("/api/round", { name: "League night", courseName: "SV GC", customCard: { reason: "test scorecard" }, players: [], course: card, formats: { net: true }, handicapMode: "perHole" });
   const code = made.code;
   const c = await sock(code); let from = c.inbox.length;
   c.send({ type: "addPlayer", id: "a1", name: "Ann Fox", hcp: 0 });
@@ -259,7 +259,7 @@ const statsRow = (pg, name) => pg.evaluate((n) => { const t = [...document.query
   const org = (await post("/api/org/create", { name: "SV Club" }, auth(OWN))).orgId;
   const cr = await post(`/api/org/${org}/tournament`, { cfg: { name: "SV Championship", startsAt: Date.now() + 3600000, tz: "UTC" } }, auth(OWN));
   const CODE = cr.code; const adm = (b) => post(`/api/org/${org}/tournament/${CODE}/admin`, b, auth(OWN));
-  const COURSE = { id: "svc", name: "SV GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
+  const COURSE = { customCard: { reason: "test scorecard" }, id: "svc", name: "SV GC", where: "", teeName: "White", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 70, slope: 120 };
   await adm({ action: "config", patch: { course: COURSE, capacity: 8 } }); await adm({ action: "publish" });
   const reg = await post(`/api/tournament/${CODE}/register`, { name: "Ava Reed", hcpIndex: 10 }, auth(P1));
   const pid = reg.pid; const sk = (await post(`/api/tournament/${CODE}/play`, {}, auth(P1))).sk;

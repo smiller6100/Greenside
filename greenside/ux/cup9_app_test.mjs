@@ -20,7 +20,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = process.env.CUP9_SHOTS === "0" ? null : join(ROOT, "docs", "review", "cup9"); if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1", SPECT_GAP_MS: "300" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -75,7 +75,7 @@ const cupState = async (code) => J(await api(`/api/cup/${code}`));
 // ---------------- a Cup: Ann's singles under way, a four-ball final ----------------
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 5, 4, 4, 3, 4, 5, 4];
 const CUPC = await creatorAcct("Cup Commissioner"); // P10-A: the Cup is created by (and commissioned to) this account, signed in on the commissioner's screens
-const cup = await J(await api("/api/cup/create", { name: "Harbour Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret }));
+const cup = await J(await api("/api/cup/create", { name: "Harbour Cup", teams: { A: { name: "Eagles", color: "#15392a" }, B: { name: "Hawks", color: "#9a2b2b" } }, course: { customCard: { reason: "test scorecard" }, name: "Cedar Ridge", holes: PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 })) } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret }));
 const C = cup.code, ADM = cup.adminToken;
 const admin = await sock(`/api/cup/${C}`); const A = (o) => admin.send({ ...o, token: ADM });
 A({ type: "meta", method: "low" }); A({ type: "inviteGet" }); await sleep(200);
@@ -239,7 +239,7 @@ const acct = async (n) => { const d = await J(await api("/api/account/create", {
 const auth = (a) => ({ "x-account-id": a.id, "x-account-secret": a.secret });
 const OWN = await acct("Owner");
 const org = (await J(await api("/api/org/create", { name: "Harbour Club" }, auth(OWN)))).orgId;
-const COURSE = { id: "hc1", name: "Harbour Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
+const COURSE = { customCard: { reason: "test scorecard" }, id: "hc1", name: "Harbour Links", teeName: "Blue", layout: "18", holeNums: PARS.map((_, i) => i + 1), pars: PARS, si: PARS.map((_, i) => i + 1), yards: PARS.map(() => 380), rating: 72, slope: 128 };
 const TC = (await J(await api(`/api/org/${org}/tournament`, { cfg: { name: "Harbour Open", startsAt: Date.now() + 3600000, course: COURSE, format: "net", groupSize: 4, checkin: "off" } }, auth(OWN)))).code;
 const adm = (b) => api(`/api/org/${org}/tournament/${TC}/admin`, b, auth(OWN)).then(J);
 await adm({ action: "publish" });

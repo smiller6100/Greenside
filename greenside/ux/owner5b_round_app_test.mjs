@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.O5B_PORT) || 8963, DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/owner5b"); mkdirSync(SHOTS, { recursive: true });
 const SHOT = process.env.SHOTS !== "0";
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -49,7 +49,7 @@ const PARS = [4, 4, 4, 3, 4, 4, 5, 4, 4, 4, 4, 4, 3, 4, 4, 5, 4, 4];
 const SIS = [7, 3, 11, 1, 15, 5, 17, 9, 13, 8, 4, 12, 2, 16, 6, 18, 14, 10];
 const card = PARS.map((par, i) => ({ num: i + 1, par, yards: 390, si: SIS[i] }));
 const LAT0 = 43.17, LNG0 = -88.145;
-const mkRound = (name) => post("/api/round", null, { name, courseName: "Compass GC", lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 0 }], course: card, formats: { net: true } });
+const mkRound = (name) => post("/api/round", null, { name, courseName: "Compass GC", customCard: { reason: "test scorecard" }, lat: LAT0, lng: LNG0, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 0 }], course: card, formats: { net: true } });
 async function scoreRound(code, holesP1, holesP2 = holesP1) {
   const ws = (await mf.dispatchFetch(`${base}/api/round/${code}/connect`, { headers: { Upgrade: "websocket" } })).webSocket; ws.accept(); await sleep(60);
   for (const n of holesP1) ws.send(JSON.stringify({ type: "score", playerId: "p1", hole: n, strokes: PARS[n - 1] }));
@@ -70,7 +70,7 @@ const signup = async (username, name) => post("/api/account/signup", null, { use
 const SAM = await signup("o5bsam", "Sam Rivera"), ALEX = await signup("o5balex", "Alex Reed"), BO = await signup("o5bbo", "Bo Larsen"), CY = await signup("o5bcy", "Cy Moreau");
 const accOf = (a, name, username) => ({ id: a.accountId, secret: a.secret, name, username });
 const ORG = (await post("/api/org/create", SAM, { name: "Compass Golf Club" })).orgId;
-const TCOURSE = { id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
+const TCOURSE = { customCard: { reason: "test scorecard" }, id: "cmp1", name: "Compass GC", where: "Test", teeName: "White", layout: "18", holeNums: card.map((h) => h.num), pars: PARS, si: SIS, yards: card.map((h) => h.yards), rating: 72.0, slope: 125, lat: LAT0, lng: LNG0 };
 const TCODE = (await post(`/api/org/${ORG}/tournament`, SAM, { cfg: { name: "Compass Open", startsAt: Date.now() + 2 * 3600000, tz: "America/Chicago" } })).code;
 const tadmin = (b) => post(`/api/org/${ORG}/tournament/${TCODE}/admin`, SAM, b);
 await tadmin({ action: "config", patch: { course: TCOURSE, capacity: 8, groupSize: 2 } });
@@ -262,7 +262,7 @@ for (const [w, h, ap] of COMBOS) {
 
 { // the same mid-session identity change on an everyday round: "Join this round" -> pick a name -> score. Before the
   // OWNER5B useRound fix the re-identify carried no request id, its ack was ignored, and the score stayed pending.
-  const fr = await post("/api/round", null, { name: "Claim Midway", courseName: "Compass GC", teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 0 }], course: card, formats: { net: true } });
+  const fr = await post("/api/round", null, { name: "Claim Midway", courseName: "Compass GC", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "p1", name: "Sam Rivera", hcp: 10 }, { id: "p2", name: "Alex Reed", hcp: 0 }], course: card, formats: { net: true } });
   const { ctx, pg } = await open(fr.code, { who: "none" });
   await pg.locator(".claimlist button", { hasText: "Alex Reed" }).click(); await pg.waitForTimeout(400);
   await pg.locator("nav.tabs button", { hasText: "Play" }).click(); await pg.waitForSelector(".pcard.self .sp-q");

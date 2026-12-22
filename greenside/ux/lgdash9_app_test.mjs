@@ -25,7 +25,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.LG9_PORT) || 18971, DO = (c) => ({ className: c, useSQLite: true });
 const EVID = join(ROOT, "docs", "review", "lgdash9"); const SHOT = process.env.SHOTS !== "0"; if (SHOT) mkdirSync(EVID, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -75,7 +75,7 @@ const amy = await joinL("Amy Day", AH(amyA)), ben = await legacyGuest(L.code, "B
 ok([amy, ben, cy, dee, eve].every((m) => m.memberId && m.memberToken), "setup: five members (two signed in, three legacy guests)");
 // last week: Ben and Cy played (the commissioner files it with a date override; the card was played that week)
 {
-  const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
+  const r = await api("/api/round", { name: "Week 4", courseName: "Wanaki Golf Course", customCard: { reason: "test scorecard" }, teeName: "White", players: [{ id: "b", name: "Ben Ross", hcp: 12 }, { id: "c", name: "Cy Young", hcp: 12 }], course: WANAKI.holeNums.map((num, i) => ({ num, par: PARS[i], si: WANAKI.si[i], yards: WANAKI.yards[i] })), formats: { net: true } });
   const h = await sock(r.code); for (let i = 1; i <= 18; i++) { h.send({ type: "score", playerId: "b", hole: i, strokes: PARS[i - 1] + 1 }); h.send({ type: "score", playerId: "c", hole: i, strokes: PARS[i - 1] + 2 }); }
   await until(() => api(`/api/round/${r.code}`), (s) => cnt(s.state || s) >= 36); h.ws.close();
   let e4 = (await api(`/api/league/${L.code}/state`, null, A)).events.find((e) => e.id === W4.id);

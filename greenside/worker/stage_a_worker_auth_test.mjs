@@ -10,7 +10,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
 
 const DO = (className) => ({ className, useSQLite: true });
-const mf = new Miniflare({
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }),
   modules: true,
   scriptPath: process.cwd() + "/worker_bundle.mjs",
   compatibilityDate: "2026-05-21",

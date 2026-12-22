@@ -17,7 +17,7 @@ let PASS = 0, FAIL = 0; const ok = (c, m) => { if (c) PASS++; else { FAIL++; con
 const ROOT = process.cwd(), DIST = process.env.M9_DIST || join(ROOT, "dist"), PORT = +(process.env.M9_PORT || 8929), DO = (c) => ({ className: c, useSQLite: true });
 const BEFORE = !!process.env.M9_BEFORE; // capture-only mode against the pre-MODAL9 build (no assertions)
 const SHOTS = process.env.M9_SHOTS_DIR || join(ROOT, "docs", "review", "modal9"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;

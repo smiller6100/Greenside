@@ -17,7 +17,7 @@ function mkMf(courseMgmt = "ga", withRateLimit = true) {
     LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), ORG: DO("Organization"),
   };
   if (withRateLimit) durableObjects.RATE_LIMIT = DO("RateLimit");
-  return new Miniflare({ modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: courseMgmt, PLATFORM_OWNERS: "OWNER" }, durableObjects });
+  return new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: process.cwd() + "/worker_bundle.mjs", compatibilityDate: "2026-05-21", bindings: { COURSE_MGMT: courseMgmt, PLATFORM_OWNERS: "OWNER" }, durableObjects });
 }
 
 const mf = mkMf("ga");

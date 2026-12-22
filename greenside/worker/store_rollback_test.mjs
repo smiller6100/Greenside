@@ -31,7 +31,7 @@ let mf = null, build = "";
 async function boot(which, env = {}) {
   if (mf) await mf.dispose();
   build = which;
-  mf = new Miniflare({ modules: true, scriptPath: which === "old" ? OLD : NEW, compatibilityDate: "2026-05-21",
+  mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: which === "old" ? OLD : NEW, compatibilityDate: "2026-05-21",
     bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "k", TEST_MODE: "1", ...env }, durableObjectsPersist: dir,
     durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
   await mf.ready;

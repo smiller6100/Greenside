@@ -20,7 +20,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.INTELNAV_PORT || 18963), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "intelnav"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -56,7 +56,7 @@ await post(`/api/org/${orgId}/pace-settings`, owner, { acceptShared: true, targe
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5];
 const LAT = 43.0731, LNG = -89.4012;
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
-const LOC = { courseName: "Meadowbrook", lat: LAT, lng: LNG };
+const LOC = { courseName: "Meadowbrook", customCard: { reason: "test scorecard" }, lat: LAT, lng: LNG };
 // club outing, one group scored through the real socket
 const oc = (await post(`/api/org/${orgId}/outing`, owner, { name: "Member-Guest", ...LOC, course, players: [], formats: { gross: true }, handicapMode: "gross" })).code;
 await post(`/api/org/${orgId}/outing/${oc}/schedule`, owner, { startsAt: Date.now() - 80 * 60000, tz: "America/Chicago" });
@@ -73,7 +73,7 @@ await GR.get(GR.idFromName(TP + "R2")).fetch("https://do/init", { method: "POST"
 await ORGNS.get(ORGNS.idFromName(orgId)).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": owner.accountId, "content-type": "application/json" }, body: JSON.stringify({ type: "tournament", code: TP, name: "Club Championship" }) });
 { const s = await sock(`/api/round/${TP}R2/connect`); s.ws.send(JSON.stringify({ type: "__test_prog", groups: { "1": { h: { "1": { s: now - 40 * 60000, c: now - 36 * 60000 }, "2": { s: now - 24 * 60000, c: now - 21 * 60000 } }, first: now - 40 * 60000, upd: now - 21 * 60000 } } })); await s.waitFor((m) => m.type === "__test_prog_ok"); try { s.ws.close(); } catch { /* */ } }
 // Ryder Cup (account seats) shared by the commissioner + an everyday round of the same golfers shared by Hal
-const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
+const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { customCard: { reason: "test scorecard" }, name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
 const cws = await sock(`/api/cup/${cc.code}/connect`); await sleep(120);
 cws.ws.send(JSON.stringify({ type: "sessionAdd", token: cc.adminToken, name: "Singles", format: "singles" })); await sleep(150);
 cws.ws.send(JSON.stringify({ type: "matchAdd", token: cc.adminToken, sessionId: cws.last()?.sessions?.[0]?.id, sideA: ["acct_" + hal.accountId], sideB: ["acct_" + kim.accountId] })); await sleep(150);

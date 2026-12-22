@@ -48,7 +48,7 @@ const _t0 = Date.now(); const log = (...a) => console.log("[" + ((Date.now() - _
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.CR_PORT || 8963), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs/review/cupops3");   // CUP3 (was cupops2) mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "ADMINKEY" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -100,7 +100,7 @@ async function cupSock(c) {
   ws.addEventListener("message", (e) => { try { msgs.push(JSON.parse(e.data)); } catch {} });
   return { ws, msgs, send: (o) => ws.send(JSON.stringify(o)) };
 }
-const cup = await post("/api/cup/create", { name: "Recovery Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Recovery GC", where: "", holes: card } }, await creatorH());
+const cup = await post("/api/cup/create", { name: "Recovery Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { customCard: { reason: "test scorecard" }, name: "Recovery GC", where: "", holes: card } }, await creatorH());
 const C = cup.code, ADM = cup.adminToken;
 const adm = await cupSock(C); const A = (o) => adm.send({ ...o, token: ADM });
 A({ type: "rosterAdd", reqId: "seed", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }] });
@@ -424,7 +424,7 @@ if (run("I")) {
 // P10-A: a Cup is created by a signed-in account, which is its commissioner. A non-playing commissioner account runs
 // this Cup (N); Alex is neither in its match nor its commissioner, so J still sees it read-only.
 const CUPC = await creatorAcct("Cup Commissioner"), COMMACC = accOf(CUPC, "Cup Commissioner", "");
-const cup2 = await post("/api/cup/create", { name: "Upgrade Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { name: "Upgrade GC", where: "", holes: card } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret });
+const cup2 = await post("/api/cup/create", { name: "Upgrade Cup", method: "low", teams: { A: { name: "Team USA", color: "#15392a" }, B: { name: "Europe", color: "#1e5fa8" } }, course: { customCard: { reason: "test scorecard" }, name: "Upgrade GC", where: "", holes: card } }, { "x-account-id": CUPC.id, "x-account-secret": CUPC.secret });
 const C2 = cup2.code, ADM2 = cup2.adminToken;
 const adm2 = await cupSock(C2); const A2 = (o) => adm2.send({ ...o, token: ADM2 });
 A2({ type: "rosterAdd", reqId: "seed2", players: [{ name: "Sam Miller", acctId: SAM.accountId, hcp: 10, team: "A" }, { name: "Bo Larsen", hcp: 4, team: "B" }] });

@@ -14,7 +14,7 @@ import pw from "/opt/npm-tools/node_modules/playwright/index.js"; const { chromi
 
 const ROOT = process.cwd(), DIST = join(ROOT, "dist"), PORT = Number(process.env.INTEL8_PORT || 18973), DO = (c) => ({ className: c, useSQLite: true });
 const SHOTS = join(ROOT, "docs", "review", "intel8"); mkdirSync(SHOTS, { recursive: true });
-const mf = new Miniflare({ modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
+const mf = new Miniflare({ outboundService: () => new Response("no network in test", { status: 599 }), modules: true, scriptPath: join(ROOT, "worker_bundle.mjs"), compatibilityDate: "2026-05-21",
   bindings: { COURSE_MGMT: "ga", ADMIN_KEY: "K", TEST_MODE: "1" },
   durableObjects: { GOLF_ROUND: DO("GolfRound"), COURSE_CATALOG: DO("CourseCatalog"), USER_PROFILE: DO("UserProfile"), LEAGUE: DO("League"), CUP_EVENT: DO("CupEvent"), ACCOUNT_CRED: DO("AccountCred"), RATE_LIMIT: DO("RateLimit"), ORG: DO("Organization") } });
 await mf.ready;
@@ -49,8 +49,8 @@ await post(`/api/org/${orgId}/pace-settings`, owner, { acceptShared: true, targe
 const PARS = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5];
 const LAT = 43.0731, LNG = -89.4012;
 const course = PARS.map((par, i) => ({ num: i + 1, par, si: i + 1 }));
-const LOC = { courseName: "Meadowbrook", lat: LAT, lng: LNG };
-const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
+const LOC = { courseName: "Meadowbrook", customCard: { reason: "test scorecard" }, lat: LAT, lng: LNG };
+const cc = await post("/api/cup/create", await creatorAcct(), { name: "Members Cup", course: { customCard: { reason: "test scorecard" }, name: "Meadowbrook", lat: LAT, lng: LNG, holes: course }, roster: [{ id: "acct_" + hal.accountId, name: "Hal Hunt", hcp: 5, team: "A" }, { id: "acct_" + kim.accountId, name: "Kim Kerr", hcp: 6, team: "B" }] });
 const cws = await sock(`/api/cup/${cc.code}/connect`); await sleep(120);
 cws.ws.send(JSON.stringify({ type: "sessionAdd", token: cc.adminToken, name: "Singles", format: "singles" })); await sleep(150);
 cws.ws.send(JSON.stringify({ type: "matchAdd", token: cc.adminToken, sessionId: cws.last()?.sessions?.[0]?.id, sideA: ["acct_" + hal.accountId], sideB: ["acct_" + kim.accountId] })); await sleep(150);

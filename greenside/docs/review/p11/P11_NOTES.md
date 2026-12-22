@@ -306,3 +306,13 @@ Outstanding:
 - Per-category par/SI in the golfer tee picker. The server gate supports teeCategory, but the app does not send it yet.
 - Wanaki and Timber Ridge official cards.
 - Live-provider OSM acceptance (needs the owner's OK to call the live services).
+
+**Test hygiene and QA in this batch:**
+- Every miniflare test now stubs outbound network (status 599), so no test reaches live OSM or other providers. This removed a timing flake: `cup9_tv` T2a measured a stray hole-map save from a real Overpass call during its idle window.
+- Running-app tests that create events with made-up courses now declare them as the organizer's own card, matching the stricter competition gate.
+- The full premium audit found that the round screen's top bar clipped by 5 px at 390 px with text at 130%. This was already the case before this batch; it is fixed (narrower control gaps on phones, 44 px touch targets kept). Full audit: 3905/0.
+
+**Test debt:** five running-app tests fail the same way on 37f3544 and on this branch: cupstats_app, cupstats2_app, rshared2_invite, score_validity_app (league filing) and par9_app ("BEFORE" setup).
+- The first four join a Cup or league as an unsigned guest, which the deliberate account-required rule (A2) now refuses ("Sign in to your GS2 account to join this Cup.").
+- par9_app sets up a deliberately invalid card that the gate now refuses.
+- These are outdated test setups, not product defects. They are not part of CI.
