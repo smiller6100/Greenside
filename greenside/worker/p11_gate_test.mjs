@@ -50,14 +50,15 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   const r2 = await api("/api/round", gross);
   ok(r2.status === 422 && r2.body.error === "course-needs-review", "omitting the catalog id is not a bypass (resolved by name+town)");
   const own = { ...gross, course: card(PAR, SI) };
-  ok((await api("/api/round", own)).status === 200, "an event that brings its own complete card is judged on that card");
+  { const ro = await api("/api/round", own); ok(ro.status === 422 && ro.body.error === "course-needs-review", "a DIFFERENT (edited) card for a flagged course is refused too: the flag covers the course, not one row"); }
+  ok((await api("/api/round", { ...own, customCard: { reason: "Club's printed card, checked by the coordinator" } })).status === 200, "the explicit custom-card path (with a reason) is judged on the event's own complete card");
   ok((await api("/api/round", { ...gross, outing: false, handicapMode: undefined })).status === 200, "a casual round may still use the flagged card"); }
 // 6b. Ryder Cup: a Cup created on the flagged card starts with no course; one with its own complete card keeps it
 { const ns = await mf.getDurableObjectNamespace("CUP_EVENT");
   const mk = async (code, holes, cn = "Flagged Links", cw = "Flagtown, WI") => { const st = ns.get(ns.idFromName(code)); await st.fetch("https://do/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, adminToken: "t".repeat(20), name: "Cup", env: "prod", owner: null, course: { name: cn, where: cw, holes } }) }); return (await (await mf.dispatchFetch(`${base}/api/cup/${code}`)).json()); };
-  const s1 = await mk("CUPFLAG1", flaggedCard), s2 = await mk("CUPFLAG2", card(PAR, SI));
+  const s1 = await mk("CUPFLAG1", flaggedCard), s2 = await mk("CUPFLAG2", card(PAR, SI), "Own Card Cup", "Elsewhere, WI");
   ok(s1 && !s1.defaultCourseId, `a Cup on the flagged card gets no course snapshot (${s1?.defaultCourseId})`);
-  ok(s2 && !!s2.defaultCourseId, "a Cup with its own complete card keeps it");
+  ok(s2 && !!s2.defaultCourseId, "a Cup with its own complete card (not a catalog course) keeps it");
   // A record flagged for a reason the card itself does not show (a handicap row saved as a tee): the valid-looking
   // card is still refused for events until course data is reviewed.
   ok((await api("/api/round", { ...base0, courseName: "Row Links", courseWhere: "Rowville, WI", course: card(), tees: [{ name: "White", holes: card() }, { name: "Hcp", holes: card().map((h, i) => ({ ...h, yards: SI[i] })) }], teeName: "White" })).status === 200, "casual round banks a card with a handicap row saved as a tee");
@@ -74,6 +75,35 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
     body: JSON.stringify({ id: fid, baseVersion: raw.version, reason: "fix SI from printed card", evidence: "printed card photo 2026", replace: { holes: fixed, tees: [{ name: "White", holes: fixed }], defaultTee: "White" }, verify: true }) })).json();
   ok(cr.ok, `admin replaces the flagged card (${cr.error || ""} ${JSON.stringify(cr.issues || "").slice(0, 80)})`);
   ok((await api("/api/round", { ...base0, courseName: "Flagged Links", courseWhere: "Flagtown, WI", outing: true, courseId: fid, course: fixed })).status === 200, "the reviewed card can be used for an event"); }
+// 8. the SERVER's tee card is the authority (client-sent tees can't vouch for a doctored snapshot)
+{ const ev = { ...base0, courseName: "Flagged Links", courseWhere: "Flagtown, WI", outing: true, courseId: fid };
+  const fixed = card(PAR, SI), doctored = fixed.map((h, i) => (i === 2 ? { ...h, par: 5 } : h));
+  const t1 = await api("/api/round", { ...ev, course: fixed, tees: [{ name: "Blue", holes: fixed }], teeName: "Blue" });
+  ok(t1.status === 422 && t1.body.error === "tee-unknown", `a tee the catalog record doesn't have is refused (${t1.body.error})`);
+  const t2 = await api("/api/round", { ...ev, course: doctored, tees: [{ name: "White", holes: doctored }], teeName: "White" });
+  ok(t2.status === 422 && t2.body.error === "tee-card-mismatch", `a snapshot + client tee list doctored together is refused against the server's White card (${t2.body.error})`);
+  const t3 = await api("/api/round", { ...ev, course: [...fixed, { num: 19, par: 4, si: 18, yards: 400 }].slice(1) });
+  ok(t3.status === 422, `a hole the course doesn't have is refused (${t3.status} ${t3.body.error})`);
+  const t4 = await api("/api/round", { ...ev, course: fixed.slice(0, 9).map((h) => ({ ...h })), teeName: "White", handicapMode: "gross", formats: { gross: true } });
+  ok(t4.status === 200, `a nine of the real tee card is accepted (${t4.status} ${t4.body.error || ""})`); }
 await mf.dispose();
+
+// 9. the gate module itself: catalog outage / nonsense fails CLOSED; a draft may have no course but activation needs one
+{ const { execSync } = await import("node:child_process");
+  execSync(`npx esbuild worker/compGate.ts --bundle --format=esm --outfile=compgate_bundle.mjs --log-level=error`);
+  const { courseGate } = await import(join(ROOT, "compgate_bundle.mjs"));
+  const cfg = { outing: true, courseName: "Anywhere", courseWhere: "X", course: card(), formats: { net: true } };
+  const envOf = (fetch) => ({ COURSE_CATALOG: { idFromName: () => 1, get: () => ({ fetch }) } });
+  const down = await courseGate(envOf(async () => { throw new Error("catalog down"); }), { ...cfg });
+  ok(down && down.error === "course-check-unavailable" && down.status === 503, `catalog outage refuses the event (${down?.error})`);
+  const junk = await courseGate(envOf(async () => new Response("<html>oops")), { ...cfg });
+  ok(junk && junk.error === "course-check-unavailable", "a malformed catalog answer refuses the event");
+  ok((await courseGate({}, { ...cfg })).error === "course-check-unavailable", "a missing catalog binding refuses the event");
+  ok((await courseGate(envOf(async () => { throw new Error("x"); }), { ...cfg, outing: false })) === null, "a casual round never depends on the catalog");
+  ok((await courseGate({}, { outing: true, course: [] })) === null, "a draft without a course is allowed");
+  ok((await courseGate({}, { outing: true, course: [] }, { requireCourse: true }))?.error === "course-required", "activation without a course is refused");
+  ok((await courseGate({}, { outing: true, course: card(), env: "test" }, { requireCourse: true })) === null, "a sandbox event is judged on structure only (never reads the shared catalog)");
+  ok((await courseGate({}, { roundType: "tournament", course: card().map((h, i) => (i ? h : { ...h, par: 0 })), env: "test" }, { requireCourse: true }))?.error === "course-incomplete", "activation with a missing par is refused");
+}
 console.log(`\nP11 gate: ${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

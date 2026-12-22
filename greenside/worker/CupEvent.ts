@@ -1,3 +1,4 @@
+import { courseGate } from "./compGate.ts"; // P11 (review 3)
 // A Ryder Cup event: two teams, a roster, sessions, and matches with live hole-by-hole scores.
 // Live-synced to every phone over a hibernatable WebSocket, mirroring GolfRound. The match-play
 // math lives client-side in src/lib/cup.ts; this object just holds and broadcasts the shared state.
@@ -591,13 +592,14 @@ export class CupEvent implements DurableObject {
 
   // P11-4 — a course snapshot may not use a catalog card flagged for course-data review (resolved by catalog id, or by
   // name + town so omitting the id is not a bypass). A Cup that brings its own complete card is judged on that card.
+  // P11 (review 3) — the shared competition gate: catalog authority (needsReview refuses ANY card for the course, the
+  // named tee's server card must match), explicit custom path, and fail CLOSED when the catalog can't be checked.
   async courseFlagged(c: any): Promise<boolean> {
-    const cat = (this.env as any)?.COURSE_CATALOG; if (!cat || !c?.name) return false;
-    try {
-      const r: any = await (await cat.get(cat.idFromName("global")).fetch("https://do/flagcheck", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ courseId: c.catalogCourseId || null, name: c.name, where: c.where || "", holes: c.holes }) })).json();
-      return !!r?.flagged;
-    } catch { return false; }
+    if (!c || !Array.isArray(c.holes) || !c.holes.length) return false; // structural checks run separately
+    const env = (await this.ctx.storage.get("cupEnv").catch(() => null)) === "test" ? "test" : "prod";
+    const g = await courseGate(this.env, { roundType: "tournament", course: c.holes, teeName: c.teeName || null, courseName: c.name || "", courseWhere: c.where || "",
+      courseId: c.catalogCourseId || null, customCard: c.customCard, formats: { net: true, gross: true }, env });
+    return !!g;
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {

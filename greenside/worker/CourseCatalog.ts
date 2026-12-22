@@ -65,8 +65,19 @@ export class CourseCatalog implements DurableObject {
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN merged_into TEXT"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN aliases TEXT"); } catch {} // P11-1 historical names (JSON list)
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS course_merge (id TEXT PRIMARY KEY, at INTEGER, by_txt TEXT, reason TEXT, evidence TEXT, survivor TEXT, absorbed TEXT, detail TEXT, op_id TEXT, undone INTEGER DEFAULT 0)");
-      for (const r of this.ctx.storage.sql.exec("SELECT id, ext_ids FROM courses WHERE ext_ids IS NOT NULL").toArray() as any[])
-        for (const [pv, pid] of Object.entries(CourseCatalog.extOf(r.ext_ids))) this.ctx.storage.sql.exec("INSERT OR IGNORE INTO course_ext (provider, ext_id, course_id, at) VALUES (?,?,?,?)", pv, pid, r.id, Date.now());
+      // P11-2 — durable identity conflicts for the reconciliation queue (never silently resolved).
+      this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS course_conflicts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, kind TEXT, detail TEXT, resolved INTEGER DEFAULT 0, resolution TEXT)");
+      // Legacy ext_ids -> mapping table. A provider id found on two records is NOT given to the first one: it is
+      // left unmapped and recorded as a conflict for an admin.
+      { const seen = new Map<string, string[]>();
+        for (const r of this.ctx.storage.sql.exec("SELECT id, ext_ids FROM courses WHERE ext_ids IS NOT NULL AND merged_into IS NULL").toArray() as any[])
+          for (const [pv, pid] of Object.entries(CourseCatalog.extOf(r.ext_ids))) { const k = `${pv}\u0000${pid}`; seen.set(k, [...(seen.get(k) || []), r.id]); }
+        for (const [k, ids] of seen) {
+          const [pv, pid] = k.split("\u0000");
+          const cur: any = this.ctx.storage.sql.exec("SELECT course_id FROM course_ext WHERE provider=? AND ext_id=?", pv, pid).toArray()[0];
+          if (ids.length === 1) { if (!cur) this.ctx.storage.sql.exec("INSERT INTO course_ext (provider, ext_id, course_id, at) VALUES (?,?,?,?)", pv, pid, ids[0], Date.now()); }
+          else this.logConflict("legacy-mapping-duplicate", { provider: pv, extId: pid, records: ids, mappedTo: cur?.course_id || null });
+        } }
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN version INTEGER DEFAULT 1"); } catch {}
       try { this.ctx.storage.sql.exec("ALTER TABLE courses ADD COLUMN candidates TEXT"); } catch {}
       // PAR9 — the scorecard trust verdict at last write (status / confidence / holes in doubt / issue codes) and an
@@ -227,11 +238,19 @@ export class CourseCatalog implements DurableObject {
   }
   /** Record provider mappings for a course. A (provider, id) already mapped to ANOTHER course is never remapped:
    *  returned as a conflict for the reconciliation queue. */
+  /** Record an identity conflict once (same kind + detail) for the admin reconciliation queue. */
+  logConflict(kind: string, detail: any) {
+    const d = JSON.stringify(detail); const sql = this.ctx.storage.sql;
+    if (!sql.exec("SELECT 1 FROM course_conflicts WHERE kind=? AND detail=? AND resolved=0", kind, d).toArray().length)
+      sql.exec("INSERT INTO course_conflicts (at, kind, detail) VALUES (?,?,?)", Date.now(), kind, d);
+  }
   mapExt(courseId: string, ext: Record<string, string>): { provider: string; extId: string; mappedTo: string }[] {
     const sql = this.ctx.storage.sql; const conflicts: any[] = [];
     for (const [pv, pid] of Object.entries(ext)) {
       const cur: any = sql.exec("SELECT course_id FROM course_ext WHERE provider=? AND ext_id=?", pv, pid).toArray()[0];
-      if (cur && cur.course_id !== courseId) { conflicts.push({ provider: pv, extId: pid, mappedTo: cur.course_id }); continue; }
+      if (cur && cur.course_id !== courseId) { conflicts.push({ provider: pv, extId: pid, mappedTo: cur.course_id }); this.logConflict("provider-mapping-held", { provider: pv, extId: pid, mappedTo: cur.course_id, wanted: courseId }); continue; }
+      const other: any = sql.exec("SELECT ext_id FROM course_ext WHERE provider=? AND course_id=?", pv, courseId).toArray()[0];
+      if (other && other.ext_id !== pid) { conflicts.push({ provider: pv, extId: pid, mappedTo: courseId }); this.logConflict("provider-second-id", { provider: pv, course: courseId, held: other.ext_id, offered: pid }); continue; }
       if (!cur) sql.exec("INSERT INTO course_ext (provider, ext_id, course_id, at) VALUES (?,?,?,?)", pv, pid, courseId, Date.now());
     }
     const all: any = {}; for (const r of sql.exec("SELECT provider, ext_id FROM course_ext WHERE course_id=?", courseId).toArray() as any[]) all[r.provider] = r.ext_id;
@@ -266,6 +285,20 @@ export class CourseCatalog implements DurableObject {
     }
     const side = (r: any, h: any[]) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), holes: h.length, verified: !!Number(r.verified), plays: Number(r.plays) || 0 });
     return { a: side(a, ha), b: side(b, hb), verdict, km: km == null ? null : Math.round(km * 100) / 100, sameTown, samePar, sameSi, sharedProvider, providerConflict, reasons };
+  }
+  /** STRICT card identity: same physical holes, every par and stroke index known and equal, and (when both carry
+   *  tees) the same tee names with identical par / SI / yardage rows. Unknown values never count as a match. */
+  static cardIdentical(aHoles: any[], aTees: any[] | null, bHoles: any[], bTees: any[] | null): boolean {
+    const row = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}#${Number(h.num)}:${Number(h.par) || 0}:${Number(h.si) || 0}`);
+    const ra = row(aHoles), rb = row(bHoles);
+    if (!ra.length || ra.length !== rb.length || ra.join("|") !== rb.join("|")) return false;
+    if ([...aHoles, ...bHoles].some((h: any) => !(Number(h.par) >= 3) || !(Number(h.si) >= 1))) return false;
+    const ta = (aTees || []).filter((t) => t && t.name), tb = (bTees || []).filter((t) => t && t.name);
+    if (ta.length && tb.length) {
+      const sig = (t: any) => `${t.name}=${(t.holes || []).map((h: any) => `${h.nine || ""}#${h.num}:${h.par}:${h.si}:${Number(h.yards) || 0}`).join(",")}`;
+      if (ta.map(sig).sort().join("/") !== tb.map(sig).sort().join("/")) return false;
+    }
+    return true;
   }
   /** Follow merged_into to the surviving record (bounded). */
   resolveId(id: string): string {
@@ -913,6 +946,17 @@ export class CourseCatalog implements DurableObject {
       sql.exec("UPDATE course_merge SET undone=1, detail=? WHERE id=?", JSON.stringify({ ...d, undo: { at: Date.now(), reason: reason.slice(0, 200) } }), m.id);
       return Response.json({ ok: true, restored: m.absorbed });
     }
+    if (url.pathname.endsWith("/conflicts")) {
+      const rows = (sql.exec("SELECT id, at, kind, detail, resolved, resolution FROM course_conflicts ORDER BY resolved, at DESC LIMIT 200").toArray() as any[]).map((r) => ({ ...r, detail: JSON.parse(r.detail || "{}") }));
+      return Response.json({ ok: true, conflicts: rows });
+    }
+    if (url.pathname.endsWith("/conflictresolve") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      const note = String(b.resolution || "").trim();
+      if (note.length < 3) return Response.json({ ok: false, error: "resolution-required" });
+      sql.exec("UPDATE course_conflicts SET resolved=1, resolution=? WHERE id=?", JSON.stringify({ note: note.slice(0, 300), by: String(b.by || "admin").slice(0, 80), at: Date.now() }), Number(b.id));
+      return Response.json({ ok: true });
+    }
     if (url.pathname.endsWith("/merges")) {
       const rows = sql.exec("SELECT id, at, by_txt, reason, evidence, survivor, absorbed, undone FROM course_merge ORDER BY at DESC LIMIT 100").toArray();
       return Response.json({ ok: true, merges: rows });
@@ -922,6 +966,22 @@ export class CourseCatalog implements DurableObject {
     // exact name+town key (so omitting the id is not a bypass). Flagged = the card has structural defects found when it
     // was saved or read (needsReview) AND the snapshot uses that card's par + SI rows (any tee, raw or as read) — one that
     // brings its own complete card is judged on that card instead.
+    // P11 (review 3) — the competition gate's authority: the resolved record, whether it needs review (ANY card for it
+    // is then refused), its version, and the server's own card for the named tee (null if no such tee).
+    if (url.pathname.endsWith("/compcheck") && request.method === "POST") {
+      const b = await request.json<any>().catch(() => ({}));
+      let r: any = b.courseId ? sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(String(b.courseId))).toArray()[0] : null;
+      if (!r && b.name) { r = sql.exec("SELECT * FROM courses WHERE key = ?", (String(b.name) + "|" + String(b.where || "")).toLowerCase().replace(/[^a-z0-9]/g, "")).toArray()[0]; if (r?.merged_into) r = sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(r.id)).toArray()[0]; }
+      if (!r) return Response.json({ found: false });
+      let tees: any[] | null = null; try { tees = r.tees ? JSON.parse(r.tees) : null; } catch { /* */ }
+      const holes = JSON.parse(r.holes || "[]");
+      const sc = sanitizeCard(holes, tees, r.default_tee || null);
+      let saved: string[] = []; try { saved = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { /* */ }
+      const tn = b.teeName ? String(b.teeName) : null;
+      const tee = tn ? (tees || []).find((t: any) => t && t.name === tn) : null;
+      const teeHoles = tee ? tee.holes : (tn && (!tees || !tees.length) && (!r.default_tee || r.default_tee === tn) ? holes : null);
+      return Response.json({ found: true, id: r.id, version: r.version || 1, verified: !!r.verified, needsReview: sc.structural || saved.length > 0, issues: [...new Set([...sc.issues.map((i) => i.code), ...saved])], teeHoles, cardHoles: holes });
+    }
     if (url.pathname.endsWith("/flagcheck") && request.method === "POST") {
       const b = await request.json<any>().catch(() => ({}));
       let r: any = b.courseId ? sql.exec("SELECT * FROM courses WHERE id = ?", this.resolveId(String(b.courseId))).toArray()[0] : null;
@@ -983,16 +1043,26 @@ export class CourseCatalog implements DurableObject {
       let existing: any[] = [];
       let matchedBy = ""; // P11-1: ext | pick | key | alias — only an exact key match may update the record's name
       // 1. A stable provider mapping is authoritative: the same provider id IS the same record.
-      for (const [pv, pid] of Object.entries(inExt)) {
-        if (existing.length) break;
-        const m: any = sql.exec("SELECT course_id FROM course_ext WHERE provider=? AND ext_id=?", pv, pid).toArray()[0];
-        if (m) { existing = sql.exec(`${SEL} WHERE id = ?`, m.course_id).toArray() as any[]; if (!existing.length) sql.exec("DELETE FROM course_ext WHERE course_id=?", m.course_id); else matchedBy = "ext"; }
-      }
+      //    EVERY incoming mapping is inspected first: if they identify different records, nothing is associated or
+      //    written — the conflict is recorded for an admin (two records may be one course, or the provider is wrong).
+      { const hits = new Set<string>();
+        for (const [pv, pid] of Object.entries(inExt)) {
+          const m: any = sql.exec("SELECT course_id FROM course_ext WHERE provider=? AND ext_id=?", pv, pid).toArray()[0];
+          if (!m) continue;
+          if (!sql.exec("SELECT 1 FROM courses WHERE id = ?", m.course_id).toArray().length) { sql.exec("DELETE FROM course_ext WHERE course_id=?", m.course_id); continue; }
+          hits.add(this.resolveId(m.course_id));
+        }
+        if (hits.size > 1) { this.logConflict("provider-mappings-disagree", { ext: inExt, records: [...hits], name: c.name }); return Response.json({ ok: false, error: "provider-mapping-conflict", records: [...hits] }); }
+        if (hits.size === 1) { existing = sql.exec(`${SEL} WHERE id = ?`, [...hits][0]).toArray() as any[]; matchedBy = "ext"; } }
       // 1b. A round started from a picked catalog course names that record: explicit identity (unless contradicted).
       if (!existing.length && c.courseId && /^c_[a-z0-9-]{4,40}$/i.test(String(c.courseId))) {
-        const pick = sql.exec(`${SEL} WHERE id = ?`, String(c.courseId)).toArray() as any[];
+        const pick = sql.exec(`${SEL} WHERE id = ?`, this.resolveId(String(c.courseId))).toArray() as any[];
         const d = pick.length ? kmApart({ lat: pick[0].lat, lng: pick[0].lng }, c) : null;
-        if (pick.length && !(d != null && d > CORROBORATE_KM)) { existing = pick; matchedBy = "pick"; }
+        // Layout compatibility: every incoming hole must be one of the record's physical holes (a nine of it, or all).
+        let pkHoles: any[] = []; try { pkHoles = JSON.parse(pick[0]?.holes || "[]"); } catch { /* */ }
+        const pk = new Set(pkHoles.map((h: any) => `${h.nine || ""}#${Number(h.num)}`));
+        const layoutOk = c.holes.length <= pkHoles.length && c.holes.every((h: any) => pk.has(`${h.nine || ""}#${Number(h.num)}`));
+        if (pick.length && layoutOk && !(d != null && d > CORROBORATE_KM)) { existing = pick; matchedBy = "pick"; }
       }
       // 2. The name+town key is only a CANDIDATE. It is accepted only with POSITIVE evidence — both locations known and
       //    within 3 km, or the identical card (same holes, par and known SI) — and never with conflicting evidence
@@ -1000,18 +1070,26 @@ export class CourseCatalog implements DurableObject {
       //    its own record under a disambiguated key (recoverable through the reconciliation tool), never merged.
       let keyFinal = key;
       if (!existing.length) {
-        const km = sql.exec(`${SEL} WHERE key = ?`, key).toArray() as any[];
-        if (km.length) {
-          const ex = km[0]; const exExt = CourseCatalog.extOf(ex.ext_ids);
-          let exN = 0; try { exN = JSON.parse(ex.holes || "[]").length; } catch { /* */ }
+        // Candidates: the record holding this key and the separate records saved under the same name+town
+        // (disambiguated keys). Exactly one with positive evidence and no conflict is accepted.
+        // A merged record's name+town leads to its survivor (the admin established that identity) — still only with
+        // positive evidence against the survivor.
+        const kmIds = [...new Set((sql.exec("SELECT id FROM courses WHERE key = ? OR key LIKE ?", key, `${key}~%`).toArray() as any[]).map((r) => this.resolveId(r.id)))];
+        const km = kmIds.flatMap((id) => sql.exec(`${SEL} WHERE id = ?`, id).toArray() as any[]);
+        const indep = CourseCatalog.INDEPENDENT;
+        const good = km.filter((ex: any) => {
+          const exExt = CourseCatalog.extOf(ex.ext_ids);
+          let exHoles: any[] = [], exTees: any = null; try { exHoles = JSON.parse(ex.holes || "[]"); exTees = ex.tees ? JSON.parse(ex.tees) : null; } catch { /* */ }
           const d = kmApart({ lat: ex.lat, lng: ex.lng }, c);
-          const conflict = (d != null && d > CORROBORATE_KM) || Object.entries(inExt).some(([pv, pid]) => exExt[pv] && exExt[pv] !== pid) || (exN && exN !== inHoles);
-          const row = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}#${h.num}:${Number(h.par) || 0}`).join("|");
-          let exHoles: any[] = []; try { exHoles = JSON.parse(ex.holes || "[]"); } catch { /* */ }
-          const siSame = exHoles.every((h: any) => { const m = c.holes.find((x: any) => Number(x.num) === Number(h.num) && String(x.nine || "") === String(h.nine || "")); return !m || !Number(m.si) || !Number(h.si) || Number(m.si) === Number(h.si); });
-          const positive = (d != null && d <= CORROBORATE_KM) || (row(exHoles) === row(c.holes) && siSame);
-          if (!conflict && positive) { existing = km; matchedBy = "key"; } else keyFinal = `${key}~${crypto.randomUUID().slice(0, 6)}`;
-        }
+          const conflict = (d != null && d > CORROBORATE_KM) || Object.entries(inExt).some(([pv, pid]) => exExt[pv] && exExt[pv] !== pid) || (exHoles.length && exHoles.length !== inHoles);
+          // Positive evidence: INDEPENDENT locations on both records within 3 km (never a name geocode, legacy or
+          // client value), or the strictly identical card (every par and SI known and equal, same tees).
+          const near = d != null && d <= CORROBORATE_KM && indep.has(inSrc) && indep.has(String(ex.coord_src || ""));
+          return !conflict && (near || CourseCatalog.cardIdentical(exHoles, exTees, c.holes, Array.isArray(c.tees) ? c.tees : null));
+        });
+        if (good.length === 1) { existing = good; matchedBy = sql.exec("SELECT key FROM courses WHERE id=?", good[0].id).toArray()[0]?.key === key ? "key" : "key-variant"; }
+        else if (sql.exec("SELECT 1 FROM courses WHERE key = ?", key).toArray().length) keyFinal = `${key}~${crypto.randomUUID().slice(0, 6)}`; // the key itself is taken (even by a merged record)
+        if (good.length > 1) this.logConflict("key-ambiguous", { name: c.name, where: c.where || "", records: good.map((g: any) => g.id) });
       }
       // P11 — canonical identity: a differently spelled listing of the SAME course (alias key + compatible town,
       // exactly one match) resolves to the existing record instead of minting a duplicate. Ambiguous -> new record.

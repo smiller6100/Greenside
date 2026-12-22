@@ -167,7 +167,7 @@ export async function handleFacilityCompApi(request: Request, env: Env, ctx: Exe
     // P11 — never invent card data: an unknown par / stroke index stays unknown (0) and is refused by the course gate.
     const course = c ? c.holeNums.map((num: number, i: number) => ({ num: Number(num), par: Number(c.pars?.[i]) || 0, si: Number(c.si?.[i]) || 0, yards: Number(c.yards?.[i]) || 0 })) : undefined;
     // The course is only WHERE it is played: no orgId, no facility marker — the course's staff gain nothing.
-    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, 422); } // P11-4
+    if (course && deps.courseGate) { const g = await deps.courseGate(env, { outing: true, course, tees: c?.tees, teeName: c?.teeName, courseName: c?.name, courseWhere: c?.where, courseId: c?.id || null, customCard: cfg?.customCard, formats: { net: true, gross: true }, env: "prod" }); if (g) return J({ ok: false, ...g }, g.status || 422); } // P11-4
     const { code } = await deps.createRound(env, ctx, {
       name, outing: true, tournament: true, regManaged: true, teamMode: null, orgId: null, env: "prod", owner: golferOwner(await organizerKey(a.id)),
       courseName: c?.name, courseWhere: c?.where, teeName: c?.teeName, course, lat: validLatLng(b.lat, b.lng)?.lat, lng: validLatLng(b.lat, b.lng)?.lng, // P10-F

@@ -157,14 +157,36 @@ const ADM = { "x-admin-key": "K" };
   ok((await byName("Twin Elms")).length === n0 + 1, "same name+town, no location and a different card: NOT merged (absence of conflict is not identity)");
   await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round" });
   ok((await byName("Twin Elms")).length === n0 + 1, "same name+town with the identical card is the same course");
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt, lat: 43.2005, lng: -88.2005 });
-  ok((await byName("Twin Elms")).length === n0 + 1, "same name+town with a location within 3 km is the same course");
+  const alt2 = JSON.parse(JSON.stringify(card.holes)); alt2[5].par = 5;
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt2, lat: 43.2005, lng: -88.2005 });
+  ok((await byName("Twin Elms")).length === n0 + 2, "a golfer's GPS within 3 km is NOT identity evidence (client-supplied location): separate record");
+  { const partial = JSON.parse(JSON.stringify(card.holes)); partial.forEach((h) => { h.si = 0; });
+    await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: partial, tees: null });
+    ok((await byName("Twin Elms")).length === n0 + 3, "the same par row with unknown stroke indexes is NOT an identical card"); }
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2005, lng: -88.2005, holes: alt, tees: null, ext: { gca: "elms-1" } });
+  const nP = (await byName("Twin Elms")).length;
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2009, lng: -88.2009, holes: alt, tees: null });
+  ok((await byName("Twin Elms")).length === nP, "independent (provider) locations within 3 km on both records: the same course");
   const first = (await byName("Twin Elms"))[0].id;
   await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: alt, courseId: first });
-  ok((await byName("Twin Elms")).length === n0 + 1, "a round started from the picked catalog course resolves to that record");
+  ok((await byName("Twin Elms")).length === nP, "a round started from the picked catalog course resolves to that record");
+  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "round", holes: [...alt, ...alt.slice(0, 9).map((h) => ({ ...h, num: h.num + 18 }))], courseId: first });
+  ok((await byName("Twin Elms")).length === nP + 1, "a picked id whose holes are not that record's physical holes (another layout) is refused: separate record");
+  // two incoming mappings that identify different records: nothing is associated; a durable conflict is recorded
+  await up({ name: "Elm Hollow", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.5, lng: -88.5, ext: { golfcore: "eh-1" } });
+  const nx = (await rows()).length;
+  const dis = await up({ name: "Elm Hollow", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.5, lng: -88.5, ext: { gca: "elms-1", golfcore: "eh-1" } });
+  ok(dis.ok === false && dis.error === "provider-mapping-conflict" && (await rows()).length === nx, `mappings that disagree associate nothing (${dis.error})`);
+  const cf = (await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts", { headers: { "x-admin-key": "K" } })).json()).conflicts || [];
+  ok(cf.some((x) => x.kind === "provider-mappings-disagree" && x.resolved === 0), "the disagreement is recorded durably for an admin");
+  // a second id from the same provider for a mapped record is refused and recorded
+  const fid = (await byName("Elm Hollow"))[0].id;
+  await cat.fetch("https://do/upsert", { method: "POST", body: JSON.stringify({ holes: card.holes, tees: card.tees, defaultTee: "White", name: "Elm Hollow", where: "Elmdale, WI", source: "round", courseId: fid }) });
+  const cf2 = (await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts", { headers: { "x-admin-key": "K" } })).json()).conflicts || [];
+  const rs = await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts/resolve", { method: "POST", headers: { "x-admin-key": "K", "content-type": "application/json" }, body: JSON.stringify({ id: cf2[0].id, resolution: "checked: two listings, one course; merge queued" }) })).json();
+  ok(rs.ok && ((await (await mf.dispatchFetch("http://127.0.0.1:8787/api/admin/courses/conflicts", { headers: { "x-admin-key": "K" } })).json()).conflicts || []).some((x) => x.resolved === 1 && x.resolution), "an admin resolves a conflict with a note");
   // unique mappings: a provider id already mapped elsewhere is never remapped
   const recs = await byName("Twin Elms");
-  await up({ name: "Twin Elms", where: "Elmdale, WI", source: "provider", coordSrc: "provider", lat: 43.2, lng: -88.2, ext: { gca: "elms-1" } });
   const mapped = (await rows()).filter((c) => /twin elms/i.test(c.name));
   const withMap = []; for (const c of mapped) { const g = await row(c.id); if (g.ext?.gca === "elms-1") withMap.push(c.id); }
   ok(withMap.length === 1, `a provider id maps to exactly one record (${withMap.length})`);

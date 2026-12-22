@@ -51,3 +51,4 @@ tourengine_bundle.mjs
 ux/premium_shots/
 # STATS-CI: CI run logs (uploaded as a workflow artifact, never committed)
 ci-logs/
+compgate_bundle.mjs

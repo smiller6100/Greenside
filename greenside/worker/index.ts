@@ -3,7 +3,7 @@ import { handleLeagueStart } from "./leagueStart"; // LGDASH9
 import { courseAliasKey } from "../src/lib/courseAlias"; // P11
 import { validLatLng } from "./geoValid"; // P10-F
 import { courseToHoles, gcToHoles, courseName, poolListings } from "./providerCards"; // P11-A/B
-import { competitionIssues } from "./cardValidate"; // P11-4
+import { courseGate } from "./compGate"; // P11-4 (review 3): one fail-closed gate
 import { GolfRound } from "./GolfRound";
 import { CourseCatalog } from "./CourseCatalog";
 import { UserProfile } from "./UserProfile";
@@ -882,25 +882,11 @@ function coverageReport(map: any): any {
 // strokes can apply (anything but a gross-only event); that the snapshot is the SELECTED tee's card when the tee is
 // named; and that the card is not a catalog card flagged for course-data review. A casual round is never gated here
 // (it keeps an honest raw-score experience; Home already refuses a card with no par).
-async function competitionCourseGate(env: Env, cfg: any): Promise<{ error: string; message: string; issues?: any[] } | null> {
-  const comp = !!cfg.outing || cfg.roundType === "league" || cfg.roundType === "tournament";
-  if (!comp) return null;
-  const holes: any[] = Array.isArray(cfg.course) ? cfg.course : [];
-  if (!holes.length) return null; // a coordinator may set the course later (the GolfRound course update is gated in the UI)
-  const f = cfg.formats && typeof cfg.formats === "object" && Object.values(cfg.formats).some(Boolean) ? cfg.formats : { net: true, gross: true };
-  const netPossible = cfg.handicapMode !== "gross" && !!(f.net || f.stableford || f.chicago || f.skins);
-  const issues = competitionIssues({ holes: holes.map((h: any) => ({ num: Number(h.num), nine: h.nine, par: Number(h.par) || null, si: Number(h.si) || null })) }).filter((i) => netPossible || !i.code.startsWith("si-"));
-  if (issues.length) return { error: "course-incomplete", issues, message: issues.some((i) => i.code === "par-missing") ? "The scorecard is missing a par, so this event can't be scored fairly. Add it in the course setup." : "The scorecard's stroke index is missing or repeats a hole, so handicap strokes can't be given. Fix it in the course setup, or make the event gross only." };
-  const tee = Array.isArray(cfg.tees) && cfg.teeName ? cfg.tees.find((t: any) => t && t.name === cfg.teeName) : null;
-  if (tee && Array.isArray(tee.holes) && tee.holes.length) {
-    const mism = holes.some((h: any) => { const t = tee.holes.find((x: any) => Number(x.num) === Number(h.num) && String(x.nine || "") === String(h.nine || "")); return t && ((Number(t.par) || 0) !== (Number(h.par) || 0) || (netPossible && Number(t.si) && (Number(t.si) || 0) !== (Number(h.si) || 0))); });
-    if (mism) return { error: "tee-card-mismatch", message: `The scorecard doesn't match the ${cfg.teeName} tee's par and stroke index. Pick the tee again so its own card is used.` };
-  }
-  if (cfg.courseName && normEnv(cfg.env) !== "test") {
-    const fc: any = await (await catalog(env).fetch("https://do/flagcheck", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: cfg.courseId || null, name: cfg.courseName, where: cfg.courseWhere || "", holes }) })).json().catch(() => null);
-    if (fc && fc.flagged) return { error: "course-needs-review", issues: fc.issues, message: "This course's scorecard is waiting for a course-data review, so it can't be used for an event yet. Everyday rounds can still use it." };
-  }
-  return null;
+// The gate records the authority it accepted on cfg (courseId, courseRev, courseSource) so the round snapshot carries it.
+async function competitionCourseGate(env: Env, cfg: any, opts?: { requireCourse?: boolean }) {
+  const c = { ...cfg, env: normEnv(cfg.env) }; const g = await courseGate(env, c, opts);
+  if (!g) for (const k of ["courseId", "courseRev", "courseSource"]) if (c[k] != null) cfg[k] = c[k];
+  return g;
 }
 
 async function createRound(env: Env, ctx: ExecutionContext, cfg: any, fixed?: { code: string; adminToken: string; tag: string }): Promise<{ code: string; adminToken: string; lat?: number; lng?: number; existed?: boolean }> {
@@ -1672,6 +1658,8 @@ export default {
       }
       // P11-1 — reconciliation tool: duplicate candidates with evidence; preview / admin-approved merge; undo; history.
       if (path === "/api/admin/courses/duplicates" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/dupes")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/conflicts" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/conflicts")).text(), { headers: { "content-type": "application/json" } });
+      if (path === "/api/admin/courses/conflicts/resolve" && request.method === "POST") { const b = await request.json<any>().catch(() => ({})); return new Response(await (await catalog(env).fetch("https://do/conflictresolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...b, by: "admin" }) })).text(), { headers: { "content-type": "application/json" } }); }
       if (path === "/api/admin/courses/merges" && request.method === "GET") return new Response(await (await catalog(env).fetch("https://do/merges")).text(), { headers: { "content-type": "application/json" } });
       if ((path === "/api/admin/courses/merge" || path === "/api/admin/courses/unmerge") && request.method === "POST") {
         const b = await request.json<any>().catch(() => ({}));
@@ -1810,8 +1798,9 @@ export default {
     if (path === "/api/round" && request.method === "POST") {
       const { lgStart: _lg, seatKeys: _sk, ...cfg } = await request.json<any>(); // LGDASH9: league association + seat keys come only from /api/league/:code/start
       // Public/independent path: never org-owned and never test — those only come via org routes.
-      const gate = await competitionCourseGate(env, { ...cfg, env: "prod" }); // P11-4: an API-declared outing/league round is gated too
-      if (gate) return Response.json({ ok: false, ...gate }, { status: 422 });
+      cfg.env = "prod";
+      const gate = await competitionCourseGate(env, cfg); // P11-4: an API-declared outing/league round is gated too
+      if (gate) return Response.json({ ok: false, ...gate }, { status: gate.status || 422 });
       const { code, adminToken } = await createRound(env, ctx, { ...cfg, orgId: null, env: "prod", owner: null }); // COURSE-COMP: never a client-declared owner
       return Response.json({ code, adminToken });
     }
@@ -2932,7 +2921,7 @@ export default {
       // The coordinator token is minted + stored but deliberately NOT returned for an org-owned outing:
       // staff never hold a static coordinator credential that could survive org revocation. Management
       // stays on the authoritative org-permission layer; GolfRound coordinator actions fail closed.
-      { const gate = await competitionCourseGate(env, { ...cfg, outing: true, env: meta.env }); if (gate) return Response.json({ ok: false, ...gate }, { status: 422 }); } // P11-4
+      { cfg.outing = true; cfg.env = meta.env; const gate = await competitionCourseGate(env, cfg); if (gate) return Response.json({ ok: false, ...gate }, { status: gate.status || 422 }); } // P11-4
       const { code } = await createRound(env, ctx, { ...cfg, outing: true, orgId, env: meta.env });
       // Idempotent index — re-adding the same code is a no-op, so a retry can't duplicate or orphan it.
       await orgStub(orgId).fetch("https://do/event-add", { method: "POST", headers: { "x-actor": a.id, "content-type": "application/json" }, body: JSON.stringify({ type: "outing", code, name: cfg.name || cfg.courseName || "Outing" }) }).catch(() => {});
