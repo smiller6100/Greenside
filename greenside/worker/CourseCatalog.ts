@@ -287,8 +287,9 @@ export class CourseCatalog implements DurableObject {
     const side = (r: any, h: any[]) => ({ id: r.id, name: r.name, where: r.where_txt, lat: r.lat, lng: r.lng, coordSrc: r.coord_src || null, ext: CourseCatalog.extOf(r.ext_ids), holes: h.length, verified: !!Number(r.verified), plays: Number(r.plays) || 0 });
     return { a: side(a, ha), b: side(b, hb), verdict, km: km == null ? null : Math.round(km * 100) / 100, sameTown, samePar, sameSi, sharedProvider, providerConflict, reasons };
   }
-  /** STRICT card identity: same physical holes, every par and stroke index known and equal, and (when both carry
-   *  tees) the same tee names with identical par / SI / yardage rows. Unknown values never count as a match. */
+  /** STRICT scoring-card identity: same physical holes, every par and stroke index known and equal, and (when both
+   *  carry tees) the same tee names with identical par / SI rows. Unknown values never count as a match. Yardages may
+   *  differ (a typo or a moved tee box): that card then goes to the review candidates, never over the stored one. */
   static cardIdentical(aHoles: any[], aTees: any[] | null, bHoles: any[], bTees: any[] | null): boolean {
     const row = (hs: any[]) => (hs || []).map((h: any) => `${h.nine || ""}#${Number(h.num)}:${Number(h.par) || 0}:${Number(h.si) || 0}`);
     const ra = row(aHoles), rb = row(bHoles);
@@ -296,7 +297,7 @@ export class CourseCatalog implements DurableObject {
     if ([...aHoles, ...bHoles].some((h: any) => !(Number(h.par) >= 3) || !(Number(h.si) >= 1))) return false;
     const ta = (aTees || []).filter((t) => t && t.name), tb = (bTees || []).filter((t) => t && t.name);
     if (ta.length && tb.length) {
-      const sig = (t: any) => `${t.name}=${(t.holes || []).map((h: any) => `${h.nine || ""}#${h.num}:${h.par}:${h.si}:${Number(h.yards) || 0}`).join(",")}`;
+      const sig = (t: any) => `${t.name}=${(t.holes || []).map((h: any) => `${h.nine || ""}#${h.num}:${h.par}:${h.si}`).join(",")}`;
       if (ta.map(sig).sort().join("/") !== tb.map(sig).sort().join("/")) return false;
     }
     return true;
@@ -1128,7 +1129,7 @@ export class CourseCatalog implements DurableObject {
         // (disambiguated keys). Exactly one with positive evidence and no conflict is accepted.
         // A merged record's name+town leads to its survivor (the admin established that identity) — still only with
         // positive evidence against the survivor.
-        const kmIds = [...new Set((sql.exec("SELECT id FROM courses WHERE key = ? OR key LIKE ?", key, `${key}~%`).toArray() as any[]).map((r) => this.resolveId(r.id)))];
+        const kmIds = [...new Set((sql.exec("SELECT id FROM courses WHERE key = ? OR substr(key, 1, ?) = ?", key, key.length + 1, `${key}~`).toArray() as any[]).map((r) => this.resolveId(r.id)))];
         const km = kmIds.flatMap((id) => sql.exec(`${SEL} WHERE id = ?`, id).toArray() as any[]);
         const indep = CourseCatalog.INDEPENDENT;
         const good = km.filter((ex: any) => {

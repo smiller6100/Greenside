@@ -50,7 +50,6 @@ async function page(w, h) {
   await ctx.addInitScript((a) => { try { if (!sessionStorage.getItem("p11init")) { sessionStorage.setItem("p11init", "1"); localStorage.setItem("gs:account", JSON.stringify(a)); } } catch { /* */ } },
     { id: acc.accountId, secret: acc.secret, name: acc.name, username: acc.username });
   const pg = await ctx.newPage(); const errs = []; pg.on("pageerror", (e) => errs.push(String(e)));
-  pg.on("dialog", (d) => d.accept(d.message().includes("undo") ? "test: merged the wrong pair" : "checked with both providers; listing fixed upstream"));
   await pg.goto(`${base}/#/`, { waitUntil: "load" }); await pg.waitForTimeout(800);
   if (await pg.locator('button[aria-label="Menu"]').first().isVisible().catch(() => false)) { await pg.locator('button[aria-label="Menu"]').first().click(); await pg.waitForTimeout(300); }
   await pg.getByRole("button", { name: /Course data admin/i }).first().click();
@@ -85,14 +84,16 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     const mrow = panel.locator('[data-testid="merge-row"]').first();
     ok(/admin-key:/.test((await mrow.textContent()) || "") && /alternate spelling/.test((await mrow.textContent()) || ""), "history shows who, when and why");
     if (SHOT) await panel.screenshot({ path: join(SHOTS, "reconcile_history_390.png") });
-    await mrow.getByRole("button", { name: "Undo" }).click(); await pg.waitForTimeout(900);
+    await mrow.getByRole("button", { name: "Undo" }).click();
+    await pg.locator(".m9-ask-in").fill("test: merged the wrong pair"); await pg.getByRole("button", { name: "Undo merge" }).click(); await pg.waitForTimeout(900);
     ok(/undone/.test((await panel.locator('[data-testid="merge-row"]').first().textContent()) || ""), "undo restores it (history marks it undone)");
     await panel.getByRole("tab", { name: /Possible duplicates/ }).click(); await pg.waitForTimeout(300);
     ok(await panel.locator('[data-testid="dupe-pair"]', { hasText: "Brandybrook" }).count() === 1, "the restored pair is back in the queue");
     await panel.getByRole("tab", { name: /Conflicts/ }).click(); await pg.waitForTimeout(300);
     const crow = panel.locator('[data-testid="conflict-row"]', { hasText: "provider mappings disagree" }).first();
     ok(await crow.count() === 1, "the disagreeing provider listings are queued as an identity conflict");
-    await crow.getByRole("button", { name: "Resolve" }).click(); await pg.waitForTimeout(800);
+    await crow.getByRole("button", { name: "Resolve" }).click();
+    await pg.locator(".m9-ask-in").fill("checked with both providers; listing fixed upstream"); await pg.getByRole("button", { name: "Mark resolved" }).click(); await pg.waitForTimeout(800);
     ok(/resolved: checked with both providers/.test((await panel.locator('[data-testid="conflict-row"]', { hasText: "provider mappings disagree" }).first().textContent()) || ""), "a conflict is resolved with a note");
   } else if (SHOT) await panel.screenshot({ path: join(SHOTS, "reconcile_queue_1280.png") });
   ok(await noOverflow(pg), `${w}: no horizontal overflow`);

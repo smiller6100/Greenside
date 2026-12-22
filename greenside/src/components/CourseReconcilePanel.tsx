@@ -7,6 +7,7 @@
 // Nothing here deletes a record: a merged record keeps resolving to its survivor.
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { askText } from "./ui/ask9";
 
 type Tab = "dupes" | "history" | "conflicts";
 
@@ -58,13 +59,13 @@ export default function CourseReconcilePanel({ adminKey, onOpen }: { adminKey: s
     setPlan(null); setOpen(""); setReason(""); setEvidence(""); setConfirm(""); void load();
   };
   const undo = async (m: any) => {
-    const why = window.prompt("Why undo this merge?") || "";
+    const why = (await askText("Why undo this merge?", { required: true, confirmLabel: "Undo merge", danger: true })) || "";
     if (why.trim().length < 3) return;
     const r = await post("/api/admin/courses/unmerge", { mergeId: m.id, reason: why.trim() }).catch(() => null);
     setMsg(r?.ok ? (r.notes?.length ? `Undone. ${r.notes.join("; ")}.` : "Undone.") : "Couldn't undo that merge."); void load();
   };
   const resolve = async (c: any) => {
-    const note = window.prompt("How was this resolved?") || "";
+    const note = (await askText("How was this conflict resolved?", { required: true, confirmLabel: "Mark resolved" })) || "";
     if (note.trim().length < 3) return;
     await post("/api/admin/courses/conflicts/resolve", { id: c.id, resolution: note.trim() }).catch(() => null); void load();
   };
