@@ -37,9 +37,10 @@ const send = (c, o) => c.ws.send(JSON.stringify(o));
 // identifies with it. Mirrors the production QR/self-join path.
 async function join(code, id, group) {
   const c = await connect(code);
-  send(c, { type: "addPlayer", id, name: id, hcp: 0, group }); await sleep(70);
-  const sk = c.buf.find((m) => m.type === "session" && m.pid === id)?.sk;
-  if (sk) { send(c, { type: "identify", pid: id, sk }); await sleep(40); }
+  // Wait for the server's actual reply (a fixed 70 ms sleep flaked on slow CI runners: CI run 51030961407).
+  send(c, { type: "addPlayer", id, name: id, hcp: 0, group });
+  const sk = (await until(() => c.buf.find((m) => m.type === "session" && m.pid === id)))?.sk;
+  if (sk) { const n0 = c.buf.length; send(c, { type: "identify", pid: id, sk }); await until(() => c.buf.length > n0, 1500); }
   c.buf.length = 0;
   return { ...c, sk };
 }
