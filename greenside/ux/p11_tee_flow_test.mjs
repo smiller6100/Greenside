@@ -8,6 +8,8 @@
 //   C  Historical import (shared sheet picker): Red vs Black give each tee's own par/SI.
 //   D  Sheet picker: a 9-hole layout tee gives 9 holes with that layout's par/SI (not the 18-hole default's).
 //   E  Home par edit on one tee keeps a tee whose par differs on that hole.
+//   F  Every tee of the other official Legend Clubs cards (Merrill Hills 2026, Bristlecone 2026, Bergamont 2025, from
+//      the PDFs' text layer): Home round creation carries that tee's printed par, handicap row and yardages.
 // Run: npx vite build && (bundles) && node ux/p11_tee_flow_test.mjs
 import mfpkg from "miniflare"; const { Miniflare } = mfpkg;
 import { createServer } from "node:http";
@@ -23,8 +25,11 @@ await mf.ready;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const OFF = JSON.parse(readFileSync(join(ROOT, "worker/fixtures/corpus/legend_brandybrook_2026.json"), "utf8"));
 const rowOf = (k) => OFF.rows[k].holes;
-const teeCard = (t) => ({ name: t.name, rating: t.rating?.[t.par === "parLadies" ? "ladies" : "men"]?.[0] ?? null, slope: t.rating?.[t.par === "parLadies" ? "ladies" : "men"]?.[1] ?? null,
-  holes: t.yards.map((y, i) => ({ num: i + 1, par: rowOf(t.par)[i], si: rowOf(t.si)[i], yards: y })) });
+const catOf = (t) => t.category || (t.par === "parLadies" ? "ladies" : "men");
+const teeCardOf = (C) => (t) => ({ name: t.name, rating: t.rating?.[catOf(t)]?.[0] ?? null, slope: t.rating?.[catOf(t)]?.[1] ?? null,
+  holes: t.yards.map((y, i) => ({ num: i + 1, par: C.rows[t.par].holes[i], si: C.rows[t.si].holes[i], yards: y })) });
+const teeCard = teeCardOf(OFF);
+const MORE = ["legend_merrillhills_2026.json", "legend_bristlecone_2026.json", "legend_bergamont_2025.json"].map((f) => JSON.parse(readFileSync(join(ROOT, "worker/fixtures/corpus", f), "utf8")));
 const TEES = OFF.tees.map(teeCard);
 const BLUE = TEES.find((t) => t.name === "Blue"), RED = TEES.find((t) => t.name === "Red"), BLACK = TEES.find((t) => t.name === "Black");
 
@@ -36,6 +41,8 @@ const L9 = Array.from({ length: 9 }, (_, i) => ({ num: i + 1, par: [3,3,4,3,3,4,
 await api("/api/round", { name: "seed2", courseName: "Twin Pines Golf Club", courseWhere: "Twin, WI", lat: 44.2, lng: -89.1, course: L18,
   tees: [{ name: "Championship · Blue", holes: L18 }, { name: "Par-3 Short · Gold", holes: L9 }], teeName: "Championship · Blue", players: [{ name: "Seed" }], formats: { gross: true } });
 
+for (const C of MORE) { const T = C.tees.map(teeCardOf(C)); const def = T.find((t) => t.name === "Blue");
+  await api("/api/round", { name: "seed", courseName: C.course, courseWhere: C.where, lat: null, lng: null, course: def.holes, tees: T, teeName: "Blue", players: [{ name: "Seed" }], formats: { gross: true } }); }
 const created = [];
 const CT = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 const server = createServer(async (req, res) => {
@@ -150,6 +157,22 @@ for (const [tee, want] of [["Red", RED], ["Black", BLACK]]) {
     ok(st?.course?.[7]?.par === 5 && st?.course?.[8]?.par === 3, `editor: Red keeps its own hole 8/9 pars after editing Blue (${st?.course?.[7]?.par}/${st?.course?.[8]?.par})`);
   } else ok(false, `editor: par inputs not found (${cnt})`);
   await ctx.close(); }
+
+// F — every tee of the other official cards through Home round creation.
+for (const C of MORE) {
+  const short = C.course.replace(/^The Legend at /, "");
+  for (const t of C.tees.map(teeCardOf(C))) {
+    const { ctx, pg } = await newPage();
+    await homePick(pg, short.split(" ")[0].toLowerCase(), short);
+    await homeTee(pg, t.name);
+    const { st, payload } = await startRound(pg);
+    const c = st?.course || [];
+    ok(same(c.map((h) => h.par), t.holes.map((h) => h.par)) && same(c.map((h) => h.si), t.holes.map((h) => h.si)) && same(c.map((h) => h.yards), t.holes.map((h) => h.yards)),
+      `${short} ${t.name}: round par / SI / yards = the printed ${t.name} rows (${c.map((h) => h.par).join("")})`);
+    ok(payload?.teeName === t.name && (payload?.rating ?? null) === t.rating && (payload?.slope ?? null) === t.slope, `${short} ${t.name}: printed rating/slope (or unknown) travel with the tee (${payload?.rating}/${payload?.slope})`);
+    await ctx.close();
+  }
+}
 
 await browser.close(); server.close(); await mf.dispose();
 console.log(`\nP11-3 tee flow (running app): ${PASS} passed, ${FAIL} failed`);

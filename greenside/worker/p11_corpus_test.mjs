@@ -32,9 +32,34 @@ for (const { f, c } of cards) {
   }
   for (const t of c.tees) {
     ok(t.yards.length === N && c.rows[t.par] && c.rows[t.si], `${f} ${t.name}: ${N} yardages, par + SI row assigned`);
+    const dis = (c.printedDiscrepancies || []).filter((d) => d.tee === t.name);
+    if (dis.length) { // an error ON the official card: GS2 must detect it exactly, never "fix" it silently
+      ok(dis.every((d) => d.printed === t.printed[d.field] && d.holeSum === (d.field === "out" ? sum(t.yards.slice(0, 9)) : d.field === "in" ? sum(t.yards.slice(9)) : sum(t.yards))), `${f} ${t.name}: printed-total error on the official card detected exactly (${dis.map((d) => `${d.field} printed ${d.printed}, holes ${d.holeSum}`)})`);
+      continue;
+    }
     ok(sum(t.yards.slice(0, 9)) === t.printed.out && sum(t.yards.slice(9)) === t.printed.in && sum(t.yards) === t.printed.tot, `${f} ${t.name}: yardages match printed ${t.printed.out}/${t.printed.in}/${t.printed.tot} (${sum(t.yards.slice(0, 9))}/${sum(t.yards.slice(9))}/${sum(t.yards)})`);
   }
 }
+
+// ---- 1b. independent sources agree; fixtures match their official text ----
+const { parseOfficialText, resolveTees } = await import(join(ROOT, "worker/fixtures/corpus/officialText.mjs"));
+const srcOf = (c) => (c._source.match(/Scorecard\/20\d\d\/([A-Za-z_0-9]+)\.pdf/) || [])[1];
+for (const { f, c } of cards) {
+  const src = srcOf(c); ok(!!src, `${f}: names its official PDF`);
+  const p = parseOfficialText(readFileSync(join(DIR, "src", src + ".txt"), "utf8"));
+  ok(same(resolveTees(c), resolveTees(p)), `${f}: every tee's par / SI / yards equal the official PDF text (${src})`);
+  ok(same(c.tees.map((t) => t.name), p.tees.map((t) => t.name)), `${f}: same tees as the PDF (${p.tees.map((t) => t.name)})`);
+  ok(c.tees.every((t) => { const q = p.tees.find((x) => x.name === t.name); const r = (o) => JSON.stringify([o?.men || null, o?.ladies || null]);
+    return r(t.rating) === r(q.rating); }), `${f}: printed ratings/slopes equal the PDF's (unknown where the PDF has none for that tee name)`);
+}
+// Brandybrook: the hand transcription from the owner's photo and the PDF text layer are two independent sources.
+ok(cards.some(({ c }) => /BY HAND/.test(c._source) && /Brandybrook/.test(c.course)), "Brandybrook fixture is the hand transcription (checked above against the PDF text)");
+// Structure the cards actually have (expected values read off the printed cards, not computed by GS2):
+const CARD = (n) => cards.find(({ f }) => f.includes(n)).c;
+ok(same(Object.keys(CARD("brandybrook").rows).sort(), ["hcpLadies", "hcpMen", "parBlack", "parLadies", "parMen"]), "Brandybrook: 3 par rows + 2 handicap rows");
+ok(Object.keys(CARD("merrillhills").rows).length === 4 && !same(CARD("merrillhills").rows.hcpMen.holes, CARD("merrillhills").rows.hcpLadies.holes), "Merrill Hills: men's and ladies' handicap rows differ (kept separate)");
+ok(CARD("bristlecone").rows.parMen.printed.tot === 71 && !same(CARD("bristlecone").rows.hcpMen.holes, CARD("bristlecone").rows.hcpLadies.holes), "Bristlecone: par 71, separate handicap rows");
+ok(CARD("bergamont").tees.find((t) => t.name === "Gold").si === "hcpLadies" && CARD("bergamont").tees.find((t) => t.name === "Gold").rating.men[0] === 67.7, "Bergamont: Gold uses the lower-block rows; its printed men's rating is kept");
 
 // ---- 2. production scan vs official Brandybrook ----
 const OFF = JSON.parse(readFileSync(join(DIR, "legend_brandybrook_2026.json"), "utf8"));
@@ -51,10 +76,10 @@ ok(!OFF.tees.some((t) => /elders|junior/i.test(t.name)), "official card has no E
 
 // ---- 3. admin replacement through the real worker ----
 const toCard = (c) => {
-  const tees = c.tees.map((t) => { const cat = t.par === "parLadies" ? "ladies" : "men"; return { name: t.name, gender: cat === "ladies" ? "F" : "M",
-    rating: t.rating?.[cat]?.[0] ?? null, slope: t.rating?.[cat]?.[1] ?? null, total: t.printed.tot,
+  const tees = c.tees.map((t) => { const cat = t.category || (t.par === "parLadies" ? "ladies" : "men"); return { name: t.name, gender: cat === "ladies" ? "F" : "M",
+    rating: t.rating?.[cat]?.[0] ?? null, slope: t.rating?.[cat]?.[1] ?? null, total: (c.printedDiscrepancies || []).some((d) => d.tee === t.name) ? null : t.printed.tot,
     holes: t.yards.map((y, i) => ({ num: i + 1, par: c.rows[t.par].holes[i], si: c.rows[t.si].holes[i], yards: y })) }; });
-  const def = tees.find((t) => t.name === "Blue");
+  const def = tees.find((t) => t.name === (c.defaultTee || "Blue")) || tees.find((t) => t.name === "Blue") || tees[0];
   return { holes: def.holes.map((h) => ({ ...h })), tees, defaultTee: def.name };
 };
 const OFFCARD = toCard(OFF);
@@ -132,6 +157,24 @@ const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
   ok(r.body.ok && r.body.mode === "revert" && g5.tees.find((t) => t.name === "Blue").holes[7].par === 4 && g5.tees.find((t) => t.name === "Red").holes[0].si === 10 && g5.version === 6, "revert restores the card from before a correction (as a new version)");
   ok(g5.verified === false, "a reverted card is not verified automatically");
   ok((await C({ baseVersion: 6, reason: "x x", evidence: "nothing there", revertTo: 99 })).body.error === "no-such-revision", "revert to an unknown revision is refused"); }
+// The validator refuses a card carrying the printed Green total (it disagrees with the holes) — no silent fix.
+{ const bg = toCard(CARD("bergamont")); bg.tees.find((t) => t.name === "Green").total = 2839;
+  const r = await api("/api/round", { name: "Seed", courseName: "Bergamont check", courseWhere: "Oregon, WI", course: bg.holes, players: [{ name: "S" }], formats: { gross: true } });
+  const bid = ((await api("/api/courses/search?q=bergamont%20check")).body.courses || []).find((x) => x.saved)?.id;
+  const rv = await adm("/api/admin/courses/correct", { id: bid, baseVersion: 1, reason: "Official card", evidence: "Bergamont_Scorecards_2025.pdf", replace: bg });
+  ok(r.status === 200 && rv.body.error === "replacement-invalid" && rv.body.issues.some((i) => i.code === "total-mismatch" && i.tee === "Green"), "the card's own printed Green total is refused by validation (it disagrees with the holes)"); }
+// ---- 4. every official card through the real correction route (full validation, per-tee rows kept) ----
+for (const { f, c } of cards.filter(({ c }) => !/Brandybrook/.test(c.course))) {
+  const r0 = await api("/api/round", { name: "Seed", courseName: c.course, courseWhere: c.where, lat: null, lng: null, course: toCard(c).holes.map((h) => ({ ...h, si: 0 })), players: [{ name: "S" }], formats: { gross: true } });
+  const cid = ((await api(`/api/courses/search?q=${encodeURIComponent(c.course.split(" ").pop())}`)).body.courses || []).find((x) => x.saved && x.name === c.course)?.id;
+  const card4 = toCard(c);
+  const rr4 = cid ? await adm("/api/admin/courses/correct", { id: cid, baseVersion: (await api(`/api/courses/${cid}`)).body.version, reason: "Official card", evidence: c._source.slice(0, 200), replace: card4, verify: true }) : { body: {} };
+  ok(r0.status === 200 && rr4.body.ok, `${f}: official card accepted by full validation and verified (${rr4.body.error || ""} ${JSON.stringify(rr4.body.issues || "").slice(0, 100)})`);
+  const g4 = cid ? (await api(`/api/courses/${cid}`)).body : {};
+  ok(c.tees.every((t) => { const gt = (g4.tees || []).find((x) => x.name === t.name); return gt && same(gt.holes.map((h) => h.par), c.rows[t.par].holes) && same(gt.holes.map((h) => h.si), c.rows[t.si].holes) && same(gt.holes.map((h) => h.yards), t.yards); }),
+    `${f}: every tee keeps its own printed par, handicap and yardage rows after a save and reload`);
+}
+
 const ns = mf.getDurableObjectNamespace ? await mf.getDurableObjectNamespace("COURSE_CATALOG") : null;
 const raw = ns ? await (await ns.get(ns.idFromName("global")).fetch(`https://do/getraw?id=${id}`)).json() : {};
 const last = (raw.corrections || []).find((e) => e.mode === "replace") || {};

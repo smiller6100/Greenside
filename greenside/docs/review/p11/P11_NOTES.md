@@ -209,6 +209,29 @@ Brandybrook only), server-side needsReview gating, and live provider acceptance.
   statistics still group by course name.
 - Per-category (men/ladies) par/SI rows inside one tee. The validator accepts per-category ratings, but scoring uses
   each tee's own rows.
-- Merrill Hills, Bristlecone, Bergamont, Wanaki and Timber Ridge official cards: thelegendclubs.com is blocked by this
-  environment's network (proxy 403); none of their values were invented.
+- Wanaki and Timber Ridge official cards (they are not Legend Clubs courses and not on thelegendclubs.com; no
+  official source reached yet). Nine-hole and 27-hole real facilities likewise need an official card source.
 - Live provider acceptance; physical owner acceptance; OSM/mapper end-to-end; the other MEMO11 workstreams.
+
+## Official card corpus (thelegendclubs.com allowed by the owner for this environment)
+- Downloaded the four official PDFs listed on thelegendclubs.com/golf-671.html: Brandybrook 2026, Merrill Hills 2026,
+  Bristlecone 2026, and Bergamont 2025 (the newest card published for Bergamont). The sha256 of each is in
+  `worker/fixtures/corpus/src/SHA256SUMS.txt`. Their text layers (`pdftotext -layout`) are kept in `src/*.txt`.
+- `worker/fixtures/corpus/officialText.mjs` parses that text without any GS2 code. It keeps every printed row and
+  assigns rows to tees by printed position: the upper block holds the men's rows, the lower block the ladies' rows,
+  and the nearest Par row above a tee applies to it. Ratings are matched by tee name.
+- **Two independent sources agree.** The Brandybrook card hand-transcribed from the owner's photo equals the PDF text
+  on every tee's par, handicap and yardage rows, and on every printed rating.
+- Generated fixtures (`build_corpus.mjs`): `legend_merrillhills_2026.json`, `legend_bristlecone_2026.json`,
+  `legend_bergamont_2025.json`. Ambiguities are recorded, never guessed:
+  - The "Junior" or unlabelled rating lines have no matching tee row, so Teal's rating is unknown.
+  - Bergamont's Green tee has no rating; Black and Blue have a men's rating only.
+  - Bergamont's Gold tee is printed in the ladies' block, yet has a men's rating.
+- **Error on an official card found.** Bergamont 2025, Green tee: the front-nine hole yardages add to 1512, but the
+  card prints OUT 1215 and TOT 2839. This was confirmed on the rendered PDF image, so it is not an extraction slip.
+  GS2 keeps the printed hole values, treats Green's total as unknown, and the validator refuses a card carrying the
+  printed total. The course should confirm which value is right.
+- `worker/p11_corpus_test.mjs` 166/0: integrity, both sources, fixtures vs PDF text, all four cards through the real
+  correction route with full validation, and every tee's rows surviving a save and reload.
+  `ux/p11_tee_flow_test.mjs` 62/0 (running app): every tee of all four cards in Home round creation (par, SI,
+  yards, rating/slope).

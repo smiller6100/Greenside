@@ -404,7 +404,9 @@ Order: §3 audit findings A–G first (security/integrity), then §4 decisions, 
 | Server-side competition course gate (outings, tournaments, leagues, Cups, direct API) | automated ✓ | p11_gate 21/0 |
 | Tournament routes no longer fabricate par 4 / SI 18 | fixed | p11_gate (shared gate), t-suites green |
 | Brandybrook production correction procedure prepared | ready (not applied) | PROD_CORRECTION_BRANDYBROOK.md |
-| Other Legend Clubs official cards | BLOCKED (network: thelegendclubs.com not allowed here) | |
+| Official Legend Clubs corpus: Brandybrook, Merrill Hills, Bristlecone (2026), Bergamont (2025) from the PDFs; photo and PDF agree | automated ✓ | p11_corpus 166/0; p11_tee_flow 62/0 (running app, every tee) |
+| Bergamont 2025 Green tee: printed OUT/TOT disagree with its hole yardages (official card error) | detected, reported (course to confirm) | P11_NOTES.md |
+| Wanaki, Timber Ridge, 9-hole and 27-hole official cards | OUTSTANDING (no official source reached) | |
 | Facility/layout/tee tables with revisions; Stats by canonical id | OUTSTANDING | |
 | Live provider smoke test | OUTSTANDING (release acceptance) | needs deployed build or provider access |
 | Brandybrook vs authoritative scorecard | OUTSTANDING (owner: official card photo/link) | record flagged needs-review |
