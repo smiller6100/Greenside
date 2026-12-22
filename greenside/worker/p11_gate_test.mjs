@@ -86,6 +86,17 @@ ok(fid && fg.needsReview === true, `catalog flags the card (needsReview ${fg.nee
   ok(t3.status === 422, `a hole the course doesn't have is refused (${t3.status} ${t3.body.error})`);
   const t4 = await api("/api/round", { ...ev, course: fixed.slice(0, 9).map((h) => ({ ...h })), teeName: "White", handicapMode: "gross", formats: { gross: true } });
   ok(t4.status === 200, `a nine of the real tee card is accepted (${t4.status} ${t4.body.error || ""})`); }
+// 8b. open review findings stay until a VERIFIED correction with evidence (a correction alone doesn't clear them)
+{ const rid = ((await api("/api/courses/search?q=row%20links")).body.courses || []).find((c) => c.saved)?.id;
+  const adm = async (p, b) => (await mf.dispatchFetch(base + p, { method: b ? "POST" : "GET", headers: { "x-admin-key": "K", "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined })).json();
+  const q = await adm(`/api/admin/courses/qa?id=${rid}`);
+  const tn = (q.tees || q.course?.tees || [])[0]?.name || "White";
+  const p1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: q.version, reason: "yardage typo", holes: [{ num: 1, yards: [{ tee: tn, yards: 401 }] }] });
+  ok(p1.ok && (await api(`/api/courses/${rid}`)).body.needsReview === true, `a partial correction leaves the course flagged for review (${p1.error || ""})`);
+  const v0 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, reason: "reviewed", verify: true });
+  ok(v0.error === "evidence-required", "verifying needs authoritative evidence");
+  const v1 = await adm("/api/admin/courses/correct", { id: rid, baseVersion: p1.version, reason: "reviewed against the printed card", evidence: "club printed card photo, Dec 2026", verify: true });
+  ok(v1.ok && v1.verified && (await api(`/api/courses/${rid}`)).body.needsReview === false && v1.entry?.findingsCleared?.length > 0, `a verified correction with evidence resolves the review, and the log records which findings it cleared (${v1.error || ""})`); }
 await mf.dispose();
 
 // 9. the gate module itself: catalog outage / nonsense fails CLOSED; a draft may have no course but activation needs one

@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { mergeHole } from "./holeMerge";
 import { sanitizeCard } from "./cardSanitize"; // P11
-import { validateCard, siRowIssues } from "./cardValidate"; // P11
+import { validateCard, siRowIssues, printedTotalNotes } from "./cardValidate"; // P11
 import { courseAliasKey, aliasCandidates, corroborated, kmApart, CORROBORATE_KM, townKey } from "../src/lib/courseAlias"; // P11
 import { legacyAdoptable, mapScope } from "../src/lib/teeAssoc";
 import { idAdoptable, isIdKey, validLayout, type MapIdent } from "../src/lib/courseMapIdentity";
@@ -777,7 +777,7 @@ export class CourseCatalog implements DurableObject {
       const b = await request.json<any>().catch(() => null);
       const id = String(b?.id || ""), reason = String(b?.reason || "").trim().slice(0, 200), by = String(b?.by || "admin").slice(0, 60);
       if (!id || reason.length < 3) return Response.json({ ok: false, error: "reason-required" });
-      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog FROM courses WHERE id = ?", id).toArray()[0];
+      const r: any = sql.exec("SELECT holes,tees,default_tee,provenance,verified,version,corrlog,scan_issues FROM courses WHERE id = ?", id).toArray()[0];
       if (!r) return Response.json({ ok: false, error: "not-found" });
       const pj = (s: any, d: any) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
       let log: any[] = pj(r.corrlog, []); if (!Array.isArray(log)) log = [];
@@ -808,42 +808,53 @@ export class CourseCatalog implements DurableObject {
         holes = src.holes; tees = tl; defaultTee = src.defaultTee || null;
         changes.push({ field: "card", from: `${(previous.tees || []).length} tees, v${version}`, to: `${tl.length} tees` });
       } else {
+        // EXPLICIT targeting (review 3): a par / SI edit names the tee(s) it applies to (tee or tees) and, for a
+        // per-category row, the category. Equal earlier values never make other tees change with it. With no tees on
+        // the record, the card row itself is the target. The card row mirrors the default tee.
         for (const e of (Array.isArray(b.holes) ? b.holes : []).slice(0, 36)) {
           if (!holes.some((h) => same(h, e))) return Response.json({ ok: false, error: "no-such-hole", hole: e.num });
-          const teeT = e.tee != null ? tees.find((t) => t.name === e.tee) : null;
-          if (e.tee != null && !teeT) return Response.json({ ok: false, error: "no-such-tee", tee: e.tee });
+          const names: string[] = e.tee != null ? [String(e.tee)] : Array.isArray(e.tees) ? e.tees.map(String) : [];
+          const wantsRow = e.par != null || e.si != null;
+          if (wantsRow && tees.length && !names.length) return Response.json({ ok: false, error: "target-required", hole: e.num, tees: tees.map((t) => t.name) }, { status: 400 });
+          const targets: any[] = [];
+          for (const n of names) { const t = tees.find((x) => x.name === n); if (!t) return Response.json({ ok: false, error: "no-such-tee", tee: n }); targets.push(t); }
+          const cat = e.category != null ? String(e.category).slice(0, 12) : null;
           for (const f of ["par", "si"] as const) {
             if (e[f] == null) continue;
             const v = Number(e[f]);
             if (!Number.isInteger(v) || (f === "par" ? v < 3 || v > 6 : v < 1 || v > 18)) return Response.json({ ok: false, error: "bad-value", hole: e.num, field: f });
             const card = holes.find((h) => same(h, e));
-            if (teeT) {
-              const th = (teeT.holes || []).find((h: any) => same(h, e));
-              if (th && th[f] !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: teeT.name, from: th[f] ?? null, to: v }); th[f] = v; }
-              if (teeT.name === defaultTee && card[f] !== v) card[f] = v; // the card row mirrors the default tee
-            } else {
-              const old = card[f];
-              if (old !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: null, from: old ?? null, to: v }); card[f] = v; }
-              if (f === "par" && e.teeParOnly) continue;
-              for (const t of tees) {
-                const th = (t.holes || []).find((h: any) => same(h, e)); if (!th || th[f] === v) continue;
-                const shared = th[f] == null || Number(th[f]) === 0 || th[f] === old;
-                if (shared) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: t.name, from: th[f] ?? null, to: v }); th[f] = v; }
-                else kept.push({ hole: Number(e.num), field: f, tee: t.name, value: th[f] });
-              }
+            if (!tees.length) {
+              if (cat) return Response.json({ ok: false, error: "no-such-tee", tee: null });
+              if (card[f] !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: null, from: card[f] ?? null, to: v }); card[f] = v; }
+              continue;
             }
+            for (const t of targets) {
+              const th = (t.holes || []).find((h: any) => same(h, e)); if (!th) return Response.json({ ok: false, error: "no-such-hole", hole: e.num, tee: t.name });
+              if (cat) {
+                const cur = th.byCat?.[cat]?.[f] ?? null;
+                if (cur !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: t.name, category: cat, from: cur, to: v }); th.byCat = { ...(th.byCat || {}), [cat]: { ...(th.byCat?.[cat] || {}), [f]: v } }; }
+                continue;
+              }
+              if (th[f] !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: f, tee: t.name, from: th[f] ?? null, to: v }); th[f] = v; }
+              if (t.name === defaultTee && card[f] !== v) card[f] = v; // the card row mirrors the default tee
+            }
+            for (const t of tees) if (!targets.includes(t)) { const th = (t.holes || []).find((h: any) => same(h, e)); if (th && th[f] !== v) kept.push({ hole: Number(e.num), field: f, tee: t.name, value: th[f] ?? null }); }
           }
           for (const ty of (Array.isArray(e.yards) ? e.yards : []).slice(0, 12)) {
             const t = tees.find((x) => x.name === ty.tee); const v = Number(ty.yards);
             if (!t || !Number.isInteger(v) || v < 40 || v > 900) return Response.json({ ok: false, error: "bad-yards", hole: e.num });
             const h = (t.holes || []).find((x: any) => same(x, e)); if (!h) return Response.json({ ok: false, error: "no-such-hole", hole: e.num });
-            if (h.yards !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: "yards", tee: t.name, from: h.yards ?? null, to: v }); h.yards = v; t.total = (t.holes || []).reduce((s: number, x: any) => s + (Number(x.yards) || 0), 0); }
+            // The calculated total follows the holes; a PRINTED total (t.printed) is never rewritten.
+            if (h.yards !== v) { changes.push({ hole: Number(e.num), nine: e.nine || null, field: "yards", tee: t.name, from: h.yards ?? null, to: v }); h.yards = v; if (t.total != null) t.total = (t.holes || []).reduce((s: number, x: any) => s + (Number(x.yards) || 0), 0); }
           }
         }
         // An edited SI row must still be a permutation (a swap is sent as both holes in one request).
-        const siTouched = new Set(changes.filter((c) => c.field === "si").map((c) => c.tee));
-        for (const tn of siTouched) {
-          const row = tn == null ? holes : (tees.find((t) => t.name === tn)?.holes || []);
+        const siTouched = new Set(changes.filter((c) => c.field === "si").map((c) => `${c.tee ?? ""}\u0000${c.category ?? ""}`));
+        for (const k of siTouched) {
+          const [tk, ck] = k.split("\u0000"); const tn = tk || null;
+          const base = tn == null ? holes : (tees.find((t) => t.name === tn)?.holes || []);
+          const row = ck ? base.map((h: any) => ({ num: h.num, nine: h.nine, si: h.byCat?.[ck]?.si ?? null })) : base;
           const bad = siRowIssues(row, false);
           if (bad.length) return Response.json({ ok: false, error: "si-not-permutation", tee: tn, issues: bad });
         }
@@ -851,21 +862,28 @@ export class CourseCatalog implements DurableObject {
         const dt = tees.find((t) => t.name === defaultTee);
         if (dt) for (const h of holes) { const th = (dt.holes || []).find((x: any) => same(x, h)); if (th && Number(th.yards) > 0) h.yards = th.yards; }
       }
-      // Verification is a separate, stricter claim than "corrected": only a complete, valid card can be verified.
+      // STRUCTURE (validateCard) and ACCURACY (verification) are separate claims. Verifying asserts the card matches the
+      // real course: it needs authoritative evidence AND a complete, structurally valid card.
       const verifyIssues = b.verify ? validateCard({ holes, tees, defaultTee }, { complete: true }) : [];
+      if (b.verify && evidence.length < 8) return Response.json({ ok: false, error: "evidence-required" });
       if (b.verify && verifyIssues.length) return Response.json({ ok: false, error: "not-verifiable", issues: verifyIssues.slice(0, 40) });
-      // A partial correction keeps an earlier verification only while the card still passes full validation.
-      const verified = b.verify ? 1 : mode === "partial" && Number(r.verified) && !validateCard({ holes, tees, defaultTee }, { complete: true }).length ? 1 : 0;
-      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, proposed: { holes, tees, defaultTee }, verified: !!verified });
-      const entry: any = { at: Date.now(), by, reason, evidence: evidence || null, fromVersion: version, mode, opId, changes, kept, verified: !!verified, previous, replaced: mode === "replace" || undefined };
+      // A substantive edit to a VERIFIED card keeps verification only with evidence (structural validity alone is not
+      // proof of accuracy); otherwise the card drops to unverified until it is re-verified.
+      const verified = b.verify ? 1 : Number(r.verified) && evidence.length >= 8 && !validateCard({ holes, tees, defaultTee }, { complete: true }).length ? 1 : 0;
+      // Open review findings are cleared only by a verified correction; a correction alone leaves them in place.
+      let findings: string[] = []; try { findings = r.scan_issues ? JSON.parse(r.scan_issues) : []; } catch { findings = []; }
+      const findingsAfter = verified && b.verify ? [] : findings;
+      const printedNotes = printedTotalNotes({ holes, tees });
+      if (b.preview) return Response.json({ ok: true, preview: true, id, version, mode, changes, kept, proposed: { holes, tees, defaultTee }, verified: !!verified, findingsAfter, printedNotes });
+      const entry: any = { at: Date.now(), by, reason, evidence: evidence || null, fromVersion: version, mode, opId, changes, kept, verified: !!verified, previous: { ...previous, findings }, findingsCleared: findings.length && !findingsAfter.length ? findings : undefined, replaced: mode === "replace" || undefined };
       log.push(entry);
       // Keep the full previous card on the last 12 entries (recovery); older entries keep their change list only.
       log = log.slice(-50).map((e, i, a) => (i < a.length - 12 ? { ...e, previous: undefined } : e));
-      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=NULL WHERE id=?",
-        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), id);
+      sql.exec("UPDATE courses SET holes=?, tees=?, default_tee=?, version=?, provenance='admin', verified=?, corrlog=?, scan_issues=? WHERE id=?",
+        JSON.stringify(holes), tees.length ? JSON.stringify(tees) : null, defaultTee, version + 1, verified, JSON.stringify(log), findingsAfter.length ? JSON.stringify(findingsAfter) : null, id);
       this.stampAudit(id);
       const t = CourseCatalog.trustOf(holes, tees, "admin", verified);
-      return Response.json({ ok: true, id, version: version + 1, mode, changes, kept, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, entry: { ...entry, previous: undefined } });
+      return Response.json({ ok: true, id, version: version + 1, mode, changes, kept, replaced: mode === "replace", status: t.status, parErrors: t.parErrors, verified: !!verified, findings: findingsAfter, printedNotes, entry: { ...entry, previous: undefined } });
     }
     // P11-1 — RECONCILIATION (course QA). Duplicate detection with evidence, preview, admin-approved merge, undo.
     // A merge never deletes: the absorbed record stays, pointing at the survivor (merged_into), so every historical

@@ -10,6 +10,10 @@
 //   yards      integer 50..800, or null (unknown). 0 is rejected: unknown must be stated as unknown.
 //   total      a printed tee total must equal the hole sum when every hole yardage is known.
 //   rating     25..85 with slope 55..155, both or neither; optional per-category ratings {M:{rating,slope},F:{...}}.
+//   printed    tee.printed {out,in,tot} keeps the card's PRINTED totals exactly as printed (never recomputed, never
+//              "fixed"). A difference from the hole sum is reported by printedTotalNotes, not refused: the source is kept.
+//   category   a hole may carry per-category par / SI on the SAME tee (byCat: {F:{par,si}}). Each category row is
+//              validated on its own (par 3..6, SI permutation). A rating category never implies a par or SI row.
 export type CardIssue = { code: string; tee?: string; hole?: number; nine?: string | null; detail?: string };
 type H = { num: any; nine?: any; par?: any; si?: any; yards?: any };
 
@@ -84,6 +88,14 @@ export function validateCard(card: { holes: H[]; tees: any[] | null; defaultTee?
       const sum = ys.reduce((a: number, y: number) => a + y, 0);
       if (Number(t.total) !== sum) out.push({ code: "total-mismatch", tee: name, detail: `printed ${t.total}, holes ${sum}` });
     }
+    // Per-category rows on one tee (e.g. women's par/SI printed on the same tee line).
+    const cats = new Set<string>(); for (const h of th) for (const c of Object.keys((h as any).byCat || {})) cats.add(c);
+    for (const c of cats) {
+      const row = th.map((h: any) => ({ num: h.num, nine: h.nine, par: h.byCat?.[c]?.par ?? null, si: h.byCat?.[c]?.si ?? null }));
+      for (const h of row) { if (h.par == null) { if (complete) out.push({ code: "par-missing", tee: name, hole: h.num, detail: `category ${c}` }); } else if (!isInt(h.par) || h.par < 3 || h.par > 6) out.push({ code: "par-invalid", tee: name, hole: h.num, detail: `category ${c}` }); }
+      for (const i of siRowIssues(row, complete)) out.push({ ...i, tee: name, detail: `category ${c}` });
+    }
+    if (t.printed != null && (typeof t.printed !== "object" || Object.values(t.printed).some((v) => v != null && !isInt(v)))) out.push({ code: "printed-shape", tee: name });
     out.push(...ratingIssues(t, name));
     if (t.ratings != null) {
       if (typeof t.ratings !== "object") out.push({ code: "ratings-shape", tee: name });
@@ -113,5 +125,18 @@ export function competitionIssues(card: { holes: H[]; tees?: any[] | null; teeNa
   if (!row.length) return [{ code: "no-holes" }];
   for (const h of row) if (!isInt(Number(h.par)) || Number(h.par) < 3 || Number(h.par) > 6) out.push({ code: "par-missing", hole: Number(h.num) });
   out.push(...siRowIssues(row, true));
+  return out;
+}
+
+/** Printed totals that differ from the holes' sum (the printed value is kept; the course should confirm which is right). */
+export function printedTotalNotes(card: { holes: H[]; tees: any[] | null }): { tee: string; field: string; printed: number; holeSum: number }[] {
+  const out: any[] = [];
+  for (const t of card.tees || []) {
+    const th: H[] = Array.isArray(t?.holes) ? t.holes : []; const p = t?.printed; if (!p || !th.length || !th.every((h) => isInt(h.yards) && h.yards > 0)) continue;
+    const n = th.length, half = n === 18 ? 9 : 0;
+    const sums: any = { tot: th.reduce((a: number, h: any) => a + h.yards, 0) };
+    if (half) { sums.out = th.slice(0, 9).reduce((a: number, h: any) => a + h.yards, 0); sums.in = th.slice(9).reduce((a: number, h: any) => a + h.yards, 0); }
+    for (const f of ["out", "in", "tot"]) if (p[f] != null && sums[f] != null && Number(p[f]) !== sums[f]) out.push({ tee: String(t.name), field: f, printed: Number(p[f]), holeSum: sums[f] });
+  }
   return out;
 }

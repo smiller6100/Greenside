@@ -140,29 +140,41 @@ ok(same((await api(`/api/round/${code}`)).body.course?.map((h) => h.par), before
 // Idempotency: the same operation retried (e.g. after a dropped connection) is answered from the log, not re-applied.
 { const r = await adm("/api/admin/courses/correct", { id, baseVersion: 1, opId: "bb-2026-replace", reason: "Replace misread scan with the official 2026 scorecard", evidence: "thelegendclubs.com Brandybrook_2026.pdf", replace: OFFCARD, verify: true });
   ok(r.body.ok && r.body.duplicate === true && (await api(`/api/courses/${id}`)).body.version === 2, "a retried correction (same opId) is not applied twice"); }
-// Partial correction without a tee: shared values change, tee-specific values are kept (hypothetical hole 8 par 3).
+// Partial corrections need EXPLICIT targeting; equal earlier values never drag other tees along (hypothetical hole 8 par 3).
 const C = (b) => adm("/api/admin/courses/correct", { id, ...b });
-{ const r = await C({ baseVersion: 2, reason: "test shared edit", holes: [{ num: 8, par: 3 }] }); const g2 = (await api(`/api/courses/${id}`)).body; const T2 = (n) => g2.tees.find((t) => t.name === n);
-  ok(r.body.ok && ["Black", "Blue", "White", "Gold"].every((n) => T2(n).holes[7].par === 3) && ["Red", "Orange", "Teal"].every((n) => T2(n).holes[7].par === 5), "a card-row par edit changes the tees that shared it and keeps the ladies' own par 5");
-  ok((r.body.kept || []).filter((k) => k.hole === 8 && k.value === 5).length === 3, "tee-specific values kept are reported");
-  ok(g2.verified === true, "a partial edit that leaves the card complete and valid keeps its verification"); }
+{ const r = await C({ baseVersion: 2, reason: "test untargeted edit", holes: [{ num: 8, par: 3 }] });
+  ok(r.status === 400 && r.body.error === "target-required" && r.body.tees.length === 7 && (await api(`/api/courses/${id}`)).body.version === 2, "a par edit that names no tee is refused (lists the tees); nothing changes"); }
+{ const r = await C({ baseVersion: 2, reason: "test listed tees", evidence: "hypothetical: club notice re-rating hole 8", holes: [{ num: 8, tees: ["Black", "Blue", "White", "Gold"], par: 3 }] }); const g2 = (await api(`/api/courses/${id}`)).body; const T2 = (n) => g2.tees.find((t) => t.name === n);
+  ok(r.body.ok && ["Black", "Blue", "White", "Gold"].every((n) => T2(n).holes[7].par === 3) && ["Red", "Orange", "Teal"].every((n) => T2(n).holes[7].par === 5), "an edit applies to exactly the listed tees; the ladies' par 5 is untouched");
+  ok((r.body.kept || []).filter((k) => k.hole === 8 && k.value === 5).length === 3, "values on tees not targeted are reported as kept");
+  ok(g2.verified === true, "an edit WITH evidence to a verified card that stays complete keeps its verification"); }
 { const r = await C({ baseVersion: 3, reason: "test tee edit", holes: [{ num: 8, tee: "Red", par: 4 }] }); const g3 = (await api(`/api/courses/${id}`)).body;
-  ok(r.body.ok && g3.tees.find((t) => t.name === "Red").holes[7].par === 4 && g3.tees.find((t) => t.name === "Orange").holes[7].par === 5 && g3.holes[7].par === 3, "a tee-targeted edit changes only that tee"); }
+  ok(r.body.ok && g3.tees.find((t) => t.name === "Red").holes[7].par === 4 && g3.tees.find((t) => t.name === "Orange").holes[7].par === 5 && g3.holes[7].par === 3, "a tee-targeted edit changes only that tee");
+  ok(g3.verified === false && r.body.verified === false, "an edit WITHOUT evidence drops verification (structural validity is not proof of accuracy)"); }
 { const r = await C({ baseVersion: 4, reason: "test si", holes: [{ num: 1, tee: "Red", si: 2 }] });
   ok(r.body.error === "si-not-permutation", "a single SI edit that duplicates another hole is refused"); }
 { const r = await C({ baseVersion: 4, reason: "test si swap", holes: [{ num: 1, tee: "Red", si: 2 }, { num: 2, tee: "Red", si: 10 }] }); const g4 = (await api(`/api/courses/${id}`)).body;
   ok(r.body.ok && g4.tees.find((t) => t.name === "Red").holes[0].si === 2 && g4.tees.find((t) => t.name === "Blue").holes[0].si === 8, "an SI swap sent together is accepted, on that tee only"); }
-// Recovery: revert to the card as it was before the version-3 edit.
-{ const r = await C({ baseVersion: 5, reason: "undo test edits", evidence: "revert to the official replacement", revertTo: 2 }); const g5 = (await api(`/api/courses/${id}`)).body;
-  ok(r.body.ok && r.body.mode === "revert" && g5.tees.find((t) => t.name === "Blue").holes[7].par === 4 && g5.tees.find((t) => t.name === "Red").holes[0].si === 10 && g5.version === 6, "revert restores the card from before a correction (as a new version)");
+// Per-category rows on one tee: a women's par on the Blue tee line is its own row; the men's row is untouched.
+{ const r = await C({ baseVersion: 5, reason: "test category", holes: [{ num: 3, tee: "Blue", category: "F", par: 5 }] }); const g6 = (await api(`/api/courses/${id}`)).body; const bh = g6.tees.find((t) => t.name === "Blue").holes[2];
+  ok(r.body.ok && bh.byCat?.F?.par === 5 && bh.par === OFF.rows.parMen.holes[2], `a category edit writes that category's row only (F par ${bh.byCat?.F?.par}, men's ${bh.par})`);
+  ok((await C({ baseVersion: 6, reason: "test category si", holes: [{ num: 3, tee: "Blue", category: "F", si: 4 }, { num: 4, tee: "Blue", category: "F", si: 4 }] })).body.error === "si-not-permutation", "a category SI row is checked as its own permutation"); }
+// Recovery: revert to the card as it was before the version-2 edits.
+{ const r = await C({ baseVersion: 6, reason: "undo test edits", evidence: "revert to the official replacement", revertTo: 2 }); const g5 = (await api(`/api/courses/${id}`)).body;
+  ok(r.body.ok && r.body.mode === "revert" && g5.tees.find((t) => t.name === "Blue").holes[7].par === 4 && g5.tees.find((t) => t.name === "Red").holes[0].si === 10 && !g5.tees.find((t) => t.name === "Blue").holes[2].byCat && g5.version === 7, "revert restores the card from before a correction (as a new version)");
   ok(g5.verified === false, "a reverted card is not verified automatically");
-  ok((await C({ baseVersion: 6, reason: "x x", evidence: "nothing there", revertTo: 99 })).body.error === "no-such-revision", "revert to an unknown revision is refused"); }
+  ok((await C({ baseVersion: 7, reason: "x x", evidence: "nothing there", revertTo: 99 })).body.error === "no-such-revision", "revert to an unknown revision is refused"); }
 // The validator refuses a card carrying the printed Green total (it disagrees with the holes) — no silent fix.
 { const bg = toCard(CARD("bergamont")); bg.tees.find((t) => t.name === "Green").total = 2839;
   const r = await api("/api/round", { name: "Seed", courseName: "Bergamont check", courseWhere: "Oregon, WI", course: bg.holes, players: [{ name: "S" }], formats: { gross: true } });
   const bid = ((await api("/api/courses/search?q=bergamont%20check")).body.courses || []).find((x) => x.saved)?.id;
   const rv = await adm("/api/admin/courses/correct", { id: bid, baseVersion: 1, reason: "Official card", evidence: "Bergamont_Scorecards_2025.pdf", replace: bg });
-  ok(r.status === 200 && rv.body.error === "replacement-invalid" && rv.body.issues.some((i) => i.code === "total-mismatch" && i.tee === "Green"), "the card's own printed Green total is refused by validation (it disagrees with the holes)"); }
+  ok(r.status === 200 && rv.body.error === "replacement-invalid" && rv.body.issues.some((i) => i.code === "total-mismatch" && i.tee === "Green"), "the card's own printed Green total is refused by validation (it disagrees with the holes)");
+  // Kept as PRINTED instead: printed and calculated totals live side by side; the difference is reported, not fixed.
+  const bg2 = toCard(CARD("bergamont")); const gr = bg2.tees.find((t) => t.name === "Green"); gr.total = null; gr.printed = { out: 1215, tot: 2839 };
+  const rv2 = await adm("/api/admin/courses/correct", { id: bid, baseVersion: 1, reason: "Official card", evidence: "Bergamont_Scorecards_2025.pdf", replace: bg2, preview: true });
+  ok(rv2.body.ok && rv2.body.printedNotes?.some((n) => n.tee === "Green" && n.field === "out" && n.printed === 1215 && n.holeSum === 1512) && rv2.body.printedNotes?.some((n) => n.field === "tot" && n.printed === 2839 && n.holeSum === 3136),
+    "the printed Green totals are kept as printed and the conflict with the hole sum is reported (course to confirm)"); }
 // ---- 4. every official card through the real correction route (full validation, per-tee rows kept) ----
 for (const { f, c } of cards.filter(({ c }) => !/Brandybrook/.test(c.course))) {
   const r0 = await api("/api/round", { name: "Seed", courseName: c.course, courseWhere: c.where, lat: null, lng: null, course: toCard(c).holes.map((h) => ({ ...h, si: 0 })), players: [{ name: "S" }], formats: { gross: true } });

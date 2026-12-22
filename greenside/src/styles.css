@@ -6114,6 +6114,8 @@ html.gsl-reveal #root .frame { animation: gsl-in .22s ease-out both; }
 .cqa-trust { display: grid; gap: 6px; margin: 8px 0; }
 .cqa-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
 .cqa-fix select, .cqa-fix input { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); padding: 0 8px; }
+.cqa-tees { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
+.cqa-tees label { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
 /* PAR9 end */
 /* DESIGN9 — chart palette. Colour-blind-safe (Okabe-Ito-derived; no red/green pairing) categorical set plus an
    ordinal blue<->orange diverging set for under/over-par data, tuned per appearance for >= 3:1 against the card.
